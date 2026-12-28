@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../../../save-fetch";
 import { embedFn } from "../../../embed-fn";
 import { rulePatch } from "../../../../../public/leadgen/dynamic/r6-p16/rule-edit";
 
@@ -11,7 +12,111 @@ export const pickerChange = `  var name = picker.name;
   url.searchParams.set(name, picker.value);
 `;
 
-export function ruleFormScript(saved: string, fields: string, offers: string, conditions: string, returnUrl: string, panel = false) {
+const NEW_WRITE = (panel: boolean, returnUrl: string) => `  // Sent, and no answer came: the next press reads the rule first.
+  var sent = null, elsewhere = false, pressed = null;
+  function done(publicId) {
+${panel ? "" : `    try { window.sessionStorage.setItem('p16-focus', publicId ? 'save' : 'list'); } catch (e) { /* no storage */ }
+`}    if (!publicId) { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
+    var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
+    savedUrl.searchParams.delete('inspector');
+    savedUrl.searchParams.set('rule', publicId);
+    ${panel ? "navigate" : "window.location.replace"}(savedUrl.pathname + savedUrl.search);
+  }
+  function say(text) { status.textContent = text; status.className = 'p16-error'; busy = false; form.inert = false;
+    // The focus back on the pressed button, the line in sight; the page moves only as far as needed.
+    pressed.focus({preventScroll:true}); pressed.scrollIntoView({block:'nearest'}); status.scrollIntoView({block:'nearest'});
+  }
+  function lost() { say('Save not confirmed. Try again.'); }
+  function write(method, body) {
+    if (busy) return;
+    pressed = form.querySelector(method === 'DELETE' ? '[data-delete]' : '[type="submit"]');
+    if (elsewhere) { say('${CHANGED_ELSEWHERE}'); return; }
+    if (!sent || !id) { send(method, body); return; }
+    busy = true; form.inert = true; status.className = ''; status.textContent = 'Saving…';
+    fetch(url, {credentials:'same-origin', cache:'no-store'}).then(function (reply) {
+      if (!reply.ok) throw new Error('not read');
+      return reply.json();
+    }).then(function (list) {
+      var before = sent, item = list.items.find(function (one) { return one.public_id === id; });
+      if (!item && before.method === 'DELETE') { done(); return; }
+      if (item && item.etag !== saved.etag) {
+        var ours = before.method === 'PATCH' && Object.keys(saved).every(function (key) {
+          if (['etag','updated_at','conditions_hash'].includes(key)) return true;
+          return JSON.stringify(item[key]) === JSON.stringify(key in before.body ? before.body[key] : saved[key]);
+        });
+        if (!ours) { elsewhere = true; say('${CHANGED_ELSEWHERE}'); return; }
+        if (method === 'PATCH' && JSON.stringify(body) === JSON.stringify(before.body)) { done(id); return; }
+        saved.etag = item.etag;
+      }
+      busy = false; send(method, body);
+    }).catch(lost);
+  }
+  function send(method, body) {
+    busy = true; form.inert = true; status.className = ''; status.textContent = 'Saving…';
+    sent = {method:method, body:body};
+    var answer = 0, headers = {'Content-Type':'application/json'};
+    if (id && saved.etag) headers['If-Match'] = saved.etag;
+    fetch(url + (id ? '/' + encodeURIComponent(id) : ''), {method:method, credentials:'same-origin',
+      headers:headers, body:body === undefined ? undefined : JSON.stringify(body)})
+      .then(async function (reply) {
+        answer = reply.status;
+        if (method === 'DELETE' && answer === 404) { done(); return; }
+        var result = await reply.json();
+        if (!reply.ok) {
+          Object.entries(result.fields || {}).forEach(function (entry) {
+            var control = form.querySelector('[name="' + entry[0] + '"]');
+            if (!control) return;
+            control.setAttribute('aria-invalid','true');
+            var message=document.createElement('p'); message.className='p16-error'; message.textContent=entry[1];
+            control.closest('.form-group').appendChild(message);
+          });
+          throw new Error('refused');
+        }
+        done(method === 'DELETE' ? '' : result.public_id);
+      }).catch(function () {
+        if (answer < 400 || answer >= 500) { lost(); return; }
+        sent = null; elsewhere = answer === 412;
+        say(answer === 412 ? '${CHANGED_ELSEWHERE}' : 'Not saved. Try again.');
+      });
+  }
+`;
+// The page after a stored press: the focus on ‘Save rule’, or after ‘Delete’ on the list's ‘+ New rule’.
+export const focusScript = `
+(function () {
+  var after = null;
+  try { after = window.sessionStorage.getItem('p16-focus'); window.sessionStorage.removeItem('p16-focus'); } catch (e) { /* no storage */ }
+  if (!after) return;
+  var node = after === 'list' && document.querySelector('main.p16 a[href*="rule=new"]') || document.querySelector('#p16-rule [type="submit"]');
+  if (node) { node.focus({preventScroll:true}); node.scrollIntoView({block:'nearest'}); }
+}());`;
+// The older editor (?inspector=1) writes as it always did.
+const OLD_WRITE = (panel: boolean, returnUrl: string) => `  function write(method, body) {
+    if (busy) return;
+    busy = true; form.inert = true; status.textContent = 'Saving…';
+    fetch(url + (id ? '/' + encodeURIComponent(id) : ''), {method:method, credentials:'same-origin',
+      headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)})
+      .then(async function (reply) {
+        var result = await reply.json();
+        if (!reply.ok) {
+          Object.entries(result.fields || {}).forEach(function (entry) {
+            var control = form.querySelector('[name="' + entry[0] + '"]');
+            if (!control) return;
+            control.setAttribute('aria-invalid','true');
+            var message=document.createElement('p'); message.className='p16-error'; message.textContent=entry[1];
+            control.closest('.form-group').appendChild(message);
+          });
+          throw new Error(Object.values(result.fields || {}).join(' ') || result.error || 'Could not save the rule.');
+        }
+        if (method === 'DELETE') { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
+        var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
+        savedUrl.searchParams.delete('inspector');
+        savedUrl.searchParams.set('rule', result.public_id);
+        ${panel ? "navigate" : "window.location.replace"}(savedUrl.pathname + savedUrl.search);
+      }).catch(function (error) { status.textContent = error.message; busy = false; form.inert = false; });
+  }
+`;
+
+export function ruleFormScript(saved: string, fields: string, offers: string, conditions: string, returnUrl: string, panel = false, older = false) {
   return `
 (function () {
   var form = document.getElementById('p16-rule'), status = document.getElementById('p16-rule-status');
@@ -78,36 +183,12 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   form.addEventListener('input',change);
   form.addEventListener('change',change);
   form.addEventListener('lg:rules-builder-change',function () { identifyConditions(); refresh(); });
-  function write(method, body) {
-    if (busy) return;
-    busy = true; form.inert = true; status.textContent = 'Saving…';
-    fetch(url + (id ? '/' + encodeURIComponent(id) : ''), {method:method, credentials:'same-origin',
-      headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)})
-      .then(async function (reply) {
-        var result = await reply.json();
-        if (!reply.ok) {
-          Object.entries(result.fields || {}).forEach(function (entry) {
-            var control = form.querySelector('[name="' + entry[0] + '"]');
-            if (!control) return;
-            control.setAttribute('aria-invalid','true');
-            var message=document.createElement('p'); message.className='p16-error'; message.textContent=entry[1];
-            control.closest('.form-group').appendChild(message);
-          });
-          throw new Error(Object.values(result.fields || {}).join(' ') || result.error || 'Could not save the rule.');
-        }
-        if (method === 'DELETE') { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
-        var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
-        savedUrl.searchParams.delete('inspector');
-        savedUrl.searchParams.set('rule', result.public_id);
-        ${panel ? "navigate" : "window.location.replace"}(savedUrl.pathname + savedUrl.search);
-      }).catch(function (error) { status.textContent = error.message; busy = false; form.inert = false; });
-  }
-  form.addEventListener('submit',function (event) {
+${older ? OLD_WRITE(panel, returnUrl) : NEW_WRITE(panel, returnUrl)}  form.addEventListener('submit',function (event) {
     event.preventDefault();
-    form.querySelectorAll('.p16-error').forEach(function (message) { message.remove(); });
+    form.querySelectorAll('${older ? ".p16-error" : ".p16-error:not(#p16-rule-status)"}').forEach(function (message) { message.remove(); });
     form.querySelectorAll('[aria-invalid]').forEach(function (control) { control.removeAttribute('aria-invalid'); });
     var next = candidate(), body = patch(saved,next);
-    if (${panel ? "" : "id && "}!Object.keys(body).length) { status.textContent = 'No changes to save.'; return; }
+    if (${panel ? "" : "id && "}!Object.keys(body).length) { ${older ? "" : "status.className = ''; "}status.textContent = 'No changes to save.'; return; }
     write(id ? 'PATCH' : 'POST', id ? body : Object.assign({},saved,body));
   });
   var remove = form.querySelector('[data-delete]');

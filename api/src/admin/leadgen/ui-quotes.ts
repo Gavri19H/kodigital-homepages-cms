@@ -268,6 +268,53 @@ const QUOTE_TABS_SCRIPT = `
       if (open && at && at.tagName === 'IFRAME') at.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     }, 0);
   });
+  // A line under the bar takes its height from the panel below it, so the panel's own Save stays in the window.
+  var barLines = ['lg-quote-error', 'lg-quote-ok'].map(function (id) { return document.getElementById(id); });
+  // On a phone the Event plan ends in the middle of a row, so it shows that it goes on: its rows stand up to 2px a line closer or wider.
+  // Where that is not enough the table gives up a little, as room under it: Save keeps its place.
+  function planEdge() {
+    var table = document.querySelector('[data-fo-hosting=scr-event-plan] .event-plan>.table-wrapper');
+    if (!table) return;
+    function set(tight, cut) {
+      table.style.setProperty('--plan-tight', tight + 'px');
+      table.style.maxHeight = cut ? table.offsetHeight - cut + 'px' : '';
+      table.style.marginBottom = cut ? cut + 'px' : '';
+    }
+    set(0, 0);
+    if (window.innerWidth > 640 || !table.offsetHeight || table.scrollHeight <= table.clientHeight + 1) return;
+    // What the table must give up for half a row at its edge; 0: it stands right.
+    function over() {
+      var top = table.getBoundingClientRect().top + table.clientTop - table.scrollTop, height = table.clientHeight, edge = 0;
+      Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (row) {
+        var box = row.getBoundingClientRect(), start = box.top - top;
+        if (box.height && start + box.height * 0.35 <= height) edge = Math.min(height, start + box.height * 0.65);
+      });
+      return Math.ceil(height - edge);
+    }
+    var steps = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2], best = 0, least = Infinity;
+    for (var i = 0; i < steps.length && least > 0; i++) {
+      set(steps[i], 0);
+      var cut = over();
+      if (cut < least) { least = cut; best = steps[i]; }
+    }
+    set(best, 0);
+    if (least > 0 && least <= 48) set(best, least);
+  }
+  var planPanel = document.querySelector('[data-panel=dyn-connectors]'), edgeAsked = 0;
+  function planLater() {
+    if (!edgeAsked) edgeAsked = window.requestAnimationFrame(function () { edgeAsked = 0; planEdge(); });
+  }
+  if (planPanel) {
+    if (window.ResizeObserver) new ResizeObserver(planLater).observe(planPanel);
+    new MutationObserver(planLater).observe(planPanel, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-fo-hosting', 'open', 'hidden'] });
+  }
+  window.addEventListener('resize', planLater);
+  function giveRoom() {
+    planLater();
+    var said = barLines.reduce(function (sum, line) { return sum + (line ? line.offsetHeight : 0); }, 0);
+    if (said) editor.style.setProperty('--lg-view', 'calc(100dvh - ' + said + 'px)'); else editor.style.removeProperty('--lg-view');
+  }
+  if (window.ResizeObserver) { var room = new ResizeObserver(giveRoom); barLines.forEach(function (line) { if (line) room.observe(line); }); }
   // The dot behind the name: on exactly while leaving would ask. The page's one answer (funnel.ts, anythingUnsaved) serves both.
   var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by a Save of its own (Settings, Connectors, Pop-up rules, Flow), since the last press on Save
   editor.addEventListener('change', function () { changed = true; });

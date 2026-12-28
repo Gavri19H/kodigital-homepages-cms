@@ -623,6 +623,10 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder] #lg-quote-editor [data-preview-stage] iframe{box-sizing:content-box;flex:none;width:390px;margin:14px 0;border:9px solid #141B2B;border-radius:34px;background:#fff}
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
+/* 'Save allocations' says its line with the shares. */
+[data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:-2px 0 0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
+@media (max-width:560px){[data-builder] #lg-quote-editor [data-ab-shares-line]{order:0}}
+[data-builder] #lg-quote-editor [data-ab-shares-line][data-good]{color:#1F8A5B!important}
 [data-builder] #lg-quote-editor>#lg-quote-ok .btn{padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>[data-board-held]{margin:0;padding:6px 12px;background:var(--a-tint);color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 /* Under Screens the Save on top stores these same fields; a second one would only push the row down. */
@@ -771,8 +775,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] #lg-quote-editor .lg-themes .lg-theme-rail .lg-set-px{grid-template-columns:minmax(0,1fr) 58px}
  [data-builder] #lg-quote-editor .lg-themes .lg-theme-rail .lg-set>.form-label{margin:0}
 }
-[data-builder] .lg-board-shell{--lg-board-pad:0;--lg-col-w:242px;min-height:calc(100dvh - 132px)}
-[data-builder] .lg-board-shell :is(.lg-board-right,.lg-board-left){border-width:0 1px 0 0;max-height:max(530px,calc(100dvh - 132px));padding:10px 8px}
+[data-builder] .lg-board-shell{--lg-board-pad:0;--lg-col-w:242px;min-height:calc(var(--lg-view,100dvh) - 132px)}
+[data-builder] .lg-board-shell :is(.lg-board-right,.lg-board-left){border-width:0 1px 0 0;max-height:max(530px,calc(var(--lg-view,100dvh) - 132px));padding:10px 8px}
 [data-builder] .lg-board-shell .lg-board-right{border-width:0 0 0 1px;padding:12px}
 [data-builder] .lg-board-center{padding:14px;gap:10px;background-color:var(--a-bg);background-image:radial-gradient(#d4dae4 1px,transparent 1px);background-size:14px 14px}
 [data-builder] .lg-board-shell .lg-lib-head{padding:0 0 6px}
@@ -795,7 +799,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] .lg-board-shell :is(.lg-col-meta,.lg-col-actions){margin-top:6px;gap:5px}
 [data-builder] .lg-board-shell :is(.lg-pickchip,.lg-badge-ab,.lg-badge-default){font:600 11px/1.45 var(--a-font);padding:2px 8px;border-radius:999px;text-transform:none;letter-spacing:0}
 [data-builder] .lg-board-shell :is(.lg-badge-ab,.lg-badge-default){color:var(--a-navy);background:var(--a-tint)}
-[data-builder] .lg-board-shell .lg-col-funnel{background:#fff;max-height:max(405px,calc(100dvh - 250px))}
+[data-builder] .lg-board-shell .lg-col-funnel{background:#fff;max-height:max(405px,calc(var(--lg-view,100dvh) - 250px))}
 [data-builder] .lg-board-shell .lg-col-body{padding:8px}
 [data-builder] .lg-board-shell .lg-page-card{padding:8px;margin-bottom:6px;border:1px solid var(--a-line);border-radius:9px}
 [data-builder] .lg-board-shell .lg-page-head{margin-bottom:6px}
@@ -1305,15 +1309,30 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status]{flex:0 1 auto;margin:0;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad,
 [data-builder] #lg-quote-editor [data-insp-host-status] [data-l11-refused]{color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] [data-theme-screen-status][data-theme-refused]{color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-insp-host-status]:has([data-l11-refused]){margin:0!important;padding:0}
 @media(max-width:640px){[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{order:3;flex:1 0 100%}}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status][data-l11-refused]{order:0;flex:0 1 auto;margin:0!important;padding:0}
+/* Funnel connections and Event plan fill what the bar and its line leave of the window: the list or the table scrolls, Save stays whole. */
+[data-builder] #lg-quote-editor:has(>[data-panel=dyn-connectors].active){display:flex;flex-direction:column;height:100dvh;
+  &>*{flex-shrink:0}
+  &>.lg-qpanel.active{display:flex;flex-direction:column;flex-shrink:1;min-height:0;
+    &>*,& .l11-rows>*,& .event-plan>*{flex-shrink:0}
+    &>.l11-rows{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
+    & .l11-rows>[data-l11-list]{flex-shrink:1;min-height:0;overflow:auto}
+    &[data-fo-hosting=scr-event-plan]{
+      & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
+      & .event-plan>.table-wrapper{flex-shrink:1;border-bottom:1px solid #E1E6EE}
+      &>.l11-rows{flex-shrink:0}
+    }
+  }
+}
 /* On a phone Save settings keeps its place and its refusal stands under it. */
 @media(max-width:640px){
   /* Keep the normal 82px header and 12px bottom clearance. Only the
      scrolling table gives way as either Save grows to fit its message. */
   [data-builder] #lg-quote-editor .lg-qpanel.active[data-fo-hosting=scr-event-plan]:has([data-l11-refused]){
-    display:flex;flex-direction:column;max-height:calc(100dvh - 94px);
+    display:flex;flex-direction:column;max-height:calc(var(--lg-view,100dvh) - 94px);
     & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;min-height:0}
     & .builder-head{flex-shrink:0}
   }
@@ -1761,7 +1780,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-media-field{display:flex;flex-wrap:nowrap;gap:6px}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-media-thumb{flex:none;border-color:#E1E6EE;border-radius:5px}
 /* T127 B */
-[data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]{display:grid;grid-template-columns:230px 290px;align-items:stretch;min-height:calc(100dvh - 160px);padding:0;background:#fff;border:0;border-radius:0}
+[data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]{display:grid;grid-template-columns:230px 290px;align-items:stretch;min-height:calc(var(--lg-view,100dvh) - 160px);padding:0;background:#fff;border:0;border-radius:0}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head{display:block;padding:10px 8px;border:0;border-right:1px solid var(--a-line);background:none}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head>.builder-spacer{display:none}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head>.lg-insp-screens{display:block;width:100%;padding:0;border:0;border-radius:0;overflow:visible}
@@ -1869,7 +1888,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
      It is the table's own edge, no padding of the area: that would lift an opened event's sticky foot off the area's edge. */
   & >.table-wrapper{box-sizing:border-box;container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
   & [data-l11-copy] table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
-  & [data-l11-copy] table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & [data-l11-copy] table :is(td,th){padding:calc(6px - var(--plan-tight,0px)) 6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & [data-l11-copy] table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}
   & .tbl{min-width:calc(var(--columns) * 150px);border-bottom:2px solid transparent}
   & select:has(+[data-choice-bar]){display:none}
@@ -1894,7 +1913,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & .builder-menu summary{padding:2px 4px;font-size:11.5px;border-radius:7px}
   & .builder-pop{position:fixed;inset:auto;width:max-content;padding:4px;border-radius:8px;border-color:#D6DDE8}
   & .builder-pop input{border:none;padding:4px 7px;font:600 11.5px/1.45 var(--a-font);text-align:left}
-  & td[data-l11-connector]>div{display:inline-block;max-width:100%;vertical-align:middle;margin:2px 4px 2px 0}
+  & td[data-l11-connector]>div{display:inline-block;max-width:100%;vertical-align:middle;margin:calc(2px - var(--plan-tight,0px)) 4px calc(2px - var(--plan-tight,0px)) 0}
   & td[data-l11-connector] button{display:inline-block;vertical-align:middle;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 11.5px/1.45 var(--a-font);border-radius:7px}
   & td[data-l11-connector]>button{border:none;color:#2A5D93}
   & summary{cursor:pointer;font:600 11.5px/1.45 var(--a-font);color:var(--a-navy)}
@@ -1966,9 +1985,9 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 }
 /* T138 */
 [data-builder] #lg-quote-editor .lg-board-shell {
-  --lg-col-w:245px;--board-limit:max(340px,calc(100dvh - 150px));
+  --lg-col-w:245px;--board-limit:max(340px,calc(var(--lg-view,100dvh) - 150px));
   grid-template-columns:minmax(0,max-content) 275px;
-  gap:10px;padding:12px;min-height:calc(100dvh - 117px);align-content:start;
+  gap:10px;padding:12px;min-height:calc(var(--lg-view,100dvh) - 117px);align-content:start;
   &:has(#lg-screen-library:not([hidden])){grid-template-columns:230px minmax(0,max-content) 275px}
   /* Keep the funnels on one scrolling line. Only + Funnel may move below it. */
   @media(min-width:901px){
@@ -1982,7 +2001,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   .lg-board>[data-page-conflict]+.lg-board-cols{margin-top:6px}
   @media(min-width:901px){
     .lg-board:has(>[data-page-conflict]){min-width:410px}
-    .lg-board>[data-page-conflict]+.lg-board-cols{--board-limit:max(317px,calc(100dvh - 173px));min-height:calc(100% - 23px)}
+    .lg-board>[data-page-conflict]+.lg-board-cols{--board-limit:max(317px,calc(var(--lg-view,100dvh) - 173px));min-height:calc(100% - 23px)}
   }
   :is(.lg-board-left,.lg-board-right,.lg-col-shared,.lg-col-funnel,.lg-stub-col){
     background:white;border:1px solid #E1E6EE;border-radius:9px;max-height:var(--board-limit)}

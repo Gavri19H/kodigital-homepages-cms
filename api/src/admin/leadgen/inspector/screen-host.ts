@@ -180,10 +180,24 @@ export function screenHostScript(inStudio: boolean): string {
     if (themeSaveLabel) save.textContent = save.disabled ? 'Save' : themeSaveLabel.textContent;
   }
   if (inspector.on) inspector.on('changes', paintSave);
+  // The funnel editor: a refusal and 'Saved.' go with the next change of a setting; an unsure answer stays until the next press.
+  var saidAt = null;
+  function values() { try { return JSON.stringify(inspector.collectOwners().map(function (change) { return [change.owner, change.record]; })); } catch (error) { return ''; } }
+  function changedSince() {
+    if (saidAt === null || running || status.hidden || status.textContent.indexOf('Save not confirmed') !== -1) return;
+    if (values() !== saidAt) { status.hidden = true; saidAt = null; }
+  }
+  if (inspector.on) inspector.on('changes', changedSince);
+  // The look's settings say it in one line, never in the server's words.
+  inspector.lookRefused = function (failure) {
+    return failure.status === 422 && ['theme', 'funnel-theme', 'frame', 'quote-area:progress'].indexOf(failure.owner) !== -1;
+  };
   inspector.hostSave = function () {
     if (status) status.hidden = true;
     var tab = document.querySelector('.lg-qtab.active'); // the funnel editor: its message belongs to this tab
     if (status && tab) status.setAttribute('data-said-on', tab.getAttribute('data-tab'));
+    var above = tab && document.getElementById('lg-quote-ok'); // one Save, one 'Saved.'
+    if (above) above.hidden = true;
     running++;
     return inspector.saveOwners().then(function (report) {
       running--;
@@ -200,8 +214,9 @@ export function screenHostScript(inStudio: boolean): string {
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
                 return 'Choose 1 to 365 whole days.';
               }
+              if (tab && inspector.lookRefused(failure)) return 'Not saved. Try again.';
               return 'Could not save: ' + failure.message;
-            }).join(' ')
+            }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' ')
           : running ? 'Saving…'
           : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
@@ -213,8 +228,10 @@ export function screenHostScript(inStudio: boolean): string {
           connectors.refusalMoved();
         }
         status.hidden = false;
+        saidAt = tab && inspector.collectOwners ? values() : null;
       }
       paintSave();
+      if (tab && report.saved.length && !report.failed.length && window.__lgShowStored) window.__lgShowStored();
       return report;
     }, function (error) { running--; throw error; });
   };

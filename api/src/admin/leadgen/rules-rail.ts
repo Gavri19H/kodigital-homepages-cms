@@ -207,7 +207,7 @@ ${SHARED_WORDS}
     return ask('GET', listUrl()).then(function (res) {
       if (mine !== reads || !rail() || quote !== quotePublicId) { return; }
       unread = !(res.saved && isArr(res.body.items));
-      if (!unread) { rules = res.body.items; settle(); }
+      if (!unread) { rules = res.body.items; stale = {}; settle(); }
       drawCards();
     });
   }
@@ -278,6 +278,7 @@ ${SHARED_WORDS}
       if (res.saved) { done(); return reload().then(function () { delete busy[pub]; if (rail()) { drawCards(); } }); }
       delete busy[pub];
       if (res.status === 404) { railLine = NOT_SAVED; return reload(); }
+      if (!res.refused) { stale[pub] = true; }
       errs[pub] = { text: res.refused ? refusal(res) : UNSURE, want: want };
       drawCards();
       var card = cardOf(pub); if (card) { card.scrollIntoView({ block: 'nearest' }); }
@@ -303,7 +304,15 @@ ${SHARED_WORDS}
     confirmStep({ title: 'Delete \\u201c' + rule.rule_name + '\\u201d?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
       if (!yes || !rail()) { return; }
       act(pub, null, function () {
-        return ask('DELETE', ruleUrl(pub), null, rule.etag).then(function (res) { return res.status === 404 ? { saved: true } : res; });
+        function remove(tag) { return ask('DELETE', ruleUrl(pub), null, tag).then(function (res) { return res.status === 404 ? { saved: true } : res; }); }
+        if (!stale[pub]) { return remove(rule.etag); }
+        // A press before got no answer: read what is stored. Only its switch may differ from the card this window showed.
+        return ask('GET', listUrl()).then(function (res) {
+          if (!res.saved || !isArr(res.body.items)) { return { refused: false }; }
+          var now = res.body.items.filter(function (one) { return one.public_id === pub; })[0];
+          if (!now) { return { saved: true }; }
+          return touched({ was: rule }, { status: now.status }, now) ? { refused: true, status: 412 } : remove(now.etag);
+        });
       }, function () { openPub = ''; focusOn = { pub: '', sel: '' }; });
     });
   }
@@ -338,13 +347,23 @@ ${SHARED_WORDS}
     var out = answerFields.map(function (one) { return { internal_field: one.internal_field, label: 'Answer: ' + (one.full || one.label), choices: one.choices || null }; });
     return out.concat(entryFields);
   }
+  /** A press on this rule got no answer: its tag may be an old one, so the list is read again first. */
+  var stale = {};
+  function editRule(pub) {
+    if (!stale[pub]) { var rule = findRule(pub); if (rule) { openWindow(rule); } return; }
+    reload().then(function () {
+      if (win || !rail()) { return; }
+      if (!stale[pub]) { editRule(pub); return; }
+      errs[pub] = { text: UNSURE }; drawCards();
+    });
+  }
   function openWindow(rule) {
     var was = rule || { priority: 100 }, url = was.redirect_url || '', funnel = was.target_funnel_id;
     closeMenu(false);
     if (rule && errs[rule.public_id] && errs[rule.public_id].text === ELSEWHERE) {
       delete errs[rule.public_id]; drawCards();
     }
-    win = { etag: was.etag, id: rule ? rule.public_id : newId(), isNew: !rule, base: null, sent: null, unsure: false, busy: false, back: rule ? rule.public_id : '' };
+    win = { was: was, etag: was.etag, id: rule ? rule.public_id : newId(), isNew: !rule, base: null, sent: null, unsure: false, busy: false, back: rule ? rule.public_id : '' };
     txt(inWin('#lg-qr-modal-title'), rule ? 'Edit rule' : 'New rule');
     inWin('[data-qr-modal-name]').value = was.rule_name || '';
     inWin('[data-qr-modal-priority]').value = String(was.priority);
@@ -476,15 +495,34 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
     return send;
   }
   /** With no sure answer the next press sends the very same request once more; what was typed since goes after it. */
+  /** After a lost answer: does the stored rule hold more than this window sent? Then another window changed it since. */
+  function touched(mine, send, body) {
+    if (mine.isNew) {
+      return body.status !== 'active' || Object.keys(send).some(function (key) {
+        var is = key === 'target_funnel_id' && body[key] != null ? funnelPublicById(body[key]) : body[key];
+        return key !== 'conditions_json' && JSON.stringify(is == null ? null : is) !== JSON.stringify(send[key]);
+      });
+    }
+    return Object.keys(mine.was).some(function (key) {
+      if (key in send || key === 'etag' || key === 'updated_at' || (key === 'conditions_hash' && 'conditions_json' in send) || (key === 'redirect_url_allowlisted' && 'redirect_url' in send)) { return false; }
+      return JSON.stringify(body[key]) !== JSON.stringify(mine.was[key]);
+    });
+  }
   function write(mine, now) {
+    // Another window's change stands under this one: every further press is refused, though the server would take equal values.
+    if (mine.elsewhere) { return Promise.resolve({ refused: true, status: 412, body: null }); }
     var again = mine.sent, send = again || (mine.isNew ? now : changes(mine, now));
     return (mine.isNew ? ask('POST', listUrl(), Object.assign({ public_id: mine.id }, send)) : ask('PATCH', ruleUrl(mine.id), send, mine.etag)).then(function (res) {
       mine.sent = res.saved || res.refused ? null : send;
       if (mine.sent) { return res; }
+      if (again && res.saved && touched(mine, send, res.body)) {
+        mine.elsewhere = true;
+        return write(mine, now);
+      }
       if (res.saved) {
         // A first no-op can reflect someone else's change. Keep the open draft's revision.
         if (again || !res.body.unchanged) { mine.etag = res.body.etag; }
-        mine.isNew = false; mine.base = Object.assign({}, mine.base, send);
+        mine.was = res.body; mine.isNew = false; mine.base = Object.assign({}, mine.base, send);
         return Object.keys(changes(mine, now)).length ? write(mine, now) : res;
       }
       // The id is taken elsewhere: nothing was stored, the next try goes with a new one.
@@ -522,6 +560,7 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
   function closeWindow() {
     if (win.busy) { return; }
     var unsure = win.unsure;
+    if (unsure) { stale[win.id] = true; }
     focusOn = { pub: win.back, sel: '[data-qr-open]' };
     modal.hidden = true; win = null;
     focusCard();
@@ -545,7 +584,7 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
     if (hit(ev, 'data-qr-toggle')) { ev.preventDefault(); if (!again) { window.setTimeout(function () { closeMenu(true); toggleRule(rule); }, 0); } return; }
     if (again) { return; }
     if (hit(ev, 'data-qr-duplicate') || hit(ev, 'data-qr-delete')) { closeMenu(true); }
-    if (hit(ev, 'data-qr-edit')) { openWindow(rule); }
+    if (hit(ev, 'data-qr-edit')) { editRule(rule.public_id); }
     else if (hit(ev, 'data-qr-duplicate')) { duplicateRule(rule.public_id); }
     else if (hit(ev, 'data-qr-delete')) { deleteRule(rule); }
   }, true);

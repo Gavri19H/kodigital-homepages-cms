@@ -780,6 +780,7 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
     activity: structure.quote.activity,
     vertical: structure.quote.verticals_json?.[0] ?? null,
     default_funnel_id: structure.quote.default_funnel_id ?? null,
+    ...(builder && { default_tag: structure.quote.default_tag, order_tag: structure.quote.order_tag }),
     shared_page_id: structure.shared_page?.page_id ?? null,
     ...(builder && { shared_page_tag: boardPagesTag(structure.shared_page ? [[
       structure.shared_page.page_id, structure.shared_page.name,
@@ -945,6 +946,125 @@ export function renderBuilderPanel(
 
 // The empty-registry editor ships the original island. The builder adds its
 // Publish controls at the same per-site write and acknowledgement points.
+// Save allocations: the shares go with the tag they were shown with. sharesSent = sent, and no answer came: the next press reads first.
+const sharesSaveScript = `var sharesSent = '', sharesTag = saveAllocBtn ? saveAllocBtn.getAttribute('data-shares-tag') : '';
+  function sharesLine(text, good) {
+    var line = root.querySelector('[data-ab-shares-line]');
+    if (!line) return;
+    line.textContent = text; line.hidden = !text;
+    line.style.color = good ? '' : 'var(--c-danger, #b42318)';
+    line.toggleAttribute('data-good', !!good);
+    if (text) line.scrollIntoView({ block: 'nearest' });
+  }
+  root.addEventListener('input', function (event) {
+    if (event.target.hasAttribute('data-alloc-input') && root.querySelector('[data-ab-shares-line][data-good]')) sharesLine('');
+  });
+  function saveAllocations() {
+    if (saveAllocBtn.disabled) return Promise.resolve(false);
+    var shares = typedShares();
+    if (!shares) { sharesLine('Enter a number between 0 and 100.'); return Promise.resolve(false); }
+    sharesLine('');
+    saveAllocBtn.disabled = true;
+    var before = allocationWinner(null), after = allocationWinner(shares);
+    function stored(tag, revision) {
+      sharesSent = ''; sharesTag = tag;
+      acknowledgeShares(shares, revision);
+      sharesLine('Allocations saved.' + winnerSentence(after) + (allocDirty ? ' What you typed since then is not saved yet.' : ''), true);
+      return true;
+    }
+    function send() {
+      if (!allocationRunning && before && after && before.id !== after.id &&
+          !window.confirm('Switch all visitors from version ' + before.label + ' to version ' + after.label + '?')) return false;
+      sharesSent = JSON.stringify(shares);
+      return saveSharesReq(shares, sharesTag).then(function (res) {
+        if (res.ok && res.body && res.body.ok === true && res.body.shares_tag) return stored(res.body.shares_tag, res.body.running_revision);
+        if (res.ok || res.status < 400 || res.status >= 500) throw new Error();
+        sharesSent = '';
+        var why = sharesError(res.body, '');
+        sharesLine(res.status === 412 ? '${CHANGED_ELSEWHERE}' : why === 'The shares must add up to 100 %.' ? why : 'Not saved. Try again.');
+        return false;
+      });
+    }
+    return (sharesSent ? readShares().then(function (read) {
+      if (JSON.stringify(read.shares) === sharesSent) {
+        if (sharesSent === JSON.stringify(shares)) return stored(read.tag, read.revision);
+        sharesSent = ''; sharesTag = read.tag;
+        acknowledgeShares(read.shares, read.revision);
+        before = allocationWinner(null);
+      }
+      return send();
+    }) : Promise.resolve().then(send)).catch(function () {
+      sharesLine('Save not confirmed. Try again.');
+      return false;
+    }).then(function (saved) {
+      saveAllocBtn.disabled = false;
+      if (!document.activeElement || document.activeElement === document.body) saveAllocBtn.focus({ preventScroll: true });
+      return saved;
+    });
+  }`;
+
+// Make default and Move left / right: each press goes after the one before it, with the tag its board was shown with.
+// boardSent = sent, and no answer came: the next press reads first.
+const boardSaveScript = `var boardSent = {}, boardTurn = Promise.resolve(), boardTurns = 0, boardStored = false;
+  var BOARD_PATHS = { default: '/default-funnel', order: '/funnel-order' };
+  function boardApply(kind, value, tag) {
+    if (kind === 'order') BOARD.funnels.forEach(function (f) { f.display_order = value.indexOf(f.public_id) + 1; });
+    BOARD[kind + '_tag'] = tag;
+    delete boardSent[kind]; boardStored = true;
+    nameEpoch++; // a reading begun before this holds the old order and tag: refreshBoard asks again
+  }
+  function boardValue(kind, tree) {
+    if (kind === 'order') return tree.funnels.slice().sort(function (a, b) { return (a.display_order || a.id) - (b.display_order || b.id) || a.id - b.id; }).map(function (f) { return f.public_id; });
+    var chosen = tree.funnels.find(function (f) { return f.id === tree.quote.default_funnel_id; });
+    return chosen ? chosen.public_id : null;
+  }
+  // make() gives what the press asks for on the board as it stands, or null for nothing.
+  function boardFocus(pub) {
+    var at = document.activeElement, column = document.querySelector('[data-funnel-col][data-funnel-public-id="' + pub + '"]');
+    var dots = column && column.querySelector('[data-funnel-kebab]');
+    if (dots && (!at || at === document.body || at.closest('.lg-hidden'))) dots.focus({ preventScroll: true });
+  }
+  function boardSave(kind, pub, make) {
+    var url = API + '/quotes/' + encodeURIComponent(quoteId), limit = function () { return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined; };
+    boardTurns++;
+    boardTurn = boardTurn.then(function () {
+      var value = make(), sent = boardSent[kind];
+      if (value === null) return '';
+      function send() {
+        boardSent[kind] = JSON.stringify(value);
+        return req('PUT', url + BOARD_PATHS[kind], kind === 'order' ? { order: value } : { funnel_id: value }, BOARD[kind + '_tag'], limit()).then(function (res) {
+          var tag = res.ok && res.body && res.body[kind + '_tag'];
+          if (tag) { boardApply(kind, value, tag); return ''; }
+          if (res.ok || res.status < 400 || res.status >= 500) throw new Error();
+          delete boardSent[kind];
+          return res.status === 412 ? pageConflict : pageNotSaved;
+        });
+      }
+      return sent === undefined ? send() : req('GET', url + '/structure', undefined, undefined, limit()).then(function (res) {
+        if (!res.ok || !res.body) throw new Error();
+        var stored = boardValue(kind, res.body);
+        if (JSON.stringify(stored) === sent) {
+          var same = JSON.stringify(value) === sent;
+          boardApply(kind, stored, res.body.quote[kind + '_tag']);
+          if (same) return '';
+          value = make();
+          if (value === null) return '';
+        }
+        return send();
+      });
+    }).catch(function () { return 'Save not confirmed. Try again.'; }).then(function (problem) {
+      if (--boardTurns && !problem) return;
+      if (boardStored) {
+        boardStored = false;
+        if (problem || window.__lgBoardRenewal) window.__lgBoardRenewed = function () { if (problem) showInlineErr(null, problem); boardFocus(pub); };
+        Promise.resolve(reloadPage()).then(function () { boardFocus(pub); });
+      }
+      if (problem) showInlineErr(null, problem);
+      boardFocus(pub);
+    });
+  }
+  function setDefaultFunnel(pub) { boardSave('default', pub, function () { return pub; }); }`;
+
 function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   const clearAbError = inspectorHost ? "hide(abDialog.querySelector('[data-ab-error]')); " : "";
   const abSentence = inspectorHost ? "" : "refreshAbSentence();";
@@ -1983,7 +2103,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      saveRunning = true; sentFrame = {}; sentTheme = {};
+      allStored = false; saveRunning = true; sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
       pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
       sentVariant = deepClone(collectPayload());
@@ -1998,7 +2118,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         ? putFrame(funnelBase, putJson)
         : Promise.resolve({ ok: true, body: null });`}
       step1.then(function (res1) {
-        if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
+        if (!res1.ok) { ${inspectorHost ? `if (res1.status === 412) { throw new Error('${CHANGED_ELSEWHERE}'); } ` : ""}throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
@@ -2014,7 +2134,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
           if (root.refreshPageFrame) root.refreshPageFrame(target, res1.body.frame_config);
         }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
-        return themeDirty
+        return ${inspectorHost ? "Object.keys(pressedTheme).length && themeDirty" : "themeDirty"}
           ? normalizedThemePut(funnelBase)
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
@@ -2022,15 +2142,15 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; takeThemeReply(res2.body); if (!themeDirty) { themeRefusalGone(); } themeStored();" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
         return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
-          ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
+          ? ${inspectorHost ? "page.version()" : "putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), collectPayload())"}
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
         saveBtn.disabled = false;
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
         if (res3.body !== null) { ${inspectorHost ? `late = changedSince(sentVariant, collectPayload());
           overridesDirty = late.indexOf('frame_overrides_json') !== -1;
-          variantDirty = late.length > (overridesDirty ? 1 : 0); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
-        dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
+          variantDirty = late.length > (overridesDirty ? 1 : 0); page.versionStored(); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
+        ${inspectorHost ? "allStored = page.allTaken();\n        " : ""}dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
         // preflight verdict — refresh the panel + the head publish chip. A
@@ -2041,7 +2161,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       }).catch(function (err) {
         saveBtn.disabled = false;
         showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
-      })${inspectorHost ? ".then(function () { saveRunning = false; })" : ""};
+      })${inspectorHost ? ".then(function () { saveRunning = false; if (allStored) { showStored(); } })" : ""};
     });
   }
 
@@ -2134,7 +2254,37 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
 
   var workingFrame = deepClone(frameState.frame_config || {});
   var workingTheme = deepClone(themeState.theme || {});
-  var workingOverrides = deepClone(lgData.overrides || {});
+  var workingOverrides = deepClone(lgData.overrides || {});${inspectorHost ? `
+  var storedOverrides = deepClone(workingOverrides); // as this window last read them
+  // Puts on target what changed from before to after, setting by setting; all else in it stays.
+  function putChanges(target, before, after) {
+    Object.keys(Object.assign({}, before, after)).forEach(function (key) {
+      var was = before[key], now = after[key];
+      if (JSON.stringify(was) === JSON.stringify(now)) { return; }
+      if (isRecordVal(target[key]) && (isRecordVal(was) || isRecordVal(now)) && (was === undefined || isRecordVal(was)) && (now === undefined || isRecordVal(now))) {
+        putChanges(target[key], was || {}, now || {});
+        if (now === undefined && isEmptyObject(target[key])) { delete target[key]; }
+      } else if (now === undefined) { delete target[key]; }
+      else { target[key] = deepClone(now); }
+    });
+    return target;
+  }
+  // stored = the version as it is stored now; what changed here since from stays on top of it.
+  function takeOverrides(stored, from) {
+    var next = putChanges(deepClone(stored), from, workingOverrides);
+    var other = Object.keys(Object.assign({}, workingOverrides, next)).filter(function (group) { return JSON.stringify(workingOverrides[group]) !== JSON.stringify(next[group]); });
+    storedOverrides = deepClone(stored);
+    workingOverrides = next;
+    other.forEach(function (group) { delete overrideMode[group]; });
+    if (other.length && !typedIn) { syncOverrideSwitches(); populateAllControls(); }
+  }
+  function readOverrides() {
+    var url = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId);
+    return saveFetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(function (reply) {
+      if (!reply.ok) { throw new Error('Could not read this version. Try again.'); }
+      return reply.json();
+    }).then(function (quote) { return versionIn(quote, variantPublicId) || {}; });
+  }` : ""}
   var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
   // over the Page frame response so a later Save keeps its width and margins.
@@ -2155,7 +2305,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
   }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
   var renewFrame = false, unansweredFrame;
-  function putFrame(funnelBase, put) {
+  function putFrame(funnelBase, put${inspectorHost ? ", again" : ""}) {
     var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
     var waiting = root.pendingTheme && root.pendingTheme(target);
     if (waiting) return waiting.then(function () {
@@ -2201,11 +2351,12 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         acceptPageFrame(target, fresh);
         if (reverted.length) populateAllControls();
         if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
-        if (recovered) return putFrame(funnelBase, put);
+        ${inspectorHost ? `// Nothing of this window's was touched there (a theme beside it, another setting): sent once more on the fresh reading.
+        if (recovered || !again) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
         return res;
       }, function (${inspectorHost ? "error" : ""}) { ${inspectorHost ? `if (error && error.message === '${SAVE_TIMEOUT}') throw error; ` : ""}return res; });
     }, function (error) {
-      if (opened === frameState && !error.status) unansweredFrame = sent;
+      if (opened === frameState && ${inspectorHost ? "!(error.status < 500)" : "!error.status"}) unansweredFrame = sent;
       throw error;
     });
   }
@@ -4690,12 +4841,12 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   // The A/B tab writes to the funnel it is DRAWN for: while a person stays on this page, the chosen one may be another.
   function abTabFunnelPublicId() { return funnelPublicId; }
   ${SAVE_FETCH}
-  function saveSharesReq(shares) {
+  function saveSharesReq(shares${inspectorHost ? ", tag" : ""}) {
     return saveFetch('/api/admin/leadgen/funnels/' + encodeURIComponent(abTabFunnelPublicId()) + '/traffic', {
       method: 'PUT', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json'${inspectorHost ? ", 'If-Match': tag" : ""} },
       body: JSON.stringify({ shares: shares })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, ${inspectorHost ? "status: r.status, " : ""}body: j }; }, function () { return { ok: false, ${inspectorHost ? "status: r.ok ? 0 : r.status, " : ""}body: null }; }); });
   }
   function sharesError(body, fallback) {
     return (body && body.fields && body.fields.traffic_allocation_bp) ? body.fields.traffic_allocation_bp : ((body && body.error) ? body.error : fallback);
@@ -5046,7 +5197,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     }
     recomputeAllocSum();
   }
-  function reconcileShares() {
+  function readShares() {
     return saveFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/structure', {
       credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
     }).then(function (r) {
@@ -5064,8 +5215,16 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         stored[key] = v.traffic_allocation_bp;
       });
       var running = funnel.ab_tests.find(function (t) { return t.status === 'running'; });
-      acknowledgeShares(stored, running ? running.revision : null);
+      return { shares: stored, revision: running ? running.revision : null${inspectorHost ? ", tag: funnel.shares_tag" : ""} };
     });
+  }
+  ${inspectorHost ? sharesSaveScript + `
+  // A refusal is about the shares as they stood; an unsure answer stays until the next press.
+  root.addEventListener('input', function (event) {
+    var line = root.querySelector('[data-ab-shares-line]');
+    if (event.target.hasAttribute('data-alloc-input') && line && line.textContent.indexOf('Save not confirmed') !== 0) sharesLine('');
+  });` : `function reconcileShares() {
+    return readShares().then(function (read) { acknowledgeShares(read.shares, read.revision); });
   }
   function saveAllocations() {
     if (saveAllocBtn.disabled) return Promise.resolve(false);
@@ -5097,7 +5256,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       saveAllocBtn.disabled = false;
       return saved;
     });
-  }
+  }`}
   if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { saveAllocations(); }); }
 
   var createExpBtn = byId('lg-create-experiment');
@@ -5644,10 +5803,12 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
   ${REFUSAL_SNIPPET}
   var refusedTheme = '';
+  var allStored = false; // every step of the last Save on top was answered with yes, none left out, whatever its line says
+  var showLater = false; // what is stored is shown once the field being typed in is left
   var typedIn = null; // a field with text its own change event has not taken yet
   var boxTyped = null; // a window of Connectors with something typed in it
   // What the running save sent, each setting with its value.
-  var sentFrame = {}, sentTheme = {}, sentVariant = {};
+  var sentFrame = {}, sentTheme = {}, pressedTheme = {}, sentVariant = {};
   var pressedFrame; // the layout as it stood at the press, with the paths changed by then
   function frameAtPress() {
     var at = pressedFrame;
@@ -5692,9 +5853,18 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     // A half-filled edit (+ New activity without its name) is left out there and counted by unread(); its field shows why.
     try { return !!(inspector && inspector.collectOwners && (inspector.collectOwners().length || inspector.unread && inspector.unread().length)); } catch (error) { return true; }
   }
-  function boxUnsaved(save) {
+  // One Save holds the connections and the Event plan: which of the two has something unsaved.
+  function connectorsPart(plan) {
+    return function (save) {
+      var parts = save.unsavedParts ? save.unsavedParts() : {};
+      return plan ? !!(parts.plan || save.cellUnsaved && save.cellUnsaved()) || boxUnsaved(save, true) : !!parts.connections || boxUnsaved(save, false);
+    };
+  }
+  function connectorsSaving() { var save = document.querySelector('[data-l11-save]'); return !!save.isSaving && save.isSaving(); }
+  function boxUnsaved(save, plan) {
     if (boxTyped && !boxTyped.hasAttribute('open')) { boxTyped = null; } // Done took it over, or Cancel threw it away
-    return !!boxTyped && !(save.boxSame && save.boxSame()) || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] :is(dialog,[data-l11-editor])[open] input[type="password"]'), function (key) { return !!key.value; });
+    if (plan) { return !!boxTyped && !boxTyped.matches('[data-l11-editor]') && !save.cellUnsaved; }
+    return !!boxTyped && boxTyped.matches('[data-l11-editor]') && !(save.boxSame && save.boxSame()) || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] :is(dialog,[data-l11-editor])[open] input[type="password"]'), function (key) { return !!key.value; });
   }
   // Every panel with a Save of its own, one row each: its name, whether something in it is unsaved now, whether its Save runs,
   // and a place for that Save. The bar's line, the dot behind the name and the question before leaving read these rows and the page's own flags.
@@ -5704,50 +5874,131 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     return { name: name, save: null, unsaved: function (drafts) { return !!owner && drafts.indexOf(owner) !== -1 || here(); },
       saving: function () { return here() && !!(busy ? busy() : button().disabled || button().ariaBusy === 'true'); } };
   }
+  // A place is named as its tab is called.
+  function tabName(key) { var tab = document.querySelector('.lg-qtab[data-tab="' + key + '"],[data-insp-screens] [data-insp-screen="' + key + '"]'); return tab && tab.textContent.trim() || key; }
+  // What the panel's own Save said goes when the page's Save is pressed: one Save, one line.
+  function hostLineGone() { var line = document.querySelector('[data-insp-host-status]'); if (line) { line.hidden = true; } }
+  // After a good Save the page shows what is stored now: what another window changed as well, under what is still unsaved here.
+  function showStored() {
+    var inspector = window.__LG_INSPECTOR__, target = saveTargetFunnelPublicId();
+    if (!inspector || !inspector.enqueue) { return; }
+    function read(part) {
+      return saveFetch('/api/admin/leadgen/funnels/' + encodeURIComponent(target) + '/' + part, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then(function (reply) { if (!reply.ok) { throw new Error(); } return reply.json(); });
+    }
+    function other(a, b) { return JSON.stringify(a || {}) !== JSON.stringify(b || {}); }
+    inspector.enqueue(function () {
+      return Promise.all([read('frame'), read('theme')]).then(function (stored) {
+        if (target !== saveTargetFunnelPublicId()) { return; }
+        if (typedIn) { showLater = true; return; }
+        if (other(stored[0].frame_config, frameState.frame_config)) {
+          acceptPageFrame(target, stored[0]);
+          if (root.refreshPageFrame) { root.refreshPageFrame(target, stored[0].frame_config); }
+          populateAllControls();
+        }
+        // A change waiting here belongs to the theme it was made on, never to the one another window put in its place.
+        var moved = ((stored[1].theme || {}).theme_id || '') !== ((targetThemeState.theme || {}).theme_id || '');
+        if (moved && (themeDirty || pageDrafts().some(function (item) { return item.owner === 'theme' || item.owner === 'funnel-theme'; }))) { return; }
+        if (other(stored[1].theme, targetThemeState.theme)) {
+          takeThemeReply(stored[1]);
+          if (inspector.acceptFunnelTheme) { inspector.acceptFunnelTheme(target, stored[1].theme); }
+          themeStored();
+        }
+      });
+    }).catch(function () {}).then(function () {
+      return variantPublicId && inspector.enqueue(function () { return readOverrides().then(function (stored) { if (!typedIn && !saveRunning) { takeOverrides(stored, storedOverrides); } }); });
+    }).catch(function () {}).then(function () {
+      return inspector.enqueue(function () { return target === saveTargetFunnelPublicId() && !typedIn && inspector.showStoredProgress && inspector.showStoredProgress(); });
+    }).catch(function () { /* What was saved is saved; the page shows the rest at the next reading. */ });
+  }
+  window.__lgShowStored = showStored;
   var panelRows = [
-    panelRow('Variables', '[data-l1-save]'),
-    panelRow('Pop-up rules', '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
-    panelRow('Connectors', '[data-l11-save]', function (save) { return save.cellUnsaved && save.cellUnsaved() || boxUnsaved(save) || save.unsaved && save.unsaved(); }, 'quote-area:connectors', function () { var save = document.querySelector('[data-l11-save]'); return !!save.isSaving && save.isSaving(); }),
-    panelRow('Flow', '[data-l12-save]', null, 'quote-area:flow'),
+    panelRow(tabName('dyn-variables'), '[data-l1-save]'),
+    panelRow(tabName('dyn-popups'), '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
+    panelRow(tabName('scr-connections'), '[data-l11-save]', connectorsPart(false), 'quote-area:connectors', connectorsSaving),
+    panelRow(tabName('scr-event-plan'), '[data-l11-save]', connectorsPart(true), 'quote-area:connectors:plan', connectorsSaving),
+    panelRow(tabName('dyn-flow'), '[data-l12-save]', null, 'quote-area:flow'),
     panelRow('Settings', '[data-funnel-settings-save]', function () { return window.__lgSettingsUnsaved && window.__lgSettingsUnsaved(); }),
-    panelRow('A/B shares', '#lg-save-allocations', function () {
+    panelRow(tabName('ab'), '#lg-save-allocations', function () {
       return Array.prototype.some.call(allocInputs(), function (input) { return Math.round(parseFloat(input.value) * 100) !== Math.round(parseFloat(input.getAttribute('value')) * 100); });
     }),
-    panelRow('Activation', '[data-save-activation]', function () {
+    panelRow(tabName('activation'), '[data-save-activation]', function () {
       return ${publish ? "hasSiteActivationDraft() || " : ""}Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
     }${publish ? ", '', function () { return publishBusy; }" : ""}),
     // The kinds and the custom styling under Look, Themes.
-    panelRow('Look', '[data-look-save],[data-lg-custom-styling-save]', function () {
+    panelRow(tabName('themes'), '[data-look-save],[data-lg-custom-styling-save]', function () {
       return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
     }, '', function () { return false; })
   ];
   function openPanels() {
     var inspector = window.__LG_INSPECTOR__, drafts = [];
-    try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).map(function (change) { return change.owner; }) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
+    try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).reduce(function (list, change) {
+      if (change.owner !== 'quote-area:connectors' || !change.paths || !change.paths.length) { return list.concat(change.owner); }
+      return list.concat(change.paths.map(function (path) { return change.owner + (/^plan\\b/.test(path) ? ':plan' : ''); }));
+    }, []) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
     return panelRows.filter(function (row) { return row.unsaved(drafts); });
   }
-  function panelsText(rows) {
+  function panelsText(rows, after) {
     var saving = rows.filter(function (row) { return row.saving(); }), open = rows.filter(function (row) { return saving.indexOf(row) === -1; });
-    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '.' + ' They have a Save of their own.' : '') +
+    var names = open.map(function (row) { return row.name; }).join(', ');
+    return (open.length && (after || open.length > 1) ? ' Unsaved: ' + names + '.' : open.length ? ' Unsaved changes in ' + names + '.' + ' They have a Save of their own.' : '') +
       saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
   }
   // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.
-  var panelsSaid = null;
+  var panelsSaid = null, barSaid = null, typingSaid = '';
+  var REFUSED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.';
+  // Everything the page's Save stores, as it stands now.
+  function barValues() {
+    var inspector = window.__LG_INSPECTOR__, drafts = [];
+    try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return [change.owner, change.record]; }) : []; } catch (error) { /* half filled */ }
+    return JSON.stringify([dirtyFrame(), dirtyTheme(), collectPayload(), drafts]);
+  }
+  // A refusal goes with the next change of any of them; the places named behind it stay.
+  function barGone() {
+    var line = byId('lg-quote-error');
+    if (!barSaid || saveRunning) return;
+    if (!line || line.hidden || line.textContent !== barSaid.text) { barSaid = null; return; }
+    if (barValues() === barSaid.values) return;
+    barSaid = null;
+    if (panelsSaid) panelsSaid.before = '';
+    else line.hidden = true;
+  }
+  var OWN_SAVE = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:flow'];
+  function pageDrafts() {
+    var inspector = window.__LG_INSPECTOR__;
+    try { return inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).filter(function (item) { return OWN_SAVE.indexOf(item.owner) === -1; }) : []; } catch (error) { return [error]; }
+  }
+  // The field is left and holds nothing unsaved: neither does the line, the dot or the question before leaving.
+  function typingGone() {
+    var line = byId('lg-quote-error');
+    if (!typingSaid || typedIn || saveRunning) return;
+    if (!line || line.hidden || line.textContent !== typingSaid) { typingSaid = ''; return; }
+    if (frameDirty || themeDirty || variantDirty || overridesDirty || pageDrafts().length) return;
+    typingSaid = '';
+    dirty = false;
+    if (panelsSaid) panelsSaid.before = '';
+    else line.hidden = true;
+  }
+  ['input', 'change', 'click', 'focusout'].forEach(function (kind) { document.addEventListener(kind, function () { if (barSaid || typingSaid) window.setTimeout(window.__lgPanelsSaid, 0); }); });
   window.__lgPanelsSaid = function () {
     var line = byId('lg-quote-error');
+    barGone();
+    typingGone();
     if (!panelsSaid || !line || line.hidden || line.textContent !== panelsSaid.text) { panelsSaid = null; return; }
     var open = openPanels(), rows = panelsSaid.rows.filter(function (row) { return open.indexOf(row) !== -1; });
-    var text = (panelsSaid.before + panelsText(rows)).trim();
+    var text = (panelsSaid.before + panelsText(rows, panelsSaid.before)).trim();
     if (text === panelsSaid.text) return;
     panelsSaid = { before: panelsSaid.before, rows: rows, text: text };
+    if (barSaid) barSaid.text = text;
+    if (typingSaid) typingSaid = text;
     line.textContent = text;
     line.hidden = !text;
   };
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
-    var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:flow'];
-    var labels = { frame: 'Page frame', 'quote-area:progress': 'Progress', theme: 'Theme', 'funnel-theme': 'Funnel theme',
+    var except = OWN_SAVE;
+    var labels = { frame: tabName('templates'), 'quote-area:progress': 'Progress', theme: tabName('themes'), 'funnel-theme': tabName('themes'),
       'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name' };
     var failed = [];
     var themeConflict = '';
@@ -5762,8 +6013,8 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       return inspector && inspector.unread ? inspector.unread().filter(function (item) { return except.indexOf(item.owner) === -1; }) : [];
     }
     function notice(id, text) {
-      // A lost connection, in the browsers' own words.
-      text = text.replace(/Failed to fetch|Load failed|NetworkError when attempting to fetch resource[.]?/g, '${SAVE_TIMEOUT}');
+      // A lost connection, in the browsers' own words or ours.
+      if (/Failed to fetch|Load failed|NetworkError when attempting to fetch/.test(text) || text === '${SAVE_TIMEOUT}') text = UNSURE;
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
@@ -5780,11 +6031,13 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           var name = labels[change.owner] || 'Settings';
           if (names.indexOf(name) === -1) names.push(name);
         });
-        if (frameDirty) names.push('Templates layout');
-        if (themeDirty) names.push('Templates theme');
-        if (variantDirty || overridesDirty) names.push('Variant');
+        var named = function (name) { if (names.indexOf(name) === -1) names.push(name); };
+        var groups = overridesDirty ? changedSince(storedOverrides, workingOverrides).concat(Object.keys(storedOverrides).filter(function (group) { return !(group in workingOverrides); })) : [];
+        if (frameDirty || groups.some(function (group) { return group !== 'theme'; })) named(tabName('templates'));
+        if (themeDirty || groups.indexOf('theme') !== -1) named(tabName('themes'));
+        if (variantDirty) named('Settings');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length && text !== refusedTheme && text !== refusedPlace) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED && text !== UNSURE) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // These stand beside their fields under Name (board-ab-editor.ts).
       ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });
@@ -5793,7 +6046,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       var open = text === refusedTheme ? [] : openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
       if (open.length) {
         id = 'lg-quote-error';
-        text = (before + panelsText(open)).trim();
+        text = (before + panelsText(open, before)).trim();
       }
       panelsSaid = open.length ? { before: before, rows: open, text: text } : null;
       if (id === 'lg-quote-ok' && window.__lgPagesUnsaved && window.__lgPagesUnsaved()) {
@@ -5801,6 +6054,8 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (!text) return;
       }
       showMsg(id, text);
+      typingSaid = id === 'lg-quote-error' && text.indexOf('the field you are typing in') !== -1 ? text : '';
+      barSaid = before === REFUSED || before === refusedPlace && refusedPlace ? { text: text, values: barValues() } : null;
     }
     function checkTarget() {
       if (funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
@@ -5823,7 +6078,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           }
           return true;
         });
-        if (errors.length) throw new Error(errors.map(function (failure) { return failure.message; }).join(' '));
+        if (errors.length) throw new Error(errors.map(function (failure) { return inspector.lookRefused && inspector.lookRefused(failure) ? 'Not saved. Try again.' : failure.message; }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
         if (themeConflict || (report.saved || []).some(function (owner) { return owner === 'theme' || owner === 'funnel-theme'; })) renewFrame = true;
         checkTarget();
       });
@@ -5846,20 +6101,19 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           if (reply.status === 412 && headers) return { ok: false, status: 412, body: saved };
           if (!reply.ok) {
             if (/\\/theme$/.test(url)) {
-              refusedTheme = refusalText(saved) || (reply.status < 500 && saved && saved.error) || NOT_SAVED;
-              var refusal = new Error(refusedTheme);
+              refusedTheme = reply.status < 500 ? refusalText(saved) || REFUSED : '';
+              var refusal = new Error(refusedTheme || UNSURE);
               refusal.status = reply.status;
               throw refusal;
             }
-            var place = /\\/frame$/.test(url) && root.elementRefused ? root.elementRefused(saved) : '';
+            var place = reply.status < 500 && /\\/frame$/.test(url) && root.elementRefused ? root.elementRefused(saved) : '';
             if (place) {
               refusedPlace = place;
               var unsaved = new Error(place);
               unsaved.status = reply.status;
               throw unsaved;
             }
-            var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
-            var error = new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
+            var error = new Error(reply.status < 500 ? REFUSED : UNSURE);
             error.status = reply.status;
             throw error;
           }
@@ -5896,8 +6150,10 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       // paths (including resets) to the same funnel's latest theme.
       var url = funnelBase + '/theme';
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
-      return themeTurn(function () { return saveFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
+      var stored = '', tries = 0;
+      function write() { return saveFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Look-Version': '1' } }).then(function (reply) {
         if (!reply.ok) throw new Error(unreadable);
+        stored = reply.headers.get('ETag') || '';
         return reply.json();
       }).then(function (body) {
         if (!body || body.theme === undefined) throw new Error(unreadable);
@@ -5910,36 +6166,53 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           return reply.json();
         }).then(function (preset) {
           if (!preset || !preset.item) throw presetLoadError();
-          // The funnel's own settings sit beside the preset reference. Keep
-          // the groups that use the same names on an inline theme.
-          var own = body.own || {}, inline = {};
-          ['button_defaults', 'card_defaults', 'scales', 'dyn'].forEach(function (key) {
-            if (own[key]) { inline[key] = own[key]; delete own[key]; }
-          });
-          if (own.typography && own.typography.size) {
-            inline.typography = { size: own.typography.size };
-            delete own.typography.size;
-          }
-          return deepMerge(askBeforePresetCopy(deepMerge(preset.item, own)), inline);
+          return ownOverPreset(preset.item, body.own, askBeforePresetCopy);
         });
       }).then(function (merged) {
         checkTarget();
-        sentTheme = dirtyTheme();
-        Object.keys(themeDirtyPaths).forEach(function (path) {
-          var value = getPath(workingTheme, path);
-          if (value === undefined) clearPath(merged, path);
+        // As it stood at the press. What the automatic write stored since then is no longer in the list, and stays.
+        sentTheme = {};
+        Object.keys(pressedTheme).forEach(function (path) {
+          if (!themeDirtyPaths[path]) return;
+          var value = sentTheme[path] = pressedTheme[path];
+          if (value === null) clearPath(merged, path);
           else setPath(merged, path, value);
         });
         if (workingTheme.version) merged.version = workingTheme.version;
-        return put(url, { theme_json: merged }).then(function (res) {
+        var headers = { 'content-type': 'application/json', Accept: 'application/json', 'X-Look-Version': '1' };
+        if (stored) headers['If-Match'] = stored;
+        return put(url, { theme_json: merged }, headers).then(function (res) {
+          // Stored by another window since the reading: read again, and only this window's own settings go on top.
+          if (res.status === 412) {
+            if (++tries < 5) return write();
+            throw new Error('${CHANGED_ELSEWHERE}');
+          }
           if (inspector && inspector.acceptFunnelTheme) {
             inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
           }
           return res;
         });
-      }); });
+      }); }
+      return themeTurn(write);
     }
-    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice };
+    // The version's own settings are stored as one: read again, and only what was changed here goes on top.
+    var overridesNow = null;
+    function version() {
+      var url = '/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId);
+      if (!('frame_overrides_json' in sentVariant)) return put(url, sentVariant);
+      var from = deepClone(storedOverrides);
+      function write() {
+        return readOverrides().then(function (stored) {
+          overridesNow = putChanges(deepClone(stored), from, sentVariant.frame_overrides_json || {});
+          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow }));
+        });
+      }
+      return inspector && inspector.enqueue ? inspector.enqueue(write) : write();
+    }
+    function versionStored() { if (overridesNow) takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
+    // The theme step is left out when another window put the funnel on another theme.
+    function allTaken() { return !themeConflict; }
+    return { allTaken: allTaken, settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
   }
   ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
@@ -5966,16 +6239,36 @@ ${inspectorHost ? `    typedIn = el;
 ` : ""}    markDirty();
   }
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
-  root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
-${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
+  root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedOut();" : ""} });
+${inspectorHost ? `  function typedOut() {
+    typedIn = null;
+    if (showLater) { showLater = false; showStored(); }
+  }
+  root.addEventListener('focusout', typedOut);
 ` : ""}  ${inspectorHost ? `// Whether anything here is unsaved: the question before leaving and the dot behind the name both ask this.
   function anythingUnsaved() {
     return (window.__lgPagesUnsaved && window.__lgPagesUnsaved()) || saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty || openPanels().length > 0;
   }
   window.__lgUnsaved = anythingUnsaved;
+  // Another funnel picked while something is unsaved (Themes, Templates). Leaving loads the page anew on that funnel: nothing of here goes along.
+  // One question is enough: while the page goes, no other part of it asks again (first at the window, so before all of them).
+  // Until it is gone nothing on it can be pressed: what stands here belongs to the funnel before.
+  var leaving = false;
+  window.addEventListener('beforeunload', function (e) { if (leaving) { e.stopImmediatePropagation(); } }, true);
+  window.__lgLeaveFor = function (funnel) {
+    (${confirmEs5})({ title: 'Leave without saving?', body: 'Your changes here are not saved.', confirm: 'Leave', cancel: 'Stay' }).then(function (yes) {
+      if (!yes) { return; }
+      var before = lgHashParam('funnel');
+      leaving = document.body.inert = true;
+      lgSetHashParam('funnel', funnel);
+      window.location.reload();
+      // Still here (the loading was stopped, or no answer): the funnel this page was drawn for, and its question, again.
+      window.setTimeout(function () { leaving = document.body.inert = false; lgSetHashParam('funnel', before); }, 20000);
+    });
+  };
   ` : ""}window.addEventListener('beforeunload', function (e) {${inspectorHost ? "" : `
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);`}
-    if (${inspectorHost ? "anythingUnsaved()" : `dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}`}) { e.preventDefault(); e.returnValue = ''; return ''; }
+    if (${inspectorHost ? "!leaving && anythingUnsaved()" : `dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}`}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
@@ -6827,24 +7120,24 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
       reloadPage();
     }${noAnswer});
   }
-  function setDefaultFunnel(pub) {
+  ${inspectorHost ? boardSaveScript : `function setDefaultFunnel(pub) {
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/default-funnel', { funnel_id: pub }).then(function (res) {
       if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
     }${noAnswer});
-  }
-  function moveFunnel(pub, dir) {
+  }`}
+  function moveFunnel(pub, dir) {${inspectorHost ? "\n    boardSave('order', pub, function () {" : ""}
     var fs = orderedFunnels(); var idx = -1; var i;
     for (i = 0; i < fs.length; i++) { if (fs[i].public_id === pub) { idx = i; break; } }
-    if (idx < 0) { return; }
+    if (idx < 0) { return${inspectorHost ? " null" : ""}; }
     var to = dir === 'left' ? idx - 1 : idx + 1;
-    if (to < 0 || to >= fs.length) { return; }
+    if (to < 0 || to >= fs.length) { return${inspectorHost ? " null" : ""}; }
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
     var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
-    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
+    ${inspectorHost ? "return order; });" : `req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
       if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
-    }${noAnswer});
+    }${noAnswer});`}
   }
   // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
   function renderGuard(blockers, title, remove${inspectorHost ? ", again" : ""}) {

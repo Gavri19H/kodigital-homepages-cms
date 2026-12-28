@@ -1660,7 +1660,6 @@ const TOP_PREVIEW = `  (function () {
 
 // The funnel editor's one list of saved templates. Every request ends as saved, refused (4xx) or unsure (5xx, no answer, no JSON).
 const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.', GONE = 'This template is gone. Reload the page.', NOT_LOADED = 'Templates not loaded. Reload the page.';
-  var SAVE_FIRST = 'Save first, then pick another funnel.';
   var confirmStep = ${confirmEs5};
   var quoteFunnels = [];       // the quote's funnels with their versions, as last read
   var listSeq = 0, quoteSeq = 0;
@@ -1987,13 +1986,6 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       if (ev.target.closest('[data-template-view="layout"]')) { loadTemplates(true); loadQuoteDefaultTemplate(); }
     });
     byId('lg-tpl-section-select').addEventListener('change', renderCanvasPreview);
-    // "Save first" goes with the next change and with Save; before the list's own handler, which may say it again.
-    ['input', 'change', 'click'].forEach(function (type) {
-      document.addEventListener(type, function (ev) {
-        if (type === 'click' && !(ev.target.closest && ev.target.closest('#lg-variant-save,[data-insp-host-save]'))) { return; }
-        if (byId('lg-tpl-bar-error').textContent === SAVE_FIRST) { hideError('lg-tpl-bar-error'); }
-      }, true);
-    });
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') { return; }
       ['apply', 'ab'].forEach(function (name) {
@@ -4070,7 +4062,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
       // Another funnel takes the place of what is typed here.
       if (window.__lgUnsaved && window.__lgUnsaved()) { // asked itself: the dot follows a little later
         el.value = targetFunnelPublicId();
-        tplSay(SAVE_FIRST);
+        window.__lgLeaveFor(next);
         return;
       }` : ""}
       lgSetHashParam('funnel', next);

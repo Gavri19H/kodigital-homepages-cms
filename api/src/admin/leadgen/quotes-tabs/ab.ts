@@ -191,7 +191,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     <div id="lg-ab-variant-list" class="lg-alloc-list">${allocRows || `<p class="form-help">No variants.</p>`}</div>
     <p class="lg-alloc-summary" role="status">Total <strong data-alloc-sum>${totalBp / 100} %</strong> <span data-alloc-sum-note class="form-help">${totalBp === 10000 ? "✓" : "(must equal 100 % to start)"}</span></p>
     <div class="toolbar">
-      <button type="button" id="lg-save-allocations" class="btn btn-primary">Save allocations</button>
+      <button type="button" id="lg-save-allocations" class="btn btn-primary"${builder ? ` data-shares-tag="${escapeHtml(funnel?.shares_tag ?? "")}"` : ""}>Save allocations</button>${builder ? '<p class="form-help" data-ab-shares-line role="status" hidden></p>' : ""}
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>
       ${lifecycle}
     </div>${winnerNote}${waitingNote}

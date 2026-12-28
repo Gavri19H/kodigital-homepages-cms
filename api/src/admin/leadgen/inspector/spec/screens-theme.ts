@@ -1229,6 +1229,7 @@ function themeLibraryClientScript(): string {
         page.appendChild(out);
       }
       out.textContent = text || ''; out.hidden = !text;
+      if (page === templatesPage) out.toggleAttribute('data-theme-refused', /^(Not saved|Save not confirmed)[.]/.test(text || ''));
     }
     function options(input, items, current, empty) {
       input.textContent = '';
@@ -1257,18 +1258,24 @@ function themeLibraryClientScript(): string {
       button.type = 'button'; button.className = 'btn btn-sm btn-outline'; button.textContent = caption;
       button.addEventListener('click', run); parent.appendChild(button);
     }
+    // Never the server's own words: refused, or nobody knows (no answer, or from 500 on). A sentence of ours stands as it is.
+    function templateWords(error) {
+      if (error.refused) return 'Not saved. Try again.';
+      return error.refused === false || error.name !== 'Error' ? 'Save not confirmed. Try again.' : error.message;
+    }
     // identity: what the press belongs to, when the page behind it could not be read again.
     function safe(page, run, identity) {
       if (page.themeScreenBusy) return;
       page.themeScreenBusy = true;
       var generation = epoch;
+      if (page === templatesPage) status(page, ''); // what the pick before said
       return Promise.resolve(pendingRead).then(function () {
         if (page.hidden || generation !== epoch) return;
         if ((identity || boundTarget) !== JSON.stringify(target())) return loadPage(page, false);
         return run();
       }).catch(function (error) {
         if (generation === epoch) {
-          status(page, error.message || 'Could not complete the change.');
+          status(page, page === templatesPage ? templateWords(error) : error.message || 'Could not complete the change.');
           if (page === templatesPage) paintTemplates(); else paintLibrary();
         }
       }).then(function () { page.themeScreenBusy = false; });
@@ -1357,11 +1364,11 @@ function themeLibraryClientScript(): string {
         }
         return request(path, 'POST', body, draft.revision).then(function (saved) {
           if (draft.undo_after) park(null);
-          return offerUndo(saved && saved.undo && 'Template applied. ', saved && saved.undo);
+          return offerUndo(saved && saved.undo ? 'Template applied. ' : 'Saved.', saved && saved.undo);
         }, function (error) {
           if (error.refused) { park(earlier); throw error; }
           // The page may not be readable now either; the sentence and the way back stand all the same.
-          return offerUndo('The answer did not arrive, so the template may or may not be applied. ', draft.undo_after, true);
+          return offerUndo('Save not confirmed. Try again. ', draft.undo_after, true);
         });
       }).finally(paintTemplates);
     }
@@ -1622,7 +1629,10 @@ function themeLibraryClientScript(): string {
         if (!quiz) return;
         var row = byId(savedTemplates, value);
         if (row ? row.public_id === quiz.default_template_id : !quiz.default_template_id) return;
-        return request('/quotes/' + encodeURIComponent(quiz.public_id), 'PATCH', { default_template_id: row ? row.id : null }).then(refresh);
+        return request('/quotes/' + encodeURIComponent(quiz.public_id), 'PATCH', { default_template_id: row ? row.id : null }).then(refresh).then(function () {
+          var out = templatesPage.querySelector('[data-theme-screen-status]');
+          if (out.hidden) status(templatesPage, 'Saved.'); // unless the reading after it failed: that line stands
+        });
       });
       inspector.action('frame-template-scope', function (ctx) { templateScope = ctx.caption; paintTemplates(); });
       inspector.action('frame-template-dialog', function (ctx) {

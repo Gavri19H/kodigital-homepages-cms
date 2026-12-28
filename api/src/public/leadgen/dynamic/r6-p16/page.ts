@@ -1,6 +1,7 @@
 import { leadgenStandalonePageShell, useInspectorV2, type UiContext } from "../../../../admin/leadgen/ui";
 import { CATALOGUE } from "../../../../admin/leadgen/inspector/catalogue.generated";
 import { choices, control, enc, field, h, inInspector, scopeFor, screens, selectScript, table, type PageBody, type Screen } from "./context";
+import { focusScript } from "../../../../admin/leadgen/inspector/widgets/r6/p16-bindings";
 import { rulesPage } from "./rules";
 import { mappingPage } from "./mapping";
 import { connectionsPage } from "./connections";
@@ -15,6 +16,10 @@ main.p16{max-width:64rem;margin:auto;padding:clamp(12px,3vw,30px);overflow-wrap:
 .p16 .lg-rb-row{margin:.6rem 0}.p16 .lg-rb-value,.p16 .lg-rb-from,.p16 .lg-rb-to{width:auto}
 .p16 .p16-radio{display:inline-flex;align-items:center;gap:.25rem;margin:0 .65rem .3rem 0}.p16 pre{white-space:pre-wrap}
 .p16 .p16-error{color:var(--c-danger,#a11)}.p16 a{overflow-wrap:anywhere}`;
+
+const refusal = `
+.p16 #p16-rule-status.p16-error{margin:0 0 4px;font-size:11.5px;font-weight:600;line-height:1.45;color:#C0392B}
+.p16 #p16-rule .table-actions button{scroll-margin:6px}`;
 
 export async function editorPage(c: UiContext): Promise<Response> {
   const screen = c.req.param("screen") as Screen;
@@ -65,5 +70,6 @@ export async function editorPage(c: UiContext): Promise<Response> {
   const content = '<main class="p16" data-p16-screen="' + h(screen) + '">'
     + (back && !c.req.query("embedded") ? '<a href="' + h(back) + '">← Back to the editor</a>' : "")
     + "<h1>" + h(entry.name) + "</h1>" + navigation + body.html + "</main>";
-  return c.html(leadgenStandalonePageShell({ builder, content, styles, scripts: selectScript + "\n" + (body.script ?? "") }));
+  return c.html(leadgenStandalonePageShell({ builder, content, styles: builder ? styles + refusal : styles, scripts: selectScript + "\n" + (body.script ?? "")
+    + (builder && screen === "scr-funnel-offer-rules" ? focusScript : "") }));
 }

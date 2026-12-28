@@ -10,6 +10,7 @@
 // escapeHtml-escaped; the editor carries an unsaved-changes guard. The tab path
 // is SINGULAR /admin/leadgen/auction (01 §5.2) driving the plural /auctions API.
 
+import { bannerTag, bucketOrderTag, bucketTag, offersTag, ruleTag, SEND_TAGGED, settingsTag, shownSettings } from "./auction-tags";
 import { editorFontFaces } from "./builder-design";
 import { listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
 import {
@@ -2093,6 +2094,8 @@ function auctionEditorHtml(
     canPickCappedOffer?: boolean;
     // FULL-FN (C-27): the screens' host plus the split list's own pieces.
     native?: { host: string; list: string; styles: string; scripts: string };
+    tags?: Record<string, string>;
+    shown?: Record<string, unknown>;
   } = {},
 ): string {
   const bucketsView = extra.buckets ?? null;
@@ -2139,7 +2142,9 @@ function auctionEditorHtml(
   <p id="lg-auction-ok" class="alert alert-success" hidden role="status"></p>
   ${subtabs}
   ${panels}
-  <script type="application/json" id="lg-auction-data">${auctionDataBlob(a)}</script>
+  <script type="application/json" id="lg-auction-data">${auctionDataBlob(a)}</script>${extra.native ? `
+  <script type="application/json" id="lg-auction-tags">${JSON.stringify(extra.tags ?? {})}</script>` : ""}${extra.native && extra.shown ? `
+  <script type="application/json" id="lg-auction-shown">${JSON.stringify(extra.shown).replace(/</g, "\\u003c")}</script>` : ""}
   ${simBuckets.length > 0 ? `<script type="application/json" id="lg-bk-data">${bucketsDataBlob(simBuckets)}</script>` : ""}
 </div>${extra.native ? extra.native.list : ""}`;
 
@@ -2255,6 +2260,16 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
   const requestedQuote = relocatedQuotes.find((q) => q.public_id === quoteParam);
   const defaultQuotePublicId = (requestedQuote ?? attributedQuote)?.public_id ?? null;
 
+  // What this window shows: each Save sends the tag of its own record.
+  const tags: Record<string, string> = {
+    settings: await settingsTag(a),
+    ...(offersRes.ok && { offers: await offersTag(participating) }),
+    ...(bannerRes.ok && { banner: await bannerTag(bannerRes.body) }),
+    order: await bucketOrderTag(buckets),
+  };
+  for (const rule of rulesRes.ok ? rulesRes.body.items : []) tags[`rule:${rule.public_id}`] = await ruleTag(rule);
+  for (const bucket of buckets) tags[`bucket:${bucket.public_id}`] = await bucketTag(bucket);
+
   const banner: BannerConfig = bannerRes.ok ? bannerRes.body : { auction_id: a.id, mode: "automatic", field_map_json: {}, banner_config_json: null };
 
   return c.html(
@@ -2279,6 +2294,11 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
         backPath: funnelBackPath(c.req.query("back"), c.req.url),
         canPickCappedOffer,
         native: useInspectorV2(c) ? await nativeSplitHost(c, a) : undefined,
+        tags,
+        shown: {
+          "traffic-split": shownSettings(a),
+          ...(bannerRes.ok && { "offer-banner": { banner_config_json: bannerRes.body.banner_config_json ?? null } }),
+        },
       },
     ),
   );
@@ -2343,7 +2363,7 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
   function byId(id) { return document.getElementById(id); }
   function showMsg(id, text, ok) { var el = byId(id); if (el) { el.textContent = text; el.hidden = false; el.className = ok ? 'alert alert-success' : 'alert alert-error'; } }
   function hide(id) { var el = byId(id); if (el) { el.hidden = true; } }
-  function val(id) { var el = byId(id); return el ? (el.value || '') : ''; }
+${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ? (el.value || '') : ''; }
   function numVal(id) { var v = val(id).trim(); if (v === '') { return null; } var n = Number(v); return isFinite(n) ? n : null; }
   function isChecked(id) { var el = byId(id); return el ? !!el.checked : false; }
   function setHidden(sel, hidden) { var el = root.querySelector(sel); if (el) { if (hidden) { el.setAttribute('hidden', 'hidden'); } else { el.removeAttribute('hidden'); } } }
@@ -2427,7 +2447,7 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
       click_behavior: val('lg-a-click') || 'keep'
     };
     hide('lg-auction-error'); hide('lg-auction-ok');
-    fetch(apiBase, {
+    ${builder ? "sendTagged('settings', " : "fetch("}apiBase, {
       method: 'PATCH', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(payload)
@@ -2653,7 +2673,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     var offers = participatingOffers();
     var submitted = JSON.stringify(offers);
     if (submitted === savedOffers) return Promise.resolve();
-    savingOffers = ` : ""}fetch(apiBase + '/offers', {
+    savingOffers = ` : ""}${builder ? "sendTagged('offers', " : "fetch("}apiBase + '/offers', {
       method: 'PUT', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ offers: offers })
@@ -3033,7 +3053,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (editing && editingMissing.length > 0 && !window.confirm('Offer ' + editingMissing.join(', ') + ' no longer runs in this auction. Save without it?')) { return; }
     var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
     if (ruleAddBtn) { ruleAddBtn.disabled = true; }
-    fetch(url, {
+    ${builder ? "sendTagged(editing ? 'rule:' + editingRuleId : 'rule', " : "fetch("}url, {
       method: editing ? 'PATCH' : 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(payload)
@@ -3062,7 +3082,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (toggleId) {
       var turnOn = el.getAttribute('data-rule-enabled') !== '1';
       el.disabled = true;
-      fetch(apiBase + '/rules/' + encodeURIComponent(toggleId), {
+      ${builder ? "sendTagged('rule:' + toggleId, " : "fetch("}apiBase + '/rules/' + encodeURIComponent(toggleId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ enabled: turnOn })
@@ -3070,16 +3090,19 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
         .then(function (res) {
           if (res.ok) { dirty = false; window.location.reload(); return; }
           el.disabled = false;
-          showMsg('lg-a-rules-msg', errorText(res.body, 'Could not change the rule.'), false);
+          showMsg('lg-a-rules-msg', errorText(res.body, 'Could not change the rule.'), false);${builder ? "\n          focusBack(el, 0);" : ""}
         });
       return;
     }
     var delId = el.getAttribute('data-delete-rule');
     if (delId) {
       if (!window.confirm('Delete this rule?')) { return; }
-      fetch(apiBase + '/rules/' + encodeURIComponent(delId), {
+      ${builder ? "sendTagged('rule:' + delId, " : "fetch("}apiBase + '/rules/' + encodeURIComponent(delId), {
         method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-      }).then(function () { dirty = false; window.location.reload(); });
+      }).then(${builder ? `function (r) {
+        if (r.status === 412) { return r.json().then(function (j) { showMsg('lg-a-rules-msg', errorText(j, ''), false); }); }
+        dirty = false; window.location.reload();
+      }` : "function () { dirty = false; window.location.reload(); }"});
     }
   });
 
@@ -3138,7 +3161,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
         shares.push(one);
       }
       shareSave.disabled = true;
-      fetch(apiBase + '/buckets/' + encodeURIComponent(data.bucket || ''), {
+      ${builder ? "sendTagged('bucket:' + data.bucket, " : "fetch("}apiBase + '/buckets/' + encodeURIComponent(data.bucket || ''), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ shares: shares })
@@ -3146,10 +3169,10 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
         .then(function (res) {
           shareSave.disabled = false;
           if (res.ok) { dirty = false; window.location.reload(); return; }
-          showMsg('lg-s-msg', errorText(res.body, 'Save failed.'), false);
+          showMsg('lg-s-msg', errorText(res.body, 'Save failed.'), false);${builder ? "\n          focusBack(shareSave, 0);" : ""}
         }, function () {
           shareSave.disabled = false;
-          showMsg('lg-s-msg', 'Save failed. Check your connection and try again.', false);
+          showMsg('lg-s-msg', 'Save failed. Check your connection and try again.', false);${builder ? "\n          focusBack(shareSave, 0);" : ""}
         });
     });
   }
@@ -3175,11 +3198,14 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (!el) { if (text) { window.alert(text); } return; }
     el.textContent = text || '';
     el.hidden = !text;
-  }
+${builder ? `    if (text && el.scrollIntoView) { el.style.scrollMargin = '12px'; el.scrollIntoView({ block: 'nearest' }); } // it stands under all the Buckets
+` : ""}  }
   function bkSend(method, path, body) {
     var init = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
     if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
-    return fetch(apiBase + path, init).then(function (r) {
+${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucket.
+    var one = path.split('/')[2] || '';
+` : ""}    return ${builder ? "sendTagged(one === 'order' ? 'order' : 'bucket:' + decodeURIComponent(one), " : "fetch("}apiBase + path, init).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
     });
   }
@@ -3189,10 +3215,10 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     bkSend(method, path, body).then(function (res) {
       if (res.ok) { goToBuckets(); return; }
       if (btn) { btn.disabled = false; }
-      bkListMsg(errorText(res.body, failText));
+      bkListMsg(errorText(res.body, failText));${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
       if (btn) { btn.disabled = false; }
-      bkListMsg(failText);
+      bkListMsg(failText);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     });
   }
 
@@ -3407,10 +3433,10 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     bkSend(bkEditing ? 'PATCH' : 'POST', bkEditing ? '/buckets/' + encodeURIComponent(bkEditing) : '/buckets', payload).then(function (res) {
       if (res.ok) { goToBuckets(); return; }
       if (btn) { btn.disabled = false; }
-      bkShowErrors(res.body);
+      bkShowErrors(res.body);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
       if (btn) { btn.disabled = false; }
-      bkError('form', "Couldn't save. Check your connection and try again.");
+      bkError('form', "Couldn't save. Check your connection and try again.");${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     });
   }
   var bkSaveBtn = byId('lg-bk-save');
@@ -3508,7 +3534,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     }
     payload.banner_config_json = config;
     // Resolves with '' once the server has said yes, else with the reason (native-host.ts).
-    return fetch(apiBase + '/banner', {
+    return ${builder ? "sendTagged('banner', " : "fetch("}apiBase + '/banner', {
       method: 'PUT', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(payload)

@@ -334,14 +334,36 @@ export function themePresetResolveSnippet(newerNames = false): string {
  *  without a saved theme in it (Base design) there is nothing the values could stand beside, so they go or nothing does.
  *  themeOnVersion gives the save that puts one version on a theme: read again, everything else the version holds stays.
  *  Both leave the way back in themeStep; offerUndo puts it as a button into the message that says it is applied. */
-/** The quote page's theme saves go one after the other: each reads the theme the one before it stored. */
+/** The quote page's theme saves go one after the other, in the page's one queue: each reads the theme the one before it stored. */
 export function themeTurnSnippet(): string {
   return `
   function themeTurn(run) {
-    var turn = window.__lgThemeTurn ? window.__lgThemeTurn.then(run) : run();
+    var inspector = window.__LG_INSPECTOR__;
+    function queued() { return inspector && inspector.enqueue ? inspector.enqueue(run) : run(); }
+    var turn = window.__lgThemeTurn ? window.__lgThemeTurn.then(queued) : queued();
     var over = turn.then(function () {}, function () {}).then(function () { if (window.__lgThemeTurn === over) { window.__lgThemeTurn = null; } });
     window.__lgThemeTurn = over;
     return turn;
+  }
+  // The funnel's own settings sit beside the preset reference. Keep the groups that use the same names on an inline
+  // theme. copy(record) gives that inline theme, or a promise of it.
+  function ownOverPreset(item, itsOwn, copy) {
+    function over(base, patch) {
+      Object.keys(patch).forEach(function (key) {
+        var value = patch[key], both = [value, base[key]].every(function (part) { return part && typeof part === 'object' && !Array.isArray(part); });
+        if (both) { over(base[key], value); } else { base[key] = value; }
+      });
+      return base;
+    }
+    var own = JSON.parse(JSON.stringify(itsOwn || {})), inline = {};
+    ['button_defaults', 'card_defaults', 'scales', 'dyn'].forEach(function (key) {
+      if (own[key]) { inline[key] = own[key]; delete own[key]; }
+    });
+    if (own.typography && own.typography.size) {
+      inline.typography = { size: own.typography.size };
+      delete own.typography.size;
+    }
+    return Promise.resolve(copy(over(item, own))).then(function (theme) { return over(theme, inline); });
   }`;
 }
 

@@ -14,6 +14,7 @@ import { productOfferHost } from "./product-offer-host";
 //   - after an inspector write, the page's own (now hidden) inputs for that key are set to the saved value, so a later
 //     save of the page's own form never sends an older value back.
 // The emergency fallback (?inspector=1) omits this host.
+import { CHANGED_ELSEWHERE } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { PRICE_BOX, REFUSED_BOX } from "../box-limits";
 import { builderCount } from "../builder-design";
@@ -931,8 +932,31 @@ function nativeAfterHostScript(page: NativePage): string {
   // The lead offer's row is written by the panel and by the older form. Edited in both, it is one request: the form
   // collects while its own inputs hold the panel's edits, and gets them back at once, so a refusal leaves no trace.
   // What it sends can be refused after the row is stored: then the inputs and the panel take what was sent as stored.
-  inspector.saveWithPageForm = function (owner, body, paths) {
-    var form = owner === 'lead-offer' && legacyDirty && document.querySelector(formSelector);
+${page === "traffic-split" ? `  // The panel's fields show the values the tags of this window were made of, not a newer reading.
+  var addRecords = inspector.records;
+  inspector.records = function (owner, provider) {
+    var shown = root && root.shownRecords && root.shownRecords[owner];
+    var read = provider && provider.read;
+    if (shown && read) provider.read = function () {
+      return read().then(function (record) { return record && Object.assign({}, record, JSON.parse(JSON.stringify(shown))); });
+    };
+    return addRecords.apply(this, arguments);
+  };
+` : ""}  inspector.saveWithPageForm = function (owner, body, paths) {
+${page === "traffic-split" ? `    // An auction in two windows: with the tag of what this window showed (auction-tags.ts).
+    if (root && root.sendTagged && (owner === 'traffic-split' || owner === 'offer-banner')) {
+      var settings = owner === 'traffic-split';
+      return root.sendTagged(settings ? 'settings' : 'banner', root.auctionApi + (settings ? '' : '/banner'), {
+        method: settings ? 'PATCH' : 'PUT', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (json) {
+          var reasons = !res.ok && json && json.fields ? Object.keys(json.fields).map(function (key) { return json.fields[key]; }).join(' ') : '';
+          if (!res.ok) throw new Error(reasons || (json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').'));
+          return json;
+        });
+      });
+    }
+` : ""}    var form = owner === 'lead-offer' && legacyDirty && document.querySelector(formSelector);
     if (!form) return null;
     var button = legacySave();
     var before = Array.prototype.map.call(form.querySelectorAll('input, select, textarea'), function (el) {
@@ -991,7 +1015,16 @@ function nativeAfterHostScript(page: NativePage): string {
       var own = hostStatus && sends && sends.ownLines && report.failed.filter(function (failure) { return sends.ownLines.indexOf(failure.message) !== -1; })[0];
       if (own) sends.showElsewhere(hostStatus, own.message);
       return report;
-    });
+    })${page === "traffic-split" ? `.then(function (report) {
+      // Another window's change is said once, in its own words.
+      var changed = ${JSON.stringify(CHANGED_ELSEWHERE)};
+      if (hostStatus && report.failed.some(function (failure) { return failure.message === changed; })) {
+        var rest = hostStatus.textContent.split('Could not save offers: ' + changed).join('').split('Could not save: ' + changed).join('');
+        say((rest.trim() + ' ' + changed).trim());
+        hostStatus.setAttribute('role', 'alert');
+      }
+      return report;
+    })` : ""};
   };
   // A window of the page's own editor (moved into the panel) opened from any tab, e.g. a list row's Delete: show the
   // tab and the groups that hold it, so it is never opened out of sight.
