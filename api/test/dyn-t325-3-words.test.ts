@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { calm, changeOne, chosen, goTo, hear, inventory, isWrite, lines, list, openStage, ownSave, picture, planted, press, row, say, settingsPart, topSave, world, type Stage } from "./helpers/dyn-t325b";
-import { notWhole, openAt } from "./helpers/dyn-t325-pieces-b";
+import { addConnection, calm, changeCell, changeOne, chosen, goTo, hear, inventory, isWrite, lines, list, openStage, ownSave, picture, planted, press, row, say, settingsPart, stored, topSave, unsaved, world, type Stage } from "./helpers/dyn-t325b";
+import { gone, notWhole, openAt, stands } from "./helpers/dyn-t325-pieces-b";
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("%ipx", width => {
   let stage: Stage;
@@ -52,6 +52,32 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 
+  it("1c a changed Event plan cell, then both names", async () => {
+    const w = await world(stage), r = row("1c", width), p = await openAt(stage, w.url, width, "text=Launch"), PLAN = "Event plan", CONN = "Funnel connections";
+    const names = async () => { const all = (await lines(p)).filter(l => /unsaved changes in|own save/i.test(l)).join(" "); return [CONN, PLAN].filter(n => all.includes(n)); };
+    const alone = async () => (await lines(p)).filter(l => /^Saved\.? @/.test(l));
+    await r.step("a stored connection", async () => { await addConnection(p, "Harbour tag"); await press(p, "Save").last().click(); await calm(p); });
+    await r.step("a changed cell", async () => { await changeCell(p, "Harbour"); await picture(p, `after1-cell-open-${width}`); await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Dots" }); await p.waitForTimeout(400);
+      await topSave(p).click(); await calm(p); await picture(p, `after1-cell-${width}`); r.is("the line names", await names(), [PLAN]); r.is("'Saved.' alone", await alone(), []); });
+    await r.step("a changed connection too", async () => { await addConnection(p, "Quay tag"); await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Numbered" }); await p.waitForTimeout(400);
+      await topSave(p).click(); await calm(p); await picture(p, `after1-both-${width}`); r.is("the line names both", await names(), [CONN, PLAN]); r.is("'Saved.' alone", await alone(), []);
+      const line = p.getByText(/own Save|Unsaved changes in/).filter({ visible: true }).last(), cut = await line.count() ? await notWhole(line) : "no line"; r.is("the line is whole", cut, "");
+      r.is("the word Connectors", /Connectors/.test(await p.locator("body").innerText()), false); });
+    await r.step("one Save of their own for both", async () => { await goTo(p, "Data"); await press(p, "Save").last().click(); await calm(p); r.is("no name stands any more", await names(), []); });
+    expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
+  it("1d a theme Save answered with 503", async () => {
+    const w = await world(stage), r = row("1d", width), theme = (m: string, path: string) => m === "PUT" && /\/theme$/.test(path); let a!: Awaited<ReturnType<typeof hear>>;
+    const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await hear(stage, t, theme, () => Response.json({ error: "x".repeat(200) }, { status: 503 })); });
+    const said = p.getByText(/Save not confirmed\. Try again\./).filter({ visible: true }), was = stored(stage, w.east).theme_json;
+    await r.step("the press", async () => { await goTo(p, "Look", "Themes"); await list(p, "Body text size").selectOption({ label: "Large" }); a.way = "refused"; await topSave(p).click(); r.is("the line stands once", await stands(said), ""); await picture(p, `after2-503-${width}`);
+      r.is("the server's word", (await lines(p)).filter(l => /x{20}/.test(l)), []); r.is("'Saved.' beside it", (await lines(p)).filter(l => /^Saved\.? @/.test(l)), []); r.is("the choice stays", await chosen(list(p, "Body text size")), "Large");
+      say(`rows-${width}.txt`, `1d: theme writes ${JSON.stringify(a.asked.map(x => [x.way, x.status]))}`); if (a.asked.length === 1) r.is("nothing is stored yet", stored(stage, w.east).theme_json, was); });
+    await r.step("the next press", async () => { await topSave(p).click(); await calm(p); r.is("the line is gone", await gone(said), ""); r.is("the choice is stored", stored(stage, w.east).theme_json !== was, true); r.is("nothing unsaved", await unsaved(p), false); });
+    expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
   it("2a the shares' line stands with the shares", async () => {
     const w = await world(stage), r = row("2a", width); let a!: Awaited<ReturnType<typeof hear>>;
     await r.step("a running test of two versions", async () => { const v = String((stage.db.prepare("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?").get(w.east) as any).public_id);
@@ -76,11 +102,22 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await hear(stage, t, isWrite); });
     if (part === "Screens, Settings") await goTo(p, "Screens", "Settings"); else await settingsPart(p, part);
     const save = async () => part === "Screens, Settings" ? press(p, "Save").last() : ownSave(p), word = (re: RegExp) => lines(p).then(ls => ls.filter(l => re.test(l)));
+    const NOT = /not saved|not confirmed|x{20}/i, SAVED = /^Saved\.? @/, ruled = ["Page templates", "Progress ›", "Page frame ›"].includes(part);
+    const refusal = async () => { const all = await word(NOT); say(`rows-${width}.txt`, `2b ${part}: after the refusal ${JSON.stringify(all.map(l => l.slice(0, 160)))}`); r.is("a refusal stands once", all.length, 1);
+      if (ruled) { r.is("its words", all.every(l => l.includes("Not saved. Try again.")), true); r.is("the server's word", all.filter(l => /x{20}/.test(l)).length, 0); } };
+    const over = async () => await word(NOT);
+    const plant = async () => { const m = await planted("After 2", width, over, () => p.evaluate(`{ const d = document.createElement("p"); d.id = "planted"; d.textContent = "Not saved. Try again."; d.style.cssText = "position:fixed;top:300px;left:40px"; document.body.append(d); }`), () => p.evaluate("document.getElementById('planted').remove()")); if (m) r.bad.push(m); };
+    if (part === "Page templates") { // a choice here is stored by itself (run j1): so the answer is held while the page is read
+      const until = async (n: number) => { for (let i = 0; i < 100 && a.asked.length < n; i++) await p.waitForTimeout(50); r.is("the choice was sent", a.asked.length, n); };
+      await r.step("a choice that stores itself", async () => { a.way = "refused"; const what = await changeOne(p, 1); if (!what) throw new Error("no setting found"); await until(1); await p.waitForTimeout(900); await picture(p, `after2-${width}-page-templates`); await refusal();
+        a.way = "late"; await changeOne(p, 2); await until(2); r.is("the refusal goes with the next change", await word(NOT), []); await plant(); a.release(); await calm(p); r.is("'Saved.' once", (await word(SAVED)).length, 1); r.is("no refusal after a good one", await word(NOT), []);
+        a.way = "late"; await changeOne(p, 1); await until(3); r.is("'Saved.' goes with the next change", await word(SAVED), []); a.release(); await calm(p); });
+      a.release(); expect(r.end(p)).toEqual([]); return; }
     const what = await changeOne(p, 1); if (!what) { r.end(p); say(`rows-${width}.txt`, `2b ${part}: no setting of the three kinds here, not tested`); return; }
-    await r.step(what, async () => { a.way = "refused"; await (await save()).click(); await p.waitForTimeout(900); say(`rows-${width}.txt`, `2b ${part}: after the refusal ${JSON.stringify(await p.locator("[role=alert], [role=status]").filter({ visible: true }).allInnerTexts())}`); r.is("a refusal stands once", (await word(/not saved|not confirmed|x{20}/i)).length, 1);
-      await changeOne(p, 2); r.is("the refusal goes with the next change", await word(/not saved|not confirmed|x{20}/i), []);
-      a.way = "right"; await (await save()).click(); await calm(p); r.is("'Saved.' once", (await word(/^Saved\.? @/)).length, 1);
-      await changeOne(p, 1); r.is("'Saved.' goes with the next change", await word(/^Saved\.? @/), []); });
+    await r.step(what, async () => { a.way = "refused"; await (await save()).click(); await p.waitForTimeout(900); if (ruled) await picture(p, `after2-${width}-${part.replace(/\W+/g, "_")}`); await refusal();
+      await changeOne(p, 2); r.is("the refusal goes with the next change", await word(NOT), []); if (part === "Progress ›") await plant();
+      a.way = "right"; await (await save()).click(); await calm(p); r.is("'Saved.' once", (await word(SAVED)).length, 1);
+      await changeOne(p, 1); r.is("'Saved.' goes with the next change", await word(SAVED), []); });
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 });
