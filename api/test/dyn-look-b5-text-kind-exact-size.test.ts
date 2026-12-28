@@ -74,7 +74,8 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
         expect(await size(), "17 px on the first kind").toEqual({ steps: [], exact: "17" });
 
         await show("Content");
-        await row(KIND).locator(`[data-insp-option="${to}"]`).click();
+        // T115 presents the seven kinds as a list backed by hidden buttons.
+        await studioControl(row(KIND)).pick(to);
         await editor.save();
         expect(await size(), "after the change of kind").toEqual({ steps: [], exact: "17" });
         expect(editor.part(ENTRY).props.role).toBe(stored);
@@ -85,7 +86,7 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
 
         // One more save with another change, then the size row must not have moved.
         await show("Content");
-        await row("content/text").locator("input, textarea").first().fill("Another made-up line");
+        await studioControl(row("content/text").locator("textarea")).fill("Another made-up line");
         await editor.save();
         expect(await size(), "after one more save").toEqual({ steps: own, exact: "" });
       } finally { editor.setPart(ENTRY, before); }

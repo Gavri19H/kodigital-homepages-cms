@@ -61,6 +61,9 @@ function faults(box: Box, names: string[]): string[] {
   return [...out, ...box.covers, ...box.outside];
 }
 
+// The catalogue count needs neither the editor nor its browser fixture.
+it("every Style tab with a whole-funnel look is tried", () => expect(new Set(ENTRIES).size).toBe(59));
+
 describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   let editor: Editor;
   const quotes = {} as Record<keyof typeof NAMES, string>;
@@ -88,14 +91,17 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   afterAll(() => editor?.stop());
 
   const row = (entry: string) => editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first();
-  /** Opens the box and waits until it has read its funnels. */
-  const show = async (entry: string, width: number, from?: string | null) => {
-    await editor.open(entry, width, from);
+  const showBox = async (entry: string) => {
     await editor.tab("Style");
     await row(entry).evaluate(el => {
       for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true;
       (el as any).scrollIntoView({ block: "center" });
     });
+  };
+  /** Opens the box and waits until it has read its funnels. */
+  const show = async (entry: string, width: number, from?: string | null) => {
+    await editor.open(entry, width, from);
+    await showBox(entry);
     let last = "", same = 0;
     for (let i = 0; i < 60 && same < 3; i++) {
       const text = await row(entry).evaluate(el => (el as any).innerText as string);
@@ -149,8 +155,6 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       })),
     } as Box;
   });
-
-  it("every Style tab with a whole-funnel look is tried", () => expect(new Set(ENTRIES).size).toBe(59));
 
   const wrongBoxes = async (entries: string[], width: number) => {
     const wrong: Record<string, string[]> = {};
@@ -250,10 +254,8 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
         await editor.page.locator(`[data-outline-qid="${part.question_id}"] [data-outline-row]`).first().click();
         const view = editor.page.locator(`[data-outline-view="${entry}"]`);
         if (await view.count()) await view.first().click();
-        await editor.tab("Style");
-        for (const group of await useButton(entry).locator("xpath=ancestor::details").all()) {
-          if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
-        }
+        // The reload closes the folds. The Use button has no accessible role until they open.
+        await showBox(entry);
       } else if (await select.isVisible()) await select.selectOption({ label: pick });
       else await picker(entry).getByRole("button", { name: pick, exact: true }).click();
     }

@@ -110,7 +110,12 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     return JSON.parse(row.content_json).components[1].look?.headline;
   }
 
-  const field = (key: string) => panel.locator('[data-look-key="' + key + '"] ' + (part ? '[data-look-input] input' : 'input'));
+  const field = (key: string) => {
+    const row = panel.locator(`[data-look-key="${key}"]`);
+    if (!part) return row.locator("input");
+    // T115 puts a native colour picker beside the editable hex code.
+    return row.locator(key === "text.colour" ? "[data-look-input] input[data-insp-hex]" : '[data-look-input] input[type="number"]');
+  };
   const save = panel.locator("[data-look-save]");
   const status = panel.locator("[data-look-status]");
   async function edit(changes: Changes) {
