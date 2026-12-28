@@ -2310,10 +2310,12 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       if (value === undefined) clearPath(next, path);
       else setPath(next, path, value);
     });
-    workingFrame = next;
+    ${inspectorHost ? "var shown = workingFrame;\n    " : ""}workingFrame = next;
     frameState = saved;
     unansweredFrame = null;
-    if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
+    if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);${inspectorHost ? `
+    // The lists are stored whole, as they stand in their panel: what another window added must stand there too.
+    if (!sameStored(shown, next)) redrawControls();` : ""}
   }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
   var renewFrame = false, unansweredFrame;
   ${inspectorHost ? `// Compares what is stored with what was sent: the server writes an entry's keys in an order of its own and leaves out
@@ -5855,6 +5857,34 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   var allStored = false; // every step of the last Save on top was answered with yes, none left out, whatever its line says
   var showLater = false; // what is stored is shown once the field being typed in is left
   var typedIn = null; // a field with text its own change event has not taken yet
+  var redrawLater = false; // the controls are filled again once that field is left
+  // Fills the controls from the frame just taken over. A new picture or text still without content stays, so do open folds and the focus.
+  function redrawControls() {
+    if (typedIn) { redrawLater = true; return; }
+    redrawLater = false;
+    var hand = document.activeElement, held = [];
+    function idOf(row) { return row.querySelector('[data-img-item-id],[data-ft-entry-id]'); }
+    function parts(row, what) { return [row].concat(Array.prototype.slice.call(row.querySelectorAll(what))); }
+    root.querySelectorAll('[data-tplbox-list]').forEach(function (list) {
+      Array.prototype.forEach.call(list.children, function (row, at) {
+        var id = idOf(row);
+        held.push({ list: list, row: row, at: at, id: id && id.value, unfinished: !!id && !id.value,
+          open: parts(row, 'details').map(function (fold) { return fold.open; }), hand: row.contains(hand) ? parts(row, '*').indexOf(hand) : -1 });
+      });
+    });
+    populateAllControls();
+    held.forEach(function (was) {
+      var row = was.unfinished ? was.list.appendChild(was.row) : was.id
+        ? Array.prototype.filter.call(was.list.children, function (item) { var id = idOf(item); return id && id.value === was.id; })[0] : was.list.children[was.at];
+      if (!row) { return; }
+      if (!was.unfinished) { parts(row, 'details').forEach(function (fold, at) { if (was.open[at] !== undefined) { fold.open = was.open[at]; } }); }
+      var next = was.hand === -1 ? null : was.unfinished ? hand : parts(row, '*')[was.hand];
+      if (next && next.tagName === hand.tagName && next !== document.activeElement) {
+        next.focus({ preventScroll: true });
+        try { next.setSelectionRange(hand.selectionStart, hand.selectionEnd); } catch (error) { /* no text field */ }
+      }
+    });
+  }
   var boxTyped = null; // a window of Connectors with something typed in it
   // What the running save sent, each setting with its value.
   var sentFrame = {}, sentTheme = {}, pressedTheme = {}, sentVariant = {};
@@ -5943,7 +5973,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (other(stored[0].frame_config, frameState.frame_config)) {
           acceptPageFrame(target, stored[0]);
           if (root.refreshPageFrame) { root.refreshPageFrame(target, stored[0].frame_config); }
-          populateAllControls();
+          redrawControls();
         }
         // A change waiting here belongs to the theme it was made on, never to the one another window put in its place.
         var moved = ((stored[1].theme || {}).theme_id || '') !== ((targetThemeState.theme || {}).theme_id || '');
@@ -6296,6 +6326,7 @@ ${inspectorHost ? `    typedIn = el;
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedOut();" : ""} });
 ${inspectorHost ? `  function typedOut() {
     typedIn = null;
+    if (redrawLater) { window.setTimeout(redrawControls, 0); }
     if (showLater) { showLater = false; showStored(); }
   }
   root.addEventListener('focusout', typedOut);
