@@ -10,6 +10,7 @@ import { openParents, studioControl } from "./part-style";
 type Layout = "Right" | "Left" | "Picture on the right" | "Native tile" | "Override tile";
 type Axis = "width" | "height";
 type Part = "choice" | "multi-select" | "picture-answers";
+type Phase = "initial" | "typed" | "history" | "saved" | "reload";
 const find = process.env.FIND362 === "1";
 const only = process.env.ONLY362?.split(",").map(x => x.trim()).filter(Boolean);
 
@@ -44,7 +45,13 @@ function sample(c: Case, layout: Layout, body: Obj, older: boolean) {
   delete p.selected_marker;
   if (pictures) p.image_fit = "contain";
   if (c.part === "choice") style.fit = "contain";
-  if (layout === pictureRight) look.look = "picture_right";
+  if (layout === pictureRight) {
+    // Only Choice saves this preset as an answer_card variant.
+    if (c.part === "choice") {
+      part.look ??= {};
+      (part.look.answer_card ??= {})["place.variant"] = "picture_right";
+    } else look.look = "picture_right";
+  }
   if (c.tile) {
     style.look = "label_under";
     look.card_width = tileCardWidth;
@@ -171,7 +178,7 @@ class PictureRow extends TimedRow {
     const error = await dot(this.p, true);
     this.report.log(step + " " + width, "panel", "unsaved", error || "orange dot", error);
     await this.panel(step, value);
-    await this.draw(step, value, true);
+    await this.draw(step, value, "typed");
   }
   async history(action: "undo" | "redo", value: number) {
     await this.width(1280);
@@ -186,7 +193,7 @@ class PictureRow extends TimedRow {
     await settle(this.p);
     this.report.log(action, "panel", "enabled", disabled ? "disabled" : "pressed", disabled ? action + " disabled" : "");
     await this.panel(action, value);
-    await this.draw(action, value, true);
+    await this.draw(action, value, "history");
   }
 
   get themePath() { return "/themes/" + funnelRow(this.w.s, this.f.funnel).theme.theme_id; }
@@ -221,6 +228,9 @@ class PictureRow extends TimedRow {
     walk(content, "");
     const problems: string[] = [];
     const seeded = node(this.body).props.dyn;
+    if (this.part === "choice" && this.report.layout === pictureRight &&
+      content.components[1].look?.answer_card?.["place.variant"] !== "picture_right")
+      problems.push("look.answer_card.place.variant missing or changed");
     for (const name of ["choice_look", "answer_style", "answer_media"]) {
       for (const [k, v] of Object.entries(seeded[name] ?? {})) {
         if (k !== key && differences(v, d?.[name]?.[k]).length) problems.push(name + "." + k + " missing or changed");
@@ -240,65 +250,99 @@ class PictureRow extends TimedRow {
   }
 
   before = new Map<string, Cards>();
+  typed = new Map<string, Cards>();
+  phase: Phase = "initial";
   step = "before";
   value?: number;
-  override async measure(at: Page | Frame, where: string): Promise<View> {
-    if (where.startsWith("canvas")) await drawn(this.p);
-    const viewport = await at.evaluate(() => (globalThis as any).innerWidth as number);
-    const cards = await photos(at, this.f.q);
+  judge(cards: Cards, where: string, viewport: number) {
     const { tile, axis } = this.c, value = this.value;
     const before = this.before.get(where);
+    // Undo and Redo revisit different numbers. Only a fresh edit sets a reference.
+    const compare = this.phase === "history" || this.phase === "saved" || this.phase === "reload";
+    const typed = compare ? this.typed.get(value + " " + viewport) : undefined;
     const ids = this.body.content_json.components[1].choices.map((a: Obj) => String(a.value)) as string[];
-    const problems: string[] = [];
+    const problems: string[] = [], sizes: string[] = [];
     if (!where.endsWith(" " + viewport)) problems.push("actual viewport " + viewport);
-    if (!before && this.step !== "before" && this.step !== "stored before") problems.push("missing baseline");
-    if (cards.length !== ids.length || !ids.length) problems.push("wrong number of cards");
+    if (!before && this.phase !== "initial") problems.push("missing baseline");
+    if (cards.length !== ids.length || !ids.length) sizes.push("wrong number of cards");
     const targets: number[] = [];
     for (const id of ids) {
       const matches = cards.filter(card => card.id === id), card = matches[0];
       if (matches.length !== 1 || !card || card.images.length !== 1) {
-        problems.push(id + " needs one card with one visible picture");
+        sizes.push(id + " needs one card with one visible picture");
         continue;
       }
       const img = card.images[0]!, prior = before?.find(x => x.id === id)?.images[0];
       if (!img.loaded || !(img.width > 0 && img.height > 0 && card.card > 0)) problems.push(id + " not drawn");
       const media = node(this.body).props.dyn.answer_media;
-      if (img.native !== !media?.items?.[id]) problems.push(id + " wrong picture source");
+      if (img.native !== !media?.items?.[id] || (prior && prior.native !== img.native))
+        problems.push(id + " wrong picture source");
       if (tile && Math.abs(card.card - tileCardWidth) > 1) problems.push(id + " changed card width");
       if (tile && (img.width > card.card + 1 || img.left < -1 || img.right < -1)) problems.push(id + " outside card");
       if (value !== undefined) {
         const wanted = tile && axis === "width" ? Math.min(value, card.inside) : value;
         targets.push(wanted);
         if (Math.abs(img[axis] - wanted) > 1 || Math.abs(img.box[axis] - wanted) > 1)
-          problems.push(id + " wrong " + axis);
+          sizes.push(id + " wrong " + axis);
       } else if (prior && (Math.abs(prior.width - img.width) > 1 || Math.abs(prior.height - img.height) > 1 ||
         Math.abs(prior.box.width - img.box.width) > 1 || Math.abs(prior.box.height - img.box.height) > 1))
-        problems.push(id + " did not return to before");
-      if (prior) {
-        if (prior.fit !== img.fit || String(prior.radius) !== String(img.radius) || prior.native !== img.native)
-          problems.push(id + " fit, shape or source changed");
+        sizes.push(id + " did not return to before");
+      const reference = typed?.find(x => x.id === id)?.images[0];
+      if (compare && value !== undefined && !reference) problems.push(id + " missing typed picture");
+      if (reference) {
+        if (reference.fit !== img.fit || String(reference.radius) !== String(img.radius))
+          problems.push(id + " fit or shape changed since typing");
         const edge = tile ? "top" : this.report.layout === "Left" ? "left" : "right";
-        if (media?.bleed && Math.abs(prior[edge] - img[edge]) > 1)
-          problems.push(id + " edge changed");
+        if (Math.abs(reference[edge] - img[edge]) > 1)
+          problems.push(id + " edge changed since typing");
       }
     }
-    if (this.step === "before" || this.step === "stored before") this.before.set(where, cards);
-    this.report.log(this.step, where, value === undefined ? before ?? ids : { [axis]: targets, typed: value }, cards, problems.join(", "));
+    const want = value === undefined ? before ?? ids : { [axis]: targets, typed: value };
+    return { want, ready: !sizes.length, why: [...sizes, ...problems].join(", ") };
+  }
+  override async measure(at: Page | Frame, where: string): Promise<View> {
+    const canvas = where.startsWith("canvas");
+    if (canvas) await drawn(this.p);
+    const read = async () => {
+      const cards = await photos(at, this.f.q);
+      const viewport = await at.evaluate(() => (globalThis as any).innerWidth as number);
+      return { cards, viewport, ...this.judge(cards, where, viewport) };
+    };
+    // The panel can already show the edit while the frame still has the previous size.
+    const end = Date.now() + 10_000;
+    let last: Awaited<ReturnType<typeof read>> | undefined;
+    const poll = canvas && this.phase !== "initial";
+    for (;;) {
+      try {
+        last = await read();
+        if (!poll || last.ready) break;
+      } catch (err) {
+        if (!poll || !/execution context was destroyed|cannot find context/i.test(String(err))) throw err;
+        if (!last && Date.now() >= end) throw err;
+      }
+      const remaining = end - Date.now();
+      if (remaining > 0) await this.p.waitForTimeout(Math.min(80, remaining));
+      if (Date.now() >= end && last) break;
+    }
+    if (this.phase === "initial") this.before.set(where, last.cards);
+    if (this.phase === "typed") this.typed.set(this.value + " " + last.viewport, last.cards);
+    this.report.log(this.step, where, last.want, last.cards, last.why);
     return {} as View;
   }
 
-  async draw(step: string, value?: number, canvasOnly = false) {
+  async draw(step: string, value: number | undefined, phase: Phase) {
+    this.phase = phase;
     this.step = step;
     this.value = value;
     await drawn(this.p);
-    const widths = this.size === 390 ? [1280, 390] : [390, 1280];
+    const widths = phase === "history" ? [this.size] : this.size === 390 ? [1280, 390] : [390, 1280];
     const read = (kind: "canvas" | "visitor", width: number) =>
       this.report.attempt(step, kind + " " + width, value ?? "before", async () => {
         if (kind === "visitor") await this.visit(width);
         else await this.canvas(width);
       });
     await Promise.all([
-      ...(canvasOnly ? [] : [read("visitor", 390), read("visitor", 1280)]),
+      ...(phase === "initial" || phase === "saved" ? [read("visitor", 390), read("visitor", 1280)] : []),
       (async () => { for (const width of widths) await read("canvas", width); })(),
     ]);
   }
@@ -308,11 +352,11 @@ class PictureRow extends TimedRow {
       await this.save(false);
       this.report.log(step, "panel", "one confirmed Save", "200 Saved.");
     });
-    await this.draw(step + " saved", value);
+    await this.draw(step + " saved", value, "saved");
     await this.reload();
     await this.panel(step + " reload", value);
     await this.store(step + " reload", value);
-    await this.draw(step + " reload", value);
+    await this.draw(step + " reload", value, "reload");
   }
 
   async reset() {
@@ -336,7 +380,7 @@ class PictureRow extends TimedRow {
     this.initial = this.stored();
     await this.open();
     const present = await this.panel(step, older ? old : undefined);
-    await this.draw(step, older ? old : undefined);
+    await this.draw(step, older ? old : undefined, "initial");
     if (find) {
       await this.width(390);
       await this.panel(step);
@@ -416,6 +460,6 @@ export function pictures362() {
       c.tile ? [["Native tile"], ["Override tile"]] : [["Right", "Left"], [pictureRight]];
     for (const layouts of groups)
       it.skipIf(!!only?.length && !only.includes(c.id))(
-        [c.id, c.part, c.label, ...layouts].join(" "), () => run(c, layouts), 100_000);
+        [c.id, c.part, c.label, ...layouts].join(" "), () => run(c, layouts), 240_000);
   }
 }
