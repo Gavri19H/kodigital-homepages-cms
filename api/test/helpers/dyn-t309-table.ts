@@ -71,7 +71,7 @@ export class Row {
     const own=this.p.locator(`[data-insp-control="${this.controlId}"]`).filter({visible:true});
     if (this.setting.task!=="T309.4") return own;
     // Some parts draw the list inside the common Spacing fold instead.
-    const shown=this.p.locator('[data-insp-entry="'+this.entry+'"] select')
+    const shown=this.p.locator('[data-insp-entry="part-'+this.entry+'"] select')
       .filter({visible:true,has:this.p.locator("option",{hasText:/^Section gap$/})});
     return own.or(shown.locator("..")).first();
   }
@@ -214,7 +214,7 @@ export class Row {
     await page.evaluate(`(async()=>{await document.fonts.ready;
       for (const a of document.getAnimations()) if (isFinite(a.effect.getComputedTiming().endTime)) a.finish();
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`);
-    const seen = await page.evaluate(({part, ids, popup}) => {
+    const seen = await page.evaluate(({part, ids, popup, hidden}) => {
       const w = globalThis as any, d = w.document;
       const visible = (e: any) => e?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height;
       const find = (css: string) => [...d.querySelectorAll(css)].find(visible);
@@ -229,6 +229,10 @@ export class Row {
       }
       if (part === "create-account") below = els.at(-1);
       if (part === "answer-toast") {
+        if (ids[2] === hidden) {
+          if (below) throw new Error("show-when false part is visible");
+          below = els[3];
+        }
         above = target;
         target = find('[data-r6-toast-preview],[data-l2-toast],[data-r6-toast]') ?? find('[data-lg-answer-toast],.lg-answer-toast,[role=status],[data-toast]');
       }
@@ -263,7 +267,7 @@ export class Row {
       }
       const slots=[rect(left),rect(right)].filter(Boolean);
       return { part:b, above:a, below:c, front:!!front && target.contains(front), inside:els.map(rect).filter(Boolean), edge, padding, slots, text:d.body.innerText.slice(0,300) };
-    }, {part,ids:ids.map(own),popup:windowPart(part)});
+    }, {part,ids:ids.map(own),hidden:own("hidden_between"),popup:windowPart(part)});
     const {text, ...view} = seen;
     check(view.part && view.above && view.below, where + " wanted boxes of part and both neighbours", {view,text});
     return view as View;
