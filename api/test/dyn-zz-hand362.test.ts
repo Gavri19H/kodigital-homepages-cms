@@ -8,8 +8,12 @@ import { carrier, setup } from "./helpers/dyn-t309-table";
 import { node, say, setting } from "./helpers/dyn-t333";
 import { visitPage } from "./helpers/dyn-t336-waits";
 import { SizeRow } from "./helpers/dyn-t362-save";
+import { studioControl } from "./helpers/part-style";
 
-const parts = { height: "choice", width: "multi-select", yesno: "yes-no", tiles: "picture-answers", lost: "choice" };
+const parts = {
+  height: "choice", width: "multi-select", yesno: "yes-no",
+  pictureHeight: "picture-answers", tiles: "picture-answers", lost: "choice",
+};
 type Way = keyof typeof parts;
 const visible = { visible: true };
 const clean = (s: unknown) => String(s).replace(/\s+/g, " ").replaceAll("|", "/").trim();
@@ -64,12 +68,17 @@ async function walk(r: SizeRow, way: Way, folder: string, log: (action: string, 
   const selector = `:is([data-question-id="${f.q}"],[data-lg-dyn-id="${f.q}"]) button[data-lg-choice]`;
   const canvas = p.frameLocator(phone).locator(selector);
   const style = r.entryBox.locator('[data-insp-tab="Style"]');
-  const steps = r.field("answer-height").or(r.field("more-style/height"))
-    .or(style.locator(`[data-look-preset="part-${r.part}/style/answer-height"] [data-look-control=chips]`));
-  const field = (slug: string) => slug !== ch ? r.field(slug) : way === "yesno"
-    ? r.field(ch).or(style.locator('[data-look-editing~="size.height"]'))
-    : r.field(ch).or(r.field("answer-height"));
-  const input = (slug: string) => field(slug).locator("input[type=number]").filter(visible);
+  const role = style.locator("select[data-here-role]:enabled").first();
+  const preset = style.locator(`[data-look-preset="part-${r.part}/style/answer-height"]`);
+  const steps = r.field("answer-height").or(r.field("more-style/height").locator(".studio-segmented"))
+    .or(preset.locator("[data-look-control=chips]"));
+  const height = r.field(ch).or(style.locator('[data-look-editing~="size.height"]'))
+    .or(r.field("answer-height")).or(r.field("more-style/height")).or(preset);
+  const field = (slug: string) => slug === ch ? height : r.field(slug);
+  // The minimum can share the preset row with the exact height.
+  const input = (slug: string) => field(slug).locator(slug === ch
+    ? 'input[type=number]:not([data-insp-control$="/minimum-answer-height"] input)'
+    : "input[type=number]").filter(visible);
   const head = p.locator("[data-studio-topbar], #lg-section-error, [data-insp-save-status], [role=alert], [role=dialog], .form-success").filter(visible);
   let index = 0;
 
@@ -81,7 +90,7 @@ async function walk(r: SizeRow, way: Way, folder: string, log: (action: string, 
     }
     values.height = await steps.filter(visible).locator('button[aria-pressed=true]:visible, label:has(input:checked):visible, select:visible option:checked').allTextContents();
     values.place = await style.locator('label:visible:has([data-l2=media-place]:checked)').allInnerTexts();
-    values.look = await r.field("look").locator('button[aria-pressed=true]:visible').allInnerTexts();
+    values.look = await r.field("look").locator('button[aria-pressed=true]:visible, select:visible option:checked').allTextContents();
     return values;
   }
 
@@ -157,23 +166,49 @@ async function walk(r: SizeRow, way: Way, folder: string, log: (action: string, 
     }
     const tab = r.entryBox.locator('[data-insp-tab-btn="Style"]').first();
     if (await tab.getAttribute("aria-selected") !== "true") await click("Style", tab);
-    const role = style.locator("select[data-here-role]:enabled").first();
-    if (await role.count() && await role.inputValue() !== "answer_card") {
-      const option = role.locator('option[value="answer_card"]');
-      const name = clean(await option.textContent());
-      const bar = role.locator("xpath=following-sibling::*[1][@data-choice-bar]");
-      if (await bar.isVisible()) await click(name, bar.getByRole("button", { name, exact: true }));
-      else await press(name, () => role.pressSequentially(name));
-    }
+    await differentHere("answer_card");
+  }
+
+  async function differentHere(value: "answer_card" | "answer_text" | "answer_picture") {
+    if (!await role.count() || await role.inputValue() === value) return;
+    const name = clean(await role.locator(`option[value="${value}"]`).textContent());
+    await press("Different here " + name, () => studioControl(role).select(value));
+  }
+
+  async function pickHeight(word: "Custom" | "Large") {
+    await press(word, async () => {
+      const group = steps.filter(visible);
+      const list = group.locator("select[data-insp-list]:visible").filter({ has: p.locator('option[value="Large"]') });
+      if (await list.count()) await list.selectOption({ label: word });
+      else await group.getByRole("button", { name: word === "Custom" ? /^Custom\b/ : word, exact: true })
+        .or(group.locator("label").filter({ hasText: word === "Custom" ? /^\s*Custom\b/ : /^\s*Large\s*$/ }))
+        .filter(visible).first().click();
+    });
+  }
+
+  async function showSteps() {
+    if (!await style.isVisible()) await open();
+    await differentHere("answer_card");
+    await reveal(steps);
   }
 
   async function inspect(slug: string) {
-    if (!await style.isVisible()) await open();
-    if (way !== "yesno" && (slug === ch || slug === min)) await reveal(steps);
+    if (way !== "yesno" && (slug === ch || slug === min)) await showSteps();
+    else if (!await style.isVisible()) await open();
+    if (way === "tiles" && (slug === sw || slug === sh)) await differentHere("answer_picture");
     await reveal(field(slug));
-    if (slug === ch && way === "yesno" && !await input(ch).count()) {
+    if (slug === min && !await input(min).count() && await role.locator('option[value="answer_text"]').count()) {
+      // Switching away from Answer card releases the original field in Size.
+      await differentHere("answer_text");
+      await reveal(field(min));
+    }
+    if (slug === ch && way !== "yesno" && !await input(ch).count()) {
+      await pickHeight("Custom");
+      await reveal(height);
+    }
+    if (slug === ch && !await input(ch).count()) {
       const unit = field(ch).locator('select[aria-label="Unit"]:visible').first();
-      if (await unit.count()) await press("px", () => unit.pressSequentially("px"));
+      if (await unit.count()) await press("px", () => unit.selectOption({ label: "px" }));
     }
   }
 
@@ -189,31 +224,30 @@ async function walk(r: SizeRow, way: Way, folder: string, log: (action: string, 
   }
 
   async function large() {
-    await attempt("find Answer height", () => inspect(ch));
-    await press("Large", async () => {
-      const group = steps.filter(visible);
-      const select = group.locator("select:visible");
-      if (await select.count()) await select.pressSequentially("Large");
-      else await group.getByRole("button", { name: "Large", exact: true })
-        .or(group.locator("label").filter({ hasText: /^\s*Large\s*$/ })).filter(visible).first().click();
-    });
+    await attempt("find Answer height", showSteps);
+    await pickHeight("Large");
   }
 
   async function save(label = "Save") {
-    const confirm = p.locator("[data-insp-save-all]:visible").first();
-    const status = p.locator("#lg-section-error:visible, [data-insp-save-status]:visible");
-    const before = (await status.allInnerTexts()).join(" ");
-    async function send(target: Locator, first: boolean) {
-      await target.click();
-      for (const end = Date.now() + 6000; Date.now() < end;) {
-        await p.waitForTimeout(90);
-        if (first && await confirm.isVisible()) return;
-        const now = (await status.allInnerTexts()).join(" ");
-        if (now && now !== before && !/saving|checking/i.test(now)) return;
-      }
+    if (await r.saveButton.isDisabled()) {
+      await press(label + " (disabled)", async () => {});
+      return;
     }
-    await press(label, () => send(r.saveButton, true));
-    if (await confirm.isVisible()) await press("Save for all", () => send(confirm, false));
+    const confirm = p.locator("[data-insp-save-all]:visible").first();
+    // The successful save navigates. The cut reply instead leaves an error on this page.
+    const message = r.replies.way === "lost" ? "Save not confirmed. Try again." : "Saved.";
+    const outcome = head.and(p.getByText(message, { exact: true }));
+    const wait = { state: "visible", timeout: 20_000 } as const;
+    await press(label, async () => {
+      await r.saveButton.click();
+      await confirm.or(outcome).first().waitFor(wait);
+    });
+    if (await confirm.isVisible()) {
+      await press("Save for all", async () => {
+        await confirm.click();
+        await outcome.first().waitFor(wait);
+      });
+    }
   }
 
   async function reload(...slugs: string[]) {
@@ -241,11 +275,11 @@ async function walk(r: SizeRow, way: Way, folder: string, log: (action: string, 
       await large();
       await save();
     }
-  } else if (way === "width" || way === "yesno") {
-    await type(cw, way === "width" ? 247 : 143);
+  } else if (way === "width" || way === "pictureHeight" || way === "yesno") {
+    await type(cw, way === "yesno" ? 143 : 247);
     await type(ch, 127);
     await roundTrip(cw, ch);
-    if (way === "width") {
+    if (way !== "yesno") {
       await type(cw);
       await type(ch);
       await save();
@@ -254,9 +288,14 @@ async function walk(r: SizeRow, way: Way, folder: string, log: (action: string, 
     await type(tw, 617);
     await type(th, 119);
     await roundTrip(tw, th);
-    const right = r.field("look").locator('[data-insp-option="Picture on the right"]');
-    await attempt("open Look", () => reveal(right));
-    await click("Picture on the right", right);
+    await type(tw);
+    await type(th);
+    const look = r.field("look");
+    await attempt("open Look", async () => {
+      await differentHere("answer_picture");
+      await reveal(look);
+    });
+    await press("Picture on the right", () => studioControl(look).pick("Picture on the right"));
     await type(sw, 87);
     await type(sh, 103);
     await roundTrip(sw, sh);
