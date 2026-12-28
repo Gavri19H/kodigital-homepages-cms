@@ -217,15 +217,20 @@ export async function funnelMenu(p: Page, funnel: string, item: string) { const 
 
 /** A press whose answer is lost after it was stored; then another window (or none); then a second press of another kind in the same window. */
 export interface Then { name: string; at: Row; reset: (w: World) => Promise<unknown>; /** The stored value the first press changes. */ first: (w: World) => unknown; one: (p: Page) => Promise<unknown>;
-  there: (w: World) => Promise<unknown>; theirs: (w: World) => unknown; two: (p: Page) => Promise<unknown>; mine: (w: World) => unknown }
+  there: (w: World) => Promise<unknown>; theirs: (w: World) => unknown; /** Fills in the second wish; `save` presses. */ two: (p: Page) => Promise<unknown>; save: (p: Page) => Promise<unknown>; mine: (w: World) => unknown;
+  /** Whether the page shows the other window's value; `after`: it is no field of this form, so what stands there after the Save counts too. */ shows: (p: Page, w: World) => Promise<boolean>; after?: boolean }
 export async function lostThen(w: World, width: number, x: Then, other: boolean, add: Say, step: Step) {
   await x.reset(w); const here = await window(w, width, { ...x.at, reset: undefined }), first = () => N(x.first(w)), theirs = () => N(x.theirs(w)), mine = () => N(x.mine(w));
   try { await step("the first press, its answer lost", async () => { const was = first(), from = here.a.asked.length; here.a.way = "lost"; await x.one(here.p); await answered(here, from); if (first() === was) add("SET-UP: the first press stored nothing", wire(here.a)); });
     const before = theirs(); if (other) { await x.there(w); if (theirs() === before) add("SET-UP: the other window stored nothing", x.name); }
-    const held = theirs(), own = mine(), one = first(), from = here.a.asked.length;
-    await step("the second press", async () => { await x.two(here.p); await answered(here, from); }); note("then.txt", `${width} ${x.name}${other ? ", another window" : ""} | ` + N(wire(here.a)));
+    const held = theirs(), own = mine(), one = first(), from = here.a.asked.length; let seen = false;
+    await step("the second press", async () => { await x.two(here.p); seen = await x.shows(here.p, w); await x.save(here.p); await answered(here, from); }); note("then.txt", `${width} ${x.name}${other ? ", another window" : ""} | ` + N(wire(here.a)));
     if (theirs() !== held) add("the other window's choice is gone", differs(held, theirs()));
-    if (other) { if (mine() !== own) add("the second press is stored over another window's", differs(own, mine())); const n = await heard(here.p, LINE); if (n !== 1) add("the sentence about another window", `stands ${n} times`); }
+    if (other) { // decision 24: the sentence and nothing written, or the other's value shown and kept
+      const wrote = mine() !== own || first() !== one, n = await heard(here.p, LINE, wrote ? 500 : 5000); if (x.after && !seen) seen = await x.shows(here.p, w);
+      const came = n ? "ELSEWHERE" : wrote ? "STORED, the other's value " + (seen ? "shown" : "NOT shown") : "NEITHER"; note("which.txt", `${width} ${x.name} | ${came}`); console.log(`WHICH ${width} ${x.name}: ${came}`);
+      if (n > 1) add("the sentence about another window", `stands ${n} times`); if (n && wrote) add("the sentence stands, but something was written", differs(own + one, mine() + first()));
+      if (!n && !wrote) add("neither stored nor refused", wire(here.a)); if (!n && wrote && !seen) add("stored while the page showed the old value", wire(here.a)); if (!n && wrote && first() !== one) add("the second press took the first one back", differs(one, first())); }
     else { if (mine() === own) add("the second press is not stored", wire(here.a)); if (first() !== one) add("the second press took the first one back", differs(one, first())); if (await heard(here.p, LINE, 300)) add("nobody else was there", "the sentence about another window stands"); }
   } finally { await here.p.close(); }
 }
