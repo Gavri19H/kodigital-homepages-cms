@@ -13,6 +13,7 @@ type Inspector = { studio?: Studio; widget(id: string, widget: Widget): void; on
   positionOf(move: unknown, step: number): { x: number; y: number };
   positionText(move: { x: number; y: number }, phones: boolean): string;
   refreshChanges?(): void;
+  accountForm?(): ReturnType<typeof registrationParts>;
   openView(entry: string, record: object, target: object): void; on(event: string, fn: () => void): void };
 
 export function installForm(inspector: Inspector, resolve: typeof registrationParts) {
@@ -25,6 +26,8 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
     return (state && state.content && state.content.components) || [];
   }
   function form() { return resolve(studioComponents(inspector)); }
+  // The Height control of the name boxes (m04.ts) asks whether they belong to this form.
+  inspector.accountForm = form;
   function mountEntry() {
     const studio = inspector.studio;
     studio?.on("before-save", save => {
@@ -152,13 +155,22 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           let changed = false;
           for (const part of members()) {
             const node = part as any;
-            if (JSON.stringify(heightOf(node)) === JSON.stringify(value)) continue;
+            // The name boxes draw dragged pixels only with this mark; one stored without it draws as before.
+            const marks = node.type === "NameFieldsGroup" && !!value && typeof value === "object";
+            if (JSON.stringify(heightOf(node)) === JSON.stringify(value) &&
+              (!marks || node.design_overrides.size.height_shown === true)) continue;
             changed = true;
             if (value === undefined) {
               delete node.design_overrides.size.height;
+              delete node.design_overrides.size.height_shown;
               if (!Object.keys(node.design_overrides.size).length) delete node.design_overrides.size;
               if (!Object.keys(node.design_overrides).length) delete node.design_overrides;
-            } else ((node.design_overrides ??= {}).size ??= {}).height = value;
+            } else {
+              const size = (node.design_overrides ??= {}).size ??= {};
+              size.height = value;
+              if (marks) size.height_shown = true;
+              else delete size.height_shown;
+            }
           }
           if (changed) studio.afterModelChange();
         }
