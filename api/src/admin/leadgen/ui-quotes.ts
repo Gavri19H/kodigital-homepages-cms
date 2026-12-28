@@ -964,7 +964,7 @@ function newFunnelContent(activityOptions: string, verticals: string[]): string 
   <span id="lg-quote-new-error" role="alert" hidden></span>
   <button type="submit" form="lg-quote-new-form" id="lg-quote-new-save" class="btn btn-primary">Create funnel</button>
 </div>
-<form id="lg-quote-new-form" class="card" novalidate autocomplete="off">
+<form id="lg-quote-new-form" novalidate autocomplete="off"><div class="card">
   <div class="form-group">
     <label class="form-label" for="lg-q-name">Funnel name</label>
     <input id="lg-q-name" name="quote_name" class="form-input" aria-required="true" data-line="lg-q-name-line" />
@@ -989,7 +989,7 @@ function newFunnelContent(activityOptions: string, verticals: string[]): string 
     </div>
     ${line("lg-q-verticals-line")}
   </div>
-</form>`;
+</div></form>`;
 }
 
 export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
