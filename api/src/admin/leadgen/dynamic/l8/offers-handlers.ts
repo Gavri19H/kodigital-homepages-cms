@@ -12,6 +12,7 @@ import { PaymentInputError } from "../../../../public/leadgen/dynamic/l10/server
 import { resolvePlanFromAppAccount } from "../../../../public/leadgen/dynamic/l10/server/plans";
 import { createStripeApi, stripeApiBase, StripeApiError, type StripeApi } from "../../../../public/leadgen/dynamic/l10/server/stripe-api";
 import type { AdminContext } from "../../offers-handlers";
+import { guardRecord, tagStored } from "../../record-etag";
 
 function missingOffer(c: AdminContext): Response {
   return c.json({ error: "This product offer doesn't exist." }, 404);
@@ -378,8 +379,14 @@ export async function writeOfferHandler(c: AdminContext): Promise<Response> {
   try {
     const id = c.req.param("id");
     if (id === undefined) return c.json(await createProductOffer(c.env.DB, input), 201);
-    const doc = await saveProductOffer(c.env.DB, id, input);
-    return doc ? c.json(doc) : missingOffer(c);
+    const doc = await saveProductOffer(c.env.DB, id, input, async stored => {
+      const guarded = await guardRecord(c, stored);
+      return guarded instanceof Response ? guarded : undefined;
+    });
+    if (doc instanceof Response) return doc;
+    if (!doc) return missingOffer(c);
+    await tagStored(c, doc);
+    return c.json(doc);
   } catch (error) {
     if (error instanceof InvalidProductOffer) return c.json({ error: error.message, issues: error.issues }, 400);
     throw error;

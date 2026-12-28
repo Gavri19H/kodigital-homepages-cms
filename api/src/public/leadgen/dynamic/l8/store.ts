@@ -316,10 +316,15 @@ function untouched(value: unknown, saved: { doc: OfferDoc; storedSettings: strin
   }
 }
 
-export async function saveProductOffer(db: D1Database, publicId: string, value: unknown): Promise<OfferDoc | null> {
+// `refuse` is asked about the offer as stored in every round, before anything is compared or written.
+export async function saveProductOffer<Refused = never>(
+  db: D1Database, publicId: string, value: unknown, refuse?: (stored: OfferDoc) => Promise<Refused | undefined>,
+): Promise<OfferDoc | Refused | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
+    const refused = await refuse?.(saved.doc);
+    if (refused !== undefined) return refused;
     // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
     // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
     if (untouched(value, saved)) return saved.doc;
