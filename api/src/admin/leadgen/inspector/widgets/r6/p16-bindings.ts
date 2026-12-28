@@ -101,15 +101,14 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
     }).then(function (list) {
       var before = sent, item = list.items.find(function (one) { return one.public_id === id; });
       if (!item && before.method === 'DELETE') { done(); return; }
-      if (item && item.etag !== saved.etag && before.method === 'PATCH') {
-        var ours = Object.keys(saved).every(function (key) {
+      if (item && item.etag !== saved.etag) {
+        var ours = before.method === 'PATCH' && Object.keys(saved).every(function (key) {
           if (['etag','updated_at','conditions_hash'].includes(key)) return true;
           return JSON.stringify(item[key]) === JSON.stringify(key in before.body ? before.body[key] : saved[key]);
         });
-        if (ours) {
-          if (method === 'PATCH' && JSON.stringify(body) === JSON.stringify(before.body)) { done(id); return; }
-          saved.etag = item.etag;
-        }
+        if (!ours) { elsewhere = true; say('${CHANGED_ELSEWHERE}'); return; }
+        if (method === 'PATCH' && JSON.stringify(body) === JSON.stringify(before.body)) { done(id); return; }
+        saved.etag = item.etag;
       }
       busy = false; send(method, body);
     }).catch(lost);
