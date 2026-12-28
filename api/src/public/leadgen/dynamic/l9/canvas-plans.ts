@@ -56,7 +56,6 @@ ${ribbon("")}{display:block;top:0;box-sizing:border-box;max-width:100%;overflow-
 ${ribbon("=band_above_card")}{width:100%;border-radius:var(--lg-radius-md) var(--lg-radius-md) 0 0}
 ${ribbon("=corner_tag")}{width:fit-content;margin-inline-start:auto;font-size:.8em;border-radius:0;border-start-end-radius:var(--lg-radius-md);border-end-start-radius:var(--lg-radius-sm)}
 [data-l9-plan-size="compact"]{--l9-plan-padding:var(--lg-space-sm);--l9-plan-font-size:.875em}
-[data-l9-plan-size="large"]{--l9-plan-padding:var(--lg-space-lg);--l9-plan-font-size:1.125em}
 ${size} [data-l9-plan]{font-size:var(--l9-plan-font-size)}
 ${size}[data-l9-mode=buy] .l9-cards > [data-l9-plan],${size} .l9-list .l9-row{padding:var(--l9-plan-padding)}
 ${size} .l9-cards :is(.l9-info,.l9-amount){max-width:100%}
