@@ -1517,11 +1517,11 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 }
 /* T280: Launch, Live funnel: the question before publishing, or the one line that says how to get it. */
 [data-builder] #lg-quote-editor #lg-publish-confirm{
-  box-sizing:border-box;max-width:660px;padding:12px;border-color:#E1E6EE;color:var(--a-ink);
+  box-sizing:border-box;padding:12px;border-color:#E1E6EE;color:var(--a-ink);
   & h3{margin:0;color:inherit;font:700 13px/1.45 var(--a-font);overflow-wrap:break-word}
-  & ul{margin:4px 0 12px;padding:0;list-style:none}
+  & ul{margin:4px 0 12px;padding:0 0 0 14px;list-style:disc}
   & li{margin:0;padding:2px 0;font:400 11.5px/17px var(--a-font);overflow-wrap:anywhere}
-  & [data-publish-answers]{display:flex;justify-content:flex-end;gap:6px}
+  & [data-publish-answers]{display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:6px}
   & [data-publish-answers]>button{flex:none;width:auto;min-height:0;margin:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
   & [data-publish-cancel]{background:#fff;color:var(--a-navy)}
   & button[data-publish-anyway]{border-color:var(--a-navy);background:var(--a-navy);color:#fff}
