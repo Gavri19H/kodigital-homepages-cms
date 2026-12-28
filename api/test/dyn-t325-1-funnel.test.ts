@@ -9,12 +9,9 @@ afterAll(async () => { await w?.close(); });
 const ab = (p: any) => p.locator('.lg-qpanel.active[data-panel="ab"]'), VERSIONS = ["leadgen_funnel_variants", "leadgen_funnel_ab_tests"], RULES = ["leadgen_funnel_rules"];
 const funnels = (w: World) => ["East", "West", "North"].map(n => w.rows("SELECT public_id FROM leadgen_funnels WHERE funnel_name = ?", n)[0]!.public_id);
 const board = { url: (w: World) => w.q.edit, ready: async (p: any) => { await p.getByText("North", { exact: true }).filter({ visible: true }).first().waitFor(); } };
-const second = { url: (w: World) => `${EDITOR}/admin/leadgen/auction/${w.auction}/edit?tab=rules&screen=scr-funnel-offer-rules`, tables: RULES };
-/** The way a person takes: the auction's Offer rules, East, version A, then the link 'Funnel rules'. */
-const toSecond = async (p: any, w: World) => { if (new URL(p.url()).pathname.endsWith("/dyn/r6-p16/scr-funnel-offer-rules")) return;
-  for (const [id, pick] of [["quote", w.q.id], ["funnel", { label: "East" }], ["variant", { label: "A" }]] as const) { await p.locator("#lg-frr-" + id).selectOption(pick); await rest(p); }
-  await hit(p, /^Funnel rules/); await p.waitForURL(/r6-p16\/scr-funnel-offer-rules/); await rest(p); };
-const pick = async (p: any, name: string) => { await p.getByText(name, { exact: true }).filter({ visible: true }).first().click(); await rest(p); };
+/** The page behind 'Funnel rules' by its own address, with the funnel, the version and one of its rules. */
+const second = (type: string) => ({ tables: RULES, url: (w: World) => `${EDITOR}/admin/leadgen/dyn/r6-p16/scr-funnel-offer-rules?quote_id=${w.q.id}&variant=${w.q.variant}&rule=${rule(w, type)}`,
+  ready: async (p: any) => { await p.locator("#p16-rule [name=rule_name]").waitFor(); } });
 const rule = (w: World, name: string) => w.rows("SELECT r.public_id FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id WHERE v.public_id = ? AND r.rule_type = ?", w.q.variant, name)[0]?.public_id;
 /** Version A is row 1; B carries copies of its rules. Both rules of version A stand, also after one was deleted. */
 const rules = async (w: World) => { for (const [n, t, p] of [["Winter", "eligibility", 1], ["No renters", "disqualification", 3]] as const) if (!rule(w, t)) await w.make(n, t, p); };
@@ -26,9 +23,9 @@ const shares: Row = { name: "Save allocations", url: w => w.q.edit, tables: VERS
   type: async (p, n) => { const a = [0, 70, 60, 55, 45, 35, 40][n]!, i = ab(p).locator("[data-alloc-input]"); await i.nth(0).fill(String(a)); await i.nth(1).fill(String(100 - a)); return i.nth(0); }, press: p => tap(p, "Save allocations") };
 const makeDefault: Row = { ...board, name: "Make default", tables: ["leadgen_quotes"], reset: w => w.s.send("PUT", `/quotes/${w.q.id}/default-funnel`, { funnel_id: funnels(w)[0] }), press: (p, n) => funnelMenu(p, [, "West", "North", "East", "West", "North", "North"][n]!, "Make default"), last: /^Make default$/ };
 const order: Row = { ...board, name: "Move left and Move right", tables: ["leadgen_funnels"], reset: w => w.s.send("PUT", `/quotes/${w.q.id}/funnel-order`, { order: funnels(w) }), last: /^Move (left|right)$/, press: (p, n) => n === 6 ? funnelMenu(p, "North", "Move left") : funnelMenu(p, "West", n % 2 ? "Move right" : "Move left") };
-const change: Row = { ...second, name: "second rules page, change", ready: async (p, w) => { await toSecond(p, w); await pick(p, "Winter"); }, type: async (p, n) => { const f = p.getByLabel(/^Priority/).filter({ visible: true }).first(); await f.fill(String(10 + n)); return f; }, place: "[role=status], [role=alert]", last: /^Save( rule| changes)?$/, reset: async w => { await rules(w); await w.s.send("PATCH", `${base(w)}/${rule(w, "eligibility")}`, { priority: 1 }); }, press: p => hit(p, /^Save( rule| changes)?$/),
+const change: Row = { ...second("eligibility"), name: "second rules page, change", type: async (p, n) => { const f = p.locator("#p16-rule [name=priority]"); await f.fill(String(10 + n)); return f; }, place: "[role=status], [role=alert]", last: /^Save rule$/, reset: async w => { await rules(w); await w.s.send("PATCH", `${base(w)}/${rule(w, "eligibility")}`, { priority: 1 }); }, press: p => hit(p.locator("#p16-rule"), /^Save rule$/),
   there: w => w.s.send("PATCH", `${base(w)}/${rule(w, "eligibility")}`, { priority: 40 + Math.floor(Math.random() * 50) }) };
-const remove: Row = { ...second, name: "second rules page, delete", once: true, place: "[role=status], [role=alert]", reset: rules, ready: async (p, w) => { await toSecond(p, w); await pick(p, "No renters"); }, press: async p => { await hit(p, /^Delete( rule)?$/); await yes(p, /^(Delete|Yes)/); }, there: w => w.s.send("PATCH", `${base(w)}/${rule(w, "disqualification")}`, { priority: 70 + Math.floor(Math.random() * 900) }) };
+const remove: Row = { ...second("disqualification"), name: "second rules page, delete", once: true, place: "[role=status], [role=alert]", reset: rules, press: async p => { await hit(p.locator("#p16-rule"), /^Delete( rule)?$/); await yes(p, /^(Delete|Yes)/); }, there: w => w.s.send("PATCH", `${base(w)}/${rule(w, "disqualification")}`, { priority: 70 + Math.floor(Math.random() * 900) }) };
 const one = (sql: string) => (w: World) => w.rows(sql), SHARES = one("SELECT traffic_allocation_bp FROM leadgen_funnel_variants WHERE funnel_id = 1 ORDER BY id"), DEFAULT = one("SELECT default_funnel_id FROM leadgen_quotes"),
   ORDER = one("SELECT id, display_order FROM leadgen_funnels ORDER BY id"), RULE = (t: string) => one(`SELECT priority FROM leadgen_funnel_rules WHERE variant_id = 1 AND rule_type = '${t}'`);
 const west = (w: World) => w.s.send("PUT", `/quotes/${w.q.id}/default-funnel`, { funnel_id: funnels(w)[1] }), turned = (w: World) => w.s.send("PUT", `/quotes/${w.q.id}/funnel-order`, { order: funnels(w).reverse() });
@@ -44,10 +41,13 @@ const after4 = async (width: number, add: (what: string, bad: unknown) => void, 
   const list = () => w.rows("SELECT * FROM leadgen_quote_routing_rules ORDER BY id"), { p, a } = await open(w, width, w.q.edit), box = (n: RegExp) => p.getByLabel(n).filter({ visible: true }).first();
   const menu = async (item: RegExp) => { await p.getByText(String(list()[0]!.rule_name), { exact: true }).filter({ visible: true }).first().click(); await nap(300); await hit(p, item); await rest(p); };
   const save = async () => { const d = p.locator("dialog[open], [role=dialog]").filter({ visible: true }); await hit(await d.count() ? d.last() : p, /^Save( rule)?$/); await rest(p); };
-  if (strip) await p.route(u => u.origin === EDITOR, route => { const headers = { ...route.request().headers() }; delete headers["if-match"]; return route.fallback({ headers }); });
+  const there = () => w.s.send("PATCH", `/routing-rules/${list()[0]!.public_id}`, { priority: 5 });
+  // The page reads before it sends again, so another window's change made before that is seen without any tag. Planted, it comes right before the write, which has no tag.
+  let late = false;
+  if (strip) await p.route(u => u.origin === EDITOR, async route => { if (late && route.request().method() === "PATCH") { late = false; await there(); } const headers = { ...route.request().headers() }; delete headers["if-match"]; return route.fallback({ headers }); });
   await board.ready(p); await step("a new name, its answer lost, there Priority, here Priority", async () => {
     await menu(/^Edit$/); await box(/^Rule name/).fill("Summer"); a.way = "lost"; await save(); add("SET-UP: the name is stored", list()[0]!.rule_name === "Summer" || list());
-    await w.s.send("PATCH", `/routing-rules/${list()[0]!.public_id}`, { priority: 5 }); await box(/^Priority/).fill("9"); await save();
+    if (strip) late = true; else await there(); await box(/^Priority/).fill("9"); await save();
     add("the other's Priority stays", Number(list()[0]!.priority) === 5 || list()[0]!.priority); add("the sentence stands once", await p.getByText("Changed in another window. Copy your change, reload, then save again.", { exact: true }).filter({ visible: true }).count() === 1 || (await p.locator("body").innerText()).slice(-400));
     add("9 stays typed", await box(/^Priority/).inputValue() === "9"); });
   if (strip) return;
@@ -75,11 +75,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await step("+ Rule", async () => { await tap(p, "+ Rule"); await rest(p); await survey(p, "routing-rule-" + width); await p.keyboard.press("Escape"); await p.reload(); await rest(p); });
     await step("Launch", async () => { await tap(p, "Launch"); await rest(p); await survey(p, "launch-" + width, false); });
     await step("A/B", async () => { await tap(p, "A/B"); await rest(p); await survey(p, "ab-" + width); });
-    const r = await open(w, width, second.url(w)); await toSecond(r.p, w);
-    await survey(r.p, "second-rules-" + width);
-    for (const name of ["Rules", "Rule", "Edit", "Winter"]) await step("second page, " + name, async () => {
-      const at = r.p.locator("button, a, summary, [role=tab], td, li").filter({ hasText: new RegExp("^\\s*" + name + "\\s*$"), visible: true }); if (!await at.count()) return note("inventory.txt", "second page has no " + name);
-      await at.first().click(); await rest(r.p); await survey(r.p, `second-rules-${name}-${width}`); });
+    await step("second rules page", async () => { await rules(w); for (const type of ["eligibility", "disqualification"]) { const at = second(type), r = await open(w, width, at.url(w)); await at.ready(r.p); await survey(r.p, `second-rules-${type}-${width}`); await r.p.close(); } });
   }), 170_000);
   for (const r of ROWS) it("older window: " + r.name, () => trial(`older ${r.name} ${width}`, (add, step) => older(w, width, r, add, step)), 170_000);
   for (const r of ROWS.filter(r => !r.once)) it("lost answers: " + r.name, () => trial(`lost ${r.name} ${width}`, (add, step) => lost(w, width, r, add, step)), 170_000);

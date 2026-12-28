@@ -96,8 +96,9 @@ export interface Row {
   /** A press that can't be repeated (delete): no second Save after the reload. */ once?: boolean;
   /** An auction's words after a lost answer belong to T316. */ auction?: boolean;
 }
-const TIMES = /(_at|_ms|revision|version_no)$/;
-export const stored = (w: World, r: Row) => N(r.tables.map(t => w.rows(`SELECT * FROM ${t} ORDER BY rowid`).map(x => Object.fromEntries(Object.entries(x).filter(([k]) => !TIMES.test(k))))));
+/** Times and counters say nothing about a choice; but a deleted bucket keeps its row, so whether deleted_at is set does, and timeout_ms is a setting. */
+const TIMES = /(_at|revision|version_no)$/;
+export const stored = (w: World, r: Row) => N(r.tables.map(t => w.rows(`SELECT * FROM ${t} ORDER BY rowid`).map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => k === "deleted_at" ? ["deleted", v !== null] as const : [k, v] as const).filter(([k]) => !TIMES.test(k))))));
 export const differs = (a: string, b: string) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return `…${a.slice(Math.max(0, i - 60), i + 50)}… became …${b.slice(Math.max(0, i - 60), i + 50)}…`; };
 const shown = (p: Page | Locator, words: string) => p.getByText(words, { exact: true }).filter({ visible: true });
 export async function heard(p: Page, words: string, ms = 5000) { const it = shown(p, words); for (const end = Date.now() + ms; Date.now() < end && !await it.count();) await nap(50); await nap(400); return it.count(); }
