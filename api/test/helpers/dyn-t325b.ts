@@ -70,7 +70,7 @@ export async function calm(p: Tab, quiet = 900) {
 /** Every sentence about saving that stands on the page now, with its height on the screen. */
 export const lines = (p: Page): Promise<string[]> => p.evaluate(`(() => { const out = [], w = document.createTreeWalker(document.body, 4);
   for (let n; (n = w.nextNode());) { const e = n.parentElement, t = n.data.replace(/\\s+/g, " ").trim();
-    if (!t || e.closest("button, a, option, script, style") || !/\\bsaved\\b|not confirmed|unsaved|own Save|100 ?%|another window/i.test(t)) continue;
+    if (!t || e.closest("button, a, option, script, style") || !/\\bsaved\\b|not confirmed|unsaved|own Save|100 ?%|another window|not saved|x{20}/i.test(t)) continue;
     if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue; const r = e.getBoundingClientRect(); if (r.width > 1) out.push(t + " @y" + Math.round(r.top)); }
   return out; })()`);
 /** Collects what is wrong and goes on, so that one row says all it has found. */

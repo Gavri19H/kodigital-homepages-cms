@@ -107,7 +107,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
   for (const [name, end] of [["Stay", "button"], ["Stay", "Escape"], ["Leave", "button"]] as const) it(`4e Themes picker: ${name} by ${end}`, async () => {
     const w = await world(stage), r = row(`4e ${name} ${end}`, width), p = await open(w), picker = p.locator("summary").filter({ visible: true, hasText: /^\s*(East|West)\s*$/ }).first(), ask = p.getByText("Leave without saving?", { exact: true }).filter({ visible: true });
-    await r.step("change and pick", async () => { await list(p, SIZE).selectOption({ label: "Large" }); await picker.click(); await press(p, "West").first().click(); await ask.waitFor({ timeout: 3000 }); });
+    await r.step("change and pick", async () => { await list(p, SIZE).selectOption({ label: "Large" }); const west = press(p, "West").first(); await p.waitForTimeout(400); for (let i = 0; i < 3 && !await west.isVisible(); i++) { await picker.click(); await p.waitForTimeout(300); } await west.click(); await ask.waitFor({ timeout: 3000 }); });
     if (await ask.count()) await r.step("the answer", async () => { if (end === "Escape") await p.keyboard.press("Escape"); else await press(p, name).click(); await p.waitForTimeout(900); });
     r.is("the picker shows", (await picker.innerText()).trim(), name === "Stay" ? "East" : "West"); r.is("the choice shows", await chosen(list(p, SIZE)), name === "Stay" ? "Large" : INHERIT);
     if (name === "Leave") r.is("East's store is as before", await stored(w, SIZE), INHERIT);

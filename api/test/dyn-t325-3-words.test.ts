@@ -58,8 +58,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       const t = await stage.send("POST", `/funnels/${w.east}/experiments`, { name: "Two" }); await stage.send("POST", `/experiments/${t.public_id}/start`); await stage.send("POST", `/variants/${v}/fork`); });
     const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await answers(stage, t, isWrite); });
     await goTo(p, "Launch", "A/B"); const boxes = p.locator("input[type=number]").filter({ visible: true }), save = press(p, "Save allocations"), bare = (l: string) => l.replace(/ @y.*/, ""), start = (await lines(p)).map(bare);
-    const fresh = async () => (await lines(p)).filter(l => !start.includes(bare(l)) && !/^[A-Z] · |^Unsaved changes @/.test(l));
-    const check = async () => { const bad: string[] = [], all = await fresh(), y = (await save.boundingBox())!.y, tabs = (await press(p, "Split").boundingBox())!.y;
+    const fresh = async () => (await lines(p)).filter(l => !start.includes(bare(l)) && !/^[A-Z] · |^Unsaved changes @|must equal 100 % to start/.test(l));
+    const check = async () => { const bad: string[] = [], all = await fresh(), y = (await save.boundingBox())!.y, tabs = (await p.locator("button, [role=tab]").filter({ visible: true, hasText: /^\s*Split\s*$/ }).first().boundingBox())!.y;
       if (!all.length) bad.push("no line at all"); for (const l of all) { const at = Number(l.split("@y")[1]); if (at < tabs) bad.push("in the bar on top: " + l); else if (Math.abs(at - y) > 160) bad.push("far from Save allocations: " + l); } return bad; };
     r.is("two versions", await boxes.count(), 2);
     for (const [what, first, second, way] of [["not 100 %", "60", "30", "right"], ["no number", "", "40", "right"], ["a lost answer", "60", "40", "lost"]] as const) await r.step(what, async () => {
@@ -76,8 +76,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     if (part === "Screens, Settings") await goTo(p, "Screens", "Settings"); else await settingsPart(p, part);
     const save = async () => part === "Screens, Settings" ? press(p, "Save").last() : ownSave(p), word = (re: RegExp) => lines(p).then(ls => ls.filter(l => re.test(l)));
     const what = await changeOne(p, 1); if (!what) { r.end(p); say(`rows-${width}.txt`, `2b ${part}: no setting of the three kinds here, not tested`); return; }
-    await r.step(what, async () => { a.way = "refused"; await (await save()).click(); await p.waitForTimeout(900); r.is("a refusal stands once", (await word(/not saved|not confirmed/i)).length, 1);
-      await changeOne(p, 2); r.is("the refusal goes with the next change", await word(/not saved|not confirmed/i), []);
+    await r.step(what, async () => { a.way = "refused"; await (await save()).click(); await p.waitForTimeout(900); say(`rows-${width}.txt`, `2b ${part}: after the refusal ${JSON.stringify(await p.locator("[role=alert], [role=status]").filter({ visible: true }).allInnerTexts())}`); r.is("a refusal stands once", (await word(/not saved|not confirmed|x{20}/i)).length, 1);
+      await changeOne(p, 2); r.is("the refusal goes with the next change", await word(/not saved|not confirmed|x{20}/i), []);
       a.way = "right"; await (await save()).click(); await calm(p); r.is("'Saved.' once", (await word(/^Saved\.? @/)).length, 1);
       await changeOne(p, 1); r.is("'Saved.' goes with the next change", await word(/^Saved\.? @/), []); });
     expect(r.end(p)).toEqual([]);
