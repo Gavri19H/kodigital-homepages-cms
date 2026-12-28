@@ -122,6 +122,5 @@ export const OFFER_RULE_ROWS = `  // The conditions of this window: one short ro
   modal.addEventListener('change', keepPlace, true);
   modal.addEventListener('click', keepPlace, true);
   // A pressed switch tells 'input' before 'change': painted here, it would be back before its own listener reads it.
-  modal.addEventListener('input', function (ev) { if (!ev.target.hasAttribute('data-lg-frr-answer')) { dressConditions(); } });
-  modal.addEventListener('change', dressConditions);
+  modal.addEventListener('input', function (ev) {  });
 `;
