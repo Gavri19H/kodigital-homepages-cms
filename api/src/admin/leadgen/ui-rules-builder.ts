@@ -4400,7 +4400,7 @@ ${allowFallback ? "  // Gives the rules it read, also when a newer reading draws
         renderTable();
         showBody(true);
       }, function () { ${ignoreLateRead}${allowFallback
-        ? "letGo(false); unread = true; showTopError(''); if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
+        ? "letGo(false); unread = true; if (!unsureStands()) { showTopError(''); } if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
         : "showTopError('Could not load this variant\\u2019s rules.');"} })${allowFallback ? ".then(function () { return got; }, function () { return null; })" : ""};
   }
   function sortedRules() {
@@ -4476,6 +4476,8 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     var left = bodyWrap.scrollLeft;
     qs(lines[pub], '[role=alert]').scrollIntoView({ block: 'nearest' }); bodyWrap.scrollLeft = left;
   }
+  // This line outlives every reading of the list: only a press that sends, or another variant, takes it away.
+  function unsureStands() { return !!topError && !topError.hidden && topError.textContent === UNSURE; }
   // Refused or not sure, above the list and in sight.
   function refuseTop(msg) { showTopError(msg); topError.scrollIntoView({ block: 'nearest' }); }
   // The CMS question before a Delete, with the rule's own name.
@@ -4660,7 +4662,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       if (!tr) { return; }
       var pub = tr.getAttribute('data-rule-public-id');
       var rule = ruleByPub(pub);
-      if (!rule) { return; }${allowFallback ? "\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { showTopError(''); readAgain(pub); } return; }" : ""}
+      if (!rule) { return; }${allowFallback ? "\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { if (unsureStands()) { topError.scrollIntoView({ block: 'nearest' }); } else { showTopError(''); } readAgain(pub); } return; }" : ""}
       if (hasAttr(ev.target, 'data-frr-edit')) { openModal(rule); return; }
       if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(pub); return; }
       if (hasAttr(ev.target, 'data-frr-toggle')) { toggleRule(rule); return; }

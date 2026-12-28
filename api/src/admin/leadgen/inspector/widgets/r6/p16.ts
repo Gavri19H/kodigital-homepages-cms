@@ -102,6 +102,8 @@ registerInspectorWidget({
   function load(item, url) {
     var slot = item.slot;
     var ticket = ++item.revision;
+    var retried = item.retried;
+    item.retried = false;
     item.url = url;
     if (item.map && item.tab === 'Mapping') paintMapping(slot, {});
     slot.textContent = '';
@@ -150,8 +152,9 @@ registerInspectorWidget({
         line.setAttribute('role', 'alert'); line.textContent = 'Not loaded. ';
         again.type = 'button'; again.className = 'btn btn-sm btn-outline'; again.textContent = 'Retry';
         again.setAttribute('data-look-retry', '');
-        again.addEventListener('click', function () { navigate(url); });
+        again.addEventListener('click', function () { item.retried = true; navigate(url); });
         line.appendChild(again); slot.appendChild(line);
+        if (retried && (!document.activeElement || document.activeElement === document.body)) again.focus();
         return;
       }
       status.setAttribute('role', 'alert'); status.textContent = error.message;
