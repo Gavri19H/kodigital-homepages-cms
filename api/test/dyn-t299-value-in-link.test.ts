@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { print, type Width } from "./helpers/dyn-t244-offer";
 import { showPartner } from "./helpers/dyn-t270";
 import { settle } from "./helpers/dyn-t270-pieces";
-import { again, BACKUP, backupBox, BOX, byHand, choose, chosen, cursor, LINK, onServer, openOffer, OTHER, pick, pickFaults, plant, refusal, refusedFaults, save, seen, storedFaults, storedPlants, textFault, typeAll, type Offer, type Want } from "./helpers/dyn-t299";
+import { again, BACKUP, backupBox, BOX, byHand, cursor, LINK, onServer, openOffer, OTHER, pick, pickFaults, plant, refusal, refusedFaults, save, seen, storedFaults, storedPlants, textFault, typeAll, type Offer, type Want } from "./helpers/dyn-t299";
 
 // T299.1: the picked value stands in the visible Click link where the cursor was, and Save sends it. Where a pick fails, the finding is kept,
 // the page is brought by hand to what a right pick leaves, and the row goes on.
@@ -103,20 +103,27 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     if (bad.length) await byHand(o, want.text);
     const old = new Map(await onServer(o));
     await showPartner(o.l);
-    const first = await chosen(o);
-    if (first === "true") throw new Error("STEP: the choice stood already");
-    await choose(o);
-    const now = await chosen(o), no = await save(o), said = await refusal(o);
+    // The Partner tab shortens the request_static_bid label (T288, T356).
+    const choice = o.page.locator("label:visible").filter({ hasText: /^\s*Fixed, sends lead\s*$/ })
+      .locator('input[type="radio"][value="request_static_bid"]');
+    const first = await choice.isChecked({ timeout: 5_000 });
+    if (first) throw new Error("STEP: the choice stood already");
+    await choice.check();
+    await settle(o.page);
+    const now = await choice.isChecked({ timeout: 5_000 }), no = await save(o), said = await refusal(o);
     if (no) bad.push(no);
     if (said) bad.push("SAVE was refused: " + said);
     bad.push(...await storedFaults(o, want.text));
-    const changed = (await onServer(o)).filter(([path, value]) => old.get(path) !== value && !/_at$/.test(path) && !path.endsWith("/" + o.linkKey));
+    const saved = await onServer(o);
+    const mode = new Map(saved);
+    if (mode.get("/calls_provider_api") !== true || mode.get("/bid_source") !== "static") bad.push("the stored mode is not fixed price with a partner request");
+    const changed = saved.filter(([path, value]) => old.get(path) !== value && !/_at$/.test(path) && !path.endsWith("/" + o.linkKey));
     await o.page.reload();
     await settle(o.page);
     await showPartner(o.l);
-    const after = await chosen(o);
+    const after = await choice.isChecked({ timeout: 5_000 });
     print(`T299 | the choice | ${width} | before ${first}, pressed ${now}, after the reload ${after} | changed on the server ${q(changed).slice(0, 700)}`);
-    if (after !== "true" || !changed.length) bad.push(`the choice isn't stored: after the reload ${after}, changed on the server ${q(changed)}`);
+    if (!after || !changed.length) bad.push(`the choice isn't stored: after the reload ${after}, changed on the server ${q(changed)}`);
     return bad;
   }));
 });

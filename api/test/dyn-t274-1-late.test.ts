@@ -32,14 +32,27 @@ async function trial(key: Key, width: number) {
         const now = await scrolled(p); if (v.open && now !== place) faults.push(`the window was scrolled to ${place}, now to ${now}`);
         if (faults.length) await picture(p, `red-${key}-${width}-go`);
         const button = key === "a" ? "Save rule" : key === "b" ? "Cancel" : "Delete";
+        // T305 asks in the CMS, using the stored name, not the unsaved draft.
+        const question = p.getByRole("dialog", { name: "Delete “Spring”?", exact: true });
+        let questions = 0;
         if (v.open) {
-          if (await inWindow(p, button).count() !== 1) faults.push(`no ${button} in the window`); else { await inWindow(p, button).click(); o.say(button); await windowGone(p); await rest(h); }
+          if (await inWindow(p, button).count() !== 1) faults.push(`no ${button} in the window`);
+          else {
+            await inWindow(p, button).click(); o.say(button);
+            questions = await question.count();
+            if (key === "c" && questions === 1) {
+              expect(await question.getByText("Delete “Spring”?", { exact: true }).isVisible()).toBe(true);
+              await question.getByRole("button", { name: "Delete", exact: true }).click();
+            }
+            await windowGone(p); await rest(h);
+          }
         }
         names = key === "a" ? ["Spring two"] : key === "b" ? ["Spring"] : [];
         const all = h.writes(), want = key === "a" ? ["POST", "PATCH"] : key === "b" ? ["POST"] : ["POST", "DELETE"];
         if (N(all.map(e => e.method)) !== N(want) || all.some(e => e.status < 200 || e.status >= 300)) faults.push(`requests: ${want.join(", ")} wanted, each of them good, saw ${asked(h)}`);
         if (key === "a") { const last = w.one(first.public_id); for (const k of ["rule_type", "priority", "status", "match_mode", "conditions_json"]) if (last && N(last[k]) !== N(first[k])) faults.push(`${k} of the rule changed: ${N(first[k])}, now ${N(last[k])}`); }
-        const questions = ((p as { asked?: string[] }).asked ?? []).filter(q => q === "Delete this rule?").length; if (questions !== (key === "c" ? 1 : 0)) faults.push(`'Delete this rule?' was asked ${questions} times`);
+        if (questions !== (key === "c" ? 1 : 0) || await question.count()) faults.push(`Delete “Spring”? was asked ${questions} times or remains open`);
+        if (((p as { asked?: string[] }).asked ?? []).includes("Delete this rule?")) faults.push("unexpected native Delete question");
       }
 
       if (ROW(key) === 2) {

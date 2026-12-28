@@ -6,6 +6,7 @@ import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 import { SECTION_CHANGED_MESSAGE } from "../src/admin/leadgen/section-revision";
+import { CHANGED_ELSEWHERE } from "../src/admin/leadgen/save-fetch";
 import { addSite, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const PART = "part-headline", ROLE = "headline", KEY = "text.size";
@@ -198,7 +199,9 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
     const reply = await sent;
     expect([reply.status(), reply.request().headers()["if-match"]]).toEqual([412, opened]);
-    await editor.page.locator("#lg-section-error").filter({ hasText: SECTION_CHANGED_MESSAGE }).waitFor();
+    // T118 gives the operator the Studio conflict message. The API keeps the section-specific reason.
+    expect(await reply.json()).toMatchObject({ code: "section_changed", error: SECTION_CHANGED_MESSAGE });
+    await editor.page.locator("#lg-section-error").filter({ hasText: CHANGED_ELSEWHERE }).waitFor();
     expect([stored(), await box().inputValue()]).toEqual([19, "25"]);
   }, 90_000);
 
@@ -443,7 +446,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await fresh();
       await align();
       await type("999");
-      await panel().locator("[data-look-status]").filter({ hasText: /size/i }).waitFor();
+      await panel().locator('[data-look-status][role="alert"]').filter({ hasText: sizeRefusal }).waitFor();
       await type("28");
       await expect.poll(() => panel().locator("[data-look-status]").textContent()).toBe("");
       await act("undo");
@@ -557,18 +560,30 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       expect([weight(), stored()]).toEqual([700, 28]);
     }, 90_000);
 
-    // The page never learned the new version of the section, so the server refuses its next Save aloud (section-revision.ts).
-    it("typed while a Save runs that was written but whose answer is lost: the value stands, the next Save says to reload, Bold stays", async () => {
+    // T336 reads the section on retry. An exact match confirms Bold, but a
+    // different writer's change to the same column must still stop the Save.
+    it.each(["unchanged", "changed elsewhere"])("lost reply after writing Bold, section %s: retry keeps the typed size", async version => {
       await fresh(); await bold();
       const answered = await lateAnswer("lost after it was written");
       await type("28");
       expect(await answered(), "questions while the Save ran").toBe(0);
       await expect.poll(saveOn).toBe(true);
       expect([await box().inputValue(), weight()]).toEqual(["28", 700]);
+      expect(stored()).toBeUndefined();
+      await editor.page.locator("#lg-section-error").filter({ hasText: "Save not confirmed. Try again." }).waitFor();
+      if (version === "unchanged") {
+        await editor.save();
+        expect([weight(), stored(), patches().length]).toEqual([700, 28, 2]);
+        return;
+      }
+      const other = editor.part(PART);
+      other.look[ROLE]["text.italic"] = true;
+      editor.setPart(PART, other);
       await press();
-      const all = editor.page.locator("[data-insp-save-all]"), said = editor.page.locator("#lg-section-error").filter({ hasText: SECTION_CHANGED_MESSAGE });
+      const all = editor.page.locator("[data-insp-save-all]"), said = editor.page.locator("#lg-section-error:visible").filter({ hasText: CHANGED_ELSEWHERE });
       await expect.poll(async () => { if (await all.isVisible()) await all.click(); return said.count(); }).toBe(1);
       expect([await box().inputValue(), weight(), stored()]).toEqual(["28", 700, undefined]);
+      expect(editor.part(PART).look[ROLE]["text.italic"]).toBe(true);
     }, 90_000);
 
     it("typed and taken back with Undo while the answer of a written Save is late: nothing is asked, Bold stays", async () => {
