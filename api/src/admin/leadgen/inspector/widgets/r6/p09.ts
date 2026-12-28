@@ -43,7 +43,10 @@ const enumFields = {
   space: POPUP_SPACES, appear: POPUP_APPEAR,
 } as const;
 for (const [field, values] of Object.entries(enumFields)) {
-  fragments[field] = Object.fromEntries(values.map(value => [value, popupLookCss("§", { [field]: value })]));
+  // The visitor dialog clears the question card's padding. On the canvas the card itself
+  // supplies the inset, while size and movement still belong to the enclosing section.
+  const target = field === "space" ? "§ .lg-question-card,§:not(:has(.lg-question-card))" : "§";
+  fragments[field] = Object.fromEntries(values.map(value => [value, popupLookCss(target, { [field]: value })]));
 }
 fragments.side_by_side = { true: popupLookCss("§", { side_by_side: true }) };
 
@@ -850,7 +853,7 @@ const script = String.raw`
           if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') { to(px - 10); event.preventDefault(); }
         });
       } else if (use === 'nudge') {
-        var nudge = { x: (part.nudge && part.nudge.x) || 0, y: (part.nudge && part.nudge.y) || 0 };
+        var nudge = window.__LG_INSPECTOR__.positionOf(part.nudge, nudgeStep, true);
         var row = p09El(slot, 'div', undefined, 'r6p09-row');
         var out = p09El(slot, 'output');
         out.setAttribute('data-r6p09-nudge', '');
@@ -859,6 +862,7 @@ const script = String.raw`
           var step = p09Button(row, b[0]);
           step.setAttribute('data-r6p09-step', b[0]);
           step.addEventListener('click', function () {
+            delete nudge.custom;
             if (b[0] === 'Reset') nudge = { x: 0, y: 0 };
             else {
               nudge.x = Math.max(-nudgeMax, Math.min(nudgeMax, nudge.x + b[1] * nudgeStep));
@@ -1015,12 +1019,13 @@ const script = String.raw`
     Object.keys(fragments).forEach(function (field) {
       if (part[field] === undefined) return;
       var frag = fragments[field][String(part[field])];
-      if (frag) css.push(frag);
+      if (typeof frag === 'string') css.push(frag);
     });
     var box = [];
     if (typeof part.height === 'number') box.push('height:' + part.height + 'px;min-height:0;overflow:auto');
     var pulls = { sm: 8, md: 16, lg: 32 };
-    var x = (part.nudge && part.nudge.x) || 0, y = ((part.nudge && part.nudge.y) || 0) - (pulls[part.pull_up] || 0);
+    var move = window.__LG_INSPECTOR__.positionOf(part.nudge, nudgeStep, true);
+    var x = move.x, y = move.y - (p09Own(pulls, part.pull_up) ? pulls[part.pull_up] : 0);
     if (x || y) box.push('translate:' + x + 'px ' + y + 'px');
     if (box.length) css.push('§{' + box.join(';') + '}');
     return css.join('\n').split('§').join(scope);

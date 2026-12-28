@@ -2565,7 +2565,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
+    // Read only. A bad stored offset stays untouched until an arrow or Reset is pressed.
+    positionOf: function (move, step, optionalAxes) {
+      function valid(n) {
+        return (optionalAxes && n === undefined) || (Number.isInteger(n) && Math.abs(n) <= 48 && n % step === 0);
+      }
+      if (move === undefined) return { x: 0, y: 0 };
+      if (!move || typeof move !== 'object' || Array.isArray(move) || !valid(move.x) || !valid(move.y) ||
+          Object.keys(move).some(function (key) { return key !== 'x' && key !== 'y'; })) {
+        return { x: 0, y: 0, custom: true };
+      }
+      return { x: move.x || 0, y: move.y || 0 };
+    },
     positionText: function (move, phones) {
+      if (move.custom) return 'Custom (kept)';
       return move.x || move.y ? move.x + 'px across, ' + move.y + 'px down · ' +
         (phones ? 'Phones too' : 'Desktop only') : 'Not moved.';
     },

@@ -380,7 +380,7 @@ registerInspectorWidget({
   function drawNudge(view) {
     var row = view.rows[T + 'style/more-placement/fine-tune-position-up-to-48-px-each-way'];
     if (!row) return;
-    var nudge = view.toast.nudge || { x: 0, y: 0 };
+    var nudge = window.__LG_INSPECTOR__.positionOf(view.toast.nudge, 4);
     tExtra(row, 'nudge').textContent = window.__LG_INSPECTOR__.positionText(nudge, true);
   }
   function drawHeight(view) {
@@ -482,6 +482,14 @@ registerInspectorWidget({
       var hint = tExtra(row, 'default');
       hint.className = 'form-help';
       hint.textContent = label === undefined ? 'Funnel default' : '';
+      if (label === undefined && ['space', 'pull_up', 'beside_next'].indexOf(chip.field) >= 0) {
+        // The space list already shows its disabled Own option.
+        hint.textContent = chip.field === 'space' ? '' : 'Custom (kept)';
+        if (!hint.clearOnPick) {
+          hint.clearOnPick = function (event) { if (event.target.closest('[data-insp-option]')) hint.textContent = ''; };
+          row.addEventListener('click', hint.clearOnPick);
+        }
+      }
     });
     var stays = view.rows[T + 'animation/stays-for'];
     if (stays) {
@@ -546,7 +554,7 @@ registerInspectorWidget({
   }
   function nudgeBy(view, dx, dy) {
     var toast = toastRead(view);
-    var nudge = toast.nudge || { x: 0, y: 0 };
+    var nudge = window.__LG_INSPECTOR__.positionOf(toast.nudge, 4);
     var next = dx === null ? { x: 0, y: 0 } : {
       x: Math.max(-toastLimits.nudge, Math.min(toastLimits.nudge, nudge.x + dx)),
       y: Math.max(-toastLimits.nudge, Math.min(toastLimits.nudge, nudge.y + dy)) };
