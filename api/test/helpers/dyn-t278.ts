@@ -1,4 +1,6 @@
 // T278: one product offer open in two windows. Here = the page a person types in; There = a second editor page that sends the whole stored offer.
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "vitest";
 import type { Locator, Page } from "playwright";
 import { ANSWER, B, OTHER, STOP, WAIT, appId, clean, field, fold, openShop, plans, providerId, saveButton, showPlans, tab, toTop, until, words,
@@ -45,7 +47,11 @@ export const copy = <T>(it: T): T => JSON.parse(JSON.stringify(it)) as T;
 export function plain(it: Whole): Whole {
   return JSON.parse(JSON.stringify(it, (key, value) => key === "updated_at" ? undefined : value as unknown)) as Whole;
 }
-export const tell = (line: string) => console.log("T278 | " + line);
+/** Every step in words: into t278-steps.txt of the run's pictures (the run's log drops what a passing or failing case prints). */
+export function tell(line: string) {
+  const dir = process.env.HAND_PICTURES;
+  if (dir) { mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, "t278-steps.txt"), line + "\n"); } else console.log("T278 | " + line);
+}
 /** Soft: the case goes on, every problem is named. */
 export const judged = (problems: string[], why: string) => { if (problems.length) tell(`WRONG ${why}: ${problems.join(" ; ")}`); expect.soft(problems, why).toEqual([]); };
 
