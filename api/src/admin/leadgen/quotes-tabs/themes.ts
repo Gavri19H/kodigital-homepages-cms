@@ -1691,12 +1691,12 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
           // — no PUT, stored theme untouched (see the shared snippet).
           return presetRecordOrAbort(current.theme_id).then(function (rec) {
             var drops = presetCopyDrops(rec);
-            if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"}; }
+            if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "ownOverPreset(rec, getRes.body.own, inlineThemeFromPreset)" : "rec"}; }
             ${v2 ? "asked = drops.join();\n            " : ""}ownsThemeCopy = true;
             themeCopyBusy = true;
             return askThemeCopy(drops).then(function (ok) {
               if (!ok) { throw themeCopyCancelled(); }
-              return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"};
+              return ${v2 ? "ownOverPreset(rec, getRes.body.own, inlineThemeFromPreset)" : "rec"};
             });
           })${v2 ? "" : ".then(inlineThemeFromPreset)"};
         }
