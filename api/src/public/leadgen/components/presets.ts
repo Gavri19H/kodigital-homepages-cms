@@ -2613,12 +2613,29 @@ const VEHICLE_TEXT_PLACEHOLDER: Record<VehicleSourceConfig["asks"], string> = {
 // T335.3: the height of a part whose drawing left it out before (a car's typed box, Yes / No buttons with their own Size, the
 // tick box's row). Only a height picked since then carries the mark; without it these draw as they always did.
 function shownHeight(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx | undefined): string | undefined {
-  if (node.design_overrides?.size?.height_shown !== true) return undefined;
-  const own = sizeStyleEntries(node, ctx).height;
-  if (own !== undefined) return own;
-  // Small / Medium / Large of a car can be saved as the answers' look instead of the old field.
+  const size = node.design_overrides?.size;
+  if (size?.height_shown !== true) return undefined;
+  // Without a height of its own the size would answer with the theme's.
+  if (size.height !== undefined) return sizeStyleEntries(node, ctx).height;
+  const look = savedAnswerHeight(node);
+  return look === undefined ? undefined : `${look}px`;
+}
+
+// A save can keep Small / Medium / Large as the answers' look (their lowest height) instead of the old field.
+function savedAnswerHeight(node: LeadgenComponentNode): number | undefined {
   const look = (node as { look?: { answer_card?: Record<string, unknown> } }).look?.answer_card?.["size.min_height"];
-  return typeof look === "number" && Number.isFinite(look) ? `${look}px` : undefined;
+  return typeof look === "number" && Number.isFinite(look) ? look : undefined;
+}
+
+// A car drawn as a box or a list takes its picked height on the scale of every other box (44 / 52 / 60), not on the answer
+// cards' (52 / 68 / 96) that the save wrote. Without the mark the node stays as it is.
+const VEHICLE_BOX_HEIGHT: ReadonlyMap<number, "small" | "medium" | "large"> = new Map([[52, "small"], [68, "medium"], [96, "large"]] as const);
+function vehicleBoxNode(node: LeadgenComponentNode): LeadgenComponentNode {
+  const size = node.design_overrides?.size;
+  if (size?.height_shown !== true || size.height !== undefined) return node;
+  const look = savedAnswerHeight(node);
+  if (look === undefined) return node;
+  return { ...node, design_overrides: { ...node.design_overrides, size: { ...size, height: VEHICLE_BOX_HEIGHT.get(look) ?? { custom_px: look } } } };
 }
 
 // The typed-answer box (Q6): a short text box saving to the question's own
@@ -2739,13 +2756,14 @@ function renderVehicleQuestion(
   const cfg = readVehicleSource(node.type, node.props);
   if (cfg === null) return null;
   const data = ctx?.vehicle ?? null;
+  const box = vehicleBoxNode(node);
   const root =
     attr("data-lg-vehicle", cfg.asks) + attr("data-lg-vmake", cfg.make_field) + attr("data-lg-vyear", cfg.year_field);
   // No readable list: the typed-answer box only (P7, Q6).
   if (data === null) {
     return (
       labelLine(node) +
-      `<div class="lg-vehicle"${hydration(node)}${root}>${vehicleTextInput(node, cfg.asks, false, design, ctx)}${slot}</div>` +
+      `<div class="lg-vehicle"${hydration(node)}${root}>${vehicleTextInput(box, cfg.asks, false, design, ctx)}${slot}</div>` +
       fieldHelperLine(node)
     );
   }
@@ -2754,7 +2772,7 @@ function renderVehicleQuestion(
 
   if (cfg.asks === "make") {
     const all = data.makes.map((m) => vehicleChoice(m.name, String(m.make_id)));
-    if (!cards) return renderVehicleDropdown(node, design, ctx, slot, root, all, node.type === "SearchableDropdownQuestion", "", "");
+    if (!cards) return renderVehicleDropdown(box, design, ctx, slot, root, all, node.type === "SearchableDropdownQuestion", "", "");
     // Q8/Q10: the featured makes as cards, in the operator's order (the Q8
     // default set when none is picked); a featured make missing from this
     // snapshot is dropped. Every other make sits under "Other", A→Z.
@@ -2800,7 +2818,7 @@ function renderVehicleQuestion(
   // Year / Model: no choices in the page — the engine fills them from the
   // picked make's file. The Studio canvas / preview passes a sample make
   // (data.sample, Toyota) so the operator sees real choices, with a note.
-  const text = vehicleTextInput(node, cfg.asks, true, design, ctx);
+  const text = vehicleTextInput(box, cfg.asks, true, design, ctx);
   const sample = data.sample;
   const sampleName = vehicleSampleName(data);
   const note =
@@ -2817,14 +2835,14 @@ function renderVehicleQuestion(
       sample === null || newest === undefined
         ? []
         : modelsForYear(sample, newest).map((m) => vehicleChoice(m.name, m.model_id));
-    return renderVehicleDropdown(node, design, ctx, slot, root, models, node.type !== "DropdownQuestion", text, note);
+    return renderVehicleDropdown(box, design, ctx, slot, root, models, node.type !== "DropdownQuestion", text, note);
   }
 
   // Year (newest first).
   const years = sample === null ? null : sample.years.map((y) => String(y.year));
   if (!cards) {
     return renderVehicleDropdown(
-      node, design, ctx, slot, root,
+      box, design, ctx, slot, root,
       (years ?? []).map((y) => vehicleChoice(y, y)),
       node.type === "SearchableDropdownQuestion", text, note,
     );
@@ -3518,7 +3536,16 @@ function choiceItemStyle(
     ...choiceStyleOverlayEntries(choiceStyle, design, ctx),
     ...textEntries,
     ...extraEntries,
+    ...pickedOverLook(node, ctx),
   });
+}
+
+// T335.3: a picked height beside a saved look that sets the lowest height too. A dragged one is newer than the look (the canvas
+// shows it before the save drops the look); beside an 'Exact card height' (lowest height 0) the bigger of the two stands.
+function pickedOverLook(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx | undefined): Record<string, string> {
+  const height = node.design_overrides?.size?.height, look = savedAnswerHeight(node), shown = shownHeight(node, ctx);
+  if (shown === undefined || look === undefined || (typeof height !== "object" && !(look === 0 && height !== undefined))) return {};
+  return { "min-height": `${shown} !important` };
 }
 
 // ---------------------------------------------------------------------------
