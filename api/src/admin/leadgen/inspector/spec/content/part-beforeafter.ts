@@ -266,7 +266,10 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
         catalogue(ctx).then(function (items) { 
           if (row.parentNode !== root) return;
           fill(items.get(span.var));
-          if (items.answersMissing && span.var.indexOf('answer:') === 0) element(row, 'p', null, '${ANSWER_LIST_NOTE}').className = 'form-help';
+          if (!items.answersMissing || span.var.indexOf('answer:') !== 0) return;
+          var note = element(row, 'p', null, '${ANSWER_LIST_NOTE}');
+          note.className = 'form-help';
+          note.setAttribute('role', 'status');
         });
       }
       select.addEventListener('change', edit);

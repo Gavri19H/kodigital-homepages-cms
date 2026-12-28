@@ -38,7 +38,13 @@ const picked = (label: string) => field(label).evaluate((e: any) => {
 });
 const checkout = () => t.send("PATCH", "/sections/" + q.screens.End, { content_json: { components: [{ type: "QuestionHeadline", question_id: "t_end", bind: "section_headline" }, { type: "TextBlock", question_id: "e1", props: { role: "body", text: "That is all." } },
   { type: "Checkout", question_id: "q_pay", props: { source: { offer: s.A }, mode: "buy", show: { plans: true, summary: false, payment: false, guarantee: false } } }, { type: "ContinueButton", question_id: "e2", props: { label: "Continue" } }] } });
-const saveForAll = async () => { await page.locator("#lg-section-save").click(); await page.waitForTimeout(900); const all = page.getByRole("button", { name: /^Save for all/ }).filter({ visible: true }); if (await all.count()) await all.first().click(); await page.waitForTimeout(1200); };
+// A saved section opens itself again (?quote_id=…&q=q_pay&tab=content); the next page is opened only after that has loaded.
+const saveForAll = async () => {
+  const again = page.waitForEvent("load"), all = page.getByRole("button", { name: /^Save for all/ }).filter({ visible: true }).first();
+  await page.locator("#lg-section-save").click();
+  if (await Promise.race([again.then(() => false), all.waitFor().then(() => true)])) await all.click();
+  await again;
+};
 const storedCheckout = () => t.partsOf(q.screens.End!).find((p) => p.question_id === "q_pay") as Obj;
 
 describe("T40.3", () => {

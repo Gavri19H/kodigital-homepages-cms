@@ -54,9 +54,24 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
     const mine = all.filter(lander);
     expect(mine).toHaveLength(1);
     expect(mine[0]!.kind).toBe("warning");
-    expect(mine[0]!.text).toContain("Fresh start");
-    expect(mine[0]!.text).toMatch(/\b[Vv](ersion|ariant) A\b|\bA\b.{0,4}[:)”"]/);
-    expect(mine[0]!.text).toContain(POPUP);
+    // The row is short; its small button opens the whole text, on a phone and on a desktop.
+    const size = t.page.viewportSize()!, info = t.page.locator("#lg-preflight-panel li").filter({ has: t.page.locator("[data-lander-info]") });
+    try {
+      for (const width of [390, 1280]) {
+        await t.page.setViewportSize({ width, height: 844 });
+        expect(await info.count()).toBe(1);
+        const whole = info.locator(".lg-problem-msg");
+        expect(await whole.isVisible(), `${width}: closed before the press`).toBe(false);
+        await info.locator("[data-lander-info]").click();
+        expect(await whole.isVisible(), `${width}: open after the press`).toBe(true);
+        const text = await whole.innerText(), box = (await whole.boundingBox())!; tell(`T37.2 row 1, ${width}`, [{ kind: "warning", text }]);
+        expect(box.x >= 0 && box.x + box.width <= width, `${width}: the text is inside the screen`).toBe(true);
+        expect(text).toContain("Fresh start");
+        expect(text).toMatch(/\b[Vv](ersion|ariant) A\b|\bA\b.{0,4}[:)”"]/);
+        expect(text).toContain(POPUP);
+        await t.page.keyboard.press("Escape");
+      }
+    } finally { await t.page.setViewportSize(size); }
   }, 90_000);
 
   it("row 2: that switch on too: the lander warning goes", async () => {
