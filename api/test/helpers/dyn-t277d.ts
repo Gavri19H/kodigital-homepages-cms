@@ -140,7 +140,7 @@ const FAULTS: [rule: string, what: string, says: RegExp, put: string][] = [
   ["Layout", "the line under the box 50 px lower", /px under the box and its unit/, "down(by('under'),50)"],
   ["Layout", "the unit 60 px lower", /no unit stands beside the box|the unit beside the box moved/, "down(by('unit'),60)"],
   ["Layout", "the line at SAVE over SAVE's row (at 1280: 60 px under it)", /no row of its own|px under it/, "const e=by('atsave'), s=save.getBoundingClientRect(); down(e, innerWidth<900 ? s.top-top(e) : s.bottom+60-top(e))"],
-  ["One place", "a second Fixed value per click", /stands there 2 times/, "const e=document.createElement('div'); e.textContent='Fixed value per click'; let g=by('caption'); while (!g.contains(box)) g=g.parentElement; g.after(e); undo.push(()=>e.remove())"],
+  ["One place", "a second Fixed value per click", /stands there 2 times/, "const e=document.createElement('div'); e.textContent='Fixed value'; let g=by('caption'); while (!g.contains(box)) g=g.parentElement; g.after(e); undo.push(()=>e.remove())"],
   ["Words", "Could not save at SAVE", /could not save/i, "const e=by('atsave'); reword(e,'Could not save: '+e.textContent)"],
   ["Controls", "the box as a slider", /is INPUT range/, "const t=box.type, v=box.value; undo.push(()=>{box.type=t; box.value=v}); box.type='range'"],
   ["Look", "the line under the box in magenta", /under the box in rgb\(255, 0, 255\)/, "hard(by('under'),'color','#ff00ff')"],

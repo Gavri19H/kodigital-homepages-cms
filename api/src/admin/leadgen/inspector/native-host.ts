@@ -469,6 +469,29 @@ const leadOfferReading = String.raw`
   }());
 `;
 
+// The fold Facebook click event in short words, on the screen and for reading aloud. The catalogue and the older editor
+// keep theirs. The rows are drawn once, by the server: nothing sets these names again.
+const leadOfferFacebook = String.raw`
+  (function () {
+    var tab = host.querySelector('[data-insp-tab="Partner"]');
+    var title = tab && tab.querySelector('details>summary');
+    if (!title) return;
+    title.textContent = 'Facebook click event';
+    var names = {
+      'send-a-facebook-event-on-every-click-of-this-offer': 'Send on click',
+      'facebook-dataset-pixel-id': 'Dataset ID',
+      'fixed-value-per-click': 'Fixed value',
+      'facebook-test-event-code': 'Test event code'
+    };
+    Object.keys(names).forEach(function (key) {
+      var row = tab.querySelector('[data-insp-control="scr-lead-offer/partner/facebook-event-on-every-click/' + key + '"]');
+      var label = row && row.querySelector('.form-label'), box = row && row.querySelector('[data-insp-input]');
+      if (label) label.textContent = names[key];
+      if (box) box.setAttribute('aria-label', names[key]);
+    });
+  }());
+`;
+
 const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
   function leadPrice(control, storedId, noteId) {
     var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
@@ -794,7 +817,7 @@ function nativeAfterHostScript(page: NativePage): string {
   // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
   var ownStatus = document.getElementById('l8-offer-status');
   var hostStatus = document.querySelector('[data-insp-host-status]');
-  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferReading : ""}
+  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferReading + leadOfferFacebook : ""}
   if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
       // Only Duplicate and Archive still publish through the hidden status.
