@@ -15,7 +15,7 @@ process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 type Case = Parameters<Parameters<typeof run>[1]>[0];
 type Obj = Record<string, any>;
 const N = JSON.stringify, BID = "cpc, price", LIST = ["cpc", "price"], LEAF = "zq_head";
-const ASKS = "Asks the partner for a price", FIXED = "Sends the lead, fixed price";
+const ASKS = "Asks partner", FIXED = "Fixed, sends lead";
 const SAMPLE = { [LEAF]: "Acme", zq_list: [{ zq_name: "One" }] };
 /** The partner's reply: two cards in the list under `matches`. A chip is named by its path. */
 const CARDS = { matches: [{ cpc: 4.5, name: "One", url: "https://a.co" }, { cpc: 3, name: "Two", url: "https://b.co" }] };
