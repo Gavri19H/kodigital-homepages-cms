@@ -79,6 +79,33 @@ export const old = (screen: string, name: string, step: string, saw: unknown, wh
 export const oneLine = (page: Page) => ask<Any>(page, `${LINES} const past=says.filter(s=>{const b=rect(s.e);return b.width>0&&(b.right>innerWidth+1||b.left<-1)}).map(s=>s.t).slice(0,5); if(document.documentElement.scrollWidth>innerWidth+1) past.push('the page scrolls sideways');
   const names=[...root.querySelectorAll('[data-l8-key]')].filter(drawn).map(r=>says.find(s=>r.contains(s.e))).filter(Boolean), b=[...root.querySelectorAll('button')].filter(drawn).find(e=>/^Check (every ID\\b|IDs$)/.test(text(e))), t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t)));
   return {names:names.map(s=>[s.t,lines(s.e)]),button:b?[text(b),lines(b)]:null,table:t?[...t.querySelectorAll('th,td')].filter(drawn).map(e=>[text(e),lines(e)]):[],past};`);
+/** Decision 22: every piece of words in the table's results that is cut now, where it is seen, and what can be pressed there. `free`: results with nothing cut that can be opened all the same. */
+const CUTS = `const T=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))),PRESS='summary,button,[aria-expanded],[tabindex="0"]',one=t=>t.replace(/\\s+/g,' ').trim();
+  const bits=e=>{const w=document.createTreeWalker(e,4),L=[];let n;while(n=w.nextNode())if(one(n.data)&&drawn(n.parentElement)&&!n.parentElement.closest('script,style'))L.push(n);return L};
+  const spot=n=>{const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect();let l=0,r=innerWidth,t=-1e6,m=1e6;for(let x=n.parentElement;x&&x!==document.documentElement;x=x.parentElement){const c=css(x),k=x.getBoundingClientRect();if(c.overflowX!=='visible'){l=Math.max(l,k.left);r=Math.min(r,k.right)}if(c.overflowY!=='visible'&&x.scrollHeight<=x.clientHeight+1){t=Math.max(t,k.top);m=Math.min(m,k.bottom)}}return{b,l,r,cut:b.width>1&&(b.right>r+1||b.left<l-1||b.bottom>m+2||b.top<t-2)}};`;
+export const cutWords = (page: Page) => ask<{ cuts: { row: number; words: string; x: number; y: number; press: boolean }[]; free: string[] }>(page, `${CUTS} if(!T) return {cuts:[],free:[]};
+  const R=[...T.querySelectorAll('tr')].filter(r=>drawn(r)&&r.querySelector('td')),cuts=[],free=[]; document.querySelectorAll('[data-t342-cut]').forEach(e=>e.removeAttribute('data-t342-cut'));
+  for(const [i,r] of R.entries()){const L=bits(r).map(n=>({n,s:spot(n)})).filter(x=>x.s.cut); if(!L.length){if([...r.querySelectorAll(PRESS)].some(drawn))free.push(text(r).slice(0,60));continue}
+    for(const {n,s} of L){const e=n.parentElement.closest(PRESS),p=e&&r.contains(e)?e:null; if(p)p.setAttribute('data-t342-cut',cuts.length); cuts.push({row:i,words:one(n.data),x:(Math.max(s.b.left,s.l)+Math.min(s.b.right,s.r))/2,y:(s.b.top+s.b.bottom)/2,press:!!p})}}
+  return {cuts,free};`);
+/** Whether these words stand somewhere whole, and how: inside the table's width, the block they stand in how wide of it. */
+export const wholeWords = (page: Page, words: string) => ask<{ whole: boolean; inside: boolean; part: number; page: boolean }>(page, `${CUTS} const k=T&&T.getBoundingClientRect(),n=bits(root).find(n=>one(n.data).includes(${JSON.stringify(words)})&&!spot(n).cut); const page=document.documentElement.scrollWidth<=innerWidth+1; if(!n||!k) return {whole:false,inside:false,part:0,page};
+  let e=n.parentElement; while(e.parentElement&&/^inline/.test(css(e).display)) e=e.parentElement; const b=spot(n).b,w=e.getBoundingClientRect(); return {whole:true,inside:b.left>=k.left-1&&b.right<=k.right+1,part:Math.round(w.width/k.width*100)/100,page};`);
+/** Decision 22 and 24: each cut result opens its whole words by click, tap, Enter and Space, over the width of the table, and the same press closes them; nothing cut, nothing to open. */
+export async function opensWhole(page: Page, say: Say, atLeast: number) {
+  await page.evaluate(`[...document.querySelectorAll("table")].find(t => t.checkVisibility() && /Plan or price list/i.test(t.innerText))?.scrollIntoView({ block: "center" })`); await nap(200);
+  const { cuts, free } = await cutWords(page); say("results with nothing cut", "nothing to open", free, !free.length); say("results with cut words", `${atLeast} or more`, cuts.map(c => c.words), cuts.length >= atLeast);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    for (const [i, c] of cuts.entries()) for (const way of ["click", "tap", "Enter", "Space"]) {
+      const at = async () => (await cutWords(page)).cuts.find(x => x.row === c.row && x.words === c.words) ?? c, label = `${way} on ‘${c.words.slice(0, 24)}’`, now = await at(), before = await wholeWords(page, c.words);
+      const press = async (x: number, y: number) => { if (way === "click") await page.mouse.click(x, y); else if (way === "tap") await cdp.send("Input.synthesizeTapGesture", { x, y, tapCount: 1, gestureSourceType: "touch" }); else await page.keyboard.press(way); await nap(250); };
+      if (way === "Enter" || way === "Space") { const on = page.locator(`[data-t342-cut="${i}"]`), there = !!await on.count() && await on.first().evaluate((e: Any) => { e.focus(); return document.activeElement === e && e.tabIndex >= 0; }); if (!there) { say(label, "the keyboard can stand on it", there, false); continue; } }
+      await press(now.x, now.y); const open = await wholeWords(page, c.words); say(label, "closed before, then the whole words over the width of the table", { before: before.whole, ...open }, !before.whole && open.whole && open.inside && open.page && open.part >= 0.8);
+      if (open.whole) { await press(now.x, now.y); const shut = await wholeWords(page, c.words); say(`${label}, once more`, "closed", shut.whole ? "still open" : "closed", !shut.whole); if (shut.whole) return; }
+    }
+  } finally { await cdp.detach().catch(() => {}); }
+}
 export const LONG_PLAN = "Plan A for the whole family with every guide and all extras", REASON = "The app did not answer within ten seconds, so this plan ID could not be checked. Try the check again later.";
 /** The offer's plan gets the long name as a person gives it: typed under Plans, saved, stored. */
 export async function longPlan(w: World) {

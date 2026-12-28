@@ -4,7 +4,7 @@ import { FOLDS, fold, forecastAddress, showPayment } from "./helpers/dyn-t283-pa
 import { addRate } from "./helpers/dyn-t242-offer";
 import { nap, pressSave, rateBox } from "./helpers/dyn-t275-number";
 import { LISTS, choose, menuFaults, openList, openMenu, read, rowOf, trial, until } from "./helpers/dyn-t233-pick";
-import { ADDRESS, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
+import { ADDRESS, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, opensWhole, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
 
 const T = 100_000, SHARED = "Shared key · ends in ture";
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
@@ -76,6 +76,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   it(`T342.2 line 4 repair ${width}`, inOffer("offer-payment", "T342.2 line 4 repair", width, async (w, say) => {
     const { page } = w; await showForecast(page); await pick(page, "On"); await forecastAddress(page).fill("nonsense"); await pick(page, "Off"); const before = N(await w.stored()), n = await pressSave(w), red = await redLines(page);
     say("a wrong address in the closed box, Save", "refused with its sentence, nothing sent", [n, red], n === 0 && red.some(t => t.startsWith("Payment forecast address: ")));
+    const at = await page.evaluate(`(() => { const a = document.activeElement, one = t => (t || "").replace(/\\s+/g, " ").trim(); return { words: one(a.innerText || a.getAttribute("aria-label") || a.closest("label")?.innerText || a.value || a.tagName).slice(0, 60), group: one(a.closest("[role=group], fieldset, [role=radiogroup]")?.getAttribute("aria-label")), seen: a !== document.body && a.checkVisibility() }; })()`) as Any;
+    say("the keyboard after the refusal (decision 23)", "at the choice Off / On", at, at.seen && /^(Off|On)$/i.test(at.words));
     say("the store", "as before", N(await w.stored()) === before, N(await w.stored()) === before); if (!await forecastAddress(page).isVisible()) await fold(page, "Payment settings");
     await pick(page, "On"); const f = await forecast(page); say("On", "open for repair, the text kept", f, !f.closed && f.text === "nonsense");
     await forecastAddress(page).fill(ADDRESS); await pick(page, "Off"); const m = await pressSave(w); say("repaired, Save", "one request, stored", [m, N(await w.stored()).includes(ADDRESS)], m === 1 && N(await w.stored()).includes(ADDRESS));
@@ -128,7 +130,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     if (!say("five answers", "five results, the long name", [t?.rows.length ?? 0, cells[0]?.t], t?.rows.length === 5 && N(cells.map(c => c.t + c.title)).includes(LONG_PLAN))) return;
     const words = t.rows.map((r: Any) => r.cells.map((c: Any) => c.t).join(" | ")); say("not found, not checked", "said in their rows", words, [1, 2].every(i => /not found/i.test(words[i])) && [3, 4].every(i => /not checked/i.test(words[i])));
     await tableFits(page, say, 5); say("the long reason", "in the text or the title", N(cells.map(c => c.t + c.title)).includes(REASON), N(cells.map(c => c.t + c.title)).includes(REASON));
-    const piece = cells.filter(c => c.cut); process.stdout.write(`T342 | offer-keys | T342.2 line 2 answers ${width} | words cut, a piece for tap and keyboard | not judged (decision 20 asks for the title) | saw ${N(piece.map(c => [c.t.slice(0, 30), c.piece]))}\n`); say("the table", "inside the window", t.wide, t.wide);
+    await opensWhole(page, say, 1); say("the table", "inside the window", t.wide, t.wide);
   }), T);
   if (width === 1280) it("T342.2 widths between", inOffer("offer-keys", "T342.2 widths", width, async ({ page }, say) => {
     await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length, 6000);
