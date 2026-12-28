@@ -326,7 +326,9 @@ describe("T38.1 surname", () => {
   it("6 recovers the version after a lost reply", async () => {
     await choose(); const start = log.length; await version(1, true);
     const afterPost = log.slice(start).findIndex(x => x.method === "POST" && x.path.endsWith("/payload-schemas"));
-    expect(log.slice(start + afterPost + 1).some(x => x.method === "GET" && /\/offers\/[^/?]+$/.test(x.path) && x.status === 200)).toBe(true);
+    // T312 checks the newest schema on the same offer after the reply is lost.
+    const postedPath = log[start + afterPost]!.path;
+    expect(log.slice(start + afterPost + 1).some(x => x.method === "GET" && x.path === postedPath && x.status === 200)).toBe(true);
     await reopen();
   });
 });
