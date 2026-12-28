@@ -198,13 +198,15 @@ for (const w of WIDTHS) for (const part of ["choice", "card"]) trial(`T338 compu
     if (await on() !== computer) throw new Error(`the switch Desktop does not go ${computer ? "on" : "off"}`);
   };
   const shown = async () => { await speak(w === 1280); return r.picked(); };
-  const agree = async (step: string, choice: string, where: Where) => {
-    const now = await shown(), p = await drawn(r, where, w, p => side(p) === now[0]);
-    t.is(now.join() === choice, `${step}, shown for ${w}`, choice, N(now));
-    t.is(now.length === 1 && side(p) === now[0], `${step}, ${where}`, "what is shown: " + N(now), says(p));
+  const agree = async (step: string, choice: string, where: Where, own = true) => {
+    const now = await shown(), p = await drawn(r, where, w, p => side(p) === choice);
+    // Before the computer has a choice of its own its row may pick none (order, After 1); a side it names must be the drawn one.
+    const none = own ? "" : ", or none (the computer has no choice of its own yet)";
+    t.is(now.join() === choice || !own && !now.length, `${step}, shown for ${w}`, choice + none, N(now));
+    t.is(side(p) === (now[0] ?? choice), `${step}, ${where}`, now.length ? "what is shown: " + now[0] : choice, says(p));
   };
   await speak(false); await r.pick("Left");
-  await agree("Left for all", "Left", "canvas");
+  await agree("Left for all", "Left", "canvas", w === 390);
   await speak(true); await r.pick("Right");
   const wanted = w === 1280 ? "Right" : "Left";
   await agree("then Right for the computer", wanted, "canvas");
