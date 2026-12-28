@@ -2012,6 +2012,11 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
 // analytics mirror (leadgen_analytics_quote, 0037 — keyed by quote_public_id).
 // ONE check feeds both the DELETE guard below and quoteUsageHandler's
 // delete_eligibility, so the two can never disagree about "in use."
+// Draft makes an off row for every site: one that was never on (both dates alike, see deleteActivationHandler) and
+// holds no address or settings is not history. The guard and the usage list both read this.
+const SITE_LINK_IS_HISTORY = `(sq.enabled = 1 OR sq.updated_at > sq.created_at
+  OR sq.slug IS NOT NULL OR sq.settings_overrides_json IS NOT NULL)`;
+
 interface QuoteLiveHistory {
   site_activations: number;
   analytics_rows: number;
@@ -2021,7 +2026,7 @@ async function quoteLiveHistory(db: D1Database, quote: LeadgenQuoteRow): Promise
   const row = await db
     .prepare(
       `SELECT
-         (SELECT COUNT(*) FROM leadgen_site_quotes WHERE quote_id = ?) AS site_activations,
+         (SELECT COUNT(*) FROM leadgen_site_quotes sq WHERE sq.quote_id = ? AND ${SITE_LINK_IS_HISTORY}) AS site_activations,
          (SELECT COUNT(*) FROM leadgen_analytics_quote WHERE quote_public_id = ?) AS analytics_rows`,
     )
     .bind(quote.id, quote.public_id)
@@ -2084,7 +2089,7 @@ export async function quoteUsageHandler(c: AdminContext): Promise<Response> {
     `SELECT s.id AS id, s.id AS public_id, s.name AS name,
             '/admin/leadgen/quotes/' || ? || '/edit#activation' AS link
      FROM leadgen_site_quotes sq JOIN sites s ON s.id = sq.site_id
-     WHERE sq.quote_id = ? ORDER BY s.name`,
+     WHERE sq.quote_id = ? AND ${SITE_LINK_IS_HISTORY} ORDER BY s.name`,
   )
     .bind(row.public_id, row.id)
     .all<QuoteUsageItem>();
