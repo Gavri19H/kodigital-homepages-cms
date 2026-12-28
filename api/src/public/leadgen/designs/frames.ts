@@ -169,6 +169,9 @@ export const FRAME_CONTINUE_STYLE_ROLES = ["button_primary"] as const;
 
 // Shared visual vocabulary for the new elements (theme-token driven).
 export const FRAME_ELEMENT_ALIGNS = ["left", "center", "right"] as const;
+// An image's "left" and "right" were always drawn in the centre, and nearly every saved image holds "left".
+// They keep that drawing; a side picked for an image is stored as at_left or at_right.
+export const FRAME_IMAGE_ALIGNS = [...FRAME_ELEMENT_ALIGNS, "at_left", "at_right"] as const;
 export const FRAME_TYPO_SIZES = ["s", "m", "l", "xl"] as const;
 
 // Per-element page targeting (10E/10F/10G). `all` and `first` ride the EXISTING
@@ -664,8 +667,9 @@ export interface FrameImageItem {
   alt: string;
   slot: (typeof FRAME_FREE_TEXT_SLOTS)[number];
   size?: (typeof FRAME_SIZES)[number];
-  align?: (typeof FRAME_ELEMENT_ALIGNS)[number];
+  align?: (typeof FRAME_IMAGE_ALIGNS)[number];
   tooltip?: string | null; // CSS-only hover caption — the disclosure v2 / trust-row pattern
+  tooltip_wrap?: boolean; // the caption was typed since it wraps; one saved before stays on one line
   pages?: FramePageTarget;
 }
 
@@ -2080,11 +2084,14 @@ function validateImages(value: unknown, push: FramePush): void {
     if (item["size"] !== undefined && !inEnum(item["size"], FRAME_SIZES)) {
       push("error", `${p}.size`, `An image size must be one of: ${labelList(FRAME_SIZES, FRAME_SIZE_LABELS)}.`);
     }
-    if (item["align"] !== undefined && !inEnum(item["align"], FRAME_ELEMENT_ALIGNS)) {
+    if (item["align"] !== undefined && !inEnum(item["align"], FRAME_IMAGE_ALIGNS)) {
       push("error", `${p}.align`, `An image alignment must be one of: ${FRAME_ELEMENT_ALIGNS.join(", ")}.`);
     }
     if (item["tooltip"] !== undefined && item["tooltip"] !== null && typeof item["tooltip"] !== "string") {
       push("error", `${p}.tooltip`, "An image tooltip must be plain text.");
+    }
+    if (item["tooltip_wrap"] !== undefined && typeof item["tooltip_wrap"] !== "boolean") {
+      push("error", `${p}.tooltip_wrap`, "An image tooltip wraps or not: true or false.");
     }
     if (item["pages"] !== undefined) validateFramePageTarget(item["pages"], `${p}.pages`, push);
   });

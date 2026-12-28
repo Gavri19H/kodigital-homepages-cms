@@ -70,7 +70,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { builderDevices, builderDeviceScript } from "../builder-design";
-import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS } from "./element-panels";
+import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT } from "./element-panels";
 import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { confirmEs5 } from "../studio/messages";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -2964,7 +2964,7 @@ ${builder ? `        var had = qa(list, '[data-footer-pick-row]').map(function (
     return String(url).trim() !== '' && previewSafeImageHref(url);
   }
 
-  function collectImages() {
+${builder ? IMAGE_PLACE_SCRIPT.slice(1) + "\n" : ""}  function collectImages() {
     var rows = qa(tplListEl('images'), '[data-img-item-row]');
     var out = [];
     var i;
@@ -2992,7 +2992,7 @@ ${builder ? `        var had = qa(list, '[data-footer-pick-row]').map(function (
       if (url !== '') { item.url = url; }
       var tooltip = valOf(rows[i], '[data-img-item-tooltip]');
       if (tooltip !== '') { item.tooltip = tooltip; }
-      var pt = collectPageTarget(rows[i]);
+${builder ? "      imagePlace(rows[i], item);\n" : ""}      var pt = collectPageTarget(rows[i]);
       if (pt) { item.pages = pt; }
       out.push(item);
     }

@@ -18,7 +18,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { COLOUR_NAMES } from "../colour-names";
-import { FOOTER_EXTRAS } from "./element-panels";
+import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
 import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
@@ -4293,7 +4293,7 @@ ${inspectorHost ? "      fillFooterExtras(row, b);\n" : ""}      list.appendChil
   // REQUIRED (validateImages) and never operator-authored — stamped at
   // collect time, same idiom as ftGenId.
   function imgGenId() { return 'img_' + Date.now() + '_' + Math.floor(Math.random() * 100000); }
-  function collectImages() {
+${inspectorHost ? IMAGE_PLACE_SCRIPT.slice(1) + "\n" : ""}  function collectImages() {
     var list = tplList('images');
     if (!list) { return []; }
     var rows = list.querySelectorAll('[data-img-item-row]');
@@ -4321,7 +4321,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
       item.align = alignEl ? alignEl.value : 'left';
       var tooltipEl = r.querySelector('[data-img-item-tooltip]');
       if (tooltipEl && tooltipEl.value !== '') { item.tooltip = tooltipEl.value; }
-      var pt = collectPageTarget(r);
+${inspectorHost ? "      imagePlace(r, item);\n" : ""}      var pt = collectPageTarget(r);
       if (pt) { item.pages = pt; }
       out.push(item);
     }
@@ -4337,8 +4337,8 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
     var altEl = row.querySelector('[data-img-item-alt]'); if (altEl) { altEl.value = it.alt || ''; }
     setListFieldValue(row.querySelector('[data-img-item-slot]'), it.slot || 'above_section');
     setListFieldValue(row.querySelector('[data-img-item-size]'), it.size || 'm');
-    setListFieldValue(row.querySelector('[data-img-item-align]'), it.align || 'left');
-    var tooltipEl = row.querySelector('[data-img-item-tooltip]'); if (tooltipEl) { tooltipEl.value = it.tooltip || ''; }
+    setListFieldValue(row.querySelector('[data-img-item-align]'), ${inspectorHost ? "imageShown(it.align)" : "it.align || 'left'"});
+${inspectorHost ? "    row.elImage = { align: it.align, shown: imageShown(it.align), tip: it.tooltip || '', wrap: it.tooltip_wrap === true };\n" : ""}    var tooltipEl = row.querySelector('[data-img-item-tooltip]'); if (tooltipEl) { tooltipEl.value = it.tooltip || ''; }
     fillPageTarget(row, it.pages);
   }
   function fillImages(items) {

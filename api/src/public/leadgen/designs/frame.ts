@@ -1261,6 +1261,34 @@ function renderTrustRow(row: FrameTrustRowConfig): string {
 // CSS-only pattern as renderTrustRow (title + focusable [tabindex="0"] +
 // role="tooltip", no JS). Independently slotted + page-targeted per item
 // (mirrors renderFreeTextEntry), never emitted with no resolvable src.
+// Only a picked side and a newly typed caption have rules of their own; an image saved before has neither.
+function imageSide(item: FrameImageItem): "left" | "right" | undefined {
+  return item.align === "at_left" ? "left" : item.align === "at_right" ? "right" : undefined;
+}
+function imageTipWraps(item: FrameImageItem): boolean {
+  return item.tooltip_wrap === true || imageSide(item) !== undefined;
+}
+function renderImagePlaceStyle(frame: EffectiveFrameConfig, design: DefaultFunnelDesign): string {
+  const images = frame.images ?? [];
+  const image = "#lg-funnel-root .lg-frame-image";
+  let rules = "";
+  for (const side of ["left", "right"] as const) {
+    if (images.some((item) => imageSide(item) === side)) {
+      rules += `${image}--at-${side}{text-align:${side}}${image}--at-${side} .lg-frame-image-tip{margin-${side}:0!important}`;
+    }
+  }
+  if (images.some((item) => isNonEmptyStr(item.tooltip) && imageTipWraps(item))) {
+    // The caption is as wide as the content allows. It opens towards the questions, so its first line never leaves the page.
+    const tip = '[class*="lg-frame-image--tip-"]', inset = design.content.paddingDesktop, gap = design.spacing.xs;
+    rules += `#lg-funnel-root ${tip}{position:relative}` +
+      `#lg-funnel-root ${tip}:is(:hover,:focus-within){z-index:6}#lg-funnel-root ${tip} .lg-frame-image-wrap{position:static}` +
+      `#lg-funnel-root ${tip} .lg-frame-image-tip{left:${inset};right:${inset};width:fit-content;margin:${gap} auto;` +
+      `transform:none;white-space:normal;overflow-wrap:anywhere;text-align:left}` +
+      `${image}--tip-under .lg-frame-image-tip{top:100%;bottom:auto}`;
+  }
+  return rules === "" ? "" : `<style>${rules}</style>`;
+}
+
 function renderImageElement(item: FrameImageItem): string {
   const src = isNonEmptyStr(item.media_id)
     ? mediaUrl(item.media_id as string)
@@ -1284,7 +1312,9 @@ function renderImageElement(item: FrameImageItem): string {
     tipEl +
     `</span>`;
   const gating = pageTargetGating(item.pages);
-  const classes = `lg-frame-image lg-frame-image--${size}` + alignClass(item.align);
+  const at = imageSide(item);
+  const classes = `lg-frame-image lg-frame-image--${size}` + (at ? ` lg-frame-image--at-${at}` : alignClass(item.align)) +
+    (hasTip && imageTipWraps(item) ? ` lg-frame-image--tip-${item.slot.startsWith("above") ? "under" : "over"}` : "");
   return region(
     "image",
     classes,
@@ -1831,6 +1861,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     renderProgressStickyStyle(frame, design) +
     renderSlotPaddingStyle(frame) +
     renderSlotSizeStyle(frame, design) +
+    renderImagePlaceStyle(frame, design) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +
