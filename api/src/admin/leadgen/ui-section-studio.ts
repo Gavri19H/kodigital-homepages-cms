@@ -5937,8 +5937,6 @@ ${ENGINE_WAY_SCRIPT}
     else takeStoredParts(state.content.components, sent.components, stored.components);
     inspectorApi.acceptSavedParts(stored.components, state.content);
     if (merged) showStoredParts(sent.components, stored.components);
-    // A normal save can also replace a height step with its resolved look.
-    else if (sentJson.indexOf('"height":') !== -1 || storedJson.indexOf('"size.min_height":') !== -1) scheduleCanvasRender();
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}

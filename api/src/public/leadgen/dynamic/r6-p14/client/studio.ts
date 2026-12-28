@@ -150,29 +150,13 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           let changed = false;
           for (const part of members()) {
             const node = part as any;
-            // NameFieldsGroup draws the old custom height on the group. Its two
-            // inputs share the input look, which also draws the named steps.
-            const group = node.type === "NameFieldsGroup";
-            const pixels = group && typeof value === "object" && value ? (value as { custom_px: number }).custom_px : undefined;
-            const size = heightOf(node);
-            const input = node.look?.input;
-            if (pixels !== undefined) {
-              ((node.look ??= {}).input ??= {})["size.min_height"] = pixels;
-              changed = true;
-            } else if (group && size === undefined && input?.["size.min_height"] !== undefined) {
-              delete input["size.min_height"];
-              if (!Object.keys(input).length) delete node.look.input;
-              if (!Object.keys(node.look).length) delete node.look;
-              changed = true;
-            }
-            const next = pixels === undefined ? value : undefined;
-            if (JSON.stringify(size) === JSON.stringify(next)) continue;
+            if (JSON.stringify(heightOf(node)) === JSON.stringify(value)) continue;
             changed = true;
-            if (next === undefined) {
+            if (value === undefined) {
               delete node.design_overrides.size.height;
               if (!Object.keys(node.design_overrides.size).length) delete node.design_overrides.size;
               if (!Object.keys(node.design_overrides).length) delete node.design_overrides;
-            } else ((node.design_overrides ??= {}).size ??= {}).height = next;
+            } else ((node.design_overrides ??= {}).size ??= {}).height = value;
           }
           if (changed) studio.afterModelChange();
         }
