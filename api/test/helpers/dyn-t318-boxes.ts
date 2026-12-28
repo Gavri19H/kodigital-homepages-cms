@@ -28,7 +28,7 @@ const look = "props.dyn.field_appearance.", btn = "props.dyn.button_look.", PINK
 const style = (part: string, name: string, id: string, path: string | undefined, press: Setting["press"], sees: Setting["sees"], stores?: unknown[]): Setting => ({ id: `${part}/style/${id}`, name, path, press, sees, stores });
 const alpha = inBoth((s, w) => no(near(s.a.lineAlpha, .2, .03) && near(s.b.lineAlpha, .8, .03), `${w}: the line's strength is ${s.a.lineAlpha} at 20, ${s.b.lineAlpha} at 80 (before ${s.base.lineAlpha})`));
 const inBothAt = (f: (s: Four, at: string, w: W) => string[]): Setting["sees"] => (v, c, w) => [...f(v, "visitor", w), ...f(c, "canvas", w)];
-const second: Setting["sees"] = v => [...no(v.base.second < 60, `All together, and the second comes ${v.base.second} ms after the first`), ...no(v.a.second > 40, `One after another, and the second comes ${v.a.second} ms after the first`)];
+const second: Setting["sees"] = v => [...no(v.base.second < 60, `All together, and the second comes ${v.base.second} ms after the first`), ...no(v.a.second > 40, `One by one, and the second comes ${v.a.second} ms after the first`)];
 const inside = (c: Obj[]) => { c[1]!.props.dyn.field_appearance = { look: "label_inside", border_width: 3, border_colour: "accent" }; };
 const button = (stick: Obj | null, motion?: Obj) => (c: Obj[]) => { const m = c[1]!, d = m.props.dyn; for (const k of ["stick", "button_look", "button_style"]) delete d[k]; delete m.layout; delete m.design_overrides; if (stick) d.stick = stick; if (motion) d.motion = motion; };
 const plainPart = (key: string, tick = true): Case => ({ key, line: "T318.3 line 2", part: "part-" + key, act: key, rows: [invalid("part-" + key), ...tick ? [valid("part-" + key)] : []] });
@@ -50,15 +50,15 @@ export const CASES: Case[] = [
   { ...plainPart("address", false), rows: [invalid("part-address"),
     { id: "part-address/animation/when-the-lookup-fills-the-boxes", name: "After lookup", path: "props.dyn.answer_motion.lookup_fills_boxes", press: ["None", "One by one", "Fade"], stores: ["none", "one_by_one", "fade"],
       sees: v => [...no(v.a.filled?.n >= 2, `the lookup filled ${N(v.a.filled)}`), ...no(v.a.filled?.apart < 60 && v.a.filled?.faint > .95, `None, and the boxes fill ${N(v.a.filled)}`), ...no(v.b.filled?.apart > 60, `One by one, and the boxes fill ${N(v.b.filled)}`), ...no(v.c.filled?.faint < .7 && v.c.filled?.apart < 60, `Fade, and the boxes fill ${N(v.c.filled)}`)] }] },
-  { ...plainPart("car", false), line: "T318.3 line 3", set: c => { delete c[1]!.props.dyn.field_appearance; delete c[1]!.design_overrides?.columns; c[1]!.props.vehicle_featured_makes = [448, 474]; }, rows: [invalid("part-car"),
-    { id: "part-car/animation/answers-come-in", name: "Answers come in", path: "props.dyn.limit.reveal", press: ["One after another"], stores: ["one_by_one"], sees: second },
+  { ...plainPart("car", false), line: "T318.3 line 3", set: c => { delete c[1]!.props.dyn.field_appearance; delete c[1]!.design_overrides?.columns; c[1]!.type = "ButtonAnswerGroup"; c[1]!.props.vehicle_featured_makes = [448, 474]; }, rows: [invalid("part-car"),
+    { id: "part-car/animation/answers-come-in", name: "Answers come in", path: "props.dyn.limit.reveal", press: ["One by one"], stores: ["one_by_one"], sees: second },
     { id: "part-car/animation/when-an-answer-is-picked", name: "On selection", path: "props.dyn.answer_motion.picked", press: ["None", "Pop", "Glow"], stores: ["none", "pop", "glow"],
       sees: v => [...no(v.a.grows < .5 && v.a.shadows < 3, `None, and the picked answer grows ${v.a.grows} px, ${v.a.shadows} shadows`), ...no(v.b.grows >= .5, `Pop, and the picked answer grows ${v.b.grows} px`), ...no(v.c.shadows >= 3, `Glow, and the picked answer has ${v.c.shadows} shadows`)] },
     style("part-car", "On phones", "on-phones", undefined, ["1 per row", "2 per row"], (v, c, w) => w === 390 ? equal("perRow", 1, 2)(v, c) : no(v.a.perRow === v.base.perRow && v.b.perRow === v.base.perRow, `visitor at 1280: ${v.base.perRow} per row became ${v.a.perRow}, ${v.b.perRow}`)),
-    style("part-car", "Answer text colour", "more-style/answer-text-colour", look + "text_colour", [PINK, BLUE], equal("choiceInk", PINK, BLUE)),
+    style("part-car", "Answer text colour", "more-style/answer-text-colour", "props.choice_text.text_color_hex", [PINK, BLUE], equal("choiceInk", PINK, BLUE)),
     style("part-car", "Picked answer looks", "picked-answer-looks", undefined, ["Filled", "Outline"], v => [...no(v.a.pickedFill !== v.a.otherFill, `Filled, and the picked answer's ground is ${v.a.pickedFill}, the others' ${v.a.otherFill}`), ...no(v.b.pickedFill === v.b.otherFill && v.b.pickedLine !== v.b.otherLine, `Outline, and the picked answer has ${v.b.pickedFill}, ${v.b.pickedLine}; the others ${v.b.otherFill}, ${v.b.otherLine}`)])] },
   { ...plainPart("contact", false), line: "T318.3 line 3", set: c => { delete c[1]!.props.dyn.limit; }, rows: [invalid("part-contact"),
-    { id: "part-contact/animation/boxes-come-in", name: "Boxes come in", press: ["One after another"], sees: second },
+    { id: "part-contact/animation/boxes-come-in", name: "Boxes come in", path: "props.dyn.limit.reveal", press: ["One by one"], stores: ["one_by_one"], sees: second },
     style("part-contact", "Direction", "direction", "props.direction", ["Side by side", "Top to bottom"], inBothAt((s, at, w) => no((w === 390 ? s.a.kidRows === 3 : s.a.kidRows < 3) && s.b.kidRows === 3, `${at}: 3 parts stand in ${s.a.kidRows} rows side by side, ${s.b.kidRows} top to bottom`)), ["horizontal", "vertical"])] },
   { key: "pin", line: "T318.4 line 1", part: "part-button", act: "none", set: button({ to: "bottom" }), rows: [
     style("part-button", "Pinned side inset", "side-inset-when-pinned", btn + "inset_px", [8, 24], px("left", 8, 24)),
@@ -173,8 +173,8 @@ export async function visit(w: Boxes, c: Case, one: Own, width: W, pic?: string,
     if (c.act === "address") {
       if (!await js<number>(p, "__places.length")) { await fields.first().click(); await p.waitForTimeout(500); }
       const asks = await js<number>(p, `(__mark("right"),__places.forEach(f=>f()),__places.length)`); await p.waitForTimeout(1600);
-      const s = await since("right"), t = s[0]!.i.map((_, k) => s.find(x => x.i[k]?.[1])?.t).filter(x => x !== undefined) as number[], from = Math.min(...t);
-      out.filled = { n: t.length, asks, apart: Math.round(Math.max(...t) - from), faint: Math.round(100 * Math.min(1, ...s.filter(x => x.t >= from).flatMap(x => x.i.filter(b => b[1]).map(b => b[2]!)))) / 100 };
+      const s = await since("right"), t = s[0]!.i.map((_, k) => s.find(x => x.i[k]?.[1] && x.i[k]![2]! > .5)?.t).filter(x => x !== undefined) as number[], from = s.find(x => x.i.some(b => b[1]))?.t ?? 0;
+      out.filled = { n: t.length, asks, apart: Math.round(Math.max(...t) - Math.min(...t)), faint: Math.round(100 * Math.min(1, ...s.filter(x => x.t >= from).flatMap(x => x.i.filter(b => b[1]).map(b => b[2]!)))) / 100 };
     } else if (RIGHT[c.act]) {
       const n = await fields.count(); await js(p, `__mark("right")`); for (const [k, v] of RIGHT[c.act]!.entries()) if (k < n) await fields.nth(k).fill(v);
       await p.keyboard.press("Tab"); await p.waitForTimeout(1200);
@@ -227,7 +227,7 @@ export async function put(p: Ed, one: Own, id: string, value: string | number | 
 export async function reset(p: Ed, one: Own, id: string): Promise<boolean> {
   const row = await openRow(p, one, id); await row.hover({ timeout: 1500 }).catch(() => {}); const h = (await row.evaluateHandle((e: any) => {
     for (let a = e, n = 0; a && n < 3; a = a.parentElement, n++) { if (n && a.querySelectorAll("[data-insp-control]").length > 1) break; const b = [...a.querySelectorAll("button")].find((b: any) => b.checkVisibility() && (b.matches("[data-look-reset]") || /^reset/i.test(b.textContent.trim() || b.getAttribute("aria-label") || ""))); if (b) return b; } return null; })).asElement() as any;
-  if (!h) { note(`no Reset at ${id}; around it: ` + await js<string>(p, `(()=>{const e=document.querySelector('${panel} [data-insp-control="${id}"]');return [...document.querySelectorAll('${panel} button')].filter(b=>/reset|default|\u21ba/i.test(b.textContent+b.title+b.getAttribute("aria-label"))).map(b=>(b.checkVisibility()?"seen ":"hidden ")+(b.textContent.trim()||b.getAttribute("aria-label")||b.title)).slice(0,6).join(" | ")+" ;; "+e.parentElement.outerHTML.replace(/<svg.*?<\\/svg>/gs,"").replace(/\\s+/g," ").slice(0,260)})()`)); return false; } await h.click(); await p.waitForTimeout(350); return true;
+  if (!h) { if (process.env.T318_RESET) note(`no Reset at ${id}; around it: ` + await js<string>(p, `(()=>{const e=document.querySelector('${panel} [data-insp-control="${id}"]');return [...document.querySelectorAll('${panel} button')].filter(b=>/reset|default|\u21ba/i.test(b.textContent+b.title+b.getAttribute("aria-label"))).map(b=>(b.checkVisibility()?"seen ":"hidden ")+(b.textContent.trim()||b.getAttribute("aria-label")||b.title)).slice(0,6).join(" | ")+" ;; "+e.parentElement.outerHTML.replace(/<svg.*?<\\/svg>/gs,"").replace(/\\s+/g," ").slice(0,260)})()`)); return false; } await h.click(); await p.waitForTimeout(350); return true;
 }
 const leaves = (o: any, path = "", out: Record<string, string> = {}) => { if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) leaves(v, path ? `${path}.${k}` : k, out); else out[path] = N(o); return out; };
 export const node = (w: Boxes, one: Own) => (stored(w.s, one.section).components as Obj[]).find(x => x.question_id === one.q)!;
@@ -246,12 +246,14 @@ const PICS: Record<string, string> = { pin: "button-pinned", waits: "button-wait
 const SAME = ["fill", "boxHeight", "radius", "lineAlpha", "labelSize", "labelWeight", "rows", "kidRows", "perRow", "choiceInk", "pickedFill", "left", "below", "width", "bg", "caps", "fade", "period", "tick"];
 export const walk = (w: Boxes, c: Case, width: W) => turn(async () => {
   const one = w.all.get(c.key)!, miss = new Map(c.rows.map(r => [r.id, [] as string[]])), dead = new Set<string>(), first = new Map<string, string>(), how = new Map<string, string>(), live = (l = c.rows) => l.filter(r => !dead.has(r.id));
-  const bad = (r: Setting, t: string) => { miss.get(r.id)!.push(t); }, say = (e: unknown) => String(e).replace(/^Error: /, "").replace(/\u001b\[\d+m/g, "").replace(/\s*\n\s*/g, " / ").slice(0, 900), v = {} as Four, cv = {} as Four, was = node(w, one); let stop = "";
+  const bad = (r: Setting, t: string) => { miss.get(r.id)!.push(t); }, say = (e: unknown) => String(e).replace(/^Error: /, "").replace(/\u001b\[\d+m/g, "").replace(/\s*\n\s*/g, " / ").slice(0, 900), v = {} as Four, cv = {} as Four, was = node(w, one); let stop = "", refused = "";
   const p = await openEditor(w.s, one, width);
   try {
-    v.base = await visit(w, c, one, width);
+    p.on("response", (x: any) => { if (x.status() >= 400 && x.request().method() !== "GET") x.text().then((t: string) => { refused = t.replace(/\s+/g, " ").slice(0, 400); }, () => {}); });
+    // The visitor and the panel are looked at side by side; a miss of the visit is thrown where it is awaited.
+    const base = visit(w, c, one, width); base.catch(() => {});
     for (const r of c.rows) try { first.set(r.id, await shows(p, one, r.id)); } catch (e) { dead.add(r.id); bad(r, say(e)); }
-    cv.base = await readCanvas(p, one, width);
+    cv.base = await readCanvas(p, one, width); v.base = await base;
     for (const [k, name] of (["a", "b", "c"] as const).entries()) {
       const now = c.rows.filter(r => k < r.press.length), shown = new Map<string, string>(); if (!live(now).length) continue;
       for (const r of live(now)) try { await put(p, one, r.id, r.press[k]!); } catch (e) { dead.add(r.id); bad(r, `press ${r.press[k]}: ${say(e)}`); }
@@ -263,9 +265,9 @@ export const walk = (w: Boxes, c: Case, width: W) => turn(async () => {
         const got = at(kept, r.path), want = r.stores?.[k] ?? (typeof r.press[k] === "number" ? r.press[k] : got), key = r.path.split(".").pop(), twice = Object.keys(leaves(kept)).filter(x => x.split(".").pop() === key && x !== r.path);
         const stood = got === undefined && shown.get(r.id) === first.get(r.id); if (stood) note(`${width} | ${c.key} | ${r.name} | ${r.press[k]} stood there unset; pressed, nothing is stored`); else if (got === undefined || got !== want) bad(r, `${r.press[k]} saved, the store holds ${N(got)} at ${r.path}; changed: ${differ(was, kept).join("; ").slice(0, 300)}`); if (twice.length) bad(r, `stored a second time at ${twice.join(", ")}`);
       } else if (!leftover(c, r, was, kept).length) bad(r, `${r.press[k]} saved, and nothing changed in the store`);
-      await reload(p);
+      const seen = visit(w, c, one, width, k ? undefined : PICS[c.key]); seen.catch(() => {}); await reload(p);
       for (const r of live(now)) { const s = await shows(p, one, r.id).catch(say); if (s !== shown.get(r.id)) bad(r, `${r.press[k]}: the panel showed ${shown.get(r.id)}, after save and reload ${s}`); }
-      v[name] = await visit(w, c, one, width, k ? undefined : PICS[c.key]);
+      v[name] = await seen;
       if (!k && c.key === "car") { await openRow(p, one, c.rows[0]!.id); await toPanel(p); await picture(p as never, "car-panel"); }
     }
     for (const n of ["a", "b", "c"] as const) { v[n] ??= v.b ?? v.a ?? v.base; cv[n] ??= cv.b ?? cv.a ?? cv.base; }
@@ -277,10 +279,10 @@ export const walk = (w: Boxes, c: Case, width: W) => turn(async () => {
       else { const f = first.get(r.id)!, l = r.press[0]; how.set(r.id, `no Reset, back to "${f}"`); await put(p, one, r.id, typeof l === "number" ? "" : typeof l === "boolean" ? false : f || "no choice"); }
     } catch (e) { bad(r, `no Reset and no way back to "${first.get(r.id)}": ${say(e)}`); }
     await quiet(p); if (live().length) { if (!await p.locator("#lg-section-save").isDisabled()) await save(p as never); const end = node(w, one); for (const r of live()) { const l = leftover(c, r, was, end); if (l.length) bad(r, `${how.get(r.id)}: left in the store ${l.join("; ").slice(0, 300)}`); } }
-    await reload(p); for (const r of live()) { const s = await shows(p, one, r.id).catch(say); if (s !== first.get(r.id)) bad(r, `${how.get(r.id)}, save, reload: the panel shows ${s}, before the first press ${first.get(r.id)}`); }
-    v.back = await visit(w, c, one, width); const off = SAME.filter(k => N(v.back[k]) !== N(v.base[k]) && !(typeof v.base[k] === "number" && near(v.back[k], v.base[k]))); if (Math.abs((v.back.shake ?? 0) - (v.base.shake ?? 0)) > 3) off.push("shake");
+    const back = visit(w, c, one, width); back.catch(() => {}); await reload(p); for (const r of live()) { const s = await shows(p, one, r.id).catch(say); if (s !== first.get(r.id)) bad(r, `${how.get(r.id)}, save, reload: the panel shows ${s}, before the first press ${first.get(r.id)}`); }
+    v.back = await back; const off = SAME.filter(k => N(v.back[k]) !== N(v.base[k]) && !(typeof v.base[k] === "number" && near(v.back[k], v.base[k]))); if (Math.abs((v.back.shake ?? 0) - (v.base.shake ?? 0)) > 3) off.push("shake");
     if (off.length) stop = "after Reset the visitor's page draws otherwise than before: " + off.map(k => `${k} ${N(v.base[k])} -> ${N(v.back[k])}`).join("; ");
-  } catch (e) { stop = `stopped: ${say(e)} | the panel: ${(await words(p)).slice(0, 200)}`; const d = picsDir(); if (d) await p.screenshot({ path: `${d}/red-${c.key}-${width}.png` }).catch(() => {}); }
+  } catch (e) { const alert = (await p.locator("[role=alert],#lg-section-error,[data-studio-status]").filter({ visible: true }).allInnerTexts().catch(() => [])).join(" / ").replace(/\s+/g, " ").slice(0, 300), sent = p.sent.filter(x => x.status >= 400).at(-1)?.body, motion = sent?.match(/"answer_motion":\{[^}]*\}/g)?.join(" ") ?? ""; stop = `stopped: ${say(e)} | the page says: ${alert}; sent ${motion}; answered ${refused} | the panel: ${(await words(p)).slice(0, 200)}`; const d = picsDir(); if (d) await p.screenshot({ path: `${d}/red-${c.key}-${width}.png` }).catch(() => {}); }
   finally { await p.context().close().catch(() => {}); }
   const out: string[] = [];
   for (const r of c.rows) { const l = miss.get(r.id)!; note(`${width} | ${c.key} | ${r.name} | ${l.length ? "WRONG: " + l.join(" ;; ") : stop.startsWith("stopped") ? "NOT PROVEN" : "RIGHT"}`); out.push(...l.map(t => `${c.line} ${c.part} ${r.name}: ${t}`)); }
