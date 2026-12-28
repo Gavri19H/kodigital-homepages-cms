@@ -1060,7 +1060,10 @@ ${v2 ? `  function themeReadFailureText() { return 'Could not load this theme. R
       if (next === '') { return; }${v2 ? `
       if (window.__lgUnsaved && window.__lgUnsaved()) {
         el.value = targetFunnelPublicId();
-        window.__lgLeaveFor(next);
+        // The question can stay open longer than the autosave delay.
+        var resume = applyTimer ? flushThemeEdits : null;
+        if (applyTimer) { window.clearTimeout(applyTimer); applyTimer = null; }
+        window.__lgLeaveFor(next, resume);
         return;
       }` : ""}
       lgSetHashParam('funnel', next);
