@@ -4984,7 +4984,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     }
     function send() {
       var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
-      if (versionTag) { headers['If-Match'] = versionTag; }
+      if (guarded && versionTag) { headers['If-Match'] = versionTag; }
       if (sent.renames) { body.renamed_paths = sent.renames.filter(function (entry) { return entry.from !== entry.to; }); }
       var request = fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify(body) }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
