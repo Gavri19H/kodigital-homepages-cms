@@ -1229,6 +1229,7 @@ function themeLibraryClientScript(): string {
         page.appendChild(out);
       }
       out.textContent = text || ''; out.hidden = !text;
+      if (page === templatesPage) out.toggleAttribute('data-theme-refused', /^(Not saved|Save not confirmed)[.]/.test(text || ''));
     }
     function options(input, items, current, empty) {
       input.textContent = '';
