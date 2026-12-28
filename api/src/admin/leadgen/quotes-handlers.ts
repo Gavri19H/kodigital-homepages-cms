@@ -7383,6 +7383,8 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
       ...quoteRowToApi(quote),
       status: await effectiveQuoteStatus(c.env.DB, quote),
       quote_id: toQuoteId(quote.public_id) as string,
+      default_tag: await recordTag(storedDefault(quote.default_funnel_id)),
+      order_tag: await recordTag(storedOrder(funnels)),
     },
     funnels: funnelTree,
     // P3b (§4.3-1 / §8.2 board): the quote-owned shared first page (or null) —

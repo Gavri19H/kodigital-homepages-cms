@@ -780,6 +780,7 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
     activity: structure.quote.activity,
     vertical: structure.quote.verticals_json?.[0] ?? null,
     default_funnel_id: structure.quote.default_funnel_id ?? null,
+    ...(builder && { default_tag: structure.quote.default_tag, order_tag: structure.quote.order_tag }),
     shared_page_id: structure.shared_page?.page_id ?? null,
     ...(builder && { shared_page_tag: boardPagesTag(structure.shared_page ? [[
       structure.shared_page.page_id, structure.shared_page.name,
@@ -945,6 +946,118 @@ export function renderBuilderPanel(
 
 // The empty-registry editor ships the original island. The builder adds its
 // Publish controls at the same per-site write and acknowledgement points.
+// Save allocations: the shares go with the tag they were shown with. sharesSent = sent, and no answer came: the next press reads first.
+const sharesSaveScript = `var sharesSent = '', sharesTag = saveAllocBtn ? saveAllocBtn.getAttribute('data-shares-tag') : '';
+  function sharesLine(text, good) {
+    var line = root.querySelector('[data-ab-shares-line]');
+    if (!line) return;
+    line.textContent = text; line.hidden = !text;
+    line.style.color = good ? '' : 'var(--c-danger, #b42318)';
+    line.toggleAttribute('data-good', !!good);
+    if (text) line.scrollIntoView({ block: 'nearest' });
+  }
+  root.addEventListener('input', function (event) {
+    if (event.target.hasAttribute('data-alloc-input') && root.querySelector('[data-ab-shares-line][data-good]')) sharesLine('');
+  });
+  function saveAllocations() {
+    if (saveAllocBtn.disabled) return Promise.resolve(false);
+    var shares = typedShares();
+    if (!shares) { sharesLine('Enter a number between 0 and 100.'); return Promise.resolve(false); }
+    sharesLine('');
+    saveAllocBtn.disabled = true;
+    var before = allocationWinner(null), after = allocationWinner(shares);
+    function stored(tag, revision) {
+      sharesSent = ''; sharesTag = tag;
+      acknowledgeShares(shares, revision);
+      sharesLine('Allocations saved.' + winnerSentence(after) + (allocDirty ? ' What you typed since then is not saved yet.' : ''), true);
+      return true;
+    }
+    function send() {
+      if (!allocationRunning && before && after && before.id !== after.id &&
+          !window.confirm('Switch all visitors from version ' + before.label + ' to version ' + after.label + '?')) return false;
+      sharesSent = JSON.stringify(shares);
+      return saveSharesReq(shares, sharesTag).then(function (res) {
+        if (res.ok && res.body && res.body.ok === true && res.body.shares_tag) return stored(res.body.shares_tag, res.body.running_revision);
+        if (res.ok || res.status < 400 || res.status >= 500) throw new Error();
+        sharesSent = '';
+        var why = sharesError(res.body, '');
+        sharesLine(res.status === 412 ? '${CHANGED_ELSEWHERE}' : why === 'The shares must add up to 100 %.' ? why : 'Not saved. Try again.');
+        return false;
+      });
+    }
+    return (sharesSent ? readShares().then(function (read) {
+      if (JSON.stringify(read.shares) === sharesSent) {
+        if (sharesSent === JSON.stringify(shares)) return stored(read.tag, read.revision);
+        sharesSent = ''; sharesTag = read.tag;
+        acknowledgeShares(read.shares, read.revision);
+        before = allocationWinner(null);
+      }
+      return send();
+    }) : Promise.resolve().then(send)).catch(function () {
+      sharesLine('Save not confirmed. Try again.');
+      return false;
+    }).then(function (saved) {
+      saveAllocBtn.disabled = false;
+      if (!document.activeElement || document.activeElement === document.body) saveAllocBtn.focus({ preventScroll: true });
+      return saved;
+    });
+  }`;
+
+// Make default and Move left / right: each press goes after the one before it, with the tag its board was shown with.
+// boardSent = sent, and no answer came: the next press reads first.
+const boardSaveScript = `var boardSent = {}, boardTurn = Promise.resolve(), boardTurns = 0, boardStored = false;
+  var BOARD_PATHS = { default: '/default-funnel', order: '/funnel-order' };
+  function boardApply(kind, value, tag) {
+    if (kind === 'order') BOARD.funnels.forEach(function (f) { f.display_order = value.indexOf(f.public_id) + 1; });
+    BOARD[kind + '_tag'] = tag;
+    delete boardSent[kind]; boardStored = true;
+  }
+  function boardValue(kind, tree) {
+    if (kind === 'order') return tree.funnels.slice().sort(function (a, b) { return (a.display_order || a.id) - (b.display_order || b.id) || a.id - b.id; }).map(function (f) { return f.public_id; });
+    var chosen = tree.funnels.find(function (f) { return f.id === tree.quote.default_funnel_id; });
+    return chosen ? chosen.public_id : null;
+  }
+  // make() gives what the press asks for on the board as it stands, or null for nothing.
+  function boardSave(kind, make) {
+    var url = API + '/quotes/' + encodeURIComponent(quoteId), limit = function () { return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined; };
+    boardTurns++;
+    boardTurn = boardTurn.then(function () {
+      var value = make(), sent = boardSent[kind];
+      if (value === null) return '';
+      function send() {
+        boardSent[kind] = JSON.stringify(value);
+        return req('PUT', url + BOARD_PATHS[kind], kind === 'order' ? { order: value } : { funnel_id: value }, BOARD[kind + '_tag'], limit()).then(function (res) {
+          var tag = res.ok && res.body && res.body[kind + '_tag'];
+          if (tag) { boardApply(kind, value, tag); return ''; }
+          if (res.ok || res.status < 400 || res.status >= 500) throw new Error();
+          delete boardSent[kind];
+          return res.status === 412 ? pageConflict : pageNotSaved;
+        });
+      }
+      return sent === undefined ? send() : req('GET', url + '/structure', undefined, undefined, limit()).then(function (res) {
+        if (!res.ok || !res.body) throw new Error();
+        var stored = boardValue(kind, res.body);
+        if (JSON.stringify(stored) === sent) {
+          var same = JSON.stringify(value) === sent;
+          boardApply(kind, stored, res.body.quote[kind + '_tag']);
+          if (same) return '';
+          value = make();
+          if (value === null) return '';
+        }
+        return send();
+      });
+    }).catch(function () { return 'Save not confirmed. Try again.'; }).then(function (problem) {
+      if (--boardTurns && !problem) return;
+      if (boardStored) {
+        boardStored = false;
+        if (problem) window.__lgBoardRenewed = function () { showInlineErr(null, problem); };
+        reloadPage();
+      }
+      if (problem) showInlineErr(null, problem);
+    });
+  }
+  function setDefaultFunnel(pub) { boardSave('default', function () { return pub; }); }`;
+
 function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   const clearAbError = inspectorHost ? "hide(abDialog.querySelector('[data-ab-error]')); " : "";
   const abSentence = inspectorHost ? "" : "refreshAbSentence();";
@@ -4686,12 +4799,12 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   // The A/B tab writes to the funnel it is DRAWN for: while a person stays on this page, the chosen one may be another.
   function abTabFunnelPublicId() { return funnelPublicId; }
   ${SAVE_FETCH}
-  function saveSharesReq(shares) {
+  function saveSharesReq(shares${inspectorHost ? ", tag" : ""}) {
     return saveFetch('/api/admin/leadgen/funnels/' + encodeURIComponent(abTabFunnelPublicId()) + '/traffic', {
       method: 'PUT', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json'${inspectorHost ? ", 'If-Match': tag" : ""} },
       body: JSON.stringify({ shares: shares })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, ${inspectorHost ? "status: r.status, " : ""}body: j }; }, function () { return { ok: false, ${inspectorHost ? "status: r.ok ? 0 : r.status, " : ""}body: null }; }); });
   }
   function sharesError(body, fallback) {
     return (body && body.fields && body.fields.traffic_allocation_bp) ? body.fields.traffic_allocation_bp : ((body && body.error) ? body.error : fallback);
@@ -5042,7 +5155,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     }
     recomputeAllocSum();
   }
-  function reconcileShares() {
+  function readShares() {
     return saveFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/structure', {
       credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
     }).then(function (r) {
@@ -5060,8 +5173,11 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         stored[key] = v.traffic_allocation_bp;
       });
       var running = funnel.ab_tests.find(function (t) { return t.status === 'running'; });
-      acknowledgeShares(stored, running ? running.revision : null);
+      return { shares: stored, revision: running ? running.revision : null${inspectorHost ? ", tag: funnel.shares_tag" : ""} };
     });
+  }
+  ${inspectorHost ? sharesSaveScript : `function reconcileShares() {
+    return readShares().then(function (read) { acknowledgeShares(read.shares, read.revision); });
   }
   function saveAllocations() {
     if (saveAllocBtn.disabled) return Promise.resolve(false);
@@ -5093,7 +5209,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       saveAllocBtn.disabled = false;
       return saved;
     });
-  }
+  }`}
   if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { saveAllocations(); }); }
 
   var createExpBtn = byId('lg-create-experiment');
@@ -6810,24 +6926,24 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
       reloadPage();
     }${noAnswer});
   }
-  function setDefaultFunnel(pub) {
+  ${inspectorHost ? boardSaveScript : `function setDefaultFunnel(pub) {
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/default-funnel', { funnel_id: pub }).then(function (res) {
       if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
     }${noAnswer});
-  }
-  function moveFunnel(pub, dir) {
+  }`}
+  function moveFunnel(pub, dir) {${inspectorHost ? "\n    boardSave('order', function () {" : ""}
     var fs = orderedFunnels(); var idx = -1; var i;
     for (i = 0; i < fs.length; i++) { if (fs[i].public_id === pub) { idx = i; break; } }
-    if (idx < 0) { return; }
+    if (idx < 0) { return${inspectorHost ? " null" : ""}; }
     var to = dir === 'left' ? idx - 1 : idx + 1;
-    if (to < 0 || to >= fs.length) { return; }
+    if (to < 0 || to >= fs.length) { return${inspectorHost ? " null" : ""}; }
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
     var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
-    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
+    ${inspectorHost ? "return order; });" : `req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
       if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
-    }${noAnswer});
+    }${noAnswer});`}
   }
   // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
   function renderGuard(blockers, title, remove${inspectorHost ? ", again" : ""}) {

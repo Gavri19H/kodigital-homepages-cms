@@ -219,6 +219,7 @@ export interface FunnelNode {
   funnel_id: string;
   funnel_name: string;
   name_tag?: string;
+  shares_tag?: string;
   status: string;
   variants: VariantNode[];
   ab_tests: AbTestNode[];
@@ -247,6 +248,8 @@ export interface StructureBody {
     // .id; the board resolves it to a column by FunnelNode.id). Rides the
     // quoteRowToApi `...row` spread; optional for pre-M4 bodies.
     default_funnel_id?: number | null;
+    default_tag?: string;
+    order_tag?: string;
   };
   funnels: FunnelNode[];
   // P3b (§4.3-1/§8.2) — the quote-owned shared first page (or null).
