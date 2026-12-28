@@ -268,7 +268,7 @@ export function leadgenPageShell(options: {
     conversionsUiEnabled: options.conversionsUiEnabled,
     ownTopRow,
     content: options.builder ? `<div data-builder>${menuFirst(builderContent(options.content))}</div>` : options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : "") + (options.builder && (options.form || ownTopRow) ? editorFontFaces : "") + (options.builder && options.form ? formStyles : ""),
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : "") + ((list || (options.builder && (options.form || ownTopRow))) && !options.styles?.includes(editorFontFaces) ? editorFontFaces : "") + (options.builder && options.form ? formStyles : ""),
     scripts: (options.builder ? messagesScript : "") + LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }

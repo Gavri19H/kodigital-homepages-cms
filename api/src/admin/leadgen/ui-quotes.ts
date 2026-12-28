@@ -13,7 +13,7 @@
 // value is escapeHtml-escaped; JSON blobs are `<`-escaped.
 
 import { storedLookKinds } from "./look-panel/stored-kinds";
-import { builderContent, editorFontFaces } from "./builder-design";
+import { builderContent } from "./builder-design";
 import { listChoices, listFilter, listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
 import { SCREENS_RULES_SCRIPT } from "./rules-rail";
 import {
@@ -464,7 +464,7 @@ function renderQuotesToolbar(
       .join("");
   if (builder) return listHeader("Funnels", total,
     '<a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ New funnel</a>') + `
-  <div class="builder-filters">
+  <div class="builder-filters" data-bars-from="470">
     <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search funnels…" value="${escapeHtml(filters.search)}" aria-label="Search funnels" /></div>
     ${listFilter(currentQuery, "activity", "Activity", filters.activity, listChoices("All activities", activities))}
     ${listFilterBar(currentQuery, "status", "Status", filters.status, [["", "All statuses"], ["draft", "Draft"], ["active", "Active"], ["archived", "Archived"]])}
@@ -715,7 +715,7 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
-      styles: (builder ? editorFontFaces : "") + LG_QUOTES_STYLES + LG_DATE_WINDOW_STYLES,
+      styles: LG_QUOTES_STYLES + LG_DATE_WINDOW_STYLES,
       scripts: kebabMenuScript + QUOTE_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
