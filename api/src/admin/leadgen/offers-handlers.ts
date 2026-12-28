@@ -2944,7 +2944,7 @@ export async function listPayloadSchemasHandler(c: AdminContext): Promise<Respon
   )
     .bind(row.id)
     .all<LeadgenOfferPayloadSchemaRow>();
-  return c.json({ items: (schemas.results ?? []).map(schemaRowToApi) });
+  return c.json({ items: (schemas.results ?? []).map(schemaRowToApi), etag: await payloadVersionTag(row.active_payload_schema_id) });
 }
 
 // Insert the NEXT immutable version and move the offer's active pointer to

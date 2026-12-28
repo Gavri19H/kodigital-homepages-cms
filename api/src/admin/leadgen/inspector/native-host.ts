@@ -536,6 +536,8 @@ const leadOfferCard = String.raw`
     if (box) box.setAttribute('aria-label', 'Fixed-price order');
     word('#lg-link-values-label', 'Link values');
     word('[aria-controls="lg-link-reply-values"]', 'From last reply ›');
+    var logo = card.querySelector('#lg-edit-logo');
+    if (logo) logo.placeholder = 'Pick a picture or paste a link';
   }());
 `;
 
@@ -592,17 +594,83 @@ const leadOfferHeadScript = String.raw`
 `;
 
 const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+  // The refusal that stands at Save. An earlier Save's answer comes later: it never writes over it.
+  var refusalAtSave = '';
+  if (hostStatus && typeof MutationObserver === 'function') {
+    new MutationObserver(function () {
+      if (!refusalAtSave || (hostStatus.textContent === refusalAtSave && !hostStatus.hidden)) return;
+      hostStatus.setAttribute('role', 'alert');
+      say(refusalAtSave);
+    }).observe(hostStatus, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  }
+  // While it stands, no green corner message of an earlier Save says the opposite.
+  var pageToast = window.showToast;
+  if (pageToast) window.showToast = function (message, type) {
+    if (type !== 'success' || !refusalAtSave) return pageToast.apply(window, arguments);
+  };
+  // A refused box: the line under it and at Save, the mark, and the box in sight with the focus. "wrong" says whether
+  // the text as it stands is one the page refuses by itself.
+  function boxNote(box, field, view, noteId, wrong) {
+    var line = null, server = false, refusedText = '';
+    function clear() {
+      if (!line) return;
+      if (refusalAtSave === line.textContent) refusalAtSave = '';
+      if (hostStatus && hostStatus.textContent === line.textContent) {
+        hostStatus.textContent = '';
+        hostStatus.hidden = true;
+        hostStatus.removeAttribute('data-elsewhere');
+      }
+      line.remove();
+      line = null;
+      box.removeAttribute('aria-invalid');
+      box.removeAttribute('aria-describedby');
+    }
+    function mark(message, fromServer) {
+      clear();
+      server = !!fromServer;
+      refusedText = box.value;
+      line = document.createElement('span');
+      line.id = noteId;
+      line.className = 'form-error';
+      line.setAttribute('role', 'alert');
+      line.textContent = message;
+      // Under the box and its unit.
+      var unit = box.nextElementSibling;
+      (box.closest('.lg-logo-row') || (unit && unit.matches('.form-help') ? unit : box)).insertAdjacentElement('afterend', line);
+      box.setAttribute('aria-invalid', 'true');
+      box.setAttribute('aria-describedby', line.id);
+    }
+    function stop(message, fromServer) {
+      mark(message, fromServer);
+      refusalAtSave = message;
+      var sends = window.lgPayloadBuilder;
+      if (hostStatus) hostStatus.setAttribute('role', 'alert');
+      if (fromServer && hostStatus && sends && sends.showElsewhere) sends.showElsewhere(hostStatus, message);
+      else say(message);
+      var section = box.closest('[data-insp-tab]');
+      var button = section && section.hidden && view.querySelector('[data-insp-tab-btn="' + section.getAttribute('data-insp-tab') + '"]');
+      if (button) button.click();
+      for (var node = box.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+      box.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'center' });
+    }
+    // The server's refusal stands until its box holds another text.
+    function check() { if (line && !(server && box.value === refusedText) && !wrong()) clear(); }
+    if (inspector.on) inspector.on('changes', check);
+    return { clear: clear, mark: mark, stop: stop, check: check, shown: function () { return boxShown(view, box); } };
+  }
   function leadPrice(control, storedId, noteId) {
     var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
     var priceStored = document.getElementById(storedId);
     if (!priceBox || !priceStored) return null;
     var priceField = priceBox.closest('[data-insp-control]'), priceView = priceBox.closest('[data-insp-entry]');
-    var priceTyped = false, priceNote = null, priceSeen = '';
+    var priceTyped = false, priceSeen = '';
     function priceEdited() { return priceBox.value.trim() !== priceStored.value; }
     // What readPrice() says of the text as it stands, without touching the box someone is typing in.
     function priceWrong() {
       var says = '';
       if (priceEdited()) readPrice({ value: priceBox.value, hasAttribute: function (name) { return priceBox.hasAttribute(name); },
+        getAttribute: function (name) { return priceBox.getAttribute(name); },
         setCustomValidity: function (text) { says = text; } });
       return !!says && boxShown(priceView, priceBox);
     }
@@ -612,35 +680,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
       if (priceTyped && priceBox.value !== priceSeen) tellPanel();
       priceTyped = false;
     }
-    function clearPriceNote() {
-      if (!priceNote) return;
-      if (hostStatus && hostStatus.textContent === priceNote.textContent) { hostStatus.textContent = ''; hostStatus.hidden = true; }
-      priceNote.remove();
-      priceNote = null;
-      priceBox.removeAttribute('aria-invalid');
-      priceBox.removeAttribute('aria-describedby');
-    }
-    function stopAtPrice(message) {
-      clearPriceNote();
-      priceNote = document.createElement('span');
-      priceNote.id = noteId;
-      priceNote.className = 'form-error';
-      priceNote.setAttribute('role', 'alert');
-      priceNote.textContent = message;
-      // Under the box and its unit.
-      var unit = priceBox.nextElementSibling;
-      (unit && unit.matches('.form-help') ? unit : priceBox).insertAdjacentElement('afterend', priceNote);
-      priceBox.setAttribute('aria-invalid', 'true');
-      priceBox.setAttribute('aria-describedby', priceNote.id);
-      if (hostStatus) hostStatus.setAttribute('role', 'alert');
-      say(message);
-      var section = priceBox.closest('[data-insp-tab]');
-      var button = section && section.hidden && priceView.querySelector('[data-insp-tab-btn="' + section.getAttribute('data-insp-tab') + '"]');
-      if (button) button.click();
-      for (var node = priceBox.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
-      priceBox.focus({ preventScroll: true });
-      priceField.scrollIntoView({ block: 'center' });
-    }
+    var note = boxNote(priceBox, priceField, priceView, noteId, priceWrong);
     document.addEventListener('input', function (event) {
       if (event.target !== priceBox) return;
       priceTyped = true;
@@ -654,13 +694,13 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
         if (event.target === priceBox && (type === 'focusout' || event.key === 'Enter')) takePrice();
       }, true);
     });
-    if (inspector.on) inspector.on('changes', function () { if (!priceWrong()) clearPriceNote(); });
     return {
       take: takePrice,
-      clear: clearPriceNote,
-      stop: stopAtPrice,
+      note: note,
+      clear: note.clear,
+      stop: note.stop,
       refused: function () { return priceEdited() ? refusedBox(priceField, {}) : null; },
-      shown: function () { return boxShown(priceView, priceBox); },
+      shown: note.shown,
       restore: function () { priceBox.value = priceStored.value; priceBox.setCustomValidity(''); tellPanel(); },
       // A refused price can be the stored number (1.300 over 1.3), no change to the panel: Save opens, to stop at the box.
       opensSave: function () {
@@ -668,10 +708,46 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
       }
     };
   }
-  var leadPrices = [
-    leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/fixed-value-per-click', 'lg-edit-clickout-meta-value', 'lg-insp-click-value-refusal'),
-    leadPrice('scr-lead-offer/card/fixed-price-bid', 'lg-edit-bid-value', 'lg-insp-price-refusal')
-  ].filter(Boolean);
+  var clickValue = leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/fixed-value-per-click', 'lg-edit-clickout-meta-value', 'lg-insp-click-value-refusal');
+  var fixedBid = leadPrice('scr-lead-offer/card/fixed-price-bid', 'lg-edit-bid-value', 'lg-insp-price-refusal');
+  var leadPrices = [clickValue, fixedBid].filter(Boolean);
+  var logoBox = host.querySelector('#lg-edit-logo'), logoNote = null;
+  if (logoBox) {
+    logoNote = boxNote(logoBox, logoBox.closest('[data-insp-control]') || logoBox, logoBox.closest('[data-insp-entry]'), 'lg-insp-logo-refusal',
+      function () { return !/^(\/[^/].*|https:\/\/.+)?$/.test(logoBox.value.trim()); });
+    ['input', 'change'].forEach(function (type) { logoBox.addEventListener(type, logoNote.check); });
+  }
+  // The boxes the server can refuse, in the order of the page, with the page's own words.
+  var serverBoxes = [
+    { key: 'clickout_meta_value', note: clickValue && clickValue.note, words: 'Fixed value: enter a price, or pick Lead.' },
+    { key: 'static_bid_value', note: fixedBid && fixedBid.note, words: 'Fixed price (bid): enter a price like 1299.00.' },
+    { key: 'static_logo_url', note: logoNote, words: 'Logo: pick a picture or paste an https:// link.' }
+  ];
+  // Shows the server's refusal at its boxes. Returns the first one's sentence, or '' when it is about none of them.
+  inspector.boxRefused = function (fields) {
+    var hit = serverBoxes.filter(function (item) { return fields[item.key] && item.note && item.note.shown(); });
+    if (!hit.length) return '';
+    hit.slice(1).forEach(function (item) { item.note.mark(item.words, true); });
+    // A later press was refused meanwhile: its line at Save and the focus stay.
+    if (refusalAtSave) hit[0].note.mark(hit[0].words, true); else hit[0].note.stop(hit[0].words, true);
+    return hit[0].words;
+  };
+  // The panel's own PATCH of the lead offer (as p17.ts sends it), here because a refusal names its boxes.
+  var withPageForm = inspector.saveWithPageForm;
+  inspector.saveWithPageForm = function (owner, body, paths) {
+    var together = withPageForm(owner, body, paths);
+    var id = window.location.pathname.match(/\/offers\/([^/]+)/);
+    if (together || owner !== 'lead-offer' || !id) return together;
+    return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (res.ok) return json;
+        var fields = json && json.fields || {};
+        throw new Error(inspector.boxRefused(fields) || Object.keys(fields).map(function (key) { return fields[key]; }).join(' ') ||
+          (json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').'));
+      });
+    });
+  };
   if (leadPrices.length) {
     var canSavePrice = inspector.canSave;
     inspector.canSave = function () {
@@ -681,6 +757,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     inspector.hostSave = function () {
       leadPrices.forEach(function (price) { price.take(); });
       leadPrices.forEach(function (price) { price.clear(); });
+      if (logoNote) logoNote.clear();
       for (var i = 0; i < leadPrices.length; i++) {
         var stopped = leadPrices[i].refused();
         if (!stopped || !leadPrices[i].shown()) continue;
@@ -755,7 +832,12 @@ function nativeAfterHostScript(page: NativePage): string {
     return values.length + '|' + values.join('\u0001');
   }
   // The lead offer's "What it sends" has its own store, and the older form's Save sends it too.
-  function treeChanged() { return !!(window.lgPayloadBuilder && window.lgPayloadBuilder.dirty()); }
+  // After a half Save the reading of the reply counts too: it may be all that is still unsaved.
+  var halfSaved = false;
+  function treeChanged() {
+    var sends = window.lgPayloadBuilder;
+    return !!sends && (halfSaved && sends.unsaved ? sends.unsaved() : sends.dirty());
+  }
   var legacyOpened = null, legacyOpenedFields = [];
   function legacyCheck() {
     if (legacyOpened === null) return;
@@ -828,17 +910,22 @@ function nativeAfterHostScript(page: NativePage): string {
     var form = document.getElementById('l8-offer');
     return form && form.querySelector('button[type="submit"]');
   }
-  // Sends the older form; only the server's yes makes what was sent the saved state. Null: nothing to send.
+  // Sends the older form; only the server's yes makes what was sent the saved state, also when What it sends is
+  // refused after it (lgStored). Null: nothing to send.
   function sendForm(also) {
     var button = legacyDirty ? legacySave() : null;
     if (!button || button.disabled || !button.lgSave) return null;
     var state = legacyState(), fields = legacyFields().map(function (field) { return field.text; });
+    button.lgStored = false;
     return button.lgSave(also).then(function (refusal) {
+      if (!refusal || button.lgStored) {
+        halfSaved = !!refusal;
+        legacyOpened = state;
+        legacyOpenedFields = fields;
+        legacyDirty = legacyState() !== state || treeChanged();
+        if (inspector.refreshChanges) inspector.refreshChanges(true);
+      }
       if (refusal) throw new Error(refusal);
-      legacyOpened = state;
-      legacyOpenedFields = fields;
-      legacyDirty = legacyState() !== state || treeChanged();
-      if (inspector.refreshChanges) inspector.refreshChanges(true);
     });
   }
   // The lead offer's row is written by the panel and by the older form. Edited in both, it is one request: the form
@@ -848,7 +935,6 @@ function nativeAfterHostScript(page: NativePage): string {
     var form = owner === 'lead-offer' && legacyDirty && document.querySelector(formSelector);
     if (!form) return null;
     var button = legacySave();
-    if (button) button.lgStored = false;
     var before = Array.prototype.map.call(form.querySelectorAll('input, select, textarea'), function (el) {
       return { el: el, value: el.value, checked: el.checked };
     });
@@ -901,10 +987,9 @@ function nativeAfterHostScript(page: NativePage): string {
         return report;
       });
     }).then(function (report) {
-      // What it sends was changed in another window: that sentence alone, in place of any other.
-      if (hostStatus && sends && sends.elsewhere && report.failed.some(function (failure) { return failure.message === sends.elsewhere; })) {
-        sends.showElsewhere(hostStatus);
-      }
+      // What it sends was changed in another window or is not confirmed: that sentence alone, in place of any other.
+      var own = hostStatus && sends && sends.ownLines && report.failed.filter(function (failure) { return sends.ownLines.indexOf(failure.message) !== -1; })[0];
+      if (own) sends.showElsewhere(hostStatus, own.message);
       return report;
     });
   };

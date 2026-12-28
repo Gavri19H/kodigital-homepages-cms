@@ -3316,7 +3316,12 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
   // --- Save (§9.6: disable + spinner while saving) -----------------------------------------
   if (saveBtn) {
     var sentences = function (errors) { return Object.keys(errors).map(function (key) { return errors[key]; }).join(' '); };
-    // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
+${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
+    var reloadSaved = function () {
+      var panel = window.__LG_INSPECTOR__, sends = window.lgPayloadBuilder;
+      if (!(panel && panel.canSave && panel.canSave()) && !(sends && sends.unsaved())) { window.location.reload(); }
+    };
+` : ""}    // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
     // own edits of this Offer along in "also": the price and how it is set are one answer.
     saveBtn.lgSave = function (also) {
       setTopError('');
@@ -3372,16 +3377,19 @@ ${builder ? `                var elsewhere = arguments[1];
                   return;
                 }
                 setStatus('Saved');
-                window.setTimeout(function () { window.location.reload(); }, 600);
+                window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
                 done('');
               });
             });
           }
-          window.setTimeout(function () { window.location.reload(); }, 600);
+          window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return '';
         }
         if (res.body && res.body.fields) {
-          // §7.5: typed region_value_invalid (dimension+token) surfaces inline
+${builder ? `          // A box of the panel says it itself, there and at Save (native-host.ts boxRefused).
+          var atBox = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.boxRefused && window.__LG_INSPECTOR__.boxRefused(res.body.fields);
+          if (atBox) { setStatus(''); return atBox; }
+` : ""}          // §7.5: typed region_value_invalid (dimension+token) surfaces inline
           // on the offending region rule row (window.lgRegionErrors).
           if (window.lgRegionErrors) { window.lgRegionErrors(res.body.fields); }
           if (renderErrors(res.body.fields)) { setStatus('Validation failed'); return sentences(res.body.fields); }
@@ -3411,9 +3419,15 @@ ${builder ? `                var elsewhere = arguments[1];
           dirty = false;
 ${builder ? `          // Who stays on the page sees the stored state, and the page form never sends the old one again.
           document.getElementById('lg-edit-status').value = 'archived';
-          if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.refreshChanges) { window.__LG_INSPECTOR__.refreshChanges(true); }
+          if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.overtake) {
+            window.__LG_INSPECTOR__.overtake('lead-offer', 'status', 'archived');
+            window.__LG_INSPECTOR__.refreshChanges(true);
+          }
+          // The menu closed under the focus: back to its button, as at Escape.
+          var opener = document.querySelector('.offer-head .builder-context>summary');
+          if (opener && (!document.activeElement || document.activeElement === document.body)) { opener.focus({ preventScroll: true }); }
 ` : ""}          window.showToast('Offer archived', 'success');
-          window.setTimeout(function () { window.location.reload(); }, 600);
+          window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return;
         }
         window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
@@ -4091,6 +4105,7 @@ export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
 const VERSION_REFUSED_STYLES = `
 [data-builder] #lg-offer-editor [data-elsewhere]{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-offer-editor .lg-insp-control>[data-elsewhere]{margin-top:6px}
+[data-builder] #lg-offer-editor .lg-insp-control:has(#lg-parse-save)>[data-elsewhere]{max-width:540px;text-align:right}
 [data-builder] #lg-offer-editor .lg-insp-host-save:has([data-elsewhere])>button{flex:none}
 @media(max-width:640px){
   [data-builder] #lg-offer-editor .lg-insp-host-save:has([data-elsewhere]){display:contents}
