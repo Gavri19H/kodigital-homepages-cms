@@ -85,6 +85,27 @@ const says = async (d: Desk) => ({ line: await lines(d, LINE), ...await head(d),
 const typedLabel = async (d: Desk) => (await box(d, "Placement label")).inputValue().catch(() => "no box");
 const typedHeadline = async (d: Desk) => (await reach(d, HEADLINE, "Card")).inputValue();
 
+/** The operator's press on one of the three ways: page and request then say the same. What this press alone makes of the page is told. */
+async function pickWay(d: Desk, way: string) {
+  await reach(d, "fieldset:has(#lg-edit-mode-0)", "Partner");
+  await d.p.locator(`label:has(> input[name="auction_mode"][value="${way}"])`).filter({ visible: true }).first().click({ timeout: 4000 });
+  await d.p.waitForTimeout(300); const now = await wayShown(d); if (now !== way) throw new Error(`SET-UP: the way ${way} isn't taken, the page shows ${now}`);
+  return head(d);
+}
+/** The picked way, saved by the panel's own way out for one setting (native-host.ts). The panel may take the unsaved form along: `went` tells what each request held. */
+async function wayAlone(d: Desk, column: string, value: unknown) {
+  const went: Row[] = [], note = (r: any) => {
+    if (r.method() !== "PATCH" || new URL(r.url()).pathname !== `${API}/offers/${d.w.id}`) return;
+    const b = JSON.parse(r.postData() ?? "{}") as Row, keys = Object.keys(b).filter(k => k !== "read" && k !== "lost");
+    went.push({ with: keys.length > 1 ? `the form, ${keys.length} settings` : "alone", ...Object.fromEntries(["calls_provider_api", "bid_source", "send_only_json"].filter(k => k in b).map(k => [k, b[k]])) });
+  };
+  d.p.on("request", note);
+  try {
+    const said = await d.p.evaluate(`window.__LG_INSPECTOR__.saveWithPageForm("lead-offer", ${N({ [column]: value })}, [${N(column)}]).then(() => "stored", e => String(e && e.message))`) as string;
+    await nap(500); return { said, went };
+  } finally { d.p.off("request", note); }
+}
+
 /* ---------- the trials ---------- */
 const desk = (id: string, what: string, width: Width, row: Row, body: (that: That, d: Desk) => Promise<void>) =>
   it(`T327R.${id} ${what} ${width}`, { timeout: T }, () => trial(id, width, that => atDesk(width, row, d => body(that, d))));
@@ -119,19 +140,16 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     const opens = { shown: await wayShown(d), stored: wayStored(d), sendOnly: offer(d.w).send_only_json !== null };
     that(`${column}: the page opens with`, "a fixed price and 'send the lead only'", opens, opens.shown === "request_static_bid" && opens.stored === "request_static_bid" && opens.sendOnly);
 
-    // Alone = the panel's own way out for one setting (native-host.ts), as its Save calls it; the radios themselves go with the whole form.
-    const lost = await loseAnswer(d, "PATCH");
-    const said = await d.p.evaluate(`window.__LG_INSPECTOR__.saveWithPageForm("lead-offer", ${N({ [column]: value })}, [${N(column)}]).then(() => "stored", e => String(e && e.message))`);
-    await nap(500); const a = await says(d);
+    const picked = await pickWay(d, way), lost = await loseAnswer(d, "PATCH"), { said, went } = await wayAlone(d, column, value), a = await says(d);
+    that(`${column}: picked on the page, then saved: what went out`, `only the picked way: ${column} ${N(value)}`, { picked, went }, went.length > 0 && went.every(b => b[column] === value));
     that(`${column}: saved alone, its answer lost`, `stored ${way}, 'send the lead only' emptied, no sentence`, { lost, said, stored: wayStored(d), sendOnly: offer(d.w).send_only_json, shown: await wayShown(d), ...a },
       lost.length === 1 && lost[0]!.ok && wayStored(d) === way && offer(d.w).send_only_json === null && !a.line);
 
     await fill(d, "Placement label", "Mine"); const sent = await press(d, "Save"), s = await says(d), shown = await wayShown(d);
     that(`${column}: then Placement label`, "Mine in the store, nothing unsaved", { sent, label: placement(d.w), typed: await typedLabel(d), ...s }, placement(d.w) === "Mine" && !s.unsaved);
     that(`${column}: then Placement label: the sentence`, "never comes", { line: s.line, says: s.says }, !s.line);
-    // The marked radio is only told here: this setting was sent past the radios. After the reload it counts.
-    that(`${column}: how the price comes`, `${way} in the store, 'send the lead only' still empty`, { stored: wayStored(d), shown, sendOnly: offer(d.w).send_only_json },
-      wayStored(d) === way && offer(d.w).send_only_json === null);
+    that(`${column}: how the price comes`, `${way} in the store and on the page, 'send the lead only' still empty`, { stored: wayStored(d), shown, sendOnly: offer(d.w).send_only_json },
+      wayStored(d) === way && shown === way && offer(d.w).send_only_json === null);
 
     await d.go(); const page = { way: await wayShown(d), label: await typedLabel(d) }, o = { way: wayStored(d), label: placement(d.w) };
     that(`${column}: after a reload`, `${way} and Mine: on the page and in the store`, { page, stored: o }, page.way === way && page.label === "Mine" && o.way === way && o.label === "Mine");

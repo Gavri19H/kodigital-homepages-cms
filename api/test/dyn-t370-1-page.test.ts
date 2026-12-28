@@ -102,8 +102,34 @@ const OLD = { static_headline: "Old", status: "active" };
 const PRICED = { ...OLD, calls_provider_api: 1, bid_source: "static", static_bid_value: 9, static_bid_currency: "USD", offer_type: "cpa", static_logo_url: "https://studio.test/logo.png", banner_url_template: "https://partner.example/c?cid={click_id}" };
 const wayStored = (d: Desk) => { const o = offer(d.w); return !o.calls_provider_api ? "static_no_request" : o.bid_source === "response" ? "request_dynamic_bid" : "request_static_bid"; };
 const wayShown = async (d: Desk) => { await reach(d, "fieldset:has(#lg-edit-mode-0)", "Partner"); return d.p.evaluate(`document.querySelector('[id^="lg-edit-mode-"]:checked')?.value ?? "none"`) as Promise<string>; };
-/** One setting alone, by the panel's own way out, as in R2: the radios themselves go with the whole form. */
-const wayAlone = async (d: Desk, column: string, value: unknown) => { const said = await d.p.evaluate(`window.__LG_INSPECTOR__.saveWithPageForm("lead-offer", ${N({ [column]: value })}, [${N(column)}]).then(() => "stored", e => String(e && e.message))`) as string; await nap(500); return said; };
+/** The operator's press on one of the three ways: page and request then say the same. What this press alone makes of the page is told. */
+async function pickWay(d: Desk, way: string) {
+  await reach(d, "fieldset:has(#lg-edit-mode-0)", "Partner");
+  await d.p.locator(`label:has(> input[name="auction_mode"][value="${way}"])`).filter({ visible: true }).first().click({ timeout: 4000 });
+  await d.p.waitForTimeout(300); const now = await wayShown(d); if (now !== way) throw new Error(`SET-UP: the way ${way} isn't taken, the page shows ${now}`);
+  return head(d);
+}
+/** The picked way, saved by the panel's own way out for one setting (native-host.ts). The panel may take the unsaved form along: `went` tells what each request held. */
+async function wayAlone(d: Desk, column: string, value: unknown) {
+  const went: Row[] = [], note = (r: any) => {
+    if (r.method() !== "PATCH" || new URL(r.url()).pathname !== `${API}/offers/${d.w.id}`) return;
+    const b = JSON.parse(r.postData() ?? "{}") as Row, keys = Object.keys(b).filter(k => k !== "read" && k !== "lost");
+    went.push({ with: keys.length > 1 ? `the form, ${keys.length} settings` : "alone", ...Object.fromEntries(["calls_provider_api", "bid_source", "send_only_json"].filter(k => k in b).map(k => [k, b[k]])) });
+  };
+  d.p.on("request", note);
+  try {
+    const said = await d.p.evaluate(`window.__LG_INSPECTOR__.saveWithPageForm("lead-offer", ${N({ [column]: value })}, [${N(column)}]).then(() => "stored", e => String(e && e.message))`) as string;
+    await nap(500); return { said, went };
+  } finally { d.p.off("request", note); }
+}
+/** Old typed back into Headline key by key; the head and Save are read at once after the last key and 500 ms later, the box not left. */
+async function typedBack(that: That, d: Desk, what: string) {
+  const from = d.log.length, it = await reach(d, card("headline"), "Card"); await it.click({ timeout: 4000 }); await it.press("ControlOrMeta+a"); await it.pressSequentially("Ol", { delay: 40 });
+  await it.press("d"); const now = await head(d); await nap(500); const later = await head(d);
+  const box = await it.evaluate((e: any) => ({ inside: document.activeElement === e, typed: String(e.value) }));
+  for (const [when, h] of [["at once after the last key", now], ["500 ms later", later]] as const)
+    that(`${what}: ${when}`, "the head says 'Unsaved changes', Save is on, nothing sent", { ...h, ...box, sent: d.log.length - from }, h.unsaved && h.saveOn && box.inside && box.typed === "Old" && d.log.length === from);
+}
 /** Placement label typed here, Save: the sentence, nothing written, the typed label stays. */
 async function stopped(that: That, d: Desk, what: string, before: string) {
   await fill(d, "Placement label", "Mine"); const sent = await press(d, "Save"), s = await says(d), typed = await typedLabel(d);
@@ -187,9 +213,11 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   }));
 
   desk("T370.2-2", "point 3: How the price comes lost, another window stores another way", width, PRICED, async (that, d) => {
-    const what = "the price way, changed there too", lost = await lose(d, "PATCH"), said = await wayAlone(d, "bid_source", "response");
-    that(`${what}: here first`, "asks for a price is stored, its answer lost", { lost: told(lost), said, way: wayStored(d) }, lost.stored === 1 && wayStored(d) === "request_dynamic_bid");
-    const o = await second(d), there = await wayAlone(o, "calls_provider_api", false); if (wayStored(d) !== "static_no_request") throw new Error(`SET-UP: the other window's way is not stored: ${there}`);
+    const what = "the price way, changed there too", picked = await pickWay(d, "request_dynamic_bid"), lost = await lose(d, "PATCH"), here = await wayAlone(d, "bid_source", "response");
+    that(`${what}: picked here, then saved: what went out`, "only the picked way: bid_source response", { picked, ...here }, here.went.length > 0 && here.went.every(b => b.bid_source === "response"));
+    that(`${what}: here first`, "asks for a price is stored, its answer lost", { lost: told(lost), way: wayStored(d) }, lost.stored === 1 && wayStored(d) === "request_dynamic_bid");
+    const o = await second(d), pickedThere = await pickWay(o, "static_no_request"), there = await wayAlone(o, "calls_provider_api", false);
+    if (wayStored(d) !== "static_no_request") throw new Error(`SET-UP: the other window's way is not stored: ${N({ pickedThere, ...there })}`);
     await stopped(that, d, what, whole(d));
     await d.go(); const page = await wayShown(d); that(`${what}: after a reload`, "the other window's way on the page and in the store", { page, store: wayStored(d) }, page === "static_no_request" && wayStored(d) === "static_no_request");
   });
@@ -203,12 +231,18 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   desk("T370-save-lead-5", "Headline lost and typed back", width, OLD, async (that, d) => {
     const what = "Headline typed back", lost = await lose(d, "PATCH"); await typeCard(d, "headline", "Mine"); await press(d, "Save");
     that(`${what}: first`, "Mine stored, its answer lost", { lost: told(lost), headline: headline(d) }, lost.stored === 1 && headline(d) === "Mine");
-    const from = d.log.length, it = await reach(d, card("headline"), "Card"); await it.fill("Old"); await nap(300);
-    const inside = await it.evaluate((e: any) => document.activeElement === e); that(`${what}: BEFORE the box is left`, "only told, not judged", { inside, ...await head(d) }, true);
-    await it.press("Tab"); const s = await saveComesOn(d), typed = await onCard(d, "headline");
+    await typedBack(that, d, what); const from = d.log.length;
+    await (await reach(d, card("headline"), "Card")).press("Tab"); const s = await saveComesOn(d), typed = await onCard(d, "headline");
     that(`${what}: the box left with Tab`, "Save is on, the head says 'Unsaved changes', nothing sent", { ...s, typed, sent: d.log.length - from }, s.saveOn && s.unsaved && typed === "Old" && d.log.length === from);
     let asked = false; d.p.on("dialog", q => { if (q.type() === "beforeunload") asked = true; }); // the desk itself answers it with "leave"
     await d.go(); that(`${what}: a reload`, "asks before leaving", { asked }, asked);
     const page = await onCard(d, "headline"); that(`${what}: after the reload`, "Mine on the page and in the store", { page, store: headline(d) }, page === "Mine" && headline(d) === "Mine");
+  });
+  desk("T370-save-lead-5", "Headline lost, typed back, then Save", width, OLD, async (that, d) => {
+    const what = "Headline typed back, Save", lost = await lose(d, "PATCH"); await typeCard(d, "headline", "Mine"); await press(d, "Save");
+    that(`${what}: first`, "Mine stored, its answer lost", { lost: told(lost), headline: headline(d) }, lost.stored === 1 && headline(d) === "Mine");
+    await typedBack(that, d, what); const sent = await press(d, "Save"), s = await says(d), typed = await onCard(d, "headline"); // pressed straight from the box
+    that(`${what}: then Save`, "Old in the store and in the box, nothing unsaved, no sentence", { sent, headline: headline(d), typed, ...s }, headline(d) === "Old" && typed === "Old" && !s.unsaved && !s.line);
+    await d.go(); const page = await onCard(d, "headline"); that(`${what}: after a reload`, "Old on the page and in the store", { page, store: headline(d) }, page === "Old" && headline(d) === "Old");
   });
 });

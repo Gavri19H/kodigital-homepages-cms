@@ -90,7 +90,9 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     that("Headline, its answer lost", "Mine stored, still active, no sentence, Save is on", { stored: lost.stored, refused: lost.says, sent, store: stored(d), ...a }, lost.stored === 1 && stored(d).headline === "Mine" && stored(d).status === "active" && !a.line && a.saveOn);
 
     const again = await press(d, "Save");
-    that("Save again", "sent, with a good answer", again, again.length > 0 && again.every(s => / 2\d\d$/.test(s)));
+    // After a lost answer the page may be refused once, read what is stored and send again (decision 2): the last answer counts.
+    that("Save again", "the last request answered well, before it at most one refused (412), Mine stored", { again, headline: headline(d) },
+      / 2\d\d$/.test(again.at(-1) ?? "") && again.length <= 2 && again.slice(0, -1).every(s => / 412$/.test(s)) && headline(d) === "Mine");
     await atRest(that, d, "after Save again"); await d.go(); await atRest(that, d, "after a reload");
   })));
 });

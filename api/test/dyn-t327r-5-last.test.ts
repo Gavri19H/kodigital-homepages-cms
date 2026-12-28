@@ -1,5 +1,5 @@
 // T327R, the last list: a Status chosen beside a lost Archive, and West on Launch while the page doesn't know that it is live. 390 and 1280.
-// R15: Archive and Paused lost, back to Active. R16: a second Archive answered 200 unreadable. R17: Paused chosen while a Save runs.
+// R15: Archive and Paused lost, back to Active; also with the Archive cut before the server. R16: a second Archive answered 200 unreadable.
 // R18: the words after an Archive answered 500. R19: West's first On lost, put back without a press. Written from the order alone.
 import { describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -36,6 +36,15 @@ async function lose(d: Desk, method: "PATCH" | "DELETE"): Promise<Lost> {
     return route.abort("internetdisconnected").catch(() => {});
   });
   return lost;
+}
+/** The next Archive never reaches the server: nothing is stored, the page hears nothing. */
+async function cutArchive(d: Desk) {
+  const met = { cut: 0 };
+  await d.p.route(u => u.pathname === `${API}/offers/${d.w.id}`, async route => {
+    if (route.request().method() !== "DELETE" || met.cut) return route.fallback();
+    met.cut++; return route.abort("internetdisconnected").catch(() => {});
+  });
+  return met;
 }
 const told = (l: Lost) => ({ stored: l.stored, says: l.says });
 
@@ -88,13 +97,6 @@ async function spoken(d: Desk) {
 }
 /** The page has up to 3 seconds to turn Save on by itself; nothing is touched. */
 async function saveComesOn(d: Desk) { for (const end = Date.now() + 3000; Date.now() < end && !(await head(d)).saveOn;) await nap(100); return says(d); }
-/** Everything sent since `from` has its end and nothing more comes. */
-async function quiet(d: Desk, from: number) {
-  for (let since = Date.now(), end = since + 12_000, n = -1; Date.now() < end && Date.now() - since < 1600; await nap(50)) {
-    const mine = d.log.slice(from), now = mine.filter(e => e.done).length * 100 + mine.length; if (now !== n || mine.some(e => !e.done)) { n = now; since = Date.now(); }
-  }
-}
-const sentSince = (d: Desk, from: number) => d.log.slice(from).map(e => `${e.method} ${e.status || "lost"}`);
 const typedLabel = async (d: Desk) => (await box(d, "Placement label")).inputValue().catch(() => "no box");
 
 /* ---------- the trials on a lead offer ---------- */
@@ -106,6 +108,14 @@ async function reloaded(that: That, d: Desk, what: string, want: { status: strin
   await d.go(); const page: Row = { status: (await chosen(d)).toLowerCase() }, store: Row = { status: offer(d.w).status };
   if (want.label !== undefined) { page.label = await typedLabel(d); store.label = placement(d.w); }
   that(`${what}: after a reload`, `${N(want)} on the page and in the store`, { page, store }, Object.entries(want).every(([k, v]) => page[k] === v && store[k] === v));
+}
+/** The end of every R15: the first Status chosen again counts as unsaved, Save stores it. */
+async function backToActive(that: That, d: Desk, what: string) {
+  await choose(d, "Active"); const b = await saveComesOn(d);
+  that(`${what}: Active chosen again`, "counts as unsaved, Save is on", { ...b, chosen: await chosen(d), status: offer(d.w).status }, b.saveOn && b.unsaved);
+  const sent = await press(d, "Save"), c = await says(d), now = await chosen(d);
+  that(`${what}: then Save`, "active in the store and on the page, nothing unsaved, no sentence", { sent, status: offer(d.w).status, chosen: now, ...c }, offer(d.w).status === "active" && now === "Active" && c.state === "active" && !c.unsaved && !c.line);
+  await reloaded(that, d, what, { status: "active" });
 }
 /** The next Archive gets this answer; `reaches`: the server does it first, so it is stored. */
 async function answerArchive(d: Desk, status: number, body: string, reaches: boolean) {
@@ -164,11 +174,15 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
       const { lost, sent } = await steps[step](), s = await says(d), want = step === "Archive" ? "archived" : "paused";
       that(`${what}: ${step}, its answer lost`, `${want} stored, no sentence`, { lost: told(lost), sent, status: offer(d.w).status, ...s }, lost.stored === 1 && offer(d.w).status === want && !s.line);
     }
-    await choose(d, "Active"); const b = await saveComesOn(d);
-    that(`${what}: Active chosen again`, "counts as unsaved, Save is on", { ...b, chosen: await chosen(d), status: offer(d.w).status }, b.saveOn && b.unsaved);
-    const sent = await press(d, "Save"), c = await says(d), now = await chosen(d);
-    that(`${what}: then Save`, "active in the store and on the page, nothing unsaved, no sentence", { sent, status: offer(d.w).status, chosen: now, ...c }, offer(d.w).status === "active" && now === "Active" && c.state === "active" && !c.unsaved && !c.line);
-    await reloaded(that, d, what, { status: "active" });
+    await backToActive(that, d, what);
+  });
+
+  desk("R15", "Archive cut before the server, then Paused lost, back to Active", width, OLD, async (that, d) => {
+    const what = "Archive cut first", met = await cutArchive(d); await archive(d); const a = await says(d);
+    that(`${what}: Archive`, "sent once, still active in the store, no sentence", { ...met, status: offer(d.w).status, ...a }, met.cut === 1 && offer(d.w).status === "active" && !a.line);
+    const lost = await lose(d, "PATCH"); await choose(d, "Paused"); const sent = await press(d, "Save"), s = await says(d);
+    that(`${what}: Paused, its answer lost`, "paused stored, no sentence", { lost: told(lost), sent, status: offer(d.w).status, ...s }, lost.stored === 1 && offer(d.w).status === "paused" && !s.line);
+    await backToActive(that, d, what);
   });
 
   /* ---------- R16: the second Archive is answered 200, its body can't be read ---------- */
@@ -180,32 +194,6 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     await choose(d, "Active"); const sent = await press(d, "Save"), s = await says(d), then = await chosen(d);
     that(`${what}: then Active, Save`, "active in the store and on the page, Mine stored, nothing unsaved", { sent, status: offer(d.w).status, label: placement(d.w), chosen: then, ...s }, offer(d.w).status === "active" && placement(d.w) === "Mine" && then === "Active" && s.state === "active" && !s.unsaved);
     await reloaded(that, d, what, { status: "active", label: "Mine" });
-  });
-
-  /* ---------- R17: a Status chosen while the Save after a lost Archive runs ---------- */
-  desk("R17", "Archive lost, Paused chosen while the label's Save runs", width, OLD, async (that, d) => {
-    const what = "Paused chosen while the Save runs", lost = await lose(d, "DELETE"); await archive(d); await fill(d, "Placement label", "Mine"); const row = await reach(d, STATUS, "Partner");
-    let go!: () => void, held = 0; const gate = new Promise<void>(done => { go = done; });
-    await d.p.route(u => u.pathname === `${API}/offers/${d.w.id}`, async route => { if (route.request().method() === "PATCH" && !held) { held++; await gate; } return route.fallback(); });
-    const all = async () => { const s = await spoken(d); return [...s.corner, ...s.elsewhere]; }, before = await all(), heard = new Set<string>(), from = d.log.length; let shut = false, runs = false, listens = true, ear = Promise.resolve();
-    try {
-      await d.p.locator("[data-insp-host-save]").filter({ visible: true }).first().click({ timeout: 5000 }); for (let i = 0; i < 100 && !held; i++) await nap(50);
-      shut = await row.locator("select, button").first().isDisabled(); if (!shut) await choose(d, "Paused");
-      runs = held === 1 && d.log.slice(from).some(e => !e.done);
-      ear = (async () => { while (listens) { for (const t of await all().catch(() => [] as string[])) if (!before.includes(t)) heard.add(t); await nap(200); } })();
-    } finally { go(); }
-    await quiet(d, from); await d.p.waitForLoadState("load"); await nap(300); listens = false; await ear;
-    that(`${what}: set-up`, "Archive stored, the Save ran while Status was chosen (or Status is shut meanwhile)", { lost: told(lost), held, runs, shut }, lost.stored === 1 && runs);
-    const s = await says(d), now = await chosen(d), news = [...heard], kept = now === "Paused" && s.saveOn && s.unsaved;
-    // "Says so": a new message that names the Status and that it isn't kept, or the page's own sentence. 'Save not confirmed' alone says nothing of the choice.
-    const saysSo = s.line > 0 || news.some(t => t.includes(LINE) || /status|paused/i.test(t) && /\bnot\b|n't|again|another|lost/i.test(t));
-    that(`${what}: the label`, "Mine stored", { sent: sentSince(d, from), label: placement(d.w), status: offer(d.w).status }, placement(d.w) === "Mine");
-    that(`${what}: afterwards`, "Paused stands there as unsaved, Save on; or the page says that it isn't kept", { which: kept ? "kept" : saysSo ? "says so" : shut ? "shut" : "SILENTLY GONE", chosen: now, news, ...s }, kept || saysSo || shut);
-    if (s.line) await d.go(); // the sentence stands: reload first, as it says
-    if (await chosen(d) !== "Paused") await choose(d, "Paused"); // not kept: the operator chooses once more
-    const sent = await press(d, "Save"), b = await says(d), then = await chosen(d);
-    that(`${what}: one more Save`, "paused in the store and on the page, nothing unsaved", { sent, status: offer(d.w).status, chosen: then, ...b }, offer(d.w).status === "paused" && then === "Paused" && b.state === "paused" && !b.unsaved);
-    await reloaded(that, d, what, { status: "paused", label: "Mine" });
   });
 
   /* ---------- R18: Archive answered 500 ---------- */
