@@ -7,7 +7,7 @@ import { until, withEvidence, type Here } from "./helpers/dyn-t249";
 import { CONDITION, cancel, edit, here, saveRule, setMore, storedFault, type World289 } from "./helpers/dyn-t289";
 import { RULES } from "./helpers/dyn-t275-design";
 import { judgeView, write, type Told } from "./helpers/dyn-t289d";
-import { ADDRESS, EIGHT_HERE, MORE_HERE, NAME, TYPED, approvedWorld, differ, fillNew, forget, form, isGone, keptTold, keys, lineTold, makeStored, measured, mustBe, place, plantHere, pressSave, rest, setFold, setSwitch, standIn, state, stepper, type Form, type Step } from "./helpers/dyn-t301";
+import { ADDRESS, EIGHT_HERE, MORE_HERE, NAME, TYPED, approvedWorld, differ, fillNew, forget, form, isGone, keptTold, keys, lineTold, makeStored, mustBe, place, plantHere, pressSave, rest, setFold, setSwitch, standIn, state, stepper, type Form, type Step } from "./helpers/dyn-t301";
 
 interface Case { h: Here; w: World289; step: Step; width: number }
 /** One case: its world, its steps, its faults told together. A step that ends early is a fault too. */
@@ -55,9 +55,17 @@ const NOT_HERE = [["Funnel editor", "Its five tabs aren't here."], ["Side panel"
 const OLD = ["S0:OFFER-RULES-CONDITIONS: all between the line Conditions with its bar and the fold More", "S0:OFFER-RULES-CONDITIONS: an open fold's arrow stands 2 px left of the edge",
   "S0:OFFER-RULES-LAYOUT, S0:OFFER-RULES-TOP, S0:CMS-TOP-BAR-LOOK: the page behind the window", "S0:OFFER-RULES-REFUSALS: the server's own words for a host that isn't approved"];
 /** The refused window; where the version doesn't refuse, the same window with the test's own line, said in the log. Told: what was missing. */
+// T302 fits the condition on one row, shortening the window by 51 px.
+function measured(s: Awaited<ReturnType<typeof state>>, width: number): Told[] {
+  if (!s.panel || !s.save || !s.line) return [{ rule: "Layout", says: "window, Save rule and line can't be measured: one isn't there" }];
+  const want: [string, number, number][] = [["the window's top", s.panel.top, 32], ["the window's end", s.panel.bottom, 610], ["Save rule's top", s.save.top, 550], ["the line's top", s.line.box.top, 584], ["the line's width", s.line.box.right - s.line.box.left, width === 390 ? 346 : 536],
+    ["the line's left", s.line.words.left, width === 390 ? 22 : 372], ["Save rule's left", s.save.left, width === 390 ? 22 : 372], ...(width === 390 ? [["the window's left", s.panel.left, 10], ["the window's right", s.panel.right, 380]] as [string, number, number][] : [])];
+  return want.filter(([, got, should]) => Math.abs(got - should) > 2).map(([what, got, should]) => ({ rule: "Layout" as const, says: `${what} is at ${Math.round(got * 10) / 10}, measured was ${should}` }));
+}
+
 async function refusedView({ h, w, step }: Case, screen: string): Promise<void> {
   const { p } = h, open = async () => { if (screen === NEW) return fillNew(h, w); await makeStored(w, NAME); await h.load(); await edit(h, NAME); await setFold(p, true); await setSwitch(p, false); };
-  await open(); const end = (await state(p)).panel?.bottom ?? 0, tall = Math.abs(end - 639) > 2 ? [`Layout | without the line the window ends at ${Math.round(end)}, measured was 639`] : [];
+  await open(); const end = (await state(p)).panel?.bottom ?? 0, tall = Math.abs(end - 588) > 2 ? [`Layout | without the line the window ends at ${Math.round(end)}, measured was 588`] : [];
   const sent = await pressSave(h), s = await state(p); if (s.line && s.open) return step(`${screen}, refused`, [...tall, ...sent.map(x => "sent " + x)]);
   const missing = says(await lineTold(p, s)); forget(w); await h.load(); await open(); const where = await standIn(p); await rest(p);
   await step(`${screen}, NO LINE on this version: the test's own line stands in ${where}`, [...tall, ...missing]);

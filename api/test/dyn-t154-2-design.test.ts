@@ -1,7 +1,8 @@
 // T154.1, CMS DESIGN: the six screens of Look, Themes on a version with its own colours, held against builds/DESIGN.md at 390 and 1280. Every check has its planted break.
 import { afterEach, describe, it } from "vitest";
 import type { Page } from "playwright";
-import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { breakIt, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { judgeThemes } from "./helpers/dyn-look-design-orders";
 import { CHOICES, COLOURS, FOURTEEN, STEPS, fold, j, js, places, toStart } from "./helpers/dyn-t121-themes";
 import { DOT, OWN, RESETS, add, clickReset, closeBox, dotComes, grounds, off, on, openMenu, startVersion, style, take, undoStyle, verdict, type World } from "./helpers/dyn-t154-version";
 
@@ -75,7 +76,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const F: string[] = [], say = (rule: string, what: string) => F.push(`Design ${rule} ${screen} ${width}: ${what}`);
     await page.mouse.move(2, 2); await page.waitForTimeout(200); await picture(page, screen).catch(e => say("Look", `picture: ${(e as Error).message.split("\n")[0]}`));
     const first: string[][] = []; for (const c of checks) { const r = await c.read(); first.push(r); for (const x of r) if (!F.some(f => f.endsWith(": " + x))) say(c.rule, x); }
-    await js(page, "T121.content()"); const dots = await js<boolean>(page, DOTS); for (const f of await judge(page, region)) if (!(dots && f.says === "a colour run: div")) say(f.rule, f.says);
+    await js(page, "T121.content()"); const dots = await js<boolean>(page, DOTS); for (const f of await judgeThemes(page, region)) if (!(dots && f.says === "a colour run: div")) say(f.rule, f.says);
     let noticed = 0, all = 0; const miss = (rule: string, what: string) => F.push(`BREAK UNNOTICED ${rule} ${screen} ${width}: ${what}`);
     for (const [i, c] of checks.entries()) { all++; await c.put(); await page.waitForTimeout(60); const red = (await c.read()).find(x => !first[i]!.includes(x)); await c.undo(); if (red) { noticed++; noteBreak(c.rule, `${screen} ${width}: ${c.what}`, red); } else miss(c.rule, c.what); }
     const into = `document.querySelector(${j(region.root === ALL ? COL : region.root)})`, put = (html: string) => `(() => { const d = document.createElement("div"); d.innerHTML = ${j(html)}; const e = d.firstElementChild; e.id = "t154-plant"; ${into}.append(e); })()`, undo = `document.getElementById("t154-plant")?.remove()`;

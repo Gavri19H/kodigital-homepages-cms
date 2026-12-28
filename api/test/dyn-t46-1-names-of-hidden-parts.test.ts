@@ -1,3 +1,4 @@
+import { addFromSearch } from "./helpers/dyn-look-add-part";
 // T46.1: two hidden parts of one kind have the same telling names under the canvas as in Layers. Written from the page
 // (tasks/T46-tester.md) and from the screen alone, before any product code was read. The real editor over the real Worker
 // with a store of its own per width. The parts and their rules are made by hand, as an operator does.
@@ -90,9 +91,9 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
     const p = await s.open(width);
     try {
       await go(p, url);
-      const add = async (part: string) => { const piece = p.locator(`[data-part-id="${part}"]`).filter({ visible: true }).first();
+      const add = async (part: string) => {
         const n = await layers(p).count();
-        await until(p, piece, () => p.locator('[data-rail-tab="add"]').click()); await piece.click(); await p.waitForTimeout(500);
+        await addFromSearch(p, part); await p.waitForTimeout(500);
         await until(p, layers(p), () => p.locator('[data-rail-tab="layers"]').click());
         for (let i = 0; i < 20 && await layers(p).count() === n; i++) await p.waitForTimeout(200); };
       const pick = async (kind: RegExp, nth: number) => { await layers(p).filter({ hasText: kind }).nth(nth).click(); await p.waitForTimeout(300); };

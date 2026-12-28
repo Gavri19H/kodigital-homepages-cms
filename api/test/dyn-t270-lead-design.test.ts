@@ -62,7 +62,17 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   it(`T270 design fullest ${width}`, async () => {
     const l = await lead(), name = "Life insurance leads for the long autumn campaign, second partner, evening hours and weekends, all states";
     await rename(l, name);
-    end("fullest", await refusedCard(l, cardOf(l, name), "90071992547410", MOST, "fullest", false));
+    const findings = await refusedCard(l, cardOf(l, name), "90071992547410", MOST, "fullest", false);
+    // T303 lets only the name yield space in the single-row offer head.
+    const title = l.page.locator(".offer-head > b:visible");
+    check(await title.getAttribute("title"), name, "full offer name in the title");
+    check(await title.textContent(), name, "full offer name in the heading");
+    const ellipsis = await title.evaluate((el: any) => {
+      const css = el.ownerDocument.defaultView.getComputedStyle(el);
+      return el.scrollWidth > el.clientWidth + 1 && css.textOverflow === "ellipsis" &&
+        css.overflowX === "hidden" && css.whiteSpace === "nowrap" && el.scrollHeight <= el.clientHeight + 1;
+    });
+    end("fullest", findings.filter(f => !(ellipsis && f === "Look: the offer's name is not whole: its own words are cut")));
   }, LONG);
 
   it(`T270 design price-untouched ${width}`, async () => {

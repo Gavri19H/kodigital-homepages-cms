@@ -1,3 +1,9 @@
+import type { Page } from "playwright";
+import { measure, drawsSaved, type Place, type Level, type Width, call, editorControlBinding, editorWrite, saveControl, valuesFor,
+  type EditorBinding, type Values, type Check7Harness, type Target } from "./dyn-look-editor-save";
+import type { MapRow } from "../../src/public/leadgen/look/map/index";
+import { LOOK_VERSION } from "../../src/admin/leadgen/record-etag";
+
 import { runInNewContext } from "node:vm";
 import { vi } from "vitest";
 import * as engine from "../../src/admin/leadgen/inspector/engine";
@@ -6,7 +12,7 @@ import { miniDocument } from "./mini-dom";
 
 type RecordData = Record<string, unknown>;
 
-// As in S4's variant test, only limit the rendered panels. Studio owns selection, swapType and collect.
+// Drive the installed count widget and partTiming with the same Studio bootstrap as dyn-look-studio-drive.
 function studio(entry: string) {
   const view = { public_id: "example", section_name: "Example", status: "draft", activity: "", vertical: "",
     headline_text: "", subheadline_text: null, continue_mode: "button", address_validation_enabled: false, content: { components: [] } };
@@ -35,11 +41,6 @@ function studio(entry: string) {
   return { document, api };
 }
 
-import { call, editorControlBinding, editorWrite, saveControl, valuesFor,
-  type EditorBinding, type Values, type Check7Harness, type Target } from "./dyn-look-editor-save";
-import type { MapRow } from "../../src/public/leadgen/look/map/index";
-import { LOOK_VERSION } from "../../src/admin/leadgen/record-etag";
-
 const delay = "part-choice/animation/extra-wait-before-it-starts";
 export function bindingFor(row: MapRow): EditorBinding | undefined {
   // T157 Timing now installs partTiming directly instead of binding a sibling row.
@@ -50,8 +51,8 @@ export function bindingFor(row: MapRow): EditorBinding | undefined {
 export function choices(row: MapRow, binding: EditorBinding, colours: string[]): Values | string {
   // 11b654877: the headline options set different subsets of the union.
   if (row.control === "part-headline/style/look") {
-    return { a: { label: "Plain", control: "Plain", values: row.options.plain! },
-      b: { ...row.options.band!, "box.border.style": "solid" } };
+    return { a: { label: "In a band", control: "In a band", values: row.options.band! },
+      b: { ...row.options.plain!, "size.box_sizing": "content", "box.border.style": "solid" } };
   }
   const pair = (control: string | number, value: number | boolean, other: number | boolean) => ({
     a: { label: String(control), control, values: { [row.look[0]!]: value } }, b: { [row.look[0]!]: other },
@@ -111,4 +112,27 @@ export async function saveMapped(h: Check7Harness, target: Target, row: MapRow, 
   const saved = await call(h, "PUT", url, { theme_json: { theme_id: h.themeId, [group]: next[group] } },
     { ...LOOK_VERSION, ...(opened.etag ? { "If-Match": opened.etag } : {}) });
   return saved.status === 200 ? null : saved.text;
+}
+
+// T-n / CR-S2-24. Check 7 expects literal pixels. Resolve each theme step on
+// that headline, and read the computed percentage before layout flattens it.
+export async function checkBand(page: Page, place: Place, measured: Awaited<ReturnType<typeof measure>>,
+  row: MapRow, values: Values, level: Level, width: Width) {
+  const elements = measured.get("size.width")!.filter(e => e.inState);
+  if (!elements.length) return [place + " " + width + ": missing band"];
+  const problems: string[] = [];
+  for (const el of elements) {
+    const steps = await page.evaluate((n) => {
+      const root = (globalThis as any).document.querySelector('[data-check7="' + n + '"]');
+      const style = (globalThis as any).getComputedStyle(root);
+      const px = (name: string) => parseFloat(style.getPropertyValue("--lg-" + name));
+      return { sm: px("space-sm"), md: px("space-md"), radius: px("radius-md"), width: String(root.computedStyleMap().get("width")) };
+    }, el.n);
+    const expected = { ...values.a.values, "size.width": "100%", "box.pad.top": steps.sm, "box.pad.bottom": steps.sm,
+      "box.pad.left": steps.md, "box.pad.right": steps.md, "box.corners.all": steps.radius };
+    const reading = { ...el, css: { ...el.css, width: steps.width } };
+    const single: typeof measured = new Map(Object.keys(expected).map(key => [key, [reading]]));
+    problems.push(...drawsSaved(place, single, row, { ...values, a: { ...values.a, values: expected } }, level, width));
+  }
+  return problems;
 }

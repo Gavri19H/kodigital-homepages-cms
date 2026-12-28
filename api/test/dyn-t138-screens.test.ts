@@ -562,8 +562,8 @@ async function emptyMessage(p: Page) {
 }
 const defaultMark = (p: Page) => visible(east(p),"[data-default-chip]");
 async function theme(p: Page) {
-  const col = east(p), lines = await seen(col);
-  const picker = visible(col,"[data-theme-picker]");
+  const col = visible(p,'[data-board-menu="funnel"]'), lines = await seen(col);
+  const picker = visible(col,'[data-menu-action="theme"] .lg-menu-name');
   equal(await picker.count(),1,"East theme in " + lines);
   equal((await seen(picker)).trim().replace(/\s+/g," "),"Default theme","East theme in "+lines);
 }
@@ -631,7 +631,8 @@ async function icons(p: Page, selector: string, what: string, where: string, sea
       }
       return out;
     },searchSign);
-    check(glyphs.length && glyphs.every(colors => colors.length && colors.every(c => c === faint)),what+" in faint grey",glyphs);
+    const ink = selector === "[data-funnel-kebab]" ? navy : faint; // 3c8b2c927
+    check(glyphs.length && glyphs.every(colors => colors.length && colors.every(c => c === ink)),what+" in "+ink,glyphs);
   };
   await read();
   const scope = searchSign ? library : selector;
@@ -1037,8 +1038,14 @@ function design(width: number, screen: Screen) {
       extra("Look",kind+" menu",({p}) => icons(p,`[data-${kind}-kebab]`,kind+" menu",where));
     }
     if (screen === "screens-funnel" || screen === "screens-pages") {
-      extra("Words","East theme",({p}) => styleBreak(p,"Words",where+" missing Default theme",
-        exact(east(p),/^default theme$/i),{display:"none"},()=>theme(p)));
+      extra("Words","East theme",async ({p}) => {
+        // T133 puts the current theme and template in the opened funnel menu.
+        await visible(east(p),"[data-funnel-kebab]").click();
+        const item = visible(p,'[data-board-menu="funnel"] [data-menu-action="theme"] .lg-menu-name');
+        await item.waitFor();
+        try { await styleBreak(p,"Words",where+" missing Default theme",item,{display:"none"},()=>theme(p)); }
+        finally { await p.keyboard.press("Escape"); }
+      });
       extra("One place","Default mark",async ({p}) => {
         await mark(p);
         const copy = await defaultMark(p).evaluateHandle((e:any) => e.parentElement.appendChild(e.cloneNode(true)));

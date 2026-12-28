@@ -275,6 +275,7 @@ const messageAt = (p: Page) => east(p).getByText(line,{exact:true}).filter({visi
 const menuAt = head+" .builder-context .builder-pop";
 const headActions = [["Back",/back|quotes|‹/i],["Preview",/preview|▶/i],["Publish",/^publish$/i],["Save",/^save$/i]] as const;
 
+// T221 reserves the warning sign for section overlap.
 const warning = "Add a section to publish.";
 const warningCard = (p: Page, state: State) => state === "shared-empty" ? visible(p,board+" [data-shared-col]") : east(p);
 const warningAt = (card: Locator) => card.getByText(warning).filter({visible:true});
@@ -348,19 +349,19 @@ async function emptyWarning(p: Page, state: State): Promise<Finding[]> {
     return {text:e.innerText.replace(/\s+/g," ").trim(),font:s.fontFamily,size:s.fontSize,weight:s.fontWeight,
       ink:s.color,sign,background:s.backgroundColor,image:s.backgroundImage,ground:w.getComputedStyle(ground).backgroundColor,
       single:!!words && rects.every(r => r.top < words.bottom && r.bottom > words.top),
-      front:!!words && !!mark && mark.left < words.left && mark.right <= words.left+1 && mark.top < words.bottom && mark.bottom > words.top,
-      inside:start >= bounds.top-1 && end <= bounds.bottom+1 && [...rects,mark].every(r => r && r.left >= bounds.left-1 && r.right <= bounds.right+1),
+      bare:!!words && !mark,
+      inside:start >= bounds.top-1 && end <= bounds.bottom+1 && rects.every(r => r && r.left >= bounds.left-1 && r.right <= bounds.right+1),
       above:start-bottom,below:page ? page.top-end : null, bounds:bounds.toJSON(),page:page?.toJSON()};
   },{selector:pageBox(state),warning});
-  if (box.text.replace(/^[^\p{L}\p{N}]+/u,"") !== warning)
-    out.push({rule:"Words",says:who+" needs only “"+warning+"” after the sign. Saw "+JSON.stringify(box.text)});
+  if (box.text !== warning)
+    out.push({rule:"Words",says:who+" needs only “"+warning+"”. Saw "+JSON.stringify(box.text)});
   if (!/^["']?Inter\b/.test(box.font) || box.size !== "11.5px" || box.weight !== "600" ||
-      box.ink !== "rgb(138, 90, 0)" || box.sign?.ink !== box.ink || box.background !== "rgba(0, 0, 0, 0)" ||
+      box.ink !== "rgb(138, 90, 0)" || box.sign !== null || box.background !== "rgba(0, 0, 0, 0)" ||
       box.image !== "none" || box.ground !== "rgb(255, 255, 255)")
-    out.push({rule:"Look",says:who+" needs Inter 11.5/600 and its sign in #8A5A00 on bare white. Saw "+JSON.stringify(box)});
-  if (!box.single || !box.front || !box.inside || box.below === null ||
+    out.push({rule:"Look",says:who+" needs Inter 11.5/600 in #8A5A00 on bare white. Saw "+JSON.stringify(box)});
+  if (!box.single || !box.bare || !box.inside || box.below === null ||
       [box.above,box.below].some(gap => gap < 2.5 || gap > 16.5))
-    out.push({rule:"Phone and computer",says:who+" needs the sign and warning on one line inside the card, 3–16px above and below before the first page. Saw "+JSON.stringify(box)});
+    out.push({rule:"Phone and computer",says:who+" needs the bare warning on one line inside the card, 3–16px above and below before the first page. Saw "+JSON.stringify(box)});
   return out;
 }
 
@@ -598,7 +599,8 @@ async function plant(v: Visit, screen: Screen, state: State, region: Region, rul
       if (rule === "Look") await change(message,"pink ground under the warning","background","pink",false,read);
       if (rule === "Phone and computer") {
         const page = await visible(card,pageBox(state)).first().boundingBox();
-        const warning = await message.boundingBox();
+        // T221 reserves the warning sign for section overlap.
+const warning = await message.boundingBox();
         check(page && warning,"missing warning or page box",{page,warning});
         await change(message,"moved warning over first page","top",page.y-warning.y+2+"px",false,read);
       }

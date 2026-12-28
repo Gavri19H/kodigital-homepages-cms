@@ -1,5 +1,6 @@
 // S0 row 3995 (P10 row 3992): what is typed in "Different here" is part of the open section. One Save, one unsaved mark, one
 // question when leaving; Undo takes it back, the canvas draws it before saving. Pressed in the real editor in Chromium.
+import { headlineStyle, revealSetting, sizeRefusal, colourRefusal, stoppedAt } from "./helpers/dyn-look-style-fields";
 import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -17,9 +18,9 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   }, 180_000);
   afterAll(() => editor?.stop());
 
-  const panel = () => editor.page.locator('[data-studio-module="different-here"]');
-  const box = (key = KEY) => panel().locator(`[data-look-key="${key}"] input[type="number"]`).first();
-  const ready = async () => { await panel().locator("[data-look-key]").first().waitFor({ state: "attached" }); await expect.poll(() => panel().locator("[data-look-status]").textContent()).toBe(""); };
+  const panel = () => headlineStyle(editor.page);
+  const box = (key = KEY) => panel().locator(`[data-look-key="${key}"] [data-look-input] input[type="number"]`).first();
+  const ready = async () => { await revealSetting(box()); await expect.poll(() => panel().locator("[data-look-status]").textContent()).toBe(""); };
   const open = async () => {
     asked.length = 0;
     await editor.open(PART, width);
@@ -33,7 +34,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   /** Typed as a person does; the tab that holds the row is opened first. */
   const type = async (value: string, leave = true, key = KEY) => {
     const field = box(key);
-    if (!await field.isVisible()) await panel().locator(`[data-look-tab-toggle="${key.split(".")[0]}"]`).evaluate((el: any) => el.click());
+    await revealSetting(field);
     await field.fill(value);
     if (leave) await field.blur();
   };
@@ -51,7 +52,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await expect.poll(saveOn).toBe(true);
     await editor.save();
     expect([stored(), patches().length]).toEqual([31, 1]);
-    await editor.open(PART, width); await ready();
+    await editor.open(PART, width); await editor.tab("Style"); await ready();
     expect(await box().inputValue()).toBe("31");
   }, 90_000);
 
@@ -105,7 +106,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await editor.page.waitForTimeout(500);
     expect(await saveOn()).toBe(true);
     await editor.page.locator("#lg-section-save").click();
-    await editor.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor();
+    await stoppedAt(editor.page, sizeRefusal);
     await editor.tab("Style");
     await expect.poll(() => box().inputValue()).toBe("999");
     expect([patches(), stored()]).toEqual([[], undefined]);
@@ -153,7 +154,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await type("28");
     await panel().locator("[data-look-status]").filter({ hasText: /\S/ }).waitFor();
     await editor.page.locator("#lg-section-save").click();
-    await editor.page.locator("#lg-section-error").filter({ hasText: /^Different here: / }).waitFor();
+    await refusedSave();
     expect([await box().inputValue(), await saveOn(), look()]).toEqual(["28", true, { ...others, [KEY]: 25 }]);
     await editor.page.unroute("**/looks/plan");
     await editor.save();
@@ -179,7 +180,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await editor.page.locator("[data-insp-edit-copy]").evaluate((el: any) => el.click());
     const choice = editor.page.locator("[data-insp-copy-variants] button").first();
     if (await choice.count()) await choice.evaluate((el: any) => el.click());
-    await editor.page.locator("[data-insp-save-status]").filter({ hasText: /^Different here: .*size/i }).waitFor();
+    await editor.page.locator("[data-insp-save-status]").filter({ hasText: sizeRefusal }).waitFor();
     expect(copies()).toEqual([]);
   }, 90_000);
 
@@ -273,7 +274,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   const act = (name: string) => editor.page.locator(`[data-studio-act="${name}"]`).first().evaluate((el: any) => el.click());
   const rows = () => editor.page.locator("[data-outline-qid]").count();
   const press = () => editor.page.locator("#lg-section-save").click();
-  const refusedSave = () => editor.page.locator("#lg-section-error").filter({ hasText: /^Different here: / }).waitFor();
+  const refusedSave = () => stoppedAt(editor.page, "Not changed. Try again.");
   describe.each(["slow", "broken"])("server %s", server => {
     let answer = () => {};
     const cut = async () => {
@@ -365,7 +366,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await editor.page.route("**/looks/plan", route => { if (!JSON.parse(route.request().postData() ?? "{}").changes) return route.fallback(); });
     await type("28");
     await press();
-    await editor.page.locator("#lg-section-error").filter({ hasText: "The server gives no answer. Check your connection, then press Save again." }).waitFor({ timeout: 40_000 });
+    await stoppedAt(editor.page, "Not changed. Try again.", 40_000);
     expect([await box().inputValue(), await saveOn(), patches()]).toEqual(["28", true, []]);
     await editor.page.unroute("**/looks/plan");
     await editor.save();
@@ -376,14 +377,14 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await open();
     const hex = panel().locator('[data-look-key="text.colour"] input[aria-label="Hex colour"]').first();
     const half = async () => {
-      if (!await hex.isVisible()) await panel().locator('[data-look-tab-toggle="text"]').evaluate((el: any) => el.click());
+      await revealSetting(hex);
       await hex.fill("#12");
     };
     await half();
     await expect.poll(saveOn).toBe(true);
     await hex.blur();
-    await panel().locator("[data-look-status]").filter({ hasText: /colour/i }).waitFor();
-    await press(); await refusedSave();
+    await panel().locator("[data-look-status]").filter({ hasText: colourRefusal }).waitFor();
+    await press(); await stoppedAt(editor.page, colourRefusal);
     expect([await hex.inputValue(), patches()]).toEqual(["#12", []]);
     await hex.fill("#123456"); await hex.blur();
     await editor.save();
@@ -401,7 +402,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       el.dispatchEvent(type === "change" ? new win.Event(type, { bubbles: true }) : new win.PointerEvent(type, { bubbles: true, buttons: type === "pointerdown" ? 1 : 0 }));
     }, name);
     const sent = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes).length;
-    if (!await box().isVisible()) await panel().locator('[data-look-tab-toggle="text"]').evaluate((el: any) => el.click());
+    await revealSetting(box());
     await fire("pointerdown", "#lg-section-save");
     await box().evaluate((el: any) => { el.value = "28"; el.dispatchEvent(new el.ownerDocument.defaultView.Event("input", { bubbles: true })); el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); });
     await editor.page.waitForTimeout(300);
@@ -498,9 +499,12 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
 
     // S0 4246: the Save is written and only its answer is late. A question asked then is worked out on the row that already
     // holds the Save, so a setting just stored looks like no change there and its value would go with the answer.
-    const bold = () => editor.page.locator(`[data-insp-control="${PART}/style/weight"]:visible [data-insp-option="Bold"]`).click();
+    const bold = () => panel().locator('[data-look-preset="part-headline/style/weight"] [data-look-chip="Bold"]:visible').click();
     const weight = () => editor.part(PART).look?.[ROLE]?.["text.weight"];
-    const questions = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes).length;
+    const plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
+    // T115 routes Bold through the same look planner. Check its plan separately
+    // from the questions asked while its section Save is in flight.
+    const questions = () => plans().length - 1;
     /** The words as the canvas draws them: size and weight. */
     const drawnAs = async () => (await Promise.all(editor.page.frames().map(frame => frame.locator("h1, h2, .lg-headline").evaluateAll((els: any[]) => els.map(el => { const css = (globalThis as any).getComputedStyle(el); return css.fontSize + " " + css.fontWeight; })).catch(() => [] as string[])))).flat();
     /** One Save whose answer is held back until let go; then it is the server's own, a refusal (nothing written) or none at all. */
@@ -519,6 +523,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await press();
       const all = editor.page.locator("[data-insp-save-all]");
       await expect.poll(async () => { if (await all.isVisible()) await all.click(); return held; }).toBe(1);
+      expect(plans().map(w => JSON.parse(w.body).changes)).toEqual([{ "text.weight": 700 }]);
       /** Lets the answer go 600 ms later; gives the number of questions asked until then. */
       return async () => { await editor.page.waitForTimeout(600); const asked = questions(); go(); return asked; };
     };
@@ -582,6 +587,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await type("28");
       const key = "text.weight"; // not the scale: it and the size exclude each other
       const field = box(key);
+      await revealSetting(field);
       await field.click(); await field.press("ControlOrMeta+a"); await editor.page.keyboard.type("7");
       await answer.go();
       await editor.page.keyboard.type("00");

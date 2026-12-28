@@ -12,8 +12,7 @@
 //   MINOR-1 — applying a preset then editing ONE control keeps the preset:
 //     the rail RESOLVES the preset into inline values first. Driven through
 //     the REAL island source against the REAL admin router + DB.
-//   MINOR-4 — the ruled-slot dialog shows its generated plain-language
-//     sentence LIVE, and a rejected save keeps the dialog open with the
+//   MINOR-4 — the ruled-slot dialog shows the condition and its two destinations, and a rejected save keeps the dialog open with the
 //     server's message beside the controls.
 //
 // MINOR-3 (the last raw browser dialog in the A10 create flow) is pinned in
@@ -35,7 +34,6 @@ import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import admin from "../src/admin/router";
 import { renderThemesTabPanel } from "../src/admin/leadgen/quotes-tabs/themes";
-import { conditionsSentence } from "../src/admin/leadgen/ui-rules-builder";
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens, type ThemeJson } from "../src/public/leadgen/designs/theme";
@@ -648,7 +646,7 @@ describeDb("R2 P2 FIX-FIRST MAJOR-1 leg 2 — the Themes canvas posts the draft 
   });
 });
 
-describeDb("R2 P2 FIX-FIRST MINOR-4 — ruled-slot dialog: live sentence + rejection stays in the dialog", () => {
+describeDb("R2 P2 FIX-FIRST MINOR-4 — ruled-slot dialog: condition controls + rejection stays in the dialog", () => {
   beforeAll(async () => {
     const sdb = createDb(DatabaseSync as DatabaseSyncCtor);
     const env = buildEnv(d1FromSqlite(sdb), makeKvStub());
@@ -664,56 +662,52 @@ describeDb("R2 P2 FIX-FIRST MINOR-4 — ruled-slot dialog: live sentence + rejec
     sdb.close();
   });
 
-  it("SSR ships the live-sentence sink, and every phrase template comes FROM conditionsSentence itself (cannot drift from the saved chip)", () => {
-    expect(EDITOR_HTML).toContain('<p class="form-help" data-ruled-sentence role="status" aria-live="polite"></p>');
+  // T221 replaces the sentence preview with the condition, Show and Default section.
+  function slotRule() {
     const island = boardIsland();
-    const line = sliceIslandVar(island, "SLOT_RULE_SENTENCE_TEMPLATES");
-    const templates = JSON.parse(line.slice(line.indexOf("{"), line.lastIndexOf("}") + 1)) as Record<string, string>;
-    for (const op of ["eq", "neq", "gt", "lt", "gte", "lte"]) {
-      const expected = conditionsSentence(
-        [{ field: "@@LG_SLOT_RULE_FIELD@@", op: op as never, value: "@@LG_SLOT_RULE_VALUE@@" }],
-        () => "@@LG_SLOT_RULE_FIELD@@",
-      ).replace(/\.$/, "");
-      expect(templates[op], `op ${op}`).toBe(expected);
-    }
+    const at = EDITOR_HTML.indexOf('id="lg-shared-ruled-title"');
+    expect(at).toBeGreaterThan(0);
+    const start = EDITOR_HTML.lastIndexOf("<div", EDITOR_HTML.lastIndexOf("data-shared-ruled-dialog", at));
+    const end = EDITOR_HTML.indexOf("</select>", EDITOR_HTML.indexOf("data-ruled-default", at));
+    const document = miniDocument("<body>" + EDITOR_HTML.slice(start, end + 9) + "</div></div></div></div></body>");
+    const dialog = document.querySelector("[data-shared-ruled-dialog]")!;
+    const row = runInNewContext([
+      sliceIslandVar(island, "SLOT_RULE_FIELDS"), sliceIslandVar(island, "SLOT_RULE_OPS"),
+      sliceIslandFunction(island, "keepStoredChoice"), sliceIslandFunction(island, "fillSectionSelect"),
+      sliceIslandFunction(island, "makeRuledCase"),
+      "fillSectionSelect(dialog.querySelector('[data-ruled-default]'), 'lgs_default', true);",
+      "makeRuledCase('device', 'eq', 'mobile', 'lgs_mobile');",
+    ].join("\n"), { document, dialog, BOARD: { sections: [
+      { public_id: "lgs_mobile", name: "Mobile Landing" }, { public_id: "lgs_default", name: "Default Landing" },
+    ] } });
+    dialog.querySelector("[data-ruled-cases]")!.appendChild(row);
+    return dialog;
+  }
+
+  it("SSR ships the builder's Slot rule dialog with all six comparisons", () => {
+    const dialog = slotRule();
+    expect(dialog.querySelector("h3")!.textContent).toBe("Slot rule");
+    expect(dialog.textContent).toContain("First match wins");
+    expect(dialog.querySelector("[data-ruled-sentence]")).toBeNull();
+    expect(dialog.querySelectorAll("[data-ruled-op] option").map(o => [o.value, o.textContent])).toEqual([
+      ["eq", "equals"], ["neq", "does not equal"], ["gt", "greater than"], ["lt", "less than"],
+      ["gte", "at least"], ["lte", "at most"],
+    ]);
   });
 
-  it("EXECUTED: a device rule renders the generated sentence LIVE in the dialog (real island functions; the real TS generator is the oracle)", () => {
-    const island = boardIsland();
-    const out = stubEl();
-    const caseRow = ruledCaseRow("device", "eq", "mobile", "Mobile Landing", "lgs_mobile");
-    const defaultSel = selectEl("Default Landing");
-    const dialog = stubEl();
-    dialog.querySelector = (sel: string): StubEl | null => {
-      if (sel === "[data-ruled-sentence]") return out;
-      if (sel === "[data-ruled-default]") return defaultSel;
-      return null;
+  it("EXECUTED: a device rule shows the live condition, matching section and default", () => {
+    const dialog = slotRule();
+    const chosen = (name: string) => {
+      const select = dialog.querySelector("[data-ruled-" + name + "]")!;
+      return [select.value, select.querySelectorAll("option")[select.selectedIndex]!.textContent];
     };
-
-    runInNewContext(
-      [
-        sliceIslandVar(island, "SLOT_RULE_SENTENCE_TEMPLATES"),
-        sliceIslandVar(island, "SLOT_RULE_FIELD_LABELS"),
-        sliceIslandVar(island, "SLOT_RULE_SENTENCE_FIELD_TOKEN"),
-        sliceIslandVar(island, "SLOT_RULE_SENTENCE_VALUE_TOKEN"),
-        sliceIslandVar(island, "RULED_SENTENCE_ARROW"),
-        sliceIslandVar(island, "RULED_SENTENCE_JOIN"),
-        sliceIslandVar(island, "RULED_SENTENCE_OTHERWISE"),
-        sliceIslandFunction(island, "selectedOptionText"),
-        sliceIslandFunction(island, "ruledCaseSentence"),
-        sliceIslandFunction(island, "refreshRuledSentence"),
-        "refreshRuledSentence();",
-      ].join("\n"),
-      {
-        ruledDialog: dialog,
-        ruledCases: () => [caseRow],
-        document: { createTextNode: (t: string) => stubEl(t) },
-      },
-    );
-
-    const expected = `${conditionsSentence([{ field: "device", op: "eq", value: "mobile" }], (f) => (f === "device" ? "Device" : f)).replace(/\.$/, "")} → Mobile Landing; otherwise → Default Landing`;
-    expect(out.allText()).toBe(expected);
-    expect(out.allText()).toContain("Device is");
+    expect(chosen("field")).toEqual(["device", "Device"]);
+    expect(chosen("op")).toEqual(["eq", "equals"]);
+    expect(dialog.querySelector("[data-ruled-value]")!.value).toBe("mobile");
+    expect(dialog.querySelector(".lg-ruled-show")!.textContent).toMatch(/^Show/);
+    expect(chosen("section")).toEqual(["lgs_mobile", "Mobile Landing"]);
+    expect(dialog.textContent).toContain("Default section");
+    expect(chosen("default")).toEqual(["lgs_default", "Default Landing"]);
   });
 
   it("EXECUTED: a REJECTED save keeps the dialog OPEN and renders the server's own message inside it (never a banner behind a closed dialog)", () => {
