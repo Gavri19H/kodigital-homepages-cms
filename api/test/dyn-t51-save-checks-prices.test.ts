@@ -410,7 +410,12 @@ async function oak(r: Room, classic = false) {
       expect(reply.status()).toBeLessThan(500);
       const result = await reply.json();
       expect(result.fields[isSplit ? "offers.0.static_bid_override" : "static_bid_value"]).toContain(isSplit ? '"Oak" ' + error : error);
-      await visible(p, new RegExp(error.replace(/[.]/g, "\\."), "i")).first().waitFor();
+      // T312.2 translates the server's field error at the lead offer's fixed-price box.
+      if (!classic && !isSplit) {
+        const note = p.locator("#lg-insp-price-refusal");
+        await note.waitFor();
+        expect(await note.innerText()).toBe("Fixed price (bid): enter a price like 1299.00.");
+      } else await visible(p, new RegExp(error.replace(/[.]/g, "\\."), "i")).first().waitFor();
     } else await accepted(reply);
     await op(p).settle();
     return body;

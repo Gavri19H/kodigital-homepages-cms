@@ -128,12 +128,18 @@ async function watchCanvas(p: Page) {
 async function canvas(p: Page, shown: boolean) {
   const line = frame(p).locator('[data-question-id="line"]').filter({ hasText: "A question" });
   const details = frame(p).locator('[data-question-id="details"]').filter({ hasText: "Details" });
-  const hidden = p.locator("[data-canvas-hidden]");
-  const listed = hidden.locator('[data-canvas-hidden-pick="details"]').filter({ hasText: "Details" });
+  // T118 moved the indication for hidden parts to the “when” badge in Layers.
+  const row = p.locator('[data-outline-qid="details"]');
+  const words = row.locator('[data-outline-row="part"] [data-outline-words]');
+  const badge = row.locator("[data-outline-badge]");
   await line.waitFor();
   await details.waitFor({ state: shown ? "visible" : "hidden", timeout: 2500 });
-  await listed.waitFor({ state: shown ? "hidden" : "visible", timeout: 2500 });
-  if (!shown) expect(await hidden.innerText()).toContain("Not on the page at the start");
+  await badge.waitFor({ state: shown ? "hidden" : "visible", timeout: 2500 });
+  if (!shown) {
+    expect(await words.isVisible()).toBe(true);
+    expect(await words.innerText()).toBe("Details");
+    expect(await badge.innerText()).toBe("when");
+  }
 }
 async function quietBeforeEdit(log: Log) {
   // Both debounces (200 and 300 ms) have to run out, including work from + Condition.
@@ -252,7 +258,7 @@ async function fix(p: Page, keyboard = false) {
   expect(await note(p).innerText()).toMatch(/Kept for an answer that is gone.*mood_swings/);
   expect(await style(p).getAttribute("aria-selected")).toBe("true");
   expect(await group(p).getAttribute("open")).not.toBeNull();
-  expect(await group(p).locator("summary").first().innerText()).toContain("Pictures and icons on the answers");
+  expect(await group(p).locator("summary").first().innerText()).toContain("Answer pictures");
 }
 async function focusAfterScroll(p: Page) {
   const place = group(p).locator('[data-insp-control$="/place"]');

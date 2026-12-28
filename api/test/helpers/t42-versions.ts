@@ -115,7 +115,9 @@ async function abEditor(kit: Kit, page: Page, q: Quote) {
   const address = EDITOR + "/admin/leadgen/quotes/" + q.id + "/edit#tab=ab";
   const tab = page.locator('.lg-qpanel.active[data-panel="ab"]');
   const input = (letter: Letter) => tab.locator(`[data-alloc-input][data-variant-label="${letter}"]`);
-  const message = page.locator("#lg-quote-ok:visible");
+  // Stop flashes after reload. T325.1 reports a successful save beside the shares.
+  const stopMessage = page.locator("#lg-quote-ok:visible");
+  const saveMessage = tab.locator("[data-ab-shares-line][data-good]:visible");
   const questions: string[] = [];
   let cancel = false;
   page.removeAllListeners("dialog"); // replace the kit's automatic yes
@@ -137,7 +139,7 @@ async function abEditor(kit: Kit, page: Page, q: Quote) {
   const stop = async () => {
     await pressAndLoad("[data-stop-experiment]");
     await tab.locator('[data-ab-status="stopped"]').waitFor();
-    return await message.isVisible() ? message.innerText() : "";
+    return await stopMessage.isVisible() ? stopMessage.innerText() : "";
   };
   const reload = async () => {
     await page.reload();
@@ -152,7 +154,7 @@ async function abEditor(kit: Kit, page: Page, q: Quote) {
     await input("A").fill(String(a));
     await input("B").fill(String(100 - a));
     const button = tab.locator("#lg-save-allocations");
-    const previous = await message.isVisible() ? await message.innerText() : "";
+    const previous = await saveMessage.isVisible() ? await saveMessage.innerText() : "";
     questions.length = 0;
     cancel = press === "cancel";
     const traffic = /\/traffic(?:\?.*)?$/;
@@ -182,16 +184,16 @@ async function abEditor(kit: Kit, page: Page, q: Quote) {
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         release();
       }
-      // The question comes after the editor has read what the server holds now.
+      // A cancelled switch leaves the shares unsaved and has no success line.
       if (cancel) await expect.poll(() => questions.length, { timeout: 8000 }).toBeGreaterThan(0).catch(() => {});
       if (cancel && questions.length) {
         // Let the click finish and the browser deliver any request made despite Cancel.
         await page.waitForLoadState("networkidle", { timeout: 5000 });
       } else {
-        await expect.poll(async () => await message.isVisible() && (await message.innerText()) !== previous,
+        await expect.poll(async () => await saveMessage.isVisible() && (await saveMessage.innerText()) !== previous,
           { timeout: 8000, message: "the editor shows the result of this save" }).toBe(true);
       }
-      return { questions: questions.slice(), atFirstPress, writes, sentence: await message.isVisible() ? await message.innerText() : "" };
+      return { questions: questions.slice(), atFirstPress, writes, sentence: await saveMessage.isVisible() ? await saveMessage.innerText() : "" };
     } finally {
       release();
       cancel = false;
