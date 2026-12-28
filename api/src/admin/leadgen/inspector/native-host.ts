@@ -69,7 +69,8 @@ export function renderNativeHost(page: NativePage, title?: string, total: number
   const context = page === "lead-offer" ? `<details class="builder-menu builder-context">
     <summary title="Offer actions">Offer ⋯</summary><div class="builder-pop">${back}</div>
   </details>` : back;
-  const heading = title ? `<b>${escapeHtml(title)}</b>${context}` : `<h1>${list}</h1>${builderCount(total)}`;
+  const whole = title && page.endsWith("-split") ? ` title="${escapeHtml(title)}"` : "";
+  const heading = title ? `<b${whole}>${escapeHtml(title)}</b>${context}` : `<h1>${list}</h1>${builderCount(total)}`;
   return `<section class="lg-insp-native" data-insp-native="${escapeHtml(page)}" aria-label="Settings">${NATIVE_STYLE}`
     + renderScreenHost({ sectionPublicId: null, quoteId: null, live: false }, NATIVE_SCREEN_ENTRIES[page], { heading }) + `</section>`;
 }
