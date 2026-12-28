@@ -1057,7 +1057,12 @@ ${v2 ? `  function themeReadFailureText() { return 'Could not load this theme. R
       // only THIS panel's picker (its own marker attribute) switches funnels.
       if (!el.getAttribute || el.getAttribute('data-lg-target-funnel') === null) { return; }
       var next = el.value || '';
-      if (next === '') { return; }
+      if (next === '') { return; }${v2 ? `
+      if (window.__lgUnsaved && window.__lgUnsaved()) {
+        el.value = targetFunnelPublicId();
+        window.__lgLeaveFor(next);
+        return;
+      }` : ""}
       lgSetHashParam('funnel', next);
       announceTargetFunnel(next);
     });
