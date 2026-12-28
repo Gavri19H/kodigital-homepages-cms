@@ -19,7 +19,7 @@ export async function open(s: Stage, width: number, before?: (p: Tab, id: string
   await s.send("PATCH", `/offers/${id}`, { static_bid_value: 12.5, clickout_meta_event_name: "Lead", status: "active" });
   check(q(await stored(s, id)) === q({ name: OLD, status: "active", label: "" }), "SET-UP: the stored offer", await stored(s, id));
   const p = await openAt(s, `${EDITOR}/admin/leadgen/offers/${id}/edit`, width, "button:text-is('Save')", before && (p => before(p, id)));
-  for (const end = Date.now() + 5000; !await nameBox(p).inputValue() && Date.now() < end;) await nap(50);
+  await nameBox(p).waitFor(); for (const end = Date.now() + 5000; !await nameBox(p).inputValue() && Date.now() < end;) await nap(50);
   await settle(p); return { p, id };
 }
 export interface Kept { name: string; status: string; label: string }
@@ -29,12 +29,14 @@ export async function stored(s: Stage, id: string): Promise<Kept> {
   const last = s.db.prepare("SELECT v.schema_json AS j FROM leadgen_offer_payload_schemas v JOIN leadgen_offers o ON o.id = v.offer_id WHERE o.public_id = ? ORDER BY v.version DESC LIMIT 1").get(id) as Obj | undefined;
   return { name: it.offer_name, status: it.status, label: String((JSON.parse(last?.j ?? "{}").root?.children as Obj[] | undefined)?.find(k => k.name === "zip")?.label ?? "") };
 }
-export const nameBox = (p: Page) => p.getByLabel(/^\s*Offer name/i).and(p.locator("input")).first();
+export const nameBox = (p: Page) => p.getByLabel(/^\s*Offer name/i).and(p.locator("input")).filter({ visible: true }).first();
 export const choice = (p: Page, name: string) => p.locator("label:visible, button:visible, [role=radio]:visible").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
 export const saveAt = (p: Page) => p.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first();
 export const opener = (p: Page) => p.locator("button:visible, summary:visible, [role=button]:visible").filter({ hasText: /^\s*Offer\s*(⋯|···)\s*$/ }).first();
+/** Back to the top of the page, so that nothing scrolled lies in the band of the head. */
+const toTop = (p: Page) => p.evaluate("for (const e of [document.scrollingElement, ...document.querySelectorAll('body *')]) if (e.scrollTop > 0 && !e.matches('textarea')) e.scrollTop = 0");
 /** Save by the mouse at its middle: a press that waits for no page to load. */
-export async function pressSave(p: Page) { const b = (await saveAt(p).boundingBox())!; await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); }
+export async function pressSave(p: Page) { await toTop(p); await settle(p); const b = (await saveAt(p).boundingBox())!; await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); }
 export async function waitFor(good: () => unknown, ms = 8000): Promise<boolean> { for (const end = Date.now() + ms; Date.now() < end; await nap(60)) { try { if (await good()) return true; } catch { /* between two pages: look again */ } } return false; }
 
 /** On 'What it sends': the row zip, its label typed. */
@@ -47,7 +49,7 @@ export async function typeLabel(p: Page, words: string) {
     for (const fold of await any.first().locator("xpath=ancestor::details[not(@open)]").all()) await fold.locator(":scope > summary").click();
     await nap(200);
   }
-  await box.fill(words); await box.blur(); await nap(400);
+  await box.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace"); await p.keyboard.type(words, { delay: 5 }); await box.blur(); await nap(400);
   check(await box.inputValue() === words, "SET-UP: zip's label takes the words", await box.inputValue());
 }
 
@@ -79,12 +81,12 @@ const READ = `(() => { ${TOOLS}
     for (let e=failed; e!==document.body; e=e.parentElement) if (css(e).overflowX!=='visible') { const r=rect(e); if (T.left<r.left-1||T.right>r.right+1||T.top<r.top-1||T.bottom>r.bottom+1||e===failed&&e.scrollWidth>e.clientWidth+1) { line.push('the red line is cut: its words are '+px(T.width)+' px wide, '+px(r.width)+' are shown'); break; } }
     for (const [fx,fy] of [[.02,.5],[.25,.5],[.5,.5],[.75,.5],[.98,.5]]) { const x=T.left+T.width*fx, y=T.top+T.height*fy, hit=document.elementFromPoint(x,y);
       if (hit && !box.contains(hit) && !hit.contains(box) && css(failed).pointerEvents!=='none') { line.push('the red line is covered by '+(words(hit).slice(0,40)||hit.tagName)); break; } }
-    const met=[]; for (const e of things) { if (box.contains(e) || e.contains(box)) continue; const r=press.includes(e)?rect(e):wordsAt(e);
+    const met=[]; for (const e of [...things,...all.filter(e=>e.matches('input,select,textarea,img'))]) { if (box.contains(e) || e.contains(box)) continue; const r=press.includes(e)?rect(e):wordsAt(e);
       if (r.right<=L.left-1 || r.left>=L.right+1 || r.bottom<=L.top-1 || r.top>=L.bottom+1) continue;
       const x=Math.min(r.right-.5,Math.max(r.left+.5,(Math.max(r.left,L.left)+Math.min(r.right,L.right))/2)), y=Math.min(r.bottom-.5,Math.max(r.top+.5,(Math.max(r.top,L.top)+Math.min(r.bottom,L.bottom))/2));
       let seen=false; for (const h of document.elementsFromPoint(x,y)) { if (box.contains(h)) continue; if (h===e || e.contains(h)) { seen=true; break; } if (!clear(css(h).backgroundColor) && !h.contains(e)) break; }
-      if (seen) met.push((words(e)||e.tagName).slice(0,40)); }
-    if (met.length) line.push('the red line touches or covers '+[...new Set(met)].slice(0,6).join(', ')+', right is none'); }
+      if (seen) met.push((words(e)||e.name||e.tagName).slice(0,40)+' ('+Math.max(0,px(Math.max(r.left-L.right,L.left-r.right,r.top-L.bottom,L.top-r.bottom)))+' px apart)'); }
+    if (met.length) line.push('the red line touches or covers '+[...new Set(met)].slice(0,6).join(', ')+'; right is none'); }
   const wide=Math.max(document.documentElement.scrollWidth,document.body.scrollWidth);
   return { head, faults, line, wide, win:innerWidth, red:failed?[words(failed)]:[], said:all.filter(e=>own(e) && (isRed(e) || e.closest('[role=alert],[role=status]')) && !e.closest(PRESS)).map(words).filter(t=>t&&t!=='*') }; })()`;
 export const read = async (p: Page): Promise<Head> => { await settle(p); return p.evaluate(READ) as Promise<Head>; };
@@ -92,7 +94,7 @@ export async function until(p: Page, good: (r: Head) => boolean, ms = 5000): Pro
   for (const end = Date.now() + ms; ; await nap(80)) { try { r = await read(p); if (good(r)) return r; } catch (e) { no = e; } if (Date.now() > end) { if (r) return r; throw no; } } }
 /** The head as it should read; the first findings half a second after the last look are the lasting ones. */
 export async function reads(p: Page, name: string, dot: boolean, state: string): Promise<string[]> {
-  const want = ["‹", name, ...(dot ? ["DOT"] : []), state, "Offer ⋯", "Save"]; await until(p, r => q(r.head) === q(want), 3000); await nap(500);
+  const want = ["‹", name, ...(dot ? ["DOT"] : []), state, "Offer ⋯", "Save"]; await toTop(p).catch(() => {}); await until(p, r => q(r.head) === q(want), 3000); await nap(500);
   const got = (await read(p)).head; return q(got) === q(want) ? [] : [`the head reads ${q(got)}, right is ${q(want)}`]; }
 export const same = (saw: unknown, want: unknown, what: string) => q(saw) === q(want) ? [] : [`${what}: seen ${q(saw)}, right is ${q(want)}`];
 
