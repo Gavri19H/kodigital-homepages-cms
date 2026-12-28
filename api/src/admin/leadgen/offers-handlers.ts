@@ -1756,7 +1756,7 @@ async function ownSavesOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<
     for (const key of Object.keys(sent)) if (!(key in undo)) undo[key] = read[key];
   }
   const before: ReadonlyMap<string, unknown> = collectScalarUpdates(undo, {}, row.static_order);
-  if (before.size === 0) return false;
+  return before.size !== 0;
   const values = recordColumns(row).filter((column) => before.has(column)).map((column) => before.get(column) ?? null);
   const was = await c.env.DB.prepare(offerRecordSql(row, "", before)).bind(...values, row.id).first<{ record: string }>();
   const tag = await numberedTag(was?.record ?? null, 0);
