@@ -3,24 +3,21 @@
 import type { Page } from "playwright";
 import { afterEach, describe, it, vi } from "vitest";
 import { noteBreak, picture, type Finding } from "./helpers/cms-design";
-import { run, typeOver } from "./helpers/dyn-t03-rows";
+import { run } from "./helpers/dyn-t03-rows";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { inWorld, notWhole, settle, T, WIDTHS, type Here, type World } from "./helpers/dyn-t253";
-import { READ } from "./helpers/dyn-t267";
-import { lastOf, newer, openReply, wait } from "./helpers/dyn-t271";
+import { inWorld, notWhole, settle, T, WIDTHS, type Here } from "./helpers/dyn-t253";
+import { wait, wire } from "./helpers/dyn-t271";
+import { openAll, pressRead, readings, start, TEXT, typeIn, type Field } from "./helpers/dyn-t276";
 import { fresh, old, PLANT, read as readAll, readTop as readAllTop, REMEMBER, RULES, toMiddle, UNDO, type Rule } from "./helpers/dyn-t271-design";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 type Case = Parameters<Parameters<typeof run>[1]>[0];
-const N = JSON.stringify, FIELDS = ["headline", "subheadline"] as const, TEXT = "Based on your answers, the best for you is:";
-const TYPED = { headline: TEXT, subheadline: "{response:a.b}, Fundera, Inc.", tracking_id: "{response:a.b}, {response:c.d}" };
+const N = JSON.stringify, FIELDS = ["headline", "subheadline"] as const;
+const TYPED: Partial<Record<Field, string>> = { headline: TEXT, subheadline: "{response:a.b}, Fundera, Inc.", tracking_id: "{response:a.b}, {response:c.d}" };
 const row = (field: string) => `[data-parse-field="${field}"]`, box = (field: string) => `${row(field)} [data-parse-input]`;
-const shown = (p: Page, css: string) => p.locator(css).filter({ visible: true });
+const vis = (p: Page, css: string) => p.locator(css).filter({ visible: true });
 /** The names this test leaves in the page are its own. */
 const mine = (code: string) => code.replaceAll("t267d", "t276d");
-
-/** READING in the store, bid_source static, reload. SEAM: the rows' session writes it (helpers/dyn-t276.ts); joined when its commit stands. */
-const setUp: (w: World, h: Here) => Promise<unknown> = async () => { throw new Error("SET-UP: the rows' helper dyn-t276 isn't joined yet"); };
 
 /* ---------- the measures ---------- */
 /** The shared reader calls a box by its label for machines, else by what is typed in it. Typed texts aren't words of the page: every box of the reading gets one name, and the same look of several boxes is said once. */
@@ -38,20 +35,20 @@ const both = async (p: Page): Promise<Both> => ({ mid: await read(p), head: awai
 const news = (before: Both, now: Partial<Both>): string[] => [...new Set([...fresh(before.mid, (now.mid ?? []).filter(f => !f.says.endsWith("under the window"))), ...fresh(before.head, now.head ?? [])])];
 const rest = async (p: Page) => { await p.evaluate("document.activeElement?.blur?.()"); await p.mouse.move(2, 2); await settle(p); };
 /** Headline in the middle of the window; when Subheadline doesn't stand whole then, Subheadline. */
-async function place(p: Page) { await toMiddle(p, box("headline")); await rest(p); if (await notWhole(shown(p, box("subheadline")).first())) { await toMiddle(p, box("subheadline")); await rest(p); } }
+async function place(p: Page) { await toMiddle(p, box("headline")); await rest(p); if (await notWhole(vis(p, box("subheadline")).first())) { await toMiddle(p, box("subheadline")); await rest(p); } }
 /** The page's message in the corner goes by itself: noted, waited for, then the page is measured. */
-async function quiet(c: Case, p: Page, comes = 0) { const all = shown(p, "#toast-container > *"); if (!await wait(async () => await all.count() > 0, comes)) return;
+async function quiet(c: Case, p: Page, comes = 0) { const all = vis(p, "#toast-container > *"); if (!await wait(async () => await all.count() > 0, comes)) return;
   c.note(`message in the corner: ${N(await all.allInnerTexts())}`); c.ok("the message in the corner still stands after 10 seconds", await wait(async () => !await all.count(), 10_000)); await settle(p); }
 
 /** READING stands, every fold above Reading the reply open, both screens measured, nothing typed. */
-async function ready(w: World, h: Here, say: string[], what: string): Promise<Both> {
-  await setUp(w, h); await openReply(h.p); await place(h.p); const before = await both(h.p); old(say, what, [...before.mid, ...before.head]); await place(h.p); return before;
+async function ready(w: Parameters<typeof start>[0], h: Here, say: string[], what: string): Promise<Both> {
+  await start(w, h, "static"); await place(h.p); const before = await both(h.p); old(say, what, [...before.mid, ...before.head]); await place(h.p); return before;
 }
-async function typeAll(p: Page) { for (const [field, words] of Object.entries(TYPED)) { const it = shown(p, box(field)).first(); await typeOver(p, it, words); await it.blur(); } await place(p); }
+async function typeAll(p: Page) { for (const [field, words] of Object.entries(TYPED)) await typeIn(p, field as Field, words); await place(p); }
 /** The two boxes as the page is scrolled now: once each, what is typed in them, whole and uncovered. */
 async function hear(p: Page): Promise<string[]> {
   const bad: string[] = [];
-  for (const field of FIELDS) { const rows = await shown(p, row(field)).count(), it = shown(p, box(field)); if (rows !== 1) bad.push(`${field} stands ${rows} times`); if (!await it.count()) { bad.push(`${field} has no box`); continue; }
+  for (const field of FIELDS) { const rows = await vis(p, row(field)).count(), it = vis(p, box(field)); if (rows !== 1) bad.push(`${field} stands ${rows} times`); if (!await it.count()) { bad.push(`${field} has no box`); continue; }
     const says = await it.first().inputValue(), cut = await notWhole(it.first()); if (says !== TYPED[field]) bad.push(`${field} shows ${N(says)}`); if (cut) bad.push(`${field} isn't whole: ${cut}`); }
   return bad;
 }
@@ -80,7 +77,7 @@ async function spoil(c: Case, p: Page, what: string, say: string[]) {
     ["Clear", "Headline covered", `{ const r = i.getBoundingClientRect(); document.body.insertAdjacentHTML("beforeend", '<div data-t276d="x" style="position:fixed;z-index:99999;background:#fff;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px"></div>'); }`, /^headline isn't whole: .*covered by/],
     ["Words", "Headline cut at its comma", `{ i.value = i.value.split(",")[0]; }`, /^headline shows "Based on your answers"$/]];
   for (const [rule, name, put, want] of ways) { let heard: string[] = [], why = "";
-    const on = (await shown(p, row("headline")).first().elementHandle())!; await on.evaluate((e: any) => { (globalThis as any).__t276dWas = e.querySelector("[data-parse-input]").value; });
+    const on = (await vis(p, row("headline")).first().elementHandle())!; await on.evaluate((e: any) => { (globalThis as any).__t276dWas = e.querySelector("[data-parse-input]").value; });
     try { await on.evaluate((e: any, code: string) => { new Function("e", "i", code)(e, e.querySelector("[data-parse-input]")); }, put); heard = await hear(p); } catch (e) { why = String(e).slice(0, 150); }
     finally { await p.evaluate(`document.querySelectorAll('[data-t276d="x"]').forEach(e => e.remove())`); await on.evaluate((e: any) => { const i = e.querySelector("[data-parse-input]"), was = (globalThis as any).__t276dWas; if (i.value !== was) i.value = was; }); }
     const red = heard.find(s => want.test(s)); say.push(`PLANT ${name} | ${what} | ${(red ?? `NOT HEARD; heard instead ${N(heard)} ${why}`).slice(0, 170)}`);
@@ -101,9 +98,9 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   }));
 
   design("reply-text-stored", (c, say) => inWorld(width, async (w, h) => {
-    const p = h.p, before = await ready(w, h, say, `before typing ${width}`); await typeAll(p); const last = lastOf(w);
-    await shown(p, READ).first().click({ timeout: 5000 }); c.ok("set-up: READ stored one new version", await wait(() => newer(w, last).length > 0, 10_000) && newer(w, last).length === 1, newer(w, last));
-    await quiet(c, p, 2000); c.note(`said on the page after READ: ${N(await shown(p, "[role=status], [role=alert]").allInnerTexts())}`); await openReply(p); await place(p);
+    const p = h.p, before = await ready(w, h, say, `before typing ${width}`); await typeAll(p); const wr = await wire(p), was = readings(w).length;
+    c.note(`READ: ${await pressRead(p, wr)}`); c.is("set-up: new versions stored by READ", readings(w).length - was, 1);
+    await quiet(c, p, 2000); c.note(`said on the page after READ: ${N(await vis(p, "[role=status], [role=alert]").allInnerTexts())}`); await openAll(p); await place(p);
     const mid = await read(p); c.is("Headline and Subheadline after READ, both whole on one picture", await hear(p), []); c.note(await room(p)); await picture(p, "reply-text-stored");
     c.is("reply-text-stored: new after READ", news(before, { mid, head: await head(p) }), []);
   }));
