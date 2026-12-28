@@ -1651,7 +1651,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & [data-level=block] [data-check-icon]{background:#fff;color:#C0392B}
   & summary>[data-check-said]{flex:0 1 auto;margin:0;color:inherit;white-space:nowrap}
   & summary::before{order:1;width:auto;margin-left:auto}
-  & [data-level=warning] [data-check-said]{color:#8A5A00}
+  
   & [data-check-unavailable]{color:#C0392B;font-weight:600}
   & button[data-check-fix]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
 }
