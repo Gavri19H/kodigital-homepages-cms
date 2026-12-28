@@ -216,17 +216,17 @@ export function studioRecordsScript(): string {
   }
 
   // Client twins of parts-layout.ts:olderPartSummary and matchingNewPart.
-  function olderPartSummary(node) {
+  function olderPartRows(node) {
     var props = node.props;
-    if (!props || !Object.keys(props).length) return 'Nothing stored';
+    if (!props || !Object.keys(props).length) return [['Settings', 'Nothing stored']];
     var details = [];
     function add(label, value) {
-      if (typeof value === 'string' && value.trim()) details.push(label + ' “' + value.trim() + '”');
-      else if (typeof value === 'number' && isFinite(value)) details.push(label + ' ' + value);
-      else if (typeof value === 'boolean') details.push(label + (value ? ' on' : ' off'));
+      if (typeof value === 'string' && value.trim()) details.push([label, value]);
+      else if (typeof value === 'number' && isFinite(value)) details.push([label, String(value)]);
+      else if (typeof value === 'boolean') details.push([label, value ? 'On' : 'Off']);
     }
     function picture(label, value) {
-      if (typeof value === 'string' && value.trim() === ${jsonForScriptTag(MEDIA_PENDING_REF)}) details.push(label + ' awaiting selection');
+      if (typeof value === 'string' && value.trim() === ${jsonForScriptTag(MEDIA_PENDING_REF)}) details.push([label, 'Awaiting selection']);
       else add(label, value);
     }
     function isRow(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
@@ -237,7 +237,7 @@ export function studioRecordsScript(): string {
       add('Link address', value.href);
     }
     function steps(current, total) {
-      if (typeof current === 'number' && typeof total === 'number') details.push('Step ' + current + ' of ' + total);
+      if (typeof current === 'number' && typeof total === 'number') details.push(['Step', current + ' of ' + total]);
       else {
         add('Current step', current);
         add('Total steps', total);
@@ -264,7 +264,7 @@ export function studioRecordsScript(): string {
       case 'ProgressBar':
         add('Show progress as', props.mode === 'step' ? 'Steps' : props.mode === 'percent' ? 'Percent' : props.mode);
         steps(props.step, props.totalSteps);
-        if (typeof props.percent === 'number') details.push(props.percent + '% complete');
+        if (typeof props.percent === 'number') details.push(['Complete', props.percent + '%']);
         else add('Percent complete', props.percent);
         add('Label', props.label);
         break;
@@ -311,21 +311,21 @@ export function studioRecordsScript(): string {
           }).filter(Boolean);
           var count = props.items.length;
           var quantity = count + (count === 1 ? ' item' : ' items');
-          details.push(labels.length ? quantity + ' (' + labels.join(', ') + ')' : quantity);
+          details.push(['Items', labels.length ? quantity + ' (' + labels.join(', ') + ')' : quantity]);
         }
         break;
       case 'ValidationError':
         add('Text', props.text);
         break;
     }
-    if (details.length) return details.join(', ');
+    if (details.length) return details;
     var stored = Object.keys(props).some(function (key) {
       var value = props[key];
       if (typeof value === 'string') return value.trim().length > 0;
       if (value && typeof value === 'object') return Object.keys(value).length > 0;
       return value != null;
     });
-    return stored ? 'Other stored settings' : 'Nothing stored';
+    return [['Settings', stored ? 'Other stored settings' : 'Nothing stored']];
   }
   function matchingNewPart(node) {
     if (!node) return null;
@@ -343,7 +343,7 @@ export function studioRecordsScript(): string {
   if (typeof inspector.readonly === 'function') {
     inspector.readonly('older-summary', function (node) {
       var name = own(olderNames, node.type) ? olderNames[node.type] : 'Older part';
-      return { rows: [[name, olderPartSummary(node)]] };
+      return { rows: [['Type', name]].concat(olderPartRows(node)) };
     });
   }
   if (typeof inspector.action === 'function') {
@@ -1962,7 +1962,7 @@ export function studioRecordsScript(): string {
   }
   var popupSettings = register('quote-area:popups', {
     label: 'Pop-up settings',
-    why: 'No funnel opens this pop-up yet. Add it in Funnel tools › Pop-ups.',
+    why: 'Add this pop-up to a funnel first.',
     context: popupFunnel,
     url: function (row) { return quoteUrl(row, 'l7/settings'); },
     read: function (body) {

@@ -364,14 +364,14 @@ ${v2 ? `        var kept = fillChoices(pick, choices, selected, kind === 'go_to'
             if (deleted === null) {
               message(note, 'Could not check the saved ' + pick.noun + '.', true);
             } else if (deleted) {
-              message(note, 'The saved ' + pick.noun + ' no longer exists. Choose another one.', true);
+              message(note, 'Deleted. Choose another.', true);
             } else if (kind === 'popup_open') {
               message(note, choices.length ? '' : pick.empty);
             } else if (quote.editing) {
               fillChoices(pick, choices, '');
               message(note, 'Choose another screen in this quote for this button.', true);
             } else {
-              message(note, 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.', true);
+              message(note, 'Screen unavailable in preview. Choose another to change it.', true);
             }
           });
         } else {` : `        var missing = kind === 'go_to' && selected && !choices.some(function (choice) { return choice.value === selected; });

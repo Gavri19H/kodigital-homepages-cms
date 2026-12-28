@@ -48,7 +48,7 @@ registerInspectorWidget({
     if (!view.choices || !view.choices.has(value)) {
       var option = document.createElement('option');
       option.value = value;
-      option.textContent = view.loading ? 'Loading timers…' : 'A timer not in Funnel › Values';
+      option.textContent = view.loading ? 'Loading timers…' : 'Timer unavailable';
       option.setAttribute('data-insp-record-option', '');
       view.picker.appendChild(option);
     }
@@ -70,12 +70,18 @@ registerInspectorWidget({
         option.textContent = label;
         view.picker.appendChild(option);
       });
-      prompt.textContent = choices.size ? 'Pick a timer' : 'No timers yet: add one in Funnel › Values';
+      prompt.textContent = 'Pick a timer';
+      if (!choices.size) {
+        var hint = document.createElement('p');
+        hint.className = 'form-help';
+        hint.textContent = 'Add one in Logic › Variables.';
+        view.picker.after(hint);
+      }
       view.loading = false;
       // The operator may have picked another part while the list was loading.
       showTimer(slot);
     }, function () {
-      prompt.textContent = 'Could not load timers';
+      prompt.textContent = 'Timers unavailable';
       view.loading = false;
       showTimer(slot);
     });

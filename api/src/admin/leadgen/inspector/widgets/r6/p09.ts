@@ -192,7 +192,7 @@ const script = String.raw`
     if (!pid) { ruleState.why = 'Save the section first.'; return Promise.resolve(null); }
     return ruleQuotes(pid).then(function (quotes) {
       if (!quotes.length) {
-        ruleState.why = 'No funnel uses this pop-up yet. Add it to a funnel in Funnel tools › Pop-ups.';
+        ruleState.why = 'Add this pop-up to a funnel first.';
         return null;
       }
       var i = 0, first = null;

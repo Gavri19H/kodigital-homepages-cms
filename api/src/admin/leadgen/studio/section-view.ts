@@ -407,6 +407,12 @@ ${studioPanel} [data-plan-key] td>.form-label{flex-basis:100%}
 ${studioPanel} [data-plain-value]{white-space:normal;overflow-wrap:anywhere;font:400 11.5px/1.45 var(--insp-font)}
 ${studioPanel} [data-insp-control]:has(>[data-plain-value])>:is(.form-help,input){display:none}
 ${studioPanel} [data-plain-value] a{display:block}
+${studioPanel} [data-value-label]{display:block;margin-top:var(--label-gap)}
+${studioPanel} [data-value-label]:has(+ [hidden]){display:none!important}
+${studioPanel} table[data-older-types]{width:100%;table-layout:fixed}
+${studioPanel} table[data-older-types] td{vertical-align:top;white-space:normal;overflow-wrap:anywhere;text-transform:none}
+${studioPanel} table[data-older-types] td+td{text-align:right}
+${studioPanel} [data-l4-list-note][role=alert]{color:#C0392B}
 ${studioPanel} [data-answer-more] :is([data-choice-cell=title],[data-choice-cell=subtitle],.lg-choice-style){display:none!important}
 ${studioPanel} [data-insp-control$="/answer-details-open-a-row/btns-6"] .lg-insp-buttons{display:flex;gap:4px;flex-wrap:nowrap}
 ${studioPanel} [data-insp-control$="/answer-details-open-a-row/btns-6"] button{padding:5px 12px!important;margin:0}

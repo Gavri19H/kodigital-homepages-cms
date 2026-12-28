@@ -910,8 +910,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const specific: Record<string, string> = {
         "box.fill.colour": "Fill colour", "box.border.colour": "Border colour",
         "size.height": "Element height", "size.min_height": "Minimum height",
+        "place.align": "Element alignment", "place.offset_x": "Move across", "place.offset_y": "Move down",
+        "place.self": "Place in row", "place.content_align": "Content alignment", "place.bleed": "Edge to edge",
       };
-      if (label && specific[key] && (!name || order.includes(label.textContent))) label.textContent = specific[key];
+      if (label && specific[key] && (key.startsWith("place.") || !name || order.includes(label.textContent))) label.textContent = specific[key];
       if (label && !label.textContent.trim()) label.textContent = data.model.tabs
         .flatMap((t: any) => t.keys).find((setting: any) => setting.key === key)?.label || name;
       const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name))

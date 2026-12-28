@@ -192,7 +192,7 @@ const plansSettingsScript = (v2: boolean) => `
     loadTimers(quote).then(function (timers) {
       if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;
       timedChoices(view.timedTimer, timers, view.timedTimer.value);
-      timedStatus(view, timers.length ? '' : 'Add a timer in Funnel tools \\u203a Values.');
+      timedStatus(view, timers.length ? '' : '${v2 ? "Add one in Logic › Variables." : "Add a timer in Funnel tools \\\\u203a Values."}');
     }, function () {
       if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;
       timedStatus(view, 'Could not load timers. Pick the price list again to retry.');
@@ -1018,7 +1018,11 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
         input.dispatchEvent(new Event('change', { bubbles: true }));
       });
     });
-    add(host, 'p', timed.querySelector('[role="status"]').textContent).setAttribute('role', 'status');
+    var status = add(host, 'div');
+    status.setAttribute('role', 'status');
+    children(timed, '[role="status"] span').forEach(function (line) {
+      if (line.textContent) add(status, 'div', line.textContent);
+    });
     host.parentNode.querySelector('.form-label').textContent = timedSentence(timed);
   }
   function keepSource(select) {

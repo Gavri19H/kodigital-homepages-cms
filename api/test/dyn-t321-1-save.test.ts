@@ -1,0 +1,231 @@
+import { afterAll, beforeAll, describe, it } from "vitest";
+import { editor, visitor } from "./helpers/t41-stage";
+import { world, phone, type World, type Obj } from "./helpers/dyn-t226-page";
+import { Row, setup } from "./helpers/dyn-t309-table";
+import { answers, line, pressAndHear, settle } from "./helpers/dyn-t247-pieces";
+import { area, show, unfoldAll } from "./helpers/dyn-t239";
+import { undo } from "./helpers/dyn-t304-rows";
+import { report, title, widths } from "./helpers/dyn-t321-cases";
+import { positions } from "./helpers/dyn-t321-panel";
+
+const X="place.offset_x";
+const el=(r:Row,k:string)=>area(r.p).locator('[data-look-key="'+k+'"]').filter({visible:true}).first();
+async function reveal(r:Row, tab="Style") {
+  await show(r.p,tab); await unfoldAll(r.p); await settle(r.p);
+}
+async function move(r:Row,n:number) {
+  const box=el(r,X).locator('[data-look-input] input').filter({visible:true}).first();
+  await box.fill(String(n)); await box.press("Tab"); await settle(r.p);
+}
+const me=(data:Obj)=>data.content_json.components[1];
+const values=(c:Obj,k:string)=>Object.values(c.look||{}).flatMap((o:any)=>Object.hasOwn(o,k)?[o[k]]:[]);
+const N=JSON.stringify;
+const point=(c:Obj)=>values(c,X);
+function verify(press:string,got:unknown,want:unknown) {
+  report(press,N(got)===N(want)?[]:["saw "+N(got)+" expected "+N(want)]);
+}
+const field=(r:Row)=>el(r,X).locator("[data-look-input] input").filter({visible:true}).first();
+
+async function copies(r:Row) {
+  const {p,w,f}=r;
+  const part=p.locator('[data-outline-qid="'+f.q+'"]');
+  const menu=part.locator('summary[aria-label="Part actions"]');
+  if(!await menu.isVisible()) await part.locator("[data-outline-row]").first().click();
+  await menu.scrollIntoViewIfNeeded(); await settle(p); await menu.click(); await settle(p);
+  const duplicate=part.locator('[data-outline-act="duplicate"]');
+  if(!await duplicate.isVisible()) await menu.click();
+  await duplicate.click(); await settle(p);
+  const stored=await r.save(false);
+  const check=(who:string,cs:Obj[])=>verify(who,cs.filter(c=>c.type==="TextBlock" && c.props.text===me(stored).props.text).map(point),[[17],[17]]);
+  check("Duplicate and Save",stored.content_json.components);
+  const source=(w.s.db.prepare(`SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id=v.funnel_id
+    WHERE f.public_id=? AND v.status='active'`).get(f.funnel) as Obj).public_id;
+  const b=await w.s.send("POST","/variants/"+source+"/fork",{arm:{start:true,share_bp:10000}});
+  const row=w.s.db.prepare(`SELECT s.content_json FROM leadgen_funnel_variants v
+    JOIN leadgen_funnel_variant_sections vs ON vs.variant_id=v.id JOIN leadgen_sections s ON s.id=vs.section_id
+    WHERE v.public_id=? ORDER BY vs.position LIMIT 1`).get(b.public_id) as Obj;
+  check("Open version B",JSON.parse(row.content_json).components);
+}
+
+async function stress(r:Row,id:number) {
+  const {p,replies,f}=r;
+  await move(r,17);
+  const read=async()=>point(me(await f.read()));
+  const still=async()=>{await reveal(r);verify("Move across after Save",await field(r).inputValue(),"17")};
+  if(id===16 || id===17) {
+    replies.way=id===16?"refused":"lost";
+    const note=id===16?"Not saved. Try again.":"Save not confirmed. Try again.";
+    const err=await pressAndHear(p,r.saveButton,r.mine,line(p,note));
+    const text=await p.locator("body").innerText();
+    report("Move across, Save "+replies.asked[0]?.way,err || /x{10}/.test(text)?["expected "+note+" without server text, saw "+(err||text)]:[]);
+    await still();
+    verify("Read after first Save",await read(),id===16?[]:[17]);
+    if(id===16) await r.save(false);
+    else {
+      if(await r.saveButton.isEnabled()) await r.saveButton.click();
+      await line(p,note).waitFor({state:"hidden"});
+      await settle(p);
+      verify("Retry stored edit only once",replies.asked.length,1);
+    }
+  } else if(id===18) {
+    const q=await editor(r.w.s,r.size);
+    try {
+      const other=new Row(r.w,r.part,r.setting,f,q);
+      other.body=r.body;
+      other.replies=await answers(r.w.s,q,other.mine);
+      await q.goto(f.edit,{waitUntil:"domcontentloaded"});await other.open();await reveal(other);
+      await move(other,-11); await other.save(false);
+      verify("Window B Move across",await read(),[-11]);
+    } finally {await q.context().close()}
+    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.click()]);
+    await settle(p);
+    const words=[await p.locator("body").innerText(),...p.asked].join(" ");
+    verify("Stale Save keeps window B",await read(),[-11]);
+    report("Save in window A",/another window|changed elsewhere|conflict|newer version/i.test(words)?[]:["expected conflict warning, saw "+words]);
+    return still();
+  } else if(id===19) {
+    await Promise.all([p.waitForResponse(x=>r.mine(x.request().method(),new URL(x.url()).pathname)),r.saveButton.dblclick()]);
+    await line(p,"Saved.").waitFor();await settle(p);
+    verify("Pressed Save twice",replies.asked.length,1);
+  } else if(id===20) {
+    const dialogs:string[]=[],url=p.url();
+    await p.keyboard.press("Tab");
+    p.removeAllListeners("dialog");p.on("dialog",d=>{dialogs.push(d.type());void d.dismiss().catch(()=>{})});
+    await p.goto("about:blank",{timeout:5000}).catch(()=>{});
+    verify("Leave and cancel",[dialogs,p.url(),replies.asked.length,await read()],[["beforeunload"],url,0,[]]);
+    return still();
+  } else {
+    await r.save(false);return copies(r);
+  }
+  verify("Read stored Move across",await read(),[17]);
+  await r.reload();await still();
+}
+
+// Use the actual editor and visitor from T309. A changed offset is checked on
+// the rendered part, independently of the panel's selected value.
+async function painted(r:Row,where:"canvas"|"visitor",axis:"x"|"y") {
+  const v=where==="visitor"?await visitor(r.w.s,r.f.slug,r.size,{still:true}):null;
+  try {
+    const root=v??r.p.frameLocator(phone);
+    const node=root.locator('[data-question-id="'+r.f.q+'"],[data-lg-dyn-id="'+r.f.q+'"]').filter({visible:true}).first();
+    return await node.evaluate((e:any,axis)=>{
+      const w=e.ownerDocument.defaultView;
+      return [e,...e.querySelectorAll("*")].flatMap(n=>{
+        const s=w.getComputedStyle(n);
+        const t=s.translate.split(" ");
+        return [parseFloat(t[axis==="x"?0:1]||"0")||0,s.transform==="none"?0:new w.DOMMatrix(s.transform)[axis==="x"?"m41":"m42"]];
+      });
+    },axis);
+  } finally {await v?.context().close()}
+}
+
+async function position(r:Row,k:string,val:string|boolean|number) {
+  const {p}=r;
+  const row=el(r,k);
+  const box=row.locator("[data-look-input] input").filter({visible:true}).first();
+  const list=row.locator("[data-look-input] select").filter({visible:true}).first();
+  const button=()=>row.locator('button[aria-pressed=true]').filter({visible:true}).allInnerTexts();
+  async function seen() {
+    return typeof val==="number"?await box.inputValue():await list.count()?await list.inputValue():(await button()).join(" ").trim().toLowerCase();
+  }
+  const initial=await seen();
+  const set=async()=>{
+    if(typeof val==="number") {await box.fill(String(val));await box.press("Tab")}
+    else if(await list.count()) await list.selectOption({value:String(val)});
+    else await row.getByText(new RegExp("^"+(val===true?"Yes":val===false?"No":val)+"$","i")).click();
+    await settle(p);
+  };
+  await set();
+  const changed=await seen();
+  const want=typeof val==="boolean" && !await list.count()?(val?"yes":"no"):String(val);
+  verify("Set "+k,changed,want);
+  await undo(p);await reveal(r);verify("Undo "+k,await seen(),initial);
+  await p.keyboard.press("ControlOrMeta+Shift+z");await settle(p);await reveal(r);
+  verify("Redo "+k,await seen(),changed);
+  const stored=me(await r.save(false));
+  verify("Save "+k,values(stored,k),[val]);
+  await r.reload();await reveal(r);verify("Reload "+k,await seen(),changed);
+  if(typeof val==="number") for (const at of ["canvas","visitor"] as const) {
+    const seen=await painted(r,at,k===X?"x":"y");
+    report(at+" "+k,seen.includes(val)?[]:["expected "+val+"px, saw "+seen]);
+  }
+  await row.locator("[data-look-reset]").filter({visible:true}).first().click();await settle(p);
+  verify("Reset "+k,await seen(),initial);
+  const after=me(await r.save(false));
+  verify("Reset only "+k,values(after,k),[]);
+}
+
+async function choices(r:Row) {
+  const part=r.part;
+  const key=part==="card"?"size.max_width":part==="text"?"part-text/style/background":"part-choice/content/after-an-answer";
+  const holder=part==="card"?area(r.p).locator('[data-look-key="size.max_width"],[data-look-preset="part-card/style/width"],[data-insp-control="part-card/style/width"]'):
+    area(r.p).locator('[data-insp-control="'+key+'"]');
+  const select=part==="choice"?area(r.p).locator('[data-l2="after-then"]'):holder.locator("select");
+  const name=part==="choice"?"Message, then on":part==="text"?"Soft box":"Large";
+  const choose=async(label:string)=>{
+    const list=select.filter({visible:true,has:r.p.locator("option",{hasText:new RegExp("^"+label+"$")})}).first();
+    if(await list.count()) await list.selectOption({label});
+    else await holder.getByText(label,{exact:true}).filter({visible:true}).first().click();
+    await settle(r.p);
+  };
+  const tab=part==="choice"?"Content":"Style";
+  await reveal(r,tab);
+  await choose(name);
+  const c=me(await r.save(false));
+  if(part==="choice") verify("Save "+name,c.props.dyn.after_answer.then,"message_move");
+  if(part==="card") {
+    const saved=[c.props.width,...values(c,"size.max_width")].filter(v=>v!=null);
+    report("Save Large",saved.length===1 && ["l",500,"500px"].includes(saved[0])?[]:["expected l or 500 once, saw "+N(saved)]);
+  }
+  if(part==="text") verify("Save Soft box",c.props.dyn.text_look.background,"soft_box_theme_colour");
+  await r.reload(); await reveal(r,tab);
+  const labels=await select.locator("option:checked").allTextContents();
+  labels.push(...await holder.locator("label:has(input:checked)").allInnerTexts());
+  labels.push(...await holder.locator('[aria-pressed=true],[aria-checked=true],button.active,button.btn-primary,button.is-active').allInnerTexts());
+  report("Reload "+name,labels.some(x=>x.trim()===name)?[]:["expected picked "+name+", saw "+N(labels)]);
+}
+
+// Same world for adjacent cases, a fresh editor and a clean section per press.
+let piece=18;
+for (const width of widths) for(const batch of ["choices","horizontal","vertical","failure","repeat"]) {
+  describe("piece "+(++piece),()=>{
+    let w:World;
+    beforeAll(async()=>{w=await world(batch==="choices"?["part-text","part-card","part-choice"]:["part-text"])},120000);
+    afterAll(async()=>{await w?.close()},30000);
+    const test=(id:number,part:string,action:string,run:(r:Row)=>Promise<void>)=>{
+      it(title(id,action,width),async()=>{
+        const f=await setup(w,part);
+        const p=await editor(w.s,width);
+        const r=new Row(w,part,{task:"T321",name:action,parts:[part],slug:"",keepToastPosition:true,async run(){},
+          prepare(_,body){
+            const c=me(body);delete c.look;
+            if(part==="text") {delete c.props.dyn.text_look;delete c.props.dyn.highlight}
+            if(part==="card") {delete c.props.width;delete c.props.dyn.card_detail.width_px}
+            if(part==="choice") c.props.dyn.after_answer={then:"message_stay",messages:{[c.choices[0].value]:{text:"Nice"}}};
+          }},f,p);
+        try {await r.start();await reveal(r);await run(r)}
+        catch(e) {report(action,["expected edit to persist, saw "+String(e).split("\n").slice(0,3).join(" ")])}
+        finally {await p.context().close()}
+      },90000);
+    };
+    if(batch==="choices") test(9,"text","Show when payment condition",async r=>{
+      await reveal(r,"Show when");
+      const root=area(r.p);
+      const add=root.getByText("+ Add condition",{exact:true}).filter({visible:true}).first();
+      if(await add.count()) {await add.click();await settle(r.p)}
+      const label=await root.locator("select:visible option").evaluateAll((opts:any[])=>opts.filter(o=>
+        /back_from_payment/.test(o.value) || /Came back unpaid|Came back from payment/.test(o.label)).map(o=>o.label));
+      const direct=await root.getByText("Came back unpaid",{exact:true}).filter({visible:true}).count();
+      report("Show when, Add condition",direct || label.includes("Came back unpaid")?[]:["expected Came back unpaid, saw "+N(label)]);
+    });
+    if(batch==="choices") for(const part of ["text","choice","card"]) test(part==="card"?12:part==="text"?13:9,part,"shortened "+part+" choice",choices);
+    if(batch==="failure" || batch==="repeat") for(const id of batch==="failure"?[16,17,18]:[19,20,21])
+      test(id,"text","Move across Save",r=>stress(r,id));
+    if(batch==="horizontal" || batch==="vertical") for(const [key,name] of Object.entries(positions)){
+      const horizontal=[X,"place.align","place.self"].includes(key);
+      if(horizontal!==(batch==="horizontal")) continue;
+      const picks=key==="place.bleed"?[true,false]:key.includes("offset")?[17]:key==="place.content_align"?["left","center","right"]:["start","center","end","stretch"];
+      for (const v of picks) test(13,"text",name+" "+v,r=>position(r,key,v));
+    }
+  });
+}

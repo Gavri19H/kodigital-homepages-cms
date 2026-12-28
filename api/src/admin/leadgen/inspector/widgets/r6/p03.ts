@@ -431,7 +431,7 @@ const fieldScript = `
           }
         });
         choices(select, [['', onlyCalculations ? 'Choose a calculation' : 'Insert a value']].concat(options), select.value);
-        note.textContent = options.length ? '' : items.length ? 'Add a calculation in Funnel › Values.' : 'This section has no funnel yet.';
+        note.textContent = options.length ? '' : items.length ? 'Add one in Logic › Variables.' : 'This section has no funnel yet.';
       }
       if (catalogues.length > 1) {
         var scope = element(slot, 'select', 'Funnel for these values');
