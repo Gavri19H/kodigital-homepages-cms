@@ -1,6 +1,7 @@
 // T249.1: a rule of an auction's Offer rules, changed in two windows. Written from tasks/T249-tester.md alone, before any product code was read.
 import { confirmRuleDelete } from "./helpers/s0-studio-question";
 import { describe, expect, it } from "vitest";
+import { SHORT as ROW_CONFLICT } from "./helpers/dyn-t342-a";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { noteBreak } from "./helpers/cms-design";
 import { LINE, LOST, answers, check, countRows, here, inRow, inWindow, look, mark, nameBox, planted, reds, said, short, silent, until, withEvidence, world, type Here, type Rule, type World } from "./helpers/dyn-t249";
@@ -29,7 +30,15 @@ async function race(place: Place, timing: Timing, width: number, breaks: boolean
   const w = await world();
   try {
     const h = await here(w, width), { p } = h, window = place.at === "window", what = `place ${place.key} (${place.what}) | ${timing} | ${width}`;
-    const open = async (name: string) => { await h.load(); expect(await silent(p, await reds(p)), "after a load").toBe(""); if (window) await h.edit(name); if (place.type) await nameBox(p).fill("Winter two"); return reds(p); };
+    const line = window ? LINE : ROW_CONFLICT;
+    const open = async (name: string) => {
+      await h.load();
+      expect(await silent(p, await reds(p)), "after a load").toBe("");
+      expect((await look(p, ROW_CONFLICT)).count, "no stale row conflict after a load").toBe(0);
+      if (window) await h.edit(name);
+      if (place.type) await nameBox(p).fill("Winter two");
+      return reds(p);
+    };
     try { await withEvidence(p, `place-${place.key}-${timing}`, async () => {
       const before = await open("Winter");
       let theirs = "", failure: unknown;
@@ -44,27 +53,28 @@ async function race(place: Place, timing: Timing, width: number, breaks: boolean
         try { await h.send(() => place.press(h, "Winter"), "412"); }
         finally { if (failure) throw failure; check(theirs, "MEANWHILE: here's request changed nothing in the store, so there never came in between", h.writes()); }
         check(all(w) === theirs, `after the ${time} refusal stored is exactly there's change`, w.rules().map(short));
-        expect(await said(p, LINE, place.at, before, place.type ? "Winter two" : undefined), `${what}, ${time} time`).toBe("");
+        expect(await said(p, line, place.at, before, place.type ? "Winter two" : undefined), `${what}, ${time} time`).toBe("");
         h.quiet();
       }
-      if (breaks) await broken(h, place, before, theirs);
+      if (breaks) await broken(h, place, before, theirs, line);
       const name = place.after ?? "Winter", fresh = await open(name);
       await h.send(() => place.press(h, name), "stored");
       const now = w.one(w.winter), got = now && [now.rule_name, now.rule_type, now.priority, now.status === "active" && now.enabled === 1 ? "on" : "off"];
       check(JSON.stringify(got ?? null) === JSON.stringify(place.done), "stored after the reload and one more press: " + JSON.stringify(place.done), got ?? null);
       expect(await until(p, () => silent(p, fresh), x => !x, 2000), "after the good press").toBe("");
+      expect((await look(p, ROW_CONFLICT)).count, "no row conflict after the good press").toBe(0);
       same(w);
     }); } finally { tell(what, h); }
   } finally { await w.close(); }
 }
 
 /** Row 1 red when broken: a value of here's in the store, LINE hidden, LINE twice. */
-async function broken({ p, w }: Here, place: Place, before: string[], theirs: string) {
-  const row = `T249.1 row 1, place ${place.key}`, read = () => said(p, LINE, place.at, before, place.type ? "Winter two" : undefined);
+async function broken({ p, w }: Here, place: Place, before: string[], theirs: string, line: string) {
+  const row = `T249.1 row 1, place ${place.key}`, read = () => said(p, line, place.at, before, place.type ? "Winter two" : undefined);
   const put = (name: string) => w.s.db.prepare("UPDATE leadgen_funnel_rules SET rule_name = ? WHERE public_id = ?").run(name, w.winter);
   const name = String(w.one(w.winter)!.rule_name); put("Winter two"); const store = all(w); put(name); check(store !== theirs && all(w) === theirs, "the planted value is seen in the store", store);
   noteBreak(row, "here's name put into the store by hand", "stored is no longer exactly there's change");
-  check(await mark(p, LINE), "LINE to plant a fault on", "none");
+  check(await mark(p, line), "LINE to plant a fault on", "none");
   for (const [what, code] of [["LINE hidden", `style(line, "visibility: hidden")`], ["LINE twice", `add(win && win.contains(line) ? win : document.body, '<p style="color:#c0392b">' + line.innerText + "</p>")`]] as const) {
     const red = await planted(p, code, read); check(red, what + " must be seen", red); noteBreak(row, what, red);
   }

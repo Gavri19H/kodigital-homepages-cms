@@ -295,12 +295,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await open();
     await pick("q_card");
     await page.locator('[data-insp-entry="part-card"]').getByRole("button", { name: "Add a part inside", exact: true }).first().click();
-    // T118 folds the Text group on phones. Check focus before touching search.
-    const search = page.locator(".studio-parts [data-part-search]");
-    await search.waitFor();
+    // Studio focuses a tile. T118 can fold its groups to fit the rail.
+    const group = page.locator('.studio-parts [data-part-group]:has([data-part-id="part-text"])');
+    const heading = group.locator("summary");
+    await heading.waitFor();
     expect(await page.locator(".studio-parts").evaluate(list => list.contains((list as any).ownerDocument.activeElement)), "the keyboard stands in the list").toBe(true);
-    await search.fill("Text");
-    await page.locator('[data-part-results] [data-part-id="part-text"]').click();
+    if (await group.getAttribute("open") === null) await heading.click();
+    await group.locator('[data-part-id="part-text"]').click();
     await expect.poll(() => page.evaluate(() => (globalThis as any).window.__studio.state?.().content.components[1].children.length
       ?? (globalThis as any).window.__LG_INSPECTOR__.studio.state().content.components[1].children.length)).toBe(2);
   }, 180_000);
