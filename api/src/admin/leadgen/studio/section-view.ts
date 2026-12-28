@@ -730,7 +730,7 @@ export const sectionViewScript = String.raw`
     }
     field.focus();
   }
-  function revealWaiting(key) {
+  function revealWaiting(key, landed) {
     var waiting = inspectorApi.changes().filter(function (change) { return change.path === key; })[0];
     var field = waiting && one('[data-insp-control="' + waiting.control + '"] [data-insp-input]');
     var home = field && field.closest('[data-insp-entry]');
@@ -748,18 +748,20 @@ export const sectionViewScript = String.raw`
       var tab = field.closest('[data-insp-tab]');
       if (tab && tab.hidden) home.querySelector('[data-insp-tab-btn="' + tab.getAttribute('data-insp-tab') + '"]').click();
       focusField(field);
+      if (landed) landed(field);
     });
     return true;
   }
-  // A field that a message, a link or a failed save points at must be in sight.
-  function revealField(input) {
+  // A field that a message, a link or a failed save points at must be in sight. "landed" gets the box that has the cursor.
+  function revealField(input, landed) {
     if (!input || !panel.contains(input)) return false;
     var funnel = one('[data-funnel-panel]');
     if (funnel && !funnel.hidden) funnel.querySelector('[data-panel-close]').click();
-    if (revealWaiting(input.name)) return true;
+    if (revealWaiting(input.name, landed)) return true;
     var tab = input.closest('[data-insp-tab]');
     openSection(tab ? tab.getAttribute('data-insp-tab') : 'Content');
     focusField(input);
+    if (landed) landed(input);
     return true;
   }
   window.__studio = window.__studio || {};

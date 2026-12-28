@@ -464,12 +464,54 @@ window.__studio.more = { add: function (entry) {
     work.hidden = true;
     if (last && !keepFocus) last.focus();
   }
+  // The refused box: red edge and a line under it, as in the product offer. They go when the value is put right, when
+  // another part is picked and when a Save succeeds.
+  var refusedBox = null;
+  var refusedWords = { headline_text: 'Enter a title.', activity: 'Choose an activity.', vertical: 'Choose a vertical.' };
+  function dropRefusal() {
+    if (!refusedBox) return;
+    refusedBox.line.remove();
+    ['aria-invalid', 'aria-errormessage', 'data-refused-box'].forEach(function (name) { refusedBox.box.removeAttribute(name); });
+    refusedBox = null;
+  }
+  function pickedPart() { return (inspectorApi.studio.selected() || {}).question_id || ''; }
+  function checkRefusal() {
+    if (!refusedBox) return;
+    var box = refusedBox.box, home = box.closest('[data-insp-entry]');
+    var wrong = !box.value.trim() || box.value === refusedBox.text;
+    if (!wrong || !box.isConnected || (home && home.hidden) || pickedPart() !== refusedBox.part) dropRefusal();
+  }
+  function markRefusal(box, key, message) {
+    dropRefusal();
+    var line = document.createElement('span');
+    line.id = 'studio-refused-box';
+    line.className = 'form-error';
+    line.setAttribute('role', 'alert');
+    line.textContent = box.value.trim() ? message : refusedWords[key];
+    // The Section's lists share their row with a + button: the line goes under both.
+    var plus = box.nextElementSibling;
+    while (plus && !plus.matches('button,select,label')) plus = plus.nextElementSibling;
+    plus = box.id && box.tagName === 'SELECT' && plus && plus.tagName === 'BUTTON' ? plus : null;
+    if (plus) line.style.gridColumn = '1/-1';
+    (plus || box).insertAdjacentElement('afterend', line);
+    box.setAttribute('aria-invalid', 'true');
+    box.setAttribute('aria-errormessage', line.id);
+    box.setAttribute('data-refused-box', '');
+    refusedBox = { box: box, line: line, text: box.value, part: pickedPart() };
+    line.scrollIntoView({ block: 'nearest' });
+  }
+  ['select', 'change'].forEach(function (name) { inspectorApi.studio.on(name, checkRefusal); });
+  if (inspectorApi.on) ['changes', 'populate'].forEach(function (name) { inspectorApi.on(name, checkRefusal); });
+  ['input', 'change'].forEach(function (name) { shell.addEventListener(name, checkRefusal); });
+  inspectorApi.studio.on('saved', dropRefusal);
   // A refused title, activity or vertical: the cursor goes to the box to correct, wherever it was typed.
   inspectorApi.studio.on('save-refused', function (detail) {
     var key = ['headline_text', 'activity', 'vertical'].filter(function (name) { return name in (detail.fields || {}); })[0];
     if (!key) return;
     closeWork(true);
-    window.__studio.revealField(one('#lg-section-' + (key === 'headline_text' ? 'headline' : key)));
+    // The Section's own boxes carry no second mark: it would stay after the value is put right in another box.
+    ['headline', 'activity', 'vertical'].forEach(function (name) { one('#lg-section-' + name).classList.remove('studio-control-invalid'); });
+    window.__studio.revealField(one('#lg-section-' + (key === 'headline_text' ? 'headline' : key)), function (box) { markRefusal(box, key, String(detail.fields[key])); });
   });
   function closeMenus(except) {
     Array.prototype.forEach.call(shell.querySelectorAll('.builder-menu[open]'), function (menu) {

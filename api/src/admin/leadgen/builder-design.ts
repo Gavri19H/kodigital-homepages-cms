@@ -327,6 +327,8 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder-studio] [data-section-feedback]:has(#lg-section-error:not([hidden])) :is([data-usage-failure],[data-insp-save-status]),
 [data-builder-studio] [data-section-feedback]:has([data-usage-failure]:not([hidden])) [data-insp-save-status]{display:none}
 [data-builder-studio] #lg-section-name[aria-invalid=true]{outline:2px solid #C0392B}
+/* A refused box keeps its red edge while it has the cursor. */
+[data-builder-studio] :is([data-refused-box],#lg-section-name)[aria-invalid=true][data-refused-box]{outline:2px solid #C0392B!important;outline-offset:-2px!important}
 /* Section prompts and notices can mount on body as well as in the workspace. */
 body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason,.studio-undo-toast,
   [data-card-usage-error]){
