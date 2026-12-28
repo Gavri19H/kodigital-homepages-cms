@@ -161,6 +161,100 @@ function sizeFaults(f: Fold, width: number): string[] {
   return bad;
 }
 
+/** A piece of the window as it is painted: the colour of one CSS pixel, counted from the piece's corner. */
+async function painted(l: Lead, clip: { x: number; y: number; width: number; height: number }): Promise<(x: number, y: number) => number[]> {
+  const b64 = (await l.page.screenshot({ clip, scale: "css" })).toString("base64");
+  const pic = await l.page.evaluate(`(async () => { const img = await createImageBitmap(new Blob([Uint8Array.from(atob(${q(b64)}), x => x.charCodeAt(0))])), c = new OffscreenCanvas(img.width, img.height).getContext('2d'); c.drawImage(img, 0, 0);
+    return { w: img.width, h: img.height, d: [...c.getImageData(0, 0, img.width, img.height).data] }; })()`) as { w: number; h: number; d: number[] };
+  if (pic.w !== clip.width || pic.h !== clip.height) throw new Error(`SET-UP: a picture of ${pic.w} x ${pic.h}, wanted ${q(clip)}`);
+  return (x, y) => pic.d.slice((y * pic.w + x) * 4, (y * pic.w + x) * 4 + 3);
+}
+const rgb = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+const light = (c: number[]) => (c[0]! * 2 + c[1]! * 7 + c[2]!) / 10;
+
+interface Knob { box: Box; ground: string; knobs: { which: string; width: number; height: number; top: string; left: string; transform: string }[] }
+/** Row 2, the switch: one knob of 11 px, 2 px from the edges, on and off. Off is only shown (no event reaches the page) and put back. */
+async function knobFaults(l: Lead): Promise<string[]> {
+  const bad: string[] = [];
+  const was = await inPage<boolean>(l, "read(); document.activeElement?.blur(); const c = by('box0'); (by('track') ?? c).scrollIntoView({ block: 'center', behavior: 'instant' }); return !!c.checked;");
+  for (const on of [true, false]) {
+    await inPage(l, `by('box0').checked = ${on};`);
+    await settle(l.page);
+    const k = await inPage<Knob>(l, String.raw`const c = by('box0'), t = by('track') ?? c, r = t.getBoundingClientRect();
+      const knobs = [...new Set([c, t])].flatMap(e => ['::before', '::after'].map(which => ({ which, g: getComputedStyle(e, which) }))).filter(({ g }) => g.content !== 'none' && g.content !== 'normal' && g.display !== 'none' && g.visibility === 'visible' && +g.opacity > 0
+        && parseFloat(g.width) > 0 && parseFloat(g.height) > 0 && !/^rgba\(.*, 0\)$/.test(g.backgroundColor)).map(({ which, g }) => ({ which, width: parseFloat(g.width), height: parseFloat(g.height), top: g.top, left: g.left, transform: g.transform }));
+      return { box: { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }, ground: css(t).backgroundColor, knobs };`);
+    const w = k.box.right - k.box.left, h = k.box.bottom - k.box.top, state = `switch ${on ? "on" : "off"}`;
+    const color = await painted(l, { x: k.box.left, y: k.box.top, width: w, height: h }), half = (light(rgb(k.ground)) + 255) / 2;
+    // Only what lies inside the switch's own round ends; the page beside them is white too.
+    const inside = (x: number, y: number) => h / 2 - Math.hypot(x + .5 - Math.min(Math.max(x + .5, h / 2), w - h / 2), y + .5 - h / 2) >= .49;
+    const midX = on ? w - 7.5 : 7.5, midY = 7.5, rows: string[] = [], xs: number[] = [], ys: number[] = [];
+    let wrong = 0;
+    for (let y = 0; y < h; y++) {
+      let row = "";
+      for (let x = 0; x < w; x++) {
+        const white = inside(x, y) && light(color(x, y)) > half, far = Math.hypot(x + .5 - midX, y + .5 - midY) - 5.5;
+        if (white) { xs.push(x); ys.push(y); }
+        if (inside(x, y) && (white ? far > 1 : far < -1)) wrong++;
+        row += !inside(x, y) ? " " : white ? "O" : ".";
+      }
+      rows.push(row);
+    }
+    const free = { left: Math.min(...xs), right: w - 1 - Math.max(...xs), top: Math.min(...ys), bottom: h - 1 - Math.max(...ys) }, wide = w - free.left - free.right, high = h - free.top - free.bottom;
+    print(`T294 KNOB | ${l.width} | ${state} | drawn ${q(k.knobs)} | on ${k.ground} | white ${xs.length ? `${wide} x ${high}, free ${q(free)}` : "nowhere"}, ${wrong} pixels off the round\n${rows.join("\n")}`);
+    if (k.knobs.length !== 1) bad.push(`${state}: draws ${k.knobs.length} knobs ${q(k.knobs)}, wanted 1`);
+    for (const one of k.knobs) if (one.width !== 11 || one.height !== 11) bad.push(`${state}: its ${one.which} is ${one.width} x ${one.height}, wanted 11 x 11`);
+    if (!xs.length) bad.push(`${state}: painted without a knob`);
+    else if (off(wide, 11) || off(high, 11) || free.top !== 2 || free.bottom !== 2 || free[on ? "right" : "left"] !== 2 || wrong) bad.push(`${state}: painted knob ${wide} x ${high}, free ${q(free)}, ${wrong} pixels off the round, wanted 11 x 11 with 2 px above, below and ${on ? "right" : "left"}`);
+  }
+  await inPage(l, `by('box0').checked = ${was};`);
+  await settle(l.page);
+  return bad;
+}
+
+interface Ring { mine: boolean; style: string; width: number; color: string; offset: number; box: Box; cut: string[]; window: boolean }
+/** Row 2, the title reached by Tab: its ring outside its words and arrow, whole. */
+async function ringFaults(l: Lead): Promise<string[]> {
+  const bad: string[] = [];
+  await at(l, "fold").locator("summary").first().focus();
+  await l.page.keyboard.press("Shift+Tab");
+  await l.page.keyboard.press("Tab");
+  await settle(l.page);
+  const r = await inPage<Ring>(l, String.raw`const s = theFold().querySelector(':scope > summary'), g = css(s), b = s.getBoundingClientRect(), width = g.outlineStyle === 'none' ? 0 : parseFloat(g.outlineWidth), offset = parseFloat(g.outlineOffset), o = Math.max(0, width + offset);
+    const ring = { left: b.left - o, right: b.right + o, top: b.top - o, bottom: b.bottom + o }, cut = [], outside = ring.left < 0 || ring.top < 0 || ring.right > innerWidth || ring.bottom > innerHeight;
+    if (outside) cut.push('the window');
+    for (let p = s.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) { const c = css(p); if (c.display === 'contents' || c.display === 'inline') continue;
+      const v = p.getBoundingClientRect(), x = v.left + p.clientLeft, y = v.top + p.clientTop, all = /paint|content|strict/.test(c.contain) || c.clipPath !== 'none';
+      if ((all || c.overflowX !== 'visible') && (ring.left < x - .75 || ring.right > x + p.clientWidth + .75) || (all || c.overflowY !== 'visible') && (ring.top < y - .75 || ring.bottom > y + p.clientHeight + .75)) cut.push(p.tagName.toLowerCase() + '.' + String(p.className).slice(0, 60));
+      if (c.position === 'fixed') break; }
+    return { mine: document.activeElement === s && s.matches(':focus-visible'), style: g.outlineStyle, width, color: g.outlineColor, offset, box: { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom) }, cut, window: outside };`);
+  const gaps: string[] = [];
+  if (r.width && !r.window) {
+    // The four sides as painted: every 4 px along a side the ring's colour is looked for where the ring lies, 1 px of play.
+    const view = await l.page.evaluate("({ w: innerWidth, h: innerHeight })") as { w: number; h: number }, o = Math.ceil(Math.max(0, r.offset + r.width)) + 1;
+    const x0 = Math.max(0, r.box.left - o), y0 = Math.max(0, r.box.top - o), x1 = Math.min(view.w, r.box.right + o), y1 = Math.min(view.h, r.box.bottom + o);
+    const color = await painted(l, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }), want = rgb(r.color);
+    const hit = (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1 && color(x - x0, y - y0).every((c, i) => Math.abs(c - want[i]!) <= 12);
+    const reach = Math.round(r.offset + r.width), deep = Array.from({ length: Math.round(r.width) + 2 }, (_, i) => i - 1 - reach);
+    const side = (name: string, from: number, to: number, seen: (along: number, d: number) => boolean) => {
+      let all = 0, gone = 0;
+      for (let a = from + 4; a < to - 4; a += 4) { all++; if (!deep.some(d => seen(a, d))) gone++; }
+      if (!all || gone) gaps.push(`${name} ${gone} of ${all} places without it`);
+    };
+    side("top", r.box.left, r.box.right, (a, d) => hit(a, r.box.top + d));
+    side("bottom", r.box.left, r.box.right, (a, d) => hit(a, r.box.bottom - 1 - d));
+    side("left", r.box.top, r.box.bottom, (a, d) => hit(r.box.left + d, a));
+    side("right", r.box.top, r.box.bottom, (a, d) => hit(r.box.right - 1 - d, a));
+  }
+  print(`T294 RING | ${l.width} | the title | ${r.mine ? "reached by Tab" : "NOT reached by Tab"} | ${r.style} ${r.width}px ${r.color}, offset ${r.offset}px | title ${q(r.box)} | cut by ${q(r.cut)} | painted: ${r.window ? "not looked at" : gaps.join("; ") || "all four sides"}`);
+  if (!r.mine) bad.push("the title isn't reached by Tab");
+  if (r.style !== "solid" || r.width !== 2 || r.color !== RING) bad.push(`the title's ring is ${r.style} ${r.width} px ${r.color}, wanted solid 2 px ${RING}`);
+  if (!(r.offset >= 1)) bad.push(`the title's ring lies ${r.offset} px outside, wanted 1 or more`);
+  if (r.cut.length) bad.push(`the title's ring is cut by ${r.cut.join(", ")}`);
+  if (gaps.length) bad.push(`the title's ring isn't painted whole: ${gaps.join("; ")}`);
+  return bad;
+}
+
 interface Said extends Box { words: string; inRow: boolean }
 /** Every place in sight where the refusal of 1,299 stands; the one under the box is marked. */
 const refusals = (l: Lead) => inPage<Said[]>(l, String.raw`const { all, block } = parts(), row = block(all[4]), say = e => clean(e.innerText ?? ''), fits = e => /^Fixed value.*enter a price like 1299\.00\.$/.test(say(e));
@@ -230,6 +324,14 @@ const PLANTS: Plant[] = [
   ["Layout", "the hint of Fixed value on a second line", 2, /^Fixed value: (hint not beside|no hint)/, () => "keep(hint); style(hint, { 'white-space': 'nowrap', display: 'inline-block' }); move(hint, () => R(by('box4')).right + 8, r => (R(by('box4')).top + R(by('box4')).bottom - r.height) / 2);", "keep(hint); move(hint, () => R(by('box4')).left, () => R(by('box4')).bottom + 4);"],
   ["Look", "13 px in a box", 2, /^Dataset ID: box letters/, () => "style(by('box1'), { 'font-size': '11.5px' });", "style(by('box1'), { 'font-size': '13px' });"],
 ];
+/** A sheet for the switch's own ::before and ::after, which no style of an element reaches. */
+const SHEET = (text: string) => `const sheet = new CSSStyleSheet(); sheet.replaceSync(${q(text)}); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; undo.push(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(o => o !== sheet); });`;
+const KNOB = (left: number, top: number) => `content:""!important;display:block!important;position:absolute!important;box-sizing:border-box!important;left:${left}px!important;top:${top}px!important;width:11px!important;height:11px!important;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#fff!important;transform:none!important;transition:none!important`;
+/** The two plants of the switch and of the title's ring; every one of `says` has to be seen. */
+const OWN: [what: string, faults: (l: Lead) => Promise<string[]>, says: RegExp[], right: string, wrong: string][] = [
+  ["a second knob in the switch", knobFaults, [/^switch on: draws 2 knobs/, /^switch on: painted/], SHEET(`[data-t294=box0]{position:relative!important}[data-t294=box0]::before{content:none!important}[data-t294=box0]::after{${KNOB(13, 2)}}`), SHEET(`[data-t294=box0]::before{${KNOB(11, 0)}}`)],
+  ["the title's ring 2 px inside", ringFaults, [/^the title's ring lies/], "style(by('fold').querySelector(':scope > summary'), { 'outline-offset': '1px' });", "style(by('fold').querySelector(':scope > summary'), { 'outline-offset': '-2px' });"],
+];
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   let open: Lead | undefined;
@@ -247,6 +349,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   it(`T294.1 row 2 at ${width}`, async () => {
     const { l, fold } = await start(), bad = sizeFaults(fold, width);
     print(`T294 | row 2 | ${width} | open fold ${fold.height} px high | ${q({ title: fold.title, rows: fold.rows, thin: fold.thin, status: fold.status }).slice(0, 6000)}`);
+    bad.push(...await knobFaults(l), ...await ringFaults(l));
     await at(l, "fold").locator("summary").first().focus();
     for (let i = 0; i < 6; i++) {
       await l.page.keyboard.press("Tab");
@@ -336,6 +439,19 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       print(`T294 | planted ${what} | ${width} | made right: ${good ?? "not red"} | planted: ${red ?? "NOT SEEN"} | ${back ? "back" : "NOT BACK"}`);
       if (good) bad.push(`${what}: still red where the place is right: ${good}`);
       if (red) noteBreak(rule, `${what} at ${width}`, red); else bad.push(`${what}: the measure of row ${row} didn't see it`);
+      if (!back) bad.push(`${what}: the page is not as it was`);
+    }
+    for (const [what, faults, says, right, wrong] of OWN) {
+      const before = q(await faults(l));
+      await inPage(l, SET + right);
+      const good = (await faults(l)).filter(x => says.some(s => s.test(x)));
+      await inPage(l, SET + wrong);
+      const seen = await faults(l), red = says.map(s => seen.find(x => s.test(x)));
+      await l.page.evaluate("for (const back of window.__t294.reverse()) back(); window.__t294 = [];");
+      const back = q(await faults(l)) === before;
+      print(`T294 | planted ${what} | ${width} | made right: ${good.join("; ") || "not red"} | planted: ${red.map(r => r ?? "NOT SEEN").join("; ")} | ${back ? "back" : "NOT BACK"}`);
+      if (good.length) bad.push(`${what}: still red where the place is right: ${good.join("; ")}`);
+      if (red.every(Boolean)) noteBreak("Controls", `${what} at ${width}`, red.join("; ")); else bad.push(`${what}: the measure of row 2 saw only ${q(seen)}`);
       if (!back) bad.push(`${what}: the page is not as it was`);
     }
     end("planted looks", bad);
