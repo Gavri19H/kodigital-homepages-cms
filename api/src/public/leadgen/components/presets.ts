@@ -1829,7 +1829,7 @@ function answerSide(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx | u
   if ((align !== "start" && align !== "end") || typeof look?.card_width !== "number") return "";
   if (node.type !== "TwoButtonYesNo" && ![sizeStyleEntries(node, ctx).width, placementWidthCss(node.layout ?? {}, ctx)].some(w => w !== undefined && w !== "100%")) return "";
   if (Object.entries(node.look?.answer_list ?? {}).some(([key, v]) => /^place\.(left|right)(@|$)/.test(key) && v !== "auto")) return "";
-  return attr("data-lg-side", align);
+  return "";
 }
 
 // P6 (deliverable 3): the button-style data attributes styles.ts's theme
