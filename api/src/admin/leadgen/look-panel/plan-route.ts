@@ -280,6 +280,16 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
         theme.headers = { ...LOOK_VERSION, "If-Match": frameThemeTag(version)! };
         frame.headers = { ...LOOK_VERSION, "If-Match": frameVersion(opened.frame_config_json, prepared.serialized) };
       }
+      if (scope === "part" && partType === "Story" && role === "picture") {
+        // The number is drawn only with this mark, so a Story that stored one before keeps its drawing.
+        const sizes = Object.entries(changes as LookChanges).filter(([key]) => key.split("@")[0] === "text.size" && !refused.some(r => r.key === key));
+        const node = locatePart(requests[0]?.body as Obj | undefined, partType, partIndex)?.node as Obj | undefined;
+        if (sizes.length && node && isObj(node["props"])) {
+          const own = isObj(node["look"]) ? node["look"]["picture"] : undefined, look = isObj(own) ? own : {};
+          if (sizes.some(([, value]) => value !== null)) node["props"]["text_size_drawn"] = true;
+          else if (!Object.keys(look).some(key => key.split("@")[0] === "text.size")) delete node["props"]["text_size_drawn"];
+        }
+      }
       reply["requests"] = requests;
       if (refused.length) reply["refused"] = refused;
       // The part with the changes in it, as the editor is shown a part. The editor puts it into its draft and saves it itself.
