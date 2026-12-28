@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { judge } from "./helpers/cms-design";
-import { LINE as CHANGED, LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, row, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
+import { LINE as CHANGED, LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
 import { newButton, newRule, note, rest, tell, view } from "./helpers/dyn-t257";
 import { stored, windowGone } from "./helpers/dyn-t262";
 import { FOURTH, LIST, NEVER, addFaults, listFaults, redirect, seen, short, sideways, storeFaults } from "./helpers/dyn-t285";
@@ -63,8 +63,8 @@ const offerRules = (width: number) => open("picture-offer-rules", width, false, 
 });
 
 const full = (width: number) => open("picture-state-list-full", width, true, async (h, more) => {
-  const { p } = h, wrong: string[] = [], fourth = row(p, FOURTH), cells = fourth.locator(":scope > *"); await more!.elsewhere();
-  await h.send(() => inRow(p, FOURTH, "Disable").click(), "412"); const line = p.getByText(CHANGED, { exact: true }).filter({ visible: true });
+  const { p } = h, wrong: string[] = [], fourth = p.locator("[data-frr-row]").filter({ visible: true, hasText: FOURTH }), cells = fourth.locator(":scope > *"); await more!.elsewhere();
+  await h.send(() => fourth.locator("button, a").filter({ hasText: /^\s*Disable\s*$/, visible: true }).click(), "412"); const line = p.getByText(CHANGED, { exact: true }).filter({ visible: true });
   await until(p, () => line.count(), n => n === 1, 3000); check(await line.count() === 1, "SET-UP: the refused Disable has its red line", (await p.locator("#lg-frr-root").innerText()).slice(0, 900));
   await p.evaluate("document.activeElement?.blur?.()"); await newButton(p).evaluate((e: any) => { e.scrollIntoView({ block: "end" }); }); await p.mouse.move(1, 1); await settle(p);
   const sight = `+ New rule ${await notWhole(newButton(p)) || "in sight"}, the red line ${await notWhole(line) || "in sight"}, the fourth rule ${await notWhole(fourth) || "in sight"}`; await picture(p, "states/state-list-full"); await oldLook(h, "state-list-full", width);
