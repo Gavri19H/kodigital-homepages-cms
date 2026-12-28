@@ -69,7 +69,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     for (const part of ["part-button", "part-email", "part-plan-cards"]) await step(part, async () => {
       const bad: string[] = [], p = await read(part, (tab, saw) => { note(`${width} ${part} ${tab}: ${Object.entries(saw).map(([k, v]) => `${k} ${Object.keys(v).join(" ; ")}`).join(" || ")}`);
         if (!good[tab]) bad.push(`${part}: no finished panel has the tab ${tab}`); else bad.push(...sizeFaults(`${part} ${tab}`, saw, good[tab]!)); });
-      if (part === "part-email") { const was = sizeFaults("Email", await sizes(p), good["Content"]!); // the fault goes into the page, the same measure must hear it
+      if (part === "part-email") { await eachTab(p, async () => { await openFolds(p); }, ["Content"]);
+        const was = sizeFaults("Email", await sizes(p), good["Content"]!); // the fault goes into the page, the same measure must hear it
         const name = await wrappedGap(p, 18), far = sizeFaults("Email", await sizes(p), good["Content"]!).filter(r => !was.includes(r) && r.includes(`gap name to box 18 (${name})`));
         if (far.length) plant("T343.3 After 2 (gap of a wrapped name)", width, far.join("; ")); else bad.push(`the planted 18 px under the wrapped name ‘${name}’ weren't seen`);
         await area(p).evaluate((root: any) => { for (const e of root.querySelectorAll("label, legend, .form-label")) e.style.setProperty("font-size", "17px", "important"); for (const e of root.querySelectorAll("input, select")) e.style.setProperty("height", "51px", "important"); });
