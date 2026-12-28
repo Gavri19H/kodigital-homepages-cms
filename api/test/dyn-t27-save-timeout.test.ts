@@ -275,7 +275,7 @@ async function edit(p: Page, q: Fixture, editor: Editor) {
     default: return sectionEditor(p, q, editor);
   }
 }
-type Step = "section" | "check creation" | "create" | "name" | "frame" | "settings" | "read theme" | "theme" | "plan";
+type Step = "section" | "check section" | "check creation" | "create" | "name" | "frame" | "settings" | "read theme" | "theme" | "plan";
 function steps(editor: Editor): Step[] {
   switch (editor) {
     case "section": return ["section"];
@@ -340,6 +340,11 @@ async function intercept(p: Page, q: Fixture, c: Case, slowReply: boolean) {
   const attempts: { url: string; method: string; body: string | null; match?: string }[] = [];
   let creationId: string | undefined;
   const run = { first, retry, attempts, again: false, heldAt: 0, headAt: 0, repliedAt: 0, errors: [] as string[] };
+  // A successful Save reloads Studio. Its opening GET cannot prove the retry.
+  let reloading = false;
+  if (c.stored) p.on("request", r => {
+    if (run.again && r.isNavigationRequest() && r.frame() === p.mainFrame()) reloading = true;
+  });
   if (c.row === 10) p.on("response", res => {
     if (res.status() === 200 && res.headers()["x-t27-partial"] === "1" && identify(res.request(), q) === target) {
       run.headAt = Date.now();
@@ -347,6 +352,14 @@ async function intercept(p: Page, q: Fixture, c: Case, slowReply: boolean) {
   });
   await p.route(new URL(p.url()).origin + API + "/**", async route => {
     const r = route.request(), url = new URL(r.url());
+    // T366.1: after a stored PATCH lost its reply, the second press must
+    // confirm the same section by reading it, without sending another write.
+    if (c.stored && run.again && !reloading && r.method() === "GET" && url.pathname === API + "/sections/" + q.section &&
+        url.searchParams.get("look_view") === "1") {
+      retry.push("check section");
+      attempts.push({ url: r.url(), method: r.method(), body: r.postData(), match: r.headers()["if-match"] });
+      return route.fallback();
+    }
     // Before retrying a POST the editor checks whether that exact id already exists.
     if (creationId && r.method() === "GET" && url.pathname === API + "/sections/" + creationId &&
         url.searchParams.get("look_view") === "1" && !retry.includes("create")) {
@@ -474,14 +487,21 @@ async function exercise(p: Page, c: Case, slowReply: boolean, name: string) {
     await ui.press(true);
     await success.waitFor();
     // Reads and plans restart on each press. Already confirmed writes stay put.
-    const expected = c.editor === "new section" ? ["check creation", "create"]
+    const expected = c.stored ? ["check section"]
+      : c.editor === "new section" ? ["check creation", "create"]
       : c.editor === "theme" || c.editor === "styling" ? sequence : sequence.slice(index - 1);
     expect(run.retry).toEqual(expected);
     if (c.editor === "section" || c.editor === "section and frame" || c.editor === "new section") {
       expect(run.attempts).toHaveLength(2);
-      // T147 requests the opening view only when replaying the section PATCH.
       const first = run.attempts[0]!;
-      expect(run.attempts[1]).toEqual(c.editor === "section" ? { ...first, url: first.url + "?look_view=1" } : first);
+      const view = first.url + "?look_view=1";
+      if (c.stored) {
+        expect(first.match).toBeTruthy();
+        expect(JSON.parse(first.body!).headline_text).toBe(changed);
+      }
+      // T147 still replays the original bytes and revision if the first write never arrived.
+      expect(run.attempts[1]).toEqual(c.stored ? { url: view, method: "GET", body: null, match: undefined }
+        : c.editor === "section" ? { ...first, url: view } : first);
     }
     if (c.stored) await ui.draft();
     if (c.editor === "new section") expect(new URL(p.url()).pathname).toBe(base + "/sections/" + JSON.parse(run.attempts[0]!.body!).public_id + "/edit");

@@ -59,6 +59,18 @@ async function theCopy(e: Editor) {
   return copies[0]!
 }
 
+/** T343.1 folds the names into the dialog. Read them before e.save() clicks Save for all. */
+async function saveAndReadFunnels(e: Editor) {
+  const dialog = e.page.locator('dialog[open]').filter({ has: e.page.locator('[data-insp-save-all]') })
+  let question = ''
+  await e.page.addLocatorHandler(dialog, async () => {
+    await dialog.getByRole('button', { name: 'Used in 1 live funnel', exact: true }).click()
+    question = await dialog.innerText()
+  }, { times: 1, noWaitAfter: true })
+  await e.save()
+  return question
+}
+
 /** While `held` is held: at least 5 seconds of real typing in both texts; none may be taken (null: no way to the field). */
 async function typeWhileHeld(e: Editor, held: { since: number }) {
   const says = await e.saysWorking()
@@ -137,7 +149,7 @@ describe('T18.1 Edit a copy: changed before, typed during', () => {
     await e.write('sub', 'Typed after staying')
     expect.soft(await e.shown('sub'), 'the field takes typing again').toBe('Typed after staying')
     await e.picture('row4-stayed')
-    const question = await e.save()
+    const question = await saveAndReadFunnels(e)
     expect.soft(question, 'the live question names funnel A').toContain(e.names.a)
     expect.soft(question, 'the live question does not name funnel B').not.toContain(e.names.b)
     const copy = await theCopy(e)
@@ -154,7 +166,7 @@ describe('T18.1 Edit a copy: changed before, typed during', () => {
     await e.askedOrGone()
     expect(e.questions(), 'the browser asked, so there is a staying').toEqual(['beforeunload'])
     await e.changeFrame('4')
-    const question = await e.save()
+    const question = await saveAndReadFunnels(e)
     expect.soft(question, 'the live question names funnel A').toContain(e.names.a)
     expect.soft(question, 'the live question does not name funnel B').not.toContain(e.names.b)
     expect.soft((await theCopy(e)).head, 'headline in the copy').toBe(HEAD)
