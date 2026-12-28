@@ -13,10 +13,14 @@ const entry = (p: Place, id: string, v = id) => p === "Images"
 const end = (row: string, out: string[]) => { if (out.length) console.log(`${row} WRONG\n${out.join("\n")}`); expect(out).toEqual([]); };
 const other = async (w: World, s: Setting) => { const c = await control(w, s); await use(w, c, c.kind === "number" ? (reads(c) === "820" ? "840" : "820") : c.opts.find(o => o !== reads(c) && !/theme|template|own/i.test(o))!); };
 const show = async (w: World, place: string) => { await go(w, "Layout " + place); await openFolds(w.page); };
-const send = async (w: World, change: (f: any) => void) => { const f = structuredClone(w.row().frame ?? {}) as any; change(f); await w.kit.send("PUT", `/funnels/${w.funnel}/frame`, { frame_config_json: f }); };
+/** The other window: it reads the frame, changes it and stores the whole of it. */
+const send = async (w: World, change: (f: any) => void) => {
+  const f = await w.page.evaluate(`fetch("/api/admin/leadgen/funnels/${w.funnel}/frame").then(r => r.json()).then(r => r.frame_config || {})`) as any;
+  change(f); await w.kit.send("PUT", `/funnels/${w.funnel}/frame`, { frame_config_json: f });
+};
 const seed = async (w: World, p: Place) => { await send(w, f => { f[KEY[p]] = [entry(p, "p1"), entry(p, "p2")]; }); await enter(w); };
 /** What is stored, as id:words. */
-const kept = (w: World, p: Place) => ((w.row().frame as any)[KEY[p]] ?? []).map((e: any) => e.id.replace(/^(img|ft)_/, "") + ":" + (p === "Images" ? e.alt : [...JSON.stringify(e.blocks).matchAll(/"(?:text|md|markdown)":"([^"]*)"/g)].map(m => m[1]).join(""))).join(", ");
+const kept = (w: World, p: Place) => ((w.row().frame as any)[KEY[p]] ?? []).map((e: any) => e.id.replace(/^(img|ft)_/, "") + ":" + (p === "Images" ? e.alt : [...JSON.stringify(e.blocks).matchAll(/"([^"]*Word[^"]*)"/g)].map(m => m[1]!.replace(/<[^>]*>/g, ""))[0])).join(", ");
 /** The same of the panel. */
 const panel = (w: World, p: Place) => w.page.evaluate(`[...document.querySelector('[data-tplbox-list="${KEY[p]}"]').children].map(r => { const f = r.querySelector('[data-img-item-alt]') || [...r.querySelectorAll('textarea,input:not([type=hidden])')].find(e => /^Word/.test(e.value)); return r.querySelector('[data-img-item-id],[data-ft-entry-id]').value.replace(/^(img|ft)_/, '') + ':' + (f ? f.value : ''); }).join(', ')`) as Promise<string>;
 /** The words of an entry, found by the entry's own id. */
@@ -48,18 +52,28 @@ for (const width of [1280, 390]) describe(width + "px", () => {
       if (kept(w, p) !== both) out.push("stored is " + kept(w, p)); now = await panel(w, p); if (now !== both) out.push("after the next Save the panel shows " + now);
       end(`typing-1 ${p} ${width}`, out);
     }));
+    it(`T355-typing-5 ${width}: another window adds one under ${p}, I change the first and leave the field while my Save reads that: the next Save stores both`, T, () => inWorld(width, {}, async w => {
+      const out: string[] = [], both = "p1:Word p1 mine, p2:Word p2, t3:Word t3"; await seed(w, p); await other(w, SETTINGS.content); await show(w, p);
+      await send(w, f => { f[KEY[p]].push(entry(p, "t3")); });
+      await during(w, (m, puts) => m === "GET" && puts > 0, async () => { const f = await field(w, p, "p1"); await f.click(); await f.press("End"); await f.pressSequentially(" mine"); await f.press("Tab"); });
+      if (await panel(w, p) !== both) out.push("the panel shows " + await panel(w, p)); if (!await dot(w)) out.push("the dot is off");
+      await pressSave(w); if ((await lines(w)).length) out.push("the next Save says " + await lines(w)); if (kept(w, p) !== both) out.push("stored is " + kept(w, p));
+      end(`typing-5 ${p} ${width}`, out);
+    }));
     it(`T355-typing-2 ${width}: Progress > Width saved while I stand in the second under ${p}: scroll, cursor and folds stay`, T, () => inWorld(width, {}, async w => {
       const out: string[] = []; await seed(w, p); await other(w, SETTINGS.width); await show(w, p);
       const look = () => w.page.evaluate(`(() => { const list = document.querySelector('[data-tplbox-list="${KEY[p]}"]'), a = document.activeElement; return {
-        scroll: [...document.querySelectorAll('*')].filter(e => e.scrollTop > 0).map(e => Math.round(e.scrollTop)).join(' '), cursor: a.hasAttribute('data-t6') ? 'in the field at ' + a.selectionStart : a.tagName,
+        scroll: [...document.querySelectorAll('*')].filter(e => e.scrollTop > 0).map(e => Math.round(e.scrollTop)).join(' '), place: 'the field at ' + Math.round(document.querySelector('[data-t6]') ? document.querySelector('[data-t6]').getBoundingClientRect().top / 4 : -1), cursor: a.hasAttribute('data-t6') ? 'in the field at ' + a.selectionStart : a.tagName,
         folds: [...list.querySelectorAll('details')].map(d => +d.open).join(''), rows: [...list.children].map(r => r.t6 ? 'same' : 'new').join(' ') }; })()`) as Promise<Record<string, string>>;
       let was: Record<string, string> = {};
       await during(w, m => m === "PUT", async () => {
         await w.page.evaluate(`[...document.querySelector('[data-tplbox-list="${KEY[p]}"]').children].forEach(r => { r.t6 = true; })`);
-        const f = await field(w, p, "p2"); await f.click(); await f.press("Home"); was = await look();
+        const f = await field(w, p, "p2"); await f.click(); await f.press("Home"); if (!await w.page.evaluate(`[...document.querySelectorAll('*')].some(e => e.scrollTop > 100)`)) throw new Error("nothing is scrolled: the row proves nothing"); was = await look();
       });
-      if (!was.scroll) throw new Error("nothing is scrolled: the row proves nothing"); const now = await look();
-      for (const k of Object.keys(was)) if (now[k] !== was[k]) out.push(`${k}: ${was[k]} became ${now[k]}`);
+      const now = await look();
+      // The line of the Save takes room above: either the scroll or the place of the field on the screen is as before.
+      const still = now.scroll === was.scroll || now.place === was.place;
+      for (const k of Object.keys(was)) if (now[k] !== was[k] && !(still && /scroll|place/.test(k))) out.push(`${k}: ${was[k]} became ${now[k]}`);
       if ((await lines(w)).length) out.push("the Save says " + await lines(w));
       end(`typing-2 ${p} ${width}`, out);
     }));
