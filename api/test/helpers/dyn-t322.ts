@@ -64,7 +64,13 @@ interface Control { at: number; tag: string; type: string; hint: string; value: 
 /** Every box, list and tick in sight, in the order of the page. */
 const controls = async (p: Page): Promise<Control[]> => (await p.evaluate(`[...document.querySelectorAll('input,select,textarea')].map((e,at)=>({e,at})).filter(({e})=>e.type!=='hidden' && e.checkVisibility({checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1)
   .map(({e,at})=>({at, tag:e.tagName, type:e.type, hint:[e.placeholder||'', e.getAttribute('aria-label')||'', e.labels&&e.labels[0]?e.labels[0].innerText:'', e.title||''].join(' ').replace(/\\s+/g,' ').trim().slice(0,80), value:/^(checkbox|radio)$/.test(e.type)?String(e.checked):e.value}))`)) as Control[];
-const plain = (all: Control[]) => all.map(c => `${c.tag} ${c.type} ${c.value}`);
+/** The list by which a region rule's value is chosen: 'Add' puts the value into the rule, the list itself stores nothing, so its own value is no content. */
+const PICKER = /ISO alpha-2/;
+const plain = (all: Control[]) => all.map(c => c.tag === "SELECT" && PICKER.test(c.hint) ? "SELECT picker" : `${c.tag} ${c.type} ${c.value}`);
+/** The chips of the region rules: the country in words in the rule's own row (the nearest part of the page with the picker and 'Remove'), never a word of a list. */
+export const chips = (p: Page) => p.evaluate(`[...document.querySelectorAll('select')].filter(e => e.checkVisibility({checkVisibilityCSS:true}) && /ISO alpha-2/.test([e.getAttribute('aria-label')||'', e.title||'', e.labels&&e.labels[0]?e.labels[0].innerText:''].join(' '))).flatMap(e => {
+  let row = e.parentElement; while (row && row !== document.body && ![...row.querySelectorAll('button')].some(b => /^\\s*Remove\\s*$/.test(b.innerText))) row = row.parentElement;
+  return !row || row === document.body ? [] : [...row.querySelectorAll('*')].filter(k => !k.closest('select,script,style') && k.checkVisibility({checkVisibilityCSS:true})).flatMap(k => [...k.childNodes]).filter(n => n.nodeType === 3 && /\\bUS\\b|United States/.test(n.data)).map(n => 'chip ' + n.data.replace(/\\s+/g, ' ').trim()); })`) as Promise<string[]>;
 async function added(p: Page, before: Control[]): Promise<Control[]> {
   const now = await controls(p), same = (a?: Control, b?: Control) => !!a && !!b && a.tag === b.tag && a.type === b.type && a.hint === b.hint && a.value === b.value;
   let n = 0; while (n < before.length && same(before[n], now[n])) n++;
@@ -99,7 +105,7 @@ async function dropRow(p: Page, before: string[]) {
   const all = p.locator("button, a, [role=button]").filter({ visible: true }), gone: number[] = [], names = await all.evaluateAll(es => es.map(x => { const e = x as unknown as { innerText: string; title: string; getAttribute(n: string): string | null }; return [e.innerText, e.getAttribute("aria-label"), e.title].map(t => (t ?? "").trim()).filter(Boolean).join(" / "); }));
   names.forEach((t, n) => { if (/^(remove|delete|×|✕|✖)(?!…)/i.test(t) || /\bremove\b/i.test(t)) gone.push(n); });
   if (!gone.length) throw new Error(`no button that takes the row away, seen ${q(names.filter(Boolean).slice(0, 60))}`);
-  await all.nth(gone.at(-1)!).click(); await waitFor(async () => q(plain(await controls(p))) === q(before), 3000);
+  await all.nth(gone.at(-1)!).click(); await waitFor(async () => q([...plain(await controls(p)), ...await chips(p)]) === q(before), 3000);
 }
 
 // ---- the five parts
@@ -122,7 +128,7 @@ export async function fixedPrice(s: Stage, set: Set322) {
   if (!await seen()) throw new Error(`no box 'Fixed price (bid)' on Card, seen ${q(await controls(p))}, stored ${q(await field(s, id, "bid_source"))}`);
 }
 /** What the tab of the part shows: its boxes with their contents. */
-export const shown = async (p: Page, part: Part): Promise<string[]> => { await part.go(p); await nap(200); return plain(await controls(p)); };
+export const shown = async (p: Page, part: Part): Promise<string[]> => { await part.go(p); await nap(200); return [...plain(await controls(p)), ...await chips(p)]; };
 const bare = (v: unknown): unknown => {
   if (typeof v === "string" && /^\s*[[{]/.test(v)) { try { return bare(JSON.parse(v)); } catch { return v; } }
   if (Array.isArray(v)) return v.length ? v.map(bare) : null;
