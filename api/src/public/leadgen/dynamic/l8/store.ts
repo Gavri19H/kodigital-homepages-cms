@@ -1,6 +1,6 @@
 import { ulid } from "../../../../leadgen/ids";
 import type { DynIssue } from "../registry";
-import { DEFAULT_OFFER_SETTINGS, keyFromName, productPaymentFields, validateOfferDoc, type OfferDoc } from "./model";
+import { DEFAULT_OFFER_SETTINGS, keyFromName, productPaymentFields, validateOfferDoc, type OfferDoc, type OfferPriceList, type OfferProduct } from "./model";
 
 type OfferSummary = Required<Pick<OfferDoc, "id" | "name" | "provider" | "mode" | "status">> & { products: number };
 
@@ -316,15 +316,40 @@ function untouched(value: unknown, saved: { doc: OfferDoc; storedSettings: strin
   }
 }
 
-// `refuse` is asked about the offer as stored in every round, before anything is compared or written.
+// A Save repeated after a lost answer: is all of it stored already? Its new rows have no ID yet, so they are the stored
+// rows at their places. A stored value the Save doesn't name is a difference: another window may have set it.
+function alreadyStored(value: unknown, saved: { doc: OfferDoc; storedSettings: string }): boolean {
+  const { doc } = saved;
+  if (!isRecord(value) || (["payment_settings", "label_settings"] as const).some(k => value[k] === undefined && doc[k] !== undefined)) return false;
+  const atSavedRows = (rows: unknown, stored: (OfferProduct | OfferPriceList)[]) => {
+    if (!Array.isArray(rows) || rows.length !== stored.length) return null;
+    const placed = rows.map((row: unknown, index) => {
+      const previous = stored[index]!;
+      if (!isRecord(row) || Object.keys(productPaymentFields(previous as OfferProduct)).some(k => row[k] === undefined)) return null;
+      if (row.id !== undefined) return row;
+      const named = typeof row.key === "string" && !row.key.startsWith("new_");
+      return named && row.key !== previous.key ? null : { ...row, id: previous.id };
+    });
+    return placed.includes(null) ? null : placed;
+  };
+  const products = atSavedRows(value.products, doc.products);
+  const price_lists = atSavedRows(value.price_lists, doc.price_lists);
+  return products !== null && price_lists !== null && untouched({ ...value, products, price_lists }, saved);
+}
+
+// `refuse` comes with a Save that names the version it was made from. It is asked about the offer as stored in every
+// round, before anything is written, unless all that was sent is stored already.
 export async function saveProductOffer<Refused = never>(
   db: D1Database, publicId: string, value: unknown, refuse?: (stored: OfferDoc) => Promise<Refused | undefined>,
 ): Promise<OfferDoc | Refused | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
-    const refused = await refuse?.(saved.doc);
-    if (refused !== undefined) return refused;
+    if (refuse) {
+      if (alreadyStored(value, saved)) return saved.doc;
+      const refused = await refuse(saved.doc);
+      if (refused !== undefined) return refused;
+    }
     // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
     // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
     if (untouched(value, saved)) return saved.doc;
