@@ -61,7 +61,7 @@ const THEN: Then[] = [
   { name: "a share's settings, then again", at: shareSettings, reset: async w => { await three(w); w.s.db.prepare("UPDATE leadgen_auction_bucket_shares SET floor_value = 10, show_at_most = 5").run(); }, first: w => w.rows("SELECT floor_value FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)), there: rename, theirs: w => owners(w).name,
     one: async p => { await p.locator("#lg-s-floor-value").fill("33"); await saveTop(p); }, two: async p => { await p.locator("#lg-s-show").fill("4"); await saveTop(p); }, mine: w => w.rows("SELECT show_at_most FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)) }];
 /** Ruling 18 for presses on a bucket that are stored. */
-const bucketFocus = async (width: number, add: (what: string, bad: unknown) => void) => { await three(w); for (const id of list(w).map(b => b.public_id)) await w.s.send("PATCH", `${auction(w)}/buckets/${id}`, { enabled: true });
+const bucketFocus = async (width: number, add: (what: string, bad: unknown) => void) => { await three(w); for (const id of list(w).slice(0, 3).map(b => b.public_id)) await w.s.send("PATCH", `${auction(w)}/buckets/${id}`, { enabled: true });
   const x = await open(w, width, edit(w)); try { await tab("Who goes where")(x.p); for (const what of [/^↓$/, /^Turn off$/]) { const was = JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id")); await hit(x.p, what); await yes(x.p, /^(Yes|Turn off|Disable|Switch off)/); await rest(x.p); await rest(x.p);
     add(`SET-UP: ${what} is stored`, JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id")) !== was); add(`${what}, the focus`, await onPressed(x.p)); } } finally { await x.p.close(); } };
 
