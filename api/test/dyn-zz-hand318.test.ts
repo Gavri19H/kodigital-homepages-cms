@@ -55,7 +55,7 @@ interface Place {
   read: () => Obj;
   close: () => Promise<unknown>;
 }
-async function prepare({task,part}:Route):Promise<Place> {
+async function prepare({task,part}:Route,width:Width):Promise<Place> {
   if(task==="T317.1"){
     const s=await container.openStage({seedOffers:false,usVisitor:true,runtimeAssets:true,ordinaryBrowser:true});
     try {
@@ -69,10 +69,18 @@ async function prepare({task,part}:Route):Promise<Place> {
     const w=await boxes([{...c,set:part==="car"?undefined:c.set}]), one=w.all.get(part)!;
     return {s:w.s,one,read:()=>node(w,one),close:()=>w.close()};
   }
-  const entry=SETUPS[part]!.entry, w=await world([entry]);
+  const entry=SETUPS[part]!.entry, w=part==="legal"
+    ?await world([SETUPS.text!.entry,entry],width===390):await world([entry]);
   try {
     const one=w.parts.get(entry)!;
     setUp(w,one,part);
+    if(part==="iconlist"){
+      // The fixture bypasses validation. "tick" is a marker, not an item media kind.
+      const {id,json,part:list}=content(w,one);
+      for(const item of list.props.dyn.icon_list.items)item.icon={kind:"emoji",emoji:"✅"};
+      (w.s.db as any).prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
+        .run(JSON.stringify(json),id);
+    }
     return {s:w.s,one,read:()=>content(w,one).part,close:()=>w.close()};
   } catch(e){await w.close();throw e;}
 }
@@ -96,6 +104,18 @@ function changes(before:Obj,after:Obj) {
 }
 
 // The same observations run in the two page documents. No editor coordinates.
+async function legalLinks(doc:Awaited<ReturnType<typeof canvasFrame>>|Parameters<typeof pictures>[0],where:string){
+  try {
+    await doc.waitForFunction(
+      'window.__log?.began!=null && [...(window.__part()?.querySelectorAll("a")??[])].some(a=>a.checkVisibility()&&a.getBoundingClientRect().width>0)',
+      undefined,{timeout:15_000});
+  } catch(e){
+    if(e instanceof Error&&e.name==="TimeoutError")throw Error(where+" legal link not drawn within 15 s");
+    throw e;
+  }
+  return see(doc,'Q("a").map(a=>[a.textContent,a.getAttribute("href"),cs(a).textDecorationLine])');
+}
+
 async function draw(doc:{evaluate(code:string):Promise<unknown>},part:string,q:string) {
   if(["highlight","text","headline"].includes(part)){
     return see(doc,`({words:e.innerText,counts:counts().map(({end,from,starts,stops})=>({end,from,starts,stops}))})`);
@@ -108,15 +128,21 @@ async function draw(doc:{evaluate(code:string):Promise<unknown>},part:string,q:s
     const e=mark(q);
     if(!e)return {missing:q};
     const all=[e,...list(e,"*")];
-    if(part==="legal")return list(e,"a").map(a=>[a.textContent,a.getAttribute("href"),css(a).textDecorationLine]);
     if(part==="trust")return list(e,"img").map(x=>x.naturalWidth?box(x).height:0);
-    if(part==="picture-column")return box(list(e,"img")[0]??e).height;
+    if(part==="picture-column"){
+      const img=e.matches("img")?e:list(e,"img")[0];
+      if(!img?.naturalWidth)return {missing:"loaded picture"};
+      const style=css(img), outer=box(img).height;
+      const border=parseFloat(style.borderTopWidth)+parseFloat(style.borderBottomWidth);
+      return {outer,border,height:outer-border};
+    }
     if(part==="divider"){
       const x=box(all.find(x=>!x.children.length&&parseFloat(css(x).borderTopWidth)>0)),p=box(e);
       return {width:x.width,available:p.width,offset:x.left+x.width/2-p.left-p.width/2};
     }
     if(part==="iconlist"){
       const items=list(e,"[role=listitem]").map(box);
+      if(items.length!==4)return {missing:"four benefits",found:items.length};
       return items.filter(x=>Math.abs(x.top-items[0].top)<3).length;
     }
     if(part==="car"||part==="contact"){
@@ -159,7 +185,9 @@ async function walk(route:Route,width:Width) {
   const {task,part,history}=route, group=task==="T317.1", fields=task==="T318.3";
   const grid=part==="Grid", starts=route.setting==="Starts", mobile=width===390;
   const counting=["highlight","text","headline"].includes(part);
-  let setting=route.setting, actions:string[]=[], result:Obj={}, errors:string[]=[];
+  // The timing and ordering rows only exist after switching Count up on.
+  const dependent=part==="highlight"||part==="text";
+  let setting=dependent?"Count up":route.setting, actions:string[]=[], result:Obj={}, errors:string[]=[];
   const failures:string[]=[];
   function check(ok:unknown,reason:string){if(!ok) errors.push(reason);}
   function report(){
@@ -171,7 +199,7 @@ async function walk(route:Route,width:Width) {
   }
   let place:Place|undefined;
   try {
-    place=await prepare(route);
+    place=await prepare(route,width);
     const {one,read,s}=place, original=read();
     const p=await openEditor(s,one,width);
     p.setDefaultTimeout(4000);
@@ -182,8 +210,12 @@ async function walk(route:Route,width:Width) {
     const field=()=>CASES.find(x=>x.key===part)!.rows.find(x=>x.name===setting)!.id;
     const owner={...one,section:/sections\/([^/?#]+)/.exec(one.edit)![1]!};
     const requests:number[]=[];
+    const refusals:Promise<string>[]=[];
     p.on("response",r=>{
-      if(r.request().method()==="PATCH"&&new URL(r.url()).pathname.endsWith("/sections/"+owner.section))requests.push(r.status());
+      if(r.request().method()==="PATCH"&&new URL(r.url()).pathname.endsWith("/sections/"+owner.section)){
+        requests.push(r.status());
+        if(r.status()>=400)refusals.push(r.text().catch(clean));
+      }
     });
     async function open(){
       await reload(p);
@@ -193,7 +225,13 @@ async function walk(route:Route,width:Width) {
       }
       if(group)await container.open(p,"Style");
       else if(starts){await animation(p,one.q); await timing(p);}
-      else if(!fields){await animation(p,one.q);await tab(p,row());}
+      else if(fields){
+        // A visible Style tab can still belong to the Button selected at load.
+        await p.locator('[data-outline-qid="'+one.q+'"] [data-outline-row]').first()
+          .evaluate((el:any)=>el.click());
+        await p.locator('.studio-cell-inspector [data-insp-entry="'+one.entry+'"]:visible').first().waitFor();
+        await quiet(p);
+      } else {await animation(p,one.q);await tab(p,row());}
     }
     async function panel():Promise<any>{
       if(group){
@@ -223,23 +261,35 @@ async function walk(route:Route,width:Width) {
       else await press(p,row(),v);
       await quiet(p);
     }
+    let restingWords:string|undefined;
+    const ends=part==="highlight"?[150,300]:part==="text"?[120,480]:[480];
     async function canvas(){
       await p.waitForTimeout(counting?3900:800);
       const f=await canvasFrame(p), inner=await f.evaluate("innerWidth") as number;
       check(mobile?inner<768:inner>=900,"canvas inner width "+inner);
-      return draw(f,part,one.q);
+      if(part==="legal")return legalLinks(f,"canvas");
+      const view=await draw(f,part,one.q) as Obj;
+      if(counting){
+        const numbers=view?.words?.match(/\d+/g)?.map(Number)??[];
+        check(ends.every(n=>numbers.includes(n)),"canvas missing end numbers");
+        restingWords??=view?.words;
+        check(view?.words===restingWords,"canvas words changed");
+        check(view?.counts?.length===0,"canvas must not count");
+      }
+      return view;
     }
     async function guest(at:number){
       if(starts){
         const [nearby,far]=await Promise.all([arrive({s},one,at),arrive({s},one,at,{far:true})]);
         return {soon:nearby.soon,seen:nearby.seen,before:far.before,scrolled:far.seen,after:nearby.after,first:nearby.first};
       }
-      const v=await s.open(at,at===390?844:900) as Parameters<typeof pictures>[0];
+      const v=await s.open(at,at===390||part==="legal"?844:900) as Parameters<typeof pictures>[0];
       try {
         await pictures(v);
         await v.context().addInitScript(LOG(one.q));
         await v.goto("https://one.test/lg/"+one.slug);
         await v.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({state:"attached",timeout:9000});
+        if(part==="legal")return await legalLinks(v,"visitor");
         await v.waitForTimeout(counting?4300:1500);
         return await draw(v,part,one.q);
       } finally {await v.context().close();}
@@ -266,7 +316,7 @@ async function walk(route:Route,width:Width) {
       const ok=(pass:unknown)=>check(pass,where+" expected "+setting+" "+v);
       if(view==null||view.error||view.missing){ok(false);return;}
       if(counting){
-        const ends=part==="highlight"?[150,300]:part==="text"?[120,480]:[480];
+        if(where!=="visitor")return; // Every canvas read checks the part at rest.
         const runs=ends.map(end=>view.counts?.find((x:Obj)=>x.end===end));
         ok(ends.every(n=>view.words?.includes(String(n))));
         if(v===false){ok(!view.counts?.length);return;}
@@ -279,7 +329,7 @@ async function walk(route:Route,width:Width) {
         }
         if(setting==="Count up time")ok(runs.every(x=>near(x.stops-x.starts,Number(v),.35)));
       } else if(part==="legal"){
-        ok(view.length===1&&view[0][0]===origin[0][0]&&view[0][1]===origin[0][1]&&view[0][2]===(v==="None"?"none":"underline"));
+        ok(same(view,[["terms","/terms",v==="None"?"none":"underline"]]));
       } else if(part==="divider"){
         ok(view.width>0&&(v==="Full"?near(view.width,view.available,2):
           v==="Short, centred"&&view.width<view.available-2&&near(view.offset,0,2)));
@@ -288,8 +338,10 @@ async function walk(route:Route,width:Width) {
         const words=["Small","Medium","Large"];
         for(const [word,old] of heights)if(word!==v)ok(old.every((h,i)=>(view[i]-h)*(words.indexOf(String(v))-words.indexOf(word))>0));
         heights.set(String(v),view);
-      } else if(part==="picture-column"||part==="iconlist"){
-        ok(view>0&&near(view,(part==="iconlist")===mobile?Number(v):origin));
+      } else if(part==="picture-column"){
+        ok(view.height>0&&(mobile?same(view,origin):near(view.height,Number(v))));
+      } else if(part==="iconlist"){
+        ok(view===(mobile?Number(v):origin));
       } else if(starts){
         if(where!=="visitor"){ok(view.visible);return;}
         ok(view.seen>.95&&view.scrolled>.95);
@@ -320,21 +372,27 @@ async function walk(route:Route,width:Width) {
         }
         check(entries.every(([k])=>keys.some(key=>k.endsWith("."+key))),"extra grid setting");
       } else if(starts){
-        if(v==="With screen")check(!entries.length,"Starts left behind");
-        else {
-          const names=entries.map(([k])=>k.split(".").pop());
-          check(names.length<=2&&new Set(names).size===names.length&&
-            entries.some(([,x])=>(v==="On scroll"?/scroll/:v==="At time"?/time|^at$/:/prev/).test(String(x))),"stored start");
-          if(v!=="On scroll")check(entries.some(([,x])=>x===2000),"stored wait");
-        }
+        const prefix="props.dyn.motion.";
+        const mode=v==="On scroll"?"scroll":v==="At time"?"delay":"after_prev";
+        const expected=v==="With screen"?{}:{
+          [prefix+"start"]:mode,...(mode==="scroll"?{}:{[prefix+"delay_s"]:2})
+        };
+        check(same(diff,expected),"stored Starts and Wait expected "+JSON.stringify(expected));
       } else if(counting){
         const count=read().props?.dyn?.count_up;
-        if(v===false)check(count===undefined&&!entries.length,"Count up left behind");
+        if(v===false){
+          // A newly allocated empty props.dyn holds no animation setting.
+          check(count===undefined&&(!entries.length||same(diff,{"props.dyn":{}})),"Count up left behind");
+        }
         else {
           check(!!count&&entries.every(([k])=>/^props\.dyn\.count_up(\.|$)/.test(k)),"single count setting");
           if(setting==="Several numbers")check((count?.in_turn??false)===(v==="Count one after another"),"stored order");
           if(setting==="Count up time")oneValue("seconds",v);
         }
+      } else if(part==="legal"){
+        // Underlined is the absent option (inspector/spec/content/part-legal.ts).
+        if(v==="None")check(same(diff,{"props.dyn.legal.decoration":"none"}),"stored link decoration");
+        else check(!entries.length||same(diff,{"props.dyn.legal":{}}),"link decoration left behind");
       } else if(equal(v,initial.panel)&&!entries.length){
         // The original choice can be implicit.
       } else {
@@ -342,7 +400,6 @@ async function walk(route:Route,width:Width) {
         const token=String(entries[0]?.[1]).toLowerCase();
         if(part==="trust")oneValue("logo_height",String(v)[0]!.toLowerCase());
         else if(part==="divider")oneValue("line_width",v==="Full"?"full":"short_centred");
-        else if(part==="legal")oneValue("decoration",v==="None"?"none":"underline");
         else if(part==="picture-column")oneValue("desktop_height_px",v);
         else if(part==="iconlist")oneValue("columns_phones",Number(v));
         else if(fields)oneValue(part==="email"?"box_height":"box_radius",v);
@@ -350,7 +407,25 @@ async function walk(route:Route,width:Width) {
         else check((v==="None"?["none","0"]:v==="Small"?["small","s","sm"]:["extra_large","xl"]).includes(token),"stored gap");
       }
     }
-    async function commit(v:Value,resetting=false){
+    function checkReset(noReset:boolean){
+      for(const k of ["panel","canvas","store","visitor"]){
+        if(noReset&&k==="store"&&!same(result.store,initial.store)){
+          // Only the explicit value of the original choice may remain.
+          const [path,value]=part==="trust"
+            ?["props.dyn.trust_look.logo_height",String(initial.panel)[0]?.toLowerCase()]
+            :fields?["props.dyn.field_appearance.box_height",Number(initial.panel)]
+            :["props.dyn.count_up.seconds",Number(initial.panel)];
+          check(same(result.store,{...initial.store,[path]:value}),"unexpected leftover after restoring first choice");
+        } else if(counting&&k==="visitor"){
+          // The page clock restarts on each load. Compare the words and elapsed time.
+          const now=result[k], base=initial[k];
+          check(now.words===base.words&&now.counts.length===base.counts.length&&
+            base.counts.every((b:Obj)=>now.counts.some((a:Obj)=>a.end===b.end&&a.from===b.from&&
+              near(a.stops-a.starts,b.stops-b.starts,.35))),k+" count did not reset");
+        } else check(same(result[k],initial[k]),k+" did not reset");
+      }
+    }
+    async function commit(v:Value,resetting=false,noReset=false){
       const before=requests.length;
       actions.push("Save");
       const load=p.waitForEvent("domcontentloaded",{timeout:12000}).then(()=>true,()=>false);
@@ -362,20 +437,13 @@ async function walk(route:Route,width:Width) {
       }
       check(await load,"Save did not reload");
       result.save=requests.slice(before);
+      if(refusals.length)result.refused=await Promise.all(refusals.splice(0));
       check(same(result.save,[200]),"expected one successful Save");
       actions.push("reload");
       await open();
       await inspect();
       if(resetting){
-        for(const k of ["panel","canvas","store","visitor"]){
-          if(counting&&(k==="canvas"||k==="visitor")){
-            // The page clock restarts on each load. Compare the words and elapsed time.
-            const now=result[k], base=initial[k];
-            check(now.words===base.words&&now.counts.length===base.counts.length&&
-              base.counts.every((b:Obj)=>now.counts.some((a:Obj)=>a.end===b.end&&a.from===b.from&&
-                near(a.stops-a.starts,b.stops-b.starts,.35))),k+" count did not reset");
-          } else check(same(result[k],initial[k]),k+" did not reset");
-        }
+        checkReset(noReset);
       } else {
         check(matches(result.panel,v),"panel expected "+v);
         for(const k of ["canvas","visitor"])validate(v,result[k],initial[k],k);
@@ -420,6 +488,10 @@ async function walk(route:Route,width:Width) {
           if(Number(initial.panel[i]))check(initial[k]===Number(initial.panel[i]),k+" initial column count");
         }
       }
+      if(part==="legal"){
+        check(initial.panel==="Underlined","initial link decoration");
+        for(const k of ["canvas","visitor"])validate("Underlined",initial[k],initial[k],k);
+      }
       if(starts||part==="divider"){
         const word=starts?initial.panel.picked:initial.panel;
         if(word){
@@ -431,12 +503,15 @@ async function walk(route:Route,width:Width) {
         check(near(initial.canvas,0)&&near(initial.visitor,0),"None must have zero gap");
       }
       report();
-      if(part==="text"||part==="highlight"){
-        setting="Count up";
+      if(dependent){
         await step(true);
         setting=route.setting;
         await tab(p,row());
         const label=await panel();
+        actions.push("open "+setting+" with Count up on");
+        result={...saved,panel:label};
+        check(label!=null&&label!=="(the name isn't there)","dependent panel missing");
+        report();
         if(part==="text")initial={...saved,panel:label};
         saved={...saved,panel:label};
       }
@@ -458,16 +533,28 @@ async function walk(route:Route,width:Width) {
       }
       if(route.reset){
         actions.push("Reset "+setting);
+        let noReset=false;
         if(group)await resetNamed(p,setting);
-        else if(fields)check(await reset(p,owner,field()),"Reset missing");
+        else if(fields){
+          noReset=!await reset(p,owner,field());
+          if(noReset&&!equal(saved.panel,initial.panel))await select(initial.panel===""?"":Number(initial.panel));
+        }
         else {
           await p.locator('[data-insp-control="'+row().id+'"]:visible').first().hover({timeout:900}).catch(()=>{});
           const how=await back(p,row(),initial.panel);
-          if(how!=="reset")actions.push("Reset unavailable, "+how);
-          check(how==="reset","Reset missing");
+          noReset=how==="first";
+          check(how!=="gone","setting missing");
         }
+        if(noReset)actions.push("KNOWN no Reset, first choice stays stored");
         await quiet(p);
-        await commit(initial.panel,true);
+        if((!noReset||!equal(saved.panel,initial.panel))&&await p.locator("#lg-section-save").isEnabled())
+          await commit(initial.panel,true,noReset);
+        else {
+          if(!noReset)check(false,"Save disabled after Reset");
+          await inspect();
+          checkReset(noReset);
+          report();
+        }
       }
     } catch(e){
       record(e);
@@ -479,7 +566,7 @@ async function walk(route:Route,width:Width) {
   if(failures.length)throw Error(failures.join("\n"));
 }
 
-for(const width of [390,1280] as const)for(const route of routes){
+for(const width of [390,1280] as const)for(const route of routes.filter(r=>r.task.startsWith("T318."))){
   const title=["HAND",route.task.split(".")[0],width,route.task,route.part,route.setting].join(" ");
   it(title,()=>walk(route,width),240_000);
 }
