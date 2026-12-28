@@ -48,8 +48,9 @@ const clear = (p: Ed) => js<Finding[]>(p, `(()=>{${PAGE}
   const out=[],bad=says=>out.push({rule:"Clear",says}),boxes="button,select,input,textarea,[role=switch]";
   for(const c of all("[data-insp-control]").filter(e=>!e.querySelector("[data-insp-control]"))){
     const box=all(boxes,c)[0]??all("label",c)[0];if(!box)continue;const id=c.dataset.inspControl,g=c.closest(".form-group")??c,b=rect(box);
-    const names=all("label,legend,summary,.form-label",g).filter(e=>/[a-z]{3}/i.test(e.innerText)&&!e.closest("button,select,option,[data-insp-option]")).filter(e=>{const r=rect(e);return r.bottom<=b.top+3&&b.top-r.bottom<40||Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>4});
-    if(!names.length)bad(id+": no name above or beside its box; there stands "+JSON.stringify(clean(g).slice(0,60)))}
+    const only=a=>all("[data-insp-control]",a).every(x=>g.contains(x)||x.contains(g));let wide=g;for(let n=0;n<4&&wide.parentElement&&wide.parentElement!==document.querySelector("${panel}")&&only(wide.parentElement);n++)wide=wide.parentElement;
+    const names=all("label,legend,summary,.form-label",wide).filter(e=>/[a-z]{3}/i.test(e.innerText)&&!e.closest("button,select,option,[data-insp-option]")).filter(e=>{const r=rect(e);return r.bottom<=b.top+3&&b.top-r.bottom<40||Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>4});
+    if(!names.length)bad(id+": no name above or beside its box; there stands "+JSON.stringify(clean(g).slice(0,60))+" in "+(()=>{const l=[];for(let a=box,n=0;a&&n<7;a=a.parentElement,n++)l.push(a.tagName.toLowerCase()+"."+String(a.className).split(" ").slice(0,2).join("."));return l.join(" < ")})()+", above it "+all("*",g.parentElement).filter(e=>own(e)&&rect(e).bottom<=b.top+3).slice(-2).map(e=>e.tagName+"."+e.className+" "+own(e)).join(", "))}
   return out})()`);
 const openTab = async (p: Ed, name: string) => { const b = vis(p, `[data-insp-tab-btn="${name}"]`).first(); if (await b.getAttribute("aria-selected") !== "true") await b.click(); await quiet(p); await toPanel(p); };
 /** Design faults of today's panel that the order's page doesn't name: written down, not red. */
@@ -78,15 +79,15 @@ export async function design(w: World, width: number): Promise<string[]> {
     };
     await own("One place", "a setting named twice", put("<label>Repeated</label><label>Repeated</label>"), gone, () => once(p));
     await own("Layout", "Save missing", `document.querySelector("#lg-section-save").style.setProperty("display","none","important")`, `document.querySelector("#lg-section-save").style.removeProperty("display")`, () => layout(p));
-    const name = `[...document.querySelectorAll('${panel} label,${panel} .form-label,${panel} legend')].filter(e=>/^words appear/i.test(e.textContent.trim()))`;
-    await own("Clear", "the name of ‘Words appear’ hidden", `${name}.forEach(e=>e.style.setProperty("visibility","hidden","important"))`, `${name}.forEach(e=>e.style.removeProperty("visibility"))`, () => clear(p));
+    const name = `[...document.querySelectorAll('${panel} label,${panel} .form-label,${panel} legend')].filter(e=>/^entrance/i.test(e.textContent.trim()))`;
+    await own("Clear", "the name of ‘Entrance’ hidden", `${name}.forEach(e=>e.style.setProperty("visibility","hidden","important"))`, `${name}.forEach(e=>e.style.removeProperty("visibility"))`, () => clear(p));
   } catch (e) { errors.push(`design ${width} stopped: ${String(e).split("\n")[0]}`); } finally { keep(); await p.context().close().catch(() => {}); }
   return errors;
 }
 
 /* ---------- a Save that fails, and one with nothing to say: on a Text with a box ---------- */
 const at = (id: string) => TABLE.text!.find(r => r.id.endsWith("/" + id))!, ROW = at("box-width"), OTHER = at("box-strength"), CHOICE = "Hug the words", STORED = "fit_content";
-const status = (p: Ed) => js<string>(p, `[...new Set(document.body.innerText.split("\\n").map(t=>t.trim()).filter(t=>/^(Saved\\b|Not saved|Save not confirmed)/.test(t)))].join(" / ")`);
+const status = (p: Ed) => js<string>(p, `[...new Set(document.body.innerText.split("\\n").map(t=>t.trim()).filter(t=>/^(Saved\\b|Not saved|Save not confirmed)/.test(t)))].join(" / ")`).catch(() => "");
 /** A Text that has a box, so that the settings of the box stand in the panel. */
 function boxedText(w: World) {
   const one = w.parts.get("part-text")!; setUp(w, one, "text"); const c = content(w, one); c.part.props.dyn = { text_look: { background: "soft_box_theme_colour" } };
@@ -97,13 +98,14 @@ const isSave = (r: { method(): string; url(): string }) => r.method() === "PATCH
 export async function trial(w: World, width: number, kind: "refused" | "lost" | "offline"): Promise<string[]> {
   const one = boxedText(w), out: string[] = [], bad = (t: string) => out.push(`${kind} ${width}: ${t}`), late = (t: string) => old(`Save ${kind} ${width}: ${t}`);
   const start = flat(content(w, one).part), p = await openEditor(w.s, one, width), held = () => flat(content(w, one).part)[ROW.path];
-  let broken = true, hit = 0, reads = 0, sent = 0;
+  let broken = true, hit = 0, sent = 0, step = "opening", loads = 0; const asked: string[] = [];
+  const shown = async () => { await p.waitForTimeout(1500); await quiet(p); if (!await vis(p, '[data-insp-tab-btn="Style"]').first().isVisible()) await animation(p, one.q); await tab(p, ROW); return here(p, ROW); };
   try {
-    await animation(p, one.q); await press(p, ROW, CHOICE);
+    await animation(p, one.q); await press(p, ROW, CHOICE); p.on("framenavigated", f => { if (f === p.mainFrame()) loads++; });
     await p.route("**/*", async route => {
       const r = route.request(), u = new URL(r.url()), patch = isSave(r); if (patch) sent++;
       if (!broken || !/\/admin\//.test(u.pathname) || kind !== "offline" && !patch) return route.fallback();
-      if (patch) hit++; else reads++;
+      if (patch) hit++; else asked.push(`${r.method()} ${u.pathname.replace(/[^/]{20,}/g, "…")}`);
       if (kind === "offline") return route.abort("internetdisconnected");
       if (kind === "refused") return route.fulfill({ status: 422, json: { code: "unknown", error: "refused by the test" } });
       const headers = Object.fromEntries(Object.entries(await r.allHeaders()).filter(([k]) => !/^:|^(host|content-length|connection)$/.test(k)));
@@ -111,22 +113,24 @@ export async function trial(w: World, width: number, kind: "refused" | "lost" | 
       return route.abort("connectionreset");
     });
     const click = async () => { await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]").filter({ visible: true }).first(); await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {}); };
-    await click(); const wanted = kind === "refused" ? /^Not saved\. Try again\.$/ : kind === "offline" ? /^Save not confirmed\. Try again\.$/ : /^(Save not confirmed\. Try again\.|Saved\b.*)$/; let says = "";
+    step = "the failing Save"; await click(); const wanted = kind === "refused" ? /^Not saved\. Try again\.$/ : kind === "offline" ? /^Save not confirmed\. Try again\.$/ : /^(Save not confirmed\. Try again\.|Saved\b.*)$/; let says = "";
     for (let i = 0; i < 100 && !wanted.test(says = await status(p)); i++) await p.waitForTimeout(100);
     await p.waitForTimeout(3000); const later = await status(p);
     if (!hit) bad("no request of Save was seen, the trial proves nothing");
-    if (kind === "offline" && !reads) late("no reading was tried after the Save without connection");
+    if (kind === "offline" && !asked.some(a => a.startsWith("GET"))) late(`after the Save without connection nothing was read, asked was ${N(asked)}`);
+    if (kind !== "lost" && loads) late(`the page loaded itself anew ${loads} times after the failing Save`);
     if (!wanted.test(says) || !wanted.test(later)) late(`the editor says ${N(says)}, 3 s later ${N(later)}; wanted ${wanted}`);
     if (kind === "lost" ? held() !== STORED : held() !== undefined) bad(`the store holds ${N(held())} after it`);
     if (hit > 1) late(`one press of Save sent ${hit} requests`);
-    await tab(p, ROW); if (await here(p, ROW) !== CHOICE) bad(`the panel lost the choice: ${N(await here(p, ROW))}`);
-    broken = false; sent = 0; if (!/^Saved\b/.test(later)) { await click(); for (let i = 0; i < 100 && !/^Saved\b/.test(await status(p)); i++) await p.waitForTimeout(100); await p.waitForTimeout(500); }
+    step = "the panel after it"; const stays = await shown(); if (stays !== CHOICE) bad(`the panel lost the choice: ${N(stays)}`);
+    step = "the connection back"; broken = false; sent = 0; let end = ""; if (!/^Saved\b/.test(later)) { await click(); for (let i = 0; i < 100 && !/^Saved\b/.test(end = await status(p)); i++) await p.waitForTimeout(100); } else end = later;
+    const back = await shown();
     if (kind === "lost" ? sent > 1 : sent !== 1) late(`with the connection back the next press sent ${sent} requests of Save`);
     const now = flat(content(w, one).part), changed = [...new Set([...Object.keys(now), ...Object.keys(start)])].filter(k => now[k] !== start[k]);
     if (N(changed) !== N([ROW.path]) || held() !== STORED) bad(`with the connection back the store holds ${N(changed.map(k => [k, now[k]]))}`);
-    if (await here(p, ROW) !== CHOICE) bad(`with the connection back the panel shows ${N(await here(p, ROW))}`);
-    if (!/^Saved\b/.test(says = await status(p))) late(`with the connection back the editor says ${N(says)}`);
-  } catch (e) { bad(`stopped: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
+    if (back !== CHOICE) bad(`with the connection back the panel shows ${N(back)}`);
+    if (!/^Saved\b/.test(end)) late(`with the connection back the editor says ${N(end)}, later ${N(await status(p))}`);
+  } catch (e) { bad(`stopped at ${step}: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
   return out;
 }
 /** Without a change Save is off; another change leaves the untouched settings stored as they were; the focus stays on the row. */
@@ -145,10 +149,15 @@ export async function still(w: World, width: number): Promise<string[]> {
   } catch (e) { out.push(`${width}: stopped: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
   return out;
 }
-/** The table itself: a choice that is stored and changes nothing turns it red; a value that stays after the way back is noted. */
-export async function faults(w: World, width: number): Promise<string[]> {
+/** The table itself: a choice that is stored and changes nothing turns it red. */
+export async function noEffect(w: World, width: number): Promise<string[]> {
   const out: string[] = [], says = (await walk(w, "divider", width, { rows: ["line"], fault: "no effect" })).find(t => /visitor: wanted thin/.test(t));
   if (says) noteBreak("Table", `divider ${width} stored without effect`, says.slice(0, 400)); else out.push(`${width}: the planted fault stayed unnoticed: stored without effect`);
+  keep(); return out;
+}
+/** The table itself: a value that stays in the store after the way back is noted. */
+export async function leftover(w: World, width: number): Promise<string[]> {
+  const out: string[] = [];
   // No row here has a Reset: the way back is the first choice. Right after that Save the box is put back into the store, behind the editor's back.
   const one = w.parts.get("part-text")!, row = at("background"), box = "soft_box_theme_colour", kept = lines("LEFT.md"); let after: unknown = "no Save of the way back was seen", saves = 0;
   const seen = await walk(w, "text", width, { rows: ["background"], fault: "no effect", look: async p => {

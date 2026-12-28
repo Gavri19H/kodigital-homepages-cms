@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { world, type World } from "./helpers/dyn-t226-page";
 import { namedWidth, SETUPS, walk, type Way } from "./helpers/dyn-t318-words";
-import { design, faults, still, trial } from "./helpers/dyn-t318-words-design";
+import { design, leftover, noEffect, still, trial } from "./helpers/dyn-t318-words-design";
 
 const red = (l: string[]) => { if (l.length) throw new Error(l.join("\n")); };
 /** The rows that run: scene, title, which settings. */
@@ -28,12 +28,13 @@ for (const piece of ["1", "2"]) for (const width of [390, 1280] as const) descri
   }, 270_000);
 });
 for (const width of [390, 1280] as const) describe.concurrent(`piece 3 ${width}px`, () => {
-  let w: World, turn: Promise<unknown> = Promise.resolve();
+  let w: World; const turn: Record<string, Promise<unknown>> = {};
   beforeAll(async () => { w = await world(["part-text", "part-divider"], width === 390); }, 120_000);
   afterAll(async () => { await w?.close(); }, 60_000);
-  const next = (title: string, body: () => Promise<string[]>) => it.concurrent(title, () => { const mine = turn.catch(() => {}).then(body); turn = mine; return mine.then(red); }, 270_000);
+  const next = (title: string, body: () => Promise<string[]>, part = "part-text") => it.concurrent(title, () => { const mine = (turn[part] ?? Promise.resolve()).catch(() => {}).then(body); turn[part] = mine; return mine.then(red); }, 270_000);
   next(`Design panel-text, panel-style, panel-animation ${width}`, () => design(w, width));
-  next("T318 the table notes a choice stored without effect and a value left in the store after the way back", () => faults(w, width));
+  next("T318 the table turns red for a choice stored without effect", () => noEffect(w, width), "part-divider");
+  next("T318 the table notes a value left in the store after the way back", () => leftover(w, width));
   next("T318 Text: Save is off without a change, another change leaves the rest as stored, the focus stays on the row", () => still(w, width));
   for (const kind of ["refused", "lost", "offline"] as const) next(`T318 Text: Save and its answer: ${kind}`, () => trial(w, width, kind));
 });
