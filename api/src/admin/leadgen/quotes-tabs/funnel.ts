@@ -2316,14 +2316,51 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
   }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
   var renewFrame = false, unansweredFrame;
-  function putFrame(funnelBase, put${inspectorHost ? ", again" : ""}) {
+  ${inspectorHost ? `// Compares what is stored with what was sent: the server writes an entry's keys in an order of its own and leaves out
+  // what was emptied.
+  function sameStored(stored, sent) {
+    function plain(value) {
+      if (Array.isArray(value)) return value.map(plain);
+      if (!isRecordVal(value)) return value;
+      var out = {};
+      Object.keys(value).sort().forEach(function (key) { var kept = plain(value[key]); if (kept != null) out[key] = kept; });
+      return out;
+    }
+    function text(value) { return JSON.stringify(value == null ? null : plain(value)); }
+    return text(stored) === text(sent);
+  }
+  // No answer to the frame sent before: read what is stored, and send only what isn't there.
+  function afterUnanswered(url, opened, target, send) {
+    return saveFetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(function (reply) {
+      if (!reply.ok) throw new Error(UNSURE);
+      return reply.json();
+    }).catch(function () { throw new Error(UNSURE); }).then(function (fresh) {
+      if (target !== saveTargetFunnelPublicId() || opened !== frameState) throw new Error('Review your changes and save again.');
+      var left = pressedFrame.paths.filter(function (path) {
+        var current = getPath(fresh.frame_config, path), before = getPath(opened.frame_config, path), draft = getPath(pressedFrame.config, path);
+        if (JSON.stringify(current) === JSON.stringify(before)) return JSON.stringify(current) !== JSON.stringify(draft);
+        if (sameStored(current, draft)) return false;
+        if (sameStored(current, getPath(unansweredFrame, path))) return true;
+        throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+      });
+      acceptPageFrame(target, fresh);
+      unansweredFrame = null;
+      renewFrame = false;
+      var now = frameAtPress();
+      if (left.length || ['template', 'version'].some(function (key) { return now[key] !== getPath(fresh.frame_config, key); })) return send();
+      sentFrame = valuesAt(pressedFrame.paths, now);
+      return { ok: true, body: fresh };
+    });
+  }
+  ` : ""}function putFrame(funnelBase, put${inspectorHost ? ", again" : ""}) {
     var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
     var waiting = root.pendingTheme && root.pendingTheme(target);
     if (waiting) return waiting.then(function () {
       if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
       return putFrame(funnelBase, put);
     });
-    // A theme write advances the pair tag. Never adopt a different frame.
+    ${inspectorHost ? `if (unansweredFrame) return afterUnanswered(url, opened, target, function () { return putFrame(funnelBase, put); });
+    ` : ""}// A theme write advances the pair tag. Never adopt a different frame.
     if (renewFrame) return ${inspectorHost ? "saveFetch" : "fetch"}(url, { credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('Could not confirm the latest settings. Try again.');
       return reply.json();
