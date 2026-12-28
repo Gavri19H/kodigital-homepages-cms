@@ -5290,8 +5290,8 @@ ${ENGINE_WAY_SCRIPT}
         var params = new URLSearchParams(reopenQuery());
         params.set('funnel', row.funnel_public_id);
         params.set('quote_id', row.quote_public_id);
+        var url = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
         function openCopy() {
-          var url = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
           function stayed() {
             holdPage(false);
             feedback('The copy was made. ');
@@ -5316,6 +5316,7 @@ ${ENGINE_WAY_SCRIPT}
         var target = { public_id: row.funnel_public_id, quote_id: uses.length ? uses[0].quote_id : row.quote_public_id };
         Object.keys(copyProviders).forEach(function (owner) { copyProviders[owner].forCopy(target); });
         state.public_id = body.public_id;
+        window.history.replaceState(window.history.state, '', url);
         // INT-M18: the opened revision belongs to the shared original. The copy was made from it just now;
         // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
         state.revision = null;
@@ -5987,6 +5988,16 @@ ${ENGINE_WAY_SCRIPT}
       var ref = findRef(node.question_id);
       ref.list[ref.index] = collected.record;
     }
+    // Carry the saved delta into both directions of history, keeping each step's own edits.
+    if (typeof undoStack !== 'undefined') [undoStack, redoStack].forEach(function (stack) {
+      stack.forEach(function (entry, index) {
+        var snap = JSON.parse(entry), clash = [];
+        var parts = mergeParts(sent.components, snap.c.components, stored.components, clash);
+        if (clash.length) takeStoredParts(snap.c.components, sent.components, stored.components);
+        else snap.c.components = parts;
+        stack[index] = JSON.stringify(snap);
+      });
+    });
     if (merged) state.content = merged;
     else if (JSON.stringify(state.content) === sentJson) state.content = cloneJson(stored);
     else takeStoredParts(state.content.components, sent.components, stored.components);
@@ -6334,6 +6345,13 @@ ${ENGINE_WAY_SCRIPT}
                 return conflict();
               }
               confirmed[key] = savedSectionBody[key];
+            }
+            // Extra keys are allowed on read-back, unless both writers filled one differently.
+            if (sent.content_json && confirmed.content_json === attempt.form.content_json) {
+              var base = JSON.parse(confirmed.content_json), clash = [];
+              mergeParts(base.components, JSON.parse(draft.content_json).components, stored.components, clash);
+              mergeParts(base.components, inspectorApi.studio.draftSection().content.components, stored.components, clash);
+              if (clash.length) return conflict();
             }
             return take(stored, confirmed);
           }
@@ -7169,7 +7187,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
 ${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof switchedOff !== 'undefined') switchedOff = snap.hidden || {};\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
-    restoreMappings(snap);
+    restoreMappings(snap);${inspector ? "\n    if (typeof mapsWidgetTouched !== 'undefined') mapsWidgetTouched = true;" : ""}
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
     lastPushFocus = null;
@@ -9253,7 +9271,11 @@ ${inspector ? `    if (winnerText !== null && strip) {
       showRefusal('This Section already shows its ' + bindNoun(ref.node.bind) + ' — the shared ' + bindNoun(ref.node.bind) + ' cannot be duplicated.');
       return null;
     }
-    var clone = cloneJson(ref.node);
+    var clone = cloneJson(ref.node);${inspector ? `
+    if (typeof inspectorApi !== 'undefined' && inspectorApi.studio && inspectorApi.studio.draftSection) {
+      var draftRef = findRefIn(inspectorApi.studio.draftSection().content.components, qid, 1, []);
+      if (draftRef) clone = draftRef.node;
+    }` : ""}
     regenerateIds(clone);
     // CONDUCTOR FIX (P3 review MINOR-1): duplicateNode used to preserve
     // layout.row on the clone AND insert it immediately after the original
