@@ -131,7 +131,7 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:has([data-outline-words],[data-outline-number]){display:flex;justify-content:start;gap:2px}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-row] :is(b,[data-outline-words]){overflow:hidden;text-overflow:ellipsis}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-number]{flex:none}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-badge]{flex:none;order:2;font:600 10.5px/15px var(--a-font);white-space:nowrap;padding:0 5px;border-radius:999px;color:#5B3FD6;background:#EFEAFF}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-badge]{flex:none;order:2;font:600 10.5px/13px var(--a-font);white-space:nowrap;padding:2px 8px;border-radius:999px;color:#5B3FD6;background:#EFEAFF}
     [data-builder-studio] .studio-cell-library .studio-outline-hint{margin:8px 4px 0;font-size:10.5px;color:var(--a-faint)}
     .studio-outline [data-outline-drop]::after{content:"";position:absolute;z-index:1;pointer-events:none;inset-inline:0;height:2px;bottom:0;background:#5B3FD6}
     .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
