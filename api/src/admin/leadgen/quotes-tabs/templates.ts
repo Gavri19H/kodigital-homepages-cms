@@ -68,6 +68,7 @@
 //      `#lg-tpl-canvas-status` (R6), and the dead static preview chip
 //      is gone (B6).
 
+import { CHIP_NAMES } from "./chip-names";
 import { builderDevices, builderDeviceScript } from "../builder-design";
 import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS } from "./element-panels";
 import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
@@ -1762,15 +1763,17 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     paintPicked();
   }
 
+  ${CHIP_NAMES}
   // Both give false when the reading failed; what was shown stays.
   function loadTemplates(quiet) {
-    var seq = ++listSeq;
+    var seq = ++listSeq, turn = chipNames.ask('template');
     return fetchJson(LG_API + '/frame-template-records', { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (res) {
       readLost.list = res.end !== 'saved' || !Array.isArray(res.body.items);
       if (readLost.list) {
         if (quiet !== true) { tplSay(NOT_LOADED); }
         return false;
       }
+      chipNames.take('template', turn, res.body.items); // the board's chips
       if (seq === listSeq) { listRead = true; templates = res.body.items; renderTemplateList(); tplLoaded(); }
       return res.body.items;
     });
