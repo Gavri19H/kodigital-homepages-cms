@@ -178,6 +178,8 @@ ${builder ? `    var draft = state;
       label.setAttribute('role', 'button');
       function pick() { window.__studio.openSection('Timing', nodes[index].question_id); }
       row.addEventListener('click', function (event) {
+        // A device switch redraws its controls before this click bubbles to the row.
+        if (event.composedPath?.().some(function (el) { return el.hasAttribute?.('data-part-start') || el.hasAttribute?.('data-timing-alert'); })) return;
         if (!event.target.closest('[data-part-start],[data-timing-alert]')) pick();
       });
       label.addEventListener('keydown', function (event) {

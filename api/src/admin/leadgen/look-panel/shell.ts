@@ -168,6 +168,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       if (!waiting) field.select();
     }
     if (!waiting) return;
+    // Tab can land on a hex field while the previous number commits. Keep its
+    // caret and let the existing blur handler finish the pending redraw.
+    if (!first && tracked.has(field) && field.getAttribute("type") === "text") { field.select(); return; }
     var row = (host.contains(field) || studioPart && studioPart.contains(field)) ? field.closest("[data-look-key]") : null;
     var at = row ? fieldsOf(row).indexOf(field) : -1;
     redraw();
