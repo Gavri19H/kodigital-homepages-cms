@@ -78,10 +78,13 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] .studio-outline-line:has(>[data-outline-row]:focus-visible){outline:2px solid currentColor;outline-offset:-3px}
 [data-builder] .studio-outline-line>[data-outline-row]:focus-visible:focus-visible:focus-visible{outline:none}
 /* Words without a margin: 1px outside them. */
-[data-builder] :is(a:not([class]),summary:not([class]):not(:is(.builder-menu,.builder-context,[data-l12-screens]) *),.builder-name,a.form-help,.lg-add-section,.lg-col-title,
+[data-builder] :is(a:not([class]),summary:not([class]):not(:is(.builder-menu,.builder-context,.studio-check,[data-l12-screens]) *),.builder-name,a.form-help,.lg-add-section,.lg-col-title,
   .lg-progress-add,[data-insp-live-text],.lg-publish-why-fix,[data-part-warnings] li>button):focus-visible:focus-visible:focus-visible{outline-offset:1px!important;scroll-margin:5px}
 /* Room for that ring in the side panel's boxes that would cut it; nothing moves. */
 [data-builder] [data-insp-widget-slot]:is([data-insp-covers*="/answers"],[data-insp-covers^=theme-progress],[data-insp-covers^=fn-publish]){padding:0 4px 4px!important;margin:0 -4px -4px!important;max-width:none!important}
+/* A box that holds a switch lets the ring out on every side; flow-root keeps its own margins inside, so nothing moves. */
+[data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:is([data-insp-widget-slot=r6-p01],[data-insp-widget-slot=r6-p04],[data-insp-widget-slot=r6-p04-3],[data-insp-widget-slot=r6-p03-2],[data-insp-covers*="/other-list"],[data-dyn-group=count_up],[data-dyn-group=clamp]):has(input[type=checkbox]){overflow:visible}
+:where([data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:is([data-insp-widget-slot=r6-p01],[data-insp-widget-slot=r6-p04],[data-insp-widget-slot=r6-p04-3],[data-insp-widget-slot=r6-p03-2],[data-insp-covers*="/other-list"],[data-dyn-group=count_up],[data-dyn-group=clamp]):has(input[type=checkbox])){display:flow-root}
 [data-builder] :where(a){color:var(--a-navy);text-decoration:none}
 [data-builder] :is(.btn,button,input[type=button],input[type=submit],.builder-menu>summary):where(:not([data-insp-option],[role=switch],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn)){
   display:inline-flex;justify-content:center;gap:5px;align-items:center;max-width:100%;min-height:0;
@@ -1762,7 +1765,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   .lg-page-head{height:14px;gap:4px;margin:0}
   .lg-page-num{color:var(--a-faint);border:0;background:none;height:auto;justify-content:start}
   .lg-chip-list{flex-direction:column;flex-wrap:nowrap;gap:4px;margin-top:4px}
-  .lg-sec-chip{background:var(--a-tint);padding:3px 5px;border:0;gap:4px;margin:0;height:23px}
+  .lg-sec-chip{background:var(--a-tint);padding:3px 5px;border:0;gap:4px;margin:0;height:23px;scroll-margin-bottom:24px}
   .lg-sc-name{font:600 11.5px/17px var(--a-font);color:var(--a-navy)}
   .lg-sec-chip:is(:hover,:focus-within){height:auto;min-height:23px}
   .lg-sec-chip:is(:hover,:focus-within) .lg-sc-name{white-space:normal;overflow-wrap:anywhere}
