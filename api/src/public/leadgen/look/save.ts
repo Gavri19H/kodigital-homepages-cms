@@ -167,6 +167,9 @@ export function groupsOfKind(node: Obj): string[] {
 export function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
   const segs = path.split(".");
   if (scope === "part") {
+    // Only the icon colour: other settings keep an emptied design_overrides (as the inspector's removeEmptyAnswerLook).
+    const own = path === "design_overrides.iconColor" && isObj(node) ? node.design_overrides : undefined;
+    if (isObj(own) && !Object.keys(own).length) delete (node as Obj).design_overrides;
     if (segs[0] !== "props" || segs[1] !== "dyn") return;
   } else if (!isObj(node) || typeof node.theme_id !== "string") return;
   const keep = scope === "part" ? 2 : 0;

@@ -789,6 +789,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    var older = binding.olderColour && readPath(record, binding.olderColour);
+    if (older && String(older).charAt(0) !== '#') { stored = value = older; custom = false; }
     if (stored === undefined && binding.older) binding.older.forEach(function (item) {
       if (stored === undefined && readPath(record, item.path) === item.stored) { stored = item.stored; value = item.option; }
     });
@@ -889,7 +891,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // records and toggles with alternate storage paths use the binder's value.
     var mappedDefault = input && input.hasAttribute('data-insp-default-on-path') &&
       binding.valueMap.some(function (item) { return item.path !== undefined; });
-    if (input && (session !== primary || session.owner.name !== 'part' || field.inspectorOwnDisplay || mappedDefault)) {
+    if (input && (session !== primary || session.owner.name !== 'part' || field.inspectorOwnDisplay || mappedDefault || binding.olderColour)) {
       if (input.hasAttribute('data-insp-default-on-path')) {
         field.inspectorDefaultOn = true;
         input.removeAttribute('data-insp-default-on-path');
@@ -1816,7 +1818,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function removeEmptyAnswerLook(record, paths) {
     // Auto removes the last layout key on a Continue button. Keep any sibling placement.
     if (paths.indexOf('layout.width') !== -1 && record.layout && !Object.keys(record.layout).length) delete record.layout;
-    ['choice_look', 'date_look', 'field_appearance', 'picture'].forEach(function (key) {
+    // Only the icon colour: other controls keep an emptied design_overrides.
+    if (paths.indexOf('design_overrides.iconColor') !== -1 && record.design_overrides && !Object.keys(record.design_overrides).length) delete record.design_overrides;
+    ['choice_look', 'date_look', 'field_appearance', 'multi_style', 'picture'].forEach(function (key) {
       var group = 'props.dyn.' + key;
       if (!paths.some(function (path) { return path.indexOf(group + '.') === 0; })) return;
       var layout = readPath(record, group);

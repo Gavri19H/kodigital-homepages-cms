@@ -123,6 +123,9 @@ export interface ScalarBinding extends BindingTarget {
   /** Older places of the same choice, read while `path` holds nothing; any pick removes them. Not in valueMap, because the
    *  look map copies that list and would then draw the old place as a look value. */
   older?: readonly { path: string; option: string; stored: unknown }[];
+  /** The older place of a colour. The visitor's page draws a theme role or own colour kept there over `path`, so the
+   *  control shows it first. An old hex there is drawn nowhere, so it is not shown. Any pick removes either. */
+  olderColour?: string;
   /** Set by the engine (overruledSteps) on a control with steps: the number fields that win over it. While one holds a
    *  value no step is marked; the stored step stays, so it is marked again when the field is emptied. Picking a step
    *  empties them. */

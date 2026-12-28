@@ -36,7 +36,7 @@ export const part: EntrySpecPart = {
     [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", ["props.icon"]),
     [control("emails-that-are-never-accepted")]: questionField(control("emails-that-are-never-accepted"), "domains", ["props.dyn.email_check.blocked_domains"]),
     [control("look")]: fieldLook,
-    [control("icon-colour")]: fieldInk("Theme: Muted text"),
+    [control("icon-colour")]: fieldInk("Theme: Muted text", "design_overrides.iconColor"),
     [control("question-label")]: {
       ...drawnLabel("props.label"), key: "existing:props.label (ui-section-studio.ts:3012)", absentOption: "",
     },

@@ -88,7 +88,7 @@ const bindings: Record<ControlId, Binding> = {
     colour: "theme-role", absentOption: "Theme: Brand",
   },
   [control("more-style/icon-colour")]: {
-    kind: "scalar", owner: "part", path: "props.dyn.multi_style.icon_colour", key: "KR6-P02-13",
+    kind: "scalar", owner: "part", path: "props.dyn.multi_style.icon_colour", key: "KR6-P02-13", olderColour: "design_overrides.iconColor",
     colour: "theme-role", absentOption: "Theme: Brand",
   },
   [control("answer-text-colour")]: existing("props.choice_text.text_color_role", "components/content-schema.ts:839", {
