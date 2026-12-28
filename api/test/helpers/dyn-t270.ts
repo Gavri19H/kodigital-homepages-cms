@@ -71,8 +71,15 @@ export async function clickBox(l: Lead): Promise<Locator> {
     return { hit: hit ? name(hit)+' = '+hit.value : '', all: all.map(e=>e.type+' '+e.name+' '+name(e)+' = '+e.value) }; })()`) as Promise<{ hit: string; all: string[] }>;
   let got = await find();
   if (!got.hit) {
-    await page.getByText(/^\s*Facebook event on every click/i).filter({ visible: true }).first().click();
-    for (const end = Date.now() + STOP; !got.hit && Date.now() < end; got = await find()) await nap(100);
+    const wait = async (ms: number) => { for (const end = Date.now() + ms; !got.hit && Date.now() < end; got = await find()) await nap(100); };
+    await page.getByText(/^\s*Facebook event on every click/i).filter({ visible: true }).first().click().catch(error => print(`T270 | Fixed value per click | ${l.width} | the heading can't be clicked: ${String(error).slice(0, 200)}`));
+    await wait(2000);
+    if (!got.hit) { // the way dyn-look-p05 opens it: every fold around the page's own box
+      const folds = await page.evaluate(`(() => { let n=0; for (const e of document.querySelectorAll('[data-insp-input]')) if (/^\\s*Fixed value per click(?![\\w-])/i.test(e.getAttribute('aria-label')||e.labels?.[0]?.textContent||''))
+        for (let d=e.closest('details'); d; d=d.parentElement.closest('details')) if (!d.open) { d.open=true; n++; } return n; })()`);
+      print(`T270 | Fixed value per click | ${l.width} | not open after a click on the heading; ${folds} folds opened by the test`);
+      await wait(STOP);
+    }
     await settle(page);
   }
   print(`T270 | Fixed value per click | ${l.width} | took ${q(got.hit)} of ${q(got.all)}`);
@@ -87,6 +94,8 @@ export async function reload(l: Lead) {
   await save(l.page).waitFor();
   await settle(l.page);
   await showCard(l);
+  // The page fills its boxes a moment after they are drawn; every stored price here is a number, so an empty box is one not filled yet.
+  for (const end = Date.now() + STOP; !await cardBox(l.page).inputValue() && Date.now() < end;) await nap(50);
 }
 
 /** Facebook event on every click: on; dataset, event Lead, Fixed value per click 7.5; by PATCH, read back. */
@@ -183,10 +192,13 @@ export async function state(l: Lead, typed: string, said: string, count: number,
   const seen = await look(l, said, at), after = await stored(l), news = l.sent.slice(count);
   return { typed, seen, requests: news.length, bodies: news.map(one => one.body), before, after };
 }
-/** Presses SAVE as soon as it is open; one that stays closed for two seconds is not pressed, and `closed` tells it. */
+/** Presses SAVE as soon as it is open. One that stays closed for two seconds, or closes under the press (a price typed back), gets the mouse at its middle: a click() would wait for it. */
 async function tap(l: Lead) {
   for (const end = Date.now() + 2000; !await save(l.page).isEnabled() && Date.now() < end;) await nap(40);
-  if (await save(l.page).isEnabled()) await save(l.page).click();
+  if (await save(l.page).isEnabled()) try { return await save(l.page).click({ timeout: 2000 }); } catch (error) { print(`T270 | SAVE | ${l.width} | click() did not get through, the mouse goes on: ${String(error).slice(0, 200)}`); }
+  await save(l.page).scrollIntoViewIfNeeded();
+  const at = (await save(l.page).boundingBox())!;
+  await l.page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
 }
 /** One SAVE. It ends when the refusal stands or the request has its answer, and then 1.5 seconds without another request. */
 export async function press(l: Lead, typed: string, said: string, how: () => Promise<unknown> = () => tap(l)): Promise<Trial> {
@@ -264,6 +276,7 @@ export function idleFaults(t: Trial): string[] {
 }
 /** The box against an amount: 1299 and 1299.00 are the same. */
 export async function boxFaults(l: Lead, amount: number): Promise<string[]> {
+  if (!await cardBox(l.page).count()) { print(`T270 | the box | ${l.width} | Card is not open here; the test opens it to read the box`); await showCard(l); }
   const value = await cardBox(l.page).inputValue();
   return /^\d+(\.\d+)?$/.test(value) && Number(value) === amount ? [] : [`the box shows ${q(value)} instead of ${amount}`];
 }
@@ -335,6 +348,6 @@ export async function plantedFaults(l: Lead, t: Trial, said: string): Promise<st
   seen("a wrong amount stored, 100 times too much", /stored 2999 instead of 29.99/, savedFaults(await state(l, "29.99", "", first, good.before), 29.99));
   await reload(l);
   await typeIn(page, cardBox(page), "19.99");
-  seen("a second request", /2 requests instead of one/, savedFaults(await press(l, "19.99", "", async () => { await write(l, { static_bid_value: 19.99 }); await tap(l); }), 19.99));
+  seen("a second request", /2 requests instead of one/, savedFaults(await press(l, "19.99", "", async () => { await write(l, { clickout_meta_value: CLICK }); await tap(l); }), 19.99));
   return bad;
 }
