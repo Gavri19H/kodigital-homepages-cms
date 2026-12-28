@@ -34,6 +34,9 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
   var second = field('${LABEL}').cloneNode(true);
   second.setAttribute('data-insp-control', '${STEP_NAMES}');
   second.querySelector('[data-insp-input]').setAttribute('data-insp-default-on-path', 'progress.show_step_names');
+  // name() below keeps the row's first words as its tooltip.
+  second.querySelector('.form-label').textContent = 'Show the names of the steps';
+  Array.prototype.forEach.call(second.querySelectorAll('[aria-label]'), function (el) { el.setAttribute('aria-label', 'Show the names of the steps'); });
   field('${LABEL}').after(second);
   entry.querySelector('[data-insp-tab="Style"]').insertAdjacentHTML('beforeend', ${jsonForScriptTag(counterRows)});
   function field(id) { return entry.querySelector('[data-insp-control="' + id + '"]'); }

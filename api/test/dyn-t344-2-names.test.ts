@@ -56,8 +56,11 @@ it("T344.2 line 3 1280, another style and back: ‘Thin bar’ shows and hides i
   await style(/^Named steps/); await flip(w, 1); await flip(w, 0); await save(w); await style(/^Thin bar/); await save(w); await style(/^Named steps/); await save(w); const c = await again(w);
   expect.soft(c.on, "the switch, back on Named steps").toBe(0); expect(namesOf(await everyScreen(w, 1280)), "names, back on Named steps").toEqual(NONE);
 }));
-it("T344.2 line 1 1280, two places: Layout and Settings say the same about ‘Show label’", T, () => world(1280, async (w, page) => {
-  await namedSteps(w, null); const here = (await again(w)).on; await go(w, "Settings Progress / Look"); const there = await control(page, /^Show label$/, /switch/); expect(there.on, "Settings against Layout").toBe(here); expect(here, "both stand on").toBe(1);
+// Settings › Progress leads to the same panel in Layout: the switch stands in one place.
+it("T344.2 line 1 1280: the switch is told by its own words, not by those of the other styles", T, () => world(1280, async (w, page) => {
+  await namedSteps(w, null); await again(w);
+  const told = await js<string[]>(page, `[...document.querySelectorAll('[data-insp-control$="show-step-names"]')].filter(e => e.checkVisibility()).flatMap(e => [e, ...e.querySelectorAll("[aria-label],[title]")]).flatMap(e => [e.getAttribute("aria-label"), e.getAttribute("title")]).filter(Boolean)`);
+  expect(told.length, "words are there").toBeGreaterThan(0); expect([...new Set(told)].join(" | ")).toBe("Show the names of the steps");
 }));
 
 for (const width of [1280, 390]) it(`T344.2 design ${width}: tpl-steps and tpl-look keep the rules; one name left on the visitor's page is seen`, T, () => world(width, async (w, page) => {
