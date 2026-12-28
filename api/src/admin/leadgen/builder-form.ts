@@ -52,7 +52,7 @@ export const formStyles = `
       & >label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);cursor:pointer}
       & span{min-width:0;overflow-wrap:anywhere}
     }
-    & .lg-rb-json{box-sizing:border-box;max-height:240px;margin:0;padding:6px 8px;overflow:auto;border-radius:7px;background:#F7F9FC;color:var(--a-ink);font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+    & .lg-rb-json{box-sizing:border-box;max-height:240px;margin:0;padding:6px 8px;overflow:auto;border-radius:7px;background:#F7F9FC;color:var(--a-ink);font-size:11px;line-height:1.45;white-space:pre;overflow:visible}
   }
 }
 [data-builder][data-builder]{
