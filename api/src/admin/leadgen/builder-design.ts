@@ -2216,7 +2216,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & :is([data-l8-settings],[data-lg-quote-id])>.card{& .form-group{margin:0}& .l8-header~*{margin-top:9px}}
   & [data-insp-control$="/payment/fallback-offer"]{margin-top:8px}
   & [data-l8-settings] .form-group+.l8-grid{margin-top:9px}
-  & #l8-rates:empty{display:none}
+  
   & [data-l8-action=remove-static-label]{justify-self:start}
   & [data-l8-key-status]{margin:4px 0 0;font:400 11.5px/1.45 var(--a-font)}
   & [data-l8-key-status]>.builder-more{margin:0;&>summary{margin:0;font-weight:400;color:inherit}}
