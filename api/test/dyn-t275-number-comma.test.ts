@@ -135,7 +135,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
 
   it(`Design offer-new-rate ${width}: Layout, One place, Words, Controls, Look, Minimal, Phone and computer, Clear (DESIGN.md)`, fresher(async (w, misses) => {
     const { page } = w, said = "Rate: " + TWO; await newRate(page, "DE", "EUR", "1,299");
-    await design(misses, "offer-new-rate", page, async () => ({ at: rateBox(page), place: { screen: "offer-new-rate", name: "Rate", said, typed: "1,299", common: ["Country", "Currency", "Rate", "Decimals"].map(n => field(page, n)), saver: saveOffer(page), root: "body" } }),
+    await design(misses, "offer-new-rate", page, async () => ({ at: rateBox(page), place: { screen: "offer-new-rate", name: "Rate", said, typed: "1,299", common: ["Country", "Currency", "Rate", "Decimals"].map(n => n === "Rate" ? rateBox(page) : field(page, n)), saver: saveOffer(page), root: "body" } }),
       () => press(w, rateBox(page), "1,299", said), async () => { if (page.url().endsWith("/new")) { await middle(rateBox(page)); await shot(page, "offer-new-rate"); await middle(saveOffer(page)); await shot(page, "offer-new-rate-save"); } },
       async () => { await newPage(w); await newRate(page, "DE", "EUR", "1,299"); });
   }), T);

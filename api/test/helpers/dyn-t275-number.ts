@@ -32,7 +32,7 @@ export const redLines = (page: Page) => page.evaluate(`[...document.querySelecto
   getComputedStyle(e).color==='${RED}').map(e=>e.innerText.replace(/\\s+/g,' ').trim()).filter(t=>/[.]$/.test(t))`) as Promise<string[]>;
 
 // ---- a saved offer: Payment, Currency display, its rates
-export const rateBox = (page: Page, nth = 0) => page.getByLabel("Rate", { exact: true }).or(page.getByLabel(/^\s*Rate\s+(Rate:|Enter a )/)).filter({ visible: true }).nth(nth);
+export const rateBox = (page: Page, nth = 0) => page.getByLabel("Rate", { exact: true }).or(page.getByLabel(/^\s*Rate\s*(Rate:|Enter a )/)).filter({ visible: true }).nth(nth);
 async function openRates(page: Page) {
   const visitors = page.locator('label:visible:has(input[name="show_prices"][value="visitor"])');
   if (!await addRate(page).count() && !await visitors.count()) await display(page).click();
