@@ -18,7 +18,7 @@
 // Bucket and share names are shown only here, in the Simulator and in the
 // results log — never to visitors, Offers, partners or ad platforms.
 
-import { bucketOrderTag, bucketTag, lostRace, rowUnchanged, unchanged, withTag, type Held } from "./auction-tags";
+import { bucketOrderTag, bucketTag, lostRace, rowUnchanged, takeSent, unchanged, withTag, type Held } from "./auction-tags";
 import { conditionsHash } from "../../leadgen/auction-rules";
 import { mintPublicId } from "../../leadgen/ids";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
@@ -729,8 +729,15 @@ export const patchAuctionBucketHandler = withTag(async (c, held) => {
     });
   }
   if (held && now0?.item) {
+    const sent = new Set(Object.keys(body).filter((key) => body[key] !== undefined).map((key) => (key === "conditions_json" ? "conditions" : key)));
+    // A share's settings count as sent when all of them came, or when this window added the share.
+    now0.item.shares.forEach((s, i) => {
+      const own = shares?.[i];
+      const settings = own?.settings as Record<string, unknown> | undefined;
+      if (own && (own.public_id === null || (settings && SHARE_SETTING_KEYS.every((key) => settings[key] !== undefined)))) sent.add(s.public_id);
+    });
     const same = sharesStored && name === bucket.name && !conditionsChanged && enabled === bucket.enabled;
-    const done = held.answer(same, now0.tag, { ...now0.item, count_restarted: false });
+    const done = held.answer(same, takeSent(held.tag, now0.tag, sent), { ...now0.item, count_restarted: false });
     if (done) return done;
   }
   const restart = conditionsChanged || sharesChanged;
