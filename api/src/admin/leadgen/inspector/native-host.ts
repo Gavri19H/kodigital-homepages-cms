@@ -768,7 +768,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
   inspector.setBack = function () {
     var form = document.getElementById('lg-editor-save'), archive = !!(form && form.lgArchiveOpen && form.lgArchiveOpen()) &&
       (unsure.status || []).every(function (value) { return value === 'archived'; });
-    var open = Object.keys(unsure).filter(function (key) { return !(archive && key === 'status') && underway.indexOf(key) === -1; });
+    var open = Object.keys(unsure).filter(function (key) { return key !== 'status' && underway.indexOf(key) === -1; });
     if (!open.length) return false;
     var changed = [];
     inspector.collectOwners().forEach(function (item) {
