@@ -43,14 +43,30 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
   async function saveWait(seconds: string) {
     const op = await shop.editor(width);
     await op.open(pay.ref, quote.ref); await op.layer(/Sticky bar/); await op.tab("Animation");
-    // T235 calls the entrance and its delay Entrance and Wait.
-    await op.choose("Entrance", "None");
-    await op.type("Wait", seconds);
+    // T235 merges Entrance into the look list. The bar's own Arrives choice stays under More.
+    const animation = op.page.locator('[data-insp-entry="part-sticky"] [data-insp-tab="Animation"]:visible');
+    const entrance = animation.locator('[data-look-key="motion.in.type"] select:visible');
+    const timing = op.page.locator('[data-part-start="s_bar"]:visible');
+    const wait = timing.locator("[data-timing-wait] input:enabled");
+    await entrance.selectOption({ label: "None" });
+    // T115 moves the wait to Timing. A positive wait from the screen is shown as At time.
+    await animation.locator("[data-part-timing]").click();
+    await wait.fill(seconds);
+    await wait.press("Tab");
     await picture(op.page, `3-bar-editor-${seconds}`);
     expect(await op.save(), "SET-UP: saved").toBe(200);
     await op.open(pay.ref, quote.ref); await op.layer(/Sticky bar/); await op.tab("Animation");
-    const kept = [await op.control("Wait").locator("input").first().inputValue(), ...await op.page.locator('[data-insp-option][aria-pressed="true"]:visible').allInnerTexts()];
-    expect(kept.slice(0, 4), "SET-UP: what the editor shows after loading again").toEqual([seconds, "None", "With the section timing", "Already there"]);
+    const enter = await entrance.evaluate((el: Obj) => el.selectedOptions[0].text);
+    const arrival = animation.locator('[data-insp-control="part-sticky/animation/arrives"]');
+    if (!await arrival.isVisible()) await animation.locator('[data-part-fold="More"] > summary').click();
+    const arrives = await arrival.locator('[data-insp-option][aria-pressed=true]:visible, select:visible').evaluate((el: Obj) =>
+      el.selectedOptions ? el.selectedOptions[0].text : el.innerText.trim());
+    await animation.locator("[data-part-timing]").click();
+    // T226.3 draws Starts as a list or a choice bar according to the space available.
+    const kept = await wait.inputValue();
+    const starts = await timing.locator('select[data-timing-starts]:visible, [data-timing-starts] + [data-choice-bar] button[aria-pressed=true]:visible')
+      .evaluate((el: Obj) => el.selectedOptions ? el.selectedOptions[0].text : el.innerText.trim());
+    expect([kept, enter, starts, arrives], "SET-UP: what the editor shows after loading again").toEqual([seconds, "None", "At time", "Already there"]);
     await op.page.context().close();
   }
   beforeAll(async () => {

@@ -70,21 +70,27 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   const funnel = () => quote.funnels[0].public_id as string;
   const move = async () => { const { token } = await send("GET", `/dyn/looks-move/${funnel()}/compare`); await send("POST", `/dyn/looks-move/${funnel()}`, { token }); };
   const live = () => send("PUT", `/quotes/${quote.id}/activation/main`, { enabled: true, slug: "harbour" });
-  const open = async (id = screen) => {
+  const open = async (id = screen, editing = funnel()) => {
     page = await context.newPage();
-    await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit?quote_id=${quote.public_id}`);
+    await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit?quote_id=${quote.public_id}&funnel=${editing}`);
     await page.locator("[data-outline-path]").first().waitFor();
     await page.waitForTimeout(1_500); // the panels read their records first
   };
   const pick = (qid: string) => page.locator(`[data-outline-qid="${qid}"] [data-outline-row="part"]`).first().click();
   const stored = () => (db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as { content_json: string }).content_json;
+  const expectSize = (content: string) => {
+    expect(JSON.parse(content).components[0]).toMatchObject({ question_id: "q_title", look: { headline: { "text.size": 31 } } });
+  };
   /** The title gets an exact size, a value only the new engine draws. */
-  // T115 combines the headline's named sizes and literal px in Style.
-  const sizeBox = () => headlineStyle(page).locator('[data-look-key="text.size"] [data-look-input] input[type=number]');
-  const exactSize = async () => {
+  // T115 leaves the original size field in Style on the older engine.
+  // A look plan for a mixed section would stop before the section PATCH.
+  const sizeBox = (newer = false) => headlineStyle(page).locator(newer
+    ? '[data-look-key="text.size"] [data-look-input] input[type=number]'
+    : '[data-insp-control="part-headline/style/exact-size"] input[data-insp-input]');
+  const exactSize = async (newer = false) => {
     await pick("q_title");
     await page.locator('[data-insp-entry="part-headline"] [data-insp-tab-btn="Style"]').click();
-    const size = sizeBox();
+    const size = sizeBox(newer);
     await revealSetting(size);
     await size.fill("31");
     await size.blur();
@@ -121,6 +127,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.bringToFront();
     await page.locator("#lg-section-save").click();
     await expect.poll(stored, { timeout: 8_000 }).toContain("31");
+    expectSize(stored());
   }, 180_000);
 
   /** An older funnel beside the new one, in the same quote; each has the screen "Your day" on its own page. */
@@ -171,8 +178,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   };
 
   it("old and new funnel in one quote, a section both use: Edit a copy makes the new funnel's copy with what was typed", async () => {
-    await twoFunnels();
-    await open();
+    const old = await twoFunnels();
+    await open(screen, old);
     const before = stored();
     await exactSize();
     await page.locator("#lg-section-save").click();
@@ -182,6 +189,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const copy = new URL(page.url()).pathname.split("/").at(-2)!;
     const content = (db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(copy) as { content_json: string }).content_json;
     expect(content, "what was typed is in the copy").toContain("31");
+    expectSize(content);
     expect(stored(), "the older funnel keeps the original").toBe(before);
     expect(db.prepare(`SELECT s.public_id FROM leadgen_funnel_variant_sections fvs JOIN leadgen_sections s ON s.id = fvs.section_id
       JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?`).all(funnel()).map(row => (row as Obj).public_id)).toContain(copy);
@@ -190,7 +198,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("old and new funnel in one quote, both live, a newer value in a part of the shared first page: no Edit a copy anywhere, the server refuses copies there", async () => {
     const old = await twoFunnels();
     await live();
-    await open(firstScreen);
+    await open(firstScreen, old);
     await page.locator("[data-insp-live-text]").filter({ hasText: "2 live funnels" }).waitFor({ state: "attached" });
     const copies = page.locator("button:visible").filter({ hasText: "Edit a copy" });
     expect.soft(await copies.count(), "not drawn before the save").toBe(0);
@@ -267,13 +275,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const pages = () => JSON.stringify(db.prepare("SELECT * FROM leadgen_funnel_page_slots").all());
     const before = pages();
     await quotePage("builder");
+    // T223 only shows + Section while the page card is active.
+    const card = page.locator("[data-shared-page-card] .lg-page-num");
     const add = page.locator("[data-add-shared-section]");
-    await add.scrollIntoViewIfNeeded();
+    await card.hover();
     const size = (await add.boundingBox())!;
     await add.click();
     await page.locator("[data-template-menu] .lg-menu-item").filter({ hasText: "Newer part" }).first().click();
     const way = await refusal("Move to the new engine");
     expect(pages(), "nothing was saved").toBe(before);
+    await card.hover();
     const after = (await add.boundingBox())!;
     expect.soft(Math.abs(after.height - size.height), "+ section keeps its shape").toBeLessThan(4);
     await movesOld(way, old);
@@ -284,9 +295,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await open();
     await pick("q_card");
     await page.locator('[data-insp-entry="part-card"]').getByRole("button", { name: "Add a part inside", exact: true }).first().click();
-    await page.locator('[data-part-id="part-text"]:visible').first().waitFor();
+    // T118 folds the Text group on phones. Check focus before touching search.
+    const search = page.locator(".studio-parts [data-part-search]");
+    await search.waitFor();
     expect(await page.locator(".studio-parts").evaluate(list => list.contains((list as any).ownerDocument.activeElement)), "the keyboard stands in the list").toBe(true);
-    await page.locator('[data-part-id="part-text"]:visible').first().click();
+    await search.fill("Text");
+    await page.locator('[data-part-results] [data-part-id="part-text"]').click();
     await expect.poll(() => page.evaluate(() => (globalThis as any).window.__studio.state?.().content.components[1].children.length
       ?? (globalThis as any).window.__LG_INSPECTOR__.studio.state().content.components[1].children.length)).toBe(2);
   }, 180_000);
@@ -296,25 +310,32 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await live();
     await open();
     const before = stored();
-    await exactSize();
-    const all = page.locator("[data-insp-save-all]"), notice = page.locator("[data-insp-live-notice]");
+    await exactSize(true);
+    // T343.1 asks in the same centered modal as other confirmations.
+    const dialog = page.getByRole("dialog", { name: "Save for every funnel?", exact: true });
+    const all = dialog.locator("[data-insp-save-all]"), notice = page.locator("[data-insp-live-notice]");
     /** The button is on the screen and nothing lies over it; the question stands over the page, not in the panel. */
     const seen = async () => {
       await all.waitFor({ state: "visible" });
       const box = (await all.boundingBox())!;
       expect.soft(box.y >= 0 && box.y + box.height <= 900 && box.x >= 0 && box.x + box.width <= width, `on the screen: ${JSON.stringify(box)}`).toBe(true);
       expect.soft(await all.evaluate(b => { const r = (b as any).getBoundingClientRect(); return (b as any).ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; }), "nothing over it").toBe(true);
-      const save = (await page.locator("#lg-section-save").boundingBox())!;
-      expect.soft(Math.abs(box.y - save.y), "near Save").toBeLessThan(160);
-      expect.soft(await notice.evaluate(n => (n as any).ownerDocument.defaultView.getComputedStyle(n).position)).toBe("fixed");
+      const question = (await dialog.boundingBox())!;
+      expect.soft(Math.abs(question.y + question.height / 2 - 450), "centered vertically").toBeLessThan(1);
+      expect.soft(Math.abs(question.x + question.width / 2 - width / 2), "centered horizontally").toBeLessThan(1);
+      expect.soft(await dialog.evaluate(n => n.matches(":modal"))).toBe(true);
+      expect.soft(await dialog.evaluate(n => (n as any).ownerDocument.defaultView.getComputedStyle(n).position)).toBe("fixed");
     };
     await page.locator("#lg-section-save").click();
     await seen();
-    await notice.locator("[data-insp-save-cancel]").click();
+    await dialog.locator("[data-insp-save-cancel]").click();
+    await page.locator("body > dialog.studio-confirm").waitFor({ state: "detached" });
     expect(await notice.evaluate(n => (n as any).ownerDocument.defaultView.getComputedStyle(n).position), "back in the panel").not.toBe("fixed");
     expect(stored()).toBe(before);
+    expect(await sizeBox(true).inputValue()).toBe("31");
     await page.locator("#lg-section-save").click();
     await all.click();
     await expect.poll(stored, { timeout: 8_000 }).toContain("31");
+    expectSize(stored());
   }, 180_000);
 });

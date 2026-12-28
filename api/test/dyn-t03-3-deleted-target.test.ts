@@ -93,16 +93,22 @@ const CHOOSE: Record<string, (p: Page, at: Place) => Promise<void>> = {
     await until(p, s, async () => { await part(p, /Choice/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 }); });
     await pick(p, s, at.spare);
   },
-  // c33d75caf shortened the fold to Action settings.
-  async button(p, at) { const s = p.locator("#l4-popup").filter({ visible: true }).first(); await until(p, s, async () => {
-    await part(p, /Button/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-button] summary").filter({ hasText: /^Action settings$/, visible: true }).first().click({ timeout: 2000 }); });
-    await pick(p, s, at.three); },
-  async link(p, at) {
-    const s = p.locator("[data-insp-entry=part-text] select[data-l2=link-popup]");
-    await until(p, s, async () => { await part(p, /Text/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-text] summary").filter({ hasText: /^Linked words$/, visible: true }).first().click({ timeout: 2000 }); });
-    await pick(p, s, at.three);
-  },
+  async button(p, at) { await popupTarget(p, "b", "button", "select[data-l4=popup]", at.three); },
+  async link(p, at) { await popupTarget(p, "t", "text", "select[data-l2=link-popup]", at.three); },
 };
+// T115 nests the destination rows in Content. Open their closed groups from the outside in.
+async function popupTarget(p: Page, qid: string, kind: string, selector: string, id: string) {
+  await click(p, `[data-outline-qid="${qid}"] [data-outline-row=part]`);
+  const entry = p.locator(`[data-insp-entry="part-${kind}"]:visible`);
+  await entry.locator('[data-insp-tab-btn="Content"]').click();
+  const content = entry.locator('[data-insp-tab="Content"]');
+  const target = content.locator(selector);
+  await until(p, target, async () => {
+    await content.locator("details:not([open])").filter({ has: p.locator(selector) })
+      .locator(":scope > summary:visible").first().click({ timeout: 2000 });
+  });
+  await pick(p, target, id);
+}
 const part = async (p: Page, name: RegExp) => { await p.locator("[data-outline-row=part]").filter({ hasText: name }).first().click({ timeout: 2000 }); await click(p, '[data-insp-tab-btn="Content"]'); };
 /** The list of targets is filled when it is opened. */
 async function pick(p: Page, s: ReturnType<Page["locator"]>, id: string) {

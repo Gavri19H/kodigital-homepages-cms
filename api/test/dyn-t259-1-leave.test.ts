@@ -10,9 +10,15 @@ const LONG = WAIT * 2, say = (value: unknown) => JSON.stringify(value);
 type Plant = (spot: Spot) => Promise<unknown>;
 const none: Plant = async () => {};
 
+class LeaveSpot extends Spot {
+  // T342.2 puts the key's last four digits in the summary. The enclosing
+  // status also includes the folded update date, with no text separator.
+  override keyLine() { return super.keyLine().locator("summary"); }
+}
+
 /** One fresh shop; what is wrong comes back in words, so that a planted fault is heard by the same reading. */
 async function trial(title: string, place: Place, width: Width, run: (s: Spot, wrong: string[], log: string[]) => Promise<void>): Promise<string[]> {
-  const spot = new Spot(place, width), wrong: string[] = [], log: string[] = [];
+  const spot = new LeaveSpot(place, width), wrong: string[] = [], log: string[] = [];
   try {
     await spot.open();
     log.push("stored first " + await spot.kept());

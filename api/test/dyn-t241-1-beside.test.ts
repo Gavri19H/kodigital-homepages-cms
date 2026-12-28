@@ -269,7 +269,11 @@ async function readRegions(p: Page, regions: Region[], photo?: string, held: Hel
           } else if (!e.choice && menuActions.includes(e.name) && e.font === "11.5px/400")
             take("Look", says, "S0:SECTION-MENU-WEIGHT");
         }
-        const label = line(p.locator(r.root), "Used in 1 funnel");
+        // T118 moves the usage button from the status row into More at 900px.
+        const usage = p.viewportSize()!.width <= 900
+          ? r.root + " button[data-studio-usage]"
+          : top + " > .studio-status + button[data-studio-usage]";
+        const label = p.locator(usage).filter({ visible: true, hasText: /^Used in 1 funnel$/ });
         if (await label.count() === 1 && await label.evaluate((e: any) => {
           const s = e.ownerDocument.defaultView.getComputedStyle(e);
           return e.matches("button[data-studio-usage]") && s.fontSize === "10.5px" && s.fontWeight === "600" && s.padding === "2px 8px";

@@ -209,7 +209,13 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
   it(`case ${row}: an unsaved rule and '${typed}' as Count up ${box} of ${part === "12 miles" ? "a Text" : "a Title"} leave the editor answering`, () => run(`46.1-${row}@${width}`, async c => {
     s.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(counting, plain46); // each case starts from the same page
     const p = await s.open(width), at = editSection(plain46, funnel); // no c.look: a page that hangs can't be described
-    const time = inspector(p).locator(`[data-insp-control$="/count-up-${box}"] input, [data-insp-control$="/count-up-when-shown"] input[id*="${box === "time" ? "seconds" : "from"}"]`).filter({ visible: true }).first();
+    // T115 keeps the switch in Animation but draws Title's numbers as look
+    // rows. The duration row still displays and accepts seconds.
+    const titleRow = inspector(p).locator(`[data-insp-entry="part-headline"] [data-insp-tab="Animation"] [data-look-key="motion.count.${box === "time" ? "duration_ms" : "from"}"]`);
+    const time = part === "40 hours"
+      ? titleRow.locator('[data-look-input] input[type="number"]:visible')
+      : inspector(p).locator('[data-insp-control$="/count-up-time"] input, [data-insp-control$="/count-up-when-shown"] input[id*="seconds"]').filter({ visible: true }).first();
+    const revealNumber = async () => { if (part === "40 hours") await openParents(titleRow); };
     /** What stands in the box; a number box gives a lone '-' back only as "not a number". */
     const stands = () => within(5000, "reading the box", time.evaluate((e: any) => e.value || (e.validity.badInput ? "-" : ""), undefined, { timeout: 4000 }));
     try {
@@ -223,6 +229,7 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
         const toggle = inspector(p).locator('[data-insp-entry]:visible [data-insp-control$="/animation/count-up-when-shown"] input[type="checkbox"]').first();
         await openParents(toggle);
         await toggle.setChecked(true, { force: true }); await p.waitForTimeout(400);
+        await revealNumber();
         await time.click(); await p.keyboard.press("ControlOrMeta+a"); for (const key of typed) { await p.keyboard.press(key); await p.waitForTimeout(150); } })());
       c.is("the box right after the last key", await stands(), typed);
       await p.waitForTimeout(1500);
@@ -236,14 +243,14 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
         return presses; };
       const pressed = Date.now(), presses = await within(25_000, "a press on another part", open9("Every step counts"));
       c.note(`the other part opened after ${presses} press(es), ${Date.now() - pressed} ms`);
-      await within(25_000, "back to the first", (async () => { await open9(part); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
+      await within(25_000, "back to the first", (async () => { await open9(part); await p.waitForTimeout(400); await tab(p, "Animation").click(); await revealNumber(); })());
       if (typed !== "-") c.is("the box on coming back", await stands(), typed);
       const sent = p.sent.length;
       await within(10_000, "Save", (async () => { await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]").filter({ visible: true }); await all.waitFor({ timeout: 4000 }).then(() => all.click(), () => {}); await p.waitForTimeout(3500); })());
       const saves = p.sent.slice(sent).filter(x => x.path.startsWith(`${API}/sections/${plain46}`) && !/check-save|preview/.test(x.path)).map(x => x.status);
       if (saves.some(x => x < 300)) {
         c.note("Save stored it");
-        await within(20_000, "a fresh load", (async () => { await go(p, at); await layers(p).filter({ hasText: part }).click(); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
+        await within(20_000, "a fresh load", (async () => { await go(p, at); await layers(p).filter({ hasText: part }).click(); await p.waitForTimeout(400); await tab(p, "Animation").click(); await revealNumber(); })());
         const kept = await stands(); c.note(`after a fresh load the box says '${kept}'`); if (typed !== "-") c.is("the box after a fresh load", kept, typed);
       } else {
         const said = (await within(5000, "reading the page", seen(p))).split("\n").filter(l => !before.includes(l) && l.split(" ").length > 3);

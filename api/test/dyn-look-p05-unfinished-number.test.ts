@@ -38,10 +38,19 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
       return box;
     }
     if (id.endsWith("/count-up-from")) {
+      // T115 moves the count value to a look row, while the switch
+      // stays in the original inspector. S0-0075 still writes count_up.from.
       await editor.tab("Animation");
+      const row = page.locator('[data-insp-entry="part-headline"] [data-insp-tab="Animation"] [data-look-key="motion.count.from"]');
+      await row.waitFor({ state: "attached" });
       const on = page.locator('[data-insp-control="part-headline/animation/count-up-when-shown"] input[type=checkbox]');
       await openParents(on);
       if (!await on.isChecked()) await on.locator("xpath=ancestor::label[1]").click();
+      expect(await on.isChecked()).toBe(true);
+      await openParents(row);
+      const from = row.locator('[data-look-input] input[type="number"]');
+      await from.waitFor();
+      return from;
     }
     const box = original.locator("input[data-insp-input]");
     await box.waitFor({ state: "attached" });

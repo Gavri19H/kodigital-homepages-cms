@@ -3,7 +3,9 @@ import type { Page } from "playwright";
 import { beforeEach, afterEach, expect, it } from "vitest";
 import { picture, plan, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
 
-const REFUSED = "Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks.";
+const BILLING = "Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks.";
+// T148 puts the refusal on the field. The API still explains the supported billing periods.
+const REFUSED = "Check this value and try again.";
 const B = plan(1, "Plan B", 4, 2499), A = plan(2, "Plan A", 1, 999), C = plan(3, "Plan C", 12, 5999), D = plan(4, "Plan D", 4, 3499);
 let rig: Rig, offer: Obj, page: Page;
 beforeEach(async () => {
@@ -103,19 +105,29 @@ it("row 3: a new plan with only name, price and price ID is saved, 4 weeks and r
 for (const name of ["Plan A", "Plan C"]) {
   it(`row 4: ${name} renewing into None is refused in plain words, and nothing is stored`, async () => {
     const before = JSON.stringify(await stored());
-    const sent: string[] = [], replies: string[] = [];
+    const sent: string[] = [], replies: { status: number; body: Obj }[] = [];
     page.on("request", req => {
       if (/PUT|PATCH|POST/.test(req.method()) && req.url().includes("/l8/offers")) sent.push(req.postData() ?? "");
     });
     page.on("response", async res => {
       if (/PUT|PATCH|POST/.test(res.request().method()) && res.url().includes("/l8/offers"))
-        replies.push(res.status() + " " + await res.text().catch(() => "unreadable"));
+        replies.push({ status: res.status(), body: await res.json().catch(() => ({})) });
     });
-    await (await more(name)).selectOption({ label: "None" });
+    const renewal = await more(name), index = await place(name);
+    await renewal.selectOption({ label: "None" });
     await save();
-    const words = page.getByText(REFUSED);
+    const words = page.getByText(REFUSED, { exact: true });
     try {
-      await expect.poll(async () => (await words.evaluateAll((all: Obj[]) => all.filter(el => el.checkVisibility({ visibilityProperty: true })))).length, { timeout: 8000 }).toBeGreaterThan(0);
+      await expect.poll(async () => {
+        const id = await renewal.getAttribute("aria-errormessage");
+        return words.evaluateAll((all: Obj[], errorId) => all.filter(el =>
+          el.id === errorId && el.checkVisibility({ visibilityProperty: true })).length, id);
+      }, { timeout: 8000 }).toBeGreaterThan(0);
+      expect(replies).toContainEqual({ status: 400, body: expect.objectContaining({
+        issues: expect.arrayContaining([expect.objectContaining({
+          path: `products[${index}].renews_into`, code: "invalid_value", message: expect.stringContaining(BILLING),
+        })]),
+      }) });
     } catch (error) {
       console.error(name, { sent, replies, alerts: await page.locator('[role=alert]:visible').allInnerTexts(), stored: await stored() });
       throw error;
