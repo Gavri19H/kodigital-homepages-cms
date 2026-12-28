@@ -148,7 +148,7 @@ const GROUPS: Setting[][] = [
   [at("Request", "live-address", "Live address", "endpoint_production", "https://partner.example/live"), at("Request", "test-address", "Test address", "endpoint_staging", "https://partner.example/test"), at("Request", "method", "Method", "request_method"), at("Request", "who-calls-the-partner", "Who calls the partner", "request_execution_mode")],
   [at("Request", "api-token-goes-in", "API token goes in", "api_token_placement"), at("Request", "header-or-link-name", "Header or link name", "api_token_param_name", "X-Mine"), at("Partner", "facebook-dataset-pixel-id", "Facebook dataset (pixel) ID", "clickout_meta_dataset_id", "1234567891"), at("Partner", "facebook-test-event-code", "Facebook test event code", "clickout_meta_test_event_code", "TEST123")],
   [{ name: "Facebook event", tab: "Partner", css: "#lg-edit-clickout-meta-event", column: "clickout_meta_event_name" }, at("Partner", "value-multiplier", "Value multiplier", "clickout_meta_value_multiplier", "2"), at("Partner", "fixed-value-per-click", "Fixed value per click", "clickout_meta_value", "3"), at("Partner", "send-a-facebook-event-on-every-click-of-this-offer", "Send a Facebook event on every click", "clickout_meta_conversion")],
-  [at("Partner", "offer-name", "Offer name", "offer_name", "Mine"), at("Partner", "partner", "Partner", "provider"), at("Partner", "tag", "Tag", "tag"), at("Partner", "activity", "Activity", "activity"), at("Partner", "vertical", "Vertical", "vertical")],
+  [at("Partner", "offer-name", "Offer name", "offer_name", "Mine"), at("Partner", "partner", "Partner", "provider", "Mine"), at("Partner", "tag", "Tag", "tag", "Mine"), at("Partner", "activity", "Activity", "activity", "Mine"), at("Partner", "vertical", "Vertical", "vertical", "Mine")],
 ];
 const START = { ...PRICED, conversion_tracking_method: "s2s_postback", cap_enabled: 1, cap_amount: 5, cap_timezone: "America/New_York", cap_count_by: "clicks", clickout_meta_conversion: 1, clickout_meta_dataset_id: "1234567890" };
 const stored = (d: Desk, s: Setting) => String(offer(d.w)[s.column] ?? "");
@@ -209,6 +209,8 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   });
 
   GROUPS.forEach((group, g) => desk("T370.2-2", `point 2: part ${g + 1}, ${group[0]!.name} to ${group.at(-1)!.name}`, width, START, async (that, d) => {
+    // Price currency: the server takes EUR only with a rate in the store (as in dyn-t312-2-refused.test.ts).
+    d.w.kit.database.prepare("INSERT OR REPLACE INTO leadgen_fx_rates (date, currency, usd_rate) VALUES (?, 'EUR', 1.1)").run(new Date().toISOString().slice(0, 10));
     for (const [i, s] of group.entries()) { if (i) await d.go(); await oneSetting(that, d, s, `Feed ${i + 1}`); }
   }));
 
