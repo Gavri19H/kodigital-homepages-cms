@@ -111,18 +111,21 @@ function island() {
   const { html, script } = page(inspector);
   const answer_maps = [{ question_id: "child" }];
   const blob = JSON.stringify({ public_id: view.public_id, revision: "rev-opened", content: view.content, answer_maps });
-  const document = miniDocument(html + `<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">${blob}</script>`);
+  const document = miniDocument(html + `<p id="lg-section-error" hidden></p><div data-studio-save-problems hidden></div><script id="lg-section-data" type="application/json">${blob}</script>`);
+  Object.assign(document, { activeElement: document.body });
   const mounts = Object.fromEntries(modules.map(mod => [mod.key, vi.fn()]));
   const testEngine = { select: vi.fn(), collect: vi.fn(record => ({ record, changed: false })) };
   const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(), runPreview = vi.fn();
   const deleteSelectedWithUndo = vi.fn(), computeIssues = vi.fn(() => ["issue"]);
-  const functions = ["cloneJson", "selectedNode", "findRef", "findRefIn", "selectComponent", "markDirty", "afterModelChange",
+  const functions = ["renderSaveProblems", "componentByProblemPath", "saveProblemFocusHandler", "clearChildren",
+    "cloneJson", "visibleRows", "nodeRowId", "clearNodeRow", "cleanupLayout", "selectedNode", "findRef", "findRefIn", "selectComponent", "markDirty", "afterModelChange",
     "addComponentAt", "insertRelative", "collectSection", "trimStr", "renderDirtyIndicator", "refusedLine"];
   const paint = ["applyCanvasDecoration", "renderBreadcrumb", "populateInspector", "renderInspectorMapping",
     "renderScopeHeader", "updateCanvasToolbar", "historyPush", "clearRefusal", "renderIssues", "renderMapsBanner",
     "renderMapsJobRiskBanner", "renderBoundChips", "updatePaletteBindItems", "renderBindBanner", "renderOverrideDecorations",
-    "scheduleCanvasRender", "renderSaveProblems", "renderZeroOffersWarning", "historyReset", "loadOffers"];
+    "scheduleCanvasRender", "renderZeroOffersWarning", "historyReset", "loadOffers"];
   let nextId = 0;
+  const location = {};
   const controls = runInNewContext(`(function () {
     ${between(script, "  var dataEl =", "  var componentSeeds =")}
     ${functions.map(name => islandFunction(script, name)).join("\n")}
@@ -131,13 +134,27 @@ function island() {
     ${script.slice(script.lastIndexOf("  runPreview();"), script.lastIndexOf("}());"))}
     return { api: window.__LG_INSPECTOR__, markDirty: markDirty, collectSection: collectSection };
   }())`, {
-    document, window: { location: {}, addEventListener() {} }, reopenQuery: () => "", mounts, testEngine, fetch, runPreview, computeIssues, deleteSelectedWithUndo,
+    document, window: { location, addEventListener() {} }, reopenQuery: () => "", mounts, testEngine, fetch, runPreview, computeIssues, deleteSelectedWithUndo,
     ...Object.fromEntries(paint.map(name => [name, vi.fn()])), selectedQuestionId: null, pendingInsert: null,
     confirmSaveMigrationLoss: () => true, isContainerType: (type: string) => type === "Stack", typeMeta: () => ({}),
     MAX_DEPTH: 4, bindForType: () => null, makeNode: (type: string) => ({ type, question_id: "new_" + ++nextId }),
   });
-  return { ...controls, studio: controls.api.studio, document, mounts, testEngine, fetch, runPreview, deleteSelectedWithUndo, answer_maps };
+  return { ...controls, studio: controls.api.studio, document, mounts, testEngine, fetch, runPreview, deleteSelectedWithUndo, answer_maps, location };
 }
+
+it("shows the save warning and stays open without exposing private diagnostics", async () => {
+  const ui = island();
+  const warning = { severity: "warning", scope: "component", path: "components[2]", message: "This Section has more than one Continue button — only the first one is shown. Remove the extra ones." };
+  ui.fetch.mockImplementationOnce(async (_, init) => studioPatchReply(view.public_id!, init, [
+    warning, { ...warning, path: "content.components[0].props.text", message: "ServerPrivateProblem".padEnd(200, "p") },
+  ]));
+  ui.document.getElementById("lg-section-save")!.click();
+  const box = ui.document.querySelector("[data-studio-save-problems]")!;
+  await vi.waitFor(() => expect(box.textContent).toContain(warning.message));
+  expect(box.hidden).toBe(false);
+  expect(box.textContent).not.toContain("ServerPrivate");
+  expect(ui.location).not.toHaveProperty("href");
+});
 
 it("mounts once after boot and uses the Studio insertion, removal and issue functions", () => {
   const ui = island(), studio = ui.studio;

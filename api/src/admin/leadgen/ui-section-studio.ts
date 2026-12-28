@@ -6342,8 +6342,14 @@ ${ENGINE_WAY_SCRIPT}
             }
             uncertainCreation = false;
             uncertainSection = null;
-            // Successful records may carry advisory text. The editor runs its own checks.
-            delete saved.problems;
+            // Successful saves carry operator warnings at section paths. The content.* diagnostics
+            // used for refused fields belong to the error handler only.
+            var warnings = Array.isArray(saved.problems) ? saved.problems.filter(function (problem) {
+              return problem && problem.severity === 'warning' && typeof problem.message === 'string' &&
+                typeof problem.path === 'string' && !problem.path.startsWith('content.');
+            }) : [];
+            if (warnings.length) saved.problems = warnings;
+            else delete saved.problems;
             delete saved.fields;
             acceptSection(saved, stored, attempt.form, draft, merged);
             return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
