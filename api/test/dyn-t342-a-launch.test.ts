@@ -1,0 +1,41 @@
+// @ts-nocheck -- see helpers/dyn-t342-a-launch.
+// T342.3: Launch, Status with the check open. From the page of the order alone; every case has a world of its own.
+import { describe, it, vi } from "vitest";
+import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { settle } from "./helpers/dyn-t249";
+import { LANDER, answer } from "./helpers/dyn-t272-kinds";
+import { LONG, readBar, rename } from "./helpers/dyn-t284";
+import { CLOSES, INK, OPENS, RED, TODAY, broken, errors, foldHead, launch, pressCheck, publish, read, refusalFaults, rowFaults, step, warned } from "./helpers/dyn-t342-a-launch";
+vi.setConfig({ testTimeout: 100_000 });
+const N = JSON.stringify, says = F => F.map(f => f.says), warnings = t => { const a = answer(t.r), W = [...a.lines.filter(l => l.level === "Warning").map(l => l.text), ...a.folds.map(f => f.text)], ids = new Set(a.folds.flatMap(f => f.ids.map(i => i.text))); return r => W.includes(r.text) || ids.has(r.text); };
+
+describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
+  it(`T342.3 line 1 toggle ${width}: Open check, Close check, by mouse, Space and Enter`, () => launch("launch-check", "line 1 toggle", width, async t => {
+    await warned(t); const look = async (label, open, focus) => { const v = await read(t.p), bad = []; if (v.toggle?.text !== (open ? CLOSES : OPENS)) bad.push(`the link reads ${N(v.toggle?.text ?? "nothing")}`); if (!!v.rows.length !== open) bad.push(`${v.rows.length} rows stand there`); if (v.toggle?.expanded !== String(open)) bad.push(`aria-expanded is ${v.toggle?.expanded}`); if (focus && !v.toggle?.focus) bad.push("the keyboard left the link"); step(t, label, open ? `open, ${CLOSES}` : `closed, ${OPENS}`, { toggle: v.toggle, rows: v.rows.length }, bad); };
+    await look("at first", false); for (const key of ["mouse", "Space", "Enter"]) for (const open of [true, false]) { if (key === "mouse") await pressCheck(t.p); else await t.p.keyboard.press(key); await settle(t.p); await look(`${key}, ${open ? "open" : "close"}`, open, true); }
+  }));
+  it(`T342.3 line 2 warning ${width}: the check with one warning`, () => launch("launch-check", "line 2 warning", width, async t => { await warned(t); await pressCheck(t.p); const v = await read(t.p); step(t, "the rows", "mark, words, arrow; the warning in its colour", v, says(rowFaults(v, r => r.text === LANDER))); }));
+  it(`T342.3 line 2 rows ${width}: every kind of row, the folds closed`, () => launch("launch-errors", "line 2 rows", width, async t => { await errors(t); const v = await read(t.p); step(t, "the rows", "every row its mark in one column, warnings in their colour, arrows at the end", v.rows.map(r => [r.text.slice(0, 22), r.colour, r.mark?.x, r.arrows]), says(rowFaults(v, warnings(t)))); }));
+  it(`T342.3 line 2 fold ${width}: a fold opened by mouse on its words, closed and opened by keyboard`, () => launch("launch-errors", "line 2 fold", width, async t => {
+    await errors(t); const { p } = t, name = answer(t.r).folds[1].text, ids = answer(t.r).folds[1].ids.length, h = foldHead(p, name);
+    for (const [key, open] of [["mouse", true], ["Enter", false], ["Space", true]]) { if (key === "mouse") await p.getByText(name, { exact: true }).filter({ visible: true }).click(); else await p.keyboard.press(key); await settle(p); const v = await read(p), i = v.rows.findIndex(r => r.text === name), under = v.rows.slice(i + 1), bad = [];
+      if (v.rows[i]?.open !== String(open) || under.length !== (open ? ids : 0)) bad.push(`${under.length} rows under it, open is ${v.rows[i]?.open}`); if (!await h.evaluate(e => e === document.activeElement || e.contains(document.activeElement))) bad.push("the keyboard left the fold");
+      if (open) bad.push(...[...new Set(says(rowFaults({ ...v, rows: v.rows.slice(i) }, warnings(t))).map(x => x.replace(/plan_\d+/, "plan_n")))].slice(0, 6)); step(t, key, open ? `open, ${ids} rows, each its mark and colour` : "closed", `${under.length} rows, ${N(under[0] ?? "").slice(0, 260)}`, bad); }
+  }));
+  it(`T342.3 line 3 auction ${width}: refused by the server itself: the version, its Fix, the refusal`, () => launch("launch-errors", "line 3 auction", width, async t => { const v = await broken(t, false); await auction(t, v, false); }));
+  it(`T342.3 line 3 second ${width}: version B is broken, A is open`, () => launch("launch-errors", "line 3 second", width, async t => { const v = await broken(t, true); await auction(t, v, true); }));
+  async function auction(t, v, second) {
+    const { p } = t, on = await publish(t), a = await read(p), row = a.rows.find(r => /auction/i.test(r.text)), bad = says(refusalFaults(a, width)); if (on) bad.push("West was published"); if (!row) bad.push("no row of the auction: " + N(a.rows.map(r => r.text)));
+    const names = row && (second ? new RegExp(`(version|variant)?\\s*\\b${v.label}\\b`) : new RegExp(`${v.name}|\\b(version|variant)\\s+${v.label}\\b`, "i")); if (row && (row.text === TODAY || !names.test(row.text))) bad.push(`${N(row.text)} doesn't name ${v.name}, version ${v.label}`); const fix = row?.links.filter(l => l.text === "Fix ›") ?? []; if (fix.length !== 1) bad.push(`${fix.length} times 'Fix ›' in it`);
+    step(t, "Publish with a missing auction", `not published, the row names ${v.name} ${v.label}, one Fix, the refusal ${width >= 1280 ? "beside Save" : "in its own row"}`, { row, refusal: a.refusal }, bad); if (!fix.length) return;
+    const at = p.locator("a, button").filter({ visible: true, hasText: /^\s*Fix ›\s*$/ }), i = await at.evaluateAll((L, y) => L.findIndex(e => { const r = e.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - y) < 8; }), row.top); await at.nth(i).click(); await p.waitForTimeout(1500); await settle(p);
+    const s = await p.evaluate(`(() => { const e = document.querySelector("#lg-auction-id"); if (!e) return null; const r = e.getBoundingClientRect(), names = [location.href]; for (let x = e; x; x = x.parentElement) for (const a of x.attributes) names.push(a.value); for (const x of document.querySelectorAll("select, input")) names.push(x.value); return { focus: e === document.activeElement, sight: e.checkVisibility() && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), version: names.some(x => x.includes(${N(v.public_id)})), url: location.pathname + location.search }; })()`), miss = [];
+    if (!s) miss.push("there is no box Auction"); else { if (!s.sight) miss.push("the box Auction isn't in sight"); if (!s.focus) miss.push("the keyboard isn't in the box Auction"); if (!s.version) miss.push(`nothing says that it is ${v.public_id}`); } step(t, "Fix", `the box Auction of version ${v.label} in sight, the keyboard in it`, s, miss);
+  }
+  it(`T342.3 line 4 name ${width}: a long funnel name cut on top has its title (right already)`, () => launch("launch-check", "line 4 name", width, async t => { await rename(t.t284, LONG); await readBar(t.t284, "the long name", LONG); }));
+  it(`T342.3 leave alone findings ${width}: which there are, their order and number, the finding stored before, Funnel status`, () => launch("launch-errors", "leave alone findings", width, async t => {
+    await errors(t); const v = await read(t.p), a = answer(t.r), want = [...a.lines, ...a.folds].map(x => x.text), now = v.rows.map(r => r.text), bad = []; if (N(now) !== N(want)) bad.push(`the rows are ${N(now)}`); if (v.state?.text !== "Blocked · 3 errors") bad.push(`Check says ${v.state?.text}`); const old = v.rows.find(r => r.text === TODAY); if (old?.links.length) bad.push("the finding without a name has a link");
+    for (const l of a.lines) { const r = v.rows.find(x => x.text === l.text), n = (l.fix ? 1 : 0) + (l.offer ? 1 : 0); if (r && r.links.length !== n) bad.push(`${N(l.text)} has ${r.links.length} links instead of ${n}`); if (l.level === "Error" && r && ![INK, RED].includes(r.colour)) bad.push(`the error ${N(l.text)} in ${r.colour}`); }
+    for (const s of ["Draft", "Active", "Archived"]) if (await t.p.getByText(s, { exact: true }).filter({ visible: true }).count() < 1) bad.push(`${s} is missing in Funnel status`); if (t.r.stored("West").on) bad.push("West was published"); step(t, "every finding", "the same rows in the same order", now.map(x => x.slice(0, 20)), bad);
+  }));
+});
