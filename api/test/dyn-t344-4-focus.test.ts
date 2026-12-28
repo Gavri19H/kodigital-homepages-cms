@@ -18,9 +18,14 @@ describe.each([390, 1280] as const)("%ipx", width => {
     expect(got, "the Save").toEqual({ status: [400], said: true });
     expect(await s.stored(), "nothing stored").toEqual(START);
     expect({ field: at.field, right: name.test(at.at), why: at.why, value: at.value }, "the cursor stands at " + at.at).toEqual({ field: true, right: true, why: "", value: "" });
+    expect(await mark(), "the refused box is marked, with its words under it in sight").toEqual({ marked: 1, here: true, words: true, inSight: true, under: true });
   }
+  /** On a phone the line under the bar leaves the screen, so the box itself says it (repair 1). */
+  const mark = () => p.evaluate(`(() => { const all = [...document.querySelectorAll('[aria-invalid="true"]')].filter(e => e.checkVisibility()), box = document.activeElement, line = document.getElementById(box.getAttribute("aria-errormessage") || ""), r = line && line.getBoundingClientRect(), b = box.getBoundingClientRect();
+    return { marked: all.length, here: all[0] === box, words: !!line && line.textContent.trim().length > 3, inSight: !!r && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, under: !!r && r.top >= b.bottom - 1 && r.top - b.bottom < 12 }; })()`);
   async function keeps(want: Partial<typeof START>) {
     expect(await s.save(SAVED), "the corrected Save").toEqual({ status: [200], said: true });
+    expect(await p.locator('[aria-invalid="true"]').filter({ visible: true }).count(), "the mark is gone").toBe(0);
     expect(await s.stored(), "stored").toEqual({ ...START, ...want });
     await s.open();
   }

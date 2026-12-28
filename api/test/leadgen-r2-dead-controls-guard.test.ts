@@ -2616,6 +2616,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.row_height_px",
       "progress.row_margin_top_px",
       "progress.row_padding_px",
+      "progress.show_step_names",
       "progress.width_desktop_px",
       "template",
       "trust_strip.mobile",
