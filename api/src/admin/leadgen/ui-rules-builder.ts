@@ -4804,7 +4804,7 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
   function duplicateRule(rule) {
     var pub = rule.public_id, variant = currentVariantPub, before = copied[pub];
     var mark = copying[pub];
-    if (mark && (!mark.visit || mark.visit === pressed)) { return; }
+    if (mark && mark.visit === pressed) { return; }
     mark = copying[pub] = { visit: pressed };
     (!before ? sendCopy(rule, variant) : readFirst().then(function (items) {
       if (!items || variant !== currentVariantPub || mark.visit !== pressed) { return; }
