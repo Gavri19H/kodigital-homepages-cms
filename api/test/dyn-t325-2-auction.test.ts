@@ -63,10 +63,14 @@ const THEN: Then[] = [
     shows: async p => (await p.locator("#lg-bk-form [data-bk-share-pct]").filter({ visible: true }).evaluateAll((es: any[]) => es.map(e => e.value))).join("/") === "30/70", mine: w => owners(w).name },
   { name: "a share's settings, then again", at: shareSettings, reset: async w => { await three(w); w.s.db.prepare("UPDATE leadgen_auction_bucket_shares SET floor_value = 10, show_at_most = 5").run(); }, first: w => w.rows("SELECT floor_value FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)), there: rename, theirs: w => owners(w).name,
     one: async p => { await p.locator("#lg-s-floor-value").fill("33"); await saveTop(p); }, two: p => p.locator("#lg-s-show").fill("4"), save: saveTop, after: true, shows: async (p, w) => (await p.locator("[data-share-crumb]").innerText()).includes(String(owners(w).name)), mine: w => w.rows("SELECT show_at_most FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)) }];
-/** Ruling 18 for presses on a bucket that are stored. */
-const bucketFocus = async (width: number, add: (what: string, bad: unknown) => void) => { await three(w); for (const id of list(w).slice(0, 3).map(b => b.public_id)) await w.s.send("PATCH", `${auction(w)}/buckets/${id}`, { enabled: true });
-  const x = await open(w, width, edit(w)); try { await tab("Who goes where")(x.p); for (const what of [/^↓$/, /^Turn off$/]) { const was = JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id")); await hit(x.p, what); await yes(x.p, /^(Yes|Turn off|Disable|Switch off)/); await rest(x.p); await rest(x.p);
-    add(`SET-UP: ${what} is stored`, JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id")) !== was); add(`${what}, the focus`, await onPressed(x.p)); } } finally { await x.p.close(); } };
+/** Decision 26: the focus is asked after a refused or an unanswered press on a bucket; after a stored one, which reloads the page, it is only printed. */
+const bucketFocus = async (width: number, add: (what: string, bad: unknown) => void, step: (what: string, go: () => Promise<unknown>) => Promise<void>) => { const now = () => JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id"));
+  for (const what of [/^↓$/, /^Turn off$/]) for (const way of ["refused", "lost", "right"] as const) await step(`${what}, ${way}`, async () => {
+    await three(w); for (const id of list(w).slice(0, 3).map(b => b.public_id)) await w.s.send("PATCH", `${auction(w)}/buckets/${id}`, { enabled: true });
+    const x = await open(w, width, edit(w)); try { await tab("Who goes where")(x.p); const was = now(), from = x.a.asked.length; x.a.way = way; await hit(x.p, what); await yes(x.p, /^(Yes|Turn off|Disable|Switch off)/); await rest(x.p); await rest(x.p);
+      if (way === "refused") { add(`SET-UP: ${what} is refused`, x.a.asked.slice(from).some(q => q.status === 422)); add(`SET-UP: ${what} stores nothing`, now() === was); } else add(`SET-UP: ${what} is stored, ${way}`, now() !== was);
+      const off = await onPressed(x.p); if (way === "right") { note("focus.txt", `${width} ${what}, stored | ${off || "on the button pressed"}`); console.log(`FOCUS ${width} ${what}, stored (not asked): ${off || "on the button pressed"}`); } else add(`${what}, ${way}, the focus`, off);
+    } finally { await x.p.close(); } }); };
 
 for (const width of [390, 1280]) describe(width + "px", () => {
   it("opens every screen of the auction", () => trial("open auction " + width, async (_add, step) => {
@@ -86,6 +90,6 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   for (const r of ROWS) it("older window: " + r.name, () => trial(`older ${r.name} ${width}`, (add, step) => older(w, width, r, add, step)), 170_000);
   for (const r of [settings, bucket, look]) it("lost answers: " + r.name, () => trial(`lost ${r.name} ${width}`, (add, step) => lost(w, width, r, add, step)), 170_000);
   for (const x of THEN) for (const other of [true, false]) it(`lost, then another press: ${x.name}${other ? ", another window between" : ""}`, () => trial(`then ${x.name}${other ? ", another window" : ""} ${width}`, (add, step) => lostThen(w, width, x, other, add, step)), 170_000);
-  it("focus: a bucket's buttons, stored", () => trial("focus bucket " + width, add => bucketFocus(width, add)), 170_000);
+  it("focus: a bucket's buttons, stored", () => trial("focus bucket " + width, (add, step) => bucketFocus(width, add, step)), 170_000);
   it("the same moment: settings", () => trial("moment settings " + width, add => together(w, width, settings, add)), 170_000);
 });
