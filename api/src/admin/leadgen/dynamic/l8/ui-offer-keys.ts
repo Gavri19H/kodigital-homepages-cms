@@ -28,7 +28,7 @@ export async function renderOfferKeys(db: D1Database, { id, provider, mode }: Of
     <div data-l8-key-rows>${rows}
       <div class="l8-entry">
         <h3 id="l8-id-heading">ID check</h3>
-        <div class="table-wrapper"><table class="${v2 ? "one-table" : "table"}" data-l8-id-check aria-labelledby="l8-id-heading">
+        <div class="table-wrapper"><table class="table" data-l8-id-check aria-labelledby="l8-id-heading">
           <thead><tr><th scope="col">Plan or price list</th><th scope="col">ID</th><th scope="col">Found as</th></tr></thead>
           <tbody></tbody>
         </table></div>
