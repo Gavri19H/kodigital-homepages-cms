@@ -369,7 +369,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             let moved = button && button.getAttribute("aria-pressed") !== "true";
             if (moved) button.click();
             // What an older field's Reset does; not every part's field has that button.
-            else if (!button) moved = doc.defaultView.__LG_INSPECTOR__.clearPaths(["layout.align"], undefined, field.dataset.inspControl);
+            else if (!button) return;
             if (!held) return;
             if (moved) data.join?.(); // an older choice in the look would win: it goes in the same Undo step
             held.click();
