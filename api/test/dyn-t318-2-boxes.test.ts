@@ -18,28 +18,31 @@ const trial = (w: Boxes, key: string, width: W, f: (p: Ed, one: Own, bad: (t: st
 const does = (v: Visit, far: Visit) => far.before <= .02 && far.seen >= .98 ? "On scroll" : v.soon >= .98 ? "With screen" : v.seen >= .98 ? "later" : "never seen";
 const OLD = { "motion.in.start": "after_prev", "motion.in.delay_ms": 700 };
 /** Another setting of the part, for a Save that has nothing to do with Starts. */
-const OTHER = { car: ["part-car/animation/when-the-answer-is-wrong", "None"], contact: ["part-contact/style/direction", "Side by side"] } as const;
+const OTHER = { car: ["part-car/animation/when-the-answer-is-wrong", "None"], contact: ["part-contact/animation/when-the-answer-is-wrong", "None"] } as const;
 
 for (const part of ["car", "contact"] as const) describe(part === "car" ? "Car" : "Contact", () => {
   const of = CASES.find(c => c.key === part)!, make = (what: string, width: W, rows: Case["rows"] = []): Case => ({ ...of, key: `${part}-${what}-${width}`, act: "none", rows, set: part === "car" ? undefined : of.set }); // the fixture's own Car
-  const direction = of.rows.filter(r => r.name === "Direction");
-  const cases = WIDTHS.flatMap(k => [make("start", k), make("old", k), ...direction.length ? [make("direction", k, direction)] : []]); let w: Boxes;
+  // Contact ‘Direction’ is given back to S0: in the page's 320 px column the boxes wrap, so Side by side only makes them narrower. Its row stays in the table.
+  const direction: Case["rows"] = [];
+  // Each group is a trial with a section of its own: the four together outlast a run. With screen needs a start before it, else there is nothing to save.
+  const STEPS = [TABLE.slice(0, 1), TABLE.slice(1, 3), TABLE.slice(3)];
+  const cases = WIDTHS.flatMap(k => [...STEPS.map((_, i) => make("start" + i, k)), make("old", k), ...direction.length ? [make("direction", k, direction)] : []]); let w: Boxes;
   beforeAll(async () => { w = await boxes(cases); }, 240_000);
   afterAll(async () => { await w?.close(); }, 60_000);
   for (const width of WIDTHS) {
-    it.concurrent(`T318.3 line 1 ${of.part}: Starts and Wait at ${width}, unset and each choice`, () => trial(w, `${part}-start-${width}`, width, async (p, one, bad) => {
+    for (const [i, steps] of STEPS.entries()) it.concurrent(`T318.3 line 1 ${of.part}: Starts and Wait at ${width}, unset, ${steps.map(s => s.starts).join(", ")}`, () => trial(w, `${part}-start${i}-${width}`, width, async (p, one, bad) => {
       const was = node(w, one), [near, far] = await Promise.all([arrive(w, one, width), arrive(w, one, width, { far: true })]);
       await animation(p, one.q); await timing(p); const row = await readRow(p), d = does(near, far), as = /After previous|At time/.test(row.picked) ? "later" : row.picked;
       if (as !== d) bad(`saved without Starts, the panel names "${row.picked || "nothing"}", the visitor's page starts it "${d}" (0.7 s: ${near.soon}, end ${near.seen}, unscrolled ${far.before})`);
-      if (part === "car") { await toPanel(p); await picture(p as never, "car-panel").catch(e => bad(`car-panel: ${short(e)}`)); }
-      for (const s of TABLE) {
+      if (part === "car" && !i) { await toPanel(p); await picture(p as never, "car-panel").catch(e => bad(`car-panel: ${short(e)}`)); }
+      for (const s of steps) {
         const own = { ...s, only: undefined }, tell = (t: string) => bad(`${s.starts}, ${s.wait}: ${t}`);
         try {
           await choose(p, s.starts); if ((await readRow(p)).value !== s.wait) await type(p, s.wait);
           await quiet(p); await save(p as never); const kept = differ(was, node(w, one)), ends = kept.map(k => k.split(":")[0]!.split(".").pop());
           // Stored once; ‘With screen’ with Wait 0 leaves the part as it was.
           if (s.comes === "stands" ? kept.length : !kept.length || kept.length > 2 || new Set(ends).size !== ends.length) tell(`the store changed at ${kept.join("; ") || "no place"}`);
-          note(`trial | ${part}-start-${width} | ${s.starts}, ${s.wait} stored: ${kept.join("; ") || "nothing"}`);
+          note(`trial | ${part}-start${i}-${width} | ${s.starts}, ${s.wait} stored: ${kept.join("; ") || "nothing"}`);
           await reload(p); await animation(p, one.q);
           for (const t of wrongLine(await readLine(p), own)) tell("after the reload " + t);
           await timing(p); const r = await readRow(p); for (const t of [...wrongStarts(r, own), ...wrongWait(r, own)]) tell("after the reload " + t);
@@ -54,6 +57,9 @@ for (const part of ["car", "contact"] as const) describe(part === "car" ? "Car" 
         const [id, choice] = OTHER[part]; await put(p, one, id, choice); await quiet(p); const was = node(w, one); await save(p as never);
         if (held() !== 2) bad(`saved with another change, the old start is ${JSON.stringify(node(w, one).look?.input)}`); if (!differ(was, node(w, one)).length) bad("test: the other change was not stored");
         await reload(p); await animation(p, one.q); await timing(p); const r = await readRow(p); note(`trial | ${key} | the panel names ${r.picked || "nothing"} with ${r.value}`);
+        // What the panel names is what the visitor gets, also for a start that an earlier editor stored.
+        const [near, far] = await Promise.all([arrive(w, one, width), arrive(w, one, width, { far: true })]), gets = does(near, far), says = /After previous|At time/.test(r.picked) ? "later" : r.picked;
+        if (says !== gets) bad(`an old start: the panel names "${r.picked || "nothing"}, ${r.value}", the visitor's page starts it "${gets}" (0.7 s: ${near.soon}, end ${near.seen})`);
         await choose(p, "On scroll"); await quiet(p); await save(p as never); if (any().length) bad(`a new Starts saved, the old one is still there: ${any().join(", ")}`);
         const v = await arrive(w, one, width, { far: true }); if (v.before > .02 || v.seen < .98) bad(`On scroll chosen anew, the visitor sees it ${v.before} unscrolled, ${v.seen} scrolled to`);
       });
