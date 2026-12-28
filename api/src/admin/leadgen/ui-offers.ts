@@ -3326,6 +3326,25 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     // The version of the stored offer this page has read. A Save of the whole form sends it back and takes the next.
     var offerTag = root.getAttribute('data-offer-tag') || '';
     var lostOffers = []; // whole forms sent without an answer: they may be stored
+    var statusRead = root.getAttribute('data-offer-status'); // as stored, by all this page knows
+    var archivedOver = null; // an Archive got no answer: what the form's Status said then
+    // Who stays on the page sees the stored state, and the page form never sends the old one again.
+    saveBtn.lgArchived = function () {
+      var panel = window.__LG_INSPECTOR__;
+      if (panel && panel.tookOffer) { panel.tookOffer({ status: 1 }, { status: 'archived' }); }
+      document.getElementById('lg-edit-status').value = 'archived';
+      if (panel && panel.overtake) {
+        panel.overtake('lead-offer', 'status', 'archived');
+        panel.refreshChanges(true);
+      }
+    };
+    saveBtn.lgArchiveSent = function () { return { status: 'archived', read: { status: statusRead } }; };
+    saveBtn.lgArchiveLost = function (sent) {
+      var panel = window.__LG_INSPECTOR__;
+      archivedOver = fieldValue('status');
+      saveBtn.lgAlone(sent);
+      if (panel && panel.unsureOffer) { panel.unsureOffer({ status: 'archived' }); }
+    };
     var sendOffer = function (body, again) {
       var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
       if (offerTag) { headers['If-Match'] = offerTag; }
@@ -3335,7 +3354,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
       }).then(function (res) {
         if (res.status >= 500 || (res.ok && !res.body)) { throw new Error('no answer'); }
         if (res.ok) {
-          lostOffers = []; offerTag = res.body.etag || offerTag;
+          lostOffers = []; offerTag = res.body.etag || offerTag; statusRead = res.body.status || statusRead;
           var settings = window.__LG_INSPECTOR__;
           if (settings && settings.tookOffer) { settings.tookOffer(body, res.body); }
         }
@@ -3344,12 +3363,19 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         // Stored is still what this page knows, only written anew since (a setting alone, What it sends): once more.
         if (res.status !== 412 || !res.body || !res.body.moved || again > 3) { return res; }
         offerTag = res.body.etag;
+        // This page's Archive was stored: the state that stood in the form at that press doesn't undo it.
+        if (res.body.status === 'archived' && body.status === archivedOver) {
+          body.status = 'archived';
+          saveBtn.lgArchived();
+        }
         return sendOffer(body, (again || 0) + 1);
       });
     };
     // A setting stored alone (native-host.ts), or Archive: only when nobody else changed the offer before it.
     // The part before the dot is the contents (numberedTag).
     saveBtn.lgTook = function (answer, sent) {
+      if (answer && answer.status) { statusRead = answer.status; }
+      if (answer && answer.status === 'archived' && fieldValue('status') === archivedOver) { saveBtn.lgArchived(); }
       if (answer && answer.etag && answer.etag_before && answer.etag_before.split('.')[0] === offerTag.split('.')[0]) {
         offerTag = answer.etag;
         lostOffers = lostOffers.filter(function (was) { return !was.read; });
@@ -3462,19 +3488,14 @@ ${builder ? "        return notStored('Save not confirmed. Try again.');\n" : ` 
     archiveBtn.addEventListener('click', function () {
       var name = root.getAttribute('data-offer-name') || 'this offer';
       if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the Partner tab.')) { return; }
-      ${builder ? `fetch(apiUrl, { method: 'DELETE', credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json' }, ${JSON.stringify(LOOK_VERSION)}) }).then(function (r) {
+      ${builder ? `var sent = saveBtn.lgArchiveSent();
+      fetch(apiUrl, { method: 'DELETE', credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json' }, ${JSON.stringify(LOOK_VERSION)}) }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
       })` : "getJson('DELETE', apiUrl)"}.then(function (res) {
         if (res.ok) {
           dirty = false;
-${builder ? `          if (saveBtn && saveBtn.lgTook) { saveBtn.lgTook(res.body); }
-          if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.tookOffer) { window.__LG_INSPECTOR__.tookOffer({ status: 1 }, { status: 'archived' }); }
-          // Who stays on the page sees the stored state, and the page form never sends the old one again.
-          document.getElementById('lg-edit-status').value = 'archived';
-          if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.overtake) {
-            window.__LG_INSPECTOR__.overtake('lead-offer', 'status', 'archived');
-            window.__LG_INSPECTOR__.refreshChanges(true);
-          }
+${builder ? `          saveBtn.lgTook(res.body, sent);
+          saveBtn.lgArchived();
           // The menu closed under the focus: back to its button, as at Escape.
           var opener = document.querySelector('.offer-head .builder-context>summary');
           if (opener && (!document.activeElement || document.activeElement === document.body)) { opener.focus({ preventScroll: true }); }
@@ -3482,9 +3503,9 @@ ${builder ? `          if (saveBtn && saveBtn.lgTook) { saveBtn.lgTook(res.body)
           window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return;
         }
-        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
       }).catch(function () {
-        window.showToast('Failed to archive offer', 'error');
+${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('Failed to archive offer', 'error');
       });
     });
   }
@@ -4003,7 +4024,7 @@ interface EditorPageData {
 function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: NativeOfferHost): string {
   const o = data.offer;
   const content = `${renderLeadgenTabs("offers")}
-<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}"${native ? ` data-version-tag="${escapeHtml(native.versionTag)}" data-offer-tag="${escapeHtml(native.offerTag)}"` : ""}>
+<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}"${native ? ` data-version-tag="${escapeHtml(native.versionTag)}" data-offer-status="${escapeHtml(o.status)}" data-offer-tag="${escapeHtml(native.offerTag)}"` : ""}>
   <div class="lg-editor-head">
     <a href="/admin/leadgen/offers" class="btn btn-outline">&#8592; Offers</a>
     <h2 class="lg-editor-title">${escapeHtml(o.offer_name)}</h2>
@@ -4189,9 +4210,6 @@ const PAYLOAD_LONG_TEXT_STYLES = `
   }
   [data-builder] #lg-offer-editor :is(.lg-pb-editor-actions,[data-insp-control="scr-lead-offer/what-it-sends/save"] .lg-insp-buttons){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   [data-builder] #lg-offer-editor [data-insp-control="scr-lead-offer/what-it-sends/save"] .lg-insp-buttons>:first-child{grid-column:1/-1}
-  [data-builder] #lg-offer-editor .lg-pb-test-chip{flex-wrap:nowrap;
-    &>button{flex:none}
-  }
 }
 `;
 interface NativeOfferHost { versionTag: string; offerTag: string; host: string; list: string; styles: string; scripts: string }
