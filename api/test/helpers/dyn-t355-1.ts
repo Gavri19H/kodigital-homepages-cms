@@ -49,33 +49,39 @@ export const visitorPage = (w: World) => pages.get(w)!;
 export async function shoot(w: World, name: string) { if (!DIR) return; mkdirSync(DIR, { recursive: true }); const wide = w.page.viewportSize()!.width; await w.page.screenshot({ path: join(DIR, `tpl-${name}-panel-${wide}.png`) }); const v = pages.get(w); if (v) await v.screenshot({ path: join(DIR, `tpl-${name}-visitor-${wide}.png`), fullPage: true }); }
 
 // ---- the six settings ----
-export interface Setting { id: string; screen: string; pic: string; name: string; opts: string[]; path: RegExp; draws(s: Seen): string; part: "text" | "foot" | "rest" | "bg" | "image"; colour?: boolean; side?: boolean; follows?: string; /** Saved before, in each form: the frame, the looks, and the choice they mean. */ forms: [string, (frame: any, looks: any) => void, string][] }
+export interface Setting { id: string; screen: string; pic: string; name: string; opts: string[]; path: RegExp; draws(s: Seen): string; part: "text" | "foot" | "rest" | "bg" | "image"; colour?: boolean; side?: boolean; follows?: string; /** What the panel says while it follows the theme, when that is another word than the choice to press. */ rest?: string; /** What a new choice stores. */ values?: Record<string, string>; /** The new choices tried on a funnel saved before: each draws differently on this stage. */ next?: string[]; /** Saved before, in each form: the frame, the looks, and the choice they mean. */ forms: [string, (frame: any, looks: any) => void, string][] }
 const NAMES = ["Brand", "Second brand", "Accent", "Success", "Error", "Page", "Card", "Soft fill", "Border", "Text", "Muted text", "Button", "Button text", "Second button"], SIDES = ["Left", "Centre", "Right"], SIZES = ["Small", "Medium", "Large", "Extra large"];
 const sided = (looks: any, el: string, v: string) => { looks[el] = { ...looks[el], "place.frame_align": { items: { 0: v } } }; };
 export const SETTINGS: Setting[] = [
-  { id: "T355.1-1", screen: "Background", pic: "background", name: "Colour", opts: NAMES, path: /^background\.role$/, draws: s => s.bg, part: "bg", colour: true, follows: "Theme: Page", forms: [["background.role", f => { f.background = { ...f.background, role: "success" }; }, "Success"], ["background.role, an own colour", f => { f.background = { ...f.background, role: "own_3a7bd5" }; }, OWN]] },
-  { id: "T355.1-2", screen: "Free text", pic: "text", name: "Text colour", opts: NAMES, path: /free_text\.0\.typography\.colou?r|body_text.*colou?r/, draws: s => s.text, part: "text", colour: true, follows: "Theme", forms: [["free_text.0.typography.color", f => { f.free_text[0].typography = { color: "success" }; }, "Success"]] },
+  { id: "T355.1-1", screen: "Background", pic: "background", name: "Colour", opts: NAMES, path: /^background\.role$/, draws: s => s.bg, part: "bg", colour: true, follows: "Theme: Page", rest: "Page", next: ["Error", "Accent"], forms: [["background.role", f => { f.background = { ...f.background, role: "success" }; }, "Success"], ["background.role, an own colour", f => { f.background = { ...f.background, role: "own_3a7bd5" }; }, OWN]] },
+  { id: "T355.1-2", screen: "Free text", pic: "text", name: "Text colour", opts: NAMES, path: /free_text\.0\.typography\.colou?r|body_text.*colou?r/, draws: s => s.text, part: "text", colour: true, follows: "Theme", next: ["Error", "Accent"], forms: [["free_text.0.typography.color", f => { f.free_text[0].typography = { color: "success" }; }, "Success"]] },
   { id: "T355.1-3", screen: "Free text", pic: "text", name: "Text size", opts: SIZES, path: /free_text\.0\.typography\.size|body_text.*size/, draws: s => s.size, part: "text", follows: "Theme", forms: [["free_text.0.typography.size", f => { f.free_text[0].typography = { size: "l" }; }, "Large"]] },
   { id: "T355.1-4", screen: "Free text", pic: "text", name: "Alignment", opts: SIDES, path: /free_text\.0\.align$|body_text.*frame_align/, draws: s => s.textSide, part: "text", side: true, forms: [["free_text.0.align", (f, l) => { f.free_text[0].align = "right"; delete l.body_text; }, "Right"], ["body_text.place.frame_align.items", (f, l) => { delete f.free_text[0].align; sided(l, "body_text", "right"); }, "Right"]] },
-  { id: "T355.1-5", screen: "Images", pic: "images", name: "Alignment", opts: SIDES, path: /images\.0\.align$|frame_image.*frame_align/, draws: s => s.imageSide, part: "image", side: true, forms: [["images.0.align", (f, l) => { f.images[0].align = "right"; delete l.frame_image; }, "Right"], ["frame_image.place.frame_align.items", (f, l) => { delete f.images[0].align; sided(l, "frame_image", "right"); }, "Right"]] },
+  { id: "T355.1-5", screen: "Images", pic: "images", name: "Alignment", opts: SIDES, path: /images\.0\.align$/, draws: s => s.imageSide, part: "image", side: true, values: { Left: "at_left", Centre: "center", Right: "at_right" }, next: ["Right", "Left"],
+    // Decided: an image saved before (left, right or none) was always drawn in the centre and stays there, and the panel says so. The look's own form, frame_image.place.frame_align, isn't tried: nothing in the product writes it for an image.
+    forms: [["images.0.align left", f => { f.images[0].align = "left"; }, "Centre"], ["images.0.align right", f => { f.images[0].align = "right"; }, "Centre"], ["images.0 without align", f => { delete f.images[0].align; }, "Centre"]] },
   { id: "T355.1-6", screen: "Footer", pic: "footer", name: "Text size", opts: SIZES, path: /^footer\.typography_scope\.size$/, draws: s => s.foot, part: "foot", forms: [["footer.typography_scope.size", f => { f.footer = { ...f.footer, enabled: true, typography_scope: { size: "xl" } }; }, "Extra large"]] },
 ];
 const find = (w: World, s: Setting) => control(w.page, new RegExp(`^${s.name}$`), /choice|list|colour/);
 export async function panelSays(w: World, s: Setting): Promise<string> { const c = await find(w, s), said = reads(c); return s.colour && !s.opts.includes(said) && said !== s.follows ? (await ownBox(w, s.name) || said).toLowerCase() : said; }
+const says = (s: Setting, option: string) => option === s.follows ? s.rest ?? option : option;
 export async function choose(w: World, s: Setting, option: string) { if (option.startsWith("#")) await own(w, s.name, option); else await pick(w, await find(w, s), new RegExp(`^${option}$`)); }
 
 /** Everything known after a Save (or a reload), and what is wrong with it. */
 export interface State { panel: string; store: Record<string, string>; canvas: Seen; visitor: Seen }
 export async function look(w: World, s: Setting, v?: Seen): Promise<State> { const seen = v ?? await visit(w), canvas = await until(w.page, () => preview(w), c => s.draws(c) === s.draws(seen), 5000); return { panel: await panelSays(w, s), store: stored(w), canvas, visitor: seen }; }
-export function faults(s: Setting, option: string, now: State, was: State): string[] {
+export function faults(s: Setting, option: string, now: State, was: State, old = false): string[] {
   const out: string[] = [], mine = Object.keys(now.store).filter(k => s.path.test(k)), bare = (x: Record<string, string>) => JSON.stringify(Object.entries(x).filter(([k]) => !s.path.test(k)).sort());
-  if (now.panel !== option) out.push(`panel says ${now.panel}`);
-  if (option === s.follows ? mine.length : mine.length !== 1) out.push(`stored ${mine.length} times: ${mine.map(k => k + "=" + now.store[k]).join(", ")}`);
+  if (now.panel !== says(s, option)) out.push(`panel says ${now.panel}`);
+  if (old ? mine.length > 1 : option === s.follows ? mine.length : mine.length !== 1) out.push(`stored ${mine.length} times: ${mine.map(k => k + "=" + now.store[k]).join(", ")}`);
+  if (!old && s.values && mine.length === 1 && now.store[mine[0]!] !== JSON.stringify(s.values[option])) out.push(`stored as ${now.store[mine[0]!]} instead of ${s.values[option]}`);
   if (bare(now.store) !== bare(was.store)) out.push("something else is stored: " + [...new Set([...Object.keys(now.store), ...Object.keys(was.store)])].filter(k => !s.path.test(k) && now.store[k] !== was.store[k]).join(", "));
   if (s.draws(now.canvas) !== s.draws(now.visitor)) out.push(`preview draws ${s.draws(now.canvas)}, visitor ${s.draws(now.visitor)}`);
   for (const [who, a, b] of [["preview", now.canvas, was.canvas], ["visitor", now.visitor, was.visitor]] as const) {
     if (s.side && s.draws(a) !== option.toLowerCase()) out.push(`${who} stands ${s.draws(a)} ${JSON.stringify(s.part === "image" ? a.imageAt : a.textAt)}`);
-    if (option.startsWith("#") && s.draws(a) !== OWN_RGB) out.push(`${who} draws ${s.draws(a)} for ${option}`);
+    // A Background colour saved before isn't drawn on phones, on purpose: that funnel keeps its drawing. A new pick is drawn at each width.
+    const phone = old && s.part === "bg" && a.wide < 800, want = phone ? "none" : s.colour && option !== s.follows ? option.startsWith("#") ? OWN_RGB : THEME[option] : undefined;
+    if (want && s.draws(a) !== want) out.push(`${who} draws ${s.draws(a)} instead of ${want}`);
     if (option === s.follows && s.draws(a) !== s.draws(b)) out.push(`${who} draws ${s.draws(a)}, before ${s.draws(b)}`);
     for (const k of ["text", "foot", "rest"]) if (k !== s.part && a.others[k] !== b.others[k]) out.push(`${who}: ${k} changed too: ${a.others[k]!.slice(0, 200)} / before ${b.others[k]!.slice(0, 200)}`);
     if (s.part !== "bg" && a.bg !== b.bg) out.push(`${who}: the background changed too`);
@@ -89,25 +95,25 @@ export const note = (s: Setting, wide: number, x: unknown) => process.stdout.wri
 export const rows = (s: Setting, width: number) => describe(`${width}px`, () => {
   it(`${s.id} ${width} each choice of ${s.name} in ${s.screen}: panel, preview, visitor, store, reload, and back`, { timeout: 540_000 }, () => inWorld(width, {}, async w => {
     await stage(w); await open(w, s.screen); const was = await look(w, s), drawn: Record<string, string> = {}, out: string[] = [];
-    if (s.follows && was.panel !== s.follows) out.push("before any press the panel says " + was.panel);
+    if (s.follows && was.panel !== says(s, s.follows)) out.push("before any press the panel says " + was.panel);
     for (const option of [...s.opts, ...(s.colour ? [OWN] : []), ...(s.follows ? [s.follows] : [s.opts[0]!])]) {
-      const again = option in drawn; await choose(w, s, option); const pressed = await panelSays(w, s); if (pressed !== option) out.push(`${option}: right after the press the panel says ${pressed}`); await save(w);
+      const again = option in drawn; await choose(w, s, option); const pressed = await panelSays(w, s); if (pressed !== says(s, option)) out.push(`${option}: right after the press the panel says ${pressed}`); await save(w);
       const now = await look(w, s); out.push(...faults(s, option, now, was).map(f => `${option}: ${f}`)); if (again && drawn[option] !== s.draws(now.visitor)) out.push(`${option} the second time draws ${s.draws(now.visitor)}`); if (option !== s.follows) drawn[option] = s.draws(now.visitor);
       if ([s.opts[2], OWN].includes(option)) await shoot(w, `${s.pic}-${s.name.toLowerCase().replace(" ", "-")}-${option.replace("#", "own-").toLowerCase().replace(" ", "-")}`);
       await enter(w); await open(w, s.screen); const later = await look(w, s, now.visitor); out.push(...faults(s, option, later, was).map(f => `${option}, reloaded: ${f}`)); if (JSON.stringify(later.store) !== JSON.stringify(now.store)) out.push(`${option}: the store changed by the reload`);
     }
     note(s, width, { before: s.draws(was.visitor), wide: [was.canvas.wide, was.visitor.wide], drawn }); const same = alike(drawn); if (same.length) { note(s, width, "alike: " + same.join("; ")); if (!s.colour) out.push("alike: " + same.join("; ")); }
-    if (s.colour) for (const [k, v] of Object.entries(drawn)) if (THEME[k] && v !== THEME[k]) out.push(`${k} draws ${v}, the theme's is ${THEME[k]}`);
     expect(out, out.join("\n")).toEqual([]);
   }));
   for (const [form, seed, means] of s.forms) it(`${s.id} ${width} saved before as ${form}: named, kept by another Save, replaced by a new choice`, { timeout: 120_000 }, () => inWorld(width, {}, async w => {
     const out: string[] = [], db = w.kit.database, others = () => JSON.stringify(db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id <> ? ORDER BY id").all(w.funnel)); await stage(w);
     const r = w.row(), frame = r.frame as any, theme = (r.theme ?? {}) as any; theme.looks ??= {}; seed(frame, theme.looks); db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?").run(JSON.stringify(frame), JSON.stringify(theme), w.funnel);
-    await enter(w); await open(w, s.screen); const was = await look(w, s), foreign = others(); out.push(...faults(s, means, was, was)); note(s, width, { form, panel: was.panel, preview: s.draws(was.canvas), visitor: s.draws(was.visitor) });
+    await enter(w); await open(w, s.screen); const was = await look(w, s), foreign = others(); out.push(...faults(s, means, was, was, true)); note(s, width, { form, panel: was.panel, preview: s.draws(was.canvas), visitor: s.draws(was.visitor) });
     const other = s.screen === "Footer" ? "Background" : "Footer"; await open(w, other); if (other === "Footer") await press(w, await control(w.page, /underline/i, /switch/)); else await pick(w, await control(w.page, /^Padding$/), /^Large$/); await save(w);
     const kept = await visit(w), store = stored(w), mine = (x: Record<string, string>) => JSON.stringify(Object.entries(x).filter(([k]) => s.path.test(k))); if (mine(store) !== mine(was.store)) out.push(`another Save changed ${mine(was.store)} to ${mine(store)}`); if (s.draws(kept) !== s.draws(was.visitor)) out.push(`another Save changed the drawing from ${s.draws(was.visitor)} to ${s.draws(kept)}`);
     if (JSON.stringify(store) === JSON.stringify(was.store)) out.push("the other Save stored nothing: this row proves nothing");
-    await open(w, s.screen); const base = await look(w, s), next = s.opts[1]!; await choose(w, s, next); await save(w); const now = await look(w, s); out.push(...faults(s, next, now, base).map(f => `${next} instead: ${f}`)); if (s.draws(now.visitor) === s.draws(was.visitor)) out.push(`${next} instead draws the old ${s.draws(was.visitor)}`);
+    await open(w, s.screen); let base = await look(w, s); if (new Set([s.draws(was.visitor), ...(s.next ?? []).map(n => s.colour ? THEME[n] : n)]).size !== 1 + (s.next ?? []).length) out.push("the stage draws two of these choices alike: this row proves nothing");
+    for (const next of s.next ?? [s.opts[1]!]) { await choose(w, s, next); await save(w); const now = await look(w, s); out.push(...faults(s, next, now, base).map(f => `${next} instead: ${f}`)); if (s.draws(now.visitor) === s.draws(base.visitor)) out.push(`${next} instead draws the old ${s.draws(base.visitor)}`); base = now; }
     if (others() !== foreign) out.push("another funnel changed"); expect(out, out.join("\n")).toEqual([]);
   }));
 });
