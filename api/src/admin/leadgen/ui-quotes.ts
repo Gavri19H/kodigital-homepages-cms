@@ -161,7 +161,7 @@ const QUOTE_SETTINGS_TITLE_SCRIPT = `
   var title = document.getElementById('lg-quote-title');
   var heading = document.querySelector('[data-quote-settings-title]');
   if (!title || !heading || !window.MutationObserver) return;
-  new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; title.title = title.textContent; }).observe(title, { childList: true });
+  new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; }).observe(title, { childList: true });
 })();`;
 
 // Five tabs over the same panels. The old buttons (.lg-qtab) stay the only ones that open a panel, so every link, saved
