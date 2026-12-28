@@ -18,7 +18,7 @@ type Key = keyof typeof fields;
 type Part = "choice" | "multi-select" | "picture-answers" | "yes-no";
 const label = (part: string, key: Key) =>
   key === "card_height" && part !== "yes-no" ? "Answer height" : fields[key][1];
-type Trial = "numbers" | "after1" | "after2" | "legacy";
+type Trial = "numbers" | "after1" | "after2" | "auto" | "legacy";
 type Case = { ids: string[]; part: Part; key: Key; trial: Trial };
 const cases: Case[] = [];
 for (const [part, heights, widths, minimums] of [
@@ -31,8 +31,10 @@ for (const [part, heights, widths, minimums] of [
     if (nums.length) cases.push({ ids: nums.map(n => "T362.1-" + n), part, key, trial: "numbers" });
   cases.push({ ids: ["T362.1-after1 " + part], part, key: "card_height", trial: "after1" });
   if (part !== "yes-no") {
-    for (const key of ["card_height", "min_height"] as const)
+    for (const key of ["card_height", "min_height"] as const) {
       cases.push({ ids: ["T362.1-after2 " + part], part, key, trial: "after2" });
+      cases.push({ ids: ["T362.1-auto " + part], part, key, trial: "auto" });
+    }
     cases.push({ ids: ["T362.1-leave-alone " + part], part, key: "card_height", trial: "legacy" });
   }
 }
@@ -89,7 +91,7 @@ class Cards extends TimedRow {
     else await super.seed(body);
   }
   log(step: string, where: string, want: unknown, got: unknown, why = "") {
-    if (this.c.trial === "after2") step = label(this.part, this.key) + " " + step;
+    if (this.c.trial === "after2" || this.c.trial === "auto") step = label(this.part, this.key) + " " + step;
     const line = ["T362", this.c.ids.join(" "), step, where, n(want), n(got), why ? "WRONG: " + why : "ok"]
       .join(" | ").replace(/[\r\n]+/g, " ");
     say(line);
@@ -119,12 +121,12 @@ class Cards extends TimedRow {
     return this.field(key).or(this.stepRow)
       .locator('input[type=number]:not([data-insp-control$="/minimum-answer-height"] input)').filter(shown);
   }
-  async pickHeight(word: "Custom" | "Large") {
+  async pickHeight(word: "Custom" | "Large" | "Auto") {
     const chips = this.steps.filter(shown);
     // The responsive list mirrors these buttons. The Unit and spacing lists are independent.
     const list = chips.locator("select[data-insp-list]:visible").filter({ has: this.p.locator('option[value="Large"]') });
     if (await list.count()) await list.selectOption({ label: word });
-    else await chips.getByRole("button", { name: word === large ? /^Large$/ : /^Custom\b/ }).click();
+    else await chips.getByRole("button", { name: word === "Custom" ? /^Custom\b/ : word, exact: true }).click();
     await drawn(this.p);
   }
   override async open() {
@@ -169,9 +171,12 @@ class Cards extends TimedRow {
       await settle(this.p);
     }
   }
-  async panel(step: string, value: Value, key = this.key) {
+  async boxValues(key: Key) {
     await this.reveal(key);
-    const boxes = await this.box(key).evaluateAll((es: any[]) => es.map(e => e.value as string));
+    return this.box(key).evaluateAll((es: any[]) => es.map(e => e.value as string));
+  }
+  async readPanel(key: Key) {
+    const boxes = await this.boxValues(key);
     const hasSteps = !this.yes && key !== "card_width";
     const fieldsShown = hasSteps ? this.field(key).or(this.stepRow) : this.field(key);
     const labels = await fieldsShown.locator(".form-label,[data-part-caption]").filter(shown).allInnerTexts();
@@ -183,6 +188,10 @@ class Cards extends TimedRow {
     ).evaluateAll((es: any[]) => es.map(e => String(e.textContent).trim())) : [];
     const options = find && hasSteps ? await chips.locator("button:visible,select:visible option")
       .allTextContents() : undefined;
+    return { boxes, labels, hasSteps, count, choices, options };
+  }
+  async panel(step: string, value: Value, key = this.key) {
+    const { boxes, labels, hasSteps, count, choices, options } = await this.readPanel(key);
     // Auto (the legacy widget) and Own (the responsive list) can accompany
     // a typed Look value. Neither is a named size.
     const named = choices.filter(x => ["Small","Medium","Large"].includes(x));
@@ -330,8 +339,8 @@ class Cards extends TimedRow {
   async persist(step: string, value: Value) {
     await this.attempt(step, "panel", async () => {
       // A stale Large selection can make a second press a no-op.
-      if (step === "Large again" && await this.saveButton.isDisabled()) {
-        this.log(step, "panel", "enabled Save", "disabled", "Large again made no change");
+      if ((step === "Large again" || step === "Auto") && await this.saveButton.isDisabled()) {
+        this.log(step, "panel", "enabled Save", "disabled", step + " made no change");
         return;
       }
       await this.save(false);
@@ -347,7 +356,7 @@ class Cards extends TimedRow {
     this.store(step + " reload", value);
     await this.draw(step + " reload", value);
   }
-  async history(action: "undo" | "redo", value: number) {
+  async pressHistory(action: "undo" | "redo") {
     const menu = this.p.locator("[data-studio-topbar] details.builder-context");
     const toggle = menu.locator('summary[title="More actions"]');
     if (await menu.getAttribute("open") === null) await toggle.click();
@@ -360,8 +369,33 @@ class Cards extends TimedRow {
       if (await menu.getAttribute("open") !== null) await toggle.click();
     }
     await drawn(this.p);
+  }
+  async history(action: "undo" | "redo", value: number) {
+    await this.pressHistory(action);
     await this.panel(action, value);
     await this.draw(action, value, false);
+  }
+  async heights() {
+    const minimum = await this.boxValues("min_height");
+    const { boxes, count, choices } = await this.readPanel("card_height");
+    return { minimum, exact: boxes, rows: count, choices };
+  }
+  async undoLastNumber(value: number) {
+    // Large again can leave the previous number in place. Undo must restore
+    // the actual panel and saved section, even when that earlier check failed.
+    const before = this.content(), panel = await this.heights();
+    await this.change("last number before Undo", value, 390);
+    await this.pressHistory("undo");
+    const restored = await this.heights();
+    this.log("Undo", "panel", panel, restored, isDeepStrictEqual(panel, restored) ? "" : "height controls changed");
+    if (await this.saveButton.isDisabled()) {
+      this.log("Undo", "panel", "enabled Save", "disabled", "could not save after Undo");
+      return;
+    }
+    await this.save(false);
+    const saved = this.content(), same = isDeepStrictEqual(before, saved);
+    this.log("Undo saved", "store", same ? "unchanged section" : before, same ? "unchanged section" : saved,
+      same ? "" : "Undo changed the saved section");
   }
   async reset() {
     await this.reveal(this.key);
@@ -455,12 +489,28 @@ class Cards extends TimedRow {
       return;
     }
     const [, , first, second] = fields[this.key];
-    if (this.c.trial === "after2") {
-      for (const [step, value, size] of [["Large",large,1280],["number",first,1280],["Large again",large,390],["last number",second,390]] as const)
-        await this.attempt(step, "panel", async () => {
-          await this.change(step, value, size);
-          await this.persist(step, value);
+    if (this.c.trial === "after2" || this.c.trial === "auto") {
+      const edit = (step: string, value: Value, size: number) => this.attempt(step, "panel", async () => {
+        await this.change(step, value, size);
+        await this.persist(step, value);
+      });
+      await edit("Large", large, 1280);
+      if (this.c.trial === "auto") {
+        await edit("number", second, 390);
+        await this.attempt("Auto", "panel", async () => {
+          await this.reveal("card_height");
+          await this.pickHeight("Auto");
+          await this.panel("Auto", undefined);
+          await this.draw("Auto", undefined, false);
+          await this.persist("Auto", undefined);
         });
+        return;
+      }
+      await edit("number", first, 1280);
+      await edit("Large again", large, 390);
+      // Save clears history. Exercise Undo first, then repeat the edit for Save and reload.
+      await this.attempt("Undo last number", "panel", () => this.undoLastNumber(second));
+      await edit("last number", second, 390);
       return;
     }
     if (this.c.trial === "after1") {
