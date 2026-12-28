@@ -9737,8 +9737,7 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
   // One sent before the row last changed is refused, here and in the write itself. Without If-Match: as before.
-  const guarded = await guardRecord(c, activationRecord(existing));
-  if (guarded instanceof Response) return guarded;
+  const guarded = (await guardRecord(c, activationRecord(existing))) === true;
   // The date moves even for a link that is off already, and a site without a row gets one: a Save still on its way no
   // longer fits. Switched off, created_at moves too and stays one less: activationRecord's tag from before never comes
   // back. A link that was never on moves both alike: publishStateOf reads "was on once" from the two.
