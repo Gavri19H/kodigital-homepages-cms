@@ -257,7 +257,11 @@ registerInspectorWidget({
     var permission = { owner: node.question_id || node, unlocked: !ctx.live };
     row.setAttribute('data-insp-lock-path', 'props.fields'); row.inspectorLock = permission;
     var inputs = [0,1].map(function (i) {
-      var input = element(slot, 'input', i === 0 ? 'First name answer key' : 'Last name answer key');
+      var owner = document.createElement('label');
+      owner.className = 'form-label';
+      owner.textContent = i === 0 ? 'First name' : 'Last name';
+      slot.appendChild(owner);
+      var input = element(owner, 'input', i === 0 ? 'First name answer key' : 'Last name answer key');
       input.value = names[i] || '';
       if (ctx.live) input.setAttribute('disabled', '');
       return input;

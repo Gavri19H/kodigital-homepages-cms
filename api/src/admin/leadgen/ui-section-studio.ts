@@ -22167,6 +22167,8 @@ ${inspector ? `  // A question under a new save name takes its Offer mappings al
     walkTree(state.content.components, 1, function (n) {
       if (!n || !n.question_id) { return; }
       var name = trimStr(n.internal_field), byPlace = n.type === 'NameFieldsGroup' && !name;
+      // Before its first save an Address records parts under its question id.
+      if (!name && n.type === 'AddressAutocompleteQuestion') { name = String(n.question_id); }
       if (!name && !byPlace) { return; }
       if (byPlace) {
         // A name can later belong to the other box. Bind each edge to its box
@@ -22318,7 +22320,7 @@ ${inspector ? `    carryRenamedKeys();
     var edgeState = edge ? edgeMapState(edge, offer) : 'unmapped';
     status.setAttribute('data-map-state', edgeState);
     status.appendChild(document.createTextNode(edge ? mapStateNote(edgeState, answerFieldOf(offer, current), offer, edge) : 'not mapped'));
-    line.appendChild(status);
+    ${inspector ? "if (edge) { line.appendChild(status); }" : "line.appendChild(status);"}
     // F18: a vehicle database question's typed choices are hidden and never
     // sent, so they never count as "not sent"; Make / Model get "Send as".
     var vehicleQuestion = typeof isVehicleSourceNode === 'function' && isVehicleSourceNode(node);
@@ -22386,6 +22388,10 @@ ${inspector ? `  // Only the headings follow the draft. Offer pickers still addr
           label = kinds[index] === 'full_address' ? 'Full address' : answerKeyPartLabel(node, kinds[index]);
         }
         head.setAttribute('data-quickmap-part', key);
+        if (!kinds && node.type !== 'NameFieldsGroup' && key === node.internal_field) {
+          label = 'Answer';
+        }
+        head.firstChild.title = label;
         head.firstChild.textContent = label;
         head.lastChild.textContent = key;
         head.lastChild.title = key;
@@ -22472,7 +22478,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     var i, ki, key, offer, row, name, j, fields, edgesHere, slots, lines, add, slotKey, head, fixedHint;
     for (ki = 0; ki < keys.length; ki++) {
       key = keys[ki].key;
-      if (keys.length > 1 || key !== node.internal_field) {
+      ${inspector ? "" : "if (keys.length > 1 || key !== node.internal_field) "}{
         head = document.createElement('div');
         head.className = 'studio-map-part';
         head.setAttribute('data-quickmap-part', key);

@@ -348,7 +348,10 @@ ${studioPanel} table[data-m06-table] :is(td,th):first-child{width:33%}
 ${studioPanel} table[data-m06-table] select{width:100%;margin:0}
 ${studioPanel} .studio-map-row{grid-template-columns:38% minmax(0,1fr)}
 ${studioPanel} .studio-map-row>span:first-child{padding-top:7px;font:400 11.5px/1.45 var(--insp-font);overflow-wrap:anywhere}
-${studioPanel} .studio-map-status[data-map-state=unmapped]{display:none}
+${studioPanel} .studio-map-add{white-space:nowrap;padding-inline:6px!important}
+${studioPanel} .studio-map-status{font:600 11px/1.45 var(--insp-font);overflow-wrap:anywhere}
+${studioPanel} .studio-map-status[data-map-state=missing_required]{color:#C0392B}
+${studioPanel} .studio-map-status[data-map-state=type_mismatch]{color:#8A5A00}
 ${studioPanel} table:has([data-account-input]){table-layout:fixed;width:100%}
 ${studioPanel} table:has([data-account-input]) :is(td,th){padding:3px 2px;font-size:11.5px}
 ${studioPanel} table:has([data-account-input]) :is(td,th):first-child{width:33%;white-space:normal;overflow-wrap:anywhere}
@@ -601,7 +604,7 @@ ${studioPanel} [data-insp-list] li>.studio-pair>input[type=text]:only-of-type{fl
 ${studioPanel} [data-insp-tab] input[type=number]:has(+span:not([hidden])){width:55px!important;flex:0 0 55px}
 ${studioPanel} [data-insp-form=joined]>label:has(>input[type=radio]){text-align:center}
 ${studioPanel} [data-insp-form=joined]>label:has(>input[type=radio]:checked) :is(span,b){color:white!important;font:inherit!important}
-${studioPanel} [data-fold-items] table>caption,${studioPanel} [data-address-fieldset-block] [data-address-preset-plain]{display:none!important}
+${studioPanel} [data-fold-items] table>caption,${studioPanel} [data-address-fieldset-block] :is([data-address-preset-plain],[data-address-add]){display:none!important}
 ${studioPartRoot} [data-insp-entry=part-contact] .studio-rules-always-row{background-color:#F7F9FC!important}
 
 [data-builder-studio] .studio-cell-inspector:has([data-insp-entry]:not([hidden])){padding-block:10px}

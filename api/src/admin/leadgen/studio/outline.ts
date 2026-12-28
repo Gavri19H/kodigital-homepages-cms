@@ -1,3 +1,4 @@
+import { VALUE_NAME_SCRIPT } from "../dynamic/value-names";
 import { OUTLINE_NAME_MAX_LENGTH } from "../../../public/leadgen/dynamic/keys/2";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { tapLabels } from "../dynamic/l4/button-inspector";
@@ -406,6 +407,7 @@ export const module: StudioModule = {
     var valueToken = /\{\{v:([a-z0-9_]{1,32})\}\}/g;
     // The names are read once per funnel + section, and only when a drawn row holds a value; a later read happens
     // only for a value whose name the last read did not have (a value added since).
+    ${VALUE_NAME_SCRIPT}
     var valueNames = null, valueNamesFor = null, valueNamesAsked = null, valueNamesLoading = false, valueRows = [];
     function valueName(span) {
       var ref = span && typeof span === 'object' && typeof span.var === 'string' ? span.var : '';
@@ -476,7 +478,7 @@ export const module: StudioModule = {
         lists.forEach(function (data) {
           (data && Array.isArray(data.groups) ? data.groups : []).forEach(function (group) {
             (Array.isArray(group.items) ? group.items : []).forEach(function (item) {
-              if (item && typeof item.id === 'string' && typeof item.label === 'string' && !own(names, item.id)) names[item.id] = item.label;
+              if (item && typeof item.id === 'string' && typeof item.label === 'string' && !own(names, item.id)) names[item.id] = nameOf(item);
             });
           });
         });

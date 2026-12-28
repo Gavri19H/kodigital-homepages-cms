@@ -106,6 +106,18 @@ const shortRow = `          option.setAttribute('data-dyn-var-id', item.id);
           }
 `;
 
+export const VALUE_LOAD_FAILED = `    function valueLoadFailed(field) {
+      if (field.l1LoadNote && field.l1LoadNote.parentNode) return;
+      var note = document.createElement('p');
+      note.className = 'form-help';
+      note.setAttribute('role', 'status');
+      note.style.color = '#8A5A00';
+      note.textContent = 'Not loaded. Reload the page.';
+      field.insertAdjacentElement('afterend', note);
+      field.l1LoadNote = note;
+    }
+`;
+
 /** shortNames: the names of value-names.ts in list and search, short examples and short words. */
 export function varPickerScript(searchIds = false, v2 = true, shortNames = false): string {
   const name = shortNames ? "nameOf(item)" : "item.label";
@@ -225,10 +237,12 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
       field.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    function sampleFor(field, button) {
+${v2 ? VALUE_LOAD_FAILED : ""}    function sampleFor(field, button) {
       if (classicStudio || field.lgDynVarSample) return field.lgDynVarSample;
       var home = document.createElement('div');
-      field.insertAdjacentElement('afterend', home);
+      field.insertAdjacentElement('afterend', home);${v2 ? `
+      var studioField = panel && (field.hasAttribute('data-l1-variable-field') || button.hasAttribute('data-l1-value-button'));
+      if (studioField) home.hidden = true;` : ""}
       var row = document.createElement('div');
       row.className = 'form-help';
       row.setAttribute('data-dyn-var-preview', '');
@@ -283,7 +297,11 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
           if (current !== requestId) return;
           pending = false;
           output.parentNode.hidden = true;
-          error.hidden = false;
+${v2 ? `          if (studioField) {
+            valueLoadFailed(field);
+            error.textContent = 'Not loaded. Reload the page.';
+          }
+` : ""}          error.hidden = false;
         });
       }
       // The input and change handlers can finish writing a format (e.g. a timer's default).
@@ -391,7 +409,8 @@ ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11
       var pickOnly = isPickOnly(field);
       var spans = pickOnly ? {} : readSpans(field);
       if (!spans) {
-        status.textContent = 'The saved variable references could not be read.';
+${v2 ? `        if (field.lgDynVarSample && field.lgDynVarSample.home.hidden) { valueLoadFailed(field); return; }
+` : ""}        status.textContent = 'The saved variable references could not be read.';
         return;
       }
       var n = 1;
