@@ -228,5 +228,5 @@ export const launchCheckScript = String.raw`
     button.focus({ preventScroll: true });
   }
 
-  if (checkToggle()) checkToggle().addEventListener('click', function () { showLaunchCheck(byId('lg-preflight-panel').hidden); });
+  if (checkToggle()) checkToggle().addEventListener('click', function () { showLaunchCheck(true); });
 `;
