@@ -1,4 +1,4 @@
-// T317.1: five cases round the columns of a Grid: first in its box, on a corner with a tablet number, two on one screen, the row that was never pressed, and a narrow editor window.
+// T317.1: six cases round the columns of a Grid: first in its box, on a corner with a tablet number, two on one screen, the row that was never pressed, and a narrow editor window.
 import { expect, it } from "vitest";
 import { js, openTab, reset, settle } from "./helpers/dyn-t317-pieces";
 import { openEditor, quiet } from "./helpers/dyn-t226-page";
@@ -86,4 +86,12 @@ it("T317.1 case 5: in an editor window 900 wide the canvas draws the phone's and
     expect(await save(wide, on.section)).toBe(200); await wide.context().close(); const p = await openEditor(s, { edit: on.edit } as never, 900), got: Obj = {}, room = await js<number>(p, "innerWidth");
     for (const as of ["Phone", "Desktop"] as const) { const v = await snapCanvas(p, { words: SIX }, as); got[as] = v.missing || columns(v); } say(`5 | window ${room} | canvas ${N(got)} | stored ${N(partOf(s, on.section).props)}`);
     expect.soft(room).toBe(900); expect.soft(got).toEqual({ Phone: 2, Desktop: 4 });
+  } finally { await s.close(); } }, T);
+
+it("T317.1 case 6: on a corner the canvas comes to rest", async () => {
+  const s = await stage(); try {
+    for (const type of ["CardPanel", "Columns", "GridContainer"]) { const words = ["Tile one", "Tile two"], on = await put(s, { start: { type, props: { dyn: { corner: { at: "top_right" } } } }, words, above: TALL }), p = await editor(s, on, CORNER);
+      for (const as of ["Phone", "Desktop"] as const) { const one = await snapCanvas(p, { words }, as); await p.waitForTimeout(1500); const two = await snapCanvas(p, { words }, as), size = (v: Snap) => v.missing || `${skin(v).w}x${skin(v).h} under ${v.above!.w}x${v.above!.h}`;
+        say(`6 | ${type} on ${as} | ${size(one)}, 1.5 s later ${size(two)}`); expect.soft(one.missing, `${type} on ${as}`).toBe(""); expect.soft(size(two), `${type} on ${as}: 1.5 s later`).toBe(size(one)); }
+      await p.context().close(); }
   } finally { await s.close(); } }, T);
