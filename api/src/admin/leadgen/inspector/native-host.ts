@@ -448,6 +448,27 @@ function nativeOwnersScript(page: NativePage): string {
 // The lead offer's Fixed value per click and Fixed price (bid): the panel holds and sends the amount readPrice() took, or
 // Save stops at the first of the two boxes, from top to bottom of the page. The page's own hidden inputs hold the stored
 // amounts (afterRecordWrite), so an amount nobody changed is never asked.
+// Reading the reply in short words. The older editor draws the same panel and keeps its own. An offer that asks the
+// partner for a price (the stored way) keeps its first sentence and what its empty boxes say.
+const leadOfferReading = String.raw`
+  (function () {
+    var rows = document.getElementById('lg-parse-rows');
+    if (!rows) return;
+    var card = rows.parentElement;
+    function word(node, text) { if (node) node.textContent = text; }
+    word(document.querySelector('label[for="lg-parse-carriers-path"]'), 'Card list');
+    word(card.querySelector(':scope>h4'), 'Reply fields');
+    word(document.querySelector('#lg-parse-chips>.form-help'), 'Send a test first, then pick from its reply.');
+    word(document.getElementById('lg-parse-save'), 'Save the reading');
+    var asks = document.getElementById('lg-edit-mode-2');
+    if (asks && asks.defaultChecked) return;
+    word(card.querySelector(':scope>.form-help'), 'What each card shows: a text or a field of the reply.');
+    var where = document.getElementById('lg-parse-carriers-path');
+    if (where) where.placeholder = 'Optional';
+    Array.prototype.forEach.call(rows.querySelectorAll('[data-parse-input]'), function (box) { box.placeholder = 'Text or reply field'; });
+  }());
+`;
+
 const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
   function leadPrice(control, storedId, noteId) {
     var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
@@ -773,7 +794,7 @@ function nativeAfterHostScript(page: NativePage): string {
   // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
   var ownStatus = document.getElementById('l8-offer-status');
   var hostStatus = document.querySelector('[data-insp-host-status]');
-  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice : ""}
+  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferReading : ""}
   if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
       // Only Duplicate and Archive still publish through the hidden status.

@@ -1842,7 +1842,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 }
 
 /* T148 — saved product offer */
-[data-builder] #l8-offer [data-insp-native=product-offer]{
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows))){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
@@ -1905,6 +1905,19 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 }
 @media(max-width:900px){
   [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+}
+
+/* T287 — lead offer, Reading the reply */
+[data-builder] #lg-offer-editor .lg-insp-group:has(#lg-parse-rows){
+  & [data-insp-control$="/where-the-list-of-cards-is"]>.form-label,& .card>.card-header{display:none}
+  & .card{max-width:540px;padding:0;border:0}
+  & [data-insp-control]{margin:0}
+  & .card>.form-help,& #lg-parse-chips .form-help{margin:0}
+  & .form-group,& .lg-parse-row{display:block;margin:9px 0 0}
+  & .lg-parse-row .form-label{display:block;margin:0 0 3px}
+  & h4.form-label{margin:9px 0 3px}
+  & .modal-actions{margin:9px 0 0;padding:0}
+  &[open]>summary{margin-bottom:6px}
 }
 
 `;
