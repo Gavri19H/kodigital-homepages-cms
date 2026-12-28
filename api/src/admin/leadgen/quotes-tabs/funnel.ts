@@ -4980,13 +4980,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         var useOverride = themeOverrideActive();
         var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
-          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId).then(function (save) {
-              return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
-                method: 'PUT', credentials: 'same-origin',
-                headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify(save)
-              });
-            })
+          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId${inspectorHost ? ", storedOverrides.theme_id || ''" : ""})
           : themeToApply(themeUrl, themeId).then(function (theme) {
               return theme && fetch(themeUrl, {
                 method: 'PUT', credentials: 'same-origin',
@@ -6211,11 +6205,25 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     function version() {
       var url = '/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId);
       if (!('frame_overrides_json' in sentVariant)) return put(url, sentVariant);
-      var from = deepClone(storedOverrides);
+      var from = deepClone(storedOverrides), tries = 0;
+      function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+      // The same setting changed here and in another window, each to its own value.
+      function crossed(was, mine, now) {
+        if (same(was, mine) || same(was, now) || same(mine, now)) return false;
+        if (!isRecordVal(mine) || !isRecordVal(now) || !(was === undefined || isRecordVal(was))) return true;
+        return Object.keys(Object.assign({}, was, mine, now)).some(function (key) { return crossed((was || {})[key], mine[key], now[key]); });
+      }
       function write() {
         return readOverrides().then(function (stored) {
+          if (crossed(from, sentVariant.frame_overrides_json || {}, stored)) throw new Error('${CHANGED_ELSEWHERE}');
           overridesNow = putChanges(deepClone(stored), from, sentVariant.frame_overrides_json || {});
-          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow }));
+          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow, read: { frame_overrides_json: stored } }),
+            { 'content-type': 'application/json', Accept: 'application/json' });
+        }).then(function (res) {
+          // Stored by another window since the reading: read again, and only what was changed here goes on top.
+          if (res.status !== 412) return res;
+          if (++tries < 5) return write();
+          throw new Error('${CHANGED_ELSEWHERE}');
         });
       }
       return inspector && inspector.enqueue ? inspector.enqueue(write) : write();
@@ -7369,7 +7377,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
     var dialog = fsettingsEl;
     var btn = dialog.querySelector('[data-funnel-settings-save]');
-    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }
+    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(saveFunnelSettings, true); return; }" : ""}
     var px = fsById('lg-funnel-meta-pixel');
     var draft = px && px.value;
     var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
@@ -7407,10 +7415,12 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
         if (fields[key] !== opened.fields[key]${inspectorHost ? " || unsure[key]" : ""}) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
-      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(${inspectorHost ? "true" : ""}); return; }
+      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { ${inspectorHost ? "if (opened.late) { hide(dialog); reloadPage(); return; } " : ""}closeFunnelSettings(${inspectorHost ? "true" : ""}); return; }
       opened.writing = true;
-      body.setAttribute('inert', '');
-      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes, unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
+      body.setAttribute('inert', '');${inspectorHost ? `
+      // With each changed field goes what this window had read: the server refuses it when another window stored that field since.
+      function readOf(sent) { var read = {}; Object.keys(sent).forEach(function (key) { read[key] = opened.fields[key]; }); return read; }` : ""}
+      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), Object.assign({ read: readOf(changes) }, changes), unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
         if (!res.ok) { throw new Error(firstFieldError(res.body)); }
         Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
         opened.fields = fields;
@@ -7418,7 +7428,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }
         // Only what changed is sent (JSON drops the undefined ones).
-        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }${inspectorHost ? ", unsure, variantChanged" : ""}).then(function (res) {
+        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined${inspectorHost ? ", read: { meta_pixel_id: opened.pixel, bot_check: opened.bot, show_prior_answers: opened.prior }" : ""} }${inspectorHost ? ", unsure, variantChanged" : ""}).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
           if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
