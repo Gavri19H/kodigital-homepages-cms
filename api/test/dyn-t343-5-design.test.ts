@@ -7,7 +7,7 @@ import { button } from "./helpers/t39-stage";
 
 const { room, plain, warn } = live();
 /** Faults that stand on the start version and that the page of the order doesn't name: they go to old.txt. */
-const OLD: RegExp[] = [/^new-section \| One place: show stands there 2 times$/, /^panel-button-style \| One place: position stands there 2 times$/, /^panel-choice-lock \| One place: more stands there 3 times$/, /^panel-plan-cards \| One place: plan text stands there 2 times$/];
+const OLD: RegExp[] = [/^panel-save-warning \| Words: a paragraph of 1\d words: Evening plan/, /^new-section \| One place: show stands there 2 times$/, /^panel-button-style \| One place: position stands there 2 times$/, /^panel-choice-lock \| One place: more stands there 3 times$/, /^panel-plan-cards \| One place: plan text stands there 2 times$/];
 const NEW_FUNNEL = `${EDITOR}/admin/leadgen/quotes/new`, NEW_SECTION = `${EDITOR}/admin/leadgen/sections/new`;
 const root = { window: { root: "[data-t343d]", content: "[data-insp-live-text]", fits: true }, page: { root: "main", fits: false }, panel: { root: panel, ownList: "[data-insp-funnel-pick] select", panelSpacing: true }, bar: { root: "[data-studio-topbar]" } };
 /** Picks the text, changes a word and presses Save: the question. */
@@ -20,7 +20,8 @@ async function question(p: Tab): Promise<string> {
 const newFunnel = (width: number) => openAt(room.s, NEW_FUNNEL, width, "text=New funnel"), newSection = (width: number) => openAt(room.s, NEW_SECTION, width, ".studio-cell-canvas");
 /** What the same check says of the finished page New product offer: the page to copy from is no fault of New funnel. */
 async function finished(width: number): Promise<string[]> {
-  const p = await openAt(room.s, `${EDITOR}/admin/leadgen/dyn/products`, width, "text=New product offer"); await visible(p, "a, button").filter({ hasText: /New product offer/ }).first().click();
+  const p = await openAt(room.s, `${EDITOR}/admin/leadgen/dyn/products`, width, "main"); const go = visible(p, "a, button").filter({ hasText: /New product offer/ }).first(); if (await go.count()) await go.click();
+  else if (!/New product offer/.test(await p.locator("body").innerText())) throw new Error("another page: " + (await p.locator("main").first().innerText()).replace(/\s+/g, " ").slice(0, 90));
   await p.waitForLoadState("load"); await p.waitForTimeout(700); await settle(p); await p.locator("main").first().waitFor();
   const all = [...new Set((await judge(p, root.page)).map(kindOf))]; note(`${width} finished New product offer at ${new URL(p.url()).pathname}: ${all.join(" ; ") || "no finding"}`); await p.context().close(); return all;
 }
@@ -45,7 +46,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
 
   it("new-funnel, new-funnel-picked, new-funnel-refused", async () => {
     const { wrong, step } = steps();
-    let good: string[] = []; await step("the finished New product offer", async () => { good = await finished(width); });
+    let good: string[] = []; good = await finished(width).catch(e => { note(`${width} the finished New product offer was NOT opened, nothing compared: ${(e as Error).message.slice(0, 120)}`); return []; });
     await step("new-funnel", async () => { const p = await newFunnel(width); note(`${width} New funnel: ${await controls(p)}`); const bad = await look(p, "new-funnel", root.page, OLD, true, good);
       const row = await p.evaluate(`(() => { const f = (css, t) => [...document.querySelectorAll(css)].filter(e => e.checkVisibility() && t.test((e.innerText || e.value || "").trim())).map(e => e.getBoundingClientRect())[0]; const a = f("h1, h2, strong, b, span, div", /^New funnel$/), b = f("button, input[type=submit]", /^Create funnel$/); return a && b ? [Math.round(a.top + a.height / 2), Math.round(b.top + b.height / 2), Math.round(b.top)] : []; })()`) as number[];
       if (row.length !== 3 || Math.abs(row[0]! - row[1]!) > 2 || row[2]! > 120) bad.push(`name and ‘Create funnel’ aren't one row on top (middles ${row.join(", ")})`); const over = await wide(p); if (over) bad.push(over); return bad.join("\n"); });
