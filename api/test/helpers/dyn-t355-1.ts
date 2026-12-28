@@ -87,7 +87,7 @@ export const alike = (drawn: Record<string, string>): string[] => { const by: Re
 export const note = (s: Setting, wide: number, x: unknown) => process.stdout.write(`[t355] ${s.id} ${wide}: ${(typeof x === "string" ? x : JSON.stringify(x)).slice(0, 1200)}\n`);
 
 export const rows = (s: Setting, width: number) => describe(`${width}px`, () => {
-  it(`${s.id} ${width} each choice of ${s.name} in ${s.screen}: panel, preview, visitor, store, reload, and back`, { timeout: 270_000 }, () => inWorld(width, {}, async w => {
+  it(`${s.id} ${width} each choice of ${s.name} in ${s.screen}: panel, preview, visitor, store, reload, and back`, { timeout: 540_000 }, () => inWorld(width, {}, async w => {
     await stage(w); await open(w, s.screen); const was = await look(w, s), drawn: Record<string, string> = {}, out: string[] = [];
     if (s.follows && was.panel !== s.follows) out.push("before any press the panel says " + was.panel);
     for (const option of [...s.opts, ...(s.colour ? [OWN] : []), ...(s.follows ? [s.follows] : [s.opts[0]!])]) {

@@ -18,7 +18,7 @@ const MEASURE = String.raw`(() => {
 
 /** The frame of the preview that is seen now. */
 export async function frameOf(w: World): Promise<Frame> {
-  const got = await until(w.page, async () => { for (const f of w.page.frames()) if (f !== w.page.mainFrame()) try { const e = await f.frameElement(); if (await e.evaluate(e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 50 && r.height > 50 && c.visibility !== "hidden" && c.opacity !== "0"; }) && await f.evaluate("!!document.querySelector('.lg-frame')")) return f; } catch { /* it loads again */ } return null; }, Boolean, 8000);
+  const got = await until(w.page, async () => { for (const f of w.page.frames()) if (f !== w.page.mainFrame()) try { const e = await f.frameElement(); if (await e.evaluate(e => { const r = e.getBoundingClientRect(), c = (globalThis as any).getComputedStyle(e); return r.width > 50 && r.height > 50 && c.visibility !== "hidden" && c.opacity !== "0"; }) && await f.evaluate("!!document.querySelector('.lg-frame')")) return f; } catch { /* it loads again */ } return null; }, Boolean, 8000);
   if (!got) throw new Error("no preview is seen"); return got;
 }
 const settled = async (page: Page, read: () => Promise<Seen | null>, wait: number): Promise<Seen> => {
