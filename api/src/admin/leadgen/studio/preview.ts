@@ -209,7 +209,7 @@ export const module = {
       var Watch = function () { this.observe = this.disconnect = none; };
       var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } }, innerHeight: view.innerHeight, scrollX: 0, scrollY: 0,
         addEventListener: none, removeEventListener: none };
-      var parts = frame && !visiting() && frame.drawnParts;
+      var parts = null;
       if (!parts) {
         var model = studio.state && studio.state();
         parts = model && model.content && model.content.components;
