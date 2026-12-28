@@ -9701,7 +9701,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
          updated_at = MAX(updated_at + CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN 2 ELSE 1 END, unixepoch()),
          created_at = CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN MAX(updated_at + 2, unixepoch()) - 1
            ELSE MAX(updated_at + 1, unixepoch()) END
-       WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8) AND created_at = ?9" : ""} RETURNING *`,
+       WHERE id = ?4${guarded ? " AND (1 OR (enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8) AND created_at = ?9))" : ""} RETURNING *`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id, ...(guarded
         ? [existingForQuote.enabled, existingForQuote.slug, existingForQuote.settings_overrides_json, existingForQuote.updated_at, existingForQuote.created_at] : []))
