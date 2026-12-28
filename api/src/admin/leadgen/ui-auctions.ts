@@ -2125,7 +2125,7 @@ function auctionEditorHtml(
     `${renderSettingsPanel(a, quoteName, quoteOptions)}
   ${renderParticipatingPanel(a, participating, activity, verticals, !!extra.native)}
   ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView)}
-  ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId, extra.defaultVersionPublicId)}
+  ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId, extra.defaultVersionPublicId, !!extra.native)}
   ${renderBannerPanel(banner)}
   ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets, answerPicker, !!extra.native)}
   ${renderAnalyticsPanel()}`,
@@ -3841,10 +3841,11 @@ export function renderRelocatedFunnelRulesPanel(
   quotes: RelocatedRuleQuote[],
   defaultQuotePublicId: string | null,
   defaultVersionPublicId?: string,
+  native = false,
 ): string {
   return `<div class="lg-apanel" data-panel="rules" data-pin="d5-funnel-eligibility-rules">
   <h3>Funnel eligibility rules</h3>
   <p class="form-help">Relocated from the funnel builder (\u00a713-D5): rules that gate who is eligible, disqualified, enters the auction, or is redirected to a direct offer. Pick the quote, funnel and variant to manage.</p>
-  ${renderRelocatedRulesEditor({ quotes, default_quote_public_id: defaultQuotePublicId, default_version_public_id: defaultVersionPublicId })}
+  ${renderRelocatedRulesEditor({ quotes, default_quote_public_id: defaultQuotePublicId, default_version_public_id: defaultVersionPublicId }, native)}
 </div>`;
 }

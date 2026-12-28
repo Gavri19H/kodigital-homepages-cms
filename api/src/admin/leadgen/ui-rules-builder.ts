@@ -4069,9 +4069,69 @@ const RELOCATED_RULES_STYLES = `<style>
 .lg-frr-err{white-space:pre-line}
 </style>`;
 
+// The rule window of the auction's opened page (T289), in the look of the routing rules' window (T128). A bar's button only
+// presses the list or round button behind it (data-lg-frr-for); those stay in the page, hidden, with their ids.
+const frrBar = (name: string, choices: readonly (readonly [string, string, string])[]) =>
+  `<div class="lg-frr-seg" role="group" ${name}>` +
+  choices.map(([id, value, words]) => `<button type="button" class="lg-frr-segitem" data-lg-frr-for="${id}" value="${value}" aria-pressed="false">${words}</button>`).join("") +
+  `</div>`;
+
+function nativeRuleWindow(typeOpts: string): string {
+  const line = (type: string, words: string) => `<div data-lg-frr-type-panel="${type}" hidden><p class="form-help">${words}</p></div>`;
+  return (
+    `<div class="lg-frr-modal card">` +
+    `<h3 id="lg-frr-modal-title">New rule</h3>` +
+    `<div class="lg-frr-two">` +
+    `<div class="form-group"><label class="form-label" for="lg-frr-name">Rule name</label><input id="lg-frr-name" class="form-input" type="text" maxlength="80" /></div>` +
+    `<div class="form-group"><label class="form-label" for="lg-frr-priority">Priority</label><input id="lg-frr-priority" class="form-input" type="number" min="1" max="100" step="1" value="100" /><p class="form-help">Lowest first</p></div>` +
+    `</div>` +
+    `<div class="form-group"><label class="form-label" for="lg-frr-type">Rule type</label><select id="lg-frr-type" class="form-select">${typeOpts}</select></div>` +
+    line("eligibility", "Only matching visitors get offers.") +
+    line("disqualification", "Matching visitors are disqualified.") +
+    line("auction_entry", "Matching visitors enter the auction.") +
+    `<div data-lg-frr-type-panel="redirect_direct_offer" hidden>` +
+    `<div class="form-group" data-lg-frr-timing><span class="form-label" id="lg-frr-timing-name">When to redirect</span>` +
+    frrBar(`aria-labelledby="lg-frr-timing-name"`, [["lg-frr-timing-now", "now", "Before the auction"], ["lg-frr-timing-after", "after", "After the offer"]]) +
+    `<div hidden><input type="radio" name="lg-frr-timing" id="lg-frr-timing-now" value="now" checked /><input type="radio" name="lg-frr-timing" id="lg-frr-timing-after" value="after" /></div>` +
+    `</div>` +
+    `<div class="lg-frr-two" data-lg-frr-after hidden>` +
+    `<div class="form-group"><span class="form-label" id="lg-frr-display-name">Visitor sees</span>` +
+    frrBar(`aria-labelledby="lg-frr-display-name"`, [["lg-frr-display-banner", "banner", "Banner"], ["lg-frr-display-animation", "animation", "Animation"]]) +
+    `<div hidden><input type="radio" name="lg-frr-display" id="lg-frr-display-banner" value="banner" checked /><input type="radio" name="lg-frr-display" id="lg-frr-display-animation" value="animation" /></div>` +
+    `<p class="form-help">Its look: Templates, Redirect</p></div>` +
+    `<div class="form-group"><label class="form-label" for="lg-frr-seconds">Seconds</label><input id="lg-frr-seconds" class="form-input" type="number" min="2" max="30" step="1" value="5" /><p class="form-help">2 to 30</p></div>` +
+    `</div>` +
+    `<div class="lg-frr-two">` +
+    `<div class="form-group"><label class="form-label" for="lg-frr-offer">Redirect to offer</label><select id="lg-frr-offer" class="form-select"><option value="">— choose an offer —</option></select></div>` +
+    `<div class="form-group"><label class="form-label" for="lg-frr-redirect-pct">Redirect %</label><input id="lg-frr-redirect-pct" class="form-input" type="number" min="0" max="100" step="any" /><p class="form-help">Empty: none</p></div>` +
+    `</div>` +
+    `<details class="lg-frr-fold" data-lg-frr-raw-url><summary>Allowed URL</summary>` +
+    `<input id="lg-frr-redirect-url" class="form-input" type="text" aria-label="Allowed URL" placeholder="https://…" />` +
+    `<label class="lg-check"><span>On approved list</span><input type="checkbox" role="switch" id="lg-frr-allowlisted" /></label>` +
+    `</details>` +
+    `</div>` +
+    `<div class="lg-frr-part"><b>Conditions</b>` +
+    frrBar(`aria-label="Match"`, [["lg-frr-match", "all", "Match all"], ["lg-frr-match", "any", "Match any"]]) +
+    `<select id="lg-frr-match" hidden><option value="all">Match all</option><option value="any">Match any</option></select></div>` +
+    `<div id="lg-frr-cond-mount"></div><input type="hidden" id="lg-frr-cond-out" />` +
+    `<details class="lg-frr-fold" data-lg-frr-more><summary>More</summary>` +
+    `<div class="form-group"><span class="form-label" id="lg-frr-status-name">Status</span>` +
+    frrBar(`aria-labelledby="lg-frr-status-name"`, [["lg-frr-status", "active", "Active"], ["lg-frr-status", "disabled", "Disabled"]]) +
+    `<select id="lg-frr-status" hidden><option value="active">Active</option><option value="disabled">Disabled</option></select></div>` +
+    `</details>` +
+    `<p class="lg-frr-err" id="lg-frr-error" role="alert" hidden></p>` +
+    `<div class="toolbar">` +
+    `<button type="button" class="btn btn-primary" data-lg-frr-save>Save rule</button>` +
+    `<button type="button" class="btn btn-outline" data-lg-frr-cancel>Cancel</button>` +
+    `<button type="button" class="btn btn-danger" data-lg-frr-delete>Delete</button>` +
+    `</div>` +
+    `</div>`
+  );
+}
+
 // FROZEN INTERFACE — ui-auctions.ts's renderRelocatedFunnelRulesPanel wraps
 // exactly this with the Auction tab's heading/description.
-export function renderRelocatedRulesEditor(data: RelocatedRulesPanelData): string {
+export function renderRelocatedRulesEditor(data: RelocatedRulesPanelData, native = false): string {
   const quoteOpts = data.quotes
     .map(
       (q) =>
@@ -4106,6 +4166,7 @@ export function renderRelocatedRulesEditor(data: RelocatedRulesPanelData): strin
     `<div class="toolbar"><button type="button" class="btn btn-secondary" data-lg-frr-new>+ New rule</button></div>` +
     `</div>` +
     `<div class="lg-frr-modal-overlay" id="lg-frr-modal" data-lg-frr-modal role="dialog" aria-modal="true" aria-label="Funnel eligibility rule" hidden>` +
+    (native ? nativeRuleWindow(typeOpts) :
     `<div class="lg-frr-modal card">` +
     `<h3 id="lg-frr-modal-title">New rule</h3>` +
     `<div class="lg-rule-grid">` +
@@ -4151,7 +4212,7 @@ export function renderRelocatedRulesEditor(data: RelocatedRulesPanelData): strin
     `<button type="button" class="btn btn-outline" data-lg-frr-cancel>Cancel</button>` +
     `<button type="button" class="btn btn-danger" data-lg-frr-delete>Delete</button>` +
     `</div>` +
-    `</div>` +
+    `</div>`) +
     `</div>` +
     `<script id="lg-frr-data" type="application/json">${blobJson}</script>` +
     `</div>`
@@ -4228,7 +4289,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   }
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
   // API keeps its machine code; the operator reads the words only.
-  function plainReason(text) { return String(text).replace(/(^|; )[a-z][a-z0-9_]*: /g, '$1'); }
+  function plainReason(text) { return String(text).replace(/(^|; )[a-z][a-z0-9_]*: /g, '$1')${allowFallback ? ".replace('Show the offer for (seconds)', 'Seconds')" : ""}; }
   function fieldsErrorText(body) {
     if (!body) { return 'Something went wrong.'; }
     if (body.fields && typeof body.fields === 'object') {
@@ -4706,7 +4767,26 @@ ${allowFallback ? `  function deleteRule(rule) {
     });
   }
 
-  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
+${allowFallback ? `  // The bars show what the lists and round buttons behind them hold: at every change in the window and when it opens.
+  function behind(button) { return byId(button.getAttribute('data-lg-frr-for')); }
+  function picked(button) { var it = behind(button); return it.type === 'radio' ? it.checked : it.value === button.value; }
+  function paintBars() {
+    qsa(modal, '[data-lg-frr-for]').forEach(function (button) { button.setAttribute('aria-pressed', picked(button) ? 'true' : 'false'); });
+  }
+  // The list is narrow: the picked offer's whole name is its title.
+  function nameOffer() {
+    var one = offerEl.value ? offerEl.options[offerEl.selectedIndex] : null;
+    if (one) { offerEl.title = one.textContent; } else { offerEl.removeAttribute('title'); }
+  }
+  modal.addEventListener('click', function (ev) {
+    var button = ev.target.closest('[data-lg-frr-for]');
+    if (!button || picked(button)) { return; }
+    var it = behind(button);
+    if (it.type === 'radio') { it.checked = true; } else { it.value = button.value; }
+    it.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  modal.addEventListener('change', function () { paintBars(); nameOffer(); });
+` : ""}  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
   // 0068: the Offer the rule being edited already targets (a send-only one
   // stays listed for that rule only, so the form never silently changes).
   var savedTargetOfferId = '';
@@ -4734,7 +4814,7 @@ ${allowFallback ? `  function deleteRule(rule) {
       if (noUrl || sendOnly) { opt.disabled = true; }
       offerEl.appendChild(opt);
     }
-    if (keep) { offerEl.value = keep; }
+    if (keep) { offerEl.value = keep; }${allowFallback ? "\n    nameOffer();" : ""}
   }
   // F11: "After the offer is shown" shows the seconds and "What the visitor
   // sees", and hides the raw URL (a URL has no card to show).
@@ -4779,7 +4859,10 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
     offerEl.value = rule && rule.target_offer_id != null ? String(rule.target_offer_id) : '';
     redirectPctEl.value = rule && rule.redirect_pct != null ? String(rule.redirect_pct) : '';
     redirectUrlEl.value = rule && rule.redirect_url ? rule.redirect_url : '';
-    allowlistedEl.checked = !!(rule && rule.redirect_url_allowlisted);${allowFallback ? "\n    populateOfferSelect();" : ""}
+    allowlistedEl.checked = !!(rule && rule.redirect_url_allowlisted);${allowFallback ? `
+    populateOfferSelect(); paintBars();
+    rawUrlWrap.open = redirectUrlEl.value !== '';
+    qs(modal, '[data-lg-frr-more]').open = statusEl.value === 'disabled';` : ""}
     setTypePanel(typeEl.value);
     showModalError('');
 
@@ -4851,7 +4934,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
     // F11: an empty "Show the offer for (seconds)" would read as "Straight
     // away" on the server, so it is refused here with the save's own words.
     if (body.rule_type === 'redirect_direct_offer' && isAfterTiming() && body.redirect_show_seconds === null) {
-      showModalError('\u201cShow the offer for (seconds)\u201d must be a whole number from 2 to 30.');
+      showModalError('\u201c${allowFallback ? "Seconds" : "Show the offer for (seconds)"}\u201d must be a whole number from 2 to 30.');
       return;
     }
 ${allowFallback ? `    if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
