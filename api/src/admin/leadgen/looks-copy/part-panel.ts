@@ -485,9 +485,12 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       };
       // The older field takes a word, or gives back what it holds. What the look then writes is the same Undo step.
       const olderTakes = (word: string) => {
-        if (number && olderBox().value) { fire(olderBox(), ""); data.join?.(); }
-        const button = buttons().find(b => b.dataset.inspOption === word);
-        if (button && button.getAttribute("aria-pressed") !== "true") { button.click(); data.join?.(); }
+        const write = () => {
+          if (number && olderBox().value) { fire(olderBox(), ""); data.join?.(); }
+          const button = buttons().find(b => b.dataset.inspOption === word);
+          if (button && button.getAttribute("aria-pressed") !== "true") { button.click(); data.join?.(); }
+        };
+        if (data.oneStep) data.oneStep(write); else write();
       };
       const lookGives = () => {
         if (!look && !old && !asked) return;
