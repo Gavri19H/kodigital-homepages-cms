@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
 import { choice, nameBox, NEW, OLD, pressSave, q, read, reads, same, saveAndLoad, say, step, stored, typeLabel, until, waitFor } from "./helpers/dyn-t303s";
-import { again, archive, field, FIRST, fixedPrice, isArchived, keeps, keepsFocus, LABEL, LOGO, old, PARTS, type Part, plant, save, type Set322, shot, shown, start, status, waits, without } from "./helpers/dyn-t322";
+import { again, archive, chips, field, FIRST, fixedPrice, isArchived, keeps, keepsFocus, LABEL, LOGO, old, PARTS, type Part, plant, save, type Set322, shot, shown, start, status, waits, without } from "./helpers/dyn-t322";
 
 // T322: a lead offer keeps and shows exactly what is stored, after a Save stored by half and after Archive.
 let s: Stage;
@@ -53,7 +53,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       const tabNow = await shown(p, part), before = asked.length;
       await step(bad, "a reload", async () => { await again(p); const leave = asked.slice(before).filter(a => a.startsWith("beforeunload"));
         if (leave.length && older) old(`${part.name} ${width} | after 'What it sends' was changed and put back a reload asks whether to leave, before any Save as well as after the half Save`);
-        return [...leave.length && !older ? ["the browser asks whether to leave, right is that nothing waits"] : [], ...same(await field(s, set.id, part.field), kept, `the stored ${part.name}`), ...same(await shown(p, part), tabNow, "the tab shows")]; });
+        return [...leave.length && !older ? ["the browser asks whether to leave, right is that nothing waits"] : [], ...same(await field(s, set.id, part.field), kept, `the stored ${part.name}`), ...same(await shown(p, part), tabNow, "the tab shows"),
+          ...part.name === "region rule" && !(await chips(p)).length ? ["the rule shows no chip with the country US"] : []]; });
     });
   }
 
