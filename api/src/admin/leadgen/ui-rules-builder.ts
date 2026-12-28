@@ -4785,7 +4785,11 @@ ${allowFallback ? `  // The bars show what the lists and round buttons behind th
     if (it.type === 'radio') { it.checked = true; } else { it.value = button.value; }
     it.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  modal.addEventListener('change', function () { paintBars(); nameOffer(); });
+  // An address with its switch off would be stored nowhere: Save rule refuses it, and this line goes once that is not so any more.
+  var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or empty the box.';
+  function addressOff() { return typeEl.value === 'redirect_direct_offer' && !isAfterTiming() && !allowlistedEl.checked && redirectUrlEl.value.trim() !== ''; }
+  function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(''); } }
+  modal.addEventListener('change', function () { paintBars(); nameOffer(); clearAddressOff(); });
 ` : ""}  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
   // 0068: the Offer the rule being edited already targets (a send-only one
   // stays listed for that rule only, so the form never silently changes).
@@ -4826,7 +4830,7 @@ ${allowFallback ? `  // The bars show what the lists and round buttons behind th
   }
   if (timingNowEl) { timingNowEl.addEventListener('change', applyTiming); }
   if (timingAfterEl) { timingAfterEl.addEventListener('change', applyTiming); }
-${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect);
+${allowFallback ? `  redirectUrlEl.addEventListener('input', function () { populateOfferSelect(); clearAddressOff(); });
   allowlistedEl.addEventListener('change', populateOfferSelect);
 ` : ""}  function setTypePanel(ruleType) {
     var panels = qsa(modal, '[data-lg-frr-type-panel]');
@@ -4911,7 +4915,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       } else {
         body.redirect_show_seconds = null;
         body.redirect_display = null;
-        body.redirect_url = allowlistedEl.checked && redirectUrlEl.value !== '' ? redirectUrlEl.value : null;
+        body.redirect_url = ${allowFallback ? "redirectUrlEl.value.trim()" : "allowlistedEl.checked && redirectUrlEl.value"} !== '' ? redirectUrlEl.value : null;
         body.redirect_url_allowlisted = allowlistedEl.checked;
       }
     } else {
@@ -4937,7 +4941,8 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       showModalError('\u201c${allowFallback ? "Seconds" : "Show the offer for (seconds)"}\u201d must be a whole number from 2 to 30.');
       return;
     }
-${allowFallback ? `    if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
+${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(ADDRESS_OFF); return; }
+    if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
 ` : ""}    var url = editingPublicId
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
