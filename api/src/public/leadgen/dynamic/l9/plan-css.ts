@@ -25,7 +25,7 @@ export function addonActionStyles(look?: AddonActionLook) {
   if (look?.button_height_px) add.push(`height:${look.button_height_px}px`, "min-height:0", "padding-block:0");
   if (look?.button_pill) add.push("border-radius:999px");
   if (add.length) add.push("display:block", "box-sizing:border-box");
-  if (look?.skip_size_px) skip.push("font-size:" + look.skip_size_px + "px");
+  if (look?.skip_size_px) skip.push("font-size:" + look.skip_size_px + "pt");
   if (look?.skip_colour) skip.push("color:" + role(look.skip_colour));
   if ((skip.length || look?.skip_position) && look?.skip_as !== "button") {
     skip.push("display:block", "width:100%", "border:0", "background:none", "text-decoration:underline");
