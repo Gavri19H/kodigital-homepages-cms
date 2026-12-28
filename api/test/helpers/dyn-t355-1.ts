@@ -121,6 +121,7 @@ export async function fill(w: World, screen: string) {
   const met = new Set<string>(); let added = false;
   for (let round = 0; round < 5; round++) { await openFolds(w.page); const now = (await scan(w.page)).filter(c => !met.has(c.sig)); if (!now.length) break; for (const c of now) { met.add(c.sig);
     if (c.kind === "switch" && c.on !== 1 && !/hide/i.test(c.name)) await press(w, c); // hidden on phones there would be nothing to see
+    else if (c.kind === "list" && screen === "Background" && /^choose/i.test(c.opts[c.on] ?? "")) await put(w, c, 1); // a benefit without its icon isn't saved
     else if (c.kind === "text" && !/address|hex|url/i.test(c.name)) await put(w, c, /between/i.test(c.name) ? "|" : LONG_TEXT).catch(e => process.stdout.write(`[t355] not filled: ${c.name}: ${(e as Error).message.slice(0, 120)}\n`));
     else if (c.kind === "number") await put(w, c, /width/i.test(c.name) ? "900" : "24"); else if (c.kind === "button" && !added && screen === "Background" && /^\+|^add\b/i.test(c.name) && !/theme/i.test(c.name)) { added = true; await press(w, c); }
     await w.page.waitForTimeout(80); } }
