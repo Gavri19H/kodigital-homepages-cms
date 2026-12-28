@@ -7395,9 +7395,10 @@ async function readSiteQuotesForSite(db: D1Database, siteId: string): Promise<Le
 }
 
 // One site's switch, address and raw overrides: what a Save replaces together. A site without a row is null.
-// Off, its date counts too: a Save begun before a switch-off never fits again. On, it doesn't: a new logo moves that date.
-function activationRecord(row: Pick<LeadgenSiteQuoteRow, "enabled" | "slug" | "settings_overrides_json" | "updated_at"> | null): string | null {
-  return row && JSON.stringify([row.enabled, row.slug, row.settings_overrides_json, ...(row.enabled ? [] : [row.updated_at])]);
+// A Save begun before a switch-off never fits again, also when the site is on again: every switch-off moves both dates.
+// Off, updated_at counts. On, created_at does: a new logo moves updated_at, and refuses no Save.
+function activationRecord(row: Pick<LeadgenSiteQuoteRow, "enabled" | "slug" | "settings_overrides_json" | "created_at" | "updated_at"> | null): string | null {
+  return row && JSON.stringify([row.enabled, row.slug, row.settings_overrides_json, row.enabled ? row.created_at : row.updated_at]);
 }
 
 function previewUrl(domain: string | null, slug: string | null): string {
@@ -7414,7 +7415,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
   // tenant-host preview URL.
   const result = await c.env.DB.prepare(
     `SELECT s.id AS site_id, s.name AS site_name, s.domain AS domain,
-            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json, sq.updated_at AS updated_at
+            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json, sq.created_at AS created_at, sq.updated_at AS updated_at
      FROM sites s
      LEFT JOIN leadgen_site_quotes sq ON sq.site_id = s.id AND sq.quote_id = ?
      ORDER BY s.id ASC`,
@@ -7422,7 +7423,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     .bind(quote.id)
     .all<{
       site_id: string; site_name: string; domain: string | null;
-      sq_id: number | null; enabled: number | null; slug: string | null; settings_overrides_json: string | null; updated_at: number | null;
+      sq_id: number | null; enabled: number | null; slug: string | null; settings_overrides_json: string | null; created_at: number | null; updated_at: number | null;
     }>();
 
   const sites = await Promise.all((result.results ?? []).map(async (r) => ({
@@ -7435,7 +7436,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     settings_overrides_json: parseJsonColumn(r.settings_overrides_json),
     preview_url: previewUrl(r.domain, r.slug),
     etag: await recordTag(activationRecord(r.sq_id === null ? null
-      : { enabled: r.enabled ?? 0, slug: r.slug, settings_overrides_json: r.settings_overrides_json, updated_at: r.updated_at ?? 0 })),
+      : { enabled: r.enabled ?? 0, slug: r.slug, settings_overrides_json: r.settings_overrides_json, created_at: r.created_at ?? 0, updated_at: r.updated_at ?? 0 })),
   })));
 
   // R5 (05 §5.2 — additive): the quote-level activation preflight verdict the
@@ -9428,13 +9429,16 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       .bind(siteId, quote.id, enabled ? 1 : 0, slug, overrides)
       .first<LeadgenSiteQuoteRow>()
     : await c.env.DB.prepare(
-      // The date moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
+      // updated_at moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
+      // Switched off, created_at moves too and stays one less: activationRecord's tag from before never comes back.
       `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
-         updated_at = CASE WHEN enabled = 1 OR ?1 = 1 THEN MAX(updated_at + 1, unixepoch()) ELSE updated_at END
-       WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8)" : ""} RETURNING *`,
+         updated_at = CASE WHEN enabled = 1 AND ?1 = 0 THEN MAX(updated_at + 2, unixepoch())
+           WHEN enabled = 1 OR ?1 = 1 THEN MAX(updated_at + 1, unixepoch()) ELSE updated_at END,
+         created_at = CASE WHEN enabled = 1 AND ?1 = 0 THEN MAX(updated_at + 2, unixepoch()) - 1 ELSE created_at END
+       WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8) AND created_at = ?9" : ""} RETURNING *`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id, ...(guarded
-        ? [existingForQuote.enabled, existingForQuote.slug, existingForQuote.settings_overrides_json, existingForQuote.updated_at] : []))
+        ? [existingForQuote.enabled, existingForQuote.slug, existingForQuote.settings_overrides_json, existingForQuote.updated_at, existingForQuote.created_at] : []))
       .first<LeadgenSiteQuoteRow>();
   if (!row) return staleRecord(c);
 
@@ -9467,9 +9471,11 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
   // The date moves even for a link that is off already, and a site without a row gets one: a Save still on its way no
-  // longer fits. A link that was never on moves created_at along: publishStateOf reads "was on once" from the two.
-  const off = `enabled = 0, updated_at = MAX(updated_at + 1, unixepoch()),
-    created_at = CASE WHEN enabled = 0 AND updated_at <= created_at THEN MAX(updated_at + 1, unixepoch()) ELSE created_at END`;
+  // longer fits. Switched off, created_at moves too and stays one less: activationRecord's tag from before never comes
+  // back. A link that was never on moves both alike: publishStateOf reads "was on once" from the two.
+  const off = `enabled = 0, updated_at = MAX(updated_at + CASE WHEN enabled = 1 THEN 2 ELSE 1 END, unixepoch()),
+    created_at = CASE WHEN enabled = 1 THEN MAX(updated_at + 2, unixepoch()) - 1
+      WHEN updated_at <= created_at THEN MAX(updated_at + 1, unixepoch()) ELSE created_at END`;
   const switched = await c.env.DB.prepare(`UPDATE leadgen_site_quotes SET ${off} WHERE site_id = ? AND quote_id = ? RETURNING *`)
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>() ??
