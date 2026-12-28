@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { AUCTION, LINE, LONG, check, inWindow, lineCount, look, mark, nameBox, notWhole, picture, planted, reds, row, settle, short, until, withEvidence, world, type Page } from "./helpers/dyn-t249";
 import { LINES, addCondition, listFaults, newButton, newRule, note, rest, tell, view } from "./helpers/dyn-t257";
-import { RED, asked, cancel, kept, listIsStore, lostSave, open, stored, type Open } from "./helpers/dyn-t262";
+import { RED, asked, cancel, kept, listIsStore, lostSave, open, stored, windowGone, type Open } from "./helpers/dyn-t262";
+import { late, net, press } from "./helpers/dyn-t274";
 
 const N = JSON.stringify;
 const RULES = ["Layout", "One place", "Minimal", "Words", "Controls", "Look", "Clear", "Phone and computer"] as const;
@@ -161,7 +162,8 @@ async function list(o: Open, width: number, screen: string, full: boolean) {
   const { p, h, w } = o, outside = (await view(p)).outside.map(x => x.text), red = await reds(p), winter = await cell(p, "Winter"), others: number[] = [];
   for (const n of full ? ["Winter", "No renters", LONG] : ["Winter", "No renters"]) others.push((await row(p, n).first().boundingBox())!.height);
   const base: Base = { winter, tallest: Math.round(Math.max(...others)), red };
-  await newRule(p); await nameBox(p).fill("Autumn"); await lostSave(o, full); if (!full) await cancel(o); await rest(h);
+  if (full) { const n = await net(o); await press(o, n, "Autumn", "well"); check(await windowGone(p), "set-up: Autumn's window is closed", stored(w)); await rest(h); await late(o, n, "Spring", "none"); } // T274: the red line comes from a Save that was never stored
+  else { await newRule(p); await nameBox(p).fill("Autumn"); await lostSave(o, false); await cancel(o); await rest(h); }
   check(kept(w).filter(r => r.rule_name === "Autumn").length === 1, "set-up: Autumn is stored once", stored(w));
   await until(p, () => row(p, "Autumn").count(), Boolean, 4000); await p.mouse.move(1, 1);
   const there = await row(p, "Autumn").count() > 0, wrong: string[] = await listIsStore(p, w); if (there) await toMiddle(p, nameIn(p, "Autumn"));
