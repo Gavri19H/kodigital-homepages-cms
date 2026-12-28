@@ -56,7 +56,7 @@ const editRule = async (p: Page) => { if (!await p.locator(".lg-qr-card [data-qr
 const switchOn = async (p: Page, key: "redirect_pct" | "redirect_target") => { const row = p.locator(`[data-qr-action="${key}"]`); if (!await row.isVisible()) await p.locator("[data-qr-more] > summary").click(); await row.locator("[data-qr-action-toggle]").click(); };
 const inRule = (p: Page) => until(p, p.locator("#lg-qr-name"), () => editRule(p));
 const NAME = 'input[aria-label="Offer name"]', SAVE = "[data-insp-host-save]";
-const orderBox: Box = { name: "Order", field: ORDER, why: NUMBER, url: offerUrl, sel: 'input[aria-label="Order among fixed-price offers"]', save: SAVE, old: "2", show: p => inOffer("Card", orderBox.sel)(p) };
+const orderBox: Box = { name: "Order", field: ORDER, why: NUMBER, url: offerUrl, sel: 'input[aria-label="Fixed-price order"]', save: SAVE, old: "2", show: p => inOffer("Card", orderBox.sel)(p) };
 const regionBox: Box = { name: "region Priority", field: PRIORITY, why: NUMBER, url: offerUrl, sel: "[data-rule-field=priority]", save: SAVE, old: "7", show: p => inOffer("Who can get it", regionBox.sel)(p) };
 const ruleBox: Box = { name: "funnel page's rule Priority", field: PRIORITY, why: NUMBER, url: funnelUrl, sel: "#lg-qr-priority", save: "[data-qr-save]", old: "5", show: inRule };
 const pctBox: Box = { ...ruleBox, name: "Redirect %", field: PCT, why: RANGE, sel: "[data-qr-redirect-pct]", old: "50" };
