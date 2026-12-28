@@ -16,6 +16,6 @@ ${outline}${selected}{border:2px solid var(--multi-picked,var(--lg-role-brand_pr
 ${picked}{border-color:var(--multi-picked)}
 [data-multi-picked-colour]:not([data-multi-outline])${card}${selected}{background:var(--lg-answer-bg,color-mix(in srgb,var(--multi-picked) 16%,var(--lg-role-card_background,white)))}
 ${picked} > .lg-check-badge{background:var(--multi-picked)}
-[data-multi-icon-colour] .lg-l2-media[data-l2-media="icon"],[data-multi-icon-colour] .lg-card-icon{color:var(--multi-icon)}
+@media (max-width:600px){[data-multi-icon-colour] .lg-l2-media[data-l2-media="icon"],[data-multi-icon-colour] .lg-card-icon{color:var(--multi-icon)}}
 [data-multi-subtitles="hide"] > [data-lg-choice] > .lg-card-subtitle{display:none}
 `;
