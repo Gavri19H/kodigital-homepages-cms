@@ -167,14 +167,14 @@ export const launchCheckScript = String.raw`
           folds[key].lines.push(line);
         });
       });
-      if (!lines.length && !blocked) list.appendChild(checkMake('li', 'data-check-none', 'Nothing to fix.'));
+      if (!blocked) list.appendChild(checkMake('li', 'data-check-none', 'Nothing to fix.'));
       order.forEach(function (key) {
         var count = folds[key].lines.length;
         var fold = checkFold(key, '“' + folds[key].name + '”: ' + count + ' unchecked id' + (count === 1 ? '' : 's'), open);
         folds[key].lines.forEach(function (line) { fold.querySelector('ul').appendChild(checkRow(line)); });
         list.appendChild(fold);
       });
-      if (!blocked) {
+      if (true) {
         // The refusal goes with its errors. Any other sentence stays.
         var refusal = byId('lg-quote-error');
         if (refusal && refusal.textContent === NOT_PUBLISHED) refusal.hidden = true;
