@@ -22,7 +22,7 @@ export const partCaptions: Readonly<Record<string, string>> = {
   "Only after these answers": "Matching answers",
   "Next screen per answer": "Answer destinations",
   "Exact answer text size": "Answer text size",
-  "Question label on the page": "Show question label",
+  "Question label on the page": "Question label",
   "Show each answer’s small line under its label": "Show answer hints",
   "Pictures and icons on the answers": "Answer pictures",
   "Picture reaches the card edge": "Edge-to-edge picture",
