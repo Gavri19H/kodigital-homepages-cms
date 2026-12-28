@@ -4953,9 +4953,11 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
       took(now.item.version, now.tag);
       return true;
     }
+    // A version of this page's own can hold the same fields without this Save's renames ('Save the reading' sends none).
+    function renamesLeft() { return (sent.renames || []).some(function (entry) { return entry.from !== entry.to; }); }
     function lost() {
       return readNewest().then(function (now) {
-        if (now.tag !== versionTag && holds(now, sent)) { return stored(now); }
+        if (now.tag !== versionTag && holds(now, sent)) { return renamesLeft() && ownStored(now) && renamesLeft() ? send() : stored(now); }
         if (now.tag !== versionTag) { ownStored(now); }
         lostSends.push(sent);
         return { lost: now.tag === versionTag ? UNSURE : ELSEWHERE };
@@ -4980,8 +4982,9 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
         if (res.status === 412 && lostSends.length) {
           // The newer version can be this page's own, from a Save whose answer was lost.
           return readNewest().then(function (now) {
-            if (holds(now, sent)) { return stored(now); }
-            return ownStored(now) ? send() : res;
+            var own = ownStored(now);
+            if (holds(now, sent) && !(own && renamesLeft())) { return stored(now); }
+            return own ? send() : res;
           }, function () { return { lost: UNSURE }; });
         }
         return res.status === 412 || (res.body && res.status < 500) ? res : lost();
