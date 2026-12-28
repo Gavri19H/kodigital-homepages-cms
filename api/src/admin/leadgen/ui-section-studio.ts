@@ -6184,7 +6184,7 @@ ${ENGINE_WAY_SCRIPT}
       if (!pending || pending.url !== url || options.method !== 'PATCH') return write(body);
       // Read first: what was sent may be stored already, then it is not sent again.
       // Else replay the original bytes and guard. Only a confirmed replay can start a second write.
-      return storedAlready(pending).then(function (found) { return requestSection(pending, body, found); }).then(function (reply) {
+      return requestSection(pending, body).then(function (reply) {
         return reply.ok ? write(body, reply) : reply;
       });
     }
