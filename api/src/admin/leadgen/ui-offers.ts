@@ -3375,7 +3375,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         if (res.status !== 412 || !res.body || !res.body.moved || again > 3) { return res; }
         var stored = res.body.stored;
         // This page's Archive was stored: the state that stood in the form at that press doesn't undo it.
-        var archived = stored && stored.status === 'archived' && body.status === archivedOver;
+        var archived = stored && stored.status === 'archived' && false;
         settle(res.body.etag, stored);
         formUnsure = true;
         if (archived) {
