@@ -116,24 +116,35 @@ import { editSection, next, openStage, words as body } from "./t39-stage";
 export const API = "/api/admin/leadgen", TITLE = "Save for every funnel?", FIRST = "A short plan for every day.", NEXT = "A short plan for every single day.";
 export const WIDE = [390, 641, 768, 900, 1024, 1280];
 export const START_WORDS = /Not saved yet|Changes are still unsaved|Choose Save for all/;
+const HEAD = { type: "TextBlock", question_id: "t_head", props: { role: "heading", text: "Walk off the weight" } };
 type Funnel = Awaited<ReturnType<Stage["funnel"]>>;
 export interface World { s: Stage; p: Tab; id: string; url: string; funnels: Funnel[]; a: Awaited<ReturnType<typeof answers>>; mine: Mine; wrong: string[]; width: number; row: string; note(t: string): void }
 export interface Want { funnels?: number; parts?: any[]; before?: (s: Stage, id: string, funnels: Funnel[]) => Promise<unknown>; names?: string[] }
 export const button = (label: string, more: any = {}) => ({ type: "ContinueButton", question_id: "b_next1", props: { label, ...more } });
-/** One section "Walk height" with a title, a text and a button, in as many LIVE funnels as asked; the editor stands open. */
-export async function world(row: string, width: number, { funnels = 1, parts, before, names = ["Walk challenge", "Forest and garden club for the whole year"] }: Want = {}): Promise<World> {
+/** One section "Walk height" with a title, a text and a button, in as many LIVE funnels as asked. No browser yet. */
+export async function setUp({ funnels = 1, parts, before, names = ["Walk challenge", "Forest and garden club for the whole year"] }: Want = {}) {
   const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
   try {
     const first = await s.section("First screen", [body("Welcome"), next(2)]);
-    const id = await s.section("Walk height", parts ?? [{ type: "TextBlock", question_id: "t_head", props: { role: "title", text: "Walk off the weight" } }, body(FIRST), next()]);
+    const id = await s.section("Walk height", parts ?? [HEAD, body(FIRST), next()]);
     const made: Funnel[] = [];
     for (let i = 0; i < funnels; i++) { const f = await s.funnel(names[i]!, first, [id]); s.link(`site${i}`, f.id, `walk${i}`); made.push(f); }
-    await before?.(s, id, made);
+    await before?.(s, id, made); return { s, id, made };
+  } catch (e) { await s.close(); throw e; } }
+/** The same, with its editor open. */
+export async function world(row: string, width: number, want: Want = {}): Promise<World> {
+  const { s, id, made } = await setUp(want);
+  try {
     const mine: Mine = (m, path) => m === "PATCH" && path === `${API}/sections/${id}`, url = editSection(id, made[0]?.id); let a!: World["a"];
     const p = await openAt(s, url, width, "[data-outline-row=part]", async p => { a = await answers(s, p, mine); });
     await nap(900); await settle(p);
     return { s, p, id, url, funnels: made, a, mine, wrong: [], width, row, note: t => console.log(`T343a ${row} ${width}px: ${t}`) };
   } catch (e) { await s.close(); throw e; } }
+/** A button that opens a screen which is deleted afterwards: the store takes both in this order. */
+export async function deadButton(s: Stage, id: string) {
+  const gone = await s.section("Old screen", [body("Old", 9), next(9)]);
+  await s.send("PATCH", `/sections/${id}`, { content_json: JSON.stringify({ components: [HEAD, body(FIRST), button("Continue", { dyn: { button_action: { do: "popup_open", popup: gone } } })] }) });
+  await s.send("DELETE", `/sections/${gone}`); }
 /** A step that says "" is right; everything else is kept and the case goes on. */
 export async function step(w: World, what: string, go: () => Promise<unknown>): Promise<boolean> {
   try { const said = await go(); if (typeof said === "string" && said) { w.wrong.push(`${what}: ${said}`); return false; } return true; } catch (e) { w.wrong.push(`${what}: ${(e as Error).message.slice(0, 700)}`); return false; } }
