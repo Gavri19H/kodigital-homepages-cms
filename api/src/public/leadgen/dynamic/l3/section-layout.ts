@@ -80,7 +80,7 @@ export function answerGridWidthCss(root: string): string {
     // A picked side (presets.ts answerSide). Too wide for its place, the part shrinks to it. The margins place it where a
     // browser doesn't know justify-self in a plain block.
     `${grid}[data-lg-side]{justify-self:start;margin-inline:0 auto!important;max-width:100%!important}` +
-    `${grid}[data-lg-side=end]{justify-self:end;margin-inline:auto 0!important}`;
+    "";
 }
 
 // Only full-column pictures can borrow padding. The frame slot (or standalone
