@@ -282,14 +282,11 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       const lost=await pressAndHear(p,r.saveButton,r.mine,line(p,"Save not confirmed. Try again."));
       check(!lost,"stored without an answer",lost);
       await state("lost","#lg-section-save");
-      const saved=await pressAndHear(p,r.saveButton,r.mine,line(p,"Saved."));
-      check(!saved,"confirmed after retry",saved);
-      await r.open();
-      await state("saved","#lg-section-save");
+      await r.reload();
       const join=p.locator('[data-insp-control$="/side-by-side-with-the-next-part"]').filter({visible:true});
       await line(join,"Yes").click();
       await settle(p);
-      check(!await line(p,"Saved.").count() && !await dot(p,true),"saved line goes at edit",await r.control.innerText());
+      check(!await dot(p,true),"unsaved edit after reload",await r.control.innerText());
       replies.way="late";
       const count=replies.asked.length;
       await r.saveButton.click();

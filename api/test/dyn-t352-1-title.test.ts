@@ -61,6 +61,60 @@ const cases=[
 ] as const;
 for(const width of [390,1280]) describe(width+"px",()=>{
   const section=sections(width);
+  it("T352.1 more lone old mark",()=>section("lone-old-mark","HETT",async(r,parts)=>{
+    const cs:Obj[]=r.body.content_json.components;
+    cs[1]!.layout={row:"row_old",mobile:"keep"};
+    cs[3]!.look={slot:{"place.above":13,"place.below":13}};
+    await r.seed(r.body);
+    await r.reload();
+    const before:Obj[]=(await r.f.read()).content_json.components;
+    check(isDeepStrictEqual(before.map(c=>c.layout),cs.map(c=>c.layout)) &&
+      isDeepStrictEqual(before[3]!.look,cs[3]!.look),"stored lone Email and styled Text",before);
+
+    const first=parts[2]!.question_id;
+    async function measure(word:string) {
+      const canvas=await r.canvas(width), visitor=await r.visit(width);
+      check(places(canvas,"1234") && places(visitor,"1234"),"four separate lines",{canvas,visitor});
+      const v=r.visitors.get(width)!;
+      for(const page of [r.p.frameLocator(phone),v]) {
+        await page.locator(part(first)).filter({hasText:word}).first().waitFor();
+      }
+      const html=await Promise.all(cs.map(c=>v.locator(part(c.question_id)).first()
+        .evaluate((e:any)=>e.outerHTML as string)));
+      return {canvas,visitor,html};
+    }
+    const original=await measure("Sea");
+    // Only ignore ids observed to vary on a second load of the unchanged page.
+    const repeat=await measure("Sea");
+    const ids=(html:string)=>Array.from(html.matchAll(/ id="([^"]+)"/g),m=>m[1]!);
+    function stable(html:string,i:number) {
+      const a=ids(original.html[i]!), b=ids(repeat.html[i]!);
+      ids(html).forEach((id,j)=>{
+        if(a[j] && b[j] && a[j]!==b[j]) html=html.replaceAll('"'+id+'"','"load-id-'+j+'"');
+      });
+      return html;
+    }
+
+    await outline(r,first).locator("[data-outline-row]:visible").first().click();
+    const tab=r.p.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Content"]:visible').first();
+    if(await tab.getAttribute("aria-selected")!=="true") await tab.click();
+    const field=r.p.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
+    check(await field.inputValue()==="Sea","first Text selected",first);
+    await field.fill("Sky");
+    await field.press("Tab");
+    await settle(r.p);
+    const after:Obj[]=(await rename(r)).content_json.components;
+    const withoutLayout=({layout,...rest}:Obj)=>JSON.stringify(rest);
+    check(alone(after[1]!) && withoutLayout(before[1]!)===withoutLayout(after[1]!) &&
+      after[2]!.props.text==="Sky" && JSON.stringify(before[3])===JSON.stringify(after[3]),
+      "only Email layout removed and first Text edited",{before,after});
+    const now=await measure("Sky");
+    same(original.canvas,now.canvas,width);
+    same(original.visitor,now.visitor,width);
+    const expected=original.html.map(stable);
+    expected[2]=expected[2]!.replace(/>\s*Sea\s*</,match=>match.replace("Sea","Sky"));
+    check(isDeepStrictEqual(expected,now.html.map(stable)),"visitor HTML except one word",{expected,actual:now.html});
+  }),90000);
   it("T352.1 more drag, no keep",()=>section("drag-no-keep","HETT",async(r,parts)=>{
     const {p}=r, cs:Obj[]=r.body.content_json.components;
     await beside(r,parts[0]!,"Keep on phones");
@@ -104,10 +158,10 @@ for(const width of [390,1280]) describe(width+"px",()=>{
   }),90000);
   for(const hide of [true,false]) {
     const name="split row refused"+(hide?"":" with Title shown");
-    it("T352.1 more "+name,()=>section(name,"HETT",async(r,parts)=>{
+    it("T352.1 more "+name,()=>section(name,"HSETT",async(r,parts)=>{
       const {p}=r;
       await beside(r,parts[1]!,"Yes");
-      const before=await saveRow(r,"Email beside Text");
+      const before=await saveRow(r,"Subtitle beside Email");
       await r.reload();
       await findRow(r);
       check(alone(before.content_json.components[0]),"Title outside saved row",before);
