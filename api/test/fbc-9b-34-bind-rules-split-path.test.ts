@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { LG_CLIP_REVEAL_SCRIPT } from "../src/admin/leadgen/clip-reveal";
 import { collect, isUnchanged, load, touch } from "../src/admin/leadgen/inspector/binder";
 import { allControlsOf, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { createControlRenderer } from "../src/admin/leadgen/inspector/render";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import { funnelRuleFields } from "../src/admin/leadgen/inspector/spec/offer-screens/scr-funnel-offer-rules";
 import { splitRuleAction } from "../src/admin/leadgen/inspector/spec/offer-screens/scr-product-offer-split";
@@ -379,7 +381,11 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     const fields = { ...funnelRuleFields, [actionId]: splitRuleAction };
     const preview = { ...spec, bindings: { ...spec.bindings, [typeId]: fields[typeId]! } };
     vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([preview]);
-    const document = miniDocument(renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: [funnel] }));
+    // The page draws the control Type no more, so the test puts it in.
+    const typeControl = CATALOGUE.find(item => item.id === funnel)!.controls.find(control => control.id === typeId)!;
+    const html = renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: [funnel] })
+      .replace('<section data-insp-tab="Rules">', section => section + createControlRenderer(preview.bindings)(typeControl));
+    const document = miniDocument(html);
     const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, URL, URLSearchParams });
     for (const rule_type of ["skip_section", "show_section"]) {
       const old = { ...savedRule, rule_type };

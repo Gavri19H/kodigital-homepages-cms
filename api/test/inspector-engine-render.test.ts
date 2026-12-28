@@ -129,6 +129,7 @@ function checkTabs(source: CatalogueEntry): void {
   // The section's colours now live in Content.
   // WI-10b (S0 rows 708 and 709, prototype .segA): every part shows the same four tabs. The catalogue's "Action" tab is not drawn.
   const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when"] }
+    : source.id === "scr-funnel-offer-rules" ? { ...source, tabs: ["Rules"] }
     : source.kind === "part" ? { ...source, tabs: ["Content", "Style", "Animation", "Show when"] } : source;
   if (entry.tabs.length < 2) {
     expect(html).toBe("");

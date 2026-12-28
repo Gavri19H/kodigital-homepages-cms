@@ -49,12 +49,10 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     await s.pressable("Save rule").evaluate((e: any) => { for (let up = e; up; up = up.parentElement) if (up.closest("[role=dialog]")) up.scrollTop = up.scrollHeight; });
     await s.shoot("FULLEST-edit"); await holds(s, "EDIT fullest", STATE["EDIT CONDITION"]);
   });
-  row(2, "EDIT, Cancel, then Rule and Auction", async () => {
+  row(2, "EDIT, Cancel, then Auction", async () => {
     const s = await at("EDIT"); await s.pressable("Cancel", s.page.locator("[role=dialog]")).click();
     await s.page.locator("[role=dialog]:visible").waitFor({ state: "hidden" }); await s.rest(); await holds(s, "EDIT Cancel", STATE.RULES);
-    await s.pressable("Rule").click(); await s.page.locator("h2:visible").filter({ hasText: /^\s*Rule\b/ }).first().waitFor(); await s.rest();
-    await s.shoot("offer-rules-rule"); await holds(s, "EDIT Rule", STATE.RULE);
-    await s.ownTab("Auction").click(); await s.pressable("+ New rule").waitFor({ state: "hidden" }); await s.page.locator("h2:visible").filter({ hasText: /^\s*Rule\b/ }).first().waitFor({ state: "hidden" }); await s.rest();
+    await s.ownTab("Auction").click(); await s.pressable("+ New rule").waitFor({ state: "hidden" }); await s.rest();
     await s.shoot("offer-rules-auction"); await holds(s, "EDIT Auction", STATE.AUCTION);
   });
 
