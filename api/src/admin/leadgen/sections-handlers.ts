@@ -3461,7 +3461,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
     // The page's sheet writes a part's own sizes and colours under its section's id, which outranks the draft's rules below. The section
     // being edited goes in as the draft, or its last saved values stay drawn over every new pick.
-    const sheetConfig = !inspector ? liveConfig : { ...liveConfig, sections: liveConfig.sections.map(section =>
+    const sheetConfig = inspector ? liveConfig : { ...liveConfig, sections: liveConfig.sections.map(section =>
       section.section_public_id !== sectionPublicId ? section : { ...section, components: pageSectionComponents(
         parseSectionComponents(JSON.stringify(content)), !!(liveConfig.dyn?.quote as Record<string, unknown> | undefined)?.variables) }) };
     const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...sheetConfig, header: projectedHeader } : sheetConfig,
