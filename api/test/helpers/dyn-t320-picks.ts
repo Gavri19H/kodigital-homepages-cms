@@ -49,11 +49,27 @@ const key = (c: Key) => N({ id: c.id, look: c.look });
 export interface Seen { picked: string; names: string[]; hex: string; reset: boolean; label: string }
 export const read = (p: Ed, c: Key) => js<Seen | null>(p, `(()=>{${FIND}const r=find(${key(c)});if(!r)return null;const b=chips(r),s=list(r),h=hexOf(r);
   const reset=[...r.querySelectorAll("[data-look-reset]")].some(see),label=txt(r).slice(0,40);
-  return s&&(!b.length||see(s))?{picked:s.selectedOptions[0]?.text.trim()??"",names:[...s.options].map(o=>o.text.trim()),hex:h?.value??"",reset,label}
+  const list1=s&&!b.some(isOn)&&(!b.length||see(s));if(list1&&b.length>1)return {picked:s.selectedOptions[0]?.text.trim()??"",names:b.map(txt),hex:h?.value??"",reset,label};
+  return list1?{picked:s.selectedOptions[0]?.text.trim()??"",names:[...s.options].map(o=>o.text.trim()),hex:h?.value??"",reset,label}
     :{picked:b.filter(isOn).map(txt).join("+"),names:b.map(txt),hex:h?.value??"",reset,label}})()`);
+/** A pop-up is opened by its own line of the outline, every other part by its question. */
+async function toStyle(p: Ed, one: One) { await style(p, /popup|exit-offer/.test(one.entry) && await p.locator(`[data-outline-view="${one.entry}"]`).count() ? one.entry : one.q); }
+/** The number box of a named row: read, or typed into first. */
+export async function px(p: Ed, one: One, label: string, type?: string): Promise<string> {
+  await toStyle(p, one);
+  const go = `(()=>{${FIND}for(const d of root.querySelectorAll("details"))d.open=true;for(const r of root.querySelectorAll("[data-insp-control],[data-look-preset],[data-look-key]")){if(!see(r)||!txt(r).replace(/^\\W+/,"").startsWith(${N(label)}))continue;
+    const e=[...r.querySelectorAll("input")].filter(see).find(e=>/^(number|text)$/.test(e.type));if(!e)continue;if(${N(type ?? "")}){e.focus();e.value=${N(type ?? "")};e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}))}return e.value}return null})()`;
+  let v = await js<string | null>(p, go);
+  for (let i = 0; v === null && i < 8; i++) {
+    const more = await js<boolean>(p, `(()=>{${FIND}const s=[...root.querySelectorAll("select")].find(e=>/Different here/.test(txt(e.parentElement.parentElement)));if(!s||!s.options[${i}])return false;s.selectedIndex=${i};s.dispatchEvent(new Event("change",{bubbles:true}));return true})()`);
+    if (!more) break; await quiet(p); v = await js<string | null>(p, go);
+  }
+  if (v === null) throw new Error("no number box at ‘" + label + "’"); await quiet(p); await p.waitForTimeout(250); await quiet(p); return v;
+}
 /** The row, looked for behind every choice of ‘Different here’ when the first does not hold it. */
 export async function row(p: Ed, one: One, c: Key, tab = "Style"): Promise<Seen> {
-  await style(p, one.entry === "part-popup" ? one.entry : one.q);
+  const open = await read(p, c); if (open) return open;
+  await toStyle(p, one);
   if (tab !== "Style") { await p.locator(`${panel} [data-insp-tab-btn="${tab}"]`).filter({ visible: true }).first().click(); await quiet(p); }
   const first = await read(p, c); if (first) return first;
   const items = await js<string[]>(p, `(()=>{${FIND}const s=[...root.querySelectorAll("select")].find(e=>see(e)&&/Different here/.test(txt(e.parentElement.parentElement)));window.t320Items=s;return s?[...s.options].map(o=>o.text):[]})()`);
@@ -75,18 +91,37 @@ export async function press(p: Ed, c: Key, name: string): Promise<void> {
   await quiet(p); await p.waitForTimeout(250); await quiet(p);
 }
 
+/** Every setting a person can see on the Style tab, those behind ‘Different here’ too: its words and its choices. */
+export async function offers(p: Ed, one: One): Promise<{ label: string; names: string[] }[]> {
+  await toStyle(p, one);
+  const all = () => js<{ label: string; names: string[] }[]>(p, `(()=>{${FIND}for(const d of root.querySelectorAll("details"))d.open=true;
+    return [...root.querySelectorAll("[data-insp-control],[data-look-preset],[data-look-key]")].filter(e=>see(e)&&field(e)).map(e=>({label:txt(e).slice(0,60),names:[...chips(e).map(txt),...[...e.querySelectorAll("select")].filter(see).flatMap(s=>[...s.options].map(o=>o.text.trim()))]}))})()`);
+  const out = await all(), n = await js<number>(p, `(()=>{${FIND}const s=[...root.querySelectorAll("select")].find(e=>see(e)&&/Different here/.test(txt(e.parentElement.parentElement)));return s?s.options.length:0})()`);
+  for (let i = 0; i < n; i++) {
+    await js(p, `(()=>{${FIND}const s=[...root.querySelectorAll("select")].find(e=>see(e)&&/Different here/.test(txt(e.parentElement.parentElement)));if(!s)return;s.selectedIndex=${i};s.dispatchEvent(new Event("change",{bubbles:true}))})()`);
+    await quiet(p); out.push(...await all());
+  }
+  return [...new Map(out.map(x => [N(x), x])).values()];
+}
+/** The editor's own Undo and Redo buttons. */
+export async function step(p: Ed, which: "undo" | "redo") {
+  // In the bar at 1280, in the bar's menu at 390.
+  await p.waitForFunction(`document.querySelector('[data-studio-act="${which}"]:not([disabled])')`, undefined, { timeout: 5000 });
+  await p.locator(`[data-studio-act="${which}"]:not([disabled])`).first().evaluate((e: any) => { e.ownerDocument.activeElement?.blur(); e.click(); }); await quiet(p); await p.waitForTimeout(300); await quiet(p);
+}
+
 /* ---------- what is drawn ---------- */
 export type Drawn = Record<string, string[]>;
 const look = (q: string, doc: string) => `(()=>{const d=${doc},w=d.defaultView,root=[...d.querySelectorAll('[data-question-id="${q}"],[data-lg-dyn-id="${q}"]')].find(e=>e.getBoundingClientRect().width);
-  if(!root)return null;const o={},add=(k,v)=>{if(v&&v!=="none"&&v!=="normal"&&v!=="auto")(o[k]??=new Set()).add(v)},px=v=>Math.round(parseFloat(v)*2)/2+"px";
-  for(const e of [root,...root.querySelectorAll("*")]){if(e.closest("[data-m04-height-handle],[data-lg-studio],[data-studio-handle]"))continue;const r=e.getBoundingClientRect();if(!r.width)continue;const c=w.getComputedStyle(e),t=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());
+  if(!root)return null;const o={wide:new Set([Math.round(root.getBoundingClientRect().width)+"px"])},add=(k,v)=>{if(v&&v!=="none"&&v!=="normal"&&v!=="auto")(o[k]??=new Set()).add(v)},px=v=>Math.round(parseFloat(v)*2)/2+"px";
+  for(const e of [root,...root.querySelectorAll("*")]){if(e.closest("[data-canvas-name],[data-container-chip],[data-selection-chrome],[data-m04-height-handle],[data-lg-studio],[data-studio-handle]"))continue;const r=e.getBoundingClientRect();if(!r.width)continue;const c=w.getComputedStyle(e),t=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());
     if(t||e.matches("input,select,textarea")){add("font",px(c.fontSize));add("weight",c.fontWeight);add("align",c.textAlign.replace("start","left"));add("ink",c.color)}
     if(e.matches("input,select,textarea,button,[data-lg-choice]"))add("box",px(r.height));
     add("ground",c.backgroundColor==="rgba(0, 0, 0, 0)"?"":c.backgroundColor);if(c.backgroundImage!=="none")add("ground",c.backgroundImage.slice(0,160));
     if(parseFloat(c.borderTopWidth)||parseFloat(c.borderBottomWidth)){add("edge",c.borderTopColor);add("edge",c.borderBottomColor);add("edge width",px(c.borderTopWidth))}
     if(/flex|grid/.test(c.display)){add("gap",c.rowGap);add("gap",c.columnGap)}
     add("pad",c.paddingTop);add("pad",c.paddingLeft);
-    if(e.ownerSVGElement||e.tagName==="svg"){add("ink",c.fill);add("ink",c.stroke);add("line",c.strokeWidth);add("svg",px(r.height))}
+    if(e.ownerSVGElement||e.tagName==="svg"){add("ink",c.fill.replace(/url\\(.*?\\)/,"url"));add("ink",c.stroke.replace(/url\\(.*?\\)/,"url"));add("line",c.strokeWidth);add("svg",px(r.height))}
     else if(!e.children.length&&!t)add("bare",px(r.height))}
   return Object.fromEntries(Object.entries(o).map(([k,v])=>[k,[...v].sort()]))})()`;
 async function still(p: Tab, script: string): Promise<Drawn> {
@@ -122,11 +157,24 @@ export const places = (x: Obj, c: Pair) => leaves(x).filter(l => { const at = l.
 export async function begin(w: World, one: One, change: (part: Obj, all: Obj) => void) {
   const all = stored(w.s, one.id); change(own(all, one.q)!, all); await w.s.send("PATCH", "/sections/" + one.id, { content_json: all });
 }
-export async function saved(p: Ed) { await saveSection(p); await p.waitForTimeout(300); await quiet(p); }
+/** One after another: the test's own database takes one save at a time, and two rows of one part would save over each other. */
+const turns = new Map<string, Promise<unknown>>();
+export function turn<T>(name: string, work: () => Promise<T>): Promise<T> { const mine = (turns.get(name) ?? Promise.resolve()).then(work, work); turns.set(name, mine.catch(() => {})); return mine; }
+/** False when Save stays off: the editor holds nothing that is not stored. */
+export async function saved(p: Ed): Promise<boolean> {
+  for (let i = 0; i < 8 && await p.locator("#lg-section-save").isDisabled(); i++) { if (i === 7) return false; await p.waitForTimeout(150); }
+  p.setDefaultTimeout(30_000); try { await turn("save", () => saveSection(p)); } finally { p.setDefaultTimeout(10_500); }
+  await p.waitForTimeout(300); await quiet(p); return true;
+}
 export async function again(p: Ed) { await reload(p); await frames(p); }
 
+/** Canvas and visitor's page as pictures, to look at where they differ. */
+export async function shots(w: World, p: Ed, one: One, width: number, name: string) {
+  const d = picsDir(); if (!d) return; await p.locator(phone).first().screenshot({ path: `${d}/${name}-canvas.png` }).catch(() => {}); await onPage(w, one, width, `${d}/${name}-visitor.png`).catch(() => {});
+}
+
 /* ---------- the readings a row is judged by; each is also shown a planted fault ---------- */
-export const notPicked = (seen: Seen, want: string) => (want === "Theme" ? /^Theme/.test(seen.picked) && !seen.hex : want[0] === "#" ? seen.hex.toLowerCase() === want.toLowerCase() : seen.picked === want) ? "" : `the panel shows ‘${seen.picked}’${seen.hex ? " " + seen.hex : ""}, not ‘${want}’`;
+export const notPicked = (seen: Seen, want: string) => (want === "Theme" ? /^Theme/.test(seen.picked) && !seen.hex : want[0] === "#" ? seen.hex.toLowerCase() === want.toLowerCase() && !/^Theme/.test(seen.picked) : seen.picked === want) ? "" : `the panel shows ‘${seen.picked}’${seen.hex ? " " + seen.hex : ""}, not ‘${want}’`;
 /** One setting in its older place and as a look at once, or a value of an earlier choice left behind. */
 export function twoValues(x: Obj, c: Pair, before: readonly string[] = []): string {
   const at = places(x, c), older = at.filter(l => l.startsWith(c.path)), looks = at.filter(l => !l.startsWith(c.path));
