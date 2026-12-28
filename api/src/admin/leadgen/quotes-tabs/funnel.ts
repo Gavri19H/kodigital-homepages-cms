@@ -5353,7 +5353,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           // preflight panel (operator copy), never raw JSON.
           if (res.status === 409 && res.body && res.body.error === 'quote_activation_blocked') {
             renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });${publish ? "\n            openPublishCheck();" : ""}
-            ${inspectorHost ? "checkRefused = true;\n            showMsg('lg-quote-error', 'Not published. Fix the errors below.');" : `showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');`}
+            ${inspectorHost ? "checkRefused = true;\n            showMsg('lg-quote-error', NOT_PUBLISHED);" : `showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');`}
             return;
           }
           showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
@@ -8483,7 +8483,7 @@ ${inspectorHost ? "    var siteRow = control.closest('details[data-site-id]');\n
     var errors = check ? Array.prototype.slice.call(check.querySelectorAll('[data-problem-severity="error"]')) : [];
     if (!errors.length || check.querySelector('.lg-preflight-block') || !errors.every(function (row) {
       return row.getAttribute('data-problem-path').indexOf('activation.check.unavailable') === 0;
-    })) { openPublishCheck();${inspectorHost ? " if (siteSave && checkRefused) showMsg('lg-quote-error', 'Not published. Fix the errors below.');" : ""} return false; }
+    })) { openPublishCheck();${inspectorHost ? " if (siteSave && checkRefused) showMsg('lg-quote-error', NOT_PUBLISHED);" : ""} return false; }
     publishCheckAsked = true;
     fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation', { credentials: 'same-origin' }).then(function (response) {
       if (!response.ok) throw new Error();

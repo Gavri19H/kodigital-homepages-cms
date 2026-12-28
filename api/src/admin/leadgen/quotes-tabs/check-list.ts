@@ -7,6 +7,7 @@ export const launchCheckScript = String.raw`
   ${checkListScript}
   var PASSED = ${JSON.stringify(LAUNCH_PASSES)};
   var checkRefused = false;
+  var NOT_PUBLISHED = 'Not published. Fix the errors below.';
 
   function checkBlockWords(b, short) {
     var fields = (b.fields || []).map(function (field) { return b.code === 'offer_ineligible' ? eligibilityLabel(field) : field; });
@@ -60,7 +61,7 @@ export const launchCheckScript = String.raw`
       var rule = key.split('.')[0];
       var single = key.indexOf('unavailable.') === 0 || rule === 'destinations_unavailable' || rule === 'check_failed';
       return { problem: p, rule: rule, path: path, key: key, single: single, lost: key === 'unavailable', fix_url: p.fix_url || '',
-        level: p.severity === 'error' && !single ? 'block' : 'warning', message: String(p.message || '') };
+        level: p.severity === 'error' ? 'block' : 'warning', message: String(p.message || '') };
     }));
     var lines = checkList([], [], rows, null, null, launchCheckWords), said = Object.create(null);
     lines.forEach(function (line) { if (!line.offer) said[line.said] = (said[line.said] || 0) + 1; });
@@ -174,6 +175,9 @@ export const launchCheckScript = String.raw`
         list.appendChild(fold);
       });
       if (!blocked) {
+        // The refusal goes with its errors. Any other sentence stays.
+        var refusal = byId('lg-quote-error');
+        if (refusal && refusal.textContent === NOT_PUBLISHED) refusal.hidden = true;
         var passed = checkFold('passed', PASSED.length + ' passed', open, 'ok');
         PASSED.forEach(function (check) {
           var line = checkMake('li');
