@@ -1,7 +1,10 @@
-// T355.2-7, OPEN: both rows are red on the start version (44786ac7a) and handed back to S0: a logo size stored in both forms at once, and a size of the version's own. They stand here unchanged, apart from the rows of dyn-t355-2-before, so that those can be green.
+// OPEN, handed back to S0, red until the product changes. T355.2-7, two rows, red on the start version (44786ac7a): a logo size stored in both forms at once, and a size of the version's own; they stand here unchanged, apart from the rows of dyn-t355-2-before, so that those can be green.
+// BRAND-NAME-LONG, one row: a brand name of 75 characters is cut with "…" in the header, in the preview and on the visitor's page; dyn-t355-2-design has the longest name that still fits.
 import { describe, expect, it } from "vitest";
-import { enter, inWorld, reads, save, type World } from "./helpers/dyn-t127-page";
-import { SETTINGS, control, use, visit, type Seen } from "./helpers/dyn-t355-2";
+import { enter, go, inWorld, openFolds, pick, put, reads, save, scan, type World } from "./helpers/dyn-t127-page";
+import { DRAWN } from "./helpers/dyn-t355-1";
+import { SETTINGS, control, frameOf, look, use, visit, type Seen } from "./helpers/dyn-t355-2";
+const LONG = "Which of these many and very different plans would suit your household best";
 type Obj = Record<string, any>; type Key = keyof typeof SETTINGS;
 const deep = (a: Obj, b: Obj): Obj => { const o = { ...a }; for (const [k, v] of Object.entries(b)) o[k] = v && typeof v === "object" ? deep(o[k] ?? {}, v) : v; return o; };
 const HIGH: Record<string, number> = { Small: 24, Medium: 32, Large: 44 }; // measured on the page for each choice
@@ -18,6 +21,13 @@ const drawn = (k: Key, v: string, s: Seen, width: number): string => { const l =
   if (k === "row") return Math.abs((s.header?.[3] ?? 0) - Number(v)) > 1 ? `the header is ${s.header?.[3]} px high` : ""; if (k === "content") return width > 800 && Math.abs((s.slot?.[2] ?? 0) - Number(v)) > 1.5 ? `the questions are ${s.slot?.[2]} px wide` : ""; return ((s.bar?.[2] ?? 0) > width * 0.9) === (v === "Full width") || width < 800 && v !== "Full width" && (s.bar?.[2] ?? 0) < width - 20 ? "" : `the bar is ${s.bar}`; };
 function put_(w: World, was: { frame: Obj; theme: Obj }, f: Obj | null, l: Obj | null, v: Obj | null) { const db = w.kit.database; db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?").run(JSON.stringify(deep(was.frame, f ?? {})), JSON.stringify(deep(was.theme ?? {}, l ? { looks: l } : {})), w.funnel); db.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = ? WHERE public_id = ?").run(v && JSON.stringify(v), w.variant); }
 for (const width of [390, 1280]) describe(width + "px", () => {
+  it(`T355.2 BRAND-NAME-LONG ${width}: a brand name of ${LONG.length} characters is drawn whole, in the preview and on the visitor's page`, { timeout: 120_000 }, () => inWorld(width, {}, async w => {
+    await go(w, "Layout Logo"); await openFolds(w.page); const named = async (n: string) => { const c = (await scan(w.page)).find(c => c.name === n); if (!c) throw new Error("no " + n); return c; };
+    await pick(w, await named("Brand name"), /^Show$/); await openFolds(w.page); await put(w, await named("Own brand name"), LONG); await save(w);
+    const out: string[] = [], eye = async (who: string, f: { evaluate(x: string): Promise<unknown> }) => { if (!(await f.evaluate(`document.querySelector(".lg-frame-header .lg-frame-brand-name")?.textContent.trim() === ${JSON.stringify(LONG)}`))) out.push(who + ": the brand name isn't there"); out.push(...(await f.evaluate(DRAWN) as string[]).map(x => who + ": " + x)); };
+    await look(w, width); await eye("preview", await frameOf(w)); await visit(w, width, p => eye("visitor", p));
+    if (out.length) console.log(`brand name ${width} WRONG ${out.join("\n")}`); expect(out).toEqual([]);
+  }));
   for (const [title, sets] of [["T355.2-7 with both forms at once", ["both"]], ["T355.2-7 with a size of the version's own", ["version"]]] as const) it(`T355.2 saved before ${width}: ${title}: named as drawn, and a new choice replaces it`, { timeout: 270_000 }, () => inWorld(width, {}, async w => {
     const out: string[] = [], was = w.row() as { frame: Obj; theme: Obj };
     // Forms that don't touch each other stand in one funnel: first the frame's, then the looks, then both at once, then the version's own.
