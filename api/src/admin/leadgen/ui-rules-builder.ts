@@ -4821,7 +4821,7 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
       .then(function (body) {
         mark.visit = pressed;
         var refused = status >= 400 && status < 500, lost = !refused && (status < 200 || status >= 300 || !body);
-        if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
+        if (lost) { } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
         if (variant !== currentVariantPub) { return; } // never over another variant's list
         if (lost) { asked.push(want); } else if (refused) { refuseTop(NOT_SAVED); }
         if (!refused || status === 404) { return refetchRules(); }
