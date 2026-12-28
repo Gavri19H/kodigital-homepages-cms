@@ -404,7 +404,9 @@ it.each(sixth)("binds %s to a registration form editor and removes its pending r
 });
 
 it.each([
-  ["style/more-placement/width-in-its-row", "width_in_row", "s", "Large", "l"],
+  ["style/more-placement/width-in-its-row", "width_in_row", "s", "Large", "large"],
+  ["style/more-placement/width-in-its-row", "width_in_row", "l", "Medium", "medium"],
+  ["style/more-placement/width-in-its-row", "width_in_row", "full", "Small", "small"],
   ["style/more-placement/pull-up-over-the-part-above", "pull_up", "sm", "Large", "lg"],
   ["style/more-placement/side-by-side-with-the-next-part", "side_by_side", true, "No", undefined],
   ["style/more-placement/width-in-its-row", "width_in_row", "m", "Auto", undefined],
@@ -414,7 +416,7 @@ it.each([
   await ui.open();
   const choices = ui.field(suffix).querySelectorAll("[data-account-choice]");
   expect(choices.filter(el => el.getAttribute("aria-pressed") === "true").map(el => el.textContent))
-    .toEqual([{ s: "Small", m: "Medium", sm: "Small", true: "Yes (up to 3 in a row)" }[String(before)]]);
+    .toEqual([{ s: "Small", m: "Medium", l: "Large", full: "Full", sm: "Small", true: "Yes (up to 3 in a row)" }[String(before)]]);
   expect(ui.api.collectOwners()).toEqual([]);
   choices.find(el => el.textContent === pick)!.click();
   const expected: Record<string, unknown> = { ...saved };

@@ -121,9 +121,12 @@ const headline = "part-headline/style/more-placement/height";
 const qNumber = "q_mxdwn3xs_iijc";
 const qHeadline = "q_bound_headline";
 
-describe("M04 binding: 50 Height controls, one widget, no pending reason", () => {
-  it("binds exactly the 50 slice controls to the r6-m04 widget on design_overrides.size, with all five catalogue options", () => {
-    expect(HEIGHT_CONTROLS).toHaveLength(50);
+describe("M04 binding: 53 Height controls, one widget, no pending reason", () => {
+  it("binds exactly the 53 slice controls to the r6-m04 widget on design_overrides.size, with all five catalogue options", () => {
+    expect(HEIGHT_CONTROLS).toHaveLength(53);
+    for (const part of ["part-plan-cards", "part-checkout", "part-get-app"]) {
+      expect(HEIGHT_CONTROLS).toContain(part + "/style/more-placement/height");
+    }
     const widget = inspectorWidgets().find(def => def.id === HEIGHT_WIDGET)!;
     expect(widget).toMatchObject({ id: "r6-m04", owns: ["design_overrides.size"], source: { kind: "script" } });
     const html = widget.source.kind === "script" ? widget.source.html() : "";
@@ -147,10 +150,8 @@ describe("M04 binding: 50 Height controls, one widget, no pending reason", () =>
       expect(reasons[id], id).toBeUndefined();
       expect(PENDING_CONTROLS[id], id).toBeUndefined();
     }
-    // The other parts' Height rows belong to their own slices.
-    for (const id of ["part-popup/style/more-placement/height", "part-checkout/style/more-placement/height"]) {
-      expect(bindings[id]?.kind === "widget" && bindings[id].widget === "r6-m04", id).toBe(false);
-    }
+    const popup = bindings["part-popup/style/more-placement/height"];
+    expect(popup?.kind === "widget" && popup.widget === "r6-m04").toBe(false);
   });
 });
 
