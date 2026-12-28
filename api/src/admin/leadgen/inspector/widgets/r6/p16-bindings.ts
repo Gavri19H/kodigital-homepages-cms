@@ -13,18 +13,23 @@ export const pickerChange = `  var name = picker.name;
 `;
 
 const NEW_WRITE = (panel: boolean, returnUrl: string) => `  // Sent, and no answer came: the next press reads the rule first.
-  var sent = null, elsewhere = false;
+  var sent = null, elsewhere = false, pressed = null;
   function done(publicId) {
-    if (!publicId) { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
+${panel ? "" : `    try { window.sessionStorage.setItem('p16-focus', publicId ? 'save' : 'list'); } catch (e) { /* no storage */ }
+`}    if (!publicId) { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
     var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
     savedUrl.searchParams.delete('inspector');
     savedUrl.searchParams.set('rule', publicId);
     ${panel ? "navigate" : "window.location.replace"}(savedUrl.pathname + savedUrl.search);
   }
-  function say(text) { status.textContent = text; status.className = 'p16-error'; busy = false; form.inert = false; }
+  function say(text) { status.textContent = text; status.className = 'p16-error'; busy = false; form.inert = false;
+    // The focus back on the pressed button, the line in sight; the page moves only as far as needed.
+    pressed.focus({preventScroll:true}); pressed.scrollIntoView({block:'nearest'}); status.scrollIntoView({block:'nearest'});
+  }
   function lost() { say('Save not confirmed. Try again.'); }
   function write(method, body) {
     if (busy) return;
+    pressed = form.querySelector(method === 'DELETE' ? '[data-delete]' : '[type="submit"]');
     if (elsewhere) { say('${CHANGED_ELSEWHERE}'); return; }
     if (!sent || !id) { send(method, body); return; }
     busy = true; form.inert = true; status.className = ''; status.textContent = 'Saving…';
@@ -75,6 +80,15 @@ const NEW_WRITE = (panel: boolean, returnUrl: string) => `  // Sent, and no answ
       });
   }
 `;
+// The page after a stored press: the focus on ‘Save rule’, or after ‘Delete’ on the list's ‘+ New rule’.
+export const focusScript = `
+(function () {
+  var after = null;
+  try { after = window.sessionStorage.getItem('p16-focus'); window.sessionStorage.removeItem('p16-focus'); } catch (e) { /* no storage */ }
+  if (!after) return;
+  var node = after === 'list' && document.querySelector('main.p16 a[href*="rule=new"]') || document.querySelector('#p16-rule [type="submit"]');
+  if (node) { node.focus({preventScroll:true}); node.scrollIntoView({block:'nearest'}); }
+}());`;
 // The older editor (?inspector=1) writes as it always did.
 const OLD_WRITE = (panel: boolean, returnUrl: string) => `  function write(method, body) {
     if (busy) return;
