@@ -105,7 +105,7 @@
     "`INSERT INTO leadgen_auction_rules"
   ],
   "DELETE /api/admin/leadgen/auctions/:id/rules/:rule_id": [
-    "await c.env.DB.prepare(\"DELETE FROM leadgen_auction_rules WHERE id = ?\").bind(rule.id).run();"
+    "const remove = c.env.DB.prepare(\"DELETE FROM leadgen_auction_rules WHERE id = ?\").bind(rule.id);"
   ],
   "PATCH /api/admin/leadgen/auctions/:id/rules/:rule_id": [
     "`UPDATE leadgen_auction_rules SET"

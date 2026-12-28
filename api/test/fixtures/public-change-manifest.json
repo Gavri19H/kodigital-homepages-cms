@@ -169,11 +169,11 @@
   },
   "POST /api/admin/leadgen/auctions": {
     "effect": "none",
-    "reason": "Creates auction configuration with no participating offers (src/admin/leadgen/auctions-handlers.ts:655)."
+    "reason": "Creates auction configuration with no participating offers (src/admin/leadgen/auctions-handlers.ts:656)."
   },
   "DELETE /api/admin/leadgen/auctions/:id": {
     "effect": "none",
-    "reason": "Archive and hard delete both check for referencing funnel variants (src/admin/leadgen/auctions-handlers.ts:953, src/admin/leadgen/auctions-handlers.ts:972)."
+    "reason": "Archive and hard delete both check for referencing funnel variants (src/admin/leadgen/auctions-handlers.ts:972, src/admin/leadgen/auctions-handlers.ts:991)."
   },
   "PATCH /api/admin/leadgen/auctions/:id": {
     "effect": "purges",
@@ -182,7 +182,7 @@
   },
   "PUT /api/admin/leadgen/auctions/:id/banner": {
     "effect": "none",
-    "reason": "Sets banner configuration used when auction results render (src/admin/leadgen/auctions-handlers.ts:2273)."
+    "reason": "Sets banner configuration used when auction results render (src/admin/leadgen/auctions-handlers.ts:2344)."
   },
   "PUT /api/admin/leadgen/auctions/:id/offers": {
     "effect": "purges",
@@ -191,35 +191,35 @@
   },
   "POST /api/admin/leadgen/auctions/:id/rules": {
     "effect": "none",
-    "reason": "Adds a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2080)."
+    "reason": "Adds a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2113)."
   },
   "DELETE /api/admin/leadgen/auctions/:id/rules/:rule_id": {
     "effect": "none",
-    "reason": "Removes a rule from live auction evaluation (src/admin/leadgen/auctions-handlers.ts:2176)."
+    "reason": "Removes a rule from live auction evaluation (src/admin/leadgen/auctions-handlers.ts:2222)."
   },
   "PATCH /api/admin/leadgen/auctions/:id/rules/:rule_id": {
     "effect": "none",
-    "reason": "Edits a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2153)."
+    "reason": "Edits a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2194)."
   },
   "POST /api/admin/leadgen/auctions/:id/buckets": {
     "effect": "none",
-    "reason": "F27: adds an Auction Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:559)."
+    "reason": "F27: adds an Auction Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:577)."
   },
   "PUT /api/admin/leadgen/auctions/:id/buckets/order": {
     "effect": "none",
-    "reason": "F27: reorders an Auction's Buckets, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:755)."
+    "reason": "F27: reorders an Auction's Buckets, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:798)."
   },
   "PATCH /api/admin/leadgen/auctions/:id/buckets/:bucket_id": {
     "effect": "none",
-    "reason": "F27: edits a Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:708)."
+    "reason": "F27: edits a Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:747)."
   },
   "DELETE /api/admin/leadgen/auctions/:id/buckets/:bucket_id": {
     "effect": "none",
-    "reason": "F27: soft-deletes a Bucket and its shares, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:788)."
+    "reason": "F27: soft-deletes a Bucket and its shares, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:842)."
   },
   "POST /api/admin/leadgen/auctions/:id/simulate": {
     "effect": "none",
-    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2525)."
+    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2597)."
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
@@ -487,7 +487,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:6110)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:6142)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",
