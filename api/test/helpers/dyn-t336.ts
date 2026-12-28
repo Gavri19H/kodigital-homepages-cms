@@ -3,6 +3,7 @@ import { it } from "vitest";
 import { API } from "./t39-stage";
 import { editor, funnelRow, type Page, type Frame } from "./t41-stage";
 import { world, type Obj } from "./dyn-t226-page";
+import { openParents } from "./part-style";
 import { settle } from "./dyn-t247-pieces";
 import { carrier, setup, type View } from "./dyn-t309-table";
 import { IconRow, node, OWN, pick, picked, plain, say, setting, THEME } from "./dyn-t333";
@@ -11,7 +12,7 @@ type Sample = (props: Obj) => void;
 type Press = "picked" | "bands";
 type Colour = {
   id: string; part: string; control: string; path: string; sample: Sample;
-  selector: string; property: string; press?: Press;
+  selector: string; property: string; press?: Press; theme?: boolean;
 };
 const field = "props.dyn.field_appearance.";
 const chart = "props.dyn.chart.";
@@ -69,7 +70,7 @@ const table = [
   row("2-8", "number", "selected-unit-background", field + "switch_active", number, "[data-l2-unit][aria-pressed=true]", bg),
   row("2-9", "number", "switch-background", field + "switch_fill", number, "[data-l2-units]", bg),
   row("2-10", "number", "unit-label-colour", field + "unit_colour", number, ".l2-unit-label", "color"),
-  row("2-11", "picture-answers", "band-colour-when-picked", "dyn.card_look.selected_band", keep, band, bg, "picked"),
+  { ...row("2-11", "picture-answers", "band-colour-when-picked", "dyn.card_look.selected_band", keep, band, bg, "picked"), theme: true },
   row("2-12", "picture-answers", "label-band-colour", answer + "band_colour", pictures, band, bg, "bands"),
   row("2-13", "picture-answers", "picked-answer-colour", answer + "picked_colour", pictures, cards, "border-top-color", "picked"),
   row("2-14", "slider", "handle-and-icon-colour", field + "icon_colour", slider, ".lg-range-handle", bg),
@@ -100,7 +101,6 @@ const table = [
   row("3-31", "timer", "background", "props.dyn.timer_face.background", keep, "[data-lg-timer]", bg),
 ];
 
-const themeSetting = (c: Colour) => c.path.startsWith("dyn.");
 const get = (o: Obj, path: string): any => path.split(".").reduce((a, k) => a?.[k], o);
 function set(o: Obj, path: string, value?: string) {
   const keys = path.split(".");
@@ -123,14 +123,14 @@ function sample(c: Colour, body: Obj, old?: string) {
     // The fixture's wash clears the selected title background and conflicts with Outline.
     delete p.selected_marker;
     delete p.dyn.answer_motion;
-    if (themeSetting(c)) delete p.dyn.answer_style;
+    if (c.theme) delete p.dyn.answer_style;
     else if (c.path === answer + "picked_colour") p.dyn.answer_style.picked = "outline";
   }
   // The script-free canvas paints the authored default. The visitor will choose the other answer.
   if (c.press) {
     p.defaultValue = c.part === "multi-select" ? [part.choices[0].value] : part.choices[0].value;
   }
-  if (!themeSetting(c)) set(part, c.path, old);
+  if (!c.theme) set(part, c.path, old);
   if (!old) return;
   // Exercise older records where another widget has also written the same group.
   if (c.part === "dropdown") p.dyn.field_appearance.look = "arrow";
@@ -242,6 +242,10 @@ const find = process.env.FIND336 === "1";
 
 // A transition can start on the next style flush, including on the answer just deselected.
 export async function stablePaint<T>(at: Frame | Page, read: () => Promise<T>, ready = (_: T) => true): Promise<T> {
+  // Park outside the viewport, including when the canvas is inside an iframe.
+  const page = "mouse" in at ? at : at.page();
+  await page.mouse.move(-1, -1);
+  await at.evaluate("document.activeElement?.blur?.()");
   const end = Date.now() + 1800;
   let previous: string | undefined;
   for (;;) {
@@ -280,13 +284,13 @@ class ColourRow extends IconRow {
   get themePath() { return "/themes/" + funnelRow(this.w.s, this.f.funnel).theme.theme_id; }
   get funnelPath() { return "/funnels/" + this.f.funnel + "/theme"; }
   async themeBand(value?: string) {
-    // Remove the fixture's accent selection. Only case 11 uses the theme's band.
-    const card_look = { label: themeSetting(this.c) ? "band" : "plain", ...(value && { selected_band: value }) };
+    // Remove the fixture's accent selection. The theme row uses the theme's band.
+    const card_look = { label: this.c.theme ? "band" : "plain", ...(value && { selected_band: value }) };
     await this.w.s.send("PATCH", this.themePath, { dyn: { card_look } });
   }
   async prepare() {
     if (this.part === "picture-answers") await this.themeBand();
-    if (themeSetting(this.c)) {
+    if (this.c.theme) {
       const path = this.themePath;
       this.mine = (method, url) => method === "PATCH" && url === API + path ||
         method === "PUT" && url === API + this.funnelPath;
@@ -347,14 +351,21 @@ class ColourRow extends IconRow {
   }
   async history(action: "undo" | "redo", value: string) {
     const where = "panel " + this.size;
-    const pressed = await this.report.try(action, where, value, async () => {
+    const expectation = "Undo and Redo stay disabled after the pick";
+    const pressed = await this.report.try(action, where, this.c.theme ? expectation : value, async () => {
       const menu = this.p.locator('[data-studio-topbar] details.builder-context');
       const toggle = menu.locator('summary[title="More actions"]');
       const button = menu.locator('[data-studio-act="' + action + '"]');
       if (await menu.getAttribute("open") === null) await toggle.click();
       try {
         await button.waitFor({ state: "visible" });
-        if (await button.isDisabled()) {
+        const disabled = await button.isDisabled();
+        if (this.c.theme) {
+          this.report.log(action, where, expectation, disabled ? "disabled" : "enabled",
+            disabled ? "" : action + " enabled for a theme edit");
+          return disabled;
+        }
+        if (disabled) {
           const name = action === "undo" ? "Undo" : "Redo";
           this.report.log(action, where, "enabled", "disabled", name + " is disabled");
           return false;
@@ -378,7 +389,7 @@ class ColourRow extends IconRow {
   async readStore() {
     const part = component(this.storedBody());
     const records: Record<string, Obj> = { part };
-    if (themeSetting(this.c)) {
+    if (this.c.theme) {
       records.theme = (await this.w.s.send("GET", this.themePath)).item;
       records.funnel = (await this.w.s.send("GET", this.funnelPath)).own ?? {};
     }
@@ -394,7 +405,7 @@ class ColourRow extends IconRow {
       const found: Obj = {}, problems: string[] = [];
       for (const [source, obj] of Object.entries(records)) {
         const before = this.initial[source]!;
-        const target = themeSetting(this.c) ? source !== "part" : source === "part";
+        const target = this.c.theme ? source !== "part" : source === "part";
         function walk(group: Obj, prefix: string) {
           for (const [k, v] of Object.entries(group)) {
             const at = prefix + k;
@@ -501,7 +512,7 @@ class ColourRow extends IconRow {
   async older(previous: string, replacement: string) {
     const body = structuredClone(this.f.clean);
     sample(this.c, body, previous);
-    if (themeSetting(this.c)) await this.themeBand(previous);
+    if (this.c.theme) await this.themeBand(previous);
     else {
       // An older document must arrive intact, without a modern Save moving or pruning its fields.
       this.w.s.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?")
@@ -514,8 +525,7 @@ class ColourRow extends IconRow {
     await this.checkPanel("older", previous);
     await this.draw("older", previous);
     await this.choose("replace", replacement, 1280);
-    await this.history("undo", previous);
-    if (!await this.history("redo", replacement)) await this.choose("retry replacement", replacement, 1280);
+    await this.checkHistory(previous, replacement);
     const saved = await this.persist("replace", replacement);
     if (seeded && saved) {
       const keys = this.part === "dropdown" ? [field + "look"] :
@@ -534,6 +544,33 @@ class ColourRow extends IconRow {
     await this.report.try("Reset", "panel", clean, () => this.reset(saved));
   }
 
+  async checkHistory(previous: string, value: string) {
+    await this.history("undo", this.c.theme ? value : previous);
+    const restored = await this.history("redo", value);
+    if (!this.c.theme && !restored) await this.choose("retry after failed Redo", value, 1280);
+  }
+
+  async checkThemeReturn(value: string) {
+    await this.choose("pick before local reset", value, 1280);
+    // Make a separate part edit after checking history. Leave it unsaved throughout.
+    const textColour = this.entryBox.locator('[data-insp-control="part-picture-answers/style/more-style/answer-text-colour"]');
+    await openParents(textColour);
+    const list = textColour.locator("select").first();
+    const stored = () => get(component(this.storedBody()), "props.choice_text.text_color_role");
+    const before = stored();
+    const initial = await list.inputValue();
+    const change = Object.keys(themeRGB).find(role => role !== initial && role !== before && role !== value)!;
+    await list.selectOption(change);
+    await settle(this.p);
+    if (await list.inputValue() !== change || stored() !== before) throw new Error("need an unsaved answer text colour");
+    await this.checkPanel("before local reset", value);
+    await this.choose("local reset", clean, 1280);
+    await openParents(textColour);
+    const actual = { panel: await list.inputValue(), stored: stored() };
+    this.report.log("local reset", "part answer text colour", { panel: change, stored: before }, actual,
+      actual.panel === change && actual.stored === before ? "" : "unsaved part change lost or saved");
+  }
+
   async exercise() {
     await this.prepare();
     await this.describe();
@@ -547,14 +584,14 @@ class ColourRow extends IconRow {
     const first = roles[0]!, second = roles[1]!;
     this.report.log("choose roles", "panel", "two different from before", [first, second]);
     await this.choose("theme role", first, 1280);
-    await this.history("undo", clean);
-    if (!await this.history("redo", first)) await this.choose("pick again after failed Redo", first, 1280);
+    await this.checkHistory(clean, first);
     await this.persist("theme role", first);
     await this.choose("own", own, 390);
     await this.persist("own", own);
     await this.choose("back", clean, 1280);
     await this.persist("back", clean);
     await this.report.try("older", "store", first, () => this.older(first, second));
+    if (this.c.theme) await this.checkThemeReturn(first);
   }
 }
 
