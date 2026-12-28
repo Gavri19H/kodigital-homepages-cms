@@ -155,13 +155,13 @@ export type { RulesBuilderData } from "./quotes-tabs/shared";
 export { mappingDotStatus, MAPPING_DOT_TITLES } from "./quotes-tabs/funnel";
 export { problemFixLabel } from "./quotes-tabs/activation";
 
-// R8-125: the menu's heading carries the name and follows a rename, which writes the page's title.
+// R8-125: the menu's heading and the name's own title carry the whole name and follow a rename, which writes the h2.
 const QUOTE_SETTINGS_TITLE_SCRIPT = `
 (function () {
   var title = document.getElementById('lg-quote-title');
   var heading = document.querySelector('[data-quote-settings-title]');
   if (!title || !heading || !window.MutationObserver) return;
-  new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; }).observe(title, { childList: true });
+  new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; title.title = title.textContent; }).observe(title, { childList: true });
 })();`;
 
 // Five tabs over the same panels. The old buttons (.lg-qtab) stay the only ones that open a panel, so every link, saved
@@ -1042,7 +1042,7 @@ function quoteEditorHtml(
     .join("");
   const checklist = buildChecklistHost(q.public_id, selected.auction_id, inspectorV2);
 
-  const title = `<h2 class="lg-editor-title" id="lg-quote-title">${escapeHtml(q.quote_name)}</h2>`;
+  const title = `<h2 class="lg-editor-title" id="lg-quote-title"${inspectorV2 ? ` title="${escapeHtml(q.quote_name)}"` : ""}>${escapeHtml(q.quote_name)}</h2>`;
   const rename = `<span class="lg-rename-editor lg-hidden" id="lg-quote-rename-editor">
       <input class="form-input" id="lg-quote-rename-input" aria-label="Funnel name" />
       <button type="button" class="btn btn-sm btn-primary" id="lg-quote-rename-save">Save name</button>

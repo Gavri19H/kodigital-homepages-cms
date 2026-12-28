@@ -324,7 +324,7 @@ function renderSiteRow(site: ActivationSite): string {
     <label class="lg-site-field"><span>Analytics ID</span><input class="form-input" data-site-analytics placeholder="Empty = none" value="${escapeHtml(analyticsId)}" /></label>
     <div class="lg-site-field"><span>Visitors open</span> <a href="${escapeHtml(site.preview_url)}" data-preview-url target="_blank" rel="noopener">${escapeHtml(site.preview_url)}</a></div>
     ${renderSiteBrandingLines(site)}
-    <div class="lg-site-acts"><button type="button" class="btn btn-sm btn-primary" data-save-activation>Save</button> <button type="button" class="btn btn-sm btn-outline" data-deactivate>Deactivate</button></div>
+    <div class="lg-site-acts"><button type="button" class="btn btn-sm btn-primary" data-save-activation>Save</button> <button type="button" class="btn btn-sm btn-outline" data-deactivate${site.enabled ? "" : " hidden"}>Deactivate</button></div>
   </div>
 </details>`;
 }
