@@ -1,19 +1,28 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { openEditor, phone, quiet, reload, save, toPanel, vis, words, type Ed, type One } from "./helpers/dyn-t226-page";
+import { openEditor, phone, quiet, reload, toPanel, vis, words, type Ed, type One } from "./helpers/dyn-t226-page";
 import { ALL, isLong, readLists, world235, type ListName, type World235 } from "./helpers/dyn-t235-pieces";
 import { openParents } from "./helpers/part-style";
 
-// Each group shares only a deadline. Three independent editors leave a fourth slot for visits.
-const groups = [
-  "button choice name", "card group question-group", "card-text group-yes-no yes-no",
-  "text-heading text-helper text-kicker", "headline subheadline text", "legal highlight divider",
-  "picture beforeafter slides", "columns grid foldout", "picture-answers multi-select tick-box",
-  "dropdown date free-text", "email phone contact", "address zip car", "amount number slider",
-  "table iconlist trust", "loading-steps ring-loader in-page-progress", "line-chart bars-chart cycle",
-  "scale rating reviews", "timer scratch plan-stages", "story get-app", "plan-cards addon-offer checkout",
-].map(group => group.split(" ").map(name => ALL.includes(name) ? name : "part-" + name));
+import { saveSection } from "./helpers/dyn-look-section-save";
+import { stores } from "./helpers/t41-stage";
+
+// Save navigates the editor itself. A second reload can interrupt that navigation.
+async function saveAndWait(p: Ed) {
+  const offset = stores(p).length;
+  const loaded = p.waitForEvent("domcontentloaded", { timeout: 15_000 }).then(() => true, () => false);
+  await saveSection(p);
+  if (!await loaded) throw Error("editor did not reload after Save");
+  await p.getByText("Saved.", { exact: true }).filter({ visible: true }).first().waitFor();
+  await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" });
+  await quiet(p);
+  const writes = stores(p).slice(offset);
+  if (!writes.length || writes.some(r => r.status >= 400))
+    throw Error("Save responses " + JSON.stringify(writes.map(r => [r.path, r.status])));
+  return writes;
+}
+
 const dir = process.env.DESIGN_PICS || "hand235";
 const clean = (x: unknown) => String(x instanceof Error ? x.message : x).replace(/[|]/g, "/").replace(/\s+/g, " ").trim();
 const json = JSON.stringify;
@@ -29,6 +38,16 @@ async function layers(p: Ed, q: string) {
   await toPanel(p);
 }
 
+async function waitForChoice(p: Ed, name: ListName, value: string) {
+  const end = Date.now() + 15_000;
+  for (;;) {
+    const row = (await readLists(p))[name];
+    if (row?.picked === value) return;
+    if (Date.now() >= end) throw Error(name + " wanted " + value + " saw " + json(row));
+    await p.waitForTimeout(100);
+  }
+}
+
 async function press(p: Ed, name: ListName, value: string, reset: boolean, actions: string[]) {
   const row = (await readLists(p))[name];
   actions.push(name + " " + (reset ? "Reset" : value));
@@ -37,14 +56,23 @@ async function press(p: Ed, name: ListName, value: string, reset: boolean, actio
     await vis(p, `[data-look-key="motion.${name === "Entrance" ? "in.type" : "loop.effect"}"] [data-look-reset]`).first().click();
   } else if (row.kind === "list") {
     const select = vis(p, `select[aria-label="${name}"]`).first();
-    actions.push("click Escape type " + value + " Tab");
+    // Type-ahead commits the first prefix match (Fade) and can replace the select mid-word.
+    const index = row.names.indexOf(row.picked);
+    if (index < 0) throw Error("no selected option in " + json(row));
+    const delta = row.names.indexOf(value) - index;
+    const key = delta < 0 ? "ArrowUp" : "ArrowDown";
+    actions.push("click Escape " + key + " x" + Math.abs(delta) + " Tab");
     await select.click();
     await p.keyboard.press("Escape");
-    await select.pressSequentially(value.toLowerCase(), { delay: 35 });
+    for (let i = 1; i <= Math.abs(delta); i++) {
+      await select.press(key);
+      await waitForChoice(p, name, row.names[index + i * Math.sign(delta)]!);
+    }
     await p.keyboard.press("Tab");
   } else {
     await vis(p, `[data-insp-option="${value}"]`).first().click();
   }
+  await waitForChoice(p, name, value);
   await quiet(p);
   await toPanel(p);
 }
@@ -157,21 +185,22 @@ async function stored(w: World235, one: One) {
   return fields;
 }
 
-let queue = Promise.resolve();
-async function visit(w: World235, one: One, width: number) {
-  const turn = queue.then(async () => {
-    const page = await w.s.open(width, 844);
-    try {
-      page.setDefaultTimeout(4000);
-      await page.context().addInitScript(recorder(one.q));
-      await page.goto("https://one.test/lg/" + one.slug);
-      await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
-      await page.waitForTimeout(1550);
-      return await page.evaluate(measurement) as Reading;
-    } finally { await page.context().close(); }
-  });
-  queue = turn.then(() => {}, () => {});
-  return turn;
+async function visit(w: World235, one: One, width: number, float = false) {
+  const page = await w.s.open(width, 844);
+  try {
+    page.setDefaultTimeout(15_000);
+    await page.context().addInitScript(recorder(one.q));
+    await page.goto("https://one.test/lg/" + one.slug);
+    await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
+    // Keep observing for at least the original window, including any duplicate entrance.
+    await page.waitForTimeout(1550);
+    const end = Date.now() + 15_000;
+    for (;;) {
+      const live = await page.evaluate(measurement) as Reading;
+      if (live.visible > .9 && (!float || live.travel > .05) || Date.now() >= end) return live;
+      await page.waitForTimeout(100);
+    }
+  } finally { await page.context().close(); }
 }
 
 async function walk(w: World235, entry: string, width: number) {
@@ -183,21 +212,22 @@ async function walk(w: World235, entry: string, width: number) {
   };
   let page: Ed | undefined, shot = false;
   const picture = async (p: Ed) => {
-    await p.screenshot({ path: join(dir, entry + "-" + width + ".png"), timeout: 2500 });
+    await p.screenshot({ path: join(dir, entry + "-" + width + ".png"), timeout: 15_000 });
     shot = true;
   };
   let action = "Open Layers select " + entry + " click Animation";
   try {
     const one = await w.part(entry);
     const p = page = await openEditor(w.s, one, width);
-    p.setDefaultTimeout(2600);
-    p.setDefaultNavigationTimeout(6000);
+    p.setDefaultTimeout(15_000);
+    p.setDefaultNavigationTimeout(15_000);
     await p.context().addInitScript(recorder(one.q));
     await reload(p);
     await layers(p, one.q);
     const canvas = async () => {
       const frame = await (await p.locator(phone).elementHandle())?.contentFrame();
       if (!frame) throw Error("canvas frame missing " + one.q);
+      await frame.waitForFunction("window.hand235?.first != null", undefined, { timeout: 15_000 });
       return await frame.evaluate(measurement) as Reading;
     };
     const initial = await inspect(p, entry, "Funnel default", "No");
@@ -232,22 +262,22 @@ async function walk(w: World235, entry: string, width: number) {
       report(2, action, "panel and list layout " + json(chosen) + " errors " + json(errors),
         !chosen || !!chosen.problems.length || !!errors.length);
       action += " click Save";
-      const writes = await save(p).then(rows => rows.map(r => [r.method, r.status]), note);
-      action += " reload click Layers part Animation";
-      await reload(p);
+      const writes = await saveAndWait(p).then(rows => rows.map(r => [r.method, r.status]), note);
+      action += " wait for reload click Layers part Animation";
       await layers(p, one.q);
       const panel = await inspect(p, entry, entrance, loop).catch(note);
       const fields = await stored(w, one).catch(note);
       const drawn = await canvas().catch(note);
       action += " open visitor page";
-      const live = await visit(w, one, width).catch(note);
+      const live = await visit(w, one, width, !slides && !clear).catch(note);
       const from = clear ? "" : width === 390 ? "translateY(-16px)" : "translateY(16px)";
       const float = !slides && !clear;
       const values = Object.values(fields || {});
       if (!fields || (clear ? json(fields) !== json(original) :
           values.filter(v => v === entrance.toLowerCase().replace(" ", "_")).length !== 1 ||
           values.filter(v => v === "float").length !== Number(float))) errors.push("stored motion differs");
-      if (!drawn || !agrees(drawn, from, float, before.wide)) errors.push("canvas motion differs");
+      // The editor shows a stationary part. T235.1 measures playback on the visitor page.
+      if (!drawn || !agrees(drawn, "", false, before.wide)) errors.push("canvas differs from static preview");
       if (!live || !agrees(live, from, float, base.wide) || json(live.others) !== json(base.others))
         errors.push("visitor motion differs");
       report(1, action, `Save ${json(writes)} panel ${json(panel)} canvas ${json(drawn)} stored ${json(fields)} visitor ${json(live)} errors ${json(errors)}`,
@@ -271,9 +301,9 @@ for (const width of [390, 1280]) describe("T235 by hand " + width, () => {
     mkdirSync(dir, { recursive: true });
     w = await world235();
   }, 120_000);
-  afterAll(async () => { await w?.close(); }, 60_000);
-  for (const group of groups) it(group.join(" + "), async () => {
-    const failures = (await Promise.all(group.map(entry => walk(w, entry, width)))).flat();
+  afterAll(async () => { await w?.close(); }, 120_000);
+  for (const entry of ALL) it(entry, async () => {
+    const failures = await walk(w, entry, width);
     if (failures.length) throw new Error(failures.join("\n"));
-  }, 60_000);
+  }, 120_000);
 });

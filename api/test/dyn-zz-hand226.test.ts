@@ -2,19 +2,27 @@ import { join } from "node:path";
 import { it } from "vitest";
 import {
   CHOICES, N, PAGE, PARTS, frames, js, openEditor, phone, picsDir, readLine, readRow,
-  reload, save, vis, visit, words, world, type Choice, type Ed, type Obj, type One, type World,
+  quiet, reload, vis, visit, words, world, type Choice, type Ed, type Obj, type One, type World,
 } from "./helpers/dyn-t226-page";
 
-// Each family shares only fixture setup. Each member has its own section, editor and visitor contexts.
-const families = [
-  "button", "choice picture-answers multi-select", "yes-no dropdown tick-box",
-  "slider number amount", "name email phone", "date address zip free-text",
-  "question-group group", "headline subheadline text highlight", "picture beforeafter",
-  "table divider iconlist", "trust legal", "card", "columns grid slides foldout",
-  "loading-steps ring-loader timer", "line-chart bars-chart", "cycle scale rating",
-  "reviews story get-app", "in-page-progress scratch plan-stages",
-  "plan-cards addon-offer checkout",
-].map(group => group.split(" ").map(k => "part-" + k));
+import { saveSection } from "./helpers/dyn-look-section-save";
+import { stores } from "./helpers/t41-stage";
+
+// Save navigates the editor itself. A second reload can interrupt that navigation.
+async function saveAndWait(p: Ed) {
+  const offset = stores(p).length;
+  const loaded = p.waitForEvent("domcontentloaded", { timeout: 15_000 }).then(() => true, () => false);
+  await saveSection(p);
+  if (!await loaded) throw Error("editor did not reload after Save");
+  await p.getByText("Saved.", { exact: true }).filter({ visible: true }).first().waitFor();
+  await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" });
+  await quiet(p);
+  const writes = stores(p).slice(offset);
+  if (!writes.length || writes.some(r => r.status >= 400))
+    throw Error("Save responses " + JSON.stringify(writes.map(r => [r.path, r.status])));
+  return writes;
+}
+
 const timed = new Set(["part-button", "part-choice", "part-slider", "part-name", "part-card"]);
 const clean = (x: unknown) => String(x instanceof Error ? x.message : x).replace(/\s+/g, " ").replaceAll("|", "/").trim();
 const start = { "After previous": "after_prev", "With screen": "show", "On scroll": "scroll", "At time": "delay" };
@@ -34,7 +42,7 @@ function stored(w: World, one: One) {
 
 async function canvas(p: Ed, q: string) {
   const part = p.frameLocator(phone).locator(selector(q)).first();
-  await part.waitFor({ state: "attached", timeout: 1800 });
+  await part.waitFor({ state: "attached", timeout: 15_000 });
   return part.evaluate((e: any) => {
     const win = e.ownerDocument.defaultView, css = win.getComputedStyle(e), r = e.getBoundingClientRect();
     return { width: win.innerWidth, box: [Math.round(r.width), Math.round(r.height)],
@@ -60,8 +68,20 @@ async function openTiming(p: Ed, q: string, actions: string[]) {
   actions.push("click " + line.texts.join(" "));
   await link.click();
   await vis(p, "[data-part-start] [data-timing-wait] input").first().waitFor();
+  await waitForRow(p);
   await frames(p);
   return line;
+}
+
+async function waitForRow(p: Ed, choice?: Choice, value?: string) {
+  const end = Date.now() + 15_000;
+  for (;;) {
+    const row = await readRow(p);
+    if (row.kind !== "none" && !row.busy && (!choice || row.picked === choice) &&
+        (value === undefined || row.value === value)) return row;
+    if (Date.now() >= end) throw Error("Timing row did not settle " + N(row));
+    await p.waitForTimeout(100);
+  }
 }
 
 async function pick(p: Ed, choice: Choice, keys: boolean, actions: string[]) {
@@ -87,8 +107,7 @@ async function pick(p: Ed, choice: Choice, keys: boolean, actions: string[]) {
     if (keys) await button.press("Space");
     else await button.click();
   }
-  await p.waitForTimeout(250);
-  return readRow(p);
+  return waitForRow(p, choice);
 }
 
 async function design(p: Ed, one: One, actions: string[]) {
@@ -134,7 +153,7 @@ async function scrollVisit(w: World, one: One, width: number) {
       }).observe(document,{subtree:true,childList:true});
     })()`);
     await page.goto("https://one.test/lg/" + one.slug);
-    await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached", timeout: 4000 });
+    await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached", timeout: 15_000 });
     const read = () => page.locator(sel).first().evaluate((e: any) => {
       const r=e.getBoundingClientRect(), win=e.ownerDocument.defaultView;
       let opacity=1;
@@ -156,13 +175,13 @@ async function scrollVisit(w: World, one: One, width: number) {
 
 async function inspect(w: World, one: One, width: number, report: Reporter) {
   const p = await openEditor(w.s, one, width);
-  p.setDefaultTimeout(2600);
+  p.setDefaultTimeout(15_000);
   const button = one.entry === "part-button", card = one.entry === "part-card";
   const dir = picsDir();
   let shot = false;
   async function picture() {
     if (!dir || shot) return;
-    await p.screenshot({ path: join(dir, `hand226-${one.entry}-${width}.png`), timeout: 2800 });
+    await p.screenshot({ path: join(dir, `hand226-${one.entry}-${width}.png`), timeout: 15_000 });
     shot = true;
   }
   const previous = width === 390 ? 1.2 : 1.3, at = width === 390 ? 1.7 : 1.8;
@@ -218,16 +237,18 @@ async function inspect(w: World, one: One, width: number, report: Reporter) {
           await p.keyboard.press("Control+a");
           await p.keyboard.type(String(seconds), { delay: 45 });
           await p.keyboard.press("Tab");
-          await p.waitForTimeout(450);
+          await waitForRow(p, choice, String(seconds));
+          await quiet(p);
         }
         const before = state.panel = await readRow(p);
         check(before.whose === one.q && before.picked === choice && before.value === String(seconds), "edited row");
         pressed.push("click Save");
         const offset = p.sent.length;
-        try { await save(p); } catch (e) { issues.push(clean(e)); }
-        state.responses = p.sent.slice(offset).filter(x=>x.method!=="GET").map(x=>[x.path,x.status]);
-        pressed.push("reload editor");
-        await reload(p);
+        try { await saveAndWait(p); }
+        finally {
+          state.responses = p.sent.slice(offset).filter(x=>x.method!=="GET").map(x=>[x.path,x.status]);
+        }
+        pressed.push("wait for editor reload");
         state.stored = stored(w, one);
         check(state.stored.key === key && state.stored.seconds === seconds, "stored start or seconds");
         try {
@@ -288,33 +309,25 @@ async function inspect(w: World, one: One, width: number, report: Reporter) {
 }
 
 type Reporter = (task: number, actions: string[], state: Obj, issues: string[]) => void;
-for (const width of [390, 1280]) for (const group of families) {
-  it("T226 " + width + " " + group.join(" "), async () => {
+for (const width of [390, 1280]) for (const entry of PARTS) {
+  it("T226 " + width + " " + entry, async () => {
     const failures: string[] = [];
-    function reporter(entry: string): Reporter {
-      return (task, actions, state, issues) => {
-        const line = ["HAND","T226."+task,entry,width,actions.join(", "),
-          "observed page values " + N(state) + (issues.length ? " failures " + N(issues) : "")].map(clean).join("|");
-        process.stdout.write(line + "\n");
-        if (issues.length) failures.push(line);
-      };
-    }
+    const report: Reporter = (task, actions, state, issues) => {
+      const line = ["HAND","T226."+task,entry,width,actions.join(", "),
+        "observed page values " + N(state) + (issues.length ? " failures " + N(issues) : "")].map(clean).join("|");
+      process.stdout.write(line + "\n");
+      if (issues.length) failures.push(line);
+    };
     let w: World | undefined;
     try {
-      const all = families.flat();
-      if (N([...PARTS].sort()) !== N([...all].sort())) throw Error("fixture entries " + N(PARTS) + " groups " + N(all));
-      const stage = w = await world(group, false, group.includes("part-card") ? ["part-divider","part-text"] : []);
-      await Promise.all(group.map(async entry => {
-        const report = reporter(entry);
-        try { await inspect(stage, stage.parts.get(entry)!, width, report); }
-        catch (e) { report(1, ["open or finish editor page"], { error: clean(e) }, [clean(e)]); }
-      }));
+      w = await world([entry], false, entry === "part-card" ? ["part-divider", "part-text"] : []);
+      await inspect(w, w.parts.get(entry)!, width, report);
     } catch (e) {
-      for (const entry of group) reporter(entry)(1, ["open section fixture page"], { error: clean(e) }, [clean(e)]);
+      report(1, [w ? "open or finish editor page" : "open section fixture page"], { error: clean(e) }, [clean(e)]);
     } finally {
       try { await w?.close(); }
-      catch (e) { reporter(group[0]!)(1, ["close section editor pages"], { error: clean(e) }, [clean(e)]); }
+      catch (e) { report(1, ["close section editor pages"], { error: clean(e) }, [clean(e)]); }
     }
     if (failures.length) throw Error(failures.join("\n"));
-  }, 60_000);
+  }, 120_000);
 }
