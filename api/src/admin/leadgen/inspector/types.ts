@@ -95,6 +95,9 @@ export interface ScalarBinding extends BindingTarget {
   valueMap?: readonly ValueMapEntry[];
   /** The option represented by an absent path in the stored record. */
   absentOption?: string;
+  /** What a row marks while its path holds nothing and the page draws another setting's value: the option whose stored
+   *  value is the one at `path` (`missing` when that is absent too), else none. Any pick is stored, also this one. */
+  absentFrom?: { path: string; missing: unknown };
   /** Clearing inherited text is an explicit override when the displayed default is nonempty. */
   storeEmpty?: true;
   number?: { min?: number; max?: number; step?: number; scale?: number };

@@ -23,4 +23,9 @@ export const KEYS_R6_P07: readonly KeyDef[] = [
     type: "fold-out line colour: theme role (absent = Border)",
     backs: ["part-foldout/style/line-colour"],
   },
+  {
+    id: "KR6-P07-04", record: "part-type:GridContainer", path: "props.dyn.tablet_columns", owner: "4", status: "new",
+    type: "tiles per row from 768 to 1023 px: 1 to 4 (absent = the desktop number)",
+    backs: ["part-grid/style/columns-on-tablets"],
+  },
 ];
