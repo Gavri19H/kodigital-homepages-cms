@@ -11,6 +11,8 @@ const STEPS = "theme-progress/style/step-names-named-steps";
 const STYLE = "theme-progress/style/";
 const COUNTER = "theme-header/header/";
 const LOOK = "theme-progress/look/";
+const LABEL = LOOK + "show-the-label-e-g-step-2-of-5";
+const STEP_NAMES = LOOK + "show-step-names";
 
 /** Before the inspector starts: the order, folds and short names of the progress settings in the funnel editor. */
 export const progressPanelMarkupScript = (counterRows: string): string => String.raw`(function () {
@@ -24,7 +26,18 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
   // The list of screens without the counter is the widget's above.
   var counter = data.bindings['${COUNTER}screen-counter-today-s-progress-counter-shown-in-the-header'];
   counter.owns = counter.owns.filter(function (path) { return path !== 'counter.hide_on'; });
+  // Named steps keep their names until this switch stores that they are hidden: a value of its own, on where none is stored.
+  // Switched on it stores true: a value taken away again would leave the drawing as it was.
+  data.bindings['${STEP_NAMES}'] = Object.assign({}, data.bindings['${LABEL}'], { path: 'progress.show_step_names', key: 'existing:progress.show_step_names',
+    valueMap: [{ option: 'Show', stored: true }, { option: 'Hide', stored: false }] });
   boot.textContent = JSON.stringify(data);
+  var second = field('${LABEL}').cloneNode(true);
+  second.setAttribute('data-insp-control', '${STEP_NAMES}');
+  second.querySelector('[data-insp-input]').setAttribute('data-insp-default-on-path', 'progress.show_step_names');
+  // name() below keeps the row's first words as its tooltip.
+  second.querySelector('.form-label').textContent = 'Show the names of the steps';
+  Array.prototype.forEach.call(second.querySelectorAll('[aria-label]'), function (el) { el.setAttribute('aria-label', 'Show the names of the steps'); });
+  field('${LABEL}').after(second);
   entry.querySelector('[data-insp-tab="Style"]').insertAdjacentHTML('beforeend', ${jsonForScriptTag(counterRows)});
   function field(id) { return entry.querySelector('[data-insp-control="' + id + '"]'); }
   // The track is the Chart colours' own setting; the notes explain older screens.
@@ -92,7 +105,8 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
   name('${STYLE}marker-image', 'Marker image', 'Icon on track');
   name('${STYLE}hide-on-screens-that-are-in-no-step', 'Hide outside steps');
   name('${STYLE}count-the-current-screen-as-done', 'Count current screen');
-  name('${LOOK}show-the-label-e-g-step-2-of-5', 'Show label', 'Thin bar|Counter + bar|Named steps|Dots|Percent|Icon on track');
+  name('${LABEL}', 'Show label', 'Thin bar|Counter + bar|Dots|Percent|Icon on track');
+  name('${STEP_NAMES}', 'Show label', 'Named steps');
   name('${LOOK}active-and-completed-steps', 'Active steps');
   name('${LOOK}upcoming-steps', 'Upcoming steps');
   name('${LOOK}position-on-phones', 'Phone position');

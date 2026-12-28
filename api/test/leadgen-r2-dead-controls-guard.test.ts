@@ -1378,7 +1378,7 @@ const FRAME_PROBE_CONTEXT: ReadonlyArray<{
     key, values, patch: { progress: { sticky: true } }, dynamicFrame: true,
     reason: `Only the frame's own rules set ${property} for a visible progress row. Keep the bar sticky at both pixel values so switching stickiness cannot count as paint.`,
   })),
-  ...["progress.label_active", "progress.label_upcoming"].map(key => ({
+  ...["progress.label_active", "progress.label_upcoming", "progress.show_step_names"].map(key => ({
     key, patch: { progress: { style: "dyn_sections" } },
     reason: "Step labels are present on the named sections style. Draw three steps on the second screen so that a completed, active and upcoming label are all visible in the probe.",
   })),
@@ -1689,7 +1689,7 @@ function paintedForFrameKey(spec: KeySpec, value: unknown): SweepPage {
   for (const path of ctx?.omit ?? []) deleteDotted(base, path);
   if (ctx?.patch !== undefined) base = deepMerge(base, structuredClone(ctx.patch));
   if (spec.key === "template") return sweepPage({ template: value as string, frame: base });
-  if (spec.key === "progress.label_active" || spec.key === "progress.label_upcoming") {
+  if (spec.key === "progress.label_active" || spec.key === "progress.label_upcoming" || spec.key === "progress.show_step_names") {
     enableThemeGroups();
     try {
       const page = sweepPage({ frame: setDotted(base, spec.key, value) });
@@ -2115,7 +2115,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
     // R7 LIVEFIX-6 adds progress.row_height_px, progress.row_margin_top_px and progress.row_padding_px.
     // B1 adds progress.width_desktop_px (the progress row's width on desktop).
-    expect(ENUMERATED_TOTAL).toBe(213 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
+    expect(ENUMERATED_TOTAL).toBe(214 + p15ButtonRadiusKeys.length); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -2333,7 +2333,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // R7 K5 adds header.brand_name_mode and header.row_height_px.
     // R7 LIVEFIX-6 adds progress.row_height_px, progress.row_margin_top_px and progress.row_padding_px.
     // B1 adds progress.width_desktop_px (the progress row's width on desktop).
-    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(89); // contract theme-frame#N1/#N2, L8a-11a
+    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(90); // contract theme-frame#N1/#N2, L8a-11a
     const offeredFrameControls = frameMemberPaths.filter((k) => offeredIn(k).length > 0).sort();
     // The MEASURED set, pinned WHOLE rather than as a floor somebody chose: a
     // control added, renamed or deleted moves this list. Every entry was read
@@ -2418,6 +2418,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.icon_media_id",
       "progress.position",
       "progress.show_label",
+      "progress.show_step_names",
       // Gap-fix G2 row 2: "Stick progress row" (toggleControl).
       "progress.sticky",
       "progress.style",
@@ -2615,6 +2616,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.row_height_px",
       "progress.row_margin_top_px",
       "progress.row_padding_px",
+      "progress.show_step_names",
       "progress.width_desktop_px",
       "template",
       "trust_strip.mobile",

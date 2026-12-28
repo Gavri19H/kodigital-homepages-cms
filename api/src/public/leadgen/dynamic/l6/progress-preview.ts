@@ -51,7 +51,7 @@ export type DynProgressPreview = { inner: string; attrs: Record<string, string>;
  */
 export function dynProgressPreview(
   style: "dyn_sections" | "dyn_counter", settings: ProgressSettings | undefined, screens: readonly string[],
-  current: string, colours?: PreviewColours, counterNumber?: number, thickness?: string,
+  current: string, colours?: PreviewColours, counterNumber?: number, thickness?: string, hideNames = false,
 ): DynProgressPreview {
   const position = screens.indexOf(current);
   const height = thickness === "s" ? "4px" : thickness === "l" ? "12px" : undefined;
@@ -71,6 +71,7 @@ export function dynProgressPreview(
     const end = position + (sections.count_current ? 1 : 0);
 
     function renderLabel(text: string, isActive: boolean, earlier = false) {
+      if (hideNames) return "";
       const on = isActive || earlier;
       const ink = stepLabelColours(on, colour("labels", colours), colours);
       const style = css({
@@ -143,7 +144,7 @@ export function withDynProgressPreview(
   const thickness = /(?:^|\s)lg-frame-progress--th-([sl])(?:\s|$)/.exec(classes)?.[1];
   const drawn = dynProgressPreview(style, settings, screens, current, {
     ...colours, active: frame.active, upcoming: frame.upcoming, line: frame.line ?? colours?.line,
-  }, counterNumber, thickness);
+  }, counterNumber, thickness, /(?:^|\s)lg-frame-progress--no-label(?:\s|$)/.test(classes));
   // client/progress.ts hides the whole row (Back beside it included) and otherwise widens it: auto side
   // margins would shrink the bars to their labels.
   const regionStyle = drawn.hidden ? "display:none" : "width:100%";

@@ -86,6 +86,8 @@ function sectionsProgress(
     : region.classList.contains("lg-frame-progress--th-l") ? "12px" : "5px";
   const labels = themeColor("labels");
   const look = settings.look === "segments" ? settings : undefined;
+  // Its text stays: the name of the running step is read from it for screen readers.
+  const hideNames = region.classList.contains("lg-frame-progress--no-label");
   function makeLabel(parent: HTMLElement) {
     const label = append(parent);
     label.setAttribute("data-lg-progress-label", "");
@@ -93,6 +95,7 @@ function sectionsProgress(
       flexGrow: "1", overflowWrap: "anywhere", fontSize: "10px", textTransform: "uppercase",
       letterSpacing: ".5px", color: labels,
     });
+    if (hideNames) label.style.display = "none";
     return label;
   }
   const centred = look?.label === "centred" ? makeLabel(host) : undefined;

@@ -379,10 +379,17 @@ export async function writeOfferHandler(c: AdminContext): Promise<Response> {
   try {
     const id = c.req.param("id");
     if (id === undefined) return c.json(await createProductOffer(c.env.DB, input), 201);
+    // Beside the offer: the page's earlier Saves whose answer was lost (product-offer-host.ts).
+    let lost: unknown[] = [];
+    if (input !== null && typeof input === "object" && "lost" in input) {
+      const { lost: sent, ...offer } = input;
+      input = offer;
+      if (Array.isArray(sent)) lost = sent;
+    }
     const doc = await saveProductOffer(c.env.DB, id, input, c.req.header("If-Match") === undefined ? undefined : async stored => {
       const guarded = await guardRecord(c, stored);
       return guarded instanceof Response ? guarded : undefined;
-    });
+    }, lost);
     if (doc instanceof Response) return doc;
     if (!doc) return missingOffer(c);
     await tagStored(c, doc);

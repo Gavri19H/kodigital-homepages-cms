@@ -129,7 +129,7 @@ import {
 } from "./quotes-tabs/shared";
 import { withRequestReadCache } from "./request-read-cache";
 import { renderBuilderPanel, QUOTE_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT_V2, PUBLISH_EDITOR_SCRIPT_V2 } from "./quotes-tabs/funnel";
-import { renderTemplatesTabPanel } from "./quotes-tabs/templates";
+import { renderTemplatesTabPanel, withFrameDefaultOn } from "./quotes-tabs/templates";
 import { renderThemesTabPanel } from "./quotes-tabs/themes";
 import { renderAbPanel } from "./quotes-tabs/ab";
 import { preflightStateAttr, publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
@@ -1204,7 +1204,7 @@ function quoteEditorHtml(
     // with the board rewrite) were CONFIRMED unreachable dead code bound to
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
-    scripts: (inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
+    scripts: withFrameDefaultOn(inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? SCREENS_RULES_SCRIPT : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + progressPanelMarkupScript(headerCounterRows()) + "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")

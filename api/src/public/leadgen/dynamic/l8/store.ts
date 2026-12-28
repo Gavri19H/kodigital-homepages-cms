@@ -337,23 +337,42 @@ function alreadyStored(value: unknown, saved: { doc: OfferDoc; storedSettings: s
   return products !== null && price_lists !== null && untouched({ ...value, products, price_lists }, saved);
 }
 
+// The rows a lost Save added are stored by now: the next Save from that page still sends them without their IDs.
+function withStoredIds(value: unknown, lost: unknown, doc: OfferDoc): unknown {
+  if (!isRecord(value) || !isRecord(lost)) return value;
+  const named = (rows: unknown, sent: unknown, stored: { id?: string }[]) => {
+    if (!Array.isArray(rows) || !Array.isArray(sent)) return rows;
+    const ids = new Map(sent.map((row: unknown, index) => [isRecord(row) ? row.key : undefined, stored[index]?.id]));
+    return rows.map((row: unknown) => isRecord(row) && row.id === undefined && row.key !== undefined && ids.has(row.key)
+      ? { ...row, id: ids.get(row.key) } : row);
+  };
+  return { ...value, products: named(value.products, lost.products, doc.products),
+    price_lists: named(value.price_lists, lost.price_lists, doc.price_lists) };
+}
+
 // `refuse` comes with a Save that names the version it was made from. It is asked about the offer as stored in every
-// round, before anything is written, unless all that was sent is stored already.
+// round, before anything is written, unless all that was sent is stored already. `lost` are the page's own earlier Saves
+// that never got an answer: when one of them is exactly what is stored, nobody else changed the offer since.
 export async function saveProductOffer<Refused = never>(
   db: D1Database, publicId: string, value: unknown, refuse?: (stored: OfferDoc) => Promise<Refused | undefined>,
+  lost: unknown[] = [],
 ): Promise<OfferDoc | Refused | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
+    let edit = value;
     if (refuse) {
       if (alreadyStored(value, saved)) return saved.doc;
-      const refused = await refuse(saved.doc);
-      if (refused !== undefined) return refused;
+      const own = lost.find(sent => alreadyStored(sent, saved));
+      if (own === undefined) {
+        const refused = await refuse(saved.doc);
+        if (refused !== undefined) return refused;
+      } else edit = withStoredIds(value, own, saved.doc);
     }
     // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
     // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
-    if (untouched(value, saved)) return saved.doc;
-    const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
+    if (untouched(edit, saved)) return saved.doc;
+    const doc = identifyOffer(validatedEdit(edit, saved.doc), saved.doc);
     const settings = JSON.stringify(settingsForStorage(doc));
     try {
       return await writeOffer(db, doc, settings, saved.storedSettings) ? loadProductOffer(db, publicId) : null;

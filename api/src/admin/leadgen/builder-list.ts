@@ -246,7 +246,7 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
 [data-builder]:has([data-builder-rows]) .builder-filter-bar a{display:flex;align-items:center;padding:5px 8px;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted);background:#fff;white-space:nowrap;text-decoration:none}
 [data-builder]:has([data-builder-rows]) .builder-filter-bar a+a{border-left:1px solid #EEF1F6}
 [data-builder]:has([data-builder-rows]) .builder-filter-bar a[aria-current]{color:#fff;background:var(--a-navy)}
-[data-builder]:has([data-builder-rows]) :is(.builder-filter-bar,.builder-pop) a[aria-current]:focus-visible{outline-color:#fff;outline-offset:-4px!important}
+[data-builder]:has([data-builder-rows]) :is(.builder-filter-bar,.builder-pop) a[href]:focus-visible:focus-visible:focus-visible{outline-offset:-3px!important}
 /* The person's own names. */
 [data-builder]:has([data-builder-rows]) .builder-filter:is([data-filter=activity],[data-filter=vertical]){max-width:115px}
 [data-builder]:has([data-builder-rows]) .lg-dw{flex:1 0 100%}
