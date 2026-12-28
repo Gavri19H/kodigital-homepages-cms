@@ -181,6 +181,16 @@ export async function isArchived(p: Page, name: string, dot = false): Promise<st
 /** After 4: the name and the state in the database. */
 export async function keeps(s: Stage, id: string, name: string, state: string): Promise<string[]> { return same(await stored(s, id), { name, status: state, label: FIRST }, "stored"); }
 
+/** Where the focus is: '' for the page itself, else the words of the thing that has it. */
+export const focus = (p: Page) => p.evaluate("(() => { const e = document.activeElement; return !e || e === document.body || e === document.documentElement ? '' : ((e.innerText || e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.tagName) + '').trim().slice(0, 40); })()") as Promise<string>;
+/** The focus stood on the box 'Offer name' before `act`; after it the focus isn't lost to the page. A page that loaded itself anew is only written down. */
+export async function keepsFocus(p: Page, what: string, act: () => Promise<unknown>): Promise<string[]> {
+  await nameBox(p).focus(); if (!await focus(p)) throw new Error("SET-UP: the box 'Offer name' doesn't take the focus");
+  await p.evaluate("window.__t322doc = 1"); await act(); await nap(500); const kept = await p.evaluate("window.__t322doc === 1"), now = await focus(p);
+  say("SAID.md", `focus ${what} ${p.viewportSize()!.width} | ${q(now)}${kept ? "" : " in a page loaded anew"}`);
+  return now || !kept ? [] : [`after ${what} the focus is lost to the page (document.body), before it stood on 'Offer name'`];
+}
+
 // ---- planted faults and pictures
 /** Clean, the fault put in, heard in the judge's words, taken out, clean again. */
 export async function plant(line: string, width: number, judge: () => Promise<string[]>, put: () => Promise<unknown>, out: () => Promise<unknown>, own: RegExp): Promise<string[]> {

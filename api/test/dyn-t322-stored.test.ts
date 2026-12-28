@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
 import { choice, nameBox, NEW, OLD, pressSave, q, read, reads, same, saveAndLoad, say, step, stored, typeLabel, until, waitFor } from "./helpers/dyn-t303s";
-import { again, archive, field, FIRST, fixedPrice, isArchived, keeps, LABEL, LOGO, PARTS, type Part, plant, save, type Set322, shot, shown, start, status, waits, without } from "./helpers/dyn-t322";
+import { again, archive, field, FIRST, fixedPrice, isArchived, keeps, keepsFocus, LABEL, LOGO, PARTS, type Part, plant, save, type Set322, shot, shown, start, status, waits, without } from "./helpers/dyn-t322";
 
 // T322: a lead offer keeps and shows exactly what is stored, after a Save stored by half and after Archive.
 let s: Stage;
@@ -88,6 +88,28 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await step(bad, "stored", () => keeps(s, id, OLD, way === "refused" ? "paused" : "archived"));
     await step(bad, "'Active' still waits", async () => [...await waits(p), ...same(await status(p), "Active", "'Status' shows"), ...way === "refused" ? await reads(p, OLD, true, "Paused") : []]);
     await step(bad, "Save", async () => [...(await save(set)).bad, ...await keeps(s, id, OLD, "active"), ...await reads(p, OLD, false, "Active")]);
+  });
+
+  row("the head after a half Save", async (bad, keep) => {
+    const set = keep(await start(s, width)), { p, id, sw } = set;
+    await choice(p, "Paused").click(); await nameBox(p).fill(NEW); await typeLabel(p, LABEL); sw.schema = true;
+    await step(bad, "Save, refused", async () => { const { bad: no } = await save(set); await waitFor(() => sw.schemaSeen > 0); return [...no, ...await keeps(s, id, NEW, "paused")]; });
+    await step(bad, "the stored name and state, the dot for the rest", () => reads(p, NEW, true, "Paused")); sw.schema = false;
+    await step(bad, "'What it sends' put back", async () => { await typeLabel(p, FIRST); return reads(p, NEW, false, "Paused"); });
+  });
+
+  row("Archive with 'What it sends' waiting", async (bad, keep) => {
+    const set = keep(await start(s, width, "paused")), { p, id } = set;
+    await typeLabel(p, LABEL); await step(bad, "Archive", () => archive(set));
+    await step(bad, "archived, 'What it sends' still waits", async () => [...await keeps(s, id, OLD, "archived"), ...await isArchived(p, OLD, true)]);
+    await step(bad, "Save", async () => { const load = await saveAndLoad(p); return [...load, ...same(await stored(s, id), { name: OLD, status: "archived", label: LABEL }, "stored"), ...await isArchived(p, OLD)]; });
+  });
+
+  row("the focus after Save and Archive", async (bad, keep) => {
+    const set = keep(await start(s, width, "paused")), { p, sw } = set;
+    await step(bad, "a whole Save", async () => { await nameBox(p).fill(NEW); return keepsFocus(p, "a whole Save", () => save(set)); });
+    await step(bad, "a half Save", async () => { await typeLabel(p, LABEL); await p.locator("button, a, [role=tab]").filter({ visible: true, hasText: /^\s*Partner\s*$/ }).first().click(); await nameBox(p).fill(OLD); sw.schema = true; const found = await keepsFocus(p, "a half Save", () => save(set)); sw.schema = false; return found; });
+    await step(bad, "Archive", () => keepsFocus(p, "Archive", () => archive(set)));
   });
 
   row("a Save that is stored whole", async (bad, keep) => {
