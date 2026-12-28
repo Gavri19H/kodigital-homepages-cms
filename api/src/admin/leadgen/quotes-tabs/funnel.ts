@@ -7432,7 +7432,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
     var dialog = fsettingsEl;
     var btn = dialog.querySelector('[data-funnel-settings-save]');
-    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(saveFunnelSettings, true); return; }" : ""}
+    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }${inspectorHost ? "\n    " : ""}
     var px = fsById('lg-funnel-meta-pixel');
     var draft = px && px.value;
     var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
