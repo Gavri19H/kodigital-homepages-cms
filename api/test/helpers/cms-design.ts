@@ -16,8 +16,6 @@ export type Region = {
   ownList?: string;
   /** This region is itself an action menu, including menus without an ARIA role. */
   menu?: boolean;
-  /** Open popup allowed to overlap controls outside itself. */
-  openPopup?: string;
   /** Compare visible column titles and values, including gaps between adjacent columns. */
   tables?: boolean;
   /** Apply the inspector's painted-neighbour limits within this region. */
@@ -281,8 +279,6 @@ function measure(o: Region): Finding[] {
       if (x < Math.max(0, eb.left) || y < 0 || x >= Math.min(innerWidth, eb.right) || y >= innerHeight) continue; // an end cut with … is no cover
       const top = document.elementFromPoint(x, y);
       if (!top || !seen(top) || top === e || !own(e) && e.contains(top) || top.closest("[role=menu], [role=listbox], [role=dialog], .menu") && !e.closest("[role=menu], [role=listbox], [role=dialog], .menu") || top.contains(e) || (e.closest("label") && e.closest("label") === top.closest("label") && !e.contains(top))) continue;
-      const popup = o.openPopup && top.closest(o.openPopup);
-      if (popup && !popup.contains(e)) continue;
       hit = `covered by ${name(top)}: ${name(e)}`; break;
     }
     if (!hit) break; if (again) say("Phone and computer", hit);

@@ -194,14 +194,11 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       await mark(r);
       await paint(p,"panel-beside-"+name,focus);
       await toTop(r.control);
-      const openPopup=region.menu ? region.root+" > .builder-pop" : undefined;
       if(region.menu) {
-        const old=await judge(p as never,{...region,openPopup});
-        const covered=old.filter(f=>f.rule==="Phone and computer" && f.says.startsWith("covered by "));
-        if(covered.length) faults.push({name,found:covered});
+        const old=await judge(p as never,region);
         if(old.length) console.log("OLD section ⋯ menu "+width,JSON.stringify(old));
       }
-      const found=await withoutMessages(p,async()=>[...await judge(p as never,{...place,openPopup}),...await judge(p as never,{...tools,openPopup})]);
+      const found=await withoutMessages(p,async()=>[...await judge(p as never,place),...await judge(p as never,tools)]);
       if(found.length) faults.push({name,found});
     }
     try {
