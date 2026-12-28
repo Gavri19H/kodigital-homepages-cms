@@ -4204,6 +4204,34 @@ function pageNameEdits(raw: unknown, stored: readonly ResolvedFunnelPage[]): Map
   return edits;
 }
 
+// True when the plan only takes pages or slots away: every page sent is a stored
+// one (by page_id, else by its place) under its stored name, holding only its own
+// stored slots, unchanged and in the stored order. So it can name no new screen.
+function onlyRemoves(raw: unknown, stored: readonly ResolvedFunnelPage[]): boolean {
+  if (!Array.isArray(raw)) return false;
+  let removed = raw.length < stored.length;
+  let last = -1;
+  for (const [i, input] of raw.entries()) {
+    if (!isRecord(input) || !Array.isArray(input.slots)) return false;
+    const at = input.page_id === undefined ? i : stored.findIndex(page => page.public_id === input.page_id);
+    const page = stored[at];
+    if (page === undefined || at <= last || submittedPageName(input.name, page.name) !== page.name) return false;
+    last = at;
+    let next = 0;
+    for (const sent of input.slots) {
+      while (next < page.slots.length && !sameStoredSlot(sent, page.slots[next]!)) next++;
+      if (next++ >= page.slots.length) return false;
+    }
+    if (input.slots.length < page.slots.length) removed = true;
+  }
+  return removed;
+}
+
+// A fixed slot holds one screen; with more, the plan sent can't name them all.
+function sameStoredSlot(sent: unknown, slot: ResolvedPageSlot): boolean {
+  return (slot.rules !== null || slot.ab_allocations !== null || slot.candidates.length === 1) && sameStoredSlots([sent], [slot]);
+}
+
 // A label edit does not change content_version. Check both the version and the
 // labels in the write itself so a concurrent rename cannot be lost in a rebuild.
 const boardPlanCurrent = `content_version = ? AND NOT EXISTS (
@@ -4293,6 +4321,7 @@ async function preparePages(
   raw: unknown,
   oldPages: readonly ResolvedFunnelPage[],
   placementSource?: LeadgenSectionRow,
+  removal = false,
 ): Promise<{ pages: PreparedPage[]; errors: FieldErrors }> {
   const errors: FieldErrors = {};
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -4322,6 +4351,8 @@ async function preparePages(
       errors[path] = describeUnknownSectionRef(String(ref));
       return null;
     }
+    // Every screen in a removal is stored already: one that no longer fits may stay.
+    if (removal) return section.id;
     if (section.status !== "active") {
       errors[path] = describeInactiveSection(section);
       return null;
@@ -5033,7 +5064,10 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
       ]);
       return c.json({ ...detail, activation_preflight: preflight });
     }
-    const prep = await preparePages(c.env.DB, owner.quote, raw, oldPages, placement?.source);
+    const removal = !placement && pagesOnly && onlyRemoves(raw, oldPages);
+    // Judged against this snapshot, so stored only while it is still the plan.
+    if (removal) boardNames = names;
+    const prep = await preparePages(c.env.DB, owner.quote, raw, oldPages, placement?.source, removal);
     Object.assign(errors, prep.errors);
     preparedPages = prep.pages;
     if (placement && placement.copyId !== null && Object.keys(prep.errors).length === 0) {
