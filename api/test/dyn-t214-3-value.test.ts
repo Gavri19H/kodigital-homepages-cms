@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
+import { valueButtons } from "./helpers/dyn-value-button";
 
 let kit: Awaited<ReturnType<typeof openKit>>, wide = 1280;
 const TITLE: Obj = { type: "QuestionHeadline", question_id: "title", bind: "section_headline" };
@@ -149,11 +150,10 @@ async function show(p: Page, t: Text, on: boolean) {
   await press(vis(p, `[data-bound-toggle=${TEXTS[t].bind}]`).first()); await p.waitForTimeout(400);
   if (await isOn(p, t) !== on) throw new Error(`set-up: Show of ${t} didn't turn ${on}`);
 }
-/** {+} by its visible words: the first one below the text's box. */
+/** The first value button below the text's box. */
 async function add(p: Page, t: Text, v: Value, shots?: string) {
-  await look(p, `document.querySelectorAll("[data-t214-plus]").forEach(e=>e.removeAttribute("data-t214-plus")); const b=box(document.getElementById("${TEXTS[t].box}")).bottom;
-    all("${PANEL} button").filter(e=>e.innerText.trim()==="{+}"&&box(e).top>=b-1).sort((x,y)=>box(x).top-box(y).top)[0]?.setAttribute("data-t214-plus",""); return 0`);
-  await press(vis(p, "[data-t214-plus]").first());
+  const buttons = await valueButtons(p.locator(PANEL), p.locator("#" + TEXTS[t].box));
+  await press(buttons[0]!);
   const window = p.getByText("Insert a value", { exact: true }).filter({ visible: true }).first(); await window.waitFor(); await p.waitForTimeout(500); if (shots) await shot(p, shots);
   const row = vis(p, "[data-dyn-var-list] button").filter({ hasText: v }).first(); await row.waitFor(); await press(row); await p.waitForTimeout(500);
 }
@@ -205,11 +205,11 @@ eachWidth(() => {
     await stands(p, at, { Title: { value: "Country", on: false }, Subtitle: { value: "This year", on: true } });
   });
 
-  const own = (stored: boolean) => (p: Page) => look<Finding[]>(p, `const out=[], say=(rule,says,got)=>out.push({rule,says:says+" | seen: "+JSON.stringify(got)}), T=all("${ROOT} *").filter(own), n=t=>T.filter(e=>own(e)===t).length;
+  const own = (stored: boolean) => async (p: Page) => look<Finding[]>(p, `const out=[], say=(rule,says,got)=>out.push({rule,says:says+" | seen: "+JSON.stringify(got)}), T=all("${ROOT} *").filter(own), n=t=>T.filter(e=>own(e)===t).length;
     ${WHOLE} const lines=T.filter(e=>/^Shows as:/.test(own(e))).map(whole);
     if(${stored}&&(!lines.length||lines.some(l=>/Unavailable/.test(l))||!/Country/.test(lines[0]))) say("Words","Title's line names Country",lines);
-    const seen={"{+}":all("${ROOT} button").filter(e=>e.innerText.trim()==="{+}").length,Format:all("${ROOT} button").filter(e=>e.innerText.trim()==="Format").length,Show:all("${ROOT} [data-bound-toggle]").length,boxes:["${TEXTS.Title.box}","${TEXTS.Subtitle.box}"].filter(i=>vis(document.getElementById(i))).length};
-    if(Object.values(seen).some(v=>v!==2)) say("Minimal","Title and Subtitle each with Show, box, {+}, Format",seen);
+    const seen={value:${(await valueButtons(p.locator(ROOT))).length},Format:all("${ROOT} button").filter(e=>e.innerText.trim()==="Format").length,Show:all("${ROOT} [data-bound-toggle]").length,boxes:["${TEXTS.Title.box}","${TEXTS.Subtitle.box}"].filter(i=>vis(document.getElementById(i))).length};
+    if(Object.values(seen).some(v=>v!==2)) say("Minimal","Title and Subtitle each with Show, box, value button, Format",seen);
     const missing=["Title","Subtitle","Show as","Activity","Vertical"].filter(t=>!n(t)); if(missing.length) say("Minimal","common settings missing",missing);
     return out;`);
   const screen = (name: string, stored: boolean): Screen => ({ name, rules: ["Layout", "Side panel", "One place", "Words", "Controls", "Look", "Canvas", "Minimal", "Phone and computer"], picked: "", region: { tabs: ["Content", "Timing", "Show when"], fits: true }, skip: "[data-insp-toggle], label:has([data-bound-toggle])",
