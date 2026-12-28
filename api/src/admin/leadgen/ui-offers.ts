@@ -3350,7 +3350,6 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         panel.overtake('lead-offer', 'status', 'archived');
         panel.refreshChanges(true);
       }
-      archivedOver = null; // taken over, also when the answer could not be read
     };
     saveBtn.lgArchiveOpen = function () { return archivedOver !== null; };
     saveBtn.lgArchiveSent = function () { return { status: 'archived', read: { status: statusRead } }; };
