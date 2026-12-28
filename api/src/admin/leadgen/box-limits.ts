@@ -4,12 +4,12 @@ export const PRICE_BOX_ATTRS = 'type="text" inputmode="decimal" data-price-box';
 export const PRICE_ABOVE_ZERO = 'data-price-above-zero';
 
 // Reads price boxes for the whole page, rows added later too: a comma or a dot before one or two
-// digits is the decimal sign, and groups of three count only where the other sign ends them. What it
-// takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
+// digits is the decimal sign, and groups of three count only where the other sign ends them and the
+// first begins with 1 to 9. What it takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
 export const PRICE_BOX = String.raw`
   function readPrice(box) {
     var text = box.value.trim(), says = '', aboveZero = box.hasAttribute('${PRICE_ABOVE_ZERO}');
-    var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.)|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
+    var parts = /^(\d+|[1-9]\d{0,2}(?:,\d{3})+(?=\.)|[1-9]\d{0,2}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
     if (parts) {
       text = parts[1].replace(/[.,]/g, '') + (parts[2] ? '.' + parts[2] : '');
       // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).

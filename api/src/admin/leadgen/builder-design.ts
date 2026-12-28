@@ -462,6 +462,11 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.
 [data-builder] .toolbar+.card,[data-builder] .lg-insp-native,[data-builder] .lg-insp-host{padding:0;border:0;border-radius:0}
 [data-builder] .lg-insp-host-save{display:flex;align-items:center;gap:6px}
 [data-builder] .lg-insp-host-save p{margin:0;color:var(--a-muted);font-size:13px}
+@media(max-width:640px){
+  /* A lead offer's refusal at Save: a row of its own under the header's row, Save whole. */
+  [data-builder] [data-insp-native=lead-offer] .lg-insp-host-save:has(>[role=alert]:not([hidden],:empty)){display:contents}
+  [data-builder] [data-insp-native=lead-offer] .lg-insp-host-save>[role=alert]:not([hidden],:empty){order:1;flex:0 0 100%}
+}
 [data-builder] .builder-head>.lg-insp-screens{border:0;padding:0;min-width:0;gap:3px;flex:0 1 auto}
 [data-builder] .lg-insp-native .lg-insp-screens:has([data-insp-screen]:only-child),
 [data-builder] .lg-insp-host [data-insp-entry]>.builder-group,
