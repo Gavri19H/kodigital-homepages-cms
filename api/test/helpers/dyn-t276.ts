@@ -64,7 +64,7 @@ export async function box(p: Page, field: Field) {
   await p.evaluate(`(() => { document.querySelectorAll("[data-t276-list]").forEach(e => e.removeAttribute("data-t276-list")); const tidy = t => (t || "").replace(/\\s+/g, " ").trim();
     const all = [...document.querySelector("${READ}").closest("[data-insp-tab], details, body").querySelectorAll("input, textarea")].filter(e => e.checkVisibility());
     const said = e => [...(e.labels || [])].map(l => l.textContent).concat(e.getAttribute("aria-label") || "", e.parentElement.textContent).map(tidy);
-    all.find(e => said(e).some(t => /^Where the list of cards is/i.test(t)))?.setAttribute("data-t276-list", ""); })()`);
+    all.find(e => said(e).some(t => /^(Where the list of cards is|Card list)/i.test(t)))?.setAttribute("data-t276-list", ""); })()`);
   return p.locator("[data-t276-list]").first();
 }
 export async function shown(p: Page): Promise<Record<Field, string>> {
