@@ -4,6 +4,9 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { stripSecretAnswers } from "../../l12/client/progress";
 import type { CheckoutProps } from "./plans";
 import type { CheckoutExtra, OfferAnswer } from "./price";
+import { keyedValues } from "./keyed-values";
+
+export { keyedValues };
 
 export type OfferSource = { auction: string } | { offer: string };
 export type OfferState = {
@@ -47,12 +50,6 @@ export function paymentInFlight(checkout?: HTMLElement): boolean {
     if ((!checkout || child.closest("[data-l9-checkout]") === checkout) && pending()) return true;
   }
   return false;
-}
-
-// Source and product keys come from the offer, including ordinary words such
-// as "constructor" that also exist on Object.prototype.
-export function keyedValues<T>(saved?: Record<string, T>): Record<string, T> {
-  return Object.assign(Object.create(null), saved);
 }
 
 function stored(key: string, value?: string | null, local = false): string | undefined {

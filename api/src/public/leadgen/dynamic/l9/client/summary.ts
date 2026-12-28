@@ -1,5 +1,5 @@
 import type { FunnelColour } from "../../../designs/colour";
-import { keyedValues } from "./offer";
+import { keyedValues } from "./keyed-values";
 import { fillPattern, formatMoney, perUnit, type productPrice, type OfferAnswer, type OfferProduct } from "./price";
 
 export type SummarySettings = {
