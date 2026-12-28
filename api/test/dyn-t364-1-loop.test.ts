@@ -1,6 +1,7 @@
+import { appendFileSync } from "node:fs";
 import { describe } from "vitest";
 import { atPart, check, choose, drawing, drawings, field, history, keep, parts, read, record, show, side, snap, target, trial } from "./helpers/dyn-t364-a";
-import { N, phone, type World } from "./helpers/dyn-t226-page";
+import { N, phone, picsDir, type World } from "./helpers/dyn-t226-page";
 import { type Row } from "./helpers/dyn-t309-table";
 import { canvas } from "./helpers/t41-stage";
 import { undo } from "./helpers/dyn-t317-pieces";
@@ -9,7 +10,52 @@ import { undo } from "./helpers/dyn-t317-pieces";
 const extended="button text email dropdown number date phone zip free-text question-group subheadline picture beforeafter divider legal card group foldout headline sticky".split(" ");
 const noLoop=["slides","answer-toast","popup","exit-offer"];
 const common=["No","Pulse","Shine","Float"];
-async function inspect(r:Row) {
+type Loop=Awaited<ReturnType<typeof read>>;
+function loopFault(obs:Loop,choices:string[]) {
+  if(N(obs.choices)!==N(choices)) return "expected "+N(choices);
+  if(!choices.includes(obs.picked)) return "expected exactly one choice picked";
+  if(!obs.fit) return "expected whole choices in one row";
+  const list=choices.length<2||choices.length>5||obs.needed>obs.width+1;
+  if(obs.list!==list) return list?"expected list":"expected one bar";
+  return "";
+}
+
+// Give both wrong forms room for a bar, even in the narrow desktop panel.
+async function plantForm(r:Row,choices:string[]) {
+  const list=r.part==="car";
+  const restore=await side(r).evaluateHandle((panel:any,{choices,list})=>{
+    const d=panel.ownerDocument, box=d.createElement(list?"select":"div");
+    box.style.cssText="position:fixed!important;top:8px!important;left:8px!important;width:368px!important;z-index:99999!important;display:"+(list?"block":"flex")+"!important";
+    for(const name of choices) {
+      const item=d.createElement(list?"option":"button");
+      item.textContent=name;
+      if(list) item.selected=name==="No";
+      else {
+        item.setAttribute("aria-pressed",String(name==="No"));
+        item.style.cssText="font:600 10.5px Inter!important;white-space:nowrap!important;padding:0 4px!important;border:0!important;flex:auto!important";
+      }
+      box.append(item);
+    }
+    // Removing a bar exposes its backing list. Hide the original controls together
+    // and keep the test select outside the editor's automatic bar conversion.
+    const host=d.createElement("div"), style=d.createElement("style");
+    host.attachShadow({mode:"open"}).append(box);
+    style.textContent="[data-loop-probe] :is(select,button,[role=radio]) { display:none!important }";
+    panel.setAttribute("data-loop-probe","");
+    panel.append(style,host);
+    return ()=>{ host.remove(); style.remove(); panel.removeAttribute("data-loop-probe"); };
+  },{choices,list});
+  try {
+    const planted=await read(r,"Animation"), fault=loopFault(planted,choices);
+    check(planted.list===list&&planted.needed<=planted.width+1&&fault===(list?"expected one bar":"expected list"),
+      "Controls must reject the wrong Loop form even when the bar fits",{planted,fault});
+    const dir=picsDir();
+    if(dir) appendFileSync(dir+"/BROKEN.md",`Controls | ${r.part} Loop ${r.size}, fitting ${list?"list of four":"bar of seven"} | red: ${fault} saw ${N(planted)}\n`);
+    else record(N([r.part,r.size,"planted",planted,fault]));
+  } finally { await restore.evaluate(undo=>undo()); await restore.dispose(); }
+}
+
+async function inspect(r:Row,forms:Map<string,boolean>) {
   await show(r,"Animation");
   if(noLoop.includes(r.part)&&!await field(r,"Animation").count()) {
     const more=side(r).locator("details:not([open]) > summary").filter({visible:true,hasText:/^More$/}).first();
@@ -23,11 +69,12 @@ async function inspect(r:Row) {
   const choices=[...common,...extended.includes(r.part)?["Zoom","Wiggle","Marquee"]:[]];
   if(r.part==="sticky") choices.splice(1,0,"None");
   record(N([r.part,r.size,obs]));
-  const list=obs.needed>obs.width+1;
-  if(obs.list!==list||!obs.fit||N(obs.choices)!==N(choices)||!obs.picked) {
-    if(["text","email","button","car","contact","plan-cards"].includes(r.part)) await snap(r,"loop-"+r.part);
-    throw new Error(r.part+" expected "+(list?"list":"one bar")+" "+N(choices)+" saw "+N(obs));
-  }
+  const key=N(choices);
+  const fault=loopFault(obs,choices)||(forms.has(key)&&forms.get(key)!==obs.list?"expected the same form for "+key:"");
+  if(!fault) forms.set(key,obs.list);
+  if(fault&&["text","email","button","car","contact","plan-cards"].includes(r.part)) await snap(r,"loop-"+r.part);
+  if(r.part==="car"||r.part==="text") await plantForm(r,choices);
+  if(fault) throw new Error(r.part+" "+fault+" saw "+N(obs));
 }
 
 // T318's Pulse setup, without an entrance or a width override. Read before selecting
@@ -87,8 +134,9 @@ for(const width of [390,1280]) describe(width+"px",()=>{
     const group=parts.slice(i,i+10);
     trial(1,"after 1 parts "+i,width,group,async w=>{
       const errors:string[]=[];
+      const forms=new Map<string,boolean>();
       for(const part of group) {
-        try { await atPart(w,part,width,inspect); }
+        try { await atPart(w,part,width,r=>inspect(r,forms)); }
         catch(e) { errors.push(part+" "+String(e)); }
       }
       if(errors.length) throw new Error(errors.join(" | "));

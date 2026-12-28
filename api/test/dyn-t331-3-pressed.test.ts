@@ -4,7 +4,7 @@ import { editor, text, unfold, type Obj } from "./helpers/t41-stage";
 import { phone, picsDir, world } from "./helpers/dyn-t226-page";
 import { check, dot, gone, line, pressAndHear, settle, stands } from "./helpers/dyn-t247-pieces";
 import { Row, setup, type View } from "./helpers/dyn-t309-table";
-import { canvas, findRow, positions, saveRow, setting } from "./helpers/dyn-t331-pieces";
+import { canvas, findRow, positions, saveRow, rowSetting as setting } from "./helpers/dyn-t331-pieces";
 
 async function beside(r:Row, member:Obj, choice:string) {
   const {p}=r;

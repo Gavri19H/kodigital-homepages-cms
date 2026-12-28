@@ -44,6 +44,15 @@ async function choose(p:Page,name:string,press=true){
   const now=await read();
   check(now.length===1&&now[0]!.selected&&!now[0]!.cut,"picked whole "+name,now);
 }
+async function alone(p:Page){
+  const panel=area(p), beside=panel.locator('[data-insp-control$="/side-by-side-with-the-next-part"]').filter({visible:true});
+  const choices=await beside.locator("button").filter({visible:true}).allInnerTexts();
+  const rows=await panel.locator('[data-insp-control$="/when-it-sits-in-a-row-with-other-parts"]').filter({visible:true}).allInnerTexts();
+  const text= (await panel.innerText()).replace(/\s+/g," ");
+  check(text.includes("Beside next part")&&choices.join()==="No,Yes,Keep on phones"&&
+    !rows.length&&!/Row layout|Leave the row|Not in a row/.test(text),
+    "only Beside next part outside a row",{choices,rows,text});
+}
 for(const width of [390,1280])describe(width+"px",()=>{
   for(const part of Object.keys(required))it("T239.2 row 1 "+part+" short choices",async()=>{
     const p=await room.pick(width,part);
@@ -61,14 +70,15 @@ for(const width of [390,1280])describe(width+"px",()=>{
   for(const [part,state] of [
     ["part-choice","popup"] as const,["part-get-app","last"] as const,["part-date","outside"] as const,
     ...["part-headline","part-plan-cards"].flatMap(part=>["last","full","different"].map(state=>[part,state] as const)),
-  ])it("T239.2 row 2 "+part+" "+state+" short hint",async()=>{
+  ])it("T239.2 row 2 "+part+" "+state+(state==="outside"?" no row controls or hint":" short hint"),async()=>{
     const p=state==="popup"?await popupHint(width):await hintPage(room,width,part,state);
     try{
       await toTop(area(p));
+      if(state==="outside")return await alone(p);
       const all=await inventory(p);
-      const here=all.filter(x=>state==="popup"?x.word===hints.popup:x.place.includes(state==="outside"?"when-it-sits-in-a-row":"side-by-side"));
+      const here=all.filter(x=>state==="popup"?x.word===hints.popup:x.place.includes("side-by-side"));
       const sentences=here.filter(x=>state==="popup"||x.kind==="P");
-      const titles=state==="popup"||state==="outside"?[]:titleFaults(here,hints[state]);
+      const titles=state==="popup"?[]:titleFaults(here,hints[state]);
       if(part==="part-headline")for(const word of ["Yes","Keep on phones"])
         if(!here.some(x=>x.word===word&&x.disabled))titles.push("expected disabled "+word+", saw "+JSON.stringify(here.map(x=>[x.word,x.disabled,x.title])));
       check(sentences.length===1&&sentences.every(x=>x.size==="10.5px"&&x.colour==="rgb(138, 147, 163)"&&!x.cut&&x.word===hints[state])&&!titles.length,
@@ -100,15 +110,16 @@ for(const width of [390,1280])describe(width+"px",()=>{
       await address();await choose(p,"Fade");await save();
       const fade=await dyn(nodeFor("part-address").question_id);check(fade.answer_motion?.lookup_fills_boxes==="fade","stored Fade",fade);
       await address();await choose(p,"One by one");await save();
-      await row();await (await byName(area(p),"Leave the row")).click();await settle(p);await save();
+      await row();
+      check((await area(p).innerText()).includes("Row layout"),"Row layout in a row",await area(p).innerText());
+      await (await byName(area(p),"Leave the row")).click();await settle(p);await save();
       await reload(p);
       const end=await stored(),btn=await dyn("next"),a=await dyn(nodeFor("part-address").question_id);
       check(!end.some(x=>x.layout?.row)&&btn?.button_look?.width===undefined&&btn?.stick?.to==="bottom_after_first"&&a.answer_motion?.lookup_fills_boxes==="one_by_one","stored choices",end);
       await button();await choose(p,"Design default",false);await choose(p,"Stuck after scrolling",false);
       await address();await choose(p,"One by one",false);
       await row();
-      const leave=await byName(area(p),"Leave the row","button");
-      check(await leave.isDisabled(),"Leave the row must be disabled after reload",await leave.evaluate(e=>e.outerHTML));
+      await alone(p);
     }finally{await p.context().close()}
   },90000);
 
