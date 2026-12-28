@@ -2540,6 +2540,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     markStoredRows(primary);
     if (clearedStoredValue && typeof markDirty === 'function') markDirty();
     else if (typeof emitStudioEvent === 'function') emitStudioEvent('change');
+    return true;
   }
   function collectRecord(record) {
     acceptCollected(record);

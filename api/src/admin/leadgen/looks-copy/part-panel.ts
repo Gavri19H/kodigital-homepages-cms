@@ -359,18 +359,19 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           if (!row.querySelector("[data-here-dot]")) {
             for (const [value, button] of buttons) if (button.getAttribute("aria-pressed") === "true") select.value = value;
           }
-          // The choice places the part itself (layout.align), not what stands inside it.
-          if (entry === "part-car" || entry === "part-button") return;
+          // On the element the panel opens on, the choice places the part itself (layout.align). Any other element keeps its own.
+          if (entry === "part-car" || entry === "part-button" || data.role !== data.opens) return;
           select.addEventListener("change", (event: any) => {
             const button = buttons.get(select.value);
             if (!button && select.value) return; // Stretch is the look's own
             event.stopImmediatePropagation();
             const held = row.querySelector("[data-look-reset]:not([hidden])");
-            if (button) button.click();
+            let moved = button && button.getAttribute("aria-pressed") !== "true";
+            if (moved) button.click();
             // What an older field's Reset does; not every part's field has that button.
-            else doc.defaultView.__LG_INSPECTOR__.clearPaths(["layout.align"], undefined, field.dataset.inspControl);
+            else if (!button) moved = doc.defaultView.__LG_INSPECTOR__.clearPaths(["layout.align"], undefined, field.dataset.inspControl);
             if (!held) return;
-            data.join?.(); // an older choice in the look would win: it goes in the same Undo step
+            if (moved) data.join?.(); // an older choice in the look would win: it goes in the same Undo step
             held.click();
           }, true);
         };

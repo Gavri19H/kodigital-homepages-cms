@@ -639,6 +639,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const text = drawn[entry];
     picker.value = text ? text.kinds[props.role || "heading"] || text.role
       : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
+    const opens = picker.value;
     const waiting = all().filter(h => h.qid === qid && !isTiming(h) && reasons[id(h)]).pop();
     if (timingId === qid && choices.some(choice => choice.role === timingRole)) picker.value = timingRole;
     if (waiting) picker.value = waiting.role; // what is still to be put right is what the panel opens on
@@ -748,7 +749,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (home) {
         // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
-        panel.arrange(home, tabs, { ...data, values, own,
+        panel.arrange(home, tabs, { ...data, values, own, opens,
           // Is it the text's own element? (timingElement leaves the Helper out on purpose.)
           kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
           // The older field has made the Undo step: what follows in the same press goes into it.
