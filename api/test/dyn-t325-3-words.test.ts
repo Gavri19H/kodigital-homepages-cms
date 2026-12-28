@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { addConnection, calm, changeCell, changeOne, chosen, goTo, hear, inventory, isWrite, lines, list, ONE, openLine, openStage, ownSave, picture, planted, press, row, say, settingsPart, stored, topSave, unsaved, wordsOf, world, type Stage, type Tab } from "./helpers/dyn-t325b";
+import { addConnection, calm, changeCell, changeOne, chosen, goTo, hear, inventory, isWrite, lines, list, ONE, openLine, openStage, ownSave, picture, plantPine, planted, press, row, say, settingsPart, stored, topSave, unsaved, wordsOf, world, type Stage, type Tab } from "./helpers/dyn-t325b";
 import { gone, lineCount, notWhole, openAt, stands } from "./helpers/dyn-t325-pieces-b";
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("%ipx", width => {
@@ -68,11 +68,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 170_000);
 
   it("1c a changed Event plan cell, then both names", async () => {
-    const w = await world(stage), r = row("1c", width), p = await openAt(stage, w.url, width, "text=Launch"), PLAN = "Event plan", CONN = "Funnel connections";
+    const w = await world(stage), r = row("1c", width); plantPine(stage, w.id); r.corrected("a stored connection: Pine (Amplitude) planted before the page opens, was Harbour tag (Google Ads) by hand; a changed cell: Funnel started and Pine, event Start, Amplitude op Event, was the first free cell, event Harbour, no op");
+    const p = await openAt(stage, w.url, width, "text=Launch"), PLAN = "Event plan", CONN = "Funnel connections";
     const names = async () => { const all = (await lines(p)).filter(l => /unsaved changes in|unsaved: |own save/i.test(l)).join(" "); return [CONN, PLAN].filter(n => all.includes(n)); };
     const alone = async () => (await lines(p)).filter(l => /^Saved\.? @/.test(l));
-    await r.step("a stored connection", async () => { await addConnection(p, "Harbour tag"); await press(p, "Save").last().click(); await calm(p); });
-    await r.step("a changed cell", async () => { await changeCell(p, "Harbour"); await picture(p, `after1-cell-open-${width}`); await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Dots" }); await p.waitForTimeout(400);
+    await r.step("a changed cell", async () => { await changeCell(p); await picture(p, `after1-cell-open-${width}`); await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Dots" }); await p.waitForTimeout(400);
       await topSave(p).click(); await calm(p); await picture(p, `after1-cell-${width}`); r.is("the line names", await names(), [PLAN]); r.is("the sentence of one place", (await wordsOf(p)).includes(ONE(PLAN)), true); r.is("'Saved.' alone", await alone(), []); });
     await r.step("a changed connection too", async () => { await addConnection(p, "Quay tag"); await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Numbered" }); await p.waitForTimeout(400);
       await topSave(p).click(); await calm(p); await picture(p, `after1-both-${width}`); r.is("the line names both", await names(), [CONN, PLAN]); r.is("the words of two places", /Unsaved: [^.]*\./.exec(await wordsOf(p))?.[0], `Unsaved: ${CONN}, ${PLAN}.`); r.is("'Saved.' alone", await alone(), []);
@@ -123,10 +123,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const over = async () => await word(NOT);
     const plant = async () => { const m = await planted("After 2", width, over, () => p.evaluate(`{ const d = document.createElement("p"); d.id = "planted"; d.textContent = "Not saved. Try again."; d.style.cssText = "position:fixed;top:300px;left:40px"; document.body.append(d); }`), () => p.evaluate("document.getElementById('planted').remove()")); if (m) r.bad.push(m); };
     if (part === "Page templates") { // a choice here is stored by itself (run j1): so the answer is held while the page is read
+      const t0 = Date.now(), log: string[] = []; let presses = 0; // which press sent which: printed, not judged
+      p.on("request", q => { if (/apply-template/.test(q.url())) log.push(`  after press ${presses}: sent at ${Date.now() - t0} ms, If-Match ${q.headers()["if-match"] ?? "none"}, ${q.postData()}`); });
+      const choose = async (turn: number) => { log.push(`press ${++presses} at ${Date.now() - t0} ms: choice ${turn}, answer ${a.way}`); return await changeOne(p, turn); };
       const until = async (n: number) => { for (let i = 0; i < 100 && a.asked.length < n; i++) await p.waitForTimeout(50); r.is("the choice was sent", a.asked.length, n); };
-      await r.step("a choice that stores itself", async () => { a.way = "refused"; const what = await changeOne(p, 1); if (!what) throw new Error("no setting found"); await until(1); await p.waitForTimeout(900); await picture(p, `after2-${width}-page-templates`); await refusal();
-        a.way = "late"; await changeOne(p, 2); await until(2); r.is("the refusal goes with the next change", await word(NOT), []); await plant(); a.release(); await calm(p); r.is("'Saved.' once", (await word(SAVED)).length, 1); r.is("no refusal after a good one", await word(NOT), []);
-        a.way = "late"; await changeOne(p, 1); await until(3); r.is("'Saved.' goes with the next change", await word(SAVED), []); a.release(); await calm(p); });
+      await r.step("a choice that stores itself", async () => { a.way = "refused"; const what = await choose(1); if (!what) throw new Error("no setting found"); await until(1); await p.waitForTimeout(900); await picture(p, `after2-${width}-page-templates`); await refusal();
+        a.way = "late"; await choose(2); await until(2); r.is("the refusal goes with the next change", await word(NOT), []); await plant(); log.push(`the held answer let go at ${Date.now() - t0} ms`); a.release(); await calm(p); r.is("'Saved.' once", (await word(SAVED)).length, 1); r.is("no refusal after a good one", await word(NOT), []);
+        a.way = "late"; await choose(1); await until(3); r.is("'Saved.' goes with the next change", await word(SAVED), []); log.push(`the held answer let go at ${Date.now() - t0} ms`); a.release(); await calm(p); });
+      log.push(`end at ${Date.now() - t0} ms`); say(`rows-${width}.txt`, `2b Page templates, presses and requests:\n${log.join("\n")}\nanswers ${JSON.stringify(a.asked.map(x => [x.way, x.status]))}`);
       a.release(); expect(r.end(p)).toEqual([]); return; }
     const what = await changeOne(p, 1); if (!what) { r.end(p); say(`rows-${width}.txt`, `2b ${part}: no setting of the three kinds here, not tested`); return; }
     await r.step(what, async () => { a.way = "refused"; await (await save()).click(); await p.waitForTimeout(900); if (ruled) await picture(p, `after2-${width}-${part.replace(/\W+/g, "_")}`); await refusal();

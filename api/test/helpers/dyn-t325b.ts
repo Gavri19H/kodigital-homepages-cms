@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import type { Locator, Page } from "playwright";
 import { EDITOR, next, openStage, words, type Stage, type Tab } from "./t39-stage";
 import { answers, settle } from "./dyn-t325-pieces-b";
+import { C, planStart } from "./dyn-t129-page";
 
 export const DIR = process.env.DESIGN_PICS ?? "/tmp/hand-pictures/design";
 export function say(file: string, text: string) { mkdirSync(DIR, { recursive: true }); appendFileSync(`${DIR}/${file}`, text + "\n"); console.log(text); }
@@ -82,11 +83,13 @@ export const lines = (p: Page): Promise<string[]> => p.evaluate(`(() => { const 
   return out; })()`);
 /** Collects what is wrong and goes on, so that one row says all it has found. */
 export function row(name: string, width: number) {
-  const bad: string[] = [];
+  const bad: string[] = [], changed: string[] = [];
   return { bad,
+    /** A step corrected after run j2: named in the end row (the assertions are those of run j2). */
+    corrected(what: string) { changed.push(what); },
     is(what: string, got: unknown, want: unknown) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${what}: wanted ${JSON.stringify(want)}, saw ${JSON.stringify(got)}`); },
     async step(what: string, body: () => Promise<unknown>) { try { await body(); } catch (e) { bad.push(`STEP ${what}: ${String(e).replace(/\s+/g, " ").slice(0, 420)}`); } },
-    end(sent?: Tab) { say(`rows-${width}.txt`, `${name} | ${bad.length ? "RED " + bad.join(" || ") : "green"}${sent ? " | sent " + sent.sent.map(w => `${w.method} ${w.path} ${w.status}`).join(", ") : ""}`); return bad; } };
+    end(sent?: Tab) { say(`rows-${width}.txt`, `${name} | ${bad.length ? "RED " + bad.join(" || ") : "green"}${changed.length ? " | corrected step: " + changed.join("; ") : ""}${sent ? " | sent " + sent.sent.map(w => `${w.method} ${w.path} ${w.status}`).join(", ") : ""}`); return bad; } };
 }
 /** A planted fault: what `check` says after `change` that it didn't say before; taken out again. Goes into BROKEN.md. */
 export async function planted(after: string, width: number, check: () => Promise<string[]>, change: () => Promise<unknown>, undo: () => Promise<unknown>): Promise<string> {
@@ -131,15 +134,31 @@ export async function addConnection(p: Page, name: string) {
   await p.locator("input[name=name]").filter({ visible: true }).fill(name); await p.locator("input[name=tag_id]").filter({ visible: true }).fill("AW-" + [...name].reduce((n, c) => n * 7 + c.charCodeAt(0), 1) % 900000);
   await press(p, "Done").click(); await p.waitForTimeout(500);
 }
-/** The first free cell of the Event plan gets an event; it stands in the page alone. */
-export async function changeCell(p: Page, event: string) {
-  await goTo(p, "Data"); await press(p, "Event plan").first().click(); await p.waitForTimeout(400);
-  await p.locator("button, a, [role=button]").filter({ visible: true, hasText: /^\s*\+\s*$/ }).first().click(); const keep = press(p, "Save cell"); await keep.waitFor();
-  const box = p.locator('input[name=event], input[aria-label="Event name"]').filter({ visible: true }).first(); if (await box.count()) await box.fill(event);
-  await keep.click(); await p.waitForTimeout(500);
-  if (await keep.count()) throw new Error("the cell didn't take the event: " + JSON.stringify((await inventory(p)).slice(-25)));
+/** One connection already stored, so that the plan has a cell to change (the picture test's step, before the page opens). */
+export function plantPine(s: Stage, quote: string) {
+  const { id } = s.db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote) as { id: number };
+  s.db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'").run(id);
+  s.db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)").run(id, JSON.stringify({ v: 1, connectors: [C.Pine], plan: [], secret_answers: [] }));
+}
+/** The cell of Funnel started and Pine gets the event Start, by the picture test's proven step; it stands in the page alone. */
+export async function changeCell(p: Page) {
+  await goTo(p, "Data"); await press(p, "Event plan").first().click(); await p.waitForTimeout(500); await planStart(p); await p.waitForTimeout(500);
 }
 /** The line that names what is still open (decision 21), and all words of the page in one row, however the line is built. */
 export const openLine = (p: Page) => p.getByText(/own Save|Unsaved changes in|Unsaved: /).filter({ visible: true }).last();
 export const wordsOf = async (p: Page) => (await p.locator("body").innerText()).replace(/\s+/g, " ");
 export const ONE = (place: string) => `Unsaved changes in ${place}. They have a Save of their own.`;
+
+// ---- steps corrected after run j2 (test builder B3) ----
+/** A saved theme's own fonts can't go into a funnel's copy: the page asks first. Waits up to `ms` for the question and presses Continue. */
+export async function continueCopy(p: Page, ms: number): Promise<boolean> {
+  const go = p.locator("dialog, [role=dialog]").filter({ visible: true, hasText: /Create a copy of this theme/ }).getByRole("button", { name: "Continue", exact: true }).first();
+  for (const end = Date.now() + ms; ; await p.waitForTimeout(100)) { if (await go.isVisible()) { await go.click(); return true; } if (Date.now() >= end) return false; }
+}
+/** Holds the tab's own storing of a theme before it reaches the store, until go(); `log` has what happened in its order. */
+export async function holdTheme(p: Page) {
+  const t0 = Date.now(), it = { go: () => {}, log: [] as string[], mark(what: string) { it.log.push(`${what} ${Date.now() - t0} ms`); } };
+  const gate = new Promise<void>(done => { it.go = done; });
+  await p.route(/\/funnels\/[^/]+\/theme(\?|$)/, async route => { if (route.request().method() === "PUT") { it.mark("PUT theme"); await gate; } await route.fallback(); });
+  return it;
+}
