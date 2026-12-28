@@ -5766,23 +5766,21 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
       if (!chip) { return; }
       var path = chip.getAttribute('data-parse-chip') || '';
       if (lastParseInput) {
-${builder ? `        // With an explicit list the parser evaluates each field on a single
-        // card. Sample chips always start at the response root.
-        var listInput = document.getElementById('lg-parse-carriers-path');
-        var listPath = listInput && trimStr(listInput.value);
+${builder ? `        var field = lastParseInput.closest('.lg-parse-row').getAttribute('data-parse-field');
         // A fixed price is read from the response root, list or no list, and
         // takes the first usable piece: the reply goes before a plain text.
         if (fixedStored && fixedPrice()) {
-          var pieces = splitPaths(lastParseInput.value, true).map(trimStr).filter(Boolean);
-          var last = pieces.length - 1;
-          pieces.splice(last >= 0 && !REPLY_PIECE.test(pieces[last]) ? last : pieces.length, 0, '{response:' + path + '}');
+          var pieces = splitPaths(lastParseInput.value, true, field).map(trimStr).filter(Boolean);
+          var at = 0;
+          while (at < pieces.length && REPLY_PIECE.test(pieces[at])) { at++; }
+          pieces.splice(at, 0, '{response:' + path + '}');
+          ownPath(field, '{response:' + path + '}');
           lastParseInput.value = pieces.join(', ');
           lastParseInput.focus();
           return;
         }
-        if (listPath && path.indexOf(listPath + '.') === 0) {
-          path = path.slice(listPath.length + 1).replace(/^[0-9]+[.]/, '');
-        }
+        path = cardPath(path);
+        ownPath(field, path);
 ` : ""}        var current = trimStr(lastParseInput.value);
         lastParseInput.value = current === '' ? path : current + ', ' + path;
         lastParseInput.focus();
@@ -5834,20 +5832,49 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
   function rememberReading(config, shown) {
     config = plainObject(config);
     storedReading = { config: config, fields: plainObject(config.fields), shown: shown };
+    // Stored behind the first piece, one word without spaces is a path; a reply piece is one anywhere.
+    Object.keys(storedReading.fields).forEach(function (field) {
+      [].concat(storedReading.fields[field]).forEach(function (stored, n) {
+        var piece = trimStr(String(stored));
+        if ((n > 0 && PATH_PIECE.test(piece)) || REPLY_PIECE.test(piece)) { ownPath(field, piece); }
+      });
+    });
+  }
+  // The paths of each box that a chip wrote or a stored list holds: they stay pieces of their own.
+  var ownPaths = {};
+  var PATH_PIECE = /^[\\w$-]+([.][\\w$-]+)*$/;
+  function ownPath(field, path) { (ownPaths[field] = ownPaths[field] || {})[path] = true; }
+  // With an explicit list the parser evaluates each field on a single card.
+  // Sample chips always start at the response root.
+  function cardPath(path) {
+    var where = document.getElementById('lg-parse-carriers-path');
+    var list = where ? trimStr(where.value) : '';
+    return list !== '' && path.indexOf(list + '.') === 0 ? path.slice(list.length + 1).replace(/^[0-9]+[.]/, '') : path;
   }
   // A fixed price: the visitor's parser takes the first plain text, so that
-  // text keeps its commas. Asking the partner: every comma parts two paths.
-  function splitPaths(text, fixed) {
+  // text keeps its commas. Asking the partner: every comma parts two paths,
+  // and a reply piece of the fixed price becomes the path inside one card.
+  function splitPaths(text, fixed, field) {
     var parts = text.split(',');
-    var i, piece;
-    if (!fixed) { return parts; }
-    for (i = 0; i < parts.length; i++) {
-      piece = trimStr(parts[i]);
-      if (piece !== '' && !REPLY_PIECE.test(piece)) {
-        return parts.slice(0, i).concat(parts.slice(i).join(','));
+    var own = ownPaths[field] || {};
+    var list = [];
+    var open = -1;
+    parts.forEach(function (part) {
+      var piece = trimStr(part);
+      if (!fixed) {
+        var path = REPLY_PIECE.test(piece) ? piece.replace(/^\\{response:|\\??\\}$/g, '') : '';
+        list.push(storedReading && storedReading.shown.fixed && cardPath(path) !== path ? cardPath(path) : part);
+      } else if (own[piece] === true) {
+        list.push(piece);
+        open = -1;
+      } else if (open >= 0) {
+        list[open] += ',' + part;
+      } else {
+        list.push(part);
+        if (piece !== '' && !REPLY_PIECE.test(piece)) { open = list.length - 1; }
       }
-    }
-    return parts;
+    });
+    return list;
   }
 ` : ""}  function buildParseConfig(${builder ? "fixed" : ""}) {
     var fields = ${builder ? "storedReading ? JSON.parse(JSON.stringify(storedReading.fields)) : " : ""}{};
@@ -5857,13 +5884,13 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
     for (i = 0; i < rowEls.length; i++) {
       key = rowEls[i].getAttribute('data-parse-field');
       input = rowEls[i].querySelector('[data-parse-input]');
-${builder ? `      // From a fixed price to asking the partner a text with a comma becomes paths.
+${builder ? `      // From a fixed price to asking the partner a text with a comma or a reply piece becomes paths.
       if (input && storedReading && input.value === storedReading.shown.rows[key] &&
-          (fixed || !storedReading.shown.fixed || input.value.indexOf(',') < 0)) {
+          (fixed || !storedReading.shown.fixed || !/,|\\{response:/.test(input.value))) {
         if (/[^\\s,]/.test(input.value)) { mapped++; }
         continue;
       }
-` : ""}      parts = ${builder ? "splitPaths(String(input ? input.value : ''), fixed)" : "String(input ? input.value : '').split(',')"};
+` : ""}      parts = ${builder ? "splitPaths(String(input ? input.value : ''), fixed, key)" : "String(input ? input.value : '').split(',')"};
       list = [];
       for (j = 0; j < parts.length; j++) {
         piece = trimStr(parts[j]);
