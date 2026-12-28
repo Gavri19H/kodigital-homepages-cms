@@ -4289,9 +4289,11 @@ function readRings(host:any,fields:string,sampled=new Set<string>()) {
         continue
       }
       const style=css(target)
-      const inside=style.outlineWidth==="2px" && style.outlineOffset==="-2px" && style.outlineStyle!=="none" ||
+      // Since T266: buttons 3px in, fields 2px in, a switch wears its ring 2px outside.
+      const swap=target.matches("input[type=checkbox],[role=switch]"), offset=swap ? ["2px"] : target.matches("input,select,textarea") ? ["-2px"] : ["-2px","-3px"]
+      const inside=style.outlineWidth==="2px" && offset.includes(style.outlineOffset) && style.outlineStyle!=="none" ||
         style.boxShadow.split(/, (?![^()]*\))/).some((layer:string)=>layer.includes("inset") && /0px 0px 0px 2px/.test(layer))
-      if(!inside || ring(target)>0 || colour && target!==colour)
+      if(!inside || ring(target)>(swap ? 4 : 0) || colour && target!==colour)
         problem("need a 2px inside ring",{outline:style.outline,offset:style.outlineOffset,shadow:style.boxShadow,wholeColour:!colour || target===colour})
       const r=target.getBoundingClientRect(), d=ring(target)
       const l=r.left-d,t=r.top-d,b=r.bottom+d,right=r.right+d

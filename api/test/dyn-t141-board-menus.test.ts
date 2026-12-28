@@ -245,9 +245,9 @@ const groups: Record<string, Measure[]> = {
     { name:"ground under the pointer", fault:"grey rows", plant:'rows.forEach(e => css(e,{"background-color":"#D4DAE4"}));', says:d => list(d.pointer.map((s,i) => { const r = s.rows[i]!;
       return !r.pointed ? `"${r.name}" not reached by the pointer` : r.ground !== light && `"${r.name}" under the pointer on ${r.ground} instead of ${light}`; })) },
   ],
-  "the navy ring only in focus by keyboard, inside the row (31.8, page menu)": [
+  "the navy ring only in focus by keyboard, inside the row (31.8, page menu)": [ // since T266 in the colour of the row's own words
     { name:"ring by keyboard inside", fault:"ring outside the row", plant:'rows.forEach(e => css(e,{"outline":"2px solid #1B3A5C","outline-offset":"3px"}));', says:d => list(d.first.rows.map((x,i) => { const r = d.keys.map(s => s.rows[i]!).find(r => r.focused);
-      return !r ? `"${x.name}" not reached by keyboard` : (!r.ring || r.ring.color !== navy || !r.ring.inside) && `"${r.name}" in focus by keyboard: ${r.ring ? `ring ${r.ring.color} ${r.ring.inside ? "inside" : "outside"}, ${r.ring.how}` : "no ring"}`; })) },
+      return !r ? `"${x.name}" not reached by keyboard` : (!r.ring || r.ring.color !== r.ink || !r.ring.inside) && `"${r.name}" in focus by keyboard: ${r.ring ? `ring ${r.ring.color} ${r.ring.inside ? "inside" : "outside"}, ${r.ring.how}` : "no ring"}`; })) },
     { name:"no ring elsewhere", fault:"a ring on every row", plant:'rows.forEach(e => css(e,{"outline":"2px solid #1B3A5C","outline-offset":"-2px"}));', says:d => [...[...d.keys, ...d.pointer].flatMap(s => each(s, r => !r.focused && !!r.ring && `"${r.name}" ${r.pointed ? "under the pointer" : "at rest"} has a ring: ${r.ring.how}`)),
       ...each(d.clicked, r => !!r.ring && `"${r.name}" after a press of the ${"⋯"} has a ring: ${r.ring.how}`)].filter((x,i,a) => a.indexOf(x) === i) },
   ],

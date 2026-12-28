@@ -67,7 +67,26 @@ body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
 [data-builder] [hidden],[data-builder] .lg-hidden{display:none!important}
-[data-builder] :is(:focus-visible,label:has(>input[type=radio]:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid var(--a-navy);outline-offset:-2px!important}
+/* The ring of the keyboard: the colour of the control's own words, 1px in from its edge. :focus-visible is repeated only for strength. */
+[data-builder] :is(:focus-visible:not(input,select,textarea,[role=switch]),label:has(>input[type=radio]:focus-visible:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid currentColor;outline-offset:-3px!important}
+[data-builder] .lg-kebab-btn:focus-visible:focus-visible:focus-visible{outline-color:var(--a-navy)}
+[data-builder] .lg-themes .lg-lib-card.in-current:focus-visible:focus-visible{outline-color:#fff}
+/* Boxes and lists: navy at the edge. Switches: navy, 2px outside. */
+[data-builder] :is(input,select,textarea):focus-visible:focus-visible:focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px!important}
+[data-builder] :is(input[type=checkbox],[role=switch]):focus-visible:focus-visible:focus-visible{outline:2px solid var(--a-navy);outline-offset:2px!important;scroll-margin:6px}
+/* A name in Layers rings its whole row. */
+[data-builder] .studio-outline-line:has(>[data-outline-row]:focus-visible){outline:2px solid currentColor;outline-offset:-3px}
+[data-builder] .studio-outline-line>[data-outline-row]:focus-visible:focus-visible:focus-visible{outline:none}
+/* Words without a margin: 1px outside them. */
+[data-builder] :is(a:not([class]),summary:not([class]):not(:is(.builder-menu,.builder-context,.studio-check,[data-l12-screens]) *),.builder-name,a.form-help,.lg-add-section,.lg-col-title,
+  .lg-progress-add,[data-insp-live-text],.lg-publish-why-fix,[data-part-warnings] li>button):focus-visible:focus-visible:focus-visible{outline-offset:1px!important;scroll-margin:5px}
+/* Room for that ring in the side panel's boxes that would cut it; nothing moves. */
+[data-builder] [data-insp-widget-slot]:is([data-insp-covers*="/answers"],[data-insp-covers^=theme-progress],[data-insp-covers^=fn-publish]){padding:0 4px 4px!important;margin:0 -4px -4px!important;max-width:none!important}
+/* Every box of a part that holds a switch lets the ring out on every side; flow-root keeps its own margins inside, so nothing moves.
+   Not the three boxes above, and not lists of rows, rules, reviews, tables and code: they can be wider than the panel and keep their own sideways bar, so they get the same room instead. */
+[data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:has(:is(input[type=checkbox],[role=switch])):not(:is([data-insp-covers*="/answers"],[data-insp-covers^=theme-progress],[data-insp-covers^=fn-publish]),[data-insp-widget-slot=list],[data-insp-widget-slot=rules],[data-insp-widget-slot^=r6-p11],:has(table,pre)){overflow:visible}
+:where([data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:has(:is(input[type=checkbox],[role=switch]))){display:flow-root}
+[data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:has(:is(input[type=checkbox],[role=switch])):is([data-insp-widget-slot=list],[data-insp-widget-slot=rules],[data-insp-widget-slot^=r6-p11],:has(table,pre)){padding:0 4px 4px!important;margin:0 -4px -4px!important;max-width:none!important}
 [data-builder] :where(a){color:var(--a-navy);text-decoration:none}
 [data-builder] :is(.btn,button,input[type=button],input[type=submit],.builder-menu>summary):where(:not([data-insp-option],[role=switch],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn)){
   display:inline-flex;justify-content:center;gap:5px;align-items:center;max-width:100%;min-height:0;
@@ -959,8 +978,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder-studio] .studio-check[data-mounted]+[data-studio-validation-list]{display:none}
 [data-builder-studio] .studio-check>header{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;padding:8px 7px 4px}
 [data-builder-studio] .studio-check :is(h3,[data-check-head]){margin:0;color:var(--a-faint);font:700 9.5px/14px var(--a-font);letter-spacing:.09em;text-transform:uppercase}
-[data-builder-studio] .studio-check :is([data-check-again],[data-check-fix]){flex:none;min-height:0;margin:0;padding:0;border:0;background:none;color:#2A5D93;font:600 11.5px/17px var(--a-font);text-decoration:none;white-space:nowrap;cursor:pointer}
-[data-builder-studio] .studio-check :is([data-check-again],[data-check-fix]):hover{text-decoration:underline;box-shadow:none}
+[data-builder-studio] .studio-check :is([data-check-again],[data-check-fix],[data-warning-fix]){flex:none;min-height:0;margin:0;padding:0;border:0;background:none;color:#2A5D93;font:600 11.5px/17px var(--a-font);text-decoration:none;white-space:nowrap;cursor:pointer}
+[data-builder-studio] .studio-check :is([data-check-again],[data-check-fix],[data-warning-fix]):hover{text-decoration:underline;box-shadow:none}
 [data-builder-studio] .studio-check ul{min-width:0;margin:0;padding:0;list-style:none}
 [data-builder-studio] .studio-check>[data-check-rows]{flex:0 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain}
 [data-builder-studio] .studio-check li{margin:0;border-top:1px solid #EEF1F6}
@@ -973,6 +992,9 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder-studio] .studio-check [data-lost]::before{content:"!"}
 [data-builder-studio] .studio-check [data-level=block] [data-check-icon]{background:#FCE8E6;color:#A3302A}
 [data-builder-studio] .studio-check [data-level=ok] [data-check-icon]{background:#E3F4EC;color:#1F8A5B}
+[data-builder-studio] .studio-check[data-part-warnings] li{gap:7px!important;margin:0!important;padding:3px 5px;color:#8A5A00}
+[data-builder-studio] .studio-check[data-part-warnings] li:first-child{border-top:0}
+[data-builder-studio] [data-insp-tab] .studio-check[data-part-warnings] li>:is(a,button){min-height:0!important;padding:0!important;font:600 11.5px/17px var(--a-font)!important}
 [data-builder-studio] .studio-check summary{list-style:none;cursor:pointer}
 [data-builder-studio] .studio-check summary::-webkit-details-marker{display:none}
 [data-builder-studio] .studio-check summary::before{content:"▸";flex:none;width:14px;color:var(--a-faint);font-size:9.5px;text-align:center}
@@ -1429,7 +1451,6 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-seg{display:inline-flex;border:1px solid #E4E8EF;border-radius:7px;background:#fff}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem{margin:0;padding:5px 10px;border:0;border-radius:6px;background:none;color:var(--a-muted);font:600 10.5px/16px var(--a-font);cursor:pointer}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem.active{background:var(--a-navy);color:#fff}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem:focus-visible{outline-offset:2px!important}
 [data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-rb-sentence,.lg-rb-empty,.lg-rb-advanced){display:none}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-warning{margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC;color:var(--a-muted)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-cluster{position:static;margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC}
@@ -1761,7 +1782,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   .lg-page-head{height:14px;gap:4px;margin:0}
   .lg-page-num{color:var(--a-faint);border:0;background:none;height:auto;justify-content:start}
   .lg-chip-list{flex-direction:column;flex-wrap:nowrap;gap:4px;margin-top:4px}
-  .lg-sec-chip{background:var(--a-tint);padding:3px 5px;border:0;gap:4px;margin:0;height:23px}
+  .lg-sec-chip{background:var(--a-tint);padding:3px 5px;border:0;gap:4px;margin:0;height:23px;scroll-margin-bottom:24px}
   .lg-sc-name{font:600 11.5px/17px var(--a-font);color:var(--a-navy)}
   .lg-sec-chip:is(:hover,:focus-within){height:auto;min-height:23px}
   .lg-sec-chip:is(:hover,:focus-within) .lg-sc-name{white-space:normal;overflow-wrap:anywhere}
@@ -1879,7 +1900,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .l8-group .l8-choices,& [data-insp-form=joined]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid var(--a-line);border-radius:7px;overflow:hidden}
   & .l8-group label.l8-choice{flex:1;justify-content:center;padding:5px 2px;margin:0;border:0;border-radius:0;font:600 10.5px var(--a-font)}
   & select:has(+[data-choice-bar]){position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-  & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px}
+  & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px!important}
 }
 @media(max-width:900px){
   [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}

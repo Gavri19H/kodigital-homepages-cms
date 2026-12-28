@@ -46,54 +46,124 @@ registerInspectorWidget({
       return encodeURIComponent(key === '__SECTION__' ? row.section : row.qid);
     });
   }
-  // Catalogue 60-offers.js:37,138. Other part checks use the shared Fix link.
-  var warningFixes = {
-    email_before_checkout: ['No screen before this one asks for an email', 'Add an Email part on an earlier screen ›'],
-    timer_waiting: ['Price list "Timer discount" is kept', 'Pick a timer ›'],
-    nothing_after_payment: ['', 'Pick where the visitor goes after paying (Content › After › After payment go to) ›']
-  };
+  // One table: a rule and its message (dynamic/check) and the short words a row says for it; $1 is the name in the message.
+  var warningWords = [
+    ['payment_keys|checkout_not_connected', /^Checkout offer has no payment keys(?: [(](.*?)[)])?(?:: visitors the split sends to it cannot pay[.])?$/, 'No payment keys: $1'],
+    ['checkout_not_connected', /^This checkout has no offer/, 'No offer yet. Pick one.'],
+    ['checkout_not_connected', /^No active offer in the split this checkout uses(?: [(](.*)[)])?, so visitors/, 'No active offer in $1'],
+    ['email_before_checkout|email_identity_before_checkout', /^/, 'No email question before it'],
+    ['nothing_after_payment', /^/, 'Nothing after payment'],
+    ['price_list_coupon', /^Price list "(.*)" in .* has no coupon ID for /, 'No coupon ID: $1'],
+    ['timer_waiting', /^/, 'No timer picked'],
+    ['provider_id', /^[A-Z][A-Za-z ]* “(.*?)” is not found in /, 'Id not found: $1']
+  ];
+  var uncheckedId = /^[A-Z][A-Za-z ]* “(.*?)” (?:was not checked with |has not been checked yet)/;
+  function warningRows(found) {
+    var rows = [], ids = [], first;
+    found.forEach(function (row) {
+      var message = String(row.message).replace(/^Old finding on a live funnel: /, '');
+      var id = row.rule === 'provider_id' && uncheckedId.exec(message);
+      if (id) {
+        first = first || row;
+        if (ids.indexOf(id[1]) < 0) ids.push(id[1]);
+        return;
+      }
+      var words = message;
+      warningWords.some(function (known) {
+        var match = known[0].split('|').indexOf(row.rule) >= 0 && known[1].exec(message);
+        if (!match) return false;
+        // Without a name the words end before it.
+        words = match[1] ? known[2].replace('$1', function () { return match[1]; }) : known[2].replace(/(?::| in) [$]1$/, '');
+        return true;
+      });
+      var href = warningHref(row);
+      if (!rows.some(function (other) { return other.words === words && other.href === href; })) rows.push({ words: words, title: words, href: href });
+    });
+    if (first) rows.push({ words: ids.length + (ids.length === 1 ? ' id' : ' ids') + ' not checked', title: 'Not checked: ' + ids.join(', '), href: warningHref(first) });
+    return rows;
+  }
+  // rows: what to say; retry: the one row of a failed answer. The same rows again leave the panel alone.
+  function drawWarnings(slot, rows, retry) {
+    var key = JSON.stringify([rows, !!retry]);
+    if (slot.warningsDrawn === key) return;
+    slot.warningsDrawn = key;
+    var held = document.activeElement && slot.contains && slot.contains(document.activeElement);
+    slot.textContent = '';
+    if (!rows.length) return;
+    var box = document.createElement('div');
+    box.className = 'studio-check';
+    box.setAttribute('data-part-warnings', '');
+    var list = document.createElement('ul');
+    list.setAttribute('aria-label', 'Warnings on this part');
+    var target;
+    rows.forEach(function (row) {
+      var item = document.createElement('li');
+      var icon = document.createElement('span');
+      icon.setAttribute('data-check-icon', '');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = '!';
+      item.appendChild(icon);
+      var said = document.createElement('span');
+      said.setAttribute('data-check-said', '');
+      said.setAttribute('title', row.title);
+      said.textContent = row.words;
+      item.appendChild(said);
+      var go = document.createElement(retry ? 'button' : 'a');
+      if (retry) {
+        go.setAttribute('type', 'button');
+        go.setAttribute('data-check-again', '');
+        go.textContent = 'Try again';
+        go.addEventListener('click', retry);
+      } else {
+        go.setAttribute('data-warning-fix', '');
+        go.setAttribute('href', row.href);
+        go.textContent = 'Fix ›';
+      }
+      item.appendChild(go);
+      list.appendChild(item);
+      target = target || go;
+    });
+    box.appendChild(list);
+    slot.appendChild(box);
+    if (held) target.focus({ preventScroll: true });
+  }
+  // The one button of a failed answer while its request is out; the row and the focus stay.
+  function sayTrying(slot, trying) {
+    var again = slot.querySelector('[data-check-again]');
+    if (!again) return;
+    again.textContent = trying ? 'Trying…' : 'Try again';
+    if (trying) again.setAttribute('aria-disabled', 'true');
+    else again.removeAttribute('aria-disabled');
+  }
   function populateWarnings(record, slot, ctx) {
     var state = api.studio && api.studio.state && api.studio.state();
     var section = ctx.sectionPublicId || (state && state.public_id);
     var qid = record && record.question_id;
-    slot.textContent = '';
-    var status = document.createElement('div');
-    status.setAttribute('role', 'status');
-    slot.appendChild(status);
-    if (!section || !qid) { status.textContent = 'No warnings'; return; }
-    status.textContent = 'Checking warnings…';
+    var part = JSON.stringify([section, qid]);
+    // Another part's rows go at once; this part's stay until the new answer.
+    if (slot.warningsPart !== part) drawWarnings(slot, []);
+    slot.warningsPart = part;
+    var read = slot.warningsRead = {};
+    if (!section || !qid) return;
+    sayTrying(slot, true);
     return fetch('/api/admin/leadgen/dyn/check/section/' + encodeURIComponent(section), { credentials: 'same-origin' })
       .then(function (response) {
         if (!response.ok) throw new Error('Section check failed');
         return response.json();
       }).then(function (result) {
-        if (status.parentNode !== slot) return; // A later selection owns the slot.
-        var rows = result.findings.filter(function (row) { return row.qid === qid; });
-        if (!rows.length) { status.textContent = 'No warnings'; return; }
-        var list = document.createElement('ul');
-        list.setAttribute('aria-label', 'Warnings on this part');
-        rows.forEach(function (row) {
-          var item = document.createElement('li');
-          var message = document.createElement('strong');
-          var unchecked = slot.closest('[data-builder-studio] [data-insp-entry=part-checkout]') &&
-            /^(Price|Coupon) “(.*?)” (?:was not checked with Stripe|has not been checked yet) [(]offer (.*?)[)]/.exec(row.message);
-          message.textContent = unchecked ? unchecked[1] + ' “' + unchecked[2] + '” not checked' : row.message;
-          if (unchecked) message.title = unchecked[3].split(', plan ')[0];
-          item.appendChild(message);
-          var fix = document.createElement('div');
-          fix.className = 'form-help';
-          var words = warningFixes[row.rule] || ['', 'Fix ›'];
-          if (words[0]) fix.textContent = words[0] + ' · ';
-          var link = document.createElement('a');
-          link.setAttribute('href', warningHref(row));
-          link.textContent = words[1];
-          fix.appendChild(link);
-          item.appendChild(fix);
-          list.appendChild(item);
+        var rows = warningRows(result.findings.filter(function (row) { return row.qid === qid; }));
+        if (slot.warningsRead !== read) return; // A later selection or Save owns the slot.
+        slot.warningsRead = null;
+        drawWarnings(slot, rows);
+      }).catch(function () {
+        if (slot.warningsRead !== read) return;
+        slot.warningsRead = null;
+        drawWarnings(slot, [{ words: 'Warnings not loaded', title: 'Warnings not loaded' }], function () {
+          // One request at a time, however often it is pressed.
+          if (!slot.warningsRead) populateWarnings(record, slot, ctx);
         });
-        status.textContent = '';
-        status.appendChild(list);
-      }).catch(function () { status.textContent = 'Warnings could not be loaded.'; });
+        sayTrying(slot, false);
+      });
   }
 
   function check(before, after, slot, live, node) {
@@ -151,6 +221,9 @@ registerInspectorWidget({
     mount: function (slot, ctx) {
       if (warningsView(ctx)) {
         slot.textContent = '';
+        // The slot outlives its rows; only words that change are read out.
+        slot.setAttribute('role', 'status');
+        slot.setAttribute('aria-atomic', 'false');
         if (api.studio && api.studio.on) api.studio.on('saved', function () {
           var panel = slot.closest('[data-insp-entry]');
           if (panel && !panel.hidden) populateWarnings(api.studio.selected(), slot, ctx);
