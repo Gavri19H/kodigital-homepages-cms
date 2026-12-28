@@ -114,7 +114,7 @@ export async function step(p: Ed, which: "undo" | "redo") {
 /* ---------- what is drawn ---------- */
 export type Drawn = Record<string, string[]>;
 const isPopup = (one: One) => /popup|exit-offer/.test(one.entry);
-const look = (q: string, doc: string, up = false) => `(()=>{const d=${doc},w=d.defaultView,at=[...d.querySelectorAll('[data-question-id="${q}"],[data-lg-dyn-id="${q}"]')].find(e=>e.getBoundingClientRect().width),root=${up?'at?.closest("[data-lg-dyn-panel],[data-lg-section],section")??at':"at"};
+const look = (q: string, doc: string, up = false, fold = false) => `(()=>{const d=${doc},w=d.defaultView,at=[...d.querySelectorAll('[data-question-id="${q}"],[data-lg-dyn-id="${q}"]')].find(e=>e.getBoundingClientRect().width),root=${up?'at?.closest("[data-lg-dyn-panel],[data-lg-section],section")??at':"at"};
   if(!root)return null;const o={wide:new Set([Math.round(root.getBoundingClientRect().width)+"px"])},add=(k,v)=>{if(v&&v!=="none"&&v!=="normal"&&v!=="auto")(o[k]??=new Set()).add(v)},px=v=>Math.round(parseFloat(v)*2)/2+"px";
   for(const e of [root,...root.querySelectorAll("*")]){if(e.closest("[data-canvas-name],[data-container-chip],[data-selection-chrome],[data-m04-height-handle],[data-lg-studio],[data-studio-handle]"))continue;const r=e.getBoundingClientRect();if(!r.width)continue;const c=w.getComputedStyle(e),t=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());
     if(t||e.matches("input,select,textarea")){add("font",px(c.fontSize));add("weight",c.fontWeight);add("align",c.textAlign.replace("start","left"));add("ink",c.color)}
@@ -126,6 +126,11 @@ const look = (q: string, doc: string, up = false) => `(()=>{const d=${doc},w=d.d
     if(e.ownerSVGElement||e.tagName==="svg"){add("ink",c.fill.replace(/url\\(.*?\\)/,"url"));add("ink",c.stroke.replace(/url\\(.*?\\)/,"url"));add("line",c.strokeWidth);add("svg",px(r.height))}
     else if(e.matches(".lg-range-track"))add("rail",r.height.toFixed(1)+"px");
     else if(!e.children.length&&!t)add("bare",px(r.height))}
+  // These bars stand upright: thickness is their width.
+  for(const e of root.querySelectorAll("[data-lg-dyn-bar-seg]"))add("bar",px(e.getBoundingClientRect().width));
+  // A fold-out's title is a button on the visitor's page and a plain text on the canvas: only the size of its words can be laid side by side.
+  if(${fold}){const t=root.querySelector("[data-lg-fold-toggle]>:not(svg)")??root.querySelector('[data-component-type="TextBlock"],[data-component-type="QuestionHeadline"],[data-component-type="Subheadline"]'),
+    words=t&&[t,...t.querySelectorAll("*")].find(e=>[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim()));if(words)add("title",px(w.getComputedStyle(words).fontSize))}
   return Object.fromEntries(Object.entries(o).map(([k,v])=>[k,[...v].sort()]))})()`;
 async function still(p: Tab, script: string): Promise<Drawn> {
   let last = ""; for (let i = 0, same = 0; i < 24; i++) { const now = await js<Drawn | null>(p, script).catch(() => null), s = N(now); same = now && s === last ? same + 1 : 0; last = s; if (same >= 2) return now!; await p.waitForTimeout(150); }
@@ -134,11 +139,11 @@ async function still(p: Tab, script: string): Promise<Drawn> {
 export async function onCanvas(p: Ed, one: One, width: number): Promise<Drawn> {
   await p.locator("[data-canvas-switch]").filter({ hasText: width === 390 ? "Phone" : "Desktop" }).first().evaluate((e: any) => { if (e.getAttribute("aria-pressed") !== "true") e.click(); });
   await quiet(p); await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.defaultView.innerWidth===${width}`, undefined, { timeout: 5000 });
-  return still(p, look(one.q, `document.querySelector("${phone}").contentDocument`, isPopup(one)));
+  return still(p, look(one.q, `document.querySelector("${phone}").contentDocument`, isPopup(one), one.entry === "part-foldout"));
 }
 export async function onPage(w: World, one: One, width: number, shot?: string): Promise<Drawn> {
   const p = await (w.s as any).open(width, width === 390 ? 844 : 900) as Tab;
-  try { await visit(p, one, width); const d = await still(p, look(one.q, "document", isPopup(one))); if (shot) await p.screenshot({ path: shot }); return d; } finally { await p.context().close(); }
+  try { await visit(p, one, width); const d = await still(p, look(one.q, "document", isPopup(one), one.entry === "part-foldout")); if (shot) await p.screenshot({ path: shot }); return d; } finally { await p.context().close(); }
 }
 export const RGB = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(", ");
 export const has = (d: Drawn, hex: string) => N(d).includes(RGB(hex));
