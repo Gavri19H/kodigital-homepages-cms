@@ -137,7 +137,8 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
   </div>`;
 }
 
-const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
+// The newer editor also asks before typed shares or a rule not added yet are lost.
+const auctionScriptFor = (asks: boolean) => (RULES_BUILDER_SCRIPT + `(function () {
   'use strict';
   function byId(id) { return document.getElementById(id); }
   function all(root, selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); }
@@ -262,7 +263,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
     byId('l8-no-rules').hidden = data.rules.length > 0;
     data.rules.forEach(function (r) { appendRule(r, names[r.offer] || 'Removed offer'); });
     updateTotal();
-    message.textContent = 'Saved';
+${asks ? "    savedShares = shares();\n" : ""}    message.textContent = 'Saved';
   }
   function saveMembers(add, remove) {
     var items = [];
@@ -360,7 +361,20 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
         : 'No offer for this visitor';
     });
   });
-})();`).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+${asks ? `  // As numbers: 50 and 50.00 are the same share. An emptied box is not 0.
+  function shares() {
+    return all(members, '[data-l8-member]').map(function (row) {
+      var box = row.querySelector('input');
+      return row.getAttribute('data-l8-member') + '=' + (box.value === '' ? '' : Number(box.value));
+    }).join('|');
+  }
+  var savedShares = shares();
+  window.addEventListener('beforeunload', function (event) {
+    if (shares() !== savedShares || JSON.parse(byId('l8-r-conditions').value).groups.length) { event.preventDefault(); event.returnValue = ''; }
+  });
+` : ""}})();`).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+const auctionScript = auctionScriptFor(false);
+const auctionScriptV2 = auctionScriptFor(true);
 
 export async function auctionPage(c: UiContext): Promise<Response> {
   const db = c.env.DB;
@@ -379,7 +393,7 @@ export async function auctionPage(c: UiContext): Promise<Response> {
     const native = await import("../../inspector/native-host");
     const opening = page.indexOf(">") + 1;
     return c.html(leadgenPageShell({
-      builder: true,
+      builder: true, form: true,
       ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split", auction.name) + page.slice(opening),
       styles: styles + `
 @media (max-width:640px){
@@ -393,7 +407,7 @@ export async function auctionPage(c: UiContext): Promise<Response> {
   #l8-members-form td:nth-child(3)::before{content:"Mode"}
   #l8-members-form td:nth-child(4)::before{content:"Share %"}
 }`,
-      scripts: auctionScript + native.nativeHostScripts("product-split"),
+      scripts: auctionScriptV2 + native.nativeHostScripts("product-split"),
     }));
   }
   return c.html(leadgenPageShell({
