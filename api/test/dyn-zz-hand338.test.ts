@@ -25,12 +25,15 @@ class Hand extends Placed {
   undo(way: "undo" | "redo"): Promise<string> { return (AlignRow.prototype as any).step.call(this, way); }
   note(t: string) { process.stdout.write(`HAND | ${this.way} | ${this.width} | NOTE | ${flat(t).slice(0, 600)}\n`); }
   async frame() { return (await (await this.p.locator(phone).elementHandle())!.contentFrame())!; }
+  /** The part the list of parts marks as chosen. Two Cards have the same panel: which one it belongs to is seen only here. */
+  chosen(): Promise<string> { return this.p.evaluate(() => (globalThis as any).document.querySelector("[data-outline-qid] [aria-pressed=true]")?.closest("[data-outline-qid]")?.dataset.outlineQid ?? ""); }
   /** The part is chosen by a press on it in the canvas; else in the list of parts; else (said) by the helper. */
   override async open() {
     const { p } = this, entry = p.locator(`[data-insp-entry="part-${this.part}"]`).filter({ visible: true });
     await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" }); await settle(p);
-    if (!await entry.count()) {
-      const how: string[] = [];
+    const other = async () => { const c = await this.chosen(); return !!c && c !== this.f.q; };
+    if (!await entry.count() || await other()) {
+      const how: string[] = await entry.count() ? ["the panel was open on " + await this.chosen()] : [];
       const row = p.locator(`[data-outline-qid="${this.f.q}"] [data-outline-row]`).filter({ visible: true }).first();
       const tries: [string, () => Promise<unknown>][] = [
         ["the part in the canvas", async () => { const f = await this.frame(); await f.locator(own(this.f.q)).filter({ visible: true }).first().click({ timeout: 4000, position: { x: 12, y: 8 } }); }],
@@ -38,10 +41,10 @@ class Hand extends Placed {
       ];
       for (const [name, press] of tries) {
         const e = await press().then(() => "", e => flat(e.message).slice(0, 90)); await settle(p); await p.waitForTimeout(300);
-        if (await entry.count()) { how.push(name + ": opens the panel"); break; }
+        if (await entry.count() && !await other()) { how.push(name + ": opens the panel"); break; }
         how.push(name + ": " + (e || "no panel"));
       }
-      if (!await entry.count()) how.push("opened by the helper, not by a press");
+      if (!await entry.count() || await other()) { how.push("opened by the helper, not by a press"); await p.locator(`[data-outline-qid="${this.f.q}"] [data-outline-row]`).first().evaluate((e: any) => e.click()); await settle(p); }
       const t = how.join("; "); if (!this.notes.includes(t)) { this.notes.push(t); this.note(t); }
     }
     await super.open();
@@ -73,7 +76,32 @@ class Hand extends Placed {
     const list = this.control.locator("select").filter({ visible: true }), one = this.control.first();
     const words = await one.evaluate((e: any) => { const c = e.cloneNode(true); for (const x of c.querySelectorAll("option,style,script")) x.remove(); return c.textContent; });
     const says = await this.p.locator('[role=status],[role=alert],[data-studio-status],[aria-live]').filter({ visible: true }).allInnerTexts();
-    return `picked ${(await this.picked()).join("+") || "nothing"} of ${(await this.choices()).join("/")} (${await list.count() ? "a list" : "buttons"}); says "${flat(words).slice(0, 110)}"; line "${flat(says.filter(Boolean).join(" ; ")).slice(0, 110)}"; Save ${await this.saveButton.isDisabled() ? "off" : "on"}`;
+    const element = await this.role();
+    return `${element ? `Different here "${element[1]}"; ` : ""}picked ${(await this.picked()).join("+") || "nothing"} of ${(await this.choices()).join("/")} (${await list.count() ? "a list" : "buttons"}); says "${flat(words).slice(0, 110)}"; line "${flat(says.filter(Boolean).join(" ; ")).slice(0, 110)}"; Save ${await this.saveButton.isDisabled() ? "off" : "on"}`;
+  }
+  /** The element 'Different here' is set to: its key and its word. */
+  async role(): Promise<[string, string] | null> {
+    const list = this.entryBox.locator("select[data-here-role]").filter({ visible: true });
+    return await list.count() ? await list.first().evaluate((e: any) => [e.value, e.selectedOptions[0]?.text.trim() ?? ""]) : null;
+  }
+  /** Sets 'Different here'; "" when it was done. The row 'Alignment' of that element is brought in sight. */
+  async element(word: string): Promise<string> {
+    const list = this.entryBox.locator("select[data-here-role]").filter({ visible: true }).first();
+    if (!await list.count()) return "NOT HERE: no 'Different here' in sight";
+    const all = (await list.locator("option").allTextContents()).map(t => t.trim());
+    if (!all.includes(word)) return "NOT HERE: 'Different here' has " + all.join("/");
+    await list.selectOption({ label: word }); await settle(this.p); await this.p.waitForTimeout(400);
+    this.seenAt = "look:place.align"; await this.fold("Position");
+    if (!await this.control.count()) await this.folds(async () => await this.look("place.align").count() > 0);
+    return await this.control.count() ? "" : "NOT HERE: no Alignment for this element; the panel holds " + await this.holds("align");
+  }
+  /** Where the first answer's words stand in the part, on the canvas. */
+  async words() {
+    return (await this.frame()).evaluate((css: string) => { const d = (globalThis as any).document, self = [...d.querySelectorAll(css)].find((e: any) => e.checkVisibility());
+      const at = self && [...self.querySelectorAll("button,label,[role=radio],[role=checkbox]")].find((e: any) => e.checkVisibility() && e.textContent.trim()); if (!at) return "no answer found";
+      const w = d.createTreeWalker(at, 4); let t = w.nextNode(); while (t && !t.textContent.trim()) t = w.nextNode();
+      const r = d.createRange(); r.selectNodeContents(t); const a = r.getBoundingClientRect(), b = at.getBoundingClientRect();
+      return `"${t.textContent.trim()}" ${Math.round(a.left - b.left)} from the left and ${Math.round(b.right - a.right)} from the right of its answer`; }, own(this.f.q));
   }
   async stored(q = this.f.q) {
     const c = ((await this.f.read()).content_json.components as Obj[]).find(c => c.question_id === q);
@@ -122,7 +150,8 @@ class Hand extends Placed {
   holds(word: string) { return this.entryBox.evaluate((e: any, word: string) => [...e.querySelectorAll("[data-insp-control],[data-look-key]")].filter((f: any) => new RegExp(word, "i").test((f.dataset.lookKey ?? "") + " " + (f.dataset.inspControl ?? "").split("/").at(-1)))
     .map((f: any) => (f.dataset.lookKey ?? f.dataset.inspControl) + (f.checkVisibility() ? "" : " (hidden)")).join(", ").slice(0, 250) || "nothing", word); }
   async wide(word: string) {
-    const at = await this.place("Width", "width", "Size", "size.width"); let no = "";
+    // A Card's own width is 'Row width'; its 'Width' is the one of the box inside.
+    const at = this.part === "card" ? await this.place("Row width", "more-placement/width-in-its-row", "Size", "none") : await this.place("Width", "width", "Size", "size.width"); let no = "";
     if (!at) no = " NOT HERE: no field Width; the panel holds " + await this.holds("width");
     else {
       const list = at.locator("select").filter({ visible: true }), b = at.getByText(word, { exact: true }).filter({ visible: true });
@@ -131,7 +160,7 @@ class Hand extends Placed {
       else no = ` NOT HERE: Width shows ${flat(await at.innerText()).slice(0, 120)}`;
       await settle(this.p);
     }
-    await this.tell("Width " + word + no);
+    await this.tell((this.part === "card" ? "Row width " : "Width ") + word + no);
   }
 }
 const STAND = ["Left", "Centre", "Right"];
@@ -158,9 +187,12 @@ async function keys(h: Hand) {
   const css = `[data-look-key="${h.key}"],[data-insp-control="${h.controlId}"]`, style = entry.locator('[data-insp-tab-btn="Style"]').first();
   if (await style.getAttribute("aria-selected") !== "true" && await tab(h, "the tabs of the panel", `e=>!!e.closest('${id}')&&e.hasAttribute("data-insp-tab-btn")`)) {
     for (let i = 0; i < 5 && await style.getAttribute("aria-selected") !== "true"; i++) { await p.keyboard.press("ArrowRight"); await p.waitForTimeout(120); if (await style.evaluate((e: any) => e === e.ownerDocument.activeElement)) await p.keyboard.press("Enter"); }
-    await settle(p); h.note("arrow keys on the tabs: Style " + (await style.getAttribute("aria-selected") === "true" ? "is open" : "is not open"));
+    await settle(p); const open = await style.getAttribute("aria-selected") === "true"; h.note("arrow keys on the tabs: Style " + (open ? "is open" : "is not open"));
+    if (!open && await tab(h, "the tab Style", `e=>!!e.closest('${id}')&&e.getAttribute("data-insp-tab-btn")==="Style"`)) {
+      await p.keyboard.press("Enter"); await settle(p); h.note("Enter on it: Style " + (await style.getAttribute("aria-selected") === "true" ? "is open" : "is not open"));
+    }
   }
-  const field = `!!e.closest('${css}')&&!!e.closest('${id}')&&(e.tagName==="SELECT"||e.hasAttribute("data-insp-option")||e.getAttribute("role")==="radio")`;
+  const field = `!!e.closest('${css}')&&!!e.closest('${id}')&&(e.tagName==="SELECT"||e.hasAttribute("data-insp-option")||e.getAttribute("role")==="radio"||!!e.closest("[data-choice-bar]"))`;
   for (let i = 0; i < 6; i++) {
     const got = await tab(h, "Alignment, or a closed fold that holds it", `e=>${field}||e.tagName==="SUMMARY"&&!e.parentElement.open&&[...e.parentElement.querySelectorAll('${css}')].length>0&&!!e.closest('${id}')`);
     if (!got) return;
@@ -173,7 +205,12 @@ async function keys(h: Hand) {
     const from = await on(); await p.keyboard.press(key); await settle(p); await p.waitForTimeout(250);
     await h.tell(`${key} (keyboard from "${from}" to "${await on()}")`);
   }
-  if ((await h.stored()).includes('"align":{}') && await h.saveButton.isDisabled()) { await p.keyboard.press("Enter"); await settle(p); await h.tell("Enter, as the arrows alone changed nothing"); }
+  // The arrows alone changed nothing: Tab to 'Right', then Enter, else Space.
+  if (await h.saveButton.isDisabled()) for (const key of ["Enter", "Space"]) {
+    if (!await tab(h, "the choice Right", `e=>${field}&&e.textContent.trim()==="Right"`)) break;
+    await p.keyboard.press(key); await settle(p); await h.tell(`${key} on Right`, "Right");
+    if (!await h.saveButton.isDisabled()) break;
+  }
   if (!await tab(h, "Save", `e=>e.id==="lg-section-save"`)) return;
   await p.keyboard.press("Enter"); await p.waitForTimeout(500);
   const all = p.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true });
@@ -181,11 +218,40 @@ async function keys(h: Hand) {
   await p.waitForTimeout(1500); await h.tell("Save with Enter"); await h.again();
 }
 
+/** 'Different here' on the words of an answer, then the part itself: neither may take the other's choice. */
+async function inner(h: Hand) {
+  await h.ready(body(h.part, "alone", h.f.clean, { width: "s" })); const own = (await h.role())?.[1];
+  h.note(`the panel opens on "${own}"; the answer's words: ${await h.words()}`);
+  const to = async (word: string) => { const no = await h.element(word); h.note(`'Different here' ${word}: ${no || "its Alignment offers " + (await h.choices()).join("/") + ", picked " + ((await h.picked()).join("+") || "nothing")}`); return !no; };
+  if (!own || !await to("Answer text")) return;
+  const right = (await h.choices()).find(c => /^(right|end)$/i.test(c));
+  if (!right) return h.note("NOT HERE: no Right for this element");
+  await h.choose(right); h.note("the answer's words: " + await h.words()); await h.keep(); h.note("the answer's words: " + await h.words());
+  if (!await to(own)) return;
+  await h.choose("Left"); await h.keep(); await h.again(); h.note("the answer's words: " + await h.words());
+  await to("Answer text");
+}
+
+/** Two Cards beside each other; the second is a copy with Component ids of its own and no look of its own. */
+function twoCards(h: Hand, one: Obj = {}, two: Obj = {}) {
+  const b = body("card", "row", h.f.clean, one), cs = b.content_json.components as Obj[], i = cs.findIndex(c => c.question_id === "neighbour");
+  const copy: Obj = structuredClone(cs.find(c => c.question_id === h.f.q)!); delete copy.look;
+  const rename = (x: any): void => { if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { if (k === "question_id" && typeof v === "string") x[k] = v + "_b"; else rename(v); } };
+  rename(copy); cs[i] = { ...copy, question_id: "neighbour", layout: { row: "t338", ...two } };
+  return b;
+}
+/** Loads the page again and chooses the first or the second Card by a press. */
+const turnTo = (h: Hand, first: string) => async (q: string) => {
+  h.f.q = q; h.note(q === first ? "now the first Card" : "now the second Card"); await h.p.keyboard.press("Escape");
+  await h.p.reload({ waitUntil: "domcontentloaded" }); await h.open(); h.note("chosen in the list of parts: " + (await h.chosen() || "none marked"));
+};
+
 const WAYS: Way[] = [
   ["1 Card", "card", async h => { await h.ready(body("card", "alone", h.f.clean)); await h.wide("Small"); await h.choose("Left"); await h.keep(); await h.choose("Right"); await h.keep(); await h.choose("Not set"); await h.keep(); await h.again(); }],
   ["2 Headline", "headline", async h => { await h.ready(body("headline", "alone", h.f.clean)); await h.choose("Left"); await h.keep(); await h.wide("Small"); await h.keep(); await h.wide("Full"); await h.keep(); await h.again(); }],
   ["3 Yes/No", "yes-no", async h => {
     await h.ready(body("yes-no", "alone", h.f.clean)); await h.wide("Small"); await h.choose("Right");
+    await h.p.waitForTimeout(2000); await h.tell("nothing more, two seconds later, not saved yet", "Right");
     // Saved here too: it tells a canvas that is late from a part that really stands in the middle.
     await h.keep();
     const at = await h.place("Left space", "left-space", "Position", "place.left"), box = at?.locator("input:not([type=hidden]):not([type=range]):not([type=checkbox])").filter({ visible: true }).first(); let no = "";
@@ -205,21 +271,37 @@ const WAYS: Way[] = [
   }],
   ["5 Choice", "choice", async h => {
     const b = body("choice", "alone", h.f.clean, { width: "s" }), c = b.content_json.components.find((c: Obj) => c.question_id === h.f.q);
-    c.look = { answer_list: { "place.align": "start" } };
+    // The older look belongs on the element the panel opens on for the part itself: it is read there, then put in the store.
+    await openWith(h, b); if (!await h.control.count()) await h.open();
+    const on = await h.role(); h.note("the panel opens on " + (on ? `"${on[1]}" (${on[0]})` : "no element: 'Different here' is not in sight"));
+    c.look = { [on?.[0] ?? "answer_card"]: { "place.align": "start" } };
     await h.ready(b); await h.choose("Right");
     const no = await h.undo("undo"); await h.tell("Undo once" + (no ? " NOT DONE: " + no : ""));
-    await h.choose("Right"); await h.keep(); await h.again(); await h.choose("Not set"); await h.keep(); await h.again();
+    await h.choose("Right"); await h.keep(); await h.again();
   }],
+  // It goes on from what way 5 leaves in the store: one trial of both is too long.
+  ["5b Choice Not set", "choice", async h => { await h.ready(body("choice", "alone", h.f.clean, { width: "s", align: "end" })); await h.choose("Not set"); await h.keep(); await h.again(); }],
   ["6 Beside", "card", async h => {
-    const b = body("card", "row", h.f.clean), cs = b.content_json.components as Obj[], first = h.f.q, i = cs.findIndex(c => c.question_id === "neighbour");
-    cs[i] = { ...structuredClone(cs.find(c => c.question_id === first)!), question_id: "neighbour" };
-    const at = async (q: string) => { h.f.q = q; h.note(q === first ? "now the first Card" : "now the second Card"); await h.p.keyboard.press("Escape"); await h.p.reload({ waitUntil: "domcontentloaded" }); await h.open(); };
+    const first = h.f.q, at = turnTo(h, first);
     try {
-      await h.ready(b); await h.wide("Small"); await h.choose("Left"); await h.keep();
+      await h.ready(twoCards(h)); await h.wide("Small"); await h.choose("Left"); await h.keep();
       await at("neighbour"); await h.wide("Small"); await h.choose("Right"); await h.keep(); await h.again();
       await at(first); await h.tell("the first Card after the second was saved");
-      const out = h.entryBox.getByRole("button", { name: "Take out of the row" }).filter({ visible: true }); await h.folds(async () => await out.count() > 0);
-      if (!await out.count()) h.note("NOT HERE: Take out of the row"); else { await out.first().click(); await settle(h.p); await h.p.waitForTimeout(400); await h.tell("Take out of the row"); await h.keep(); await h.again(); }
+    } finally { h.f.q = first; }
+  }],
+  // It goes on from what way 6 leaves in the store.
+  ["6b Apart", "card", async h => {
+    const first = h.f.q, at = turnTo(h, first);
+    try {
+      await h.ready(twoCards(h, { width: "s", align: "start" }, { width: "s", align: "end" }));
+      const row = await h.place("Beside next part", "more-placement/side-by-side-with-the-next-part", "Position", "none");
+      if (!row) h.note("NOT HERE: Beside next part; the panel holds " + await h.holds("beside|side-by-side|row"));
+      else {
+        const list = row.locator("select").filter({ visible: true }), off = row.getByText(/^(Off|No)$/).filter({ visible: true }), knob = row.locator("[role=switch],input[type=checkbox],[data-insp-option],button").filter({ visible: true });
+        h.note("Beside next part shows: " + await row.innerText());
+        const e = await (await list.count() ? list.first().selectOption({ label: "Off" }) : await off.count() ? off.first().click() : knob.first().click({ timeout: 5000 })).then(() => "", (e: any) => " NOT PRESSED: " + flat(e.message).slice(0, 140));
+        await settle(h.p); await h.p.waitForTimeout(400); await h.tell("Beside next part off" + e); await h.keep(); await h.again();
+      }
       await at("neighbour"); await h.tell("the second Card after the row was taken apart");
     } finally { h.f.q = first; }
   }],
@@ -256,6 +338,8 @@ const WAYS: Way[] = [
   }],
   ["9 Keys Card", "card", keys],
   ["9 Keys Headline", "headline", keys],
+  ["10 Inner Choice", "choice", inner],
+  ["10 Inner Multi", "multi-select", inner],
 ];
 
 const worlds = new Map<number, World>(), fixtures = new Map<string, ReturnType<typeof setup>>();
@@ -271,5 +355,5 @@ for (const [name, part, run] of WAYS) describe("HAND338 " + name, () => {
     h.way = name; h.width = width; h.address = CASES.find(c => c[1] === part)![2];
     try { await run(h); }
     finally { h.note(`${Math.round((Date.now() - t) / 1000)} s; the page's own errors: ${[...new Set((p as any).said ?? [])].filter(e => !/serviceWorker/.test(String(e))).join(" ; ") || "none"}`); await Promise.all([h.p, ...h.visitors.values()].map(p => p.context().close())); }
-  }, 110_000);
+  }, 150_000);
 });
