@@ -28,9 +28,31 @@ export const formStyles = `
   & [data-lg-frr-more] .form-group{padding-bottom:14px}
   & [data-lg-frr-more] .form-label{margin-top:0}
   & label.lg-check:where(:not(#lg-frr-cond-mount *)){display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
-  & #lg-frr-allowlisted{flex:none;width:26px;height:15px;min-height:0;margin:0;padding:2px;border:0;border-radius:999px;background:#CFD6E1}
-  & #lg-frr-allowlisted:checked{background:var(--a-navy)}
+  & :is(#lg-frr-allowlisted,[data-lg-frr-answer]){flex:none;width:26px;height:15px;min-height:0;margin:0;padding:2px;border:0;border-radius:999px;background:#CFD6E1}
+  & :is(#lg-frr-allowlisted,[data-lg-frr-answer]):checked{background:var(--a-navy)}
   & .lg-frr-modal>.toolbar{gap:6px;margin:7px 0 0;padding:0;border:0;background:none}
+  /* T302: the rows of the conditions look as in Routing rules (builder-design.ts); here stands what this window has more. */
+  & [data-lg-frr-rows]{
+    & :is(.lg-rb-sentence,.lg-rb-advanced:not(.lg-frr-fold)){display:none}
+    & .lg-rb-empty{margin:0;color:var(--a-faint);opacity:1}
+    & .lg-rb-row :is(select,input:not([type=checkbox])){height:30px;margin:0;border-color:#E1E6EE;line-height:16px;text-overflow:ellipsis}
+    & .lg-rb-row select{padding-right:22px}
+    & .lg-rb-joiner{flex:none;color:var(--a-faint);font:400 10.5px/30px var(--a-font)}
+    & .lg-rb-hint{flex:0 0 100%;margin:0;color:var(--a-faint)}
+    & .lg-rb-row:has(.lg-rb-from,.lg-rb-field-custom:not([hidden]))>:is(.lg-rb-field,.lg-rb-field-custom){flex-basis:84px}
+    & .lg-rb-row:has(.lg-rb-from,.lg-rb-chips)>.lg-rb-op{flex-basis:92px;width:92px}
+    & .lg-rb-row:has(.lg-rb-from)>.lg-rb-val{flex-grow:4}
+    & .lg-rb-row:has(.lg-frr-answers)>.lg-rb-val{flex:0 0 100%}
+    & .lg-rb-chips{display:flex;flex:0 0 100%;flex-wrap:wrap;gap:4px}
+    & .lg-rb-chip{max-width:100%;overflow-wrap:anywhere}
+    & .lg-frr-answers{
+      flex:0 0 100%;min-width:0;
+      &:has(>label:nth-child(7)){box-sizing:border-box;max-height:170px;overflow-y:auto;padding-right:6px}
+      & >label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);cursor:pointer}
+      & span{min-width:0;overflow-wrap:anywhere}
+    }
+    & .lg-rb-json{box-sizing:border-box;max-height:240px;margin:0;padding:6px 8px;overflow:auto;border-radius:7px;background:#F7F9FC;color:var(--a-ink);font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+  }
 }
 [data-builder][data-builder]{
   font:400 12.5px/1.45 var(--a-font);

@@ -95,6 +95,7 @@
 import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
 import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
+import { OFFER_RULE_ROWS, TRIM_ROWS } from "./condition-rows";
 import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
 
 // ---------------------------------------------------------------------------
@@ -4767,7 +4768,7 @@ ${allowFallback ? `  function deleteRule(rule) {
     });
   }
 
-${allowFallback ? `  // The bars show what the lists and round buttons behind them hold: at every change in the window and when it opens.
+${allowFallback ? TRIM_ROWS + OFFER_RULE_ROWS + `  // The bars show what the lists and round buttons behind them hold: at every change in the window and when it opens.
   function behind(button) { return byId(button.getAttribute('data-lg-frr-for')); }
   function picked(button) { var it = behind(button); return it.type === 'radio' ? it.checked : it.value === button.value; }
   function paintBars() {
@@ -4880,7 +4881,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       if (mountFor !== currentVariantPub || modal.hidden) { return; }
       if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
       if (window.lgRulesBuilder && condMount) {
-        try { mountedConditions = window.lgRulesBuilder.mount(condMount, raw, condOut, { fields: fields, match: matchEl.value }); } catch (e) { mountedConditions = null; }
+        try { mountedConditions = window.lgRulesBuilder.mount(condMount, raw, condOut, { fields: fields, match: matchEl.value }); } catch (e) { mountedConditions = null; }${allowFallback ? "\n        condMount.setAttribute('data-lg-frr-rows', ''); dressConditions();" : ""}
       }
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });

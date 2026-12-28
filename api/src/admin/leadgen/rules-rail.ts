@@ -2,6 +2,7 @@
 // The Studio and the older editor keep renderQuoteRulesRail (ui-rules-builder.ts); the words of a condition, the
 // checkpoint and the condition boxes come from there.
 import { escapeHtml } from "../templates/layout";
+import { TRIM_ROWS } from "./condition-rows";
 import { embedFn } from "./embed-fn";
 import { QR_TARGET_LABEL } from "./quote-rule-warnings";
 import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
@@ -365,16 +366,7 @@ ${SHARED_WORDS}
     win.base = typed();
     modal.hidden = false; inWin('.lg-qr-modal-body').scrollTop = 0; inWin('[data-qr-modal-name]').focus();
   }
-  /** The visitor facts that are always text need no choice of the kind of value; a sign after a comparison says it twice. */
-  function trimRows() {
-    Array.prototype.forEach.call(qsa(modal, '.lg-rb-row'), function (line) {
-      var kind = qs(line, '.lg-rb-vtype'), field = qs(line, '.lg-rb-field').value;
-      txt(qs(line, '.btn-danger'), 'Remove');
-      if (kind) { kind.hidden = kind.value === 'text' && /^(utm_|device$|os$|state$)/.test(field); }
-      Array.prototype.forEach.call(qsa(line, '.lg-rb-op option'), function (option) { var words = option.textContent.replace(/ \\([^)]*\\)$/, ''); if (words !== option.textContent) { txt(option, words); } });
-    });
-  }
-  function moreOn() { return isOn('value_multiplier') || isOn('redirect_pct') || isOn('redirect_target'); }
+${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redirect_pct') || isOn('redirect_target'); }
   function matchNow() { return barValue('[data-qr-matchmode]', 'data-qr-match'); }
   function stored() { try { return JSON.parse(inWin('[data-qr-cond-out]').value); } catch (e) { return { groups: [] }; } }
   /** The window's values as the server takes them. */
