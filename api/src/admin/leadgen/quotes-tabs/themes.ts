@@ -1667,7 +1667,9 @@ ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
       var keys = path.split('.'), group = theme[keys[0]] || {};
       return JSON.stringify([group[keys[1]], group[keys[1] + '_px']]);
     }
-    function pending(theme, edits) {
+    function pending(reply, edits) {
+      // With a preset reference the funnel's sizes are returned alongside the reference.
+      var theme = reply.own || reply.theme || {};
       var left = Object.assign({}, edits);
       sizes.forEach(function (path) {
         var last = batch.unanswered[path], now = before[path] = pair(theme, path);
@@ -1675,8 +1677,10 @@ ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
         // Only an unchanged reading can need a resend. Otherwise both keys are settled,
         // including for a timer still waiting behind this read. Later picks have higher numbers.
         if (last && (now === last.sent || now !== last.before)) {
-          keys.forEach(function (key) { batch.confirmed[key] = last.through; });
-          delete batch.unanswered[path];
+          confirm(keys, last.through);
+        } else if (last && last.through > pressed) {
+          // A later write still needs its own retry. This press predates it.
+          keys.forEach(function (key) { delete left[key]; });
         }
         keys.forEach(function (key) {
           if (generations[key] <= batch.confirmed[key]) delete left[key];
@@ -1691,10 +1695,13 @@ ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
         }
       });
     }
-    function confirm(paths) {
+    function confirm(paths, through) {
+      if (through === undefined) through = pressed;
       paths.forEach(function (path) {
-        batch.confirmed[path] = pressed;
-        delete batch.unanswered[path.replace(/_px$/, '')];
+        // A page Save can reach the theme after a newer automatic write or its confirming read.
+        batch.confirmed[path] = Math.max(batch.confirmed[path] || 0, through);
+        var size = path.replace(/_px$/, ''), last = batch.unanswered[size];
+        if (last && last.through <= through) delete batch.unanswered[size];
       });
     }
     return { generations: generations, pending: pending, lost: lost, confirm: confirm };
@@ -1744,7 +1751,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
         // P8-1 J1 (F-1): fail CLOSED — see themeReadIsReadable above.
         if (!themeReadIsReadable(getRes)) { throw themeWriteAbortError(getRes.body, targetFunnel); }
         var current = getRes.body.theme || {};
-${v2 ? `        pending = press.pending(current, edits);
+${v2 ? `        pending = press.pending(getRes.body, edits);
         if (!hasAnyKey(pending)) {
           if (targetFunnel === targetFunnelPublicId()) { railDraftTheme = null; refreshCanvas(); }
           recovered = getRes;
@@ -1831,7 +1838,7 @@ ${v2 ? `        pending = press.pending(current, edits);
         for (pk in edits) { if (Object.prototype.hasOwnProperty.call(edits, pk)${v2 ? " && lastEdit[pk] <= taken" : ""}) { landed.push(pk); } }
         try {
           var doneEvt = document.createEvent('CustomEvent');
-          doneEvt.initCustomEvent('lg:theme-autosaved', true, false, { funnel_public_id: targetFunnel, paths: landed${v2 ? ", theme: res.body.theme || {}, effective_tokens: res.body.effective_tokens" : ""} });
+          doneEvt.initCustomEvent('lg:theme-autosaved', true, false, { funnel_public_id: targetFunnel, paths: landed${v2 ? ", theme: res.body.theme || {}, own: res.body.own, effective_tokens: res.body.effective_tokens" : ""} });
           document.dispatchEvent(doneEvt);
         } catch (e) { /* engines without createEvent: the chain simply re-sends the same value */ }
       })

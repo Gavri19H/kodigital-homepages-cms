@@ -3411,11 +3411,21 @@ ${inspectorHost ? "    syncThemeControls();\n" : `    var themeShown = shownThem
   // theme for a single Display-size change). A landed autosave retires the
   // paths it covered here, so Save re-sends only what the rail did not
   // persist — a REJECTED autosave announces nothing and stays retryable.
-${inspectorHost ? `  function syncThemeControls(sizesOnly) {
+${inspectorHost ? `  // A read may land while the number has focus. Catch up on blur unless the operator started typing.
+  var deferredSize = null;
+  root.addEventListener('focusout', function (ev) {
+    if (ev.target !== deferredSize) return;
+    deferredSize = null;
+    syncThemeControls(true);
+  });
+  function syncThemeControls(sizesOnly) {
     var shown = shownTheme(), ref = themeBaseline().theme_id;
     var preset = ref && chipNames.theme.items.find(function (item) { return item.id === ref; });
     Array.prototype.forEach.call(root.querySelectorAll(sizesOnly ? '[data-theme-size] [data-theme-key]' : '[data-theme-key]'), function (el) {
-      if (el === document.activeElement && el.type === 'number') { return; }
+      if (el === document.activeElement && el.type === 'number') {
+        if (el !== typedIn && el.parentElement.hasAttribute('data-theme-size')) deferredSize = el;
+        return;
+      }
       var path = el.getAttribute('data-theme-key'), value = getPath(shown, path);
       // Merge each size axis for display only. A pending deletion or an explicit null masks the preset.
       if (ref && el.parentElement.hasAttribute('data-theme-size') && !themeDirtyPaths[path]) {
@@ -3441,9 +3451,9 @@ ${inspectorHost ? `  function syncThemeControls(sizesOnly) {
     var unsaved = valuesAt(Object.keys(themeDirtyPaths), workingTheme);
     if (!cancelled) {
       var press = themePress(), wasDirty = themeDirty;
-      if (press) unsaved = press.pending(reply.theme || {}, unsaved);
+      if (press) unsaved = press.pending(reply, unsaved);
       themeDirtyPaths = {};
-      changedSince(valuesAt(Object.keys(unsaved), reply.theme || {}), unsaved).forEach(function (path) { themeDirtyPaths[path] = 1; });
+      changedSince(valuesAt(Object.keys(unsaved), reply.own || reply.theme || {}), unsaved).forEach(function (path) { themeDirtyPaths[path] = 1; });
       themeDirty = Object.keys(themeDirtyPaths).length > 0;
       if (wasDirty && !themeDirty) {
         dirty = variantDirty || overridesDirty || frameDirty || !!typedIn;
@@ -3477,6 +3487,7 @@ ${inspectorHost ? `  function syncThemeControls(sizesOnly) {
   ['input', 'change', 'click'].forEach(function (kind) {
     root.addEventListener(kind, function (ev) {
       var el = ev.target;
+      if (el === deferredSize && kind !== 'click') deferredSize = null;
       if (el && el.getAttribute && (kind === 'click' ? ['data-role-pick', 'data-role-reset'] : ['data-theme-key', 'data-override-group']).some(function (name) { return el.getAttribute(name) !== null; }) || el && el.id === 'lg-theme-preset-select' && kind === 'change') { themeRefusalGone(); }
     }, true);
   });
@@ -6213,7 +6224,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         Object.keys(pressedTheme).forEach(function (path) {
           if (themeDirtyPaths[path]) sentTheme[path] = pressedTheme[path];
         });
-        pending = themeSave ? themeSave.pending(current, sentTheme) : sentTheme;
+        pending = themeSave ? themeSave.pending(body, sentTheme) : sentTheme;
         if (!Object.keys(pending).length) { recovered = body; return; }
         if (!current.theme_id) return current;
         return saveFetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
