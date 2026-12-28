@@ -338,7 +338,19 @@ it(scaleId + " lost with a setting the server writes in its own form", () => bot
     });
     observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   })()`);
+  const requests: string[] = [];
+  const record = (request: { method(): string; url(): string }) => {
+    const url = new URL(request.url());
+    const method = request.method();
+    if (url.pathname === API + r.section || r.mine(method, url.pathname)) {
+      requests.push(method === "GET" && url.searchParams.get("look_view") === "1"
+        ? "GET look_view=1" : method + " " + url.pathname + url.search);
+    }
+  };
+  r.p.on("request", record);
   await retry(r, log, writes, "lost");
+  r.p.off("request", record);
+  log.check("retry reads section before sending", "store", ["GET look_view=1"], requests);
   await checkHead(r, log, "after retry");
   log.check("no conflict during retry", "panel", null, await r.p.evaluate("sessionStorage.getItem('t336-conflict')"));
   for (const step of ["after retry", "after reload"]) {
@@ -396,18 +408,20 @@ it(backId + " lost, then taken back", () => both(backId, "panel", async (r, log)
     const step = "retry " + attempt;
     await press(r);
     log.check(step + " old copy served", "store", 1, stale);
-    if (await confirmation(p).count()) {
-      await checkHead(r, log, step);
-      log.check(step + " opening colour", "store", undefined, r.ink(original(r)));
-      await r.reload();
-      await checkDraft("after reload");
-      log.check("after reload opening colour", "store", undefined, r.ink(original(r)));
-      return;
-    }
+    if (await confirmation(p).count() || attempt === 2) break;
     await checkDraft(step + " keeps draft");
     log.check(step + " dirty", "panel", 1, await unsaved(p).count());
     const words = await messages(p);
     log.check(step, "panel", "Try again", words, words.some(s => /try again/i.test(s)) &&
       !words.some(s => /changed in another window|^Saved\.$/i.test(s)), "missing retry or misleading answer");
+  }
+  for (const step of ["after retry", "after reload"]) {
+    if (step === "after reload") await r.reload();
+    await checkHead(r, log, step);
+    await checkDraft(step + " opening colour");
+    const part = original(r);
+    log.check(step + " opening colour", "store", undefined, r.ink(part));
+    log.check(step + " copies of picked colour on part", "store", 0,
+      JSON.stringify(part).split(JSON.stringify(OWN.own)).length - 1);
   }
 }), 240_000);
