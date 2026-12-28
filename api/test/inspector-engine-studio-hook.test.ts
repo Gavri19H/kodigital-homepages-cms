@@ -145,7 +145,7 @@ function island() {
 it("shows the save warning and stays open without exposing private diagnostics", async () => {
   const ui = island();
   const warning = { severity: "warning", scope: "component", path: "components[2]", message: "This Section has more than one Continue button — only the first one is shown. Remove the extra ones." };
-  ui.fetch.mockImplementationOnce(async (_, init) => studioPatchReply(view.public_id!, init, [
+  ui.fetch.mockImplementationOnce(async (_: unknown, init: RequestInit) => studioPatchReply(view.public_id!, init, [
     warning, { ...warning, path: "content.components[0].props.text", message: "ServerPrivateProblem".padEnd(200, "p") },
   ]));
   ui.document.getElementById("lg-section-save")!.click();
