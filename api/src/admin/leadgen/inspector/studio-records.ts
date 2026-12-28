@@ -1955,7 +1955,7 @@ export function studioRecordsScript(): string {
       status.hidden = false;
     }).catch(function () {}); // not read: the next edit or Save reads them
   });
-  register('quote-area:progress', {
+  var progressSettings = register('quote-area:progress', {
     label: 'Progress settings',
     url: function (row) { return quoteUrl(row, 'l6/progress'); },
     read: function (body) {
@@ -1978,6 +1978,16 @@ export function studioRecordsScript(): string {
     },
     saved: function (body) { return body; }
   });
+  // After a good Save on top: what another window stored shows too, under what is still unsaved here.
+  if (quoteEditor) inspector.showStoredProgress = function () {
+    return Promise.resolve(progressSettings.read()).then(function (held) {
+      var before = JSON.stringify(held);
+      progressSettings.forget();
+      return Promise.resolve(progressSettings.read()).then(function (stored) {
+        if (stored && JSON.stringify(stored) !== before) inspector.records('quote-area:progress', progressSettings, stored);
+      });
+    });
+  };
   register('quote-area:flow', {
     label: 'Flow settings',
     url: function (row) { return '/dyn/l12/flow?quote_id=' + encodeURIComponent(row.quote_id); },

@@ -5734,6 +5734,8 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           themeStored();
         }
       });
+    }).catch(function () {}).then(function () {
+      return inspector.enqueue(function () { return target === saveTargetFunnelPublicId() && !typedIn && inspector.showStoredProgress && inspector.showStoredProgress(); });
     }).catch(function () { /* What was saved is saved; the page shows the rest at the next reading. */ });
   }
   window.__lgShowStored = showStored;
