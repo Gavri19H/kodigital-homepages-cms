@@ -4100,7 +4100,7 @@ async function nativeOfferHost(c: UiContext, offer: OfferDetail): Promise<Native
     + `<button type="button" hidden data-native-offer-delete data-offer-delete="${id}" data-offer-name="${name}">Delete</button>`;
   return {
     versionTag: await payloadVersionTag(offer.active_payload_schema_id),
-    host: native.renderNativeHost("lead-offer", offer.offer_name),
+    host: native.renderNativeHost("lead-offer", offer.offer_name, null, offer.status),
     // Hidden until its blocks move into the panel (List tab, Used by › Duplicate / Delete); the shared message window
     // (renderLgDialogShell) stays where the list's scripts open it.
     list: `<div data-insp-native-hidden><div id="lg-offers-root">${renderOffersToolbar(props)}${renderOffersTable(props)}`
