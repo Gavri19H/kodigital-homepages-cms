@@ -5323,6 +5323,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
           site.unsure = site.sentOff = null;
           site.refused = res.status === 412 || (site.refused && !res.ok);
+          if (res.status === 412) { site.elsewhere = true; }
           siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : '');
           if (res.status === 412) { site.sentOn = null; return; }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
@@ -8520,6 +8521,8 @@ ${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
     state.setAttribute('data-site-state', saved.enabled ? 'on' : 'off');
     state.textContent = saved.enabled ? 'On' : 'Off';
     site.row.querySelector('[data-site-saved]').textContent = '';
+    site.elsewhere = false;
+    showDeactivate(site);
 ` : ""}    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
       if (option.value !== id) return;
       var badge = saved.enabled ? 'Active' : 'Activation off';
@@ -8613,6 +8616,19 @@ ${inspectorHost ? `  function sameSettings(a, b) {
     }
     if (words) line.textContent = words;
     else if (line) line.parentNode.removeChild(line);
+    showDeactivate(site);
+  }
+
+  // Deactivate stands only at a site that is On or may be: an On nobody confirmed, or changed in another window.
+  function showDeactivate(site) {
+    var button = site.row.querySelector('[data-deactivate]');
+    if (!button) return;
+    var focused = document.activeElement === button;
+    button.hidden = !(site.enabled || site.sentOn || site.elsewhere);
+    if (!button.hidden || !focused) return;
+    // The answer is here, so Save may be pressed again; a disabled button takes no focus.
+    site.save.disabled = false;
+    site.save.focus();
   }
 
 ` : ""}  function publishWrite(action${inspectorHost ? ", pressed" : ""}) {
@@ -8786,6 +8802,7 @@ ${inspectorHost ? `              // Another address or other settings than this 
               acceptSiteActivation(saved.site_id, result.body);
 ${inspectorHost ? `              // A site refused before keeps its old tag until the reload.
               site.sentOn = null;
+              showDeactivate(site);
               if (!site.refused) {
                 if (known) site.etag = result.etag || site.etag;
                 site.unsure = null;
