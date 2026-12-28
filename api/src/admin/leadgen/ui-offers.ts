@@ -3522,9 +3522,9 @@ ${builder ? `          saveBtn.lgTook(res.body, sent);
           window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return;
         }
-${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); window.showToast('Save not confirmed. Try again.', 'error'); return; }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
       }).catch(function () {
-${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('${builder ? "Save not confirmed. Try again." : "Failed to archive offer"}', 'error');
+${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('Failed to archive offer', 'error');
       });
     });
   }
