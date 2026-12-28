@@ -464,6 +464,13 @@ window.__studio.more = { add: function (entry) {
     work.hidden = true;
     if (last && !keepFocus) last.focus();
   }
+  // A refused title, activity or vertical: the cursor goes to the box to correct, wherever it was typed.
+  inspectorApi.studio.on('save-refused', function (detail) {
+    var key = ['headline_text', 'activity', 'vertical'].filter(function (name) { return name in (detail.fields || {}); })[0];
+    if (!key) return;
+    closeWork(true);
+    window.__studio.revealField(one('#lg-section-' + (key === 'headline_text' ? 'headline' : key)));
+  });
   function closeMenus(except) {
     Array.prototype.forEach.call(shell.querySelectorAll('.builder-menu[open]'), function (menu) {
       if (!menu.contains(except)) menu.open = false;
