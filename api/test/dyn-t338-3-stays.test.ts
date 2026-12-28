@@ -34,16 +34,34 @@ jobs.push({ name: "T338 stays: a part as wide as its place", part: "dropdown", a
   }
 } });
 
+/** 'Not set' takes the setting out of the store. With nothing stored the row may show 'Not set', none, or the choice the page draws. */
+async function notSet(r: Placed, say: Parameters<Job["run"]>[1], name: string, shown: (s: Stand) => string[]) {
+  const pages = async () => ({ 390: await r.page(390), 1280: await r.page(1280) }) as Record<number, Stand>;
+  const first = await pages(), fits = (now: string[]) => !now.length || now.length === 1 && ["Not set", ...shown(first[1280]!)].includes(now[0]!);
+  const wanted = ["Not set", ...shown(first[1280]!), "none"].join(" or "), was = await r.picked();
+  say.say(`${name}: the row a person sees is ${r.seenAt}, choices ${(await r.choices()).join(" / ")}`);
+  say.is(fits(was), `${name}: picked with nothing stored`, wanted, was);
+  await r.pick("Right"); await r.save();
+  say.say(`${name}: Right is stored as ${JSON.stringify(aligns(await r.component()))}`);
+  const right = await r.picked();
+  await r.pick("Not set");
+  for (const end = Date.now() + 3000; await r.saveButton.isDisabled() && Date.now() < end;) await r.p.waitForTimeout(200);
+  const off = await r.saveButton.isDisabled(), row = `picked after Right was saved ${right.join()}, after the press on Not set ${(await r.picked()).join()}`;
+  const error = off ? "Save stays off" : await r.save().then(() => "", e => String(e.message).split("\n")[0]!);
+  say.is(!error, `${name}: Not set after Right is saved`, "one confirmed Save", `${error || "saved"}; ${row}`);
+  await r.reload();
+  const c = await r.component(), now = await r.picked(), after = await pages();
+  say.is(!Object.keys(aligns(c)).length, `${name}: Not set after Right stores nothing`, "nothing stored", c.layout ?? null);
+  say.is(fits(now), `${name}: picked after Not set and the reload`, wanted, now);
+  for (const w of WIDTHS) say.is(same(after[w]!, first[w]!), `${name}: Not set draws as with nothing stored ${w}`, show(first[w]!), show(after[w]!));
+  return after;
+}
+// The row a person sees offers 'Not set', no 'Auto' (decision 13): the old hidden control is not pressed. The name of the case stays.
 jobs.push({ name: "T338 stays: Auto of a Picture", part: "picture", address: CASES[8]![2], async run(r, say) {
   for (const form of ["alone", "row"] as const) {
     await openWith(r, body("picture", form, r.f.clean));
-    const picked = await r.picked(), first = { 390: await r.page(390), 1280: await r.page(1280) } as Record<number, Stand>;
-    say.is(picked.join() === "Auto", `${form}: picked with nothing stored`, "Auto", picked);
-    await r.pick("Right"); await r.save();
-    await r.pick("Auto"); await r.save(); await r.reload();
-    const c = await r.component();
-    say.is((await r.picked()).join() === "Auto" && !Object.keys(aligns(c)).length, `${form}: Auto after Right`, "Auto, nothing stored", { picked: await r.picked(), layout: c.layout ?? null });
-    for (const w of WIDTHS) { const s = await r.page(w); say.is(same(s, first[w]!), `${form}: Auto draws as at first ${w}`, show(first[w]!), show(s)); }
+    // Without room both rests are equal: that is the middle.
+    await notSet(r, say, form, s => stands(s)[0] !== "no room" ? stands(s) : Math.abs(2 * s.part.x + s.part.w - 2 * s.place.x - s.place.w) <= 1 ? ["Centre"] : []);
   }
 } });
 
@@ -64,7 +82,12 @@ async function every(r: Placed, say: Parameters<Job["run"]>[1], name: string, on
 }
 jobs.push({ name: "T338 stays: Not set and Stretch of a Card", part: "card", address: CASES[0]![2], async run(r, say) {
   await openWith(r, body("card", "alone", r.f.clean, { width: "m" }));
-  const offered = await every(r, say, "Alignment", ["Not set", "Stretch"]);
+  // Nothing stored draws the middle, so 'Centre' may stand picked after 'Not set' (decision 13).
+  if ((await r.choices()).includes("Not set")) {
+    const s = await notSet(r, say, "Alignment", () => ["Centre"]);
+    for (const w of WIDTHS) before(say, `card Alignment Not set ${w}`, s[w]!);
+  }
+  const offered = await every(r, say, "Alignment", ["Stretch"]);
   for (const c of ["Not set", "Stretch"]) if (!offered.includes(c)) say.say(`NOT HERE: Card offers no '${c}', only ${offered.join(" / ")}`);
 } });
 
