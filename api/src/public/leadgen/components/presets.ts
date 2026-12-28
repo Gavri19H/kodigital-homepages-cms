@@ -6242,7 +6242,7 @@ const OWN_WIDTH_TYPES: ReadonlySet<string> = new Set(["QuestionHeadline", "Subhe
 function withOwnWidth(node: DynamicComponentNode, html: string): string {
   if (!html || !OWN_WIDTH_TYPES.has(node.type)) return html;
   const leaf = node as LeadgenComponentNode;
-  if (leaf.design_overrides?.size?.width === undefined) return html;
+  if (leaf.design_overrides?.size?.width === undefined) return leaf.type === "Subheadline" && leaf.layout?.align === "start" ? html.replace(' data-component-type="', ' data-at="" style="margin-left:0" data-component-type="') : html;
   // Name: its width stored as the part's own look takes the place of the older one.
   if (leaf.type === "NameFieldsGroup" && leaf.look?.input?.["size.width"] !== undefined) return html;
   const width = sizeAxisCssValue(resolveFieldSize({ width: leaf.design_overrides.size.width }, DEFAULT_SIZE_THEME_CONTROLS).width, "width");
