@@ -45,3 +45,39 @@ export async function goTo(p: Page, over: string, under?: string) {
 }
 export type { Locator, Stage, Tab };
 export { openStage };
+
+// ---- the steps ----
+export const isWrite = (m: string, path: string) => m !== "GET" && !/preview|\/plan\b|check|compare|double-count/.test(path);
+/** Save on top: the one drawn highest. */
+export const topSave = (p: Page) => p.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first();
+export const press = (p: Page | Locator, name: string) => p.getByRole("button", { name, exact: true }).filter({ visible: true });
+/** A list by the word in front of it. */
+export const list = (p: Page, name: string): Locator => p.locator("label").filter({ visible: true, hasText: new RegExp(`^\\s*${name}`) }).locator("select")
+  .or(p.locator(`select[aria-label="${name}"]`)).filter({ visible: true }).first();
+export const chosen = (l: Locator): Promise<string> => l.evaluate((e: any) => e.selectedOptions[0]?.text.trim() ?? "");
+/** Unsaved, as a person sees it: the orange dot or the word. */
+export const unsaved = (p: Page): Promise<boolean> => p.evaluate(`[...document.querySelectorAll(".studio-unsaved, [role=status], [role=alert]")].some(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+  && e.getBoundingClientRect().width > 0 && (e.matches(".studio-unsaved") || /unsaved/i.test(e.innerText)))`);
+/** Waits until no write is under way and none has come for `quiet` ms. */
+export async function calm(p: Tab, quiet = 900) {
+  let n = -1, since = Date.now();
+  for (const end = Date.now() + 20_000; Date.now() < end; await p.waitForTimeout(60)) {
+    const now = p.sent.length * 1000 + p.sent.filter(w => w.status).length;
+    if (now !== n) { n = now; since = Date.now(); } else if (Date.now() - since > quiet && p.sent.every(w => w.status)) return;
+  }
+  throw new Error("the page's writes never ended: " + JSON.stringify(p.sent.slice(-4).map(w => [w.method, w.path, w.status])));
+}
+/** Every sentence about saving that stands on the page now, with its height on the screen. */
+export const lines = (p: Page): Promise<string[]> => p.evaluate(`(() => { const out = [], w = document.createTreeWalker(document.body, 4);
+  for (let n; (n = w.nextNode());) { const e = n.parentElement, t = n.data.replace(/\\s+/g, " ").trim();
+    if (!t || e.closest("button, a, option, script, style") || !/\\bsaved\\b|not confirmed|unsaved|own Save|100 ?%|another window/i.test(t)) continue;
+    if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue; const r = e.getBoundingClientRect(); if (r.width > 1) out.push(t + " @y" + Math.round(r.top)); }
+  return out; })()`);
+/** Collects what is wrong and goes on, so that one row says all it has found. */
+export function row(name: string, width: number) {
+  const bad: string[] = [];
+  return { bad,
+    is(what: string, got: unknown, want: unknown) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${what}: wanted ${JSON.stringify(want)}, saw ${JSON.stringify(got)}`); },
+    async step(what: string, body: () => Promise<unknown>) { try { await body(); } catch (e) { bad.push(`STEP ${what}: ${String(e).replace(/\s+/g, " ").slice(0, 420)}`); } },
+    end(sent?: Tab) { say(`rows-${width}.txt`, `${name} | ${bad.length ? "RED " + bad.join(" || ") : "green"}${sent ? " | sent " + sent.sent.map(w => `${w.method} ${w.path} ${w.status}`).join(", ") : ""}`); return bad; } };
+}
