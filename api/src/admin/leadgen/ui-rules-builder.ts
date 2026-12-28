@@ -4618,7 +4618,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       if (variant !== currentVariantPub) { return; } // never over another variant's list
       if (res.saved) { refetchRules(); }
       else if (res.status === 412) { refuseRow(mine.pub); }
-      else if (!res.refused) { asked.push({ pub: mine.pub, status: status }); readAgain(mine.pub); }
+      else if (!res.refused) { refuseTop(UNSURE); asked.push({ pub: mine.pub, status: status }); readAgain(mine.pub); }
       else {
         refuseTop(NOT_SAVED);
         if (res.status === 404) { readAgain(mine.pub); }
