@@ -147,19 +147,21 @@ async function mark(s: State): Promise<{ copies: number; under: boolean; atsave:
 export async function before(s: State): Promise<Before> {
   await mark(s); return await s.p.evaluate(`(()=>{${TOOLS} document.querySelector("[data-t312d-bar]")?.removeAttribute("data-t312d-bar"); const box=by("box"); return {save:place(by("save")),red:reds(),names:box?names(${N(s.name ?? "")}).length:0}})()`) as Before;
 }
+/** Everything that can be scrolled: the window's own scroller, the body (on the admin pages the body itself scrolls), every part in it. */
+const SCROLLERS = `[...new Set([document.scrollingElement,document.body,...document.querySelectorAll("body *")])].filter(Boolean)`;
 /** Presses the state's button; true when the line came. Then the page's scrolling is kept: every reading begins as the page landed. */
 export async function press(s: State, wants = s.box ? 2 : 1): Promise<boolean> {
   await s.at.click({ timeout: 5000 }); let came = false;
   for (const end = Date.now() + 9000; Date.now() < end && !came;) { came = (await mark(s).catch(() => ({ copies: 0 }))).copies >= wants; if (!came) await s.p.waitForTimeout(100); }
   await stand(s);
-  await s.p.evaluate(`window.__t312dAt=[[document.scrollingElement,scrollY],...[...document.querySelectorAll("body *")].filter(e=>e.scrollTop>0).map(e=>[e,e.scrollTop])]`); return came;
+  await s.p.evaluate(`window.__t312dAt=${SCROLLERS}.filter(e=>e===document.scrollingElement||e===document.body||e.scrollTop>0||e.scrollHeight>e.clientHeight+1&&/auto|scroll/.test(getComputedStyle(e).overflowY)).map(e=>[e,e.scrollTop])`); return came;
 }
 /** Waits until the page has finished its own scrolling: three equal readings, each after two drawn frames. A refused box that isn't in sight yet gets 4 seconds, then the page counts as landed. */
 async function stand(s: State) {
   const from = Date.now(), track: string[] = []; let last = "", same = 0;
   await s.p.waitForTimeout(600);
   for (;;) {
-    await settle(s.p); const now = await s.p.evaluate(`[document.scrollingElement,...document.querySelectorAll("body *")].map((e,i)=>i&&!e.scrollTop?"":i+":"+Math.round(e.scrollTop)).filter(Boolean).join(" ")`) as string;
+    await settle(s.p); const now = await s.p.evaluate(`${SCROLLERS}.map((e,i)=>e.scrollTop||e===document.scrollingElement||e===document.body?(e===document.body?"body":e===document.documentElement?"html":i)+":"+Math.round(e.scrollTop):"").filter(Boolean).join(" ")`) as string;
     if (now === last) same++; else { same = 1; last = now; track.push(`${now} after ${Date.now() - from} ms`); }
     const late = Date.now() - from > 4000; if (late && same < 3 && Date.now() - from < 8000) { await s.p.waitForTimeout(200); continue; }
     if (late || same >= 3 && (!s.box || !await cut(s.box))) break; await s.p.waitForTimeout(200);
