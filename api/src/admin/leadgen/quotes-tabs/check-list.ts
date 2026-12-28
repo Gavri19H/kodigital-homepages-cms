@@ -162,7 +162,7 @@ export const launchCheckScript = String.raw`
         lines.forEach(function (line) {
           if (line.level !== level) return;
           if (!line.offer || level === 'block') { list.appendChild(checkRow(line)); return; }
-          var key = 'offer ' + line.offer.id;
+          var key = 'offer';
           if (!folds[key]) { folds[key] = { name: line.offer.name, lines: [] }; order.push(key); }
           folds[key].lines.push(line);
         });
