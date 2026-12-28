@@ -2,10 +2,11 @@
 // Register only the ids listed in ./m02-ids.ts, in that order.
 //
 // "r6-m02" — "Whole funnel look" (catalogue 0-shared.js STD.funnelLook, D-75): "Use for whole funnel" stores this part's
-// own Style settings as the funnel's look for its kind (quote area part_looks, PUT /dyn/r6-m02/part-looks, on the press,
+// own Style settings as the funnel's look for its kind (theme_json.part_looks, PUT /dyn/r6-m02/part-looks, on the press,
 // after a confirm); "Reset to theme" clears this part's own Style settings through the engine's clearPaths (saved with
 // the section, like any edit). The funnel is one that uses the section: the one the editor was opened from, or the one
 // the person picks when several do. The widget never writes on its own: open + Save writes nothing.
+import { SAVE_FETCH, CHANGED_ELSEWHERE } from "../../../save-fetch";
 import { embedFn } from "../../../embed-fn";
 import {
   LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookUnitsFor,
@@ -63,6 +64,7 @@ registerInspectorWidget({
   var m02PathsOf = ${embedFn(lookPaths)};
   var m02ResetPathsOf = ${embedFn(lookResetPaths)};
   var m02Keeps = ${jsonForScriptTag(RESET_KEEPS)};
+  ${SAVE_FETCH}
   var m02Lists = new Map();
   function m02Own(record, key) { return record != null && Object.prototype.hasOwnProperty.call(record, key); }
   function m02Read(record, path) {
@@ -71,31 +73,29 @@ registerInspectorWidget({
     }, record);
   }
   function m02Request(query, init) {
-    return fetch('/api/admin/leadgen/dyn/r6-m02/part-looks?' + query, init).then(function (reply) {
-      return reply.text().then(function (text) {
-        var body = null;
-        try { body = JSON.parse(text); } catch (e) {}
-        if (reply.ok && body) return body;
-        var reasons = body && Array.isArray(body.issues) ? body.issues.map(function (issue) { return issue.message; }) : [];
-        throw new Error(reasons.length ? reasons.join(' ') : (body && body.error) || text || ('HTTP ' + reply.status));
+    return saveFetch('/api/admin/leadgen/dyn/r6-m02/part-looks?' + query, init).then(function (reply) {
+      if (!reply.ok) throw reply.status;
+      return reply.json().then(function (body) {
+        if (!body.funnels || !body.funnels[0] || !body.funnels[0].own || !body.funnels[0].revision) throw 0;
+        return body.funnels[0];
       });
     });
   }
-  function m02SectionRef() {
-    var found = ((window.location && window.location.pathname) || '').match(/\\/sections\\/([^/]+)\\/edit/);
-    return found ? decodeURIComponent(found[1]) : null;
-  }
-  function m02Funnels(quoteId) {
-    // With both, the route answers the quote's funnel only when it uses this section, else the funnels that do.
-    var query = [quoteId === null ? '' : 'quote=' + encodeURIComponent(quoteId), m02SectionRef() ? 'section=' + encodeURIComponent(m02SectionRef()) : '']
-      .filter(Boolean).join('&') || 'section=';
-    if (!m02Lists.has(query)) {
-      m02Lists.set(query, m02Request(query).then(function (body) { return body.funnels || []; }, function (error) {
-        m02Lists.delete(query);
-        throw error;
-      }));
-    }
-    return m02Lists.get(query);
+  function m02Funnels() {
+    return window.__LG_INSPECTOR__.funnelContext().then(function (row) {
+      if (!row) return [];
+      var query = 'quote=' + encodeURIComponent(row.quote_id) + '&funnel=' + encodeURIComponent(row.public_id);
+      if (!m02Lists.has(query)) {
+        m02Lists.set(query, m02Request(query).then(function (target) {
+          target.query = query;
+          return [target];
+        }, function (error) {
+          m02Lists.delete(query);
+          throw error;
+        }));
+      }
+      return m02Lists.get(query);
+    });
   }
   function m02Units(entry) {
     var shown = data.entries[entry];
@@ -111,7 +111,10 @@ registerInspectorWidget({
     if (on) { button.removeAttribute('disabled'); button.removeAttribute('title'); }
     else { button.setAttribute('disabled', ''); button.setAttribute('title', why); }
   }
-  function m02Note(view, text) { view.note.textContent = text; }
+  function m02Note(view, text) {
+    view.note.setAttribute('role', /^(Save |Not saved|Changed in another window|Could not load)/.test(text) ? 'alert' : 'status');
+    view.note.textContent = text;
+  }
   // What the box says before a press: why the button waits, or what it leaves alone.
   function m02Hint(view) {
     if (view.error) return 'Could not load the funnel. Reload the page.';
@@ -167,7 +170,7 @@ registerInspectorWidget({
     var view = slot.m02;
     if (view.loading || view.funnels || typeof fetch !== 'function') return;
     view.loading = true;
-    m02Funnels(view.quoteId).then(function (funnels) {
+    m02Funnels().then(function (funnels) {
       view.funnels = funnels;
       view.error = null;
       Array.prototype.slice.call(view.picker.querySelectorAll('option'), 1).forEach(function (option) {
@@ -179,7 +182,7 @@ registerInspectorWidget({
         option.textContent = funnel.name || ('Funnel ' + funnel.quote_id);
         view.picker.appendChild(option);
       });
-    }, function (error) { view.error = error.message; }).then(function () {
+    }, function () { view.error = 'Could not load the funnel. Reload the page.'; }).then(function () {
       view.loading = false;
       m02Show(slot);
     });
@@ -191,10 +194,16 @@ registerInspectorWidget({
     var node = selected && selected.question_id && view.record && selected.question_id === view.record.question_id ? selected : view.record;
     return node ? inspector.collect(node).record : null;
   }
-  function m02Use(slot, today) {
+  function m02Use(slot) {
     var view = slot.m02;
     var target = m02Target(view);
-    if (!target) return;
+    if (!target || target.saving) return;
+    var save = document.getElementById('lg-section-save');
+    var studio = window.__LG_INSPECTOR__.studio;
+    if (save && (!save.disabled || (studio && studio.sectionSaveBusy && studio.sectionSaveBusy()))) {
+      m02Show(slot, 'Save the section first, then use its look.');
+      return;
+    }
     var part = m02CurrentPart(view);
     var look = {};
     view.paths.forEach(function (path) {
@@ -206,21 +215,48 @@ registerInspectorWidget({
       return;
     }
     var kind = view.name.toLowerCase();
-    var press = window.__LG_INSPECTOR__.pressFunnelLook;
-    if (!today && press && press({ entry: view.entry, id: part.question_id, look: look, name: kind,
-      say: function (text) { m02Note(view, text); } }, function () { m02Use(slot, true); })) return;
+    var entry = view.entry;
+    function update(saved) {
+      target.looks = saved.looks;
+      target.own = saved.own;
+      target.revision = saved.revision;
+      target.pending = null;
+      m02Show(slot, 'Saved for the whole funnel.');
+    }
+    function check() {
+      return m02Request(target.query).then(function (saved) {
+        var pending = target.pending;
+        if (JSON.stringify(saved.own[pending.entry]) === JSON.stringify(pending.look)) {
+          update(saved);
+          return pending.entry === entry && JSON.stringify(pending.look) === JSON.stringify(look);
+        }
+        if (saved.revision !== target.revision) throw 412;
+        return false;
+      }, function () { throw 0; }); // A failed read says nothing about the preceding PUT.
+    }
     window.__studio.messages.confirmStep({ title: 'Use this look for every ' + kind + ' in ' + target.name + '?',
       body: 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
-      if (!yes) return;
+      if (!yes || target.saving) return;
+      target.saving = true;
       m02Note(view, 'Saving…');
-      m02Request('quote=' + encodeURIComponent(target.quote_id), {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entry: view.entry, look: look })
-      }).then(function (body) {
-        var saved = body.funnels && body.funnels[0];
-        if (saved) target.looks = saved.looks;
-        m02Show(slot, 'Saved for the whole funnel.');
-      }, function (error) { m02Note(view, 'Could not save. ' + error.message); });
+      var uncertain = 'Save not confirmed. Try again.';
+      (target.pending ? check() : Promise.resolve(false)).then(function (landed) {
+        if (landed) return;
+        target.pending = { entry: entry, look: look };
+        return m02Request(target.query, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entry: entry, look: look, revision: target.revision, previous: target.own[entry] || null })
+        }).then(update, function (status) {
+          if (status >= 400 && status < 500) throw status;
+          return check().then(function (stored) { if (!stored) throw 0; });
+        });
+      }).then(function () {
+        view.uncertain = false;
+      }, function (status) {
+        view.uncertain = !(status >= 400 && status < 500);
+        if (!view.uncertain) target.pending = null;
+        m02Show(slot, view.uncertain ? uncertain : status === 412 ? ${jsonForScriptTag(CHANGED_ELSEWHERE)} : 'Not saved. Try again.');
+      }).finally(function () { target.saving = false; });
     });
   }
   // FULL-U1 (sweep B1): the look paths this part can give back to the funnel default — never what makes it its kind
@@ -243,21 +279,23 @@ registerInspectorWidget({
     var own = paths.some(function (path) { return m02Read(current, path) !== undefined; });
     // Both sentences are made when they are shown, so a funnel that arrives after the press is named too.
     m02Load(slot);
-    if (!own) {
-      m02Show(slot, function () {
-        var follows = m02Follows(view);
-        return follows ? 'This part already follows ' + follows.replace(/,$/, '') + '.' : 'This part has no look of its own.';
-      });
-      return;
-    }
     var plan = m02Keeps[view.entry] || { keeps: [], items: {} };
-    window.__LG_INSPECTOR__.clearPaths(paths, plan.keeps);
-    var kept = view.units.filter(function (unit) {
+    var kept = (current ? view.units : []).filter(function (unit) {
       return !m02ResetPathsOf(unit.paths, plan.keeps, {}, current).length &&
         unit.paths.some(function (path) { return m02Read(current, path) !== undefined; });
     }).map(function (unit) { return unit.label.toLowerCase(); });
+    var needed = kept.length === 1 ? kept[0] : kept.length + ' settings it needs';
+    var except = kept.length ? ', except ' + needed : '';
+    if (!own) {
+      m02Show(slot, function () {
+        var follows = m02Follows(view);
+        if (!follows) return except ? 'Keeps ' + needed + '.' : 'This part has no look of its own.';
+        return 'This part already follows ' + follows.replace(/,$/, '') + except + '.';
+      });
+      return;
+    }
+    window.__LG_INSPECTOR__.clearPaths(paths, plan.keeps);
     view.record = m02CurrentPart(view);
-    var except = kept.length ? ', except ' + (kept.length === 1 ? kept[0] : kept.length + ' settings it needs') : '';
     m02Show(slot, function () {
       var follows = m02Follows(view);
       return (follows ? 'Follows ' + (except ? follows.replace(/,$/, '') + except : follows + ' now') : 'Reset' + except) + '. Save to keep it.';
@@ -291,7 +329,7 @@ registerInspectorWidget({
     populate: function (record, slot) {
       var view = slot.m02;
       view.record = record;
-      m02Show(slot, '');
+      m02Show(slot, view.uncertain ? undefined : '');
       m02LoadWhenShown(slot);
     },
     collect: function () {}

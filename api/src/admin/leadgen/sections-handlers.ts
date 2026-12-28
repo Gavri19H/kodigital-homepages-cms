@@ -2744,7 +2744,7 @@ async function loadPreviewLivePage(db: D1Database, funnel: LeadgenFunnelRow, var
       loadSharedPages(db, quote.id).catch(() => []),
       served === null ? [] : loadVariantPages(db, served.id),
       // No served version: the quote's own areas still give the counter (the preview-progress.ts -1 idiom).
-      resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: served?.id ?? -1 }),
+      resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: served?.id ?? -1 }, funnel.theme_json),
     ]);
     return { quote, funnel, served, dyn, pages: dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length) };
   } catch (error) {
@@ -3103,6 +3103,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // The canvas can echo the assigned theme as an explicit pick. Keep its funnel values in that case.
+    if (body.picture_editor === true && pickedThemeRecord && frame.themeRecord?.id === pickedThemeRecord.id && frame.composition) {
+      pickedThemeRecord = frame.themeRecord;
+      themeTokens = frame.composition.effectiveTokens;
+    }
     // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
     if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
@@ -3185,6 +3190,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // M02: opened from a funnel, the canvas draws that funnel's part looks as its visitors see them.
   let nodes = applyPartLooksToNodes(content.components as LeadgenComponentNode[],
     ((frame?.liveConfig as { dyn?: { quote?: Record<string, unknown> } } | null | undefined)?.dyn?.quote)?.part_looks);
+  const canvasParts = nodes !== content.components ? nodes : undefined;
   // The V2 Studio's separate events frame also boots the visitor checkout
   // pack. It must get an unsigned local answer even when no offer is available.
   const hasCheckout = inspector && body.runtime === true &&
@@ -3467,6 +3473,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
+      ...(canvasParts && { drawn_parts: canvasParts }),
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: (wantsLookVersion(c) ? onDemandFonts(renderDesign, [theme, frame.frameSource, frame.stored, nodes]) : "") + // the theme manager asks
         css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +

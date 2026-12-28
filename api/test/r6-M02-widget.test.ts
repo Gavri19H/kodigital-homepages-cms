@@ -60,19 +60,50 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
   const sectionUrl = "/api/admin/leadgen/sections/" + row!.public_id;
   let loadSection!: (columns: object) => void;
   const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
-  const looksUrl = "/api/admin/leadgen/dyn/r6-m02/part-looks?";
+  const api = "/api/admin/leadgen";
+  const looksUrl = api + "/dyn/r6-m02/part-looks?";
+  // The fixture has one funnel per quote. Keep the quote's defaults separate
+  // from the look saved for that particular funnel.
+  type Looks = Record<string, Record<string, unknown>>;
+  type Target = typeof walk & { looks: Looks };
+  const quotes = funnels as Target[];
+  const targets = quotes.map(quote => ({
+    ...quote, own: {} as Looks, revision: "1",
+    funnel_public_id: quote.quote_public_id.replace(/^lgq_/, "lgf_"),
+  }));
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === sectionUrl) return init?.method === "PATCH" ? studioPatchReply(row!.public_id, init) : sectionLoad;
+    const method = init?.method ?? "GET";
+    if (url === sectionUrl && init?.method === "PATCH") return studioPatchReply(row!.public_id, init);
+    if (method === "GET") {
+      if (url === sectionUrl) return sectionLoad;
+      if (url === sectionUrl + "/usage") return Response.json({ usage: {
+        variants: targets.map(({ quote_id, quote_public_id, funnel_public_id }) => ({ quote_id, quote_public_id, funnel_public_id })),
+      } });
+      for (const target of targets) {
+        const { quote_id, quote_public_id, name, funnel_public_id } = target;
+        const quoteUrl = api + "/quotes/" + quote_id;
+        const funnel = { public_id: funnel_public_id, quote_id, funnel_name: name, theme_json: {} };
+        if (url === quoteUrl) return Response.json({ id: quote_id, public_id: quote_public_id, quote_name: name, funnels: [funnel] });
+        if (url === quoteUrl + "/funnels") return Response.json({ items: [funnel] });
+      }
+    }
     if (url.startsWith(looksUrl)) {
       const query = new URLSearchParams(url.slice(looksUrl.length));
-      if (init?.method === "PUT") {
-        const quote = (funnels as { quote_id: number; looks: Record<string, unknown> }[])
-          .find(item => String(item.quote_id) === query.get("quote"))!;
-        const body = JSON.parse(String(init.body));
-        return Response.json({ funnels: [{ ...quote, looks: { ...quote.looks, [body.entry]: body.look } }] });
+      const selected = targets.filter(t =>
+        (!query.has("quote") || String(t.quote_id) === query.get("quote")) &&
+        (!query.has("funnel") || t.funnel_public_id === query.get("funnel")));
+      if (method === "GET") return Response.json({ funnels: selected });
+      if (init?.method === "PUT" && query.has("quote") && selected.length === 1) {
+        const target = selected[0]!;
+        const { entry, look } = JSON.parse(String(init.body));
+        const defaults = quotes.find(q => q.quote_id === target.quote_id)!.looks[entry];
+        target.own[entry] = look;
+        target.looks = { ...target.looks, [entry]: { ...defaults, ...look } };
+        target.revision = String(Number(target.revision) + 1);
+        return Response.json({ funnels: [target] });
       }
-      return Response.json({ funnels });
     }
+    console.error("Unexpected request", method, url);
     throw new Error("Unexpected request " + url);
   });
   const location = { search: quoteId === null ? "?inspector=2" : `?inspector=2&quote_id=${quoteId}`, href: "", reload: vi.fn(),

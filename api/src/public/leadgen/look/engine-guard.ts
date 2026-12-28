@@ -311,7 +311,7 @@ async function loadFunnel(db: D1Database, funnelId: number, baseline = true): Pr
       Promise.all(rows.map(async variant => {
         const [own, { dyn }] = await Promise.all([
           loadVariantPages(db, variant.id),
-          resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id }),
+          resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id }, funnel.theme_json),
         ]);
         return { variant, own, dyn };
       })),
@@ -338,7 +338,7 @@ async function servedVersionsRefusal(
       .map(id => loadVersion(env.DB, inputs, id)));
     const blanks = await Promise.all(edits.flatMap(edit => edit.blank === undefined ? [] : [edit.blank]).map(async variant =>
       ({ variant, own: [], dyn: (await resolveQuoteDyn(env.DB, inputs.settings,
-        { quoteId: inputs.quote.id, funnelId: inputs.funnel.id, variantId: variant.id })).dyn })));
+        { quoteId: inputs.quote.id, funnelId: inputs.funnel.id, variantId: variant.id }, inputs.funnel.theme_json)).dyn })));
     const kept = inputs.baseline ? [] : inputs.versions.filter(version => !edits.some(edit => edit.drop === version.variant.id));
     const served = [...kept, ...copies.filter((copy): copy is FunnelInputs["versions"][number] => copy !== null), ...blanks];
     // A funnel whose page cannot be built is not served: left out, as versionEngines leaves it out.
@@ -362,7 +362,7 @@ async function loadVersion(
   if (variant === null) return null;
   const [own, { dyn }] = await Promise.all([
     loadVariantPages(db, variant.id),
-    resolveQuoteDyn(db, inputs.settings, { quoteId: inputs.quote.id, funnelId: inputs.funnel.id, variantId: variant.id }),
+    resolveQuoteDyn(db, inputs.settings, { quoteId: inputs.quote.id, funnelId: inputs.funnel.id, variantId: variant.id }, inputs.funnel.theme_json),
   ]);
   return { variant, own, dyn };
 }
@@ -393,8 +393,11 @@ async function decide(
   }, design, themeRecord);
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const savedSettings = (change.quoteSettings ?? []).filter(saved => saved.quoteId === inputs.quote.id);
-  const dyn = savedSettings.length === 0 ? version.dyn : (await resolveQuoteDyn(stored.db, settingsAfter(inputs.settings, savedSettings),
-    { quoteId: inputs.quote.id, funnelId: funnel.id, variantId: variant.id })).dyn;
+  const sameLooks = funnel === inputs.funnel || JSON.stringify(jsonRecord(funnel.theme_json)?.part_looks)
+    === JSON.stringify(jsonRecord(inputs.funnel.theme_json)?.part_looks);
+  const dyn = savedSettings.length === 0 && sameLooks ? version.dyn : (await resolveQuoteDyn(stored.db,
+    settingsAfter(inputs.settings, savedSettings), { quoteId: inputs.quote.id, funnelId: funnel.id, variantId: variant.id },
+    funnel.theme_json)).dyn;
   // The page's public config, built as sections-handlers.ts previewLiveConfig builds it for the engine route.
   const config = buildPublicConfig({
     site_quote: { id: 0, site_id: "preview", quote_id: inputs.quote.id, enabled: 0, slug: null,

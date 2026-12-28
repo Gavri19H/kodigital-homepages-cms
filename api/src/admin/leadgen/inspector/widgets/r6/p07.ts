@@ -489,15 +489,15 @@ const canvasScript = `
           observer.observe(region, {childList: true});
         }
       }
-      if (region) undo.push(paint(edit, section.content.components || [], samples));
+      if (region) undo.push(paint(edit, region.drawnParts || section.content.components || [], samples));
       var review = document.querySelector('.studio-preview-canvas');
       var screen = document.querySelector('[data-preview-screen]');
       if (review && !review.p07Listening) {
         review.p07Listening = true;
         review.addEventListener('load', scheduleDraw);
       }
-      if (review && review.contentDocument && (!screen || !screen.value || screen.value === studio.state().public_id)) {
-        undo.push(paint(review.contentDocument, section.content.components || [], samples));
+      if (review && review.contentDocument && (review.mergedParts || !screen || !screen.value || screen.value === studio.state().public_id)) {
+        undo.push(paint(review.contentDocument, review.mergedParts || section.content.components || [], samples));
       }
     }
     function scheduleDraw() {

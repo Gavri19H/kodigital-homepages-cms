@@ -144,7 +144,7 @@ export const questionCanvasScript = `
     // Reading the section reports a change, and a change comes back here: read it only where a field is dressed.
     if (!canvas.querySelector('input[data-lg-input]')) return;
     var state=api.studio.draftSection ? api.studio.draftSection() : api.studio.state();
-    decorate(canvas,state && state.content && state.content.components);
+    decorate(canvas,canvas.drawnParts || (state && state.content && state.content.components));
   }
   function decorate(canvas, parts) {
     var byId = new Map();

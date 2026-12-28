@@ -1,4 +1,5 @@
 // M02 admin routes for the funnel looks (quote area "part_looks"), under /api/admin/leadgen/dyn/r6-m02/part-looks.
+//   GET/PUT ?quote=…&funnel=…   read merged defaults / replace one kind on this funnel, guarded by previous and revision
 //   GET ?quote=<id|public id>    the funnel and its looks
 //   GET ?quote=&section=         that funnel when it uses the section, else every funnel that does (W27, S-8327dc3d)
 //   GET ?section=<id|public id>  every funnel that uses the section (its screens, shared pages and pop-ups; ruling C-9)
@@ -10,8 +11,10 @@ import type { DynAdminRoute, DynIssue } from "../registry";
 import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
 import { idSelector, parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
 import { lookPaths, lookUnitsFor, type LookControl } from "./look-units";
-import { M02_ENTRY_SET, PART_LOOK_TYPES, PART_LOOKS_AREA, projectPartLooks, validatePartLooks } from "./looks";
+import { M02_ENTRY_SET, PART_LOOK_TYPES, PART_LOOKS_AREA, mergedLooks, projectPartLooks, validatePartLooks } from "./looks";
 import { defaultVisualProps, type VisualKind } from "../l6/visual-model";
+import { recordTag } from "../../../../admin/leadgen/record-etag";
+import type { LeadgenFunnelRow } from "../../../../admin/leadgen/db-types";
 import { sectionLookKind } from "./section-looks";
 
 declare module "hono" {
@@ -82,7 +85,7 @@ export function sampleNode(entry: string, look: Record<string, unknown> = {}): R
   const [head, predicates] = key.split("?") as [string, string | undefined];
   const [type, kind] = head.split(":") as [string, string | undefined];
   // What the type map does not say and the kind's own validator asks for.
-  const needs = entry === "part-iconlist" ? { role: "body" } : entry === "part-car" ? { vehicle_asks: "make" } : {};
+  const needs = entry === "part-divider" ? { variant: "line" } : entry === "part-iconlist" ? { role: "body" } : entry === "part-car" ? { vehicle_asks: "make" } : {};
   const node: Record<string, unknown> = { type, question_id: "q_m02_look_probe", props: kind ? defaultVisualProps(kind as VisualKind) : needs };
   for (const term of predicates ? predicates.split("&") : []) {
     const [field, value] = term.split("=") as [string, string | undefined];
@@ -179,10 +182,30 @@ export async function partLooksChangeIssues(was: Looks, next: Looks): Promise<Dy
 
 const CHANGED_MEANWHILE = "The funnel look changed in the meantime. Reload the page.";
 
+async function scopedLooks(db: D1Database, quote: string, funnel: string) {
+  const row = await quoteRow(db, quote);
+  if (!row) return null;
+  const target = await db.prepare("SELECT * FROM leadgen_funnels WHERE quote_id = ? AND public_id = ?")
+    .bind(row.quote_id, funnel).first<LeadgenFunnelRow>();
+  if (!target) return null;
+  const theme = target.theme_json == null ? {} : parseJsonColumn(target.theme_json);
+  if (!isPartLookRecord(theme)) return null;
+  const own = theme.part_looks ?? {};
+  if (!isPartLooksArea(own) || validatePartLooks(own).length) return null;
+  const base = funnelOf(row);
+  return { target, theme, own, base, view: { ...base, name: target.funnel_name || funnel,
+    funnel, revision: await recordTag(own), looks: mergedLooks(base.looks, own) ?? {}, own } };
+}
+
 export const partLooksGetRoute: DynAdminRoute = {
   lane: "r6-m02", method: "GET", path,
   async handler(c: AdminContext) {
     const quote = c.req.query("quote"), section = c.req.query("section");
+    const funnel = c.req.query("funnel");
+    if (funnel !== undefined) {
+      const scoped = await scopedLooks(c.env.DB, quote ?? "", funnel);
+      return scoped ? c.json({ funnels: [scoped.view] }) : c.json({ error: "Funnel not found" }, 404);
+    }
     if (section !== undefined) {
       const funnels = await funnelsUsingSection(c.env.DB, section);
       if (!funnels) return c.json({ error: "Section not found" }, 404);
@@ -232,17 +255,42 @@ export const partLooksPutRoute: DynAdminRoute = {
   lane: "r6-m02", method: "PUT", path,
   publicChange: { quoteId: async c => c.get("r6m02SavedQuoteId") ?? null },
   async handler(c: AdminContext) {
-    const row = await quoteRow(c.env.DB, c.req.query("quote") ?? "");
+    const quote = c.req.query("quote") ?? "", funnel = c.req.query("funnel");
+    const scoped = funnel === undefined ? null : await scopedLooks(c.env.DB, quote, funnel);
+    if (funnel !== undefined && !scoped) return c.json({ error: "Funnel not found" }, 404);
+    const row = scoped ? { ...scoped.view, json: JSON.stringify(scoped.own) } : await quoteRow(c.env.DB, quote);
     if (!row) return c.json({ error: "Funnel not found" }, 404);
     const body = await readJsonBody(c);
+    if (scoped) {
+      if (!body || "before" in body || "after" in body || typeof body.entry !== "string" || sectionLookKind(body.entry))
+        return c.json({ error: "Check the funnel look." }, 400);
+      if (body.revision !== scoped.view.revision || JSON.stringify(scoped.own[body.entry] ?? null) !== JSON.stringify(body.previous))
+        return c.json({ error: CHANGED_MEANWHILE }, 412);
+    }
     const asked = await askedLooks(c, row, body);
     if (asked instanceof Response) return asked;
     const { next, onlyOverRead } = asked;
-    const json = JSON.stringify(next);
-    // The stored bytes again: no write, no cache purge.
-    if (row.json === json) return c.json({ funnels: [funnelOf(row)] });
-    // Slice 3.1d: a save that would switch a funnel's engine is refused.
     const { engineSwitchRefusal } = await import("../../look/engine-guard");
+    if (scoped) {
+      const { target, theme, base } = scoped;
+      const looks = mergedLooks(base.looks, next);
+      if (!looks || validatePartLooks(next).length || validatePartLooks(looks).length)
+        return c.json({ error: "Check the funnel look." }, 400);
+      if (row.json !== JSON.stringify(next)) {
+        const theme_json = JSON.stringify({ ...theme, part_looks: next });
+        const refused = await engineSwitchRefusal(c.env, { funnels: [{ ...target, theme_json }] });
+        if (refused) return c.json(refused, 409);
+        const written = await c.env.DB.prepare(`UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch()
+          WHERE id = ? AND theme_json IS ?`).bind(theme_json, target.id, target.theme_json).run();
+        if (!written.meta.changes) return c.json({ error: CHANGED_MEANWHILE }, 412);
+        const { frameChange, frameVersion, refreshFunnelFrame } = await import("../../../../admin/leadgen/frame-handlers");
+        c.header("X-Frame-Change", JSON.stringify(frameChange(target, frameVersion(target.frame_config_json, theme_json))));
+        await refreshFunnelFrame(c, target);
+      }
+      return c.json({ funnels: [{ ...scoped.view, revision: await recordTag(next), own: next, looks }] });
+    }
+    const json = JSON.stringify(next);
+    if (row.json === json) return c.json({ funnels: [funnelOf(row)] });
     const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: row.quote_id, area: PART_LOOKS_AREA, json }] });
     if (refused) return c.json(refused, 409);
     // onlyOverRead: a save that landed after the read stays, so the write itself asks for the text that was read.

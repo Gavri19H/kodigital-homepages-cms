@@ -62,7 +62,7 @@ import {
 } from "./config-dto";
 import { ensureDynamicRegistered } from "./dynamic";
 import { dynConfigProjectors, dynQuoteAreas } from "./dynamic/registry";
-import { applyQuotePartLooks } from "./dynamic/r6-m02/looks";
+import { applyQuotePartLooks, mergedLooks, PART_LOOKS_AREA } from "./dynamic/r6-m02/looks";
 import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionContent } from "./components/content-schema";
 import { sectionLogoUrls, type LogoDimensions, type ShellLogoNode } from "./components/presets";
 import { COMPONENT_CATALOG } from "./components/registry";
@@ -2068,7 +2068,7 @@ async function resolvedBundle(
     routing_rules: routingRules,
   };
   const { dyn, popupIds, headerId } = await resolveQuoteDyn(db, quoteSettingsJson,
-    { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id });
+    { quoteId: quote.id, funnelId: funnel.id, variantId: variant.id }, funnel.theme_json);
   if (dyn !== undefined) {
     resolved.dyn = dyn;
     // M02: every part of a kind draws its funnel look where the part sets none (quote area part_looks).
@@ -2117,6 +2117,7 @@ export async function resolveQuoteDyn(
   db: D1Database,
   quoteSettingsJson: string | null | undefined,
   ids: { quoteId: number; funnelId: number; variantId: number },
+  themeJson?: string | null,
 ): Promise<{ dyn: Record<string, unknown> | undefined; popupIds: Set<string>; headerId?: string }> {
   const ctx = { db, ...ids };
   ensureDynamicRegistered();
@@ -2130,7 +2131,11 @@ export async function resolveQuoteDyn(
   const quoteFields: [string, unknown][] = [];
   let headerId: string | undefined;
   for (const def of areas) {
-    const value = parseDynamicJson(stored?.[def.area]);
+    let value = parseDynamicJson(stored?.[def.area]);
+    if (def.area === PART_LOOKS_AREA && themeJson) {
+      const own = (parseDynamicJson(themeJson) as { part_looks?: unknown } | null)?.part_looks;
+      if (own) value = mergedLooks(value, own);
+    }
     if (value === undefined) continue;
     const projected = def.project(value);
     if (!hasPublicDynamicValue(projected)) continue;

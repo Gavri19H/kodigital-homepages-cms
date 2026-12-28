@@ -1,0 +1,96 @@
+import { describe } from "vitest";
+import { FIND, find, trial, edit, panel, saveStyle, again, ask, reveal, action, reset, state, unchanged, section } from "./helpers/dyn-t334-page";
+import { byName, check, dot, toTop, settle } from "./helpers/dyn-t229-pieces";
+import { design } from "./helpers/dyn-t229-design";
+import { question, noteWindows, answer, focusBack } from "./helpers/dyn-t229-question";
+import { noteBreak } from "./helpers/cms-design";
+import { expect } from "vitest";
+
+for (const width of [390, 1280]) describe(width + "px", () => {
+  const entry = "part-button";
+  if (FIND) return find(entry, width);
+  trial("Design Layout Side panel One place Canvas Words Controls Look Minimal Phone and computer panel-style panel-names panel-ask-look " + width, entry, width, async r => {
+    const p = await edit(r);
+    noteWindows(p);
+    const root = '[data-insp-entry="part-button"]', area = p.locator(root).filter({visible:true}).first();
+    const wrong: string[] = [];
+    await toTop(area);
+    if (width === 390) await area.evaluate((e: any) => e.scrollIntoView({ block: "start" }));
+    await settle(p);
+    // Existing Button setting and fold share this title on the start version.
+    const style = await design(p, "panel-style", width, { root });
+    wrong.push(...style.filter(x => x !== "One place: position stands there 2 times"));
+    const tabs = ["Content", "Style", "Animation", "Show when"];
+    const side = async () => {
+      const buttons = area.locator("[data-insp-tab-btn]:visible");
+      const names = await buttons.allInnerTexts();
+      const top = await buttons.evaluateAll((es: any[]) => es.map(e => e.getBoundingClientRect().top));
+      return JSON.stringify(names) !== JSON.stringify(tabs) || Math.max(...top) - Math.min(...top) > 1 ? JSON.stringify({names,top}) : "";
+    };
+    const test = async (rule: string, sel: string, read: () => Promise<string>) => {
+      const actual = await read();
+      if (actual) wrong.push(rule + " " + actual);
+      const at = p.locator(sel).filter({visible:true}).first();
+      const old = await at.getAttribute("style");
+      const el = await at.elementHandle();
+      await el!.evaluate((e: any) => e.style.setProperty("display", "none", "important"));
+      await settle(p);
+      const red = await read();
+      await el!.evaluate((e: any, v) => v === null ? e.removeAttribute("style") : e.setAttribute("style",v), old);
+      await settle(p);
+      if (red && red !== actual) noteBreak(rule, "panel-style " + width + " hide " + sel, red);
+      else wrong.push("blind for " + rule);
+    };
+    await test("Side panel", '[data-insp-tab-btn="Animation"]', side);
+    const frame = "#lg-studio-canvas-frame";
+    await test("Layout", "#lg-section-save", async () => {
+      const [a,b,c] = await Promise.all(["[data-outline-current-section]", frame, panel].map(sel => p.locator(sel).first().boundingBox()));
+      const bar = await p.locator("[data-studio-topbar]").innerText();
+      return a && b && c && (width === 390 ? a.y < b.y && b.y < c.y : a.x < b.x && b.x < c.x) && /Save/.test(bar) ? "" : JSON.stringify({a,b,c,bar});
+    });
+    await test("Canvas", frame, async () => await p.locator(frame).isVisible() && await p.frameLocator(frame).getByText("Continue", { exact:true }).first().isVisible() ? "" : "no Continue in the frame");
+    await (await byName(area, "Content")).click(); await settle(p);
+    wrong.push(...await design(p, "panel-names", width, { root }));
+    await (await byName(area, "Style")).click();
+    await saveStyle(r, p, ["look", "Outline"]);
+    await again(r, p);
+    await ask(p);
+    const message = await question(p, { title: "Use this look for every button in this funnel?", line: "Parts with their own look keep it.", action: "Use" });
+    if (message) wrong.push(message);
+    wrong.push(...await design(p, "panel-ask-look", width));
+    expect(await answer(p, "Cancel")).toBe("");
+    expect(await focusBack(p, action(p))).toBe("");
+    check(!wrong.length, "Design " + width, wrong);
+  });
+  trial("T334.2 row 4 shared live section, cancel then Edit a copy", entry, width, async r => {
+    const p = await edit(r);
+    await saveStyle(r, p, ["look", "Outline"]);
+    await again(r, p);
+    await reveal(p);
+    await action(p, reset).click();
+    expect(await dot(p, true)).toBe("");
+    const original = await section(r), before = state(r);
+    const save = p.locator("#lg-section-save");
+    await save.click();
+    await p.locator("[data-insp-save-all]:visible").waitFor();
+    await (await byName(p, "Cancel")).click();
+    expect(await dot(p, true)).toBe("");
+    unchanged(r, before);
+    await save.click();
+    await p.locator("[data-insp-save-all]:visible").waitFor();
+    await p.getByRole("button", {name:"Edit a copy",exact:true}).last().click();
+    await settle(p);
+    const east = p.getByRole("button", {name:"Cover · East · A",exact:true});
+    const initial = p.url();
+    await east.click();
+    await p.waitForURL(u => u.href !== initial);
+    await p.locator("[data-outline-current-section]").first().waitFor();
+    await settle(p);
+    check(JSON.stringify(await section(r)) === JSON.stringify(original), "shared section retained", await section(r));
+    const copied = new URL(p.url()).pathname.split("/sections/")[1]?.split("/")[0];
+    check(copied && copied !== r.sections.first, "copy in East", p.url());
+    if (await p.locator(".studio-unsaved:visible").count()) await saveStyle(r,p);
+    const content = (await r.s.send("GET", "/sections/" + copied)).content_json;
+    check(JSON.stringify(content) !== JSON.stringify(original) && !JSON.stringify(content).includes("outline"), "copy follows theme", content);
+  });
+});

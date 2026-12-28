@@ -6782,11 +6782,11 @@ const PREVIEW_VIEWPORTS = ["desktop", "mobile"] as const;
 // R6-INT3: ONE read of the quote's saved dyn settings, projected by the live resolver's own resolveQuoteDyn —
 // both preview routes take the header counter (dyn.quote.progress.counter) and the dyn-page check from it.
 export async function readPreviewQuoteDyn(
-  db: D1Database, ids: { quoteId: number; funnelId: number; variantId: number },
+  db: D1Database, ids: { quoteId: number; funnelId: number; variantId: number }, themeJson?: string | null,
 ): Promise<Record<string, unknown> | undefined> {
   try {
     const bundle = await getBundleQuote(db, ids.quoteId);
-    return (await resolveQuoteDyn(db, bundle?.quote_settings_json, ids)).dyn;
+    return (await resolveQuoteDyn(db, bundle?.quote_settings_json, ids, themeJson)).dyn;
   } catch (error) {
     // Pre-0084 schemas have no area table (dynamic/l6/clone.ts:46).
     const missingTable = /no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i;
@@ -6966,7 +6966,10 @@ async function composedVariantPreviewResponse(
     const theme = parseJsonColumn(through ?? owner.funnel.theme_json ?? null);
     const looks = isRecord(theme) ? theme["looks"] : undefined;
     if (draftTheme === undefined) { if (through && isRecord(theme)) draftTheme = theme; }
-    else if (looks !== undefined && draftTheme?.["looks"] === undefined) draftTheme = { ...draftTheme, looks };
+    else {
+      if (looks !== undefined && draftTheme?.["looks"] === undefined) draftTheme = { ...draftTheme, looks };
+      if (isRecord(theme) && theme.part_looks !== undefined) draftTheme = { ...draftTheme, part_looks: theme.part_looks };
+    }
   }
 
   // R2 P3 BLOCKER FIX (leg 3 of 3): the SAME saved-template row the live serve
@@ -7084,7 +7087,7 @@ async function composedVariantPreviewResponse(
     sections.flatMap((s) => componentsOfContentJson(s.content_json)),
     { sample: true },
   );
-  const quoteDyn = await readPreviewQuoteDyn(c.env.DB, { quoteId: owner.quote.id, funnelId: owner.funnel.id, variantId: variant.id });
+  const quoteDyn = await readPreviewQuoteDyn(c.env.DB, { quoteId: owner.quote.id, funnelId: owner.funnel.id, variantId: variant.id }, owner.funnel.theme_json);
   const header = await loadPreviewHeader(c.env.DB, quoteDyn, sections);
   // M02: the composed preview draws the funnel's part looks (in-memory rows only).
   applyQuotePartLooks(sections.map(section => ({ section })), quoteDyn);

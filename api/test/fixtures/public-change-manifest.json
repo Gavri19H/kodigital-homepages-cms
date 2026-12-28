@@ -223,11 +223,11 @@
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4579)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4586)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4587)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4594)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
@@ -244,7 +244,7 @@
   },
   "POST /api/admin/leadgen/frame-template-records": {
     "effect": "none",
-    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1066)."
+    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1069)."
   },
   "DELETE /api/admin/leadgen/frame-template-records/:id": {
     "effect": "purges",
@@ -256,11 +256,11 @@
   },
   "PUT /api/admin/leadgen/frame-template-records/:id/default": {
     "effect": "none",
-    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1139)."
+    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1142)."
   },
   "POST /api/admin/leadgen/frame-template-records/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1111)."
+    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1114)."
   },
   "DELETE /api/admin/leadgen/funnels/:id": {
     "effect": "purges",
@@ -439,7 +439,7 @@
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2331, src/public/leadgen/config-dto.ts:965)."
+    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2336, src/public/leadgen/config-dto.ts:965)."
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
@@ -451,7 +451,7 @@
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4131)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4138)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",

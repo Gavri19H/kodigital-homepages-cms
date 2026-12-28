@@ -1,6 +1,6 @@
 // M02 — "Look for the whole funnel" (catalogue 0-shared.js STD.funnelLook, L1-G4-2 / L8b-07).
-// One funnel-level store: the quote area "part_looks" (leadgen_dyn_quote_settings, area = "part_looks"),
-// { "<catalogue part entry>": { "<stored part path>": value } }. Absent by default: no row until a person presses
+// The funnel’s theme_json.part_looks overrides the legacy quote area "part_looks" by kind. Both hold
+// { "<catalogue part entry>": { "<stored part path>": value } }. Absent by default: no entry until a person presses
 // "Use this look for every part of this kind". Every part of that kind in the funnel draws a stored value at each path
 // it does not set itself; a part that sets its own value there keeps it.
 // Leaf module (types only): imported by the visitor resolver path, the admin routes and the tests.
@@ -353,4 +353,44 @@ export function applyQuotePartLooks(
     const next = applyPartLooksToContentJson(section.content_json, looks);
     if (next !== section.content_json) section.content_json = next;
   }
+}
+
+// Older looks can store a group where another editor stores its individual paths.
+// Keep arrays and values outside the part path grammar together.
+function settings(entry: string, look: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  function add(path: string, value: unknown) {
+    // A group that represents one choice must still compete with its alternative paths.
+    if (isRecord(value) && unitOf(entry, path).length === 1) {
+      const keys = Object.keys(value);
+      if (keys.length && keys.every(key => PATH_RE.test(path + "." + key) && !key.includes(".") &&
+          key !== "__proto__" && value[key] != null)) {
+        for (const key of keys) add(path + "." + key, value[key]);
+        return;
+      }
+    }
+    out[path] = value;
+  }
+  for (const [path, value] of Object.entries(look)) add(path, value);
+  return out;
+}
+
+export function mergedLooks(base: unknown, overrides: unknown) {
+  const quote = projectPartLooks(base);
+  const own = projectPartLooks(overrides);
+  if (!own) return quote;
+  const result = { ...quote };
+  for (const [entry, look] of Object.entries(own)) {
+    const lower = quote?.[entry];
+    const next = settings(entry, look);
+    if (lower) {
+      const paths = Object.keys(next);
+      for (const [path, value] of Object.entries(settings(entry, lower))) {
+        if (paths.some(key => unitOf(entry, key).includes(path) || key.startsWith(path + ".") || path.startsWith(key + "."))) continue;
+        next[path] = value;
+      }
+    }
+    result[entry] = next;
+  }
+  return result;
 }

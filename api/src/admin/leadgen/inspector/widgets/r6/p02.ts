@@ -91,7 +91,7 @@ export const installMultiUnitCanvas = String.raw`(function (names, first, css, t
                     visit(branch[i].children);
             }
         }
-        visit(inspector.studio.draftSection().content.components);
+        visit(region.drawnParts || inspector.studio.draftSection().content.components);
         var doc = frame.contentDocument;
         var countryMatch = typeof navigator !== "undefined" && navigator.language ? navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i) : null;
         var country = countryMatch ? countryMatch[1] : undefined;
@@ -1507,7 +1507,7 @@ const binaryWidget: InspectorWidgetDef = {
       });
     }
     var draft = api.studio.draftSection();
-    indexParts(draft.content && draft.content.components);
+    indexParts(canvasRegion.drawnParts || (draft.content && draft.content.components));
     var doc = canvas.contentDocument;
     hosts.forEach(function (host) {
       var props = byId.get(host.getAttribute('data-question-id'));
