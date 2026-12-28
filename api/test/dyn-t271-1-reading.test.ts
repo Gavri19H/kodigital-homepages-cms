@@ -34,8 +34,9 @@ async function head(p: Page): Promise<Finding[]> {
 /** The page's message in the corner goes by itself: noted, waited for, then the page is measured. */
 async function quiet(c: Case, p: Page) { const all = p.locator("#toast-container > *").filter({ visible: true }); if (!await all.count()) return;
   c.note(`message in the corner: ${N(await all.allInnerTexts())}`); c.ok("the message in the corner still stands after 10 seconds", await wait(async () => !await all.count(), 10_000)); await settle(p); }
+/** How far the page reaches under the window is judged from its top alone, without the sentence (head). */
 function news(width: Width, before: Both, now: Partial<Both>, say?: string[]): string[] {
-  const all = [...new Set([...fresh(before.mid, now.mid ?? []), ...fresh(before.head, now.head ?? [])])], booked = BOOKED(width); if (say) for (const s of all.filter(booked)) say.push(`BOOKED ${s.slice(0, 170)}`);
+  const all = [...new Set([...fresh(before.mid, (now.mid ?? []).filter(f => !f.says.endsWith("under the window"))), ...fresh(before.head, now.head ?? [])])], booked = BOOKED(width); if (say) for (const s of all.filter(booked)) say.push(`BOOKED ${s.slice(0, 170)}`);
   return all.filter(s => !booked(s));
 }
 const rest = async (p: Page) => { await p.evaluate("document.activeElement?.blur?.()"); await p.mouse.move(2, 2); await settle(p); };
@@ -142,8 +143,8 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     c.is("the sentence at Save on top", seen, []); await picture(p, "lead-offer-sends");
     if (away) await toMiddle(p, ZIP); c.is("zip's Field label", [await h.kept(), await notWhole(h.label)], ["Here", ""]); if (away) await picture(p, "lead-offer-sends-here");
     c.is("lead-offer-sends: new after the press", news(width, before.sends, { mid, head: await head(p) }, say), []);
-    const key = await openReply(p); await toMiddle(p, KEY); await rest(p); const reply = await both(p); await sentences(p); const it = markOf(p, "reply"); await toMiddle(p, await it.count() ? '[data-t271="reply"]' : KEY); await rest(p);
-    c.is("the sentence in Reading the reply", await hear(p, "reply"), []); c.is("Partner key", [await key.inputValue(), await notWhole(key)], ["", ""]); await picture(p, "lead-offer-reply");
+    const key = await openReply(p); await toMiddle(p, KEY); await rest(p); const reply = await both(p); await toMiddle(p, KEY); c.is("Partner key", [await key.inputValue(), await notWhole(key)], ["", ""]); await sentences(p); const it = markOf(p, "reply"); await toMiddle(p, await it.count() ? '[data-t271="reply"]' : KEY); await rest(p);
+    c.is("the sentence in Reading the reply", await hear(p, "reply"), []); await picture(p, "lead-offer-reply");
     c.is("lead-offer-reply: new after the press", news(width, before.reply, reply, say), []);
   }));
 

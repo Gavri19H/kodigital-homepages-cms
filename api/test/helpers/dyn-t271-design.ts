@@ -1,4 +1,4 @@
-// T271, the design rules read from the page: copied by script and unchanged from dyn-t267-2-design.test.ts (its measuring and its plants).
+// T271, the design rules read from the page: copied by script from dyn-t267-2-design.test.ts (its measuring and its plants); changed: readTop, because on this page the body scrolls, not the window.
 import type { Page } from "playwright";
 import { judge, labels, twice, type Finding } from "./cms-design";
 import { OFFER, settle } from "./dyn-t253";
@@ -27,7 +27,7 @@ const flat = (f: Finding) => ({ rule: f.rule, says: f.says.replace(/\s+/g, " ") 
 export async function read(p: Page): Promise<Finding[]> { await settle(p);
   return [...await more(p), ...twice(await labels(p, "[data-builder]")), ...await judge(p, { root: "[data-builder]", tables: true, panelSpacing: true, fits: true })].map(flat); }
 export const toMiddle = async (p: Page, css: string) => { await p.locator(css).filter({ visible: true }).first().evaluate((e: any) => e.scrollIntoView({ block: "center", behavior: "instant" })); await settle(p); };
-export async function readTop(p: Page) { await p.evaluate(`scrollTo({ top: 0, left: 0, behavior: "instant" })`); return read(p); }
+export async function readTop(p: Page) { await p.evaluate(`for (const e of [document.scrollingElement, document.body]) e.scrollTo({ top: 0, left: 0, behavior: "instant" })`); return read(p); }
 
 export const lineOf = (f: Finding) => `${f.rule} | ${f.says}`, NUMBER = /#[0-9a-f]{3,8}\b|-?\d+(?:\.\d+)?/gi;
 const shape = (f: Finding) => lineOf(f).replace(NUMBER, m => m[0] === "#" ? m : "~"), numbers = (f: Finding) => (f.says.match(NUMBER) ?? []).filter(m => m[0] !== "#").map(Number);
