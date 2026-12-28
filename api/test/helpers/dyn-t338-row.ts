@@ -89,6 +89,9 @@ export class Placed extends Row {
       const own = this.at(id).filter({ visible: true }), word = (t: string) => own.getByText(t, { exact: true }).filter({ visible: true }).first();
       if (await word("Custom").count()) { await word("Custom").click(); await settle(this.p); done = await type(own) || await type(this.at(`part-${this.part}/style/exact-width`).filter({ visible: true })); }
       if (!done && await word("Small").count()) { await word("Small").click(); done = "Width Small"; }
+      // A Picture's Width is a list.
+      const list = own.locator("select").filter({ visible: true }).first();
+      if (!done && await list.count() && !await list.isDisabled() && (await list.locator("option").allTextContents()).some(o => o.trim() === "Small")) { await list.selectOption({ label: "Small" }); done = "Width Small, from the list"; }
     } else {
       await this.fold("Size");
       const own = this.look("size.width");
@@ -207,6 +210,9 @@ export const badge = (clean: Obj) => {
   b.content_json.components[1] = { ...text(c.question_id, "Free and private"), question_id: c.question_id, props: { role: "reassurance", text: "Free and private" } };
   return b;
 };
+
+/** The sample picture reaches the card's edges less a space of its own, so it has no room to move: a plain picture has a place to stand in. */
+export const plainPicture = (clean: Obj) => { const b = structuredClone(clean); delete b.content_json.components[1].props.dyn; return b; };
 
 /** The section of the part: alone, or beside a text in one row; `layout` is what was saved before. */
 export function body(part: string, form: Form, clean: Obj, layout: Obj = {}) {

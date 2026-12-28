@@ -1,7 +1,7 @@
 // T338, test C, part 1 and 2: Alignment with nothing stored, and every choice with the part in a row.
 // Case 5 is case 4's control on the same part: there the Title stands second in the row.
 import { isDeepStrictEqual } from "node:util";
-import { aligns, badge, body, differs, CASES, openWith, register, same, show, stands, STORED, WIDTHS, type Form, type Job, type Stand } from "./helpers/dyn-t338-row";
+import { aligns, badge, body, differs, CASES, openWith, plainPicture, register, same, show, stands, STORED, WIDTHS, type Form, type Job, type Stand } from "./helpers/dyn-t338-row";
 import type { Obj } from "./helpers/dyn-t226-page";
 
 const without = (c: Obj) => { const drop = (o: any): any => {
@@ -42,15 +42,16 @@ for (const [n, part, address] of CASES) {
 
 for (const width of WIDTHS) for (const [n, part, address] of CASES) {
   jobs.push({ name: `T338.1-${n} ${part}: in a row ${width}`, part, address, async run(r, say) {
-    await openWith(r, body(part, n === 5 ? "row, second" : "row", from(part, r.f.clean)));
+    await openWith(r, body(part, n === 5 ? "row, second" : "row", part === "picture" ? plainPicture(r.f.clean) : from(part, r.f.clean)));
     const choices = await r.choices();
     say.say(`choices offered ${choices.join(" / ")} (${r.seenAt})`);
-    // Does it fill its cell even when aligned? Then its own Width makes it narrower, once.
+    // Does it fill its cell even when aligned? Then its own Width makes it narrower, once. A Picture always, and it must have room then.
     if (choices.includes("Left")) {
       await r.pick("Left"); await r.save();
-      if (stands(await r.page(width))[0] === "no room") {
+      if (part === "picture" || stands(await r.page(width))[0] === "no room") {
         const done = await r.narrow(), s = await r.page(width);
-        say.say(`filled its cell; ${done || "no Width of its own to make it narrower"}; now ${stands(s)[0] === "no room" ? "it still fills its place" : "it has room"}: ${show(s)}`);
+        if (part === "picture") say.is(done && stands(s)[0] !== "no room", `narrower than its place ${width}`, "room to move", `${done || "no Width"}: ${show(s)}`);
+        else say.say(`filled its cell; ${done || "no Width of its own to make it narrower"}; now ${stands(s)[0] === "no room" ? "it still fills its place" : "it has room"}: ${show(s)}`);
       }
     }
     const start = without(await r.component());
