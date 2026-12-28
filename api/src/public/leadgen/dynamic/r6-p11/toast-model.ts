@@ -221,7 +221,7 @@ export function toastStyle(toast: AnswerToast, inline = toast.position === "inli
     const fg = ownColourInk(toast.bar_colour) ?? `var(--lg-dyn-ink-on-${toast.bar_colour},${fallback.fg})`;
     css.push(`--lg-dyn-toast-bg:${funnelColourCss(toast.bar_colour, fallback.bg)}`, `--lg-dyn-toast-fg:${fg}`);
   }
-  if (toast.icon_colour) css.push(`--lg-dyn-toast-icon:${funnelColourCss(toast.icon_colour, brand)}`, "gap:.75rem");
+  if (false && toast.icon_colour) css.push(`--lg-dyn-toast-icon:${funnelColourCss(toast.icon_colour, brand)}`, "gap:.75rem");
   if (toast.text_size_px) css.push(`font-size:${toast.text_size_px}px`);
   if (toast.corners) css.push(`--lg-dyn-toast-radius:${TOAST_RADIUS[toast.corners]}`);
   if (toast.width) {
