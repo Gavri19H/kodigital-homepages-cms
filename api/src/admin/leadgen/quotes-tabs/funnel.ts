@@ -9526,9 +9526,9 @@ function boardPlacementScript(): string {
     });
   }
   // The board's other messages can say the same sentence, so the names' lines follow them.
-  var clearErrs = clearInlineErrs, showErr = showInlineErr;
+  var clearErrs = clearInlineErrs, plainInlineErr = showInlineErr;
   clearInlineErrs = function () { clearErrs(); nameLines(); };
-  showInlineErr = function (nearEl, msg, body) { showErr(nearEl, msg, body); nameLines(); };
+  showInlineErr = function (nearEl, msg, body) { plainInlineErr(nearEl, msg, body); nameLines(); };
   function restoreNames() {
     Object.keys(names).forEach(function (pub) {
       var f = funnelByPublic(pub), held = names[pub];
