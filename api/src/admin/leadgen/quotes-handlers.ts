@@ -202,6 +202,7 @@ import type {
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
 import { getActiveFunnelsForQuote, getBundleQuote, resolveQuoteDyn, selectQuoteEntryFunnel, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { tabletColumnsCss } from "../../public/leadgen/dynamic/r6-p07";
 import { funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
@@ -6222,7 +6223,7 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
     preview: {
       // The board's Preview tab runs no client script: answer-layout and
       // answer-media rules ride here ("" when no part uses them).
-      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat(), classic, previewDesign),
+      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat(), classic, previewDesign) + tabletColumnsCss(inner),
       desktop: wrap("desktop", design.header.contentMaxWidth),
       mobile: wrap("mobile", design.breakpoints.mobileMax),
       section_count: resolved.sections.length,
@@ -6673,6 +6674,8 @@ export function renderComposedVariantPreview(
     );
   };
 
+  const drawnPage = (html: string) => ({ css: css + tabletColumnsCss(html), html });
+
   // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
   const pageMargin = dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true as const };
   if (input.mode === "frame") {
@@ -6696,8 +6699,7 @@ export function renderComposedVariantPreview(
         flow: { screens: screens.map(({ section, header, logo, logo_align, back_button, counter_number }) =>
           ({ section, header, logo, logo_align, back_button, counter_number })) },
       } }),
-      css,
-      html: renderBody(LG_SLOT_PLACEHOLDER_HTML, 1),
+      ...drawnPage(renderBody(LG_SLOT_PLACEHOLDER_HTML, 1)),
       section_count: input.sections.length,
       config,
       ...(composition ? { playFrame: true } : {}),
@@ -6731,8 +6733,7 @@ export function renderComposedVariantPreview(
         Math.max(input.sections.length, 1),
       );
       return {
-        css,
-        html: renderBody(toggleVisibleSection(allSectionsHtml, input.sections, step - 1), step),
+        ...drawnPage(renderBody(toggleVisibleSection(allSectionsHtml, input.sections, step - 1), step)),
         page: step,
         section_count: input.sections.length,
         config,
@@ -6740,11 +6741,11 @@ export function renderComposedVariantPreview(
     }
     // One composed document per Section: section k visible, progress at step
     // k of N — the §4.1 "step through all slides" mode.
+    const pages = input.sections.map((_, index) =>
+      renderBody(toggleVisibleSection(allSectionsHtml, input.sections, index), index + 1));
     return {
-      css,
-      pages: input.sections.map((_, index) =>
-        renderBody(toggleVisibleSection(allSectionsHtml, input.sections, index), index + 1),
-      ),
+      css: css + tabletColumnsCss(pages[0] ?? ""),
+      pages,
       section_count: input.sections.length,
       config,
     };
@@ -6759,8 +6760,7 @@ export function renderComposedVariantPreview(
     Math.max(input.sections.length - 1, 0),
   );
   return {
-    css,
-    html: renderBody(toggleVisibleSection(allSectionsHtml, input.sections, index), index + 1),
+    ...drawnPage(renderBody(toggleVisibleSection(allSectionsHtml, input.sections, index), index + 1)),
     section_count: input.sections.length,
     config,
     ...pageMargin,

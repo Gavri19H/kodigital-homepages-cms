@@ -68,6 +68,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 import { resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
 import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
 import { readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/designs/theme-display";
+import { tabletColumnsCss } from "../../public/leadgen/dynamic/r6-p07";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
 } from "../../public/leadgen/designs/theme-dyn";
@@ -3485,7 +3486,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (inspector && frame.composition !== null ? logoHintCss : ""),
+        (inspector && frame.composition !== null ? logoHintCss : "") + (at.place === "canvas" ? "" : tabletColumnsCss(drawn)),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,
@@ -3535,7 +3536,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         : undefined) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
-        ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn) : ""),
+        ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn) : "") +
+      (at.place === "canvas" ? "" : tabletColumnsCss(rendered)),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,

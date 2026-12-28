@@ -25,9 +25,12 @@ export const bindings: Record<ControlId, Binding> = {
     ],
   },
   // content-schema.ts:2005–2007 accepts integer counts. presets.ts:5419–5421 supplies the breakpoints' defaults.
-  "part-grid/style/columns-on-tablets": existing("GridContainer", "props.columnsTablet", {
-    absentOption: "2", valueMap: choices({ "1": 1, "2": 2, "3": 3, "4": 4 }),
-  }),
+  // No page ever drew props.columnsTablet, so saved Grids keep the desktop number on tablets until this is pressed.
+  "part-grid/style/columns-on-tablets": {
+    ...existing("GridContainer", "props.dyn.tablet_columns", {
+      valueMap: choices({ "1": 1, "2": 2, "3": 3, "4": 4 }),
+    }), key: "KR6-P07-04", absentFrom: { path: "props.columnsDesktop", missing: 3 }, pruneEmpty: true,
+  },
   "part-grid/style/columns-on-desktop": existing("GridContainer", "props.columnsDesktop", {
     absentOption: "3", valueMap: choices({ "2": 2, "3": 3, "4": 4, "5": 5 }),
   }),

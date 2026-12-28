@@ -68,7 +68,30 @@ const displayDetails: DynOptionGroupDef = {
   },
 };
 
+const isTabletColumns = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 4;
+
+// Tiles per row from 481 to 1023 px. Only a Grid that holds the key gets the attribute and the rule: every other page stays as it is.
+const tabletColumns: DynOptionGroupDef = {
+  lane: "r6-p07", key: "tablet_columns", forTypes: ["GridContainer"], packs: [],
+  validate: value => isTabletColumns(value) ? []
+    : [{ path: "", code: "invalid_tablet_columns", message: "Choose 1 to 4 columns on tablets." }],
+  project: value => isTabletColumns(value) ? value : undefined,
+  serverAttrs(value): Record<string, string> {
+    return isTabletColumns(value) ? { "data-lg-tablet-cols": String(value), style: `--lg-tablet-cols:${value}` } : {};
+  },
+};
+
+/** The page's one rule for such Grids, for the style sheet of a visitor's page, Preview and Play; "" for every other page.
+ * Never a part beside or in the Grid, which would move its neighbours; never on the canvas, which draws Phone and Desktop. */
+export function tabletColumnsCss(html: string): string {
+  if (!html.includes(" data-lg-tablet-cols=")) return "";
+  const grid = (sizing: string, track: string) => `.lg-grid-container[data-lg-tablet-cols][data-sizing="${sizing}"]` +
+    `{grid-template-columns:repeat(var(--lg-tablet-cols),${track})!important}`;
+  return `@media(min-width:481px) and (max-width:1023px){${grid("equal", "minmax(0,1fr)")}${grid("auto", "auto")}}`;
+}
+
 export function register(): void {
   registerDynOptionGroup(displayDetails);
+  registerDynOptionGroup(tabletColumns);
   extendDynOptionGroupTypes("r6-p07", displayDetails.key, L3_CONTAINER_TYPES.filter(type => type !== "Stack"));
 }
