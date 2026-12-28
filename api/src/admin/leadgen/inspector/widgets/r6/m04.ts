@@ -57,7 +57,7 @@ registerInspectorWidget({
     return found;
   }
   function m04Paint(slot) {
-    var caption = m04Caption(slot.m04Value);
+    var caption = slot.m04Typed ? null : m04Caption(slot.m04Value);
     Array.prototype.forEach.call(slot.querySelectorAll('[data-insp-option]'), function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === caption));
     });
@@ -68,12 +68,13 @@ registerInspectorWidget({
     var text = '';
     if (caption === M04_CUSTOM) text = value.custom_px + ' px. Drag the bottom edge of the part on the canvas to change it.';
     else if (slot.m04Hint) text = 'Drag the bottom edge of the part on the canvas.';
-    else if (caption === null) text = 'Kept: ' + JSON.stringify(value) + '. Pick a height to replace it.';
+    else if (caption === null && !slot.m04Typed) text = 'Kept: ' + JSON.stringify(value) + '. Pick a height to replace it.';
     note.textContent = text;
     note.hidden = !text;
   }
   function m04Edit(slot, value) {
-    if (JSON.stringify(value) === JSON.stringify(slot.m04Value)) return false;
+    if (!slot.m04Typed && JSON.stringify(value) === JSON.stringify(slot.m04Value)) return false;
+    slot.m04Typed = false;
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);
     slot.m04Hint = false;
     m04Paint(slot);
@@ -81,6 +82,7 @@ registerInspectorWidget({
     m04Siblings(slot).forEach(function (other) {
       other.m04Value = slot.m04Value === undefined ? undefined : cloneRecord(slot.m04Value);
       other.m04Hint = false;
+      other.m04Typed = false;
       m04Paint(other);
     });
     return true;
@@ -321,6 +323,8 @@ registerInspectorWidget({
       var size = m04Size(record);
       slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
       slot.m04Hint = false;
+      // T320.2: an exact height typed beside it is what is drawn; then no name is on.
+      slot.m04Typed = sizeTyped(record, ctx.controlId);
       m04Paint(slot);
     },
     collect: function (scratch, slot) {

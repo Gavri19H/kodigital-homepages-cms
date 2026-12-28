@@ -33,7 +33,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource, type StoredLooks } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, sameSize, type OldFieldSource, type StoredLooks } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -450,7 +450,16 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
   const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
   const seen = new Set<string>();
+  // T320.2: an older size without a look value goes when its number is typed, or when the other half of its pair is chosen.
+  const typed = (row: MapRow) => (row.draws ?? row.look).some(key => touched({ role: row.role, key }));
+  const sizeReplaced = (row: MapRow) => rows.some(other => sameSize(row, other) && typed(other)
+    || sameSize(other, row) && (other === edited || typed(row)));
   for (const row of rows) {
+    if (row.kind !== "look" && scope === "part" && row.draws && sizeReplaced(row)) {
+      const path = row.binding.path;
+      if (path && holds(records.node, path)) clear.push({ owner: "part", path, control: row.control });
+      continue;
+    }
     if (row.kind !== "look" || !held(row, scope)) continue;
     const destinations = rowDestinations(row);
     // Other controls can read the same leaf. Compare all their roles before and after the clear.
@@ -639,6 +648,19 @@ export function lookSavePlanner(deps: {
         const items = Object.fromEntries(members.map(({ index: i }) => [i, !patch || Object.hasOwn(patch, i)
           ? patch?.[i] : isObj(prior) ? prior[i] : undefined]).filter(([, v]) => v != null));
         changes[key] = Object.keys(items).length ? { items } : null;
+      }
+    }
+
+    // T320.2: a typed height takes the place of the whole named one, with the inner space that came with the name; a name takes the number's.
+    if (scope === "part") for (const name of rows) for (const exact of name.kind === "look" && name.look_kind === "preset" ? rows : []) {
+      const key = (exact.draws ?? exact.look)[0], changes = looks[name.role], held = parseObj(stored[name.role]);
+      if (!key || name.look.length < 2 || !changes || !sameSize(name, exact)) continue;
+      if (name === row) {
+        if (Object.hasOwn(held, key) && !Object.hasOwn(changes, key)) changes[key] = null;
+      } else if (Object.hasOwn(changes, key)) {
+        const old = oldFieldOf(name, records.node)?.look;
+        const option = old ?? Object.values(name.options).find(values => name.look.every(k => held[k] === values[k]));
+        for (const k of option ? name.look : []) if (!Object.hasOwn(changes, k) && (old || held[k] === option![k])) changes[k] = null;
       }
     }
 
