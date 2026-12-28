@@ -80,7 +80,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   form.addEventListener('change',change);
   form.addEventListener('lg:rules-builder-change',function () { identifyConditions(); refresh(); });
   // Sent, and no answer came: the next press reads the rule first.
-  var sent = null;
+  var sent = null, elsewhere = false;
   function done(publicId) {
     if (!publicId) { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
     var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
@@ -92,6 +92,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   function lost() { say('Save not confirmed. Try again.'); }
   function write(method, body) {
     if (busy) return;
+    if (elsewhere) { say('${CHANGED_ELSEWHERE}'); return; }
     if (!sent || !id) { send(method, body); return; }
     busy = true; form.inert = true; status.textContent = 'Saving…';
     fetch(url, {credentials:'same-origin', cache:'no-store'}).then(function (reply) {
@@ -137,7 +138,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
         done(method === 'DELETE' ? '' : result.public_id);
       }).catch(function () {
         if (answer < 400 || answer >= 500) { lost(); return; }
-        sent = null;
+        sent = null; elsewhere = answer === 412;
         say(answer === 412 ? '${CHANGED_ELSEWHERE}' : 'Not saved. Try again.');
       });
   }
