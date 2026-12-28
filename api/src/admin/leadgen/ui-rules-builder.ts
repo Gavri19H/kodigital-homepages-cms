@@ -4278,6 +4278,10 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // What a press without an answer wanted, { pub, status } or { pub, rule, had } for a copy: asked waits for the reading, said is the one the line speaks of,
   // copied holds each rule's Duplicate the line spoke of until that rule's next Duplicate.
   var asked = [], said = null, copied = {};
+  // Every copy whose answer arrived: never taken for a lost one, also not of a rule with the same values.
+  var answered = {};
+  // The newest Disable, Enable or Delete at each rule: a press that waits for a reading is dropped when it isn't this one. A new object with every variant picked.
+  var pressed = {};
   var confirmStep = ${confirmEs5};
 ` : ""}
   var quoteSel = byId('lg-frr-quote');
@@ -4441,10 +4445,14 @@ ${allowFallback ? `  // After every change of a picker, by hand or by the link: 
   }
   function onVariantChange() {
     ${allowFallback ? "unread = false; " : ""}showTopError('');
-    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; asked = []; listed = false; picked();" : ""}
+    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; asked = []; listed = false; picked();\n    var visit = pressed = {}, variant = currentVariantPub, before = Object.assign({}, copied);" : ""}
     if (currentVariantPub === '') { showBody(false); return; }
     loadVariantFields(currentVariantPub, function () {});
-    refetchRules();
+    refetchRules()${allowFallback ? `.then(function (items) {
+      // A fresh start: a lost copy that stands in this list is seen, so the rule's next Duplicate is one on purpose.
+      if (!items || visit !== pressed || variant !== currentVariantPub) { return; }
+      for (var pub in before) { if (copied[pub] === before[pub] && ruleIn(items, pub) && took(before[pub], items)) { delete copied[pub]; } }
+    })` : ""};
   }
   if (quoteSel) { quoteSel.addEventListener('change', onQuoteChange); }
   if (funnelSel) { funnelSel.addEventListener('change', onFunnelChange); }
@@ -4562,7 +4570,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     var rule = ruleIn(items, want.pub);
     if (want.had) {
       return [want.rule, rule].some(function (from) {
-        return !!from && !!storedRule(items, { had: want.had, sent: JSON.stringify(Object.assign({}, from, { rule_name: from.rule_name ? from.rule_name + ' (copy)' : '' })) });
+        return !!from && !!storedRule(items, { had: Object.assign({}, want.had, answered), sent: JSON.stringify(Object.assign({}, from, { rule_name: from.rule_name ? from.rule_name + ' (copy)' : '' })) });
       });
     }
     return want.status ? !!rule && (rule.status === 'disabled') === (want.status === 'disabled') : !rule;
@@ -4587,10 +4595,12 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   }
   // A press on a row whose list couldn't be read: read, then do what is still to do, with the fresh revision. Edit only reads.
   function pressUnread(rule, button) {
-    var pub = rule.public_id, variant = currentVariantPub;
+    var pub = rule.public_id, variant = currentVariantPub, visit = pressed;
+    if (!hasAttr(button, 'data-frr-edit')) { pressed[pub] = {}; }
+    var press = pressed[pub];
     rowBusy[pub] = 'reading';
     readFirst().then(function (items) {
-      if (!items || variant !== currentVariantPub || rowBusy[pub] === true) { return; }
+      if (!items || variant !== currentVariantPub || visit !== pressed || press !== pressed[pub] || rowBusy[pub] === true) { return; }
       var now = ruleIn(items, pub);
       if (!now) { if (said && said.pub === pub) { refuseRow(pub); } return; }
       delete rowBusy[pub];
@@ -4777,7 +4787,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       if (!tr) { return; }
       var pub = tr.getAttribute('data-rule-public-id');
       var rule = ruleByPub(pub);
-      if (!rule) { return; }${allowFallback ? "\n      if (hasAttr(ev.target, 'type')) { ev.target.focus({ preventScroll: true }); } // not every browser does it for a mouse\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { pressUnread(rule, ev.target); } return; }" : ""}
+      if (!rule) { return; }${allowFallback ? "\n      if (hasAttr(ev.target, 'type')) { ev.target.focus({ preventScroll: true }); } // not every browser does it for a mouse\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { pressUnread(rule, ev.target); } return; }\n      if (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-delete')) { pressed[pub] = {}; }" : ""}
       if (hasAttr(ev.target, 'data-frr-edit')) { openModal(rule); return; }
       if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(${allowFallback ? "rule" : "pub"}); return; }
       if (hasAttr(ev.target, 'data-frr-toggle')) { toggleRule(rule); return; }
@@ -4807,7 +4817,7 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
       .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
       .then(function (body) {
         var refused = status >= 400 && status < 500, lost = !refused && (status < 200 || status >= 300 || !body);
-        if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = true; }
+        if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
         if (variant !== currentVariantPub) { return; } // never over another variant's list
         if (lost) { asked.push(want); } else if (refused) { refuseTop(NOT_SAVED); }
         if (!refused || status === 404) { return refetchRules(); }
