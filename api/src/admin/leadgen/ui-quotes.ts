@@ -947,7 +947,16 @@ function publishControls(status: string, activation: ActivationBody | null, orig
     const pressed = value === status;
     return `<button type="button" class="btn btn-sm ${pressed ? "btn-primary" : "btn-outline"}" data-publish-status="${value}" aria-pressed="${pressed}">${label}</button>`;
   }).join("");
-  return `
+  // The new page asks in the look of its other questions; reviewSiteSave writes the title and the lines.
+  const question = builder ? `
+  <section id="lg-publish-confirm" class="card" aria-labelledby="lg-publish-confirm-title" hidden>
+    <h3 id="lg-publish-confirm-title">Publish this funnel?</h3>
+    <ul data-publish-changes></ul>
+    <div data-publish-answers>
+      <button type="button" class="btn btn-outline" data-publish-cancel>Cancel</button>
+      <button type="button" class="btn btn-primary" data-publish-anyway>Publish anyway</button>
+    </div>
+  </section>` : `
   <section id="lg-publish-confirm" class="card" style="border-color:var(--c-warning)" aria-labelledby="lg-publish-confirm-title" hidden>
     <h3 id="lg-publish-confirm-title">Before publishing this live funnel</h3>
     <ul data-publish-changes></ul>
@@ -955,7 +964,8 @@ function publishControls(status: string, activation: ActivationBody | null, orig
       <button type="button" class="btn btn-primary" data-publish-anyway>Publish anyway</button>
       <button type="button" class="btn btn-outline" data-publish-cancel>Cancel</button>
     </div>
-  </section>
+  </section>`;
+  return `${question}
   <section class="card"><h3>Status</h3>
     <div class="form-group"><span class="form-label">Check</span>
       <div id="lg-publish-check"><output>${check}</output>

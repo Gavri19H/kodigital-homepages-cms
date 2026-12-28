@@ -8677,14 +8677,17 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
-    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
+${inspectorHost ? `    var changes = [address];
+    if (publishStatus() === 'archived') changes.push(title + ' becomes Active again');
+    if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Analytics ID removed');
+` : `    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
     if (publishStatus() === 'archived') changes.unshift('Reactivate ' + title + '.');
     if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Remove the Analytics ID for this site.');
-    // L1's check projects liveChangeRows at activation.check.live_change.*.
+`}    // L1's check projects liveChangeRows at activation.check.live_change.*.
     Array.prototype.forEach.call(byId('lg-preflight-panel').querySelectorAll('[data-problem-severity="warning"]'), function (problem) {
       var path = problem.getAttribute('data-problem-path');
       if (path.indexOf('activation.check.live_change.') !== 0) return;
-      var message = problem.querySelector('.lg-problem-msg').textContent;
+      var message = problem.querySelector('${inspectorHost ? "[data-check-said]" : ".lg-problem-msg"}').textContent;
       var sectionPrefix = 'activation.check.live_change.section.';
       if (path.indexOf(sectionPrefix) === 0 && message.indexOf('This section ') === 0) {
         var section = root.querySelector('[data-lib-card][data-section-public-id="' + publishSafeId(path.slice(sectionPrefix.length)) + '"]');
@@ -8693,7 +8696,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
       changes.push(message);
     });
     var card = byId('lg-publish-confirm');
-    var list = card.querySelector('[data-publish-changes]');
+${inspectorHost ? "    var question = byId('lg-publish-confirm-title');\n    if (question) question.textContent = 'Publish ' + title + ' on ' + site.name + '?';\n" : ""}    var list = card.querySelector('[data-publish-changes]');
     clearChildren(list);
     changes.forEach(function (message) {
       var item = document.createElement('li');

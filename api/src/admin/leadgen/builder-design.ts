@@ -1515,6 +1515,19 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-check-unavailable]{color:#C0392B;font-weight:600}
   & button[data-check-fix]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
 }
+/* T280: Launch, Live funnel: the question before publishing, or the one line that says how to get it. */
+[data-builder] #lg-quote-editor #lg-publish-confirm{
+  box-sizing:border-box;max-width:660px;padding:12px;border-color:#E1E6EE;color:var(--a-ink);
+  & h3{margin:0;color:inherit;font:700 13px/1.45 var(--a-font);overflow-wrap:break-word}
+  & ul{margin:4px 0 12px;padding:0;list-style:none}
+  & li{margin:0;padding:2px 0;font:400 11.5px/17px var(--a-font);overflow-wrap:anywhere}
+  & [data-publish-answers]{display:flex;justify-content:flex-end;gap:6px}
+  & [data-publish-answers]>button{flex:none;width:auto;min-height:0;margin:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
+  & [data-publish-cancel]{background:#fff;color:var(--a-navy)}
+  & [data-publish-anyway]{border-color:var(--a-navy);background:var(--a-navy);color:#fff}
+}
+[data-builder] #lg-quote-editor [data-publish-empty]{margin:0;color:var(--a-muted);font:400 11.5px/17px var(--a-font)}
+[data-builder] #lg-quote-editor :has(>#lg-publish-confirm:not([hidden]))>[data-publish-empty]{display:none}
 /* T127 */
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-inspector-panel>h3{display:flex;align-items:center;gap:7px;margin:6px 0 9px;font:700 12.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-tpl2-right h3>.lg-tpl-icon{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:11.5px}

@@ -23,7 +23,7 @@ registerInspectorWidget({
       analytics: existing("[data-publish-analytics]"),
       branding: existing("[data-publish-branding]"),
       "site-settings": existing("[data-publish-settings-link]"),
-      then: existing("#lg-publish-confirm"),
+      then: { ...existing("#lg-publish-confirm"), populate: "populatePublishQuestion", fill: ["slot"] },
       check: existing("#lg-publish-check"),
       status: existing("#lg-publish-status"),
     },
@@ -43,5 +43,16 @@ export const publishFieldsScript = `
     var panel = document.querySelector('[data-panel="activation"]');
     var publish = document.getElementById('lg-publish-goto');
     if (publish && panel && !panel.classList.contains('active')) publish.click();
+  }
+  // Live funnel holds the question before publishing. The style hides this line while the question stands.
+  function populatePublishQuestion(slot) {
+    if (slot.inspectorPublishEmpty) return;
+    var control = slot.closest('[data-insp-control]');
+    var label = control && control.querySelector('.form-label');
+    if (label) label.hidden = true;
+    var line = slot.inspectorPublishEmpty = document.createElement('p');
+    line.setAttribute('data-publish-empty', '');
+    line.textContent = 'Save a site to publish.';
+    slot.appendChild(line);
   }
 `;
