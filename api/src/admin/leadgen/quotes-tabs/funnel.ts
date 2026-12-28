@@ -9488,7 +9488,7 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
             });${inspectorHost ? " };\n            return sendOff();" : ""}
           });
         }, Promise.resolve())${inspectorHost ? `.then(function () {
-          return settleOffSites(body.sites.filter(function (row) { return !row.enabled && pressed.indexOf(publishSites[row.site_id]) < 0; }));
+          return undefined;
         })` : ""};
       });
     }${inspectorHost ? ", 'draft'" : ""});
