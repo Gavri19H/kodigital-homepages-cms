@@ -17,6 +17,7 @@ class ShownAtOnce {
   observe() { this.cb([{ isIntersecting: true }]); }
   disconnect() {}
 }
+import { supportQuestions } from "./helpers/s0-mini-question";
 import { miniDocument } from "./helpers/mini-dom";
 
 const snapshot = new URL("./fixtures/prod-config-fixture/leadgen_sections.json", import.meta.url);
@@ -55,8 +56,21 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
   const html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 0,
     required_missing_total: 0, required_mapped_total: 0 }, "", false, 0, false, [],
   { live: true, sectionPublicId: row!.public_id, quoteId });
-  const document = miniDocument(html + '<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">'
+  const document = miniDocument("<body>" + html + '<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">'
     + JSON.stringify(blob).replace(/</g, "\\u003c") + "</script>");
+  Object.assign(document, { activeElement: document.body });
+  for (const panel of document.querySelectorAll("[data-insp-entry]")) {
+    Object.assign(panel, { contains: (node: typeof panel) => node === panel || panel.all().includes(node) });
+  }
+  const questions = supportQuestions(document);
+  function confirmUse() {
+    expect(questions).toHaveLength(1);
+    const dialog = questions[0]!;
+    expect(dialog.hasAttribute("open")).toBe(true);
+    const use = dialog.querySelector("button.is-main")!;
+    expect(use.textContent).toBe("Use");
+    use.click();
+  }
   const sectionUrl = "/api/admin/leadgen/sections/" + row!.public_id;
   let loadSection!: (columns: object) => void;
   const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
@@ -129,7 +143,10 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
     between(script, "  var SAVE_FIELD_CONTROL_IDS =", "  function markSaveFieldControl("),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "  selectComponent('" + select + "');",
-    "  return { api: window.__LG_INSPECTOR__ }; }());",
+    "  var saveOffUnchanged = false;",
+    "  return { api: window.__LG_INSPECTOR__, refreshSave: function () {",
+    "    saveOffUnchanged = saveBtn.disabled = !window.__LG_INSPECTOR__.canSave() && !window.__LG_INSPECTOR__.collectOwners().length;",
+    "  } }; }());",
   ].join("\n"), { document, window: { addEventListener() {}, location, confirm, IntersectionObserver: ShownAtOnce }, URLSearchParams, fetch,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
     observe() {},
@@ -141,7 +158,15 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
   const save = document.getElementById("lg-section-save")!;
   // The button waits for the funnels, so an enabled button = they are read.
   const ready = () => vi.waitFor(() => expect(part("[data-m02-use]").hasAttribute("disabled")).toBe(false));
-  return { api: ui.api, field, part, ready, writes, puts, save, location, confirm, loaded: () => loadSection({}) };
+  // T334 checks for an unsaved section. This sliced island omits the top bar's
+  // refreshSaveEnabled, so supply its untouched state only after checking the model.
+  function useSavedPart() {
+    expect(ui.api.canSave()).toBe(false);
+    expect(ui.api.collectOwners()).toEqual([]);
+    ui.refreshSave();
+    part("[data-m02-use]").click();
+  }
+  return { api: ui.api, useSavedPart, questions, confirmUse, field, part, ready, writes, puts, save, location, confirm, loaded: () => loadSection({}) };
 }
 
 const base = () => ({
@@ -186,13 +211,14 @@ it.skipIf(!haveSnapshot)("Use for whole funnel sends only the Text look of this 
   const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
   ui.loaded();
   await ui.ready();
-  ui.part("[data-m02-use]").click();
+  ui.useSavedPart();
+  ui.confirmUse();
   await vi.waitFor(() => expect(ui.part("[data-m02-note]").textContent).toContain("Saved for the whole funnel"));
-  expect(ui.confirm).toHaveBeenCalledTimes(1);
+  expect(ui.questions).toHaveLength(1);
   expect(ui.puts()).toHaveLength(1);
   const [url, init] = ui.puts()[0]!;
-  expect(url).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16");
-  expect(JSON.parse(String(init!.body))).toEqual({ entry: "part-text", look: { "design_overrides.featureColor": "text_muted" } });
+  expect(url).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16&funnel=" + walk.quote_public_id.replace(/^lgq_/, "lgf_"));
+  expect(JSON.parse(String(init!.body))).toEqual({ entry: "part-text", revision: "1", previous: null, look: { "design_overrides.featureColor": "text_muted" } });
   expect(ui.api.collectOwners()).toEqual([]);
 });
 
@@ -200,10 +226,11 @@ it.skipIf(!haveSnapshot)("a part with no look of its own sends nothing", async (
   const ui = studio(plain, 16, [{ ...walk, looks: {} }]);
   ui.loaded();
   await ui.ready();
-  ui.part("[data-m02-use]").click();
+  ui.useSavedPart();
   expect(ui.part("[data-m02-note]").textContent, "it says why nothing was sent").toBe("Change the style of this part first.");
   expect(ui.puts()).toHaveLength(0);
   expect(ui.confirm).not.toHaveBeenCalled();
+  expect(ui.questions).toHaveLength(0);
 });
 
 it.skipIf(!haveSnapshot)("Reset to theme clears only this part's own look on Save", async () => {
@@ -236,9 +263,10 @@ it.skipIf(!haveSnapshot)("from the Sections list with one funnel, that funnel is
   ui.loaded();
   await ui.ready();
   expect(ui.part("[data-m02-pick-label]").hidden).toBe(true);
-  ui.part("[data-m02-use]").click();
+  ui.useSavedPart();
+  ui.confirmUse();
   await vi.waitFor(() => expect(ui.puts()).toHaveLength(1));
-  expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16");
+  expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=16&funnel=" + walk.quote_public_id.replace(/^lgq_/, "lgf_"));
 });
 
 it.skipIf(!haveSnapshot)("from the Sections list with several funnels, the person picks the funnel before anything is written", async () => {
@@ -253,9 +281,10 @@ it.skipIf(!haveSnapshot)("from the Sections list with several funnels, the perso
     .toEqual(["Pick a funnel", "Walk challenge (CMS build)", "Walk-fit style (CMS build)"]);
   picker.value = "17";
   picker.fire("change");
-  ui.part("[data-m02-use]").click();
+  ui.useSavedPart();
+  ui.confirmUse();
   await vi.waitFor(() => expect(ui.puts()).toHaveLength(1));
-  expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17");
+  expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17&funnel=" + fit.quote_public_id.replace(/^lgq_/, "lgf_"));
   expect(ui.api.collectOwners()).toEqual([]);
 });
 

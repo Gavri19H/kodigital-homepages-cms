@@ -32,9 +32,8 @@ async function read(page: Page, boxes: Box[], offerLeft: number | null): Promise
     const ink = e => { const range=document.createRange(); range.selectNodeContents(e); return plain(range.getBoundingClientRect()); };
     const n = x => Math.round(x*10)/10;
     const all = [...document.querySelectorAll('body *')];
-    const studio = all.filter(e=>e.matches('[data-studio-topbar]') && drawn(e));
-    const tops = studio.length ? studio : all.filter(e => /^(fixed|sticky)$/.test(getComputedStyle(e).position) && drawn(e) &&
-      rect(e).top<=1 && rect(e).bottom<=140 && rect(e).right-rect(e).left>=innerWidth/2);
+    // T286: the offer's navigation row replaces the separate CMS title bar.
+    const tops = all.filter(e=>e.matches('[data-insp-native="product-offer"] [data-insp-host] > .builder-head') && drawn(e));
     const bar = Math.max(0,...tops.map(e=>rect(e).bottom));
     // Whole: between bar and lower edge, and nothing else lies over it.
     const whole = (e,r) => {
@@ -105,7 +104,7 @@ async function read(page: Page, boxes: Box[], offerLeft: number | null): Promise
     lines.forEach((e,i)=>{ if (!e.hasAttribute('data-t242')) e.setAttribute('data-t242',out[i].place==='Save' ? 'line at Save' : 'line under '+out[i].place); });
     return {bar,height:innerHeight,boxes,lines:out,on:!!save && !save.disabled && save.getAttribute('aria-disabled')!=='true',
       dot:all.filter(e=>e.title==='Unsaved changes' && e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>0).length,
-      page:tops.length ? '' : 'no bar of the CMS found'};
+      page:tops.length ? '' : 'no product offer header found'};
   })()`) as Promise<Seen>;
 }
 

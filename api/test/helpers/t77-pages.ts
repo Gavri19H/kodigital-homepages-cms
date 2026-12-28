@@ -169,8 +169,9 @@ export async function leadEditor(sales: Sales) {
       }
     }
 
-    const tick = page.locator("label").filter({ hasText: /^\s*Club\s*$/ }).locator("[data-site-enabled]");
-    const row = page.locator('[data-site-id="club"]');
+    // Launch (4cee1a05b) gives Club its own settings disclosure and Save.
+    const row = page.locator('details[data-site-id="club"]').filter({ has: page.locator("[data-site-name]", { hasText: /^Club$/ }) });
+    const tick = row.locator("[data-site-enabled]");
     async function inspect() {
       await op.list(q.public_id, f.public_id);
       const panel = page.locator("#lg-preflight-panel:visible");
@@ -187,7 +188,7 @@ export async function leadEditor(sales: Sales) {
       await openPlace(page, "activation");
       await op.settle();
       if (on) {
-        const address = await show(page, page.locator('[data-site-slug][aria-label="Address for Club"]'));
+        const address = await show(page, row.getByLabel("Address", { exact: true }));
         if (await address.isEditable()) await address.fill(slug);
         await show(page, tick);
         if (await tick.isEnabled()) await tick.check();

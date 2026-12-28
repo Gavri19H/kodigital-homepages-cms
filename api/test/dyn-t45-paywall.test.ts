@@ -110,8 +110,11 @@ async function choice(root: Locator, label: string, tab: string, set?: string) {
   const field = await control(root, label, tab);
   const select = field.locator("select:visible").first();
   if (await select.count()) {
-    if (set) await select.selectOption({ label: set });
-    return (await select.locator("option:checked").textContent())?.trim();
+    // T238 shortens the responsive list. Joined buttons keep their original option IDs.
+    const captions: Record<string, string> = { [above]: "Above the form", [below]: "Below Pay", [spinner]: "Button spinner" };
+    if (set) await select.selectOption({ label: captions[set] ?? set });
+    const shown = (await select.locator("option:checked").textContent())?.trim();
+    return Object.keys(captions).find(key => captions[key] === shown) ?? shown;
   }
   if (set) await field.locator(`[data-insp-option="${set}"]:visible`).click();
   const picked = field.locator('[data-insp-option][aria-pressed="true"]:visible');

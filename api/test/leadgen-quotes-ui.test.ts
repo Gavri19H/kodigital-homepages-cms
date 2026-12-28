@@ -6,6 +6,7 @@
 // Analytics); hostile author content is escaped; every inline <script> is
 // strict ES5 + parses (node --check); /quotes/new create form.
 
+import { miniDocument } from "./helpers/mini-dom";
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -630,13 +631,38 @@ async function seedQuoteWithSection(
   return { sdb, env, quotePublicId: q.public_id, sectionId: section.id, sectionPublicId: section.public_id };
 }
 
+// T272: SSR supplies the verdict and report. Execute the served Launch renderer
+// against that report to check the words and destinations a person sees.
+function launchPanel(html: string) {
+  const data = JSON.parse(/<script type="application\/json" id="lg-quote-data">([\s\S]*?)<\/script>/.exec(html)![1]!);
+  const script = extractScripts(html).find(s => s.includes("function drawLaunchCheck("))!;
+  const part = (start: string, end: string) => {
+    const i = script.indexOf(start), j = script.indexOf(end, i);
+    expect(i, start).toBeGreaterThanOrEqual(0);
+    expect(j, end).toBeGreaterThan(i);
+    return script.slice(i, j);
+  };
+  const document = miniDocument('<body><div id="lg-preflight-panel"></div></body>');
+  const byId = (id: string) => document.getElementById(id);
+  const panel = byId("lg-preflight-panel")!;
+  runInNewContext([
+    part("var PREFLIGHT_CODE_LABELS =", "function publishChipText("),
+    part("function publishSafeId(", "function publishFixTarget("),
+    part("function checkList(", "function renderPreflight("),
+    "drawLaunchCheck(panel, report);",
+  ].join("\n"), { document, byId, panel, quotePublicId: data.quote_public_id, report: data.preflight });
+  return panel;
+}
+
 describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
   it("clean quote: PASS panel with green itemized checks + the Publishable head badge", async () => {
     const { env, quotePublicId } = await seedQuoteWithSection();
     const html = await getHtml(env, `/admin/leadgen/quotes/${quotePublicId}/edit`);
     expect(html).toContain('id="lg-preflight-panel"');
     expect(html).toContain('data-preflight-state="pass"');
-    expect(html).toContain("Ready to activate — all preflight checks pass.");
+    const panel = launchPanel(html);
+    expect(panel.querySelector('[data-check-key="passed"] summary')!.textContent).toBe("✓8 passed");
+    expect(panel.querySelector('[aria-label="Passed"]')).not.toBeNull();
     for (const check of [
       "section_mappings_complete",
       "required_provider_fields_mapped",
@@ -647,7 +673,7 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
       "auction_config_valid",
       "participating_offers_eligible",
     ]) {
-      expect(html, `pass check ${check}`).toContain(`data-preflight-check="${check}"`);
+      expect(panel.querySelectorAll(`[data-preflight-check="${check}"]`), `pass check ${check}`).toHaveLength(1);
     }
     // the head chip reflects the SAME server verdict (authoritative) —
     // v2.5 B2 ADJUSTED to the 14 §14.2 count copy (was ">Publishable</span>").
@@ -677,16 +703,17 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     const html = await getHtml(env, `/admin/leadgen/quotes/${quotePublicId}/edit`);
     expect(html).toContain('data-preflight-state="blocked"');
     // contract C28, L10-02
-    expect(html).toContain("Cannot activate this funnel.");
-    expect(html).toContain('data-preflight-code="orphaned_provider_fields"');
-    // the normative §5.2 operator copy pattern, verbatim
-    expect(html).toContain(
-      "Section: ZIP · Offer: NextInsure · Mapped provider fields no longer exist in the active payload schema: current_insurance.gone",
+    const panel = launchPanel(html);
+    const row = panel.querySelector('[data-preflight-code="orphaned_provider_fields"]')!;
+    expect(row.getAttribute("data-level")).toBe("block");
+    expect(row.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("Error");
+    expect(row.querySelector("[data-check-said]")!.textContent).toBe(
+      "ZIP · NextInsure: Mapped provider fields no longer exist in the active payload schema: current_insurance.gone",
     );
-    expect(html).toContain(`href="/admin/leadgen/sections/${sectionPublicId}/edit#mapping"`);
-    expect(html).toContain(">Open Section Mapping</a>");
-    expect(html).toContain(`href="/admin/leadgen/offers/${offerPublicId}/edit#payload"`);
-    expect(html).toContain(">Open Offer Payload Schema</a>");
+    expect(row.querySelectorAll("a[data-check-fix]").map(a => [a.getAttribute("href"), a.textContent])).toEqual([
+      [`/admin/leadgen/sections/${sectionPublicId}/edit#mapping`, "Fix ›"],
+      [`/admin/leadgen/offers/${offerPublicId}/edit#payload`, "Offer ›"],
+    ]);
     // DEV-59: the structure-panel dot mirrors the SAME verdict — the seeded
     // selected-but-unmapped offer reads "incomplete" in operator words.
     expect(html).toContain('data-mapping-status="incomplete" title="Offer mapping incomplete"');
@@ -751,14 +778,15 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     sdb.prepare("UPDATE leadgen_funnel_variants SET auction_id = ? WHERE public_id = ?").run(auction.id, variantRow.public_id);
 
     const html = await getHtml(env, `/admin/leadgen/quotes/${quotePublicId}/edit`);
-    expect(html).toContain('data-preflight-code="offer_ineligible"');
-    expect(html).toContain("Participating offer is not eligible for live auction");
+    const row = launchPanel(html).querySelector('[data-preflight-code="offer_ineligible"]')!;
+    const words = row.querySelector("[data-check-said]")!.textContent;
+    expect(words).toContain("Participating offer is not eligible for live auction");
     // §5.1 reason codes mapped to operator labels in the card text
-    expect(html).toContain("No active payload schema");
-    expect(html).toContain("Provider test has not been run yet");
+    expect(words).toContain("No active payload schema");
+    expect(words).toContain("Provider test has not been run yet");
     // the raw codes never appear as visible card text (only labels)
-    expect(html).not.toContain("no_active_schema,");
-    expect(html).not.toContain("Offer: Unready Dyn · offer_ineligible");
+    expect(words).not.toContain("no_active_schema,");
+    expect(words).not.toContain("Offer: Unready Dyn · offer_ineligible");
   });
 
   it("the editor script wires the 409 report + variant-save verdict into the panel (re-render, no raw JSON)", async () => {
@@ -775,9 +803,9 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     // v2.5 B2 ADJUSTED: the chip re-renderer now carries the 14 §14.2 count
     // copy constants (was the fixed "'Blocked from publish'" string).
     // contract C28, L10-02
-    expect(html).toContain("'Cannot activate this funnel.'");
-    expect(html).toContain("'Open Section Mapping'");
-    expect(html).toContain("'Open Offer Payload Schema'");
+    expect(html).toContain("'Not published. Fix the errors below.'");
+    expect(html).toContain("checkFix(line, links.section_mapping, 'Fix ›')");
+    expect(html).toContain("checkFix(line, links.offer_schema, 'Offer ›')");
     expect(html).toContain("'Blocked (' + errors +");
     expect(html).toContain("' error' : ' errors'");
     expect(html).toContain("'Ready (' + warnings +");

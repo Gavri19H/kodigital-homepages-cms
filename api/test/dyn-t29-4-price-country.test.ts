@@ -2,9 +2,18 @@
 // button. Written from the page alone (tasks/T29-tester.md), before any product code was read. 'When picked, set' is filled in
 // the real editor; the visitor's request comes from the US.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { studioControl } from "./helpers/part-style";
 import { screenPage, says } from "./helpers/t29-operator";
 import { closeBrowser, GO, hasBrowser, openShop, PLAN, THANKS, type Shop } from "./helpers/t29-shop";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
+
+// T115 puts When picked, set under Content disclosures.
+async function country(page: Awaited<ReturnType<typeof screenPage>>) {
+  const panel = page.tab.locator('[data-insp-entry]:visible');
+  await panel.locator('[data-insp-tab-btn="Content"]').click();
+  const uk = panel.locator("fieldset").filter({ has: page.tab.locator("legend").filter({ hasText: '"UK"' }) });
+  return studioControl(uk.getByLabel("Price country", { exact: true })).reveal();
+}
 
 const T = 120_000, POUNDS = "£19.99", DOLLARS = "$24.99", CHARGE = "$24.99 USD", REFUSED = "Enter a two-letter country code, such as US or GB.";
 let shop: Shop | undefined;
@@ -15,7 +24,7 @@ afterAll(closeBrowser);
 async function start(uk?: string) {
   const at = shop = await openShop({ asksCountry: true, pounds: true }), page = await screenPage(at, at.screens.country, "shop_country");
   if (uk) {
-    await page.whenPicked("UK", "Price country").fill(uk); await page.tab.keyboard.press("Tab");
+    await (await country(page)).fill(uk); await page.tab.keyboard.press("Tab");
     expect(await page.save(), "set-up: the price country is saved").toEqual([200]);
   }
   return { at, page };
@@ -81,7 +90,7 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.4 an answer sets the price count
 
   it.each([undefined, "GB"])("row 4: 'G1' is refused in words and isn't stored (before it stood %s)", async before => {
     const { at, page } = await start(before), kept = at.stored(at.screens.country);
-    const box = page.whenPicked("UK", "Price country");
+    const box = await country(page);
     await box.click(); await page.tab.keyboard.press("ControlOrMeta+a"); await page.tab.keyboard.type("G1", { delay: 20 }); await page.tab.keyboard.press("Tab");
     const answers = await page.save();
     expect(answers.filter(status => status < 300), "nothing was saved").toEqual([]);
@@ -89,6 +98,6 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.4 an answer sets the price count
     expect(at.stored(at.screens.country)).toEqual(kept);
     expect(JSON.stringify(kept)).not.toContain("G1");
     await page.reload();
-    expect(await page.whenPicked("UK", "Price country").inputValue()).toBe(before ?? "");
+    expect(await (await country(page)).inputValue()).toBe(before ?? "");
   }, T);
 });

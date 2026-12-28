@@ -2,7 +2,7 @@
 // person presses Save again. Written from the page alone (tasks/T13-tester.md, X121), before any product code was read.
 // A real browser on the real editor; a save is stored at once and its ANSWER is held back until the person has typed,
 // pressed or left. Every case prints one line: row, place, what came.
-import type { Page, Route } from "playwright";
+import type { Locator, Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -367,11 +367,21 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   }), 90_000);
 
   // Row 4: 'Different here' of the picked part (its Style tab), an exact number. 1 is a corner the server would take as well as 12.
-  const here = (p: Page) => p.locator('[data-studio-module="different-here"]');
+  // T115 merges Different here into the selected part's Style groups.
+  const here = (p: Page) => p.locator('[data-insp-entry="part-text"]:visible [data-insp-tab="Style"]');
+  async function revealField(field: Locator) {
+    await field.waitFor({ state: "attached" });
+    for (const group of await field.locator("xpath=ancestor::details").all()) {
+      if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
+    }
+    const toggle = field.locator("xpath=ancestor::*[@data-look-tab][1]").locator("[data-look-tab-toggle][aria-expanded=false]");
+    if (await toggle.isVisible()) await toggle.click();
+  }
   const corner = (p: Page) => here(p).locator('[data-look-key="box.corners.all"] input[type="number"]').first();
   const cornerOf = (id: string) => String(Object.values((kit.stored(id)[0]!.look ?? {}) as Obj).map(r => r["box.corners.all"]).find(v => v !== undefined) ?? "");
   async function openHere(p: Page) {
-    for (let i = 0; i < 20 && !await corner(p).isVisible(); i++) { await p.locator('[data-insp-tab-btn="Style"]:visible').first().click(); await p.waitForTimeout(300); }
+    await p.locator('[data-insp-tab-btn="Style"]:visible').first().click();
+    await revealField(corner(p));
     await corner(p).waitFor();
   }
   for (const how of ["half typed when the answer comes", "finished and left while the save still runs"] as const) it(`row 4, section editor: a number of 'Different here' ${how}`, () => row("4", `section editor, ${how}`, async is => {
@@ -434,7 +444,11 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     const look = async (when: string) => { await p.waitForTimeout(500); if (!await at.save(p).isDisabled()) on.push(when); };
     const code = p.locator("[data-outline-row=part]").filter({ hasText: /code/i }).first(), rule = p.locator('input[aria-label="Custom rule"]:visible');
     await code.click();
-    await p.locator("button:visible").filter({ hasText: /^\s*Custom rule\s*$/ }).click();
+    const panel = p.locator('[data-insp-entry="part-free-text"]:visible');
+    await panel.locator('[data-insp-tab-btn="Content"]').click();
+    const allowed = panel.locator('[data-insp-control="part-free-text/content/allowed"]');
+    await revealField(allowed);
+    await allowed.getByRole("button", { name: "Custom rule", exact: true }).click();
     await rule.click();
     await p.keyboard.type("[A-Z");
     await look("half typed");

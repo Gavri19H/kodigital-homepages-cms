@@ -1,4 +1,5 @@
 // T249.1: a rule of an auction's Offer rules, changed in two windows. Written from tasks/T249-tester.md alone, before any product code was read.
+import { confirmRuleDelete } from "./helpers/s0-studio-question";
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { noteBreak } from "./helpers/cms-design";
@@ -11,8 +12,8 @@ const PLACES: Place[] = [
   { key: "a", what: "name / Priority 5", at: "window", type: true, there: { priority: 5 }, stored: "Winter, eligibility, 5, active", press: save, done: ["Winter two", "eligibility", 5, "on"] },
   { key: "b", what: "name / Disqualification", at: "window", type: true, there: { rule_type: "disqualification" }, stored: "Winter, disqualification, 1, active", press: save, done: ["Winter two", "disqualification", 1, "on"] },
   { key: "c", what: "Disable in the row / Priority 5", at: "row", there: { priority: 5 }, stored: "Winter, eligibility, 5, active", press: (h, n) => inRow(h.p, n, "Disable").click(), done: ["Winter", "eligibility", 5, "off"] },
-  { key: "d", what: "Delete in the row / Priority 5", at: "row", there: { priority: 5 }, stored: "Winter, eligibility, 5, active", press: (h, n) => inRow(h.p, n, "Delete").click(), done: null },
-  { key: "e", what: "Delete in the window / Priority 5", at: "window", type: true, there: { priority: 5 }, stored: "Winter, eligibility, 5, active", press: h => inWindow(h.p, "Delete").click(), done: null },
+  { key: "d", what: "Delete in the row / Priority 5", at: "row", there: { priority: 5 }, stored: "Winter, eligibility, 5, active", press: async (h, n) => { await inRow(h.p, n, "Delete").click(); await confirmRuleDelete(h.p, n); }, done: null },
+  { key: "e", what: "Delete in the window / Priority 5", at: "window", type: true, there: { priority: 5 }, stored: "Winter, eligibility, 5, active", press: async (h, n) => { await inWindow(h.p, "Delete").click(); await confirmRuleDelete(h.p, n); }, done: null },
   { key: "f", what: "name / the name Snow", at: "window", type: true, there: { rule_name: "Snow" }, stored: "Snow, eligibility, 1, active", after: "Snow", press: save, done: ["Winter two", "eligibility", 1, "on"] },
 ];
 

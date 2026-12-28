@@ -6,6 +6,7 @@ import { module as outline } from "../src/admin/leadgen/studio/outline";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
 import type { LeadgenComponentNode as Part, LeadgenSectionContent as Content } from "../src/public/leadgen/components/content-schema";
+import { mapsNotices } from "./helpers/studio-maps-notices";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -91,7 +92,7 @@ function mount(quoteId?: string, draft = section) {
   const served = miniDocument(html);
   const data = JSON.stringify(view).replace(/</g, "\\u003c");
   const document = miniDocument('<html><body><script id="lg-section-data" type="application/json">' + data + '</script></body></html>');
-  for (const selector of ['[data-studio-module="outline"]', '[data-studio-selection-toolbar]', "#lg-component-seeds", "#lg-studio-meta"]) {
+  for (const selector of ['[data-studio-module="outline"]', '[data-studio-selection-toolbar]', "#lg-component-seeds", "#lg-studio-meta", ...mapsNotices]) {
     document.body!.appendChild(served.querySelector(selector)!);
   }
   // mini-dom records focus() on nodes but doesn't implement document.activeElement.

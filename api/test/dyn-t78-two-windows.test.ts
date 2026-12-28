@@ -107,7 +107,7 @@ async function run(kit: Kit, row: number) {
       call.done = ++serial;
     });
   }
-  const moveError = b.locator("[data-studio-drop-refusal]");
+  const moveError = b.locator("#lg-section-error");
   async function finishMove() {
     await until("B finished Move or reported a refusal", async () => {
       const attempts = layouts("B");
@@ -179,11 +179,15 @@ async function run(kit: Kit, row: number) {
     expect(await canvas.locator('[data-component-type="ProgressBar"]').count()).toBe(kept ? 1 : 0);
     await check(text, progress, kept);
   }
-  const move = b.frameLocator("#lg-studio-canvas-frame").locator('[data-frame-move="q_progress"]');
+  const move = b.locator('[data-insp-root] [data-frame-move="q_progress"]');
   const confirmations = () => messages.B.filter(m => /\bBay\b/.test(m));
   async function startMove() {
     const n = confirmations().length;
     await move.click();
+    const question = b.getByRole("dialog", { name: /Move to the page frame of .*\bBay\b/ });
+    await question.waitFor();
+    messages.B.push(await question.innerText());
+    await question.getByRole("button", { name: "Move there", exact: true }).click();
     await until("B confirmed Bay", () => confirmations().length === n + 1);
   }
   async function saveA() {
@@ -194,7 +198,11 @@ async function run(kit: Kit, row: number) {
     return layouts("A").at(-1)!;
   }
   async function refusal(side: Side, failure = false) {
-    const words = failure ? /fail|could not|couldn.t|not saved|try again|error/i
+    // T118 gives Move one refusal line, including stale writes. Verify the
+    // conflict itself on the failed layout request as well as the visible copy.
+    if (side === "B" && !failure) expect(layouts("B").map(c => c.status)).toContain(412);
+    const words = side === "B" ? /^Not moved\. Try again\.$/
+      : failure ? /fail|could not|couldn.t|not saved|try again|error/i
       : /conflict|changed|changes were made|another (tab|window|editor)|someone else|out of date|newer|stale/i;
     const notice = side === "A" ? a.locator("#lg-quote-error") : moveError;
     await until(side + " clearly reports the problem", async () =>
@@ -205,6 +213,8 @@ async function run(kit: Kit, row: number) {
     await Promise.all([a.goto(aURL), b.goto(bURL)]);
     await until("usage of Next", () => calls.some(c => c.side === "B" && c.path === sectionPath + "/usage" && ok(c) && !!c.done));
     await b.waitForLoadState("networkidle");
+    // T230 places the move action on the selected Progress part.
+    await b.locator('[data-outline-qid="q_progress"] [data-outline-row]').first().click();
     await move.waitFor();
     await openLayout(a, "bar");
     expect(await tag.inputValue()).toBe("Old");

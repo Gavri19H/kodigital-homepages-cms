@@ -1,5 +1,6 @@
 // T31. Each case opens a fresh page on its own synthetic quote. Only the first
 // section PATCH's answer is held. Plans, previews and later saves run normally.
+import { studioControl } from "./helpers/part-style";
 import type { Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { saveSection } from "./helpers/dyn-look-section-save";
@@ -43,7 +44,7 @@ const key = "box.corners.all";
 const sectionSave = "#lg-section-save";
 const titleField = '[data-insp-control="part-headline/content/headline"] textarea';
 const outline = (qid: string) => `[data-outline-qid="${qid}"] [data-outline-row="part"]`;
-const here = '[data-studio-module="different-here"]';
+const here = '[data-insp-entry]:visible [data-insp-tab="Style"]';
 
 async function section(page: Page, row: number) {
   const q = await kit.quote("Cursor " + row, [{ headline: "First heading", parts: [heading(), next()] }]);
@@ -65,10 +66,8 @@ async function section(page: Page, row: number) {
     const tab = `[data-insp-entry="part-${part}"] [data-insp-tab-btn="Style"]`;
     await show(page, tab, outline(part === "headline" ? "q_title" : "q_next"));
     await page.locator(tab).click();
-    const box = page.locator(here + ' [data-look-tab-toggle="box"]');
-    await box.waitFor();
-    if (await box.getAttribute("aria-expanded") !== "true") await box.click();
-    await corners.waitFor();
+    // T115 moves the actual row into Style (Corners or the everyday rows).
+    await studioControl(corners).reveal();
   }
   async function readSaved(words: string, value: string) {
     // saveSection waits for the clean save's own page load.

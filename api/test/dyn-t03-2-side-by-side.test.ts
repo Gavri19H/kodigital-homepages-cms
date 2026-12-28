@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, VISITOR, WIDTHS, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { click, run, texts, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
+import { openParents, studioControl } from "./helpers/part-style";
 import { openPlace, tabOver } from "./helpers/quote-tabs";
 
 let kit: Awaited<ReturnType<typeof openKit>>;
@@ -54,17 +55,20 @@ const list = (p: Page, sel: string, attr: string): Promise<string[]> => p.evalua
   [...(globalThis as any).document.querySelectorAll(s)].filter((e: any) => e.checkVisibility()).map((e: any) => e.getAttribute(a)), [sel, attr] as const);
 /** 'Looks of the page elements' (Part and motion defaults, Answers) comes later than the page: every element, every tab of it. */
 async function elements(p: Page, c: Case, where: string): Promise<string[]> {
-  await p.locator("[data-look-kind-toggle]").first().waitFor(); await p.waitForTimeout(300);
+  await p.locator("[data-look-kind-toggle]:visible").first().waitFor({ timeout: 10_000 });
   const kinds = await list(p, "[data-look-kind-toggle]", "data-look-kind-toggle"), keys: string[] = [];
   for (const k of kinds) {
-    const box = p.locator(`[data-look-kind="${k}"]`), head = p.locator(`[data-look-kind-toggle="${k}"]`);
-    for (let i = 0; i < 10 && await head.getAttribute("aria-expanded") !== "true"; i++) { await head.click(); await p.waitForTimeout(150); }
+    const box = p.locator(`[data-look-kind="${k}"]:visible`), head = box.locator("[data-look-kind-toggle]");
+    if (await head.getAttribute("aria-expanded") !== "true") await head.click({ timeout: 2500 });
+    await box.locator('[data-look-kind-toggle][aria-expanded=true]').waitFor({ timeout: 2500 });
     for (const t of await list(p, `[data-look-kind="${k}"] [data-look-tab-toggle]`, "data-look-tab-toggle")) {
-      await box.locator(`[data-look-tab-toggle="${t}"]`).click(); await p.waitForTimeout(60);
+      const toggle = box.locator(`[data-look-tab-toggle="${t}"]`);
+      if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click({ timeout: 2500 });
+      await box.locator(`[data-look-tab-toggle="${t}"][aria-expanded=true]`).waitFor({ timeout: 2500 });
       const s = await seen(p); if (s.hits.length) c.ok(`${where}, ${k}/${t}: a control for it`, false, s.hits.slice(0, 3));
       keys.push(...(await list(p, `[data-look-kind="${k}"] [data-look-key]`, "data-look-key")).map(x => `${k}:${x}`));
     }
-    await head.click();
+    await head.click({ timeout: 2500 });
   }
   c.note(`${where}, looks of the page elements: ${kinds.length} elements, ${new Set(keys).size} settings`);
   c.ok("set-up: the part slot's placement was not seen", keys.some(k => /^slot:place\./.test(k)), kinds);
@@ -86,7 +90,7 @@ async function partPanel(p: Page, q: { id: string; funnel: string; sections: str
   await visit(p, `${EDITOR}/admin/leadgen/sections/${q.sections[0]}/edit?quote_id=${q.id}&funnel=${q.funnel}`);
   await until(p, p.locator(SIDE), async () => {
     await p.locator("[data-outline-row=part]").first().click({ timeout: 2000 }); await click(p, '[data-insp-tab-btn="Style"]');
-    if (!await p.locator(SIDE).isVisible()) await p.locator("[data-insp-entry=part-text] summary").filter({ hasText: /^More placement$/, visible: true }).first().click({ timeout: 2000 });
+    await openParents(p.locator(SIDE)); // T115, now in More
   });
 }
 const pressed = (p: Page) => p.locator(`${SIDE} [aria-pressed=true]`).allTextContents();
@@ -147,8 +151,12 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
     const q = await quote(), p = await kit.open(1280, 1000);
     c.is("the part's save", await saveSide(p, q), 200);
     await partPanel(p, q);
-    const all = p.locator("[data-insp-entry=part-text] button").filter({ hasText: /^Use for whole funnel$/, visible: true }).first();
-    if (await all.isEnabled()) { await all.click(); await p.waitForTimeout(1500); } else c.note("the button is off");
+    const all = await studioControl(p.locator("[data-insp-entry=part-text] [data-m02-use]")).reveal();
+    if (await all.isEnabled()) {
+      await all.click();
+      await p.getByRole("dialog", { name: /^Use this look for every / }).getByRole("button", { name: "Use", exact: true }).click();
+      await p.waitForTimeout(1500);
+    } else c.note("the button is off");
     const f = JSON.stringify([funnelTheme(q.funnel), kit.database.prepare("SELECT * FROM leadgen_dyn_quote_settings").all()]);
     c.ok("the funnel holds a row", !/place\.row|layout\.row|"row"|row_/.test(f), f.slice(0, 300));
     await p.context().close();

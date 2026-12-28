@@ -9,6 +9,7 @@
 // 4. A Button row in the quote editor's Part defaults, changed after a Button's press: the saved theme and funnel B stay.
 // 5. The saved theme takes only what was changed on it, never a value of the funnel's own that stands in the same group.
 // EXPECTED is S0's ruling of 23 December. Each case first shows that its setup is there.
+import { answerStudioQuestion } from "./helpers/s0-studio-question";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openParents, studioControl } from "./helpers/part-style";
 import { todayRenderer } from "./helpers/dyn-look-base";
@@ -112,6 +113,7 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     if (!bare) await (await show(`${TOAST}/style/corners`)).locator("button:visible", { hasText: /^Square$/ }).click();
     const sent = editor.writes.length;
     await (await show(TOAST + WHOLE)).locator("button:visible").first().click();
+    await answerStudioQuestion(editor.page, /^Use this look for every /, "Use");
     await expect.poll(() => wrote(sent).length, { message: "the press stores something", timeout: 5_000 }).toBeGreaterThan(0);
     await editor.page.waitForTimeout(800);
     console.log("TOAST press", JSON.stringify({ wrote: wrote(sent), asked }));
@@ -246,7 +248,9 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     await editor.page.route("**/funnels/*/theme", route => route.request().method() === "PUT"
       ? route.fulfill({ status: 412, contentType: "application/json", body: JSON.stringify({ error: "Changed elsewhere." }) }) : route.fallback(), { times: 2 });
     await back.click();
-    await expect.poll(() => note.textContent(), { timeout: 5_000 }).toContain("Changed elsewhere.");
+    // 99ed2a579: a refusal is announced as an alert.
+    const refusal = editor.page.locator('[data-insp-toast-theme]:visible [role="alert"]');
+    await expect.poll(() => refusal.textContent(), { timeout: 5_000 }).toContain("Changed elsewhere.");
     expect.soft(await values()).toMatchObject({ toast: OWN });
     await editor.page.unroute("**/funnels/*/theme");
     // An unsaved pick in the same rows goes with them.
@@ -364,6 +368,7 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     await editor.tab("Style");
     const from = editor.writes.length;
     await (await show(button + WHOLE)).locator("button:visible").first().click();
+    await answerStudioQuestion(editor.page, /^Use this look for every /, "Use");
     await expect.poll(() => wrote(from).length, { message: "SETUP: the press stores something", timeout: 5_000 }).toBeGreaterThan(0);
     await page.waitForTimeout(800);
     const T = JSON.stringify(await theme()), B = { own: JSON.stringify(own(second)), page: await pageOf(second) }, mine = JSON.stringify(own(A)), sent = editor.writes.length;
