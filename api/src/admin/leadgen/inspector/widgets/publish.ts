@@ -49,7 +49,6 @@ export const publishFieldsScript = `
     if (slot.inspectorPublishEmpty) return;
     var control = slot.closest('[data-insp-control]');
     var label = control && control.querySelector('.form-label');
-    if (label) label.hidden = true;
     var line = slot.inspectorPublishEmpty = document.createElement('p');
     line.setAttribute('data-publish-empty', '');
     line.textContent = 'Save a site to publish.';
