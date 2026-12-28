@@ -60,7 +60,9 @@ export async function pressSave(w: World, said = "", how?: () => Promise<unknown
   const before = w.sent.length, save = saveButton(w.page);
   // Save is off where the page sees no change ($1.5 read as the stored 1.5): then nothing can be pressed.
   if (!await within(() => save.isEnabled(), 2000)) { print("T275 | SAVE is off, the page sees no change"); return 0; }
-  await (how ? how() : save.click({ timeout: 4000 }));
+  try { await (how ? how() : save.click({ timeout: 4000 })); }
+  catch (error) { // leaving the box may turn Save off under the pointer: that is the page's answer, all else is an error
+    if (await save.isEnabled()) throw error; print("T275 | SAVE went off as the box was left, the page sees no change"); return 0; }
   await within(async () => w.sent.length > before || said && (await look(w.page, rateBox(w.page, nth), said)).copies.length > 1, STOP);
   if (w.sent.length > before) await within(async () => /Saved\./.test(await w.page.locator("body").innerText()) || (await redLines(w.page)).length, 8000);
   await nap(500); return w.sent.length - before;
