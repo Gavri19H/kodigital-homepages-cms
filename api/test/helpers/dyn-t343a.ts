@@ -131,12 +131,24 @@ export async function setUp({ funnels = 1, parts, before, names = ["Walk challen
     for (let i = 0; i < funnels; i++) { const f = await s.funnel(names[i]!, first, [id]); s.link(`site${i}`, f.id, `walk${i}`); made.push(f); }
     await before?.(s, id, made); return { s, id, made };
   } catch (e) { await s.close(); throw e; } }
+const FOCUSLOG = `(() => { if (top !== self) return; Error.stackTraceLimit = 40; const ids = new WeakMap(), out = window.__fl = []; let n = 0;
+  const id = e => { if (!e) return "nothing"; if (e === document) return "document"; if (e === window) return "window"; if (!ids.has(e)) ids.set(e, ++n); return "#" + ids.get(e) + " " + (e.tagName || "?").toLowerCase() + (e.id ? "[" + e.id + "]" : "") + " ‘" + (e.innerText || e.getAttribute?.("aria-label") || e.name || "").replace(/\\s+/g, " ").trim().slice(0, 24) + "’" + (e.isConnected ? "" : " GONE") + (e.disabled ? " disabled" : ""); };
+  const stack = () => (new Error().stack || "").split("\\n").slice(1).filter(l => !/node_modules|<anonymous>:\\d+:\\d+\\)?$|UtilityScript/.test(l)).slice(0, 6).map(l => l.trim().replace(/https?:\\/\\/[^/]+/, "")).join(" < ");
+  const put = (what, st = true) => out.push(performance.now().toFixed(1) + " " + what + (st ? " :: " + stack() : "")), plus = e => e.nodeType === 1 && e.matches("button, [role=button], summary, a") && (e.textContent || "").trim() === "{+}";
+  window.__flStep = t => put("STEP " + t + ": active " + id(document.activeElement) + ", window focused " + document.hasFocus(), false);
+  for (const t of ["focusin", "focusout"]) addEventListener(t, e => put(t + " " + id(e.target) + ", other " + id(e.relatedTarget)), true);
+  for (const t of ["mousedown", "click", "keydown"]) addEventListener(t, e => put(t + (t === "keydown" ? " " + e.key : "") + " trusted " + e.isTrusted + " detail " + e.detail + " on " + id(e.target) + ", active " + id(document.activeElement)), true);
+  for (const [o, k] of [[HTMLElement.prototype, "focus"], [HTMLElement.prototype, "blur"], [HTMLDialogElement.prototype, "showModal"], [HTMLDialogElement.prototype, "close"]]) { const real = o[k]; o[k] = function (...a) { put("CALL " + k + " " + id(this) + ", active before " + id(document.activeElement)); const back = real.apply(this, a); put("  after " + k + ": active " + id(document.activeElement), false); return back; }; }
+  const d = Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype, "disabled"); Object.defineProperty(HTMLButtonElement.prototype, "disabled", { ...d, set(v) { if (this.id === "lg-section-save") put("SET disabled=" + v + " " + id(this)); d.set.call(this, v); } });
+  new MutationObserver(all => { for (const m of all) { if (m.type === "attributes") { if (m.target.id === "lg-section-save") put("seen: disabled now " + m.target.disabled + " " + id(m.target), false); continue; }
+    for (const [w, l] of [["out of", m.removedNodes], ["into", m.addedNodes]]) for (const x of l) if (x.nodeType === 1) for (const e of [x, ...x.querySelectorAll("*")]) if (plus(e) || e.id === "lg-section-save") put("seen: " + id(e) + " " + w + " the page", false); } }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] }); })()`;
+export const flStep = (p: Page, t: string) => p.evaluate(`window.__flStep(${JSON.stringify(t)})`);
 /** The same, with its editor open. */
 export async function world(row: string, width: number, want: Want = {}): Promise<World> {
   const { s, id, made } = await setUp(want);
   try {
     const mine: Mine = (m, path) => m === "PATCH" && path === `${API}/sections/${id}`, url = editSection(id, made[0]?.id); let a!: World["a"];
-    const p = await openAt(s, url, width, "[data-outline-row=part]", async p => { a = await answers(s, p, mine); });
+    const p = await openAt(s, url, width, "[data-outline-row=part]", async p => { await p.addInitScript(FOCUSLOG); a = await answers(s, p, mine); });
     await nap(900); await settle(p);
     return { s, p, id, url, funnels: made, a, mine, wrong: [], width, row, note: t => console.log(`T343a ${row} ${width}px: ${t}`) };
   } catch (e) { await s.close(); throw e; } }

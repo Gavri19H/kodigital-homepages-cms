@@ -39,12 +39,12 @@ for (const width of [390, 1280]) describe(`T343.1 ${width}px`, () => {
     end();
   }, T);
   for (const [row, how, says] of [["4a", "refused", "Not saved. Try again."], ["4b", "5xx", "Save not confirmed. Try again."], ["4c", "no connection", "Save not confirmed. Try again."], ["4d", "lost", "Save not confirmed. Try again."]]) it(`${row} ${how}`, async () => {
-    const { p, s } = await open(row); await s("change", () => H.change(p)); await s("asks", async () => { await H.askSave(p); });
+    const { p, s } = await open(row); const F = (t: string) => H.flStep(p, t); await s("change", async () => { await H.pick(p, H.FIRST.slice(0, 12)); const box = H.textBox(p); await box.fill(H.NEXT); await F("filled"); await box.press("Tab"); await F("Tab"); const d = await H.dot(p, true); await F("dot"); return d && "after the change: " + d; }); await s("asks", async () => { await (await H.save(p)).click(); await F("Save pressed"); await H.asks(p); await F("askSave"); });
     const api = (u: URL) => u.pathname.startsWith("/api/"), cut = (r: any) => how === "5xx" ? r.request().method() === "PATCH" ? r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"D1 is down"}' }) : r.fallback() : r.abort("internetdisconnected");
     if (how === "refused" || how === "lost") w!.a.way = how; else await p.route(api, cut);
-    await s(how, () => press("Save for all")); await s(`${how}: the line`, () => H.stands(H.line(p, says), 12_000)); await H.photo(w!, row);
+    await s(how, async () => { await (await H.key(p, "Save for all")).click(); await F("Save for all pressed"); return H.shut(p); }); await F("window shut"); await s(`${how}: the line`, () => H.stands(H.line(p, says), 12_000)); await F("the line"); await H.photo(w!, row); await F("photo");
     await s(`${how}: no word of the server`, async () => { const t = await p.locator("body").innerText(); return /xxxxx|D1 is down|Failed to fetch|Network ?error/i.test(t) ? "the server's own words stand there" : ""; });
-    if (how !== "lost") await s(`${how}: the change stays`, keeps); await s(`${how}: focus`, () => H.focusOn(p, "Save")); if (how !== "refused" && how !== "lost") await p.unroute(api, cut);
+    if (how !== "lost") await s(`${how}: the change stays`, keeps); await F("keeps"); await s(`${how}: focus`, () => H.focusOn(p, "Save")); await F("focus"); { const all = await p.evaluate("window.__fl") as string[]; const from = all.findIndex(l => l.includes("STEP filled")); for (const l of all.slice(Math.max(0, from))) console.log(`FOCUSLOG ${width} ${row} ${l}`); } if (how !== "refused" && how !== "lost") await p.unroute(api, cut);
     await s(`${how}: the next press`, async () => { const n = H.saves(w!), asked = !!await H.pressSave(p);
       if (asked) await press("Save for all"); const said = await H.stands(H.line(p, "Saved."), 12_000), more = H.saves(w!) - n; w!.note(`${how}: next press asked ${asked}, sent ${more}`);
       return [said, how !== "lost" && !asked ? "it didn't ask again" : "", H.has(w!, H.NEXT) ? "" : "the word isn't stored"].filter(Boolean).join("; "); });
