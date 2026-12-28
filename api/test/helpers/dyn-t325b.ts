@@ -139,3 +139,7 @@ export async function changeCell(p: Page, event: string) {
   await keep.click(); await p.waitForTimeout(500);
   if (await keep.count()) throw new Error("the cell didn't take the event: " + JSON.stringify((await inventory(p)).slice(-25)));
 }
+/** The line that names what is still open (decision 21), and all words of the page in one row, however the line is built. */
+export const openLine = (p: Page) => p.getByText(/own Save|Unsaved changes in|Unsaved: /).filter({ visible: true }).last();
+export const wordsOf = async (p: Page) => (await p.locator("body").innerText()).replace(/\s+/g, " ");
+export const ONE = (place: string) => `Unsaved changes in ${place}. They have a Save of their own.`;

@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { addConnection, calm, changeCell, changeOne, chosen, goTo, hear, inventory, isWrite, lines, list, openStage, ownSave, picture, planted, press, row, say, settingsPart, stored, topSave, unsaved, world, type Stage } from "./helpers/dyn-t325b";
-import { gone, notWhole, openAt, stands } from "./helpers/dyn-t325-pieces-b";
+import { addConnection, calm, changeCell, changeOne, chosen, goTo, hear, inventory, isWrite, lines, list, ONE, openLine, openStage, ownSave, picture, planted, press, row, say, settingsPart, stored, topSave, unsaved, wordsOf, world, type Stage, type Tab } from "./helpers/dyn-t325b";
+import { gone, lineCount, notWhole, openAt, stands } from "./helpers/dyn-t325-pieces-b";
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("%ipx", width => {
   let stage: Stage;
@@ -36,7 +36,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       if (!all.some(l => l.includes(NAME))) bad.push(`no line names ${NAME}: ${JSON.stringify(all)}`);
       if (all.some(l => /^Saved\.? @/.test(l))) bad.push(`'Saved.' stands alone: ${JSON.stringify(all)}`);
       if (/Connectors/.test(await p.locator("body").innerText())) bad.push("the word Connectors stands on the page");
-      const l = p.getByText(/own Save|Unsaved changes in/).filter({ visible: true }).last();
+      if (!(await wordsOf(p)).includes(ONE(NAME))) bad.push("one open place: its sentence isn't there"); const l = openLine(p);
       if (await l.count()) { const cut = await notWhole(l); if (cut) bad.push("the line isn't whole: " + cut); }
       const low = await notWhole(lower()); if (low) bad.push("the lower Save isn't whole: " + low); return bad; };
     await r.step("Progress and a connection", async () => { await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Dots" }); await p.waitForTimeout(400);
@@ -52,16 +52,31 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 
+  /** The bar's line is whole and has at most two rows. */
+  const whole = async (p: Tab, r: ReturnType<typeof row>) => { const line = openLine(p); if (!await line.count()) { r.bad.push("no line names an open place"); return; }
+    r.is("the line is whole", await notWhole(line), ""); const rows = await lineCount(line); if (rows > 2) r.bad.push(`the line has ${rows} rows`); };
+
+  it("1e a refusal together with an open connection", async () => {
+    const w = await world(stage), r = row("1e", width), CONN = "Funnel connections"; let a!: Awaited<ReturnType<typeof hear>>;
+    const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await hear(stage, t, isWrite); }), layout = async (label: string) => { await list(p, "Style").selectOption({ label }); await p.waitForTimeout(450); };
+    await r.step("refused", async () => { await addConnection(p, "Harbour tag"); await goTo(p, "Look", "Templates"); await layout("Dots"); a.way = "refused"; await topSave(p).click(); await calm(p); await picture(p, `after1-refused-${width}`);
+      say(`rows-${width}.txt`, `1e: ${JSON.stringify(a.asked.map(x => [x.path.split("/").pop(), x.way, x.status]))} lines ${JSON.stringify((await lines(p)).map(l => l.slice(0, 200)))}`);
+      const all = await wordsOf(p); r.is("the line's words", /Not saved\. Try again\. ?Unsaved: [^.]*\./.exec(all)?.[0], `Not saved. Try again. Unsaved: ${CONN}.`); r.is("the server's word", /x{20}/.test(all), false); r.is("'Saved.'", (await lines(p)).filter(l => /^Saved\.? @/.test(l)), []); await whole(p, r); });
+    await r.step("the next change", async () => { await layout("Numbered"); const all = await wordsOf(p); r.is("the refusal is gone", /Not saved/.test(all), false); r.is("the name stays", (await lines(p)).some(l => /unsaved/i.test(l) && l.includes(CONN)), true); });
+    await r.step("a good Save", async () => { await topSave(p).click(); await calm(p); r.is("the sentence of one place", (await wordsOf(p)).includes(ONE(CONN)), true); });
+    expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
   it("1c a changed Event plan cell, then both names", async () => {
     const w = await world(stage), r = row("1c", width), p = await openAt(stage, w.url, width, "text=Launch"), PLAN = "Event plan", CONN = "Funnel connections";
-    const names = async () => { const all = (await lines(p)).filter(l => /unsaved changes in|own save/i.test(l)).join(" "); return [CONN, PLAN].filter(n => all.includes(n)); };
+    const names = async () => { const all = (await lines(p)).filter(l => /unsaved changes in|unsaved: |own save/i.test(l)).join(" "); return [CONN, PLAN].filter(n => all.includes(n)); };
     const alone = async () => (await lines(p)).filter(l => /^Saved\.? @/.test(l));
     await r.step("a stored connection", async () => { await addConnection(p, "Harbour tag"); await press(p, "Save").last().click(); await calm(p); });
     await r.step("a changed cell", async () => { await changeCell(p, "Harbour"); await picture(p, `after1-cell-open-${width}`); await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Dots" }); await p.waitForTimeout(400);
-      await topSave(p).click(); await calm(p); await picture(p, `after1-cell-${width}`); r.is("the line names", await names(), [PLAN]); r.is("'Saved.' alone", await alone(), []); });
+      await topSave(p).click(); await calm(p); await picture(p, `after1-cell-${width}`); r.is("the line names", await names(), [PLAN]); r.is("the sentence of one place", (await wordsOf(p)).includes(ONE(PLAN)), true); r.is("'Saved.' alone", await alone(), []); });
     await r.step("a changed connection too", async () => { await addConnection(p, "Quay tag"); await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Numbered" }); await p.waitForTimeout(400);
-      await topSave(p).click(); await calm(p); await picture(p, `after1-both-${width}`); r.is("the line names both", await names(), [CONN, PLAN]); r.is("'Saved.' alone", await alone(), []);
-      const line = p.getByText(/own Save|Unsaved changes in/).filter({ visible: true }).last(), cut = await line.count() ? await notWhole(line) : "no line"; r.is("the line is whole", cut, "");
+      await topSave(p).click(); await calm(p); await picture(p, `after1-both-${width}`); r.is("the line names both", await names(), [CONN, PLAN]); r.is("the words of two places", /Unsaved: [^.]*\./.exec(await wordsOf(p))?.[0], `Unsaved: ${CONN}, ${PLAN}.`); r.is("'Saved.' alone", await alone(), []);
+      await whole(p, r);
       r.is("the word Connectors", /Connectors/.test(await p.locator("body").innerText()), false); });
     await r.step("one Save of their own for both", async () => { await goTo(p, "Data"); await press(p, "Save").last().click(); await calm(p); r.is("no name stands any more", await names(), []); });
     expect(r.end(p)).toEqual([]);
