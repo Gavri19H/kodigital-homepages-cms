@@ -1233,7 +1233,7 @@ export const putAuctionOffersHandler = withTag(async (c, held) => {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const listSql = `(SELECT json_group_array(json_array(offer_placement_id, static_order, static_bid_override, enabled))
-    FROM (SELECT * FROM leadgen_auction_offers WHERE auction_id = ? ORDER BY id))`;
+    FROM (SELECT * FROM leadgen_auction_offers WHERE auction_id = ? ORDER BY offer_placement_id))`;
   const list = held && (await c.env.DB.prepare(`SELECT ${listSql} AS list`).bind(auction.id).first<{ list: string }>())?.list;
   const shown = held && await offersTag(await readAuctionOffers(c.env.DB, auction.id));
   if (held && shown) held.is(shown);
@@ -2206,6 +2206,10 @@ export const patchAuctionRuleHandler = withTag(async (c, held) => {
 
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_auction_rules WHERE id = ? LIMIT 1").bind(existingRow.id).first<LeadgenAuctionRuleRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
+  if (held) {
+    const written = Object.fromEntries(Object.entries(value).filter(([key]) => key in existingRow));
+    c.header("ETag", await ruleTag(auctionRuleRowToApi({ ...existingRow, ...written })));
+  }
   return c.json({ ...auctionRuleRowToApi(updated), warnings });
 });
 
