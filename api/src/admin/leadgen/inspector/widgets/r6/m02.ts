@@ -199,7 +199,8 @@ registerInspectorWidget({
     var target = m02Target(view);
     if (!target || target.saving) return;
     var save = document.getElementById('lg-section-save');
-    if (save && !save.disabled) {
+    var studio = window.__LG_INSPECTOR__.studio;
+    if (save && (!save.disabled || (studio && studio.sectionSaveBusy && studio.sectionSaveBusy()))) {
       m02Show(slot, 'Save the section first, then use its look.');
       return;
     }
@@ -231,7 +232,7 @@ registerInspectorWidget({
         }
         if (saved.revision !== target.revision) throw 412;
         return false;
-      });
+      }, function () { throw 0; }); // A failed read says nothing about the preceding PUT.
     }
     window.__studio.messages.confirmStep({ title: 'Use this look for every ' + kind + ' in ' + target.name + '?',
       body: 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {

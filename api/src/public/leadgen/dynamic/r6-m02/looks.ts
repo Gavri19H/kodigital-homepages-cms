@@ -355,8 +355,41 @@ export function applyQuotePartLooks(
   }
 }
 
-// A funnel replaces a whole kind, leaving the other quote defaults intact.
+// Older looks can store a group where another editor stores its individual paths.
+// Keep arrays and values outside the part path grammar together.
+function settings(look: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  function add(path: string, value: unknown) {
+    if (isRecord(value)) {
+      const keys = Object.keys(value);
+      if (keys.length && keys.every(key => PATH_RE.test(path + "." + key) && !key.includes(".") &&
+          key !== "__proto__" && value[key] != null)) {
+        for (const key of keys) add(path + "." + key, value[key]);
+        return;
+      }
+    }
+    out[path] = value;
+  }
+  for (const [path, value] of Object.entries(look)) add(path, value);
+  return out;
+}
+
 export function mergedLooks(base: unknown, overrides: unknown) {
+  const quote = projectPartLooks(base);
   const own = projectPartLooks(overrides);
-  return own ? { ...projectPartLooks(base), ...own } : projectPartLooks(base);
+  if (!own) return quote;
+  const result = { ...quote };
+  for (const [entry, look] of Object.entries(own)) {
+    const lower = quote?.[entry];
+    const next = settings(look);
+    if (lower) {
+      const paths = Object.keys(next);
+      for (const [path, value] of Object.entries(settings(lower))) {
+        if (paths.some(key => unitOf(entry, key).includes(path) || key.startsWith(path + ".") || path.startsWith(key + "."))) continue;
+        next[path] = value;
+      }
+    }
+    result[entry] = next;
+  }
+  return result;
 }

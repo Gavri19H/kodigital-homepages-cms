@@ -6329,6 +6329,7 @@ ${ENGINE_WAY_SCRIPT}
   var typingHere = false;
   var hereWaiting = [];
   inspectorApi.studio = {
+    sectionSaveBusy: function () { return saveWaits || saveInFlight || saveBusy(); },
     state: function () {
       var open = studioSectionState();
       return state.section_settings_loaded ? withSectionInputs(open) : open;

@@ -978,6 +978,13 @@ export const module = {
       if (operatorPicked) return '';
       var root = document.querySelector('[data-insp-root]');
       var opened = root && root.getAttribute('data-insp-quote-id');
+      var requested = new URLSearchParams(window.location.search).getAll('funnel');
+      var id = requested.length === 1 && requested[0];
+      if (id && funnels[id] && (usage.some(function (row) {
+        return row.funnel_public_id === id || (!row.funnel_public_id && row.quote_public_id === funnels[id].quote);
+      }) || catalogue.quotes.some(function (quote) {
+        return quote.public_id === funnels[id].quote && (quote.public_id === opened || String(quote.id) === opened);
+      }))) return id;
       var ids = [];
       function add(id) { if (id && funnels[id] && ids.indexOf(id) === -1) ids.push(id); }
       function quoteFunnels(publicId) { (catalogue.groups[publicId] || []).forEach(function (row) { add(row.public_id); }); }

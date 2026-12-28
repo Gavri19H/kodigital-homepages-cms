@@ -3101,6 +3101,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // The canvas can echo the assigned theme as an explicit pick. Keep its funnel values in that case.
+    if (body.picture_editor === true && pickedThemeRecord && frame.themeRecord?.id === pickedThemeRecord.id && frame.composition) {
+      pickedThemeRecord = frame.themeRecord;
+      themeTokens = frame.composition.effectiveTokens;
+    }
     // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
     if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
