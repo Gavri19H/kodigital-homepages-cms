@@ -196,7 +196,7 @@ export const launchCheckScript = String.raw`
     var panel = byId('lg-preflight-panel');
     if (!panel || !preflight) { return; }
     checkRefused = false;
-    drawLaunchCheck(panel, preflight);
+    if (!preflight.ok) drawLaunchCheck(panel, preflight);
     updatePublishBadge(preflight);
   }
 
@@ -212,7 +212,6 @@ export const launchCheckScript = String.raw`
   // The list open, its top in sight: under the page's head where that one stays in place.
   function standAtLaunchCheck() {
     var button = checkToggle();
-    showLaunchCheck(true);
     if (!button) return;
     var head = root.querySelector('.lg-editor-head');
     function under() { return Math.max(0, head ? head.getBoundingClientRect().bottom : 0); }
