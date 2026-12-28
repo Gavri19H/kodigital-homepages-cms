@@ -8,6 +8,9 @@ import type { Obj } from "./helpers/dyn-t226-page";
 const STYLES = ("display position float left right top bottom width min-width max-width height min-height max-height box-sizing margin-left margin-right margin-top margin-bottom "
   + "padding-left padding-right padding-top padding-bottom text-align direction white-space align-self justify-self align-items justify-items justify-content flex order grid-column translate transform").split(" ");
 
+/** An id the store makes up anew in every run, as lgs_01MAZ3TX0P7CX9CQVXVBSXNZJC: one fixed word here and in the table. */
+const MADE_UP = /\b([a-z]+)_[0-9A-HJKMNP-TV-Z]{26}\b/g;
+
 /** The part and the boxes around it up to its row or its third parent: their tags as they stand in the page, and what places them. */
 async function letters(r: Placed, width: number): Promise<{ markup: string; placed: string }> {
   await r.visit(width);
@@ -29,7 +32,7 @@ async function letters(r: Placed, width: number): Promise<{ markup: string; plac
   // The last drawing: the same twice in a row.
   let last = await read();
   for (let i = 0; i < 12; i++) { await page.waitForTimeout(200); const now = await read(); if (JSON.stringify(now) === JSON.stringify(last)) break; last = now; }
-  return { markup: last.markup.replaceAll(r.f.q, "THE-PART"), placed: last.placed };
+  return { markup: last.markup.replaceAll(r.f.q, "THE-PART").replace(MADE_UP, "$1_MADE-UP-ID"), placed: last.placed };
 }
 /** The first letter that differs, with a little of what stands around it. */
 function first(was: string, now: string) {
