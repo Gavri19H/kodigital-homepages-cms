@@ -45,9 +45,9 @@ const styles = `
 .l8-issue{display:block;overflow-wrap:anywhere}
 `;
 
-function shell(c: UiContext, content: string, scripts?: string): string {
+function shell(c: UiContext, content: string, scripts?: string, form = false): string {
   return leadgenPageShell({
-    builder: useInspectorV2(c),
+    builder: useInspectorV2(c), form,
     ...branding(c), activePath: offersPath,
     content: renderLeadgenTabs("product") + content, styles, scripts,
   });
@@ -289,6 +289,26 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   ${offerSettingsTemplates(controls)}`;
 }
 
+// New product offer asks before what was typed is lost. "Saved" stands only while the page goes to the saved offer.
+const newOfferLeaveScript = String.raw`
+;(function () {
+  var form = document.getElementById('l8-offer');
+  var status = document.getElementById('l8-offer-status');
+  function values() {
+    return JSON.stringify(Array.from(form.querySelectorAll('input,select,textarea')).filter(function (box) {
+      return box.type !== 'file';
+    }).map(function (box) {
+      // A half-typed number or date reads as empty.
+      return [box.name, box.type === 'checkbox' || box.type === 'radio' ? box.checked : box.value, box.validity.badInput];
+    }));
+  }
+  var opened = null;
+  window.setTimeout(function () { opened = values(); }, 0);
+  window.addEventListener('beforeunload', function (event) {
+    if (opened !== null && status.textContent !== 'Saved' && values() !== opened) { event.preventDefault(); event.returnValue = ''; }
+  });
+}());`;
+
 export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   const id = c.req.param("id");
   const doc: OfferDoc | null = id ? await loadProductOffer(c.env.DB, id) : {
@@ -411,5 +431,6 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     return c.html(shell(c, offerStyles + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
-  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT_NEW : OFFER_EDITOR_SCRIPT));
+  // Only New product offer gets here in the newer editor.
+  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT_NEW + newOfferLeaveScript : OFFER_EDITOR_SCRIPT, true));
 }
