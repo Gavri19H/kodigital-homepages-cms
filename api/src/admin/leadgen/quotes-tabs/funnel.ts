@@ -8523,6 +8523,7 @@ ${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
     site.row.querySelector('[data-site-saved]').textContent = '';
     site.elsewhere = false;
     showDeactivate(site);
+    showSiteAddress(site);
 ` : ""}    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
       if (option.value !== id) return;
       var badge = saved.enabled ? 'Active' : 'Activation off';
@@ -8631,6 +8632,19 @@ ${inspectorHost ? `  function sameSettings(a, b) {
     site.save.focus();
   }
 
+  // A link only at a site that is On. While Off it stays hidden: the questions read its address.
+  function showSiteAddress(site) {
+    var focused = document.activeElement === site.link;
+    var words = site.row.querySelector('[data-address-off]');
+    site.row.querySelector('[data-address-name]').textContent = site.enabled ? 'Visitors open' : 'Address when On';
+    words.textContent = site.link.textContent;
+    words.hidden = site.enabled;
+    site.link.hidden = !site.enabled;
+    if (site.enabled || !focused) return;
+    site.save.disabled = false;
+    site.save.focus();
+  }
+
 ` : ""}  function publishWrite(action${inspectorHost ? ", pressed" : ""}) {
     if (publishBusy) return;
     publishBusy = true;
@@ -8703,7 +8717,7 @@ ${inspectorHost ? `    var changes = [address];
     Array.prototype.forEach.call(byId('lg-preflight-panel').querySelectorAll('[data-problem-severity="warning"]'), function (problem) {
       var path = problem.getAttribute('data-problem-path');
       if (path.indexOf('activation.check.live_change.') !== 0) return;
-      var message = problem.querySelector('${inspectorHost ? "[data-check-said]" : ".lg-problem-msg"}').textContent;
+${inspectorHost ? "      // Publishing never switches a page's engine: not a change to ask about.\n      if (path === 'activation.check.live_change.engine') return;\n" : ""}      var message = problem.querySelector('${inspectorHost ? "[data-check-said]" : ".lg-problem-msg"}').textContent;
       var sectionPrefix = 'activation.check.live_change.section.';
       if (path.indexOf(sectionPrefix) === 0 && message.indexOf('This section ') === 0) {
         var section = root.querySelector('[data-lib-card][data-section-public-id="' + publishSafeId(path.slice(sectionPrefix.length)) + '"]');
