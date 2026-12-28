@@ -5,11 +5,11 @@ import { apiJson, branding, leadgenListQuery, leadgenPageShell, renderLeadgenTab
 import {
   DEFAULT_OFFER_SETTINGS, type OfferCode, type OfferDoc, type OfferPriceItem, type OfferPriceList, type OfferProduct,
 } from "../../../../public/leadgen/dynamic/l8/model";
-import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
+import { listProductOffers, readOfferSnapshot } from "../../../../public/leadgen/dynamic/l8/store";
 import { listOfferFunnels } from "./offers-handlers";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { PRICE_BOX_ATTRS } from "../../box-limits";
-import { recordTag } from "../../record-etag";
+import { numberedTag } from "../../record-etag";
 import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_NEW, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
 import {
   offerPriceAmount, offerSettingsTemplates, type PlanDescription, planDescriptions, productLabelRow, renderOfferSettings, renderPaymentSettings,
@@ -312,13 +312,14 @@ const newOfferLeaveScript = String.raw`
 
 export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   const id = c.req.param("id");
-  const doc: OfferDoc | null = id ? await loadProductOffer(c.env.DB, id) : {
+  const stored = id ? await readOfferSnapshot(c.env.DB, id) : null;
+  const doc: OfferDoc | null = id ? stored && stored.doc : {
     name: "", provider: "stripe", mode: "test", products: [], price_lists: [],
     codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS,
   };
   if (!doc) return c.html(shell(c, `<div class="card"><p>Product offer not found.</p><a href="${offersPath}">Product offers</a></div>`), 404);
   // Only the newer editor's saved offer sends its version back (offer-save.ts).
-  const tag = id && useInspectorV2(c) ? await recordTag(doc) : "";
+  const tag = stored && useInspectorV2(c) ? await numberedTag(stored.doc, stored.number) : "";
   const [payment, keys] = await Promise.all([
     renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls, useInspectorV2(c)),
   ]);

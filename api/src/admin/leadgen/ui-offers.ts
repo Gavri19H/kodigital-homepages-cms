@@ -3326,7 +3326,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     // The version of the stored offer this page has read. A Save of the whole form sends it back and takes the next.
     var offerTag = root.getAttribute('data-offer-tag') || '';
     var lostOffers = []; // whole forms sent without an answer: they may be stored
-    var sendOffer = function (body) {
+    var sendOffer = function (body, again) {
       var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
       if (offerTag) { headers['If-Match'] = offerTag; }
       return fetch(apiUrl, { method: 'PATCH', credentials: 'same-origin', headers: headers,
@@ -3336,10 +3336,18 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         if (res.status >= 500 || (res.ok && !res.body)) { throw new Error('no answer'); }
         if (res.ok) { lostOffers = []; offerTag = res.body.etag || offerTag; }
         return res;
-      }).catch(function (error) { lostOffers.push(body); throw error; });
+      }).catch(function (error) { lostOffers.push(body); throw error; }).then(function (res) {
+        // Stored is still what this page knows, only written anew since (a setting alone, What it sends): once more.
+        if (res.status !== 412 || !res.body || !res.body.moved || again > 3) { return res; }
+        offerTag = res.body.etag;
+        return sendOffer(body, (again || 0) + 1);
+      });
     };
     // A setting stored alone (native-host.ts), or Archive: only when nobody else changed the offer before it.
-    saveBtn.lgTook = function (answer) { if (answer && answer.etag && answer.etag_before === offerTag) { offerTag = answer.etag; } };
+    // The part before the dot is the contents (numberedTag).
+    saveBtn.lgTook = function (answer) {
+      if (answer && answer.etag && answer.etag_before && answer.etag_before.split('.')[0] === offerTag.split('.')[0]) { offerTag = answer.etag; }
+    };
     // It stands beside Save on top (native-host.ts hostSave).
     var notStored = function (words) {
       setStatus('');
