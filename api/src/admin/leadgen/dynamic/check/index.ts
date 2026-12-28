@@ -329,7 +329,7 @@ const leadConditions: CheckRule = async (model, { db }) => {
         const key = `lead_condition.${screen.section}.${node.question_id}.${ref}`;
         findings.set(key, { rule: "lead_condition", level: "block", key, section: screen.section,
           qid: node.question_id, tab: "show when",
-          message: `On “${screen.sectionName}”, this lead question can't depend on the ${reason} because only the browser knows its value.` });
+          message: `“${screen.sectionName}” — Lead questions can’t use the browser-only ${reason}.` });
       }
     });
   }

@@ -18,6 +18,10 @@ import {
 import { servedVersion } from "../../../leadgen/served-version";
 
 
+export function trafficHint(winner: string, waiting: string[]): string {
+  return "Version " + winner + " gets all visitors. Check " + waiting.join(", ") + " before starting.";
+}
+
 // §4.5 — the operator labels of the groups a sparse frame_overrides_json patch
 // overrides (frame groups + `theme` palette; version/template are funnel-level
 // and never listed). No control comparison — this is purely "what THIS arm
@@ -100,7 +104,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
   const addVariantWhy =
     addVariantState === "ready"
       ? ""
-      : `\n    <p class="form-help lg-ab-add-why" id="lg-add-variant-why" data-add-variant-blocked="${escapeHtml(addVariantState)}" role="status">${builder ? "" : "&#9888; <strong>Add variant is unavailable:</strong> "}${escapeHtml(addVariantReason)}</p>`;
+      : `\n    <p class="form-help lg-ab-add-why" id="lg-add-variant-why" data-add-variant-blocked="${escapeHtml(addVariantState)}" role="status"${builder && activeVariants.length > 1 && !running ? " hidden" : ""}>${builder ? "" : "&#9888; <strong>Add variant is unavailable:</strong> "}${escapeHtml(addVariantReason)}</p>`;
 
   const colours = ["#1B3A5C", "#2E6BB0", "#186A3B", "#8A5300", "#B23A2C"];
   const totalBp = variants.reduce((sum, v) => sum + v.traffic_allocation_bp, 0);
@@ -153,10 +157,11 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
   }
 
   const winner = servedVersion(activeVariants);
-  const winnerNote = activeVariants.length < 2 || winner === null ? "" : `
+  const winnerNote = builder || activeVariants.length < 2 || winner === null ? "" : `
     <p class="form-help" data-ab-winner role="status">With no test running, version ${escapeHtml(winner.variant_label)} gets all visitors.</p>`;
   const waiting = running === null ? activeVariants.filter((v) => v !== winner).map((v) => v.variant_label) : [];
-  const waitingNote = activeVariants.length < 2 ? "" : `
+  const waitingNote = activeVariants.length < 2 ? "" : builder ? `
+    <p class="form-help" data-ab-waiting role="note"${waiting.length ? "" : " hidden"}>${winner && waiting.length ? escapeHtml(trafficHint(winner.variant_label, waiting)) : ""}</p>` : `
     <p class="form-help" data-ab-waiting role="note"${waiting.length ? "" : " hidden"}>${escapeHtml(waiting.length === 0 ? "" : waiting.length === 1
     ? `Version ${waiting[0]} has no visitors now. They get it as it is once the test starts, so look through its screens first.`
     : `Versions ${waiting.join(", ")} have no visitors now. They get them as they are once the test starts, so look through their screens first.`)}</p>`;

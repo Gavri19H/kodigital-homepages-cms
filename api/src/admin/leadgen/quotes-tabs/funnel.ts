@@ -105,6 +105,7 @@ import {
   renderFrameList,
   renderSiteSelect,
 } from "./shared";
+import { trafficHint } from "./ab";
 import { launchCheckScript } from "./check-list";
 
 
@@ -1101,7 +1102,8 @@ ${inspectorHost ? `  ${CHIP_NAMES}
   function showMsg(id, text) {
     var el = byId(id);
     if (!el) return;
-    el.textContent = text;
+    el.textContent = text;${inspectorHost ? `
+    if (id === 'lg-quote-error') el.setAttribute('data-panel-warning', String(!!panelsSaid && !panelsSaid.before && text === panelsSaid.text));` : ""}
     if (id === 'lg-quote-error' && text.indexOf('in another tab or by someone else') !== -1) {
       el.textContent = '';
       el.appendChild((${embedFn(reasonLine).replace(/\bconst /g, "var ")})({ text: text }));
@@ -5288,7 +5290,11 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       if (!allocationRunning && id && id !== winner.id) waiting.push(input.getAttribute('data-variant-label'));
     }
     allocDirty = JSON.stringify(typedShares()) !== JSON.stringify(shares);
-    var note = root.querySelector('[data-ab-winner]');
+${inspectorHost ? `    var warning = root.querySelector('[data-ab-waiting]');
+    if (warning) {
+      warning.hidden = !waiting.length;
+      warning.textContent = waiting.length ? (${embedFn(trafficHint)})(winner.label, waiting) : '';
+    }` : `    var note = root.querySelector('[data-ab-winner]');
     if (note && winner) note.textContent = 'With no test running, version ' + winner.label + ' gets all visitors.';
     var warning = root.querySelector('[data-ab-waiting]');
     if (warning) {
@@ -5296,7 +5302,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       warning.textContent = waiting.length === 0 ? '' : waiting.length === 1
         ? 'Version ' + waiting[0] + ' has no visitors now. They get it as it is once the test starts, so look through its screens first.'
         : 'Versions ' + waiting.join(', ') + ' have no visitors now. They get them as they are once the test starts, so look through their screens first.';
-    }
+    }`}
     var status = root.querySelector('[data-ab-status]');
     if (status && allocationRunning) status.textContent = 'Running · rev ' + revision;
     if (status && wasRunning && !allocationRunning) status.textContent = 'Stopped';
@@ -6175,6 +6181,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     if (barSaid) barSaid.text = text;
     if (typingSaid) typingSaid = text;
     line.textContent = text;
+    line.setAttribute('data-panel-warning', String(!panelsSaid.before && !!rows.length));
     line.hidden = !text;
   };
   function pageSave(funnelBase) {

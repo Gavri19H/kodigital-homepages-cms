@@ -145,7 +145,7 @@ function island() {
 it("keeps a stored dead pop-up warning until the link is fixed", async () => {
   const ui = island();
   const warning = { severity: "warning", scope: "component", path: "components[0].props.dyn.button_action.popup",
-    message: "A button opens a pop-up that no longer exists. Choose another one." };
+    message: "A button opens a deleted pop-up. Choose another." };
   ui.fetch.mockImplementationOnce(async (_: unknown, init: RequestInit) => studioPatchReply(view.public_id!, init, [warning]))
     .mockImplementationOnce(async (_: unknown, init: RequestInit) => studioPatchReply(view.public_id!, init));
   const save = ui.document.getElementById("lg-section-save")!;

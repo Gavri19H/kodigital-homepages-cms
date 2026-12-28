@@ -624,6 +624,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder] #lg-quote-editor [data-preview-stage] iframe{box-sizing:content-box;flex:none;width:390px;margin:14px 0;border:9px solid #141B2B;border-radius:34px;background:#fff}
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-editor-head>#lg-quote-error{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
+[data-builder] #lg-quote-editor>#lg-quote-error[data-panel-warning=true]{color:#8A5A00}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
 /* 'Save allocations' says its line with the shares. */
 [data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:-2px 0 0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
@@ -1610,7 +1611,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   &>div{margin:4px 0 0}
   & [data-insp-live-text]{padding:0;border:0;background:none;color:#2A5D93;font:inherit;font-weight:600;cursor:pointer}
   & [data-insp-live-text]:hover{text-decoration:underline}
-  & [data-insp-save-findings]>div{margin:8px 0 0;color:#8A5A00}
+  & [data-insp-save-findings]>div{margin:8px 0 0;color:#8A5A00;white-space:normal;overflow-wrap:anywhere}
   &>button.studio-message-button{display:inline-block;min-height:0;margin:12px 6px 0 0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
     background:#fff;color:#1B3A5C;font:inherit;font-weight:600;cursor:pointer}
   &>button.studio-message-button.is-main{margin-right:0;background:#1B3A5C;color:#fff}
@@ -1676,6 +1677,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & summary>[data-check-said]{flex:0 1 auto;margin:0;color:inherit;white-space:nowrap}
   & summary::before{order:1;width:auto;margin-left:auto}
   & [data-level=warning] [data-check-said]{color:#8A5A00}
+  & [data-check-wrap] [data-check-said]{white-space:normal;overflow-wrap:anywhere;overflow:visible}
   & button[data-lander-info]{padding:0;border:0;background:none;color:#2A5D93;cursor:pointer;font:16px/17px var(--a-font)}
   & button[data-lander-info]::before{content:"ⓘ"}
   & .lg-problem-msg[popover]{max-width:min(38em,90vw);padding:12px;border:1px solid #EEF1F6;border-radius:8px;font:400 13px/1.5 var(--a-font)}

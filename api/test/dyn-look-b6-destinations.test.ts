@@ -36,21 +36,21 @@ const send = async (method: string, path: string, body: unknown) => {
 };
 
 it.each([
-  ["answer to a screen", (id: string) => question({ then: "go_to", go_to: { yes: id } }), "props.dyn.after_answer.go_to.yes", "An answer goes to a screen"],
-  ["any answer to a screen", (id: string) => question({ then: "go_to", go_to: { "*": id } }), "props.dyn.after_answer.go_to.*", "An answer goes to a screen"],
-  ["answer to a pop-up", (id: string) => question({ then: "popup", popup: id }), "props.dyn.after_answer.popup", "An answer opens a pop-up"],
-  ["button to a screen", (id: string) => button({ do: "go_to", screen: id }), "props.dyn.button_action.screen", "A button goes to a screen"],
-  ["button to a pop-up", (id: string) => button({ do: "popup_open", popup: id }), "props.dyn.button_action.popup", "A button opens a pop-up"],
-  ["button that then goes to a screen", (id: string) => button({ do: "price_list", list: "summer", then_screen: id }), "props.dyn.button_action.then_screen", "A button then goes to a screen"],
-  ["scratch card to a pop-up", (id: string) => scratch({ popup: id }), "props.dyn.scratch.popup", "A scratch card opens a pop-up"],
-  ["scratch card to a screen", (id: string) => scratch({ on_reveal: [{ do: "continue" }, { do: "go_to", screen: id }] }), "props.dyn.scratch.on_reveal[1].screen", "A scratch card goes to a screen"],
-  ["linked words to a pop-up", (id: string) => linked({ links: [{ words: "terms", popup: id }] }), "props.dyn.linked_words.links[0].popup", "A link opens a pop-up"],
+  ["answer to a screen", (id: string) => question({ then: "go_to", go_to: { yes: id } }), "props.dyn.after_answer.go_to.yes", "An answer goes to a deleted screen"],
+  ["any answer to a screen", (id: string) => question({ then: "go_to", go_to: { "*": id } }), "props.dyn.after_answer.go_to.*", "An answer goes to a deleted screen"],
+  ["answer to a pop-up", (id: string) => question({ then: "popup", popup: id }), "props.dyn.after_answer.popup", "An answer opens a deleted pop-up"],
+  ["button to a screen", (id: string) => button({ do: "go_to", screen: id }), "props.dyn.button_action.screen", "A button goes to a deleted screen"],
+  ["button to a pop-up", (id: string) => button({ do: "popup_open", popup: id }), "props.dyn.button_action.popup", "A button opens a deleted pop-up"],
+  ["button that then goes to a deleted screen", (id: string) => button({ do: "price_list", list: "summer", then_screen: id }), "props.dyn.button_action.then_screen", "A button then goes to a deleted screen"],
+  ["scratch card to a pop-up", (id: string) => scratch({ popup: id }), "props.dyn.scratch.popup", "A scratch card opens a deleted pop-up"],
+  ["scratch card to a screen", (id: string) => scratch({ on_reveal: [{ do: "continue" }, { do: "go_to", screen: id }] }), "props.dyn.scratch.on_reveal[1].screen", "A scratch card goes to a deleted screen"],
+  ["linked words to a pop-up", (id: string) => linked({ links: [{ words: "terms", popup: id }] }), "props.dyn.linked_words.links[0].popup", "A link opens a deleted pop-up"],
 ] as const)("%s: a destination that exists is saved, a deleted one is refused", async (_name, content, path, says) => {
   const made = await send("POST", "/sections", { ...base, section_name: "Goal", content_json: content(there) });
   expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
   const refused = await send("POST", "/sections", { ...base, section_name: "Goal 2", content_json: content(gone) });
   expect(refused.status).toBe(400);
-  expect(refused.body.fields).toEqual({ [`content.components[0].${path}`]: `${says} that no longer exists. Choose another.` });
+  expect(refused.body.fields).toEqual({ [`content.components[0].${path}`]: `${says}. Choose another.` });
 });
 
 // Changed by order of 24 December (the neighbour rule of tapOrderProblems): a dead destination that was stored stops no other edit.
@@ -63,7 +63,7 @@ describe("a destination deleted since", () => {
   };
   const row = () => db.prepare("SELECT public_id, content_json FROM leadgen_sections WHERE section_name = 'Goal'").get() as { public_id: string; content_json: string };
   const change = (content_json: unknown) => send("PATCH", `/sections/${row().public_id}`, { content_json });
-  const says = "An answer goes to a screen that no longer exists. Choose another.", at = "components[0].props.dyn.after_answer.go_to.yes";
+  const says = "An answer goes to a deleted screen. Choose another.", at = "components[0].props.dyn.after_answer.go_to.yes";
   beforeEach(async () => {
     await send("POST", "/sections", { ...base, section_name: "Goal", content_json: goal({ yes: there }) });
     db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(there);

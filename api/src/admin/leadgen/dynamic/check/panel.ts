@@ -230,7 +230,7 @@ export const checkPanelScript = `
         });
       }
       function describe(row) {
-        return row.message + (row.linkedWords ? ' Linked words “' + row.linkedWords + '”.' : '') + ' (' + row.missingId + ')';
+        return row.message + (row.linkedWords ? ' Linked words “' + row.linkedWords + '”.' : '');
       }
       function sentence(row) {
         var last = row.setting[row.setting.length - 1];

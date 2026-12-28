@@ -5405,8 +5405,15 @@ ${ENGINE_WAY_SCRIPT}
             var own = rows.filter(function (row) {
               return usageRows.some(function (used) { return used.variant_public_id === row.variant_public_id; });
             });
-            // The copy's new screen entries also produce a quote-wide usage row. Only its placements use it.
-            if (inspectorApi.screenId && own.length) { rows = own; liveCount = distinctUsage(own, 'funnel_public_id').length; }
+            // Inherited settings add a quote-wide row even after reopening the copy without a screen ID.
+            // Keep actual shared pages and pop-ups without a placement in that quote.
+            if (own.length) {
+              rows = rows.filter(function (row) {
+                return own.includes(row) || !own.some(function (placed) { return placed.quote_public_id === row.quote_public_id; }) ||
+                  usageRows.some(function (used) { return used.quote_public_id === row.quote_public_id && !used.variant_public_id && used.position != null; });
+              });
+              liveCount = distinctUsage(rows, 'funnel_public_id').length;
+            }
             copy.hidden = !own.length;
             rows.forEach(function (row) { names.set(row.funnel_public_id, row.funnel_name); });
             (own.length ? own : rows).forEach(addCopyChoice);

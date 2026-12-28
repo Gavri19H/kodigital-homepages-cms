@@ -46,7 +46,9 @@ it.each([["variant_id", "calc_c1", "calculation", "Score"], ["quote_id", "timer_
     const rows = await check();
     expect(rows).toEqual([expect.objectContaining({ section, qid: "email", tab: "show when", level: "block" })]);
     expect(rows[0]!.message).toContain(reason);
-    expect(rows[0]!.message).toContain(label);
+    const message = rows[0]!.message;
+    expect(message).toContain(`“Details” — Lead questions can’t use the browser-only ${reason} “${label}”.`);
+    expect(message.replace(/“[^”]*”/g, "").match(/[a-z]+/gi)!.length).toBeLessThanOrEqual(12);
     for (const state of ["live", "paused"] as const) expect(publishLevel(rows[0]!.rule, rows[0]!.level, state)).toBe("warning");
     db.prepare("UPDATE leadgen_funnel_variants SET auction_id = NULL").run();
     expect(await check()).toEqual([]);

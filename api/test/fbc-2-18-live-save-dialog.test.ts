@@ -92,6 +92,7 @@ async function open(id: string, search: string) {
   const html = await reply.text();
   const outline = '<div data-studio-module-region="left" data-studio-module="outline">';
   const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<div class="builder-grid">') +
+    '<div data-studio-maps-job-risk-banner hidden></div><div data-studio-maps-banner hidden></div>' +
     region(html, outline, "</section>") + "</section></div>" +
     region(html, "<div data-insp-legacy hidden>", '<div class="lg-insp" data-insp-root') +
     region(html, '<div class="lg-insp" data-insp-root', '<script type="application/json" id="lg-inspector-bootstrap">') +
@@ -254,6 +255,21 @@ async function chooseHome(ui: Awaited<ReturnType<typeof open>>) {
   await vi.waitFor(() => expect(ui.location.href, ui.el("[data-insp-save-status]").textContent).toContain("/edit?"));
   return ui.replies.find(reply => reply.path.endsWith("/duplicate"))!.body as Duplicate;
 }
+
+it("counts only the placed funnel when reopening a copy with inherited screen settings", async ({ onTestFinished }) => {
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  onTestFinished(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
+  const { s, q, funnels } = await threeLiveFunnels();
+  await markNewerEngine(db);
+  await write("/dyn/l12/flow?quote_id=" + q.public_id, { v: 1, screens: [{ section: s.public_id, report_name: "Offer" }] }, "PUT");
+  const ui = await open(s.public_id, "?funnel=" + funnels[0]!.public_id);
+  await ui.ready;
+  const copy = await chooseHome(ui);
+  const reopened = await open(copy.public_id, "?funnel=" + funnels[1]!.public_id);
+  await reopened.ready;
+  expect(reopened.el("[data-studio-usage]").textContent).toBe("Used in 1 funnel");
+  expect(reopened.el("[data-insp-live-text]").textContent).toBe("Used in 1 live funnel");
+}, 60_000);
 
 it("copies stored screen entries before opening an untouched copy", async ({ onTestFinished }) => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
