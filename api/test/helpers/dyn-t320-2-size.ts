@@ -14,15 +14,16 @@ const answer = (part: string, title: string, what: "card" | "min"): Pair => ({ n
   named: ["/answer-height", "/more-style/height"], key: what === "card" ? "size.height" : "size.min_height", exact: what === "card" ? "/exact-card-height" : "/minimum-answer-height",
   names: ["Large", "Small", "Medium"], px: part === "picture-answers" ? [260, 290] : [150, 180], font: false,
   older: { name: ["design_overrides.size.height", ["large", "small", "medium"]], number: "props.dyn.choice_look." + (what === "card" ? "card_height" : "min_height") },
-  owner: what === "card" ? /^(design_overrides\.size\.height|props\.dyn\.choice_look\.card_height|look\..*size\.height)/ : /^(design_overrides\.size\.height|props\.dyn\.choice_look\.min_height|look\..*size\.(min_)?height)/ });
+  // Picture cards and Multi-select store a picked name as look.answer_card.size.min_height (52, 68, 96), the map's "options".
+  owner: /^(design_overrides\.size\.height|props\.dyn\.choice_look\.(card|min)_height|look\..*size\.(min_)?height)/ });
 export const PAIRS: Pair[] = [
   answer("choice", "Choice", "card"), answer("choice", "Choice", "min"),
   answer("picture-answers", "Picture cards", "card"), answer("picture-answers", "Picture cards", "min"),
   answer("multi-select", "Multi-select", "card"), answer("multi-select", "Multi-select", "min"),
   ...(["choice Choice", "picture-answers Picture cards", "multi-select Multi-select"].map(x => { const [part, ...title] = x.split(" ");
     return { name: title.join(" ") + " answer text size", entry: "part-" + part, named: ["/answer-text-size"], key: "text.size", exact: "/exact-answer-text-size", names: ["Large", "Small", "Medium"], px: [27, 31], font: true,
-      older: { name: ["props.choice_text.size", ["l", "s", "m"]], number: "props.choice_text.size_px" }, owner: /^(props\.choice_text\.size(_px)?|look\..*text\.size)/,
-      look: { role: "answer_text", values: { "text.size": 29 }, shows: "29", other: "Small" } } as Pair; })),
+      older: { name: ["props.choice_text.size", ["l", "s", "m"]], number: "props.choice_text.size_px" }, owner: /^(props\.choice_text\.size(_px)?|look\..*text\.(size|scale))/, // a name there is text.scale 0.9, 1 or 1.1
+      look: { role: "answer_card", values: { "text.size": 29 }, shows: "29", other: "Small" } } as Pair; })),
   { name: "Email box height", entry: "part-email", named: ["/box-height"], key: "size.height", exact: "/exact-box-height", names: ["Large", "Small", "Medium"], px: [90, 110], font: false,
     older: { name: ["design_overrides.size.height", ["large", "small", "medium"]], number: "props.dyn.field_appearance.box_height" }, owner: /^(design_overrides\.size\.height|props\.dyn\.field_appearance\.box_height|look\..*size\.(min_)?height)/,
     look: { role: "input", values: { "size.min_height": 60, "box.pad.top": 19, "box.pad.bottom": 19 }, shows: "Large", other: "Small" } },
@@ -127,13 +128,20 @@ export const near = (a: number[], b: number[]) => a.every((x, i) => Math.abs(x -
 
 export const oneOwner = (c: Obj, pair: Pair) => { const o = owners(c, pair); return o.length === 1 ? "" : `stored ${o.length} values: ${o.join(" + ") || "none"}`; };
 export const isNumber = (r: Seen, px: number) => [r.picked.length ? `${r.picked.join(" + ")} still picked beside ${r.number || "an empty box"}` : "", r.number === String(px) ? "" : `box shows "${r.number}", not ${px}`].filter(Boolean).join(", ");
-export const isName = (r: Seen, name: string) => [N(r.picked) === N([name]) ? "" : `picked ${r.picked.join(" + ") || "nothing"}, not ${name}`, r.number ? `box still holds ${r.number}` : ""].filter(Boolean).join(", ");
+/** The box may show the size of the picked name; what it may not show is the number typed before it. */
+export const isName = (r: Seen, name: string, typed: number | null) => [N(r.picked) === N([name]) ? "" : `picked ${r.picked.join(" + ") || "nothing"}, not ${name}`, typed !== null && r.number !== "" && Number(r.number) === typed ? `box still holds the typed ${typed}` : ""].filter(Boolean).join(", ");
+/** No value for a picked name is right only when nothing else of the part was written for it either; that it is picked and drawn after a reload is read beside this. */
+export const oneName = (was: Obj, c: Obj, pair: Pair) => { if (owners(c, pair).length) return oneOwner(c, pair);
+  const a = new Map(JSON.parse(rest(was, pair)) as [string, unknown][]), b = new Map(JSON.parse(rest(c, pair)) as [string, unknown][]), moved = [...new Set([...a.keys(), ...b.keys()])].filter(k => N(a.get(k)) !== N(b.get(k)));
+  return moved.length ? "no size stored, but written elsewhere: " + moved.map(k => `${k}=${N(b.get(k))}`).join(" + ") : ""; };
 export async function plant(p: Ed, pair: Pair, c: Obj, px: number) {
   const say = (what: string, says: string) => { if (!says) throw Error("the test missed a planted fault: " + what); noteBreak("T320.2 " + pair.name, what, says); };
   await js(p, `(()=>{${find(pair)}const b=buttons.find(e=>word(e)===${N(pair.names[0])});b.t320=b.getAttribute("aria-pressed");b.setAttribute("aria-pressed","true")})()`);
   const r = await js<Seen>(p, `(()=>{${find(pair)}return {picked:buttons.filter(b=>b.getAttribute("aria-pressed")==="true").map(word),number:input?input.value:"",place:true,names:[]}})()`);
   say("the name stays picked", isNumber({ ...r, number: String(px) }, px));
   await js(p, `(()=>{${find(pair)}for(const b of buttons)if("t320" in b){b.t320===null?b.removeAttribute("aria-pressed"):b.setAttribute("aria-pressed",b.t320);delete b.t320}})()`);
+  say("the typed number stays in the box", isName({ picked: [pair.names[0]], number: String(px), place: true, names: [] }, pair.names[0], px));
+  if (isName({ picked: [pair.names[0]], number: String(px + 1), place: true, names: [] }, pair.names[0], px)) throw Error("the test calls the picked name's own size a fault");
   const two = structuredClone(c); set(two, pair.older.name[0], pair.older.name[1][0]); set(two, pair.older.number, px); say("a second value in the store", oneOwner(two, pair));
 }
 
