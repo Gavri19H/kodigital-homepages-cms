@@ -259,7 +259,8 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
   // X34: the named steps, drawn on the server in canvas and preview, for the roles inside the progress row.
   const STEPS_PLACES: readonly Place[] = ["canvas", "preview"];
   for (const role of tested.filter(r => progressOf(r.id) === "bar")) {
-    const { keys } = phaseKeys(role);
+    // The names of named steps have their own switch, progress.show_step_names: proved by dyn-t344-2-names, "T344.2 line 2".
+    const keys = phaseKeys(role).keys.filter(key => !(role.id === "progress_label" && key === "place.variant"));
     for (const place of STEPS_PLACES) {
       for (const width of WIDTHS) {
         for (const key of keys) {

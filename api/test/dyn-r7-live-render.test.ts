@@ -68,7 +68,7 @@ const liveAssets = {
   "l6-bars.59f391c5.js": "l6-bars.cd892ee5.js",
   "l6-charts.a4a88512.js": "l6-charts.752922c2.js",
   "l6-cycle.8b5fa737.js": "l6-cycle.5b39a588.js",
-  "l6-progress.2559b91a.js": "l6-progress.a88a3096.js",
+  "l6-progress.2dcd36a9.js": "l6-progress.a88a3096.js",
   "l6-text.50d6625f.js": "l6-text.92081353.js",
   "l6.9defb8af.js": "l6.8c734910.js",
   "l9.bb5bc3a9.js": "l9.541baca0.js",
