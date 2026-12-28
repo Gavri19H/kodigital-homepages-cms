@@ -7584,8 +7584,8 @@ async function readSiteQuotesForSite(db: D1Database, siteId: string): Promise<Le
 }
 
 // One site's switch, address and raw overrides: what a Save replaces together. A site without a row is null.
-// A Save begun before a switch-off never fits again, also when the site is on again: every switch-off moves both dates.
-// Off, updated_at counts. On, created_at does: a new logo moves updated_at, and refuses no Save.
+// A tag never comes back, also when the same address or switch does: every stored change moves both dates.
+// Off, updated_at counts. On, created_at does: a new logo moves updated_at alone, and refuses no Save.
 function activationRecord(row: Pick<LeadgenSiteQuoteRow, "enabled" | "slug" | "settings_overrides_json" | "created_at" | "updated_at"> | null): string | null {
   return row && JSON.stringify([row.enabled, row.slug, row.settings_overrides_json, row.enabled ? row.created_at : row.updated_at]);
 }
@@ -9629,12 +9629,12 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       .bind(siteId, quote.id, enabled ? 1 : 0, slug, overrides)
       .first<LeadgenSiteQuoteRow>()
     : await c.env.DB.prepare(
-      // updated_at moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
-      // Switched off, created_at moves too and stays one less: activationRecord's tag from before never comes back.
+      // Both dates move with every change: activationRecord's tag from before never comes back. created_at stays one
+      // less, but equal for a link that was never on: publishStateOf reads "was on once" from the two.
       `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
-         updated_at = CASE WHEN enabled = 1 AND ?1 = 0 THEN MAX(updated_at + 2, unixepoch())
-           WHEN enabled = 1 OR ?1 = 1 THEN MAX(updated_at + 1, unixepoch()) ELSE updated_at END,
-         created_at = CASE WHEN enabled = 1 AND ?1 = 0 THEN MAX(updated_at + 2, unixepoch()) - 1 ELSE created_at END
+         updated_at = MAX(updated_at + CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN 2 ELSE 1 END, unixepoch()),
+         created_at = CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN MAX(updated_at + 2, unixepoch()) - 1
+           ELSE MAX(updated_at + 1, unixepoch()) END
        WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8) AND created_at = ?9" : ""} RETURNING *`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id, ...(guarded
@@ -9670,30 +9670,35 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
   )
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
+  // One sent before the row last changed is refused, here and in the write itself. Without If-Match: as before.
+  const guarded = await guardRecord(c, activationRecord(existing));
+  if (guarded instanceof Response) return guarded;
   // The date moves even for a link that is off already, and a site without a row gets one: a Save still on its way no
   // longer fits. Switched off, created_at moves too and stays one less: activationRecord's tag from before never comes
   // back. A link that was never on moves both alike: publishStateOf reads "was on once" from the two.
   const off = `enabled = 0, updated_at = MAX(updated_at + CASE WHEN enabled = 1 THEN 2 ELSE 1 END, unixepoch()),
     created_at = CASE WHEN enabled = 1 THEN MAX(updated_at + 2, unixepoch()) - 1
       WHEN updated_at <= created_at THEN MAX(updated_at + 1, unixepoch()) ELSE created_at END`;
-  const switched = await c.env.DB.prepare(`UPDATE leadgen_site_quotes SET ${off} WHERE site_id = ? AND quote_id = ? RETURNING *`)
-    .bind(siteId, quote.id)
-    .first<LeadgenSiteQuoteRow>() ??
-    await c.env.DB.prepare(
-      `INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) SELECT id, ?, 0 FROM sites WHERE id = ?
-       ON CONFLICT(site_id, quote_id) DO UPDATE SET ${off} RETURNING *`,
-    )
-      .bind(quote.id, siteId)
-      .first<LeadgenSiteQuoteRow>();
-  if (!switched) return c.json({ error: "Not Found" }, 404);
+  const update = () => c.env.DB.prepare(`UPDATE leadgen_site_quotes SET ${off} WHERE site_id = ? AND quote_id = ?${guarded
+    ? " AND enabled = ? AND slug IS ? AND settings_overrides_json IS ? AND (enabled = 1 OR updated_at = ?) AND created_at = ?" : ""} RETURNING *`)
+    .bind(siteId, quote.id, ...(guarded && existing
+      ? [existing.enabled, existing.slug, existing.settings_overrides_json, existing.updated_at, existing.created_at] : []))
+    .first<LeadgenSiteQuoteRow>();
+  const insert = () => c.env.DB.prepare(
+    `INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) SELECT id, ?, 0 FROM sites WHERE id = ?
+     ON CONFLICT(site_id, quote_id) DO ${guarded ? "NOTHING" : `UPDATE SET ${off}`} RETURNING *`,
+  )
+    .bind(quote.id, siteId)
+    .first<LeadgenSiteQuoteRow>();
+  const switched = guarded ? await (existing ? update() : insert()) : await update() ?? await insert();
+  if (!switched) {
+    return guarded && (existing || await c.env.DB.prepare("SELECT 1 FROM sites WHERE id = ?").bind(siteId).first())
+      ? staleRecord(c) : c.json({ error: "Not Found" }, 404);
+  }
   // §28: deactivation changes whether the slug serves — the cached shell would
   // otherwise linger until TTL. Purge the previously live quote on this site.
   await invalidateOnQuoteActivation(c.env, siteId, quote.public_id, executionContext(c));
-  // Always turned off. A new tag only for a window that knew the rest of the row: an older one stays refused at Save.
-  if (await guardRecord(c, activationRecord(existing)) === true && switched.slug === (existing?.slug ?? null) &&
-    switched.settings_overrides_json === (existing?.settings_overrides_json ?? null)) {
-    c.header("ETag", await recordTag(activationRecord(switched)));
-  }
+  if (guarded) c.header("ETag", await recordTag(activationRecord(switched)));
   return c.json({ ok: true, site_id: siteId, quote_id: quote.public_id, enabled: false });
 }
 
