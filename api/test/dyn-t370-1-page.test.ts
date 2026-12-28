@@ -126,7 +126,7 @@ async function wayAlone(d: Desk, column: string, value: unknown) {
 async function typedBack(that: That, d: Desk, what: string) {
   const from = d.log.length, it = await reach(d, card("headline"), "Card"); await it.click({ timeout: 4000 }); await it.press("ControlOrMeta+a"); await it.pressSequentially("Ol", { delay: 40 });
   await it.press("d"); const now = await head(d); await nap(500); const later = await head(d);
-  const box = await it.evaluate((e: any) => ({ inside: document.activeElement === e, typed: String(e.value) }));
+  const box = await it.evaluate((e: any) => ({ inside: (globalThis as any).document.activeElement === e, typed: String(e.value) }));
   for (const [when, h] of [["at once after the last key", now], ["500 ms later", later]] as const)
     that(`${what}: ${when}`, "the head says 'Unsaved changes', Save is on, nothing sent", { ...h, ...box, sent: d.log.length - from }, h.unsaved && h.saveOn && box.inside && box.typed === "Old" && d.log.length === from);
 }

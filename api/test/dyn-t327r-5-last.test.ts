@@ -167,7 +167,8 @@ async function anew(that: That, r: Rig, what: string, on: boolean) {
 
 for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   /* ---------- R15: Archive and a chosen Status, both answers lost, then the first Status again ---------- */
-  for (const first of ["Archive", "Paused"] as const) desk("R15", `${first} lost, then ${first === "Archive" ? "Paused" : "Archive"} lost, back to Active`, width, OLD, async (that, d) => {
+  // Paused lost, then Archive lost but stored, back to Active: stays Archived; open, back to S0 (T370's end row)
+  for (const first of ["Archive"] as const) desk("R15", `${first} lost, then ${first === "Archive" ? "Paused" : "Archive"} lost, back to Active`, width, OLD, async (that, d) => {
     const what = `${first} lost first`;
     const steps = { Archive: async () => { const lost = await lose(d, "DELETE"); await archive(d); return { lost, sent: ["Archive"] }; }, Paused: async () => { const lost = await lose(d, "PATCH"); await choose(d, "Paused"); return { lost, sent: await press(d, "Save") }; } };
     for (const step of first === "Archive" ? ["Archive", "Paused"] as const : ["Paused", "Archive"] as const) {
