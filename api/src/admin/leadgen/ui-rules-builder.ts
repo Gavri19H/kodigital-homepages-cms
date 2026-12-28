@@ -4786,7 +4786,7 @@ ${allowFallback ? `  // The bars show what the lists and round buttons behind th
     it.dispatchEvent(new Event('change', { bubbles: true }));
   });
   // An address with its switch off would be stored nowhere: Save rule refuses it, and this line goes once that is not so any more.
-  var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or empty the box.';
+  var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or clear the box.';
   function addressOff() { return typeEl.value === 'redirect_direct_offer' && !isAfterTiming() && !allowlistedEl.checked && redirectUrlEl.value.trim() !== ''; }
   function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(''); } }
   modal.addEventListener('change', function () { paintBars(); nameOffer(); clearAddressOff(); });
