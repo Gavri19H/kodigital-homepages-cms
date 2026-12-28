@@ -97,13 +97,20 @@ export async function picked(p: Page, group: Bar): Promise<string> {
     if (value ? await e.isVisible() && await e.inputValue() === value : await e.evaluate((r: any) => r.checked && r.parentElement.checkVisibility())) return word; }
   return "not there";
 }
+/** Today's round button: itself where it is drawn, else its words, else (drawn by its row alone) the button pressed in the page. */
+async function round(p: Page, css: string, word: string) {
+  const e = p.locator(css); if (await e.isVisible()) return e.check();
+  const its = p.locator(`label:has(${css}), label[for="${css.slice(1)}"]`).filter({ visible: true }); if (await its.count()) return its.first().click();
+  const row = await until(p, () => e.evaluate((r: any) => r.parentElement.checkVisibility()), Boolean, 2000); check(row, `"${word}" in sight`, await inside(p));
+  today(`"${word}" has no words of its own to press; its round button is pressed in the page`); await e.evaluate((r: any) => r.click());
+}
 /** Picks in a bar by its words. On today's page the same choice in its list or by its round button, said in the log. */
 export async function pick(p: Page, group: Bar, word: string) {
   check((BARS[group] as readonly string[]).includes(word), `${group} has the choice ${word}`, BARS[group]);
   if (group === "Status") await setMore(p, true);
   if ((await bar(p, group)).some(c => c.word === word)) await p.locator(`[data-t289-pick=${N(word)}]`).click();
   else { const [css, value] = OLD_PICK[word]!, e = p.locator(css); check(await e.count(), `"${word}" of ${group} in the window`, await inside(p));
-    today(`no bar ${group}: "${word}" ${value ? "picked in its list" : "by its round button"}`); if (value) await e.selectOption(value); else await e.check(); }
+    today(`no bar ${group}: "${word}" ${value ? "picked in its list" : "by its round button"}`); if (value) await e.selectOption(value); else await round(p, css, word); }
   const now = await until(p, () => picked(p, group), x => x === word, 2000); check(now === word, `${group} shows ${word} after the press`, now);
 }
 export async function pickType(p: Page, name: "Eligibility" | "Disqualification" | "Auction entry" | "Redirect to offer") {
