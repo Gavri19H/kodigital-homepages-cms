@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { describe, it } from "vitest";
 import { openEditor, panel, style, toPanel, world } from "./helpers/dyn-t308-page";
 import { settle } from "./helpers/dyn-t247-pieces";
+import { ALIGN, findAlign, type Found } from "./helpers/dyn-t338-save";
 
 const N = JSON.stringify;
 const LINE = "Not saved. Try again.", BAR = "[data-no-bar]";
-const ALIGN = '[data-insp-control$="/style/alignment"], [data-insp-control$="/more-placement/alignment"]';
 type Text = "words" | "one word";
 
 /* ---------- inside the page ---------- */
@@ -149,8 +149,8 @@ async function longest(screen: string, entry: string, folds: boolean, width: 390
     const rest = async () => { await settle(page).catch(() => {}); await page.waitForTimeout(250); };
     await style(page, one.q, false); await toPanel(page); await rest();
     // Where 'Alignment' itself lies in a fold, that fold is opened by hand, on both screens.
-    const inFold = await page.evaluate(`(() => { const e = [...document.querySelectorAll(${N(ALIGN)})][0]; if (!e) return "missing"; const F = []; for (let d = e.closest("details"); d; d = d.parentElement.closest("details")) if (!d.open) { d.open = true; F.push(d.querySelector("summary").innerText.trim()); } return F.join(" in "); })()`);
-    say("the control 'Alignment'", "on the Style tab", inFold === "missing" ? "missing" : inFold ? "in the fold " + inFold : "in sight", inFold !== "missing");
+    const found = await page.evaluate(findAlign(panel, true)) as Found, missing = found.row === "missing";
+    say("the control 'Alignment'", "on the Style tab", `${found.row}, ${missing ? found.name : found.folds ? "only after a press on " + found.folds : "in sight"}`, !missing);
     const did: string[] = []; for (let i = 0; i < 6; i++) { const now = await run("round()"); if (!now.length) break; did.push(...now); await rest(); }
     note("opened and switched on", did);
     const type = async (kind: Text) => {

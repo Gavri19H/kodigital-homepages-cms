@@ -2,10 +2,10 @@
 // Taken over from dyn-t337-3-design. Faults that don't touch 'Alignment' are older than this order: printed with OLD, not red.
 import { describe, it } from "vitest";
 import { style, frames, js, N, openEditor, PAGE, picsDir, toPanel, words, world, panel, phone, type Ed, type World } from "./helpers/dyn-t308-page";
+import { ALIGN, findAlign, type Found } from "./helpers/dyn-t338-save";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
 if (process.env.D2_PICS) process.env.DESIGN_PICS ??= process.env.D2_PICS;
-const ALIGN = `[data-insp-control$="/style/alignment"],[data-insp-control$="/more-placement/alignment"]`;
 /** 'Alignment' itself against the values of DESIGN.md: a bar of choices, one row, whole words, one picked at most. */
 const alignment = (p: Ed) => js<{ what: string; wanted: string; saw: string; ok: boolean }[]>(p, `(()=>{${PAGE}
   const out=[],is=(what,wanted,saw,ok)=>out.push({what,wanted,saw:String(saw),ok:!!ok}),names=all("*").filter(e=>own(e)==="Alignment");
@@ -64,6 +64,9 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
   await toPanel(p);
   await p.mouse.move(1, 1); await frames(p);
   await p.waitForFunction(`window.__LG_INSPECTOR__.studio.selected()?.question_id===${N(q)}`);
+  // As the panel itself opens, before this test touches a fold. The picture shows 'Alignment' standing open: told, the manager decides.
+  const first = await js<Found>(p, findAlign(panel, false));
+  process.stdout.write(`T338 | Design | ${screen} | Alignment as the panel opens ${width} | saw ${first.row}, ${first.folds ? "only after a press on " + first.folds : first.row === "missing" ? first.name : "in sight"}; the picture shows it standing open | SEEN\n`);
   const old = new Set<string>();
   const report = (found: Finding[]) => { for (const f of found) {
     if (/alignment/i.test(f.says)) errors.push(`Design ${f.rule} ${screen} ${width}: ${f.says}`);
@@ -76,10 +79,9 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
   report(await judge(p as never, { ...at, fits: false }));
   await js(p, `(()=>{${PAGE}for(const e of root.querySelectorAll("details"))e.open=${screen.startsWith("panel-folds")}&&(e.dataset.partFold==="Size"||clean(e.querySelector("summary"))==="Size")})()`);
   await frames(p); report(await judge(p as never, { ...at, fits: false }));
-  const folded = await js<string>(p, `(()=>{${PAGE}const e=[...root.querySelectorAll("*")].find(e=>own(e)==="Alignment");if(!e)throw Error("missing Alignment in "+clean(root).slice(0,380));
-    const F=[];for(let d=e.closest("details");d;d=d.parentElement.closest("details"))if(!d.open){d.open=true;F.push(clean(d.querySelector("summary")))}
-    e.scrollIntoView({block:"center",behavior:"instant"});return F.join(" in ")})()`);
-  if (folded) process.stdout.write(`T338 | Design | ${screen} | Alignment ${width} | saw it inside the fold ${folded}, the picture shows it open | SEEN\n`);
+  const found = await js<Found>(p, findAlign(panel, true));
+  await js(p, `(()=>{${PAGE}[...root.querySelectorAll(${N(ALIGN)})].find(e=>rect(e).height>1)?.scrollIntoView({block:"center",behavior:"instant"})})()`);
+  process.stdout.write(`T338 | Design | ${screen} | Alignment: the row used ${width} | saw ${found.row}, named ${found.name}${found.folds ? ", in the fold " + found.folds : ""} | SEEN\n`);
   await frames(p);
   for (const x of await alignment(p)) { const line = `T338 | Design | ${screen} | Alignment: ${x.what} ${width} | wanted ${x.wanted} | saw ${x.saw} | ${x.ok ? "ok" : "WRONG: " + x.what}`; process.stdout.write(line + "\n"); if (!x.ok) errors.push(line); }
   await frames(p); await picture(p as never, screen);
@@ -131,7 +133,7 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
   };
   await own("Alignment", "its last choice falls into a second row", `(()=>{${PAGE}const c=[...root.querySelectorAll(${N(ALIGN)})].filter(e=>rect(e).height>1)[0],b=c&&all("button",c).filter(b=>/^(Centre|Right|Stretch)$/.test(clean(b))).at(-1);if(b){b.id="f338";b.style.setProperty("position","relative","important");b.style.setProperty("top","30px","important")}})()`,
     `(()=>{const b=document.querySelector("#f338");if(b){b.style.removeProperty("top");b.style.removeProperty("position");b.removeAttribute("id")}})()`,
-    async () => { await p.locator(panel + ' [data-insp-tab-btn="Style"]').filter({ visible: true }).click(); await js(p, `(()=>{${PAGE}for(let d=[...root.querySelectorAll("*")].find(e=>own(e)==="Alignment")?.closest("details");d;d=d.parentElement.closest("details"))d.open=true})()`); return (await alignment(p)).filter(x => !x.ok).map(x => ({ rule: "Alignment", says: x.what + ": " + x.saw }) as Finding); });
+    async () => { await p.locator(panel + ' [data-insp-tab-btn="Style"]').filter({ visible: true }).click(); await js(p, findAlign(panel, true)); return (await alignment(p)).filter(x => !x.ok).map(x => ({ rule: "Alignment", says: x.what + ": " + x.saw }) as Finding); });
   await own("One place", "a setting named twice", put("<label>Repeated</label><label>Repeated</label>"), gone, () => once(p));
   await own("Layout", "Save missing", `document.querySelector("#lg-section-save").style.setProperty("display","none","important")`, `document.querySelector("#lg-section-save").style.removeProperty("display")`, () => layout(p));
   const doc = `const d=document.querySelector("${phone}").contentDocument;`;

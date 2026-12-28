@@ -5,22 +5,70 @@ import { editor } from "./t41-stage";
 import { API } from "./t39-stage";
 import { byName, line, settle } from "./dyn-t247-pieces";
 
-export interface Size { part: string; name: string; control: string; start?: string; picks: [string, string, string] }
+/** none = the choice shown with nothing stored: picked, it takes the setting out of the store (Trust has none: it stores both). theirs = what another window stores meanwhile. */
+export interface Size { part: string; name: string; control: string; start?: string; none?: string; theirs: string; picks: [string, string, string] }
 /** Slider: 'Left' is stored before. Trust offers two choices only, so it starts with nothing stored (drawn: Centre). */
 export const SIZES: Record<string, Size> = {
-  slider: { part: "slider", name: "Alignment", control: "part-slider/style/alignment", start: "Left", picks: ["Centre", "Right", "Centre"] },
-  trust: { part: "trust", name: "Alignment", control: "part-trust/style/alignment", picks: ["Left", "Centre", "Left"] }
+  slider: { part: "slider", name: "Alignment", control: "part-slider/style/alignment", start: "Left", none: "Centre", theirs: "Centre", picks: ["Right", "Left", "Right"] },
+  trust: { part: "trust", name: "Alignment", control: "part-trust/style/alignment", theirs: "Centre", picks: ["Left", "Centre", "Left"] }
 };
 const STORED: Record<string, string> = { Left: "start", Centre: "center", Right: "end" };
 /** Seeds only ("saved before", another window): the panel is never helped with it. */
-export const put = (c: Obj, word: string) => { (c.layout ??= {}).align = STORED[word]; };
+export const put = (c: Obj, word?: string) => { if (word) (c.layout ??= {}).align = STORED[word]; else delete c.layout?.align; };
+/** What the store holds after picking this choice in the panel. */
+export const kept = (at: Size, word: string) => word === at.none ? "nothing" : word;
+/** 'Alignment' has two rows in the panel: the listed control, and the newer panel's own row that stands in its stead where the listed one is hidden. */
+export const ALIGN = '[data-insp-control$="/style/alignment"],[data-insp-control$="/more-placement/alignment"],[data-look-key="place.align"]';
+export interface Found { row: string; folds: string; name: string }
+/** Script: the row of 'Alignment' in sight; else its folds are opened (open = true), and which had to be. */
+export const findAlign = (panel: string, open: boolean) => `(()=>{const R=document.querySelector(${JSON.stringify(panel)}),C=[...R.querySelectorAll(${JSON.stringify(ALIGN)})],h=e=>e.getBoundingClientRect().height>1;
+  const say=(c,D)=>({row:c.dataset.inspControl?"listed "+c.dataset.inspControl:"newer panel's own place.align",folds:D.map(d=>(d.querySelector("summary")?.innerText??"").trim()).reverse().join(" > "),name:(c.innerText||"").trim().split("\\n")[0]});
+  const v=C.find(h);if(v)return say(v,[]);
+  for(const c of C){const D=[];for(let d=c.closest("details");d;d=d.parentElement.closest("details"))if(!d.open)D.push(d);D.forEach(d=>{d.open=true});const ok=h(c);if(!ok||!${open})D.forEach(d=>{d.open=false});if(ok)return say(c,D)}
+  return{row:"missing",folds:"",name:C.length+" hidden"}})()`;
 
 /** T309's row knows the address of two folds only; here it is the one of rows.csv. */
 export class SizeRow extends Row {
   constructor(w: World, readonly at: Size, f: Awaited<ReturnType<typeof setup>>, p: Tab) {
-    super(w, at.part, { task: "T338", name: at.name, slug: at.control.split("/").at(-1)!, parts: [at.part], prepare: (_: string, b: Obj) => { if (at.start) put(bodyOf(b), at.start); }, async run() {} } as Setting, f, p);
+    super(w, at.part, { task: "T338", name: at.name, slug: at.control.split("/").at(-1)!, parts: [at.part], absent: [at.part], prepare: (_: string, b: Obj) => {
+      const c = bodyOf(b);
+      // The panel offers 'Alignment' for a badge that is a text (part-trust.ts:70), not for the bar of badges.
+      if (at.part === "trust") { c.type = "TextBlock"; c.props = { role: "secure_badge", text: "Secure and private" }; }
+      if (at.start) put(c, at.start);
+    }, async run() {} } as Setting, f, p);
   }
   override get controlId() { return this.at.control; }
+  private get inside() { return this.p.locator(`[data-insp-entry="part-${this.part}"]`).filter({ visible: true }).first(); }
+  look(key: string) { return this.inside.locator(`[data-look-key="${key}"]`).filter({ visible: true }).first(); }
+  override get control() { return this.inside.locator(ALIGN).filter({ visible: true }).first(); }
+  /** Which of the two rows was used, and the folds that had to be opened. */
+  used: Found = { row: "missing", folds: "", name: "" };
+  /** T309's way, then the folds of 'Alignment' by their heads. */
+  override async open() {
+    await super.open();
+    const at = `[data-insp-entry="part-${this.part}"]`;
+    this.used = await this.p.evaluate(findAlign(at, false)) as Found;
+    for (const name of this.used.folds.split(" > ").filter(Boolean)) await this.fold(name);
+  }
+  async fold(name: string) {
+    const head = this.inside.locator("summary").filter({ visible: true, hasText: name }).first();
+    if (await head.count() && !await head.evaluate((e: any) => e.parentElement.open)) { await head.click(); await settle(this.p); }
+  }
+  /** Narrower through the part's own Width, not saved yet. "" = the panel has none. */
+  async narrow(): Promise<string> {
+    const id = `[data-insp-control="part-${this.part}/style/width"]`, own = this.inside.locator(id).filter({ visible: true });
+    for (const any of [id, '[data-look-key="size.width"]']) for (let i = 0; i < 4 && !await this.inside.locator(any).filter({ visible: true }).count(); i++) {
+      const heads = this.inside.locator(any).first().locator("xpath=ancestor::details[not(@open)]/summary").filter({ visible: true });
+      if (!await heads.count()) break;
+      await heads.first().click(); await settle(this.p);
+    }
+    if (await own.count()) { await (await byName(own, "Small")).click(); await settle(this.p); return "Width Small"; }
+    const row = this.look("size.width"), small = row.getByText("Small", { exact: true }).filter({ visible: true }).first();
+    const box = row.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio])").filter({ visible: true }).first();
+    if (await row.count() && await box.count()) { await box.fill("200"); await box.press("Tab"); await settle(this.p); return "Width 200"; }
+    if (await row.count() && await small.count()) { await small.click(); await settle(this.p); return "Width Small"; }
+    return "";
+  }
 }
 export const N = JSON.stringify;
 export const say = (s: string) => { process.stdout.write(s.replace(/\s+/g, " ").slice(0, 900) + "\n"); };
@@ -32,8 +80,10 @@ export type Fault = "" | "400" | "500" | "no connection" | "lost";
 export class Lines {
   bad: string[] = [];
   constructor(readonly id: string, readonly at: Size, readonly width: number) {}
-  is(what: string, wanted: unknown, saw: unknown, ok = N(wanted) === N(saw)) {
-    const s = `T338 | ${this.id} | ${this.at.part} ${this.at.name} | ${what} ${this.width} | wanted ${typeof wanted === "string" ? wanted : N(wanted)} | saw ${typeof saw === "string" ? saw : N(saw)} | ${ok ? "ok" : "WRONG: " + what}`;
+  /** Set: T337 (closed, not in the start version) repaired this; what is red here is judged on start + T337. */
+  t337 = false;
+  is(what: string, wanted: unknown, saw: unknown, ok = N(wanted) === N(saw), t337 = this.t337) {
+    const s = `T338 | ${this.id} | ${this.at.part} ${this.at.name} | ${what} ${this.width} | wanted ${typeof wanted === "string" ? wanted : N(wanted)} | saw ${typeof saw === "string" ? saw : N(saw)} | ${ok ? "ok" : "WRONG: " + what + (t337 ? " (T337: judge on start + T337)" : "")}`;
     say(s); if (!ok) this.bad.push(s);
     return ok;
   }
@@ -203,6 +253,7 @@ export async function withSave(id: string, key: string, width: number, test: (r:
     const p = await editor(w.s, width), r = new SaveRow(w, at, await setup(w, at.part), p);
     try {
       await r.start(); await r.wire();
+      t.note("which row of 'Alignment'", `${r.used.row}${r.used.folds ? ", in the fold " + r.used.folds : ", in sight"}`, "SEEN");
       r.began = await r.shown();
       t.is("what the panel shows before the test", at.start ?? "Centre, or none picked", r.began, at.start ? r.began === at.start : ["Centre", "none picked"].includes(r.began));
       await test(r, t);

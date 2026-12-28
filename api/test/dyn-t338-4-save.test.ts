@@ -1,7 +1,7 @@
 // T338. The Save of the panel, on 'Alignment' of a Slider and of a Trust. Written blind, before the build. Taken over from dyn-t337-2-save.
 import { describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { bodyOf, drawn, ELSEWHERE, N, put, REFUSED, SIZES, sizeOf, UNSURE, withSave, type Lines, type SaveRow } from "./helpers/dyn-t338-save";
+import { bodyOf, drawn, ELSEWHERE, kept, N, put, REFUSED, SIZES, sizeOf, UNSURE, withSave, type Lines, type SaveRow } from "./helpers/dyn-t338-save";
 import { byName, settle } from "./helpers/dyn-t247-pieces";
 import { phone } from "./helpers/dyn-t226-page";
 import { visitor } from "./helpers/t41-stage";
@@ -20,7 +20,7 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
   for (const width of [390, 1280]) for (const kind of ["slider", "trust"] as const) {
     const row = (n: number | string, what: string, test: (r: SaveRow, t: Lines) => Promise<void>) =>
       it(`T338-save-panel-${n} ${what} ${kind} ${width}`, () => withSave("T338-save-panel-" + n, kind, width, test), 150_000);
-    const [a, b, c] = SIZES[kind]!.picks, first = SIZES[kind]!.start ?? "nothing";
+    const at = SIZES[kind]!, [a, b, c] = at.picks, first = at.start ?? "nothing";
 
     row(1, "refused by the server", async (r, t) => {
       let before = first;
@@ -32,10 +32,10 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
         t.is(fault + ": what was picked stays", want, await r.shown());
         t.is(fault + ": the store", before, await r.stored());
         r.fault = ""; const again = await r.hit();
-        t.is(fault + ": pressed again it is stored", want, await r.stored());
-        if (fault !== "400") t.is(fault + ": the next press reads first, then sends", "GET of the section, then PATCH", `${r.before.says}; ${sent}, then ${again}`, r.before.read);
+        t.is(fault + ": pressed again it is stored", kept(at, want), await r.stored());
+        if (fault !== "400") t.is(fault + ": the next press reads first, then sends", "GET of the section, then PATCH", `${r.before.says}; ${sent}, then ${again}`, r.before.read, true);
         t.is(fault + ": the sentence is gone after it", "no line", N(await r.said()), !await r.has(sentence));
-        before = want;
+        before = kept(at, want);
       }
       await reloaded(r, t, "after all three", c);
     });
@@ -47,6 +47,7 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
     };
 
     row(2, "the answer is lost", async (r, t) => {
+      t.t337 = true;
       const { from, sent } = await lose(r, a);
       t.is("the server stored it", a, await r.stored());
       t.is("what was picked stays", a, await r.shown());
@@ -64,21 +65,24 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
     });
 
     row(2, "the answer is lost, then another pick", async (r, t) => {
-      let n = 0, order = "";
-
-      for (const [lost, pick, what] of [[b, c, "another pick"], [a, b, "another pick, the way round"]] as const) {
-        if (what !== "another pick") { await r.seed(r.body); await r.reload(); }
+      let n = 0, order = ""; t.t337 = true;
+      // Slider: nothing stored before, so both picks are new. Trust has two choices: the second pick is what was stored before.
+      const plan: [string | undefined, string, string][] = kind === "slider" ? [[undefined, "Left", "Right"], [undefined, "Right", "Left"]] : [[undefined, "Left", "Centre"], ["Left", "Centre", "Left"]];
+      for (const [from, lost, pick] of plan) {
+        const what = `stored ${from ?? "nothing"}, ${lost} lost, then ${pick}`, body = structuredClone(r.body);
+        put(bodyOf(body), from); await r.seed(body); await r.reload();
         const next = await lose(r, lost);
-        t.is(what + ": the server stored the first one", lost, await r.stored());
+        t.is(what + ": the server stored the first one", kept(at, lost), await r.stored());
         await r.choose(pick); const last = await r.hit(), rest = await r.rest();
         n = r.patches(next.from).length; order = r.order(next.from);
         t.is(what + ": read, then only the new pick is sent", "PATCH > GET > PATCH", `${n} PATCH; ${order}; ${last}`, /^PATCH > (GET > )+PATCH( > GET)*$/.test(order));
         const stored = await r.stored(), shown = await r.shown();
-        t.is(what + ": stored, shown, said to be saved", `${pick}, ${pick}, Saved.`, `${stored}, ${shown}; ${rest.says}`, stored === pick && shown === pick && rest.ok);
+        t.is(what + ": stored, shown, said to be saved", `${kept(at, pick)}, ${pick}, Saved.`, `${stored}, ${shown}; ${rest.says}`, stored === kept(at, pick) && shown === pick && rest.ok);
       }
     });
 
     row(2, "the answer is lost, another window saved meanwhile", async (r, t) => {
+      t.t337 = true;
       const headline = async () => String((await r.w.s.send("GET", r.section)).headline_text);
       const one = await lose(r, a); t.is("the server stored it", a, await r.stored());
       await r.seed({ headline_text: "Their headline" });
@@ -88,9 +92,9 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
       t.is("they changed the headline: the page says it is saved and shows ours", "Saved., " + a, `${N(await r.said())}, ${await r.shown()}`, r.saved && await r.shown() === a);
 
       await r.seed(r.body); await r.reload(); await lose(r, a); t.is("the server stored it, second time", a, await r.stored());
-      const x = await r.f.read(); put(bodyOf(x), b); await r.seed({ content_json: x.content_json });
+      const x = await r.f.read(); put(bodyOf(x), at.theirs); await r.seed({ content_json: x.content_json });
       sent = await r.hit();
-      t.is("they changed the same setting: theirs is kept", b, `${await r.stored()}; ${sent}`, await r.stored() === b);
+      t.is("they changed the same setting: theirs is kept", at.theirs, `${await r.stored()}; ${sent}`, await r.stored() === at.theirs);
       t.is("they changed the same setting: the page says so", ELSEWHERE, `${N(await r.said())}, shown ${await r.shown()}`, await r.has(ELSEWHERE));
     });
 
@@ -99,17 +103,18 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
         const what = same ? "they changed the same setting" : "they changed the headline";
         await r.seed(r.body); await r.reload(); await r.choose(a);
         const theirs = same ? await r.f.read() : { headline_text: "Their headline" } as any;
-        if (same) { const x = bodyOf(theirs); put(x, b); }
+        if (same) { const x = bodyOf(theirs); put(x, at.theirs); }
         await r.seed(theirs);
         const sent = await r.hit(), said = N(await r.said()), now = await r.f.read(), size = sizeOf(bodyOf(now), r.at), shown = await r.shown();
         const told = !/"Saved\."/.test(said) && /again|another|changed|newer|reload|not saved/i.test(said);
         if (!same) t.is(what + ": theirs is kept", "Their headline", String((await r.w.s.send("GET", r.section)).headline_text));
         t.is(what + ": ours is stored, or still picked and the page says so", a + (same ? " told" : ""), `stored ${size}, shown ${shown}, ${sent}, says ${said}`,
-          same ? told && shown === a && size === b : size === a || told && shown === a);
+          same ? told && shown === a && size === at.theirs : size === a || told && shown === a);
       }
     });
 
     row(4, "pressed twice", async (r, t) => {
+      t.t337 = true;
       await offline(r); await r.choose(a); const from = r.log.length, sent = await r.hit(x => x.dblclick());
       t.is("sent once", 1, r.patches(from).length); t.is("the section is not live", "no question", sent, !sent.includes("Save for all"));
       t.is("stored", a, await r.stored());
@@ -145,8 +150,7 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
       const { p, w, f } = r, old = await canvasOf(r, f.q);
       // Room to move: the Slider narrower than its place, through its own Width.
       if (kind === "slider") {
-        const width = p.locator('[data-insp-control="part-slider/style/width"]').filter({ visible: true });
-        if (await width.count()) { await (await byName(width, "Small")).click(); await settle(p); } else t.note("a Width of the Slider in sight", "none", "NOT HERE");
+        const done = await r.narrow(); t.note("the Slider made narrower", done || "the panel has no Width", done ? "SEEN" : "NOT HERE");
       }
       const stands = (what: string, saw: string) => saw.startsWith("no room") ? t.note(what, saw + ": as wide as its place", "NO ROOM") : t.is(what, a, saw, saw.startsWith(a));
       await r.choose(a); await r.hit(); t.is("stored", a, await r.stored());
@@ -182,7 +186,26 @@ describe.skipIf(!hasSqlite)("T338 the panel's Save", () => {
       if (copy) t.is("the copy is drawn as the first", await canvasOf(r, f.q), await canvasOf(r, copy.question_id));
     });
 
+    // The choice shown with nothing stored: picked, it takes the setting out of the store and is drawn all the same.
+    if (kind === "slider") row(6, "'Centre' takes the setting out of the store", async (r, t) => {
+      const done = await r.narrow(); t.note("the Slider made narrower", done || "the panel has no Width", done ? "SEEN" : "NOT HERE");
+      const look = async (when: string) => {
+        t.is(when + ": nothing is stored", "nothing", await r.stored());
+        t.is(when + ": the panel shows", "Centre", await r.shown());
+        const canvas = await canvasOf(r, r.f.q), v = await visitor(r.w.s, r.f.slug, width, { still: true });
+        try {
+          const live = await drawn(v, r.f.q, r.part);
+          for (const [where, saw] of [["the canvas", canvas], ["the visitor's page", live]] as const)
+            if (saw.startsWith("no room")) t.note(`${when}: ${where}`, saw + ": as wide as its place", "NO ROOM"); else t.is(`${when}: ${where} draws it in the middle`, "Centre", saw, saw.startsWith("Centre"));
+        } finally { await v.context().close(); }
+      };
+      t.is("before: 'Left' is stored", "Left", await r.stored());
+      await r.choose("Centre"); const sent = await r.hit(); t.is("sent once", "one PATCH", sent, r.patches().length === 1);
+      await look("saved"); await r.reload(); await look("reloaded");
+    });
+
     row(4, "pressed again while one runs", async (r, t) => {
+      t.t337 = true;
       const { p } = r, all = p.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true });
       await offline(r);
       await r.choose(a); r.fault = "400";
