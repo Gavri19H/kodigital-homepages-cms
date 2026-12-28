@@ -42,9 +42,9 @@ const after4 = async (width: number, add: (what: string, bad: unknown) => void, 
   const menu = async (item: RegExp) => { await p.getByText(String(list()[0]!.rule_name), { exact: true }).filter({ visible: true }).first().click(); await nap(300); await hit(p, item); await rest(p); };
   const save = async () => { const d = p.locator("dialog[open], [role=dialog]").filter({ visible: true }); await hit(await d.count() ? d.last() : p, /^Save( rule)?$/); await rest(p); };
   const there = () => w.s.send("PATCH", `/routing-rules/${list()[0]!.public_id}`, { priority: 5 });
-  // The page reads before it sends again, so another window's change made before that is seen without any tag. Planted, it comes right before the write, which has no tag.
+  // Planted: a server that compares nothing. The other's Priority 5 comes right before this window's write, and Priority 9 is stored over it. (Taking the tag off alone was not enough in run j2.)
   let late = false;
-  if (strip) await p.route(u => u.origin === EDITOR, async route => { if (late && route.request().method() === "PATCH") { late = false; await there(); } const headers = { ...route.request().headers() }; delete headers["if-match"]; return route.fallback({ headers }); });
+  if (strip) await p.route(u => u.origin === EDITOR, async route => { if (late && route.request().method() === "PATCH") { late = false; const at = `/routing-rules/${list()[0]!.public_id}`; await there(); console.log(`PLANT ${width}, sent: ` + (route.request().postData() ?? "").slice(0, 300)); const reply = await w.s.send("PATCH", at, { priority: 9 }); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(reply) }); } const headers = { ...route.request().headers() }; delete headers["if-match"]; return route.fallback({ headers }); });
   await board.ready(p); await step("a new name, its answer lost, there Priority, here Priority", async () => {
     await menu(/^Edit$/); await box(/^Rule name/).fill("Summer"); a.way = "lost"; await save(); add("SET-UP: the name is stored", list()[0]!.rule_name === "Summer" || list());
     if (strip) late = true; else await there(); await box(/^Priority/).fill("9"); await save();
@@ -112,5 +112,5 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   it("refused: 60 and 30", () => trial("refused 60 and 30 " + width, add => sum(width, add)), 170_000);
   for (const [r, after] of [[shares, "After 1"], [makeDefault, "After 2 (default)"], [order, "After 2 (order)"], [change, "After 3 (second rules page, change)"], [remove, "After 3 (second rules page, delete)"]] as const) it("planted: " + r.name, () => planted(w, width, r, after), 170_000);
   it("planted: After 4", async () => { const saw: string[] = []; await after4(width, (what, bad) => { if (bad !== true && bad !== "") saw.push(what + ": " + JSON.stringify(bad).slice(0, 160)); }, async (_n, go) => { await go().catch(e => saw.push("STEP " + String(e).slice(0, 200))); }, true);
-    const red = saw.find(x => x.startsWith("the other's Priority stays")); if (!red) throw new Error("the planted fault was not heard: " + saw.join(" / ")); note("BROKEN.md", `After 4 | PLANTED ${width} (the routing rule's version tag taken off) | red: ${red}`); }, 170_000);
+    const red = saw.find(x => x.startsWith("the other's Priority stays")); if (!red) throw new Error("the planted fault was not heard: " + saw.join(" / ")); note("BROKEN.md", `After 4 | PLANTED ${width} (a server that compares nothing: Priority 9 is stored over the other's 5) | red: ${red}`); }, 170_000);
 });
