@@ -82,7 +82,7 @@ registerInspectorWidget({
     // are written first, so the edit below records them in its own Undo step.
     var others = slot.m04Account && (value && typeof value === 'object' || slot.m04Shown) &&
       window.__LG_INSPECTOR__.accountHeight(value, slot.m04Id);
-    if (!others && JSON.stringify(value) === JSON.stringify(slot.m04Value) && (!m04Marked(slot, value) || slot.m04Shown)) return false;
+    if (!others && JSON.stringify(value) === JSON.stringify(slot.m04Value) && (value === undefined && slot.m04Marks ? !slot.m04Shown : !m04Marked(slot, value) || slot.m04Shown)) return false;
     slot.m04Shown = m04Marked(slot, value);
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);
     slot.m04Hint = false;
@@ -94,6 +94,8 @@ registerInspectorWidget({
       other.m04Hint = false;
       m04Paint(other);
     });
+    // The last height chosen stands: the panel takes an exact height away in the same Undo step (looks-copy/part-panel.ts).
+    if (slot.m04Marks && value !== undefined) slot.dispatchEvent(new Event('m04-picked'));
     return true;
   }
   function m04Siblings(slot) {
@@ -257,7 +259,7 @@ registerInspectorWidget({
     var startHeight = el.getBoundingClientRect().height;
     var fromTop = el.getAttribute('data-lg-stick-fixed') === 'bottom';
     var boxes = m04Boxes(doc, active, el);
-    var before = boxes.map(function (box) { return { minHeight: box.style.minHeight, boxSizing: box.style.boxSizing }; });
+    var before = boxes.map(function (box) { return { minHeight: box.style.minHeight, boxSizing: box.style.boxSizing, height: box.style.height }; });
     var moved = false;
     m04Dragging = true;
     // Outside the frame the pointer is in the editor's pixels; the canvas may be drawn smaller.
@@ -274,6 +276,8 @@ registerInspectorWidget({
       boxes.forEach(function (box) {
         box.style.boxSizing = 'border-box';
         box.style.setProperty('min-height', px + 'px', 'important');
+        // An exact height goes with this drag: it must not hold the box meanwhile.
+        if (active.slot.m04Marks) box.style.setProperty('height', 'auto', 'important');
       });
     }
     function move(ev, viaParent) {
@@ -309,6 +313,7 @@ registerInspectorWidget({
         boxes.forEach(function (box, i) {
           box.style.minHeight = before[i].minHeight;
           box.style.boxSizing = before[i].boxSizing;
+          box.style.height = before[i].height;
         });
       } else {
         // The panel's own row of sizes shows Custom at once.

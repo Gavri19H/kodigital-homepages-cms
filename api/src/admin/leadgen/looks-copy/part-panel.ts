@@ -712,6 +712,31 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (map.keys.length === 1 && map.keys[0] === key && !map.choices?.length && (!map.preset || key === "box.corners.all" && !presets.has(map.id))) combined.add(map.id);
       }
     }
+    // T335.3: Yes / No, Tick box and Car: the last height chosen stands. One picked or dragged takes the exact height away,
+    // an exact one typed takes the picked one and its mark away; both in the same Undo step.
+    const heightSlot: any = Array.from<any>(panel.querySelectorAll('[data-insp-widget-slot="r6-m04"]')).find(slot => slot.m04Marks);
+    const exactRow = keys.get("size.height");
+    if (heightSlot) {
+      const takeExact = () => {
+        data.join?.();
+        data.takeHeight?.("size.height");
+        // The row shows it at once.
+        if (exactRow?.querySelector("[data-here-dot]")) exactRow.querySelector("[data-look-reset]")?.click();
+      };
+      heightSlot.takeExact = takeExact;
+      if (!heightSlot.exactHeard) {
+        heightSlot.exactHeard = true;
+        // The panel is arranged again after every answer: always the newest one.
+        heightSlot.addEventListener("m04-picked", () => heightSlot.takeExact());
+      }
+      exactRow?.addEventListener("change", (event: any) => {
+        if (event.target.tagName !== "INPUT" || !event.target.value || !heightSlot.m04Marks) return;
+        if (heightSlot.m04Shown) { heightSlot.setPicturePixels(undefined); data.join?.(); }
+        else if (heightSlot.m04Value !== undefined) return;
+        data.takeHeight?.("size.min_height");
+        data.join?.();
+      }, true);
+    }
     for (const map of data.controls || []) {
       const field = original(map.id);
       if (single.has(field)) continue;
@@ -766,6 +791,11 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             if (same) same.click(); else height.setPicturePixels(undefined);
             data.join?.();
           }, true);
+          // These sizes are written into the look, past the older field.
+          bar.addEventListener("click", (event: any) => {
+            const chip = event.target.closest("[data-look-chip]");
+            if (chip && !chip.disabled && height.m04Marks && !preset.dataset.lookEditing?.includes("@desktop")) height.takeExact?.();
+          });
           height.addEventListener("m04-dragged", () => {
             for (const chip of Array.from<any>(bar.children)) chip.partSync?.();
           });

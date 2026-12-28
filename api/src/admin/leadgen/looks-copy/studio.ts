@@ -723,7 +723,18 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
           // The older field has made the Undo step: what follows in the same press goes into it.
           oneStep: studio.oneStep,
-          join() { step = true; win.setTimeout(() => { step = false; }, 0); } });
+          join() { step = true; win.setTimeout(() => { step = false; }, 0); },
+          // T335.3: takes the answers' exact (or lowest) height away at every screen size, whichever element is picked above.
+          takeHeight(key: "size.height" | "size.min_height") {
+            const node: any = partOf(qid).node, card = { ...at, role: "answer_card" };
+            const own: any = { ...node.look?.answer_card, ...all().find(same({ ...card, edits: {} }))?.edits };
+            if (key === "size.height" && own[key] === undefined) own[key] = node.props?.dyn?.choice_look?.card_height;
+            const taken = Object.keys(own).filter(name => name.split("@")[0] === key && own[name] != null && own[name] !== 0);
+            // An exact height also took the room above and below the words; that goes with it.
+            if (key === "size.height" && taken.length) for (const pad of ["box.pad.top", "box.pad.bottom"])
+              if ((own[pad] === undefined && role === card.role ? values[pad] : own[pad]) === 0) taken.push(pad);
+            for (const name of taken) change(card, name, null);
+          } });
         home.oldColours = oldColours;
       }
       for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();
