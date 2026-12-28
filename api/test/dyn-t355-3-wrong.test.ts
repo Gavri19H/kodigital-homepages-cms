@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { dot, enter, inWorld, pick, stored, type World } from "./helpers/dyn-t127-page";
 import { changed, control } from "./helpers/dyn-t355-2";
 import { SIX, asks, ended, foreign, kept, lines, missing, pressSave, six, unstore } from "./helpers/dyn-t355-3";
-import { plantText, type World as W125 } from "./helpers/dyn-t125-page";
+import { plantText, until, type World as W125 } from "./helpers/dyn-t125-page";
 const T = { timeout: 200_000 }, end = (row: string, out: string[]) => { if (out.length) console.log(`${row} WRONG ${out.join("\n")}`); expect(out).toEqual([]); };
 const NOT = "Not saved. Try again.", UNSURE = "Save not confirmed. Try again.";
 for (const width of [1280, 390]) describe(width + "px", () => {
@@ -58,6 +58,6 @@ for (const width of [1280, 390]) describe(width + "px", () => {
     for (const [what, is] of SIX) { unstore(w, is); await seen(what + " not stored", { "Free text": /words stand 0/, Images: /picture stands 0/ }[what] ?? new RegExp(what + " isn't stored")); back(); }
     const last = w.writes[w.writes.length - 1]!; w.writes.push({ ...last }); await seen("sent twice in one press", /sent twice/); w.writes.pop(); n = w.writes.length; w.writes.push({ ...last }); await seen("sent again by the next press", /sent twice/, before); w.writes.pop();
     await plantText(w.page, UNSURE); await seen("the line of a lost answer left", /the line stays/); await enter(w); await plantText(w.page, NOT); await seen("the line of a refusal left", /the line stays/);
-    await enter(w); if (await dot(w)) blind.push("the dot is on after a reload"); await pick(w, await control(w, { place: "Layout Background", name: /^Style$/, kind: /choice|list/ }), /^Flat$/); await seen("the dot left on", /the dot stays on/); expect(blind).toEqual([]);
+    await enter(w); if (await dot(w)) blind.push("the dot is on after a reload"); await pick(w, await control(w, { place: "Layout Background", name: /^Style$/, kind: /choice|list/ }), /^Flat$/); await until(w.page, () => dot(w), Boolean, 3000); /* the page paints its dot every 300 ms, pick waits 250 */ await seen("the dot left on", /the dot stays on/); expect(blind).toEqual([]);
   }));
 });
