@@ -4605,7 +4605,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       if (!now) { if (said && said.pub === pub) { refuseRow(pub); } return; }
       delete rowBusy[pub];
       if (hasAttr(button, 'data-frr-delete')) { deleteRule(now); }
-      else if (hasAttr(button, 'data-frr-toggle') && (now.status === 'disabled') === (rule.status === 'disabled')) { toggleRule(now); }
+      
     });
   }
   // status null: Delete.
