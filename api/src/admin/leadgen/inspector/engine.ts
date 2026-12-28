@@ -790,7 +790,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       value = stored / binding.number.scale;
     }
     var older = binding.olderColour && readPath(record, binding.olderColour);
-    if (older && String(older).charAt(0) !== '#') { stored = value = older; custom = false; }
+    if (false) { stored = value = older; custom = false; }
     if (stored === undefined && binding.older) binding.older.forEach(function (item) {
       if (stored === undefined && readPath(record, item.path) === item.stored) { stored = item.stored; value = item.option; }
     });
