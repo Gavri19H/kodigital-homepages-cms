@@ -191,7 +191,7 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
         ${ui.paymentText("PayPro page template", "paypro_page_template", paypro?.page_template, !paypro)}
         ${ui.paymentText("PayPro parent domain", "paypro_parent_domain", paypro?.parent_domain, !paypro)}
         ${ui.select("Payment value forecast", "payment_forecast", [["", "Use the offer forecast"], ["on", "On"], ["off", "Off"]], ltv ? (ltv.enabled ? "on" : "off") : "")}
-        ${ui.input("Payment forecast address", "payment_forecast_url", ltv?.url, 'type="url"' + (ltv ? "" : " disabled"))}
+        ${ui.input("Payment forecast address", "payment_forecast_url", ltv?.url, 'type="url"' + ((useInspectorV2(c) ? ltv?.enabled : ltv) ? "" : " disabled"))}
       </div>
       <div class="l8-entry l8-grid">
         <div>${ui.select("Variables from quote", "variable_quote", quoteChoices, quoteId)}
