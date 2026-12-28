@@ -4,7 +4,7 @@ import { FOLDS, fold, forecastAddress, showPayment } from "./helpers/dyn-t283-pa
 import { addRate } from "./helpers/dyn-t242-offer";
 import { nap, pressSave, rateBox } from "./helpers/dyn-t275-number";
 import { LISTS, choose, menuFaults, openList, openMenu, read, rowOf, trial, until } from "./helpers/dyn-t233-pick";
-import { ADDRESS, atChoice, inNew, keyboardAt, saveNew, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, opensWhole, REASON, keyRows, keysFor, pick, redLines, row, sayer, newForecast, pickNew, showNewForecast, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
+import { ADDRESS, atChoice, inNew, keyboardAt, saveNew, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, opensWhole, REASON, keyRows, keysFor, pick, redLines, row, sayer, newForecast, pickNew, showNewForecast, showForecast, showKeys, statusOf, tableFits, touchOn, times, within, type Any } from "./helpers/dyn-t342-b";
 
 const T = 100_000, SHARED = "Shared key · ends in ture";
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
@@ -136,11 +136,11 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     say("the address of ‘Publishable key’", "on the page, on a control in sight", at, at.some(a => /\/publishable-key$/.test(a[0]) && a[1]));
   }), T);
   it(`T342.2 line 2 answers ${width}`, inOffer("offer-keys", "T342.2 line 2 answers", width, async (w, say) => {
-    const { page } = w; await answers(w); await page.reload(); await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length >= 5, 6000); const t = await idTable(page), cells = (t?.rows ?? []).flatMap((r: Any) => r.cells) as Any[];
+    const { page } = w; await answers(w); const touch = width === 390 ? await touchOn(page) : null; await page.reload(); await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length >= 5, 6000); const t = await idTable(page), cells = (t?.rows ?? []).flatMap((r: Any) => r.cells) as Any[];
     if (!say("five answers", "five results, the long name", [t?.rows.length ?? 0, cells[0]?.t], t?.rows.length === 5 && N(cells.map(c => c.t + c.title)).includes(LONG_PLAN))) return;
     const words = t.rows.map((r: Any) => r.cells.map((c: Any) => c.t).join(" | ")); say("not found, not checked", "said in their rows", words, [1, 2].every(i => /not found/i.test(words[i])) && [3, 4].every(i => /not checked/i.test(words[i])));
     await tableFits(page, say, 5); say("the long reason", "in the text or the title", N(cells.map(c => c.t + c.title)).includes(REASON), N(cells.map(c => c.t + c.title)).includes(REASON));
-    await opensWhole(page, say, 1); say("the table", "inside the window", t.wide, t.wide);
+    await opensWhole(page, say, 1, touch); say("the table", "inside the window", t.wide, t.wide);
   }), T);
   if (width === 1280) it("T342.2 widths between", inOffer("offer-keys", "T342.2 widths", width, async ({ page }, say) => {
     await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length, 6000);

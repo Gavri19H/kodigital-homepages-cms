@@ -104,7 +104,7 @@ export { nap, saveNew };
 /** Where the keyboard is, in the words of that place. */
 export const keyboardAt = (page: Page) => page.evaluate(`(() => { const a = document.activeElement, one = t => (t || "").replace(/\\s+/g, " ").trim(); return { words: one(a.innerText || a.getAttribute("aria-label") || a.closest("label")?.innerText || a.value || a.tagName).slice(0, 60), seen: a !== document.body && a.checkVisibility() }; })()`) as Promise<{ words: string; seen: boolean }>;
 /** Decision 23: the choice Off / On itself, as a list with these words and no others, or one of its words. */
-export const atChoice = (at: { words: string; seen: boolean }) => at.seen && (/^(Off|On)$/i.test(at.words) || [...at.words.replace(/^Offer forecast /, "").split(" ")].sort().join(" ") === "Off On");
+export const atChoice = (at: { words: string; seen: boolean }) => at.seen && (/^(Off|On)$/i.test(at.words) || [...at.words.replace(/^(Offer forecast|Use the offer forecast) /, "").split(" ")].sort().join(" ") === "Off On");
 export const oneLine = (page: Page) => ask<Any>(page, `${LINES} const past=says.filter(s=>{const b=rect(s.e);return b.width>0&&(b.right>innerWidth+1||b.left<-1)}).map(s=>s.t).slice(0,5); if(document.documentElement.scrollWidth>innerWidth+1) past.push('the page scrolls sideways');
   const names=[...root.querySelectorAll('[data-l8-key]')].filter(drawn).map(r=>says.find(s=>r.contains(s.e))).filter(Boolean), b=[...root.querySelectorAll('button')].filter(drawn).find(e=>/^Check (every ID\\b|IDs$)/.test(text(e))), t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t)));
   return {names:names.map(s=>[s.t,lines(s.e)]),button:b?[text(b),lines(b)]:null,table:t?[...t.querySelectorAll('th,td')].filter(drawn).map(e=>[text(e),lines(e)]):[],past};`);
@@ -120,22 +120,33 @@ export const cutWords = (page: Page) => ask<{ cuts: { row: number; words: string
 /** Whether these words stand somewhere whole, and how: inside the table's width, the block they stand in how wide of it. */
 export const wholeWords = (page: Page, words: string) => ask<{ whole: boolean; inside: boolean; part: number; page: boolean }>(page, `${CUTS} const k=T&&T.getBoundingClientRect(),n=bits(root).find(n=>one(n.data).includes(${JSON.stringify(words)})&&!spot(n).cut); const page=document.documentElement.scrollWidth<=innerWidth+1; if(!n||!k) return {whole:false,inside:false,part:0,page};
   let e=n.parentElement; while(e.parentElement&&/^inline/.test(css(e).display)) e=e.parentElement; const b=spot(n).b,w=e.getBoundingClientRect(); return {whole:true,inside:b.left>=k.left-1&&b.right<=k.right+1,part:Math.round(w.width/k.width*100)/100,page};`);
+/** A phone: touch switched on as hasTouch does it. The page is loaded again after this; the session stays open, or touch is off again. */
+export async function touchOn(page: Page) { const cdp = await page.context().newCDPSession(page); await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }); return cdp; }
+/** One finger down and up, the same two messages page.touchscreen.tap sends (that one asks for hasTouch from the start). Told: what the row `nth` got of it. */
+async function tapRow(page: Page, cdp: Awaited<ReturnType<typeof touchOn>>, nth: number, x: number, y: number): Promise<string[]> {
+  const place = await page.evaluate(`(() => { window.__t342taps = []; if (!window.__t342ear) { window.__t342ear = true; for (const k of ["touchstart", "touchend", "touchcancel", "click"]) window.addEventListener(k, e => { const row = document.querySelector('[data-t342-cut="' + window.__t342row + '"]')?.closest("tr"), at = e.target; window.__t342taps.push(k + (row && row.contains(at) ? "" : " outside the row, on " + (at.tagName || "?"))); }, { capture: true, passive: true }); }
+    window.__t342row = ${nth}; return { touch: navigator.maxTouchPoints > 0, inside: ${x} >= 0 && ${x} < innerWidth && ${y} >= 0 && ${y} < innerHeight, high: innerHeight }; })()`) as { touch: boolean; inside: boolean; high: number };
+  if (!place.touch) throw new Error("SET-UP: touch isn't on"); if (!place.inside) throw new Error(`SET-UP: the place to tap, ${x} ${y}, isn't in the window, ${place.high} high`);
+  const got = () => page.evaluate("window.__t342taps") as Promise<string[]>; await nap(500); // never a double tap with the one before
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await within(async () => (await got()).some(k => k.startsWith("click")), 1500); await nap(250); return got();
+}
 /** Decision 22 and 24: each cut result opens its whole words by click, tap, Enter and Space, over the width of the table, and the same press closes them; nothing cut, nothing to open. */
-export async function opensWhole(page: Page, say: Say, atLeast: number) {
+export async function opensWhole(page: Page, say: Say, atLeast: number, touch: Awaited<ReturnType<typeof touchOn>> | null) {
   await page.evaluate(`[...document.querySelectorAll("table")].find(t => t.checkVisibility() && /Plan or price list/i.test(t.innerText))?.scrollIntoView({ block: "center" })`); await nap(200);
   const { cuts, free } = await cutWords(page); say("results with nothing cut", "nothing to open", free, !free.length); say("results with cut words", `${atLeast} or more`, cuts.map(c => c.words), cuts.length >= atLeast);
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    for (const nth of [...new Set(cuts.map(c => c.row))]) for (const way of ["click", "tap", "Enter", "Space"]) { // a result opens as one: all its cut words at once
+  {
+    for (const nth of [...new Set(cuts.map(c => c.row))]) for (const way of touch ? ["click", "tap", "Enter", "Space"] : ["click", "Enter", "Space"]) { // a result opens as one: all its cut words at once
+      await page.evaluate(`document.querySelector('[data-t342-cut="${nth}"]')?.scrollIntoView({ block: "center" })`); await nap(100);
       const mine = (await cutWords(page)).cuts.filter(c => c.row === nth), now = mine.find(c => c.own) ?? mine[0], label = `${way} on result ${nth + 1}`; if (!now?.press) { say(label, "something to press in a result with cut words", mine.map(c => c.words), false); break; }
-      const press = async () => { if (way === "click") await page.mouse.click(now.x, now.y); else if (way === "tap") await cdp.send("Input.synthesizeTapGesture", { x: now.x, y: now.y, tapCount: 1, gestureSourceType: "touch" }); else await page.keyboard.press(way); await nap(250); };
+      let got: string[] = []; const press = async () => { if (way === "click") await page.mouse.click(now.x, now.y); else if (way === "tap") got = await tapRow(page, touch!, nth, now.x, now.y); else await page.keyboard.press(way); await nap(250); };
       const look = async () => { const all: Any[] = []; for (const c of mine) all.push({ words: c.words.slice(0, 40), ...await wholeWords(page, c.words) }); return all; }, before = await look();
       if (way === "Enter" || way === "Space") { const on = page.locator(`[data-t342-cut="${nth}"]`).first(), there = !!await on.count() && await on.evaluate((e: Any) => { e.focus(); return e.ownerDocument.activeElement === e && e.tabIndex >= 0; }); if (!there) { say(label, "the keyboard can stand on it", there, false); continue; } }
       await press(); const open = await look(), wrong = [...before.filter(x => x.whole).map(x => [x.words, "whole before the press"]), ...open.filter(x => !(x.whole && x.inside && x.page && x.part >= 0.8)).map(x => ["opened", x])];
-      say(label, "closed before, then all its cut words whole over the width of the table", wrong.length ? wrong : mine.map(c => c.words.slice(0, 40)), !wrong.length);
-      if (open.some(x => x.whole)) { await press(); const still = (await look()).filter(x => x.whole).map(x => x.words); say(`${label}, once more`, "closed", still.length ? still : "closed", !still.length); if (still.length) return; }
+      say(label, "closed before, then all its cut words whole over the width of the table", [...wrong.length ? wrong : mine.map(c => c.words.slice(0, 40)), ...way === "tap" ? ["the row got: " + (got.join(", ") || "nothing")] : []], !wrong.length);
+      if (open.some(x => x.whole)) { await press(); const still = (await look()).filter(x => x.whole).map(x => x.words); say(`${label}, once more`, "closed", [...still.length ? still : ["closed"], ...way === "tap" ? ["the row got: " + (got.join(", ") || "nothing")] : []], !still.length); if (still.length) return; }
     }
-  } finally { await cdp.detach().catch(() => {}); }
+  }
 }
 export const LONG_PLAN = "Plan A for the whole family with every guide and all extras", REASON = "The app did not answer within ten seconds, so this plan ID could not be checked. Try the check again later.";
 /** The offer's plan gets the long name as a person gives it: typed under Plans, saved, stored. */
