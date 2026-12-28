@@ -5772,7 +5772,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
         var listPath = listInput && trimStr(listInput.value);
         // A fixed price is read from the response root, list or no list, and
         // takes the first usable piece: the reply goes before a plain text.
-        if (fixedStored) {
+        if (fixedStored && fixedPrice()) {
           var pieces = splitPaths(lastParseInput.value, true).map(trimStr).filter(Boolean);
           var last = pieces.length - 1;
           pieces.splice(last >= 0 && !REPLY_PIECE.test(pieces[last]) ? last : pieces.length, 0, '{response:' + path + '}');
