@@ -892,7 +892,9 @@ export const sectionViewScript = String.raw`
   var switchedOff = {};
   function switchOff(bind, node) {
     var ref = findRef(node.question_id);
-    switchedOff[bind] = { node: node, parent: ref.parent && ref.parent.question_id,
+    var row = nodeRowId(node);
+    var members = row ? ref.list.filter(function (item) { return nodeRowId(item) === row; }) : [];
+    switchedOff[bind] = { node: node, members: members.map(function (item) { return item.question_id; }), parent: ref.parent && ref.parent.question_id,
       before: ref.list.slice(0, ref.index).map(function (item) { return item.question_id; }) };
     removeNode(node.question_id);
   }
@@ -900,6 +902,32 @@ export const sectionViewScript = String.raw`
     var parent = kept.parent && findRef(kept.parent), list = parent ? parent.node.children || (parent.node.children = []) : state.content.components;
     var at = list.length;
     while (at > 0 && kept.before.indexOf(list[at - 1].question_id) === -1) at--;
+    var row = nodeRowId(kept.node), ids = kept.members;
+    var start = at - ids.indexOf(kept.node.question_id);
+    var firstPeer = list[start];
+    // Removal clears a lone survivor, but leaves a pair intact. Restore only
+    // if those same neighbours still flank this gap in their original order.
+    var remaining = ids.length === 3 ? row : null;
+    if (row && ids.length >= 2 && (!kept.parent || parent) && start >= 0 &&
+        countRowMembersInList(list, row) === (remaining ? 2 : 0) &&
+        ids.every(function (id, i) {
+          var index = start + i;
+          if (index === at) return true;
+          var peer = list[index < at ? index : index - 1];
+          return peer && peer.question_id === id && nodeRowId(peer) === remaining;
+        })) {
+      if (remaining) {
+        if (firstPeer.layout.mobile === 'keep') kept.node.layout.mobile = 'keep';
+        else delete kept.node.layout.mobile;
+      } else {
+        ensureLayout(firstPeer).row = row;
+        if (kept.node.layout.mobile === 'keep') firstPeer.layout.mobile = 'keep';
+      }
+    } else {
+      clearNodeRow(kept.node);
+      var previous = nodeRowId(list[at - 1]);
+      if (previous) at = rowRunBounds(list, at - 1, previous).end + 1;
+    }
     list.splice(at, 0, kept.node);
     afterModelChange();
   }
@@ -911,7 +939,11 @@ export const sectionViewScript = String.raw`
       if (!node && switchedOff[bind]) { switchOn(switchedOff[bind]); return; }
       if (node || !insertBoundNodeAtTop(bind) || bind !== 'section_subheadline') return;
       var list = state.content.components, title = findBoundNode('section_headline');
-      if (title && list[1] === title) { list.splice(0, 2, title, list[0]); afterModelChange(); }
+      if (title && list[1] === title) {
+        var row = nodeRowId(title), end = row ? rowRunBounds(list, 1, row).end : 1;
+        list.splice(end, 0, list.shift());
+        afterModelChange();
+      }
     });
   });
 
