@@ -23,7 +23,7 @@ export interface TableRow {
   /** a word, a value for a box, a colour by its name, "On" or "Off"; or chosen from the words that are offered */ press: string | ((offered: string[], picked: string) => string);
   /** what the panel says afterwards; without it: what was pressed */ says?: string;
   /** the one thing the word means: "" or what is wrong */ page: Look;
-  /** the other words, each pressed and read on the canvas alone, before `press` */ others?: Record<string, Look>;
+  /** the other words, each pressed and read on the canvas alone, before `press` */ others?: Record<string, Look> | ((offered: string[], picked: string) => Record<string, Look>);
   /** where the canvas can't show it: the reason; the parts inside must then stand there whole */ canvas?: string;
   /** where it may be stored, seen from the part */ store: string[];
   /** what the panel says with nothing pressed, held against the page */ rest?: (word: string, page: Snap, width: number) => string;
@@ -127,7 +127,8 @@ export async function says(p: Ed, name: string): Promise<{ word: string; offered
   const r = await readRow(p, name); if (!r.times) return { word: "(the name isn't there)", offered: [] };
   const on = await js<boolean[]>(p, `${switches(name)}.map(e => e.checked ?? e.getAttribute("aria-checked") === "true")`);
   if (on.length === 1 && !r.choices.length) return { word: on[0] ? "On" : "Off", offered: ["On", "Off"] };
-  return { word: r.refused ? `${plain(r)} (${r.refused})` : plain(r), offered: r.choices }; }
+  const named = r.choices.length || r.boxes ? [] : await js<string[]>(p, `(() => { const a = T304.area(T304.named(${N(name)})[0]); return [...T304.side().querySelectorAll("button, [role=radio], [role=button]")].filter(e => T304.seen(e) && (y => y > a.top && y < a.bottom)((T304.box(e).top + T304.box(e).bottom) / 2)).map(e => e.getAttribute("aria-label") || e.getAttribute("title") || "").filter(Boolean); })()`);
+  return { word: r.refused ? `${plain(r)} (${r.refused})` : plain(r), offered: r.choices.length ? r.choices : named }; }
 /** Pressed as a person does: a list, a bar, a box, a switch, a menu, or a colour that carries its name. */
 export async function press(p: Ed, name: string, word: string): Promise<void> {
   const r = await readRow(p, name);
@@ -155,12 +156,12 @@ export async function walk(s: Stage, r: TableRow): Promise<string[]> {
   const same = (where: string, a: Snap, b: Snap) => { const d = differ(a, b); if (d) bad.push(`${where}: ${d}`); };
   const WIDE = { Phone: 390, Desktop: 1280 } as const, views = ["Phone", "Desktop"] as const;
   try {
-    let at!: Placed, page0!: Record<number, Snap>, page1: Record<number, Snap> | null = null, first = "", store0!: Obj; const c0 = {} as Record<string, Snap>, c1 = {} as Record<string, Snap>;
+    let at!: Placed, page0!: Record<number, Snap>, page1: Record<number, Snap> | null = null, first = "", offered: string[] = [], store0!: Obj; const c0 = {} as Record<string, Snap>, c1 = {} as Record<string, Snap>;
     if (!await step("set-up", async () => { at = await put(s, r); store0 = partOf(s, at.section); page0 = await visits(s, at.slug, r); p = await openEditor(s, { edit: at.edit } as never, 1280); await open(p, r.tab); })) return bad;
     for (const [w, v] of Object.entries(page0)) if (v.missing) bad.push(`page at ${w}, before any press: ${v.missing}`);
-    if (!await step("panel", async () => { for (const v of views) c0[v] = await snapCanvas(p!, r, v); await find(p!, r.setting, r.fold); const got = await says(p!, r.setting); first = got.word; if (typeof r.press !== "string") word = r.press(got.offered, got.word); })) return bad;
+    if (!await step("panel", async () => { for (const v of views) c0[v] = await snapCanvas(p!, r, v); await find(p!, r.setting, r.fold); const got = await says(p!, r.setting); first = got.word; offered = got.offered; notes.push(`offers: ${offered.join(" / ")}`); if (typeof r.press !== "string") word = r.press(got.offered, got.word); })) return bad;
     if (r.rest) for (const [w, v] of Object.entries(page0)) { const x = r.rest(first, v, Number(w)); if (x) bad.push(`nothing pressed, at ${w}: ${x}`); }
-    for (const [other, look] of Object.entries(r.others ?? {})) await step(`‘${other}’`, async () => { await press(p!, r.setting, other); const got = (await says(p!, r.setting)).word; if (got !== other) bad.push(`‘${other}’ pressed, the panel says ‘${got}’`);
+    for (const [other, look] of Object.entries((typeof r.others === "function" ? r.others(offered, first) : r.others) ?? {})) await step(`‘${other}’`, async () => { await press(p!, r.setting, other); const got = (await says(p!, r.setting)).word; if (got !== other) bad.push(`‘${other}’ pressed, the panel says ‘${got}’`);
       for (const v of views) holds(`‘${other}’ on the canvas, ${v}`, look, c0[v]!, await snapCanvas(p!, r, v), WIDE[v], other); await find(p!, r.setting, r.fold); });
     // 1 the press, the panel, the canvas
     if (!await step("press", () => press(p!, r.setting, word))) return bad;
@@ -175,7 +176,7 @@ export async function walk(s: Stage, r: TableRow): Promise<string[]> {
     if (kept) {
       const now = partOf(s, at.section), diff = changed(store0, now), keys = Object.keys(diff), mine = keys.filter(k => r.store.some(x => k === x || k.startsWith(x + ".")));
       if (!keys.length) bad.push("store: saved, nothing is stored"); else if (!mine.length) bad.push(`store: not in ${r.store.join(" or ")} but ${N(diff)}`);
-      const twice = keys.filter(k => !mine.includes(k) && mine.some(m => N(diff[m]) === N(diff[k]))); if (twice.length) bad.push(`store: it stands twice: ${N(diff)}`); else if (keys.length > mine.length) notes.push(`also stored: ${N(diff)}`);
+      const twice = keys.filter(k => !mine.includes(k) && mine.some(m => N(diff[m]) === N(diff[k]))); if (twice.length) bad.push(`store: it stands twice: ${N(diff)}`); else notes.push(`${keys.length > mine.length ? "also " : ""}stored: ${N(diff)}`);
       await step("page", async () => { page1 = await visits(s, at.slug, r); const effect = Object.keys(page1).map(w => differ(page0[+w], page1![+w])).find(Boolean); if (!effect) bad.push("page: saved, no effect");
         else for (const w of Object.keys(page1).map(Number)) holds(`page at ${w}`, r.page, page0[w]!, page1[w]!, w); }); }
     // 3 after a reload
@@ -191,6 +192,14 @@ export async function walk(s: Stage, r: TableRow): Promise<string[]> {
     await p?.context().close().catch(() => {}); process.stdout.write(`T317 | ${r.part} | ${r.setting} | ${word} | ${bad.length ? "WRONG: " + bad.join("; ").slice(0, 1500) : "ok"}\n`); for (const n of notes) process.stdout.write(`T317 |   note | ${n.slice(0, 500)}\n`); }
   return bad.map(b => `${r.part} | ${r.setting} | ${word}: ${b}`); }
 const brief = (s: Snap) => s.missing || `${columns(s)} col, gap ${space(s)}, cells ${s.cells.map(c => `${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.w)}x${Math.round(c.h)}`).join(" ")}, seen ${s.seen.join("/")}, ${skin(s).bg} ${skin(s).border.join(" ")}, ink ${s.words[0]!.ink}`;
+
+/** The part as the panel itself stores it after one choice: the start of a setting that stands only with that choice. */
+export async function startWith(r: Pick<TableRow, "start" | "words" | "above" | "tab" | "setting" | "fold"> & { choose: (offered: string[], picked: string) => string }): Promise<Obj> {
+  const s = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true }); let p: Ed | null = null;
+  try { const at = await put(s, r); p = await openEditor(s, { edit: at.edit } as never, 1280); await open(p, r.tab); await find(p, r.setting, r.fold); const got = await says(p, r.setting), word = r.choose(got.offered, got.word);
+    await press(p, r.setting, word); const status = await save(p, at.section), part = structuredClone(partOf(s, at.section)); process.stdout.write(`T317 | start | ${r.setting} | ${word} | Save ${status} | ${N({ ...part, children: undefined })}\n`);
+    if (status !== 200) throw new Error(`the start can't be made: ‘${r.setting}’ ‘${word}’, Save answered ${status}`); return part;
+  } finally { await p?.context().close().catch(() => {}); await s.close(); } }
 
 /** Walks the rows one after another on one stage; every wrong thing of all of them. */
 export async function table(rows: TableRow[]): Promise<string[]> { const s = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true }), bad: string[] = []; try { for (const r of rows) bad.push(...await walk(s, r)); } finally { await s.close(); } return bad; }
