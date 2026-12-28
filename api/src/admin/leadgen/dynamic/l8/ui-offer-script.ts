@@ -2,7 +2,7 @@ import { offerSave } from "./offer-save";
 import { varPickerScript } from "../var-picker";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 
-// Only in the newer editor's new offer: a refused price gets its line here, every other box the browser's bubble.
+// Only in the newer editor's new offer: a refused price or a box in a fold gets its line here, every other box the browser's bubble.
 const newOfferCheck = String.raw`
   ${REFUSED_BOX}
   ${PRICE_BOX}
@@ -15,12 +15,8 @@ const newOfferCheck = String.raw`
     var prices = all(form, '[data-price-box]');
     prices.forEach(readPrice);
     var stopped = refusedBox(form, {});
-    // The browser passes over a box in a closed fold: a refused price comes before it.
-    if (stopped && stopped.target.closest('details:not([open])')) {
-      var price = prices.find(function (box) { return !box.validity.valid; });
-      if (price) stopped = refusedBox(price.closest('label'), {});
-    }
-    if (stopped && prices.includes(stopped.target)) {
+    // The browser passes over a box in a closed fold: showIssues() opens its folds, and it gets the line.
+    if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details'))) {
       showIssues([stopped]);
       stopped.target.focus();
       return stopped.message;
@@ -28,6 +24,24 @@ const newOfferCheck = String.raw`
     // Another box stops first: the bubble must not move on to a price. The next press reads it again.
     prices.forEach(function (box) { box.setCustomValidity(''); });
     return form.reportValidity() ? '' : 'Fill in the marked field first.';
+  }
+  // The server's words for a price and for a list's coupon name no box: refusedBox() puts its name before these.
+  function namedIssue(target, path, message) {
+    var says = /_cents$/.test(path) ? 'enter a price like 1299.00' : /^price_lists.*\.provider_ref$/.test(path) ? 'fill this in' : '';
+    if (target && says) {
+      target.setCustomValidity(says);
+      var stopped = refusedBox(target.closest('label'), {});
+      target.setCustomValidity('');
+      if (stopped) message = stopped.message;
+    }
+    return { target: target, message: message };
+  }
+  // After a refusal: the topmost box with a line.
+  function focusRefused() {
+    var box = form.querySelector(':is(input,select,textarea)[aria-errormessage^="l8-issue-"]');
+    if (!box) return;
+    box.scrollIntoView({ block: 'center' });
+    box.focus({ preventScroll: true });
   }
 `;
 
@@ -757,10 +771,10 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     var summary = issues.length > 1 ? [issues.length + ' issues to fix.'] : [];
     var first;${searchIds ? " var firstTarget;" : ""}
     issues.forEach(function (issue, index) {
-      var target = issue.target;${searchIds ? `
-      if (target && form.contains(target)) {
+      var target = issue.target;${searchIds || newOffer ? `
+      if (target && form.contains(target)) {${searchIds ? `
         var tab = target.closest('[data-insp-tab]');
-        if (!first && tab && tab.hidden) form.querySelector('[data-insp-tab-btn="' + tab.getAttribute('data-insp-tab') + '"]').click();
+        if (!first && tab && tab.hidden) form.querySelector('[data-insp-tab-btn="' + tab.getAttribute('data-insp-tab') + '"]').click();` : ""}
         for (var node = target.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
       }` : ""}
       if (!target || target.closest('#l8-offer') !== form || ${searchIds ? "target.closest('[hidden]:not([data-insp-tab])')" : "target.closest('[hidden]')"}) {
@@ -852,8 +866,8 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
             showIssues(saved.issues.map(function (issue) {
               // All entries in these two lists share an editor control or checkbox group.
               var path = issue.path.replace(/^(payment_settings\.test_user_ids|settings\.labels\[\d+\]\.on)\[\d+\]$/, '$1');
-              return { target: targets[path], message: issue.message };
-            }));
+              return ${newOffer ? "namedIssue(targets[path], path, issue.message)" : "{ target: targets[path], message: issue.message }"};
+            }));${newOffer ? "\n            focusRefused();" : ""}
           } else {
             showIssues([{ message: saved.error || retry }]);
           }

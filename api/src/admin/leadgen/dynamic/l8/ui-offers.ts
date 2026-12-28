@@ -193,10 +193,10 @@ function productCard(products: OfferProduct[], builder: boolean, product?: Offer
   </div>`;
 }
 
-function pricePair(key: string, name: string, heading: boolean, comma: boolean, saved?: { index: number; item: OfferPriceItem }): string {
+function pricePair(key: string, name: string, heading: boolean, builder: boolean, saved?: { index: number; item: OfferPriceItem }): string {
   const itemIndex = saved ? ` data-l8-saved-item="${saved.index}"` : "";
   return `<div class="l8-grid" data-l8-price-for="${escapeHtml(key)}"${itemIndex}>${heading ? '<strong data-l8-price-plan></strong>' : ""}
-    ${money("Price for " + name, "price", comma, saved?.item.price_cents)}
+    ${money("Price for " + name, "price", builder, saved?.item.price_cents)}
     ${input("Coupon or price ID for " + name, "item_ref", saved?.item.provider_ref)}
   </div>`;
 }
@@ -208,7 +208,7 @@ function saleDates(list?: OfferPriceList): string {
   </div><p class="form-help">Starts and ends use your local time.</p></div>`;
 }
 
-function priceListCard(products: OfferProduct[], builder: boolean, comma: boolean, list?: OfferPriceList): string {
+function priceListCard(products: OfferProduct[], builder: boolean, list?: OfferPriceList): string {
   const prices = new Map(list?.items.map((item, index) => [item.product, { item, index }]));
   return `<div class="l8-entry" data-l8-pricelist ${rowAttrs(list)}>
     <div class="l8-grid">
@@ -217,7 +217,7 @@ function priceListCard(products: OfferProduct[], builder: boolean, comma: boolea
       ${input("Badge text", "badge", list?.label, 'type="text" aria-describedby="l8-badge-help"')}
     </div>
     ${builder ? '<details class="builder-more"><summary>More</summary>' : ""}<div data-l8-sale-dates>${!list || list.kind === "sale" ? saleDates(list) : ""}</div>
-    <div class="l8-prices">${products.map(p => pricePair(p.key!, p.name, builder, comma, prices.get(p.key!))).join("")}</div>
+    <div class="l8-prices">${products.map(p => pricePair(p.key!, p.name, builder, builder, prices.get(p.key!))).join("")}</div>
     <div class="l8-actions">${button("Remove price list", "remove-pricelist")}</div>${builder ? "</details>" : ""}
   </div>`;
 }
@@ -239,8 +239,6 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false, t
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
   const rules = planDescriptions(doc.products, doc, builder);
-  // A price in a price list takes a comma on a saved offer only; a product's own prices take it in the whole newer editor.
-  const comma = builder && !!doc.id;
   const heading = builder ? (doc.id ? "" : `<div class="builder-head">
     <h1 id="l8-offer-title">New product offer</h1>
     <a href="${offersPath}" class="builder-crumb">‹ Product offers</a>
@@ -262,7 +260,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false, t
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Price lists</h2>${button("Add price list", "add-pricelist")}</div>
         <p class="form-help" id="l8-badge-help">{%} becomes the saving, e.g. SAVE {%}</p>
-        <div id="l8-pricelists">${doc.price_lists.map(list => priceListCard(doc.products, builder, comma, list)).join("")}</div>
+        <div id="l8-pricelists">${doc.price_lists.map(list => priceListCard(doc.products, builder, list)).join("")}</div>
       </section>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Codes</h2>${button("Add code", "add-code")}</div>
@@ -285,10 +283,10 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false, t
     </fieldset>
   </form>
   <template id="l8-product-template">${productCard([], builder)}</template>
-  <template id="l8-pricelist-template">${priceListCard([], builder, comma)}</template>
+  <template id="l8-pricelist-template">${priceListCard([], builder)}</template>
   <template id="l8-sale-dates-template">${saleDates()}</template>
   <template id="l8-code-template">${codeRow([])}</template>
-  <template id="l8-price-template">${pricePair("", "", comma, comma)}</template>
+  <template id="l8-price-template">${pricePair("", "", builder && !!doc.id, builder)}</template>
   ${offerSettingsTemplates(controls, builder)}`;
 }
 
