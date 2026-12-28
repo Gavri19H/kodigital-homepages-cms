@@ -68,7 +68,8 @@ export const ownColoursScript = `
       // The section palette has its own disclosure for the full role list.
       // Give each table cell a labelled button so it doesn't add a second summary.
       var compact = !!select.before && !!select.closest('[data-builder-studio] [data-insp-entry^="part-"],[data-builder-studio] [data-insp-entry="section-settings"]');
-      var cell = compact || select.hasAttribute('data-screen-role');
+      var settings = select.closest('[data-insp-entry=part-defaults],[data-insp-entry=theme-popups]');
+      var cell = settings || compact || select.hasAttribute('data-screen-role');
       var host = document.createElement(cell ? 'div' : 'details');
       host.setAttribute('data-insp-own', '');
       // Show the marker's independent colour alongside “Follow the line” and the theme roles.
@@ -138,6 +139,11 @@ export const ownColoursScript = `
             summary.setAttribute('aria-expanded', 'false');
           }
         });
+      } else if (settings && parent !== select) {
+        parent.appendChild(host);
+        parent.setAttribute('data-theme-colour-box', '');
+        summary.textContent = '⋯';
+        body.setAttribute('data-colour-menu', '');
       } else if (parent.after) parent.after(host);
       else parent.parentNode.appendChild(host);
       function blocked() { return select.disabled || select.closest('[disabled]') || field.hasAttribute('data-insp-unavailable'); }

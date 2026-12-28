@@ -17,7 +17,7 @@ import { mediaFieldMarkup } from "../../quotes-tabs/shared";
 import { redirectPreviewBoot, REDIRECT_PREVIEW_ISLAND_JS } from "../../quotes-tabs/redirect-preview";
 import { CONFIRM_CARD_ON_SAVE, FRAME_HEADER_CONTROLS_SCRIPT, FUNNEL_LOGO_PICK_SCRIPT, REMOVE_QUESTION_CARD } from "../../quotes-tabs/templates";
 import { themeToApplySnippet } from "../../quotes-tabs/theme-preset-resolve";
-import { THEME_LIBRARY_ACTIONS } from "../../quotes-tabs/themes";
+import { themeLibraryActionsV2 } from "../../quotes-tabs/themes";
 import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf, inspectorClientScript } from "../engine";
 import { renderControl } from "../render";
@@ -211,7 +211,7 @@ const buttonDefaultRows: Record<string, ScalarBinding> = {
   [buttonDefaults + "hover-and-pressed-colour"]: inlineField("button_defaults.hover", {
     absentOption: "Theme", valueMap: choices({ Same: "same", Darker: "darker" }),
   }),
-  [buttonDefaults + "height"]: inlineField("button_defaults.min_height", { valueMap: sizes }),
+  [buttonDefaults + "height"]: inlineField("button_defaults.min_height", { valueMap: sizes, overruledBy: ["button_defaults.min_height_px"] }),
   [buttonDefaults + "letters"]: inlineField("button_defaults.casing", { valueMap: choices({ "As written": "none", CAPITALS: "upper" }) }),
   ...Object.fromEntries(Object.entries(exactSizes).filter(([id]) => id.startsWith(buttonDefaults))) as Record<string, ScalarBinding>,
 };
@@ -1187,7 +1187,7 @@ function themeLibraryClientScript(): string {
     var templatesPage = document.querySelector('[data-insp-entry="theme-templates"]');
     var libraryPage = document.querySelector('[data-insp-entry="theme-library"]');
     if (!inspector || !(templatesPage || libraryPage)) return;
-    ${THEME_LIBRARY_ACTIONS}
+    ${themeLibraryActionsV2}
     ${themeToApplySnippet()}
     var templates = ${jsonForScriptTag(templateTab)}, assignment = ${jsonForScriptTag(thisFunnel)};
     var library = ${jsonForScriptTag(library)}, preview = ${jsonForScriptTag(preview)};
@@ -1315,8 +1315,9 @@ function themeLibraryClientScript(): string {
                 if (!name || name === tpl.name) return;
                 op = request(path, 'PATCH', { name: name });
               } else {
-                if (!window.confirm('Delete ' + tpl.name + '?')) return;
-                op = request(path, 'DELETE');
+                return window.__studio.messages.confirmStep({ title: 'Delete template?', body: 'This permanently deletes the template.', items: [tpl.name], cancel: 'Cancel', confirm: 'Delete template' }).then(function (yes) {
+                  if (yes) return request(path, 'DELETE').then(refresh);
+                });
               }
               return op.then(refresh);
             });
@@ -1345,7 +1346,8 @@ function themeLibraryClientScript(): string {
       return request(path, 'POST', Object.assign({}, body, { dry_run: true })).then(function (draft) {
         if (generation !== epoch || scope !== templateScope || JSON.stringify(target()) !== identity) return;
         var label = templateName(next) || 'the inherited template';
-        if (!window.confirm(['Apply ' + label + ' to ' + scope.toLowerCase() + '?'].concat(draft.confirmations || []).join('\\n'))) return;
+        return window.__studio.messages.confirmStep({ title: 'Apply template?', body: 'Replace settings for ' + scope.toLowerCase() + '?', items: [label].concat(draft.confirmations || []), cancel: 'Cancel', confirm: 'Apply template' }).then(function (yes) {
+          if (!yes || generation !== epoch || scope !== templateScope || JSON.stringify(target()) !== identity) return;
         // The way back waits in this tab before the press goes out, where the Layout view looks for it after a reload.
         var key = 'lg-tpl-apply-undo', earlier = null;
         try { earlier = window.sessionStorage.getItem(key); } catch (e) { /* no storage: the button below still holds it */ }
@@ -1369,6 +1371,7 @@ function themeLibraryClientScript(): string {
           if (error.refused) { park(earlier); throw error; }
           // The page may not be readable now either; the sentence and the way back stand all the same.
           return offerUndo('Save not confirmed. Try again. ', draft.undo_after, true);
+        });
         });
       }).finally(paintTemplates);
     }
@@ -1706,9 +1709,12 @@ function themeLibraryClientScript(): string {
             if (name.length > 80) name = window.prompt('Name the copy (up to 80 characters)', source.name.slice(0, 73) + ' (copy)');
             return name && createLibraryTheme(Object.assign({}, source, { name: name }));
           }).then(function (item) { if (item) return refresh().then(function () { openRecord(item.id); }); });
-          if (window.confirm('Delete ' + record.name + '?')) return request(path, 'DELETE').then(function () {
+          return window.__studio.messages.confirmStep({ title: 'Delete theme?', body: 'This permanently deletes the theme.', items: [record.name], cancel: 'Cancel', confirm: 'Delete theme' }).then(function (yes) {
+            if (!yes) return;
+            return request(path, 'DELETE').then(function () {
             selectedTheme = '';
             return refresh().then(function () { inspector.populate('theme-library', themes[0] || {}, { owner: 'theme' }); });
+            });
           });
         });
       });

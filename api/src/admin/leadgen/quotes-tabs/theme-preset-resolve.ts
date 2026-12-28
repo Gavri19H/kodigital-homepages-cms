@@ -469,23 +469,34 @@ ${quoteEditor ? "" : `        box.setAttribute('style', 'margin:auto;max-width:m
 `}        var has = data.own && 'This funnel has its own values on top of its theme: ' + data.own_words.join(', ') + '. ';
 ${quoteEditor ? `        text.textContent = !has ? "Replace this funnel's own theme? Save as new keeps it."
           : themeId ? "Keep this funnel's own values on the new theme?" : "Without a theme, this funnel's own values are removed.";
-        if (has) text.title = data.own_words.join(', ');
+        box.className = 'studio-confirm';
+        box.removeAttribute('data-lg-own-values');
+        var heading = document.createElement('b');
+        heading.textContent = 'Apply theme?';
+        box.appendChild(heading);
 ` : `        text.textContent = !has ? 'This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.'
           : themeId ? has + 'Keep them on the new theme?' : has + 'Without a saved theme they are removed.';
 `}        box.appendChild(text);
-${quoteEditor ? `        var foot = document.createElement('div'); foot.className = 'lg-board-guard-foot';
-        box.appendChild(foot);
+${quoteEditor ? `        if (data.own_words) {
+          var list = document.createElement('div');
+          list.className = 'studio-confirm-items';
+          list.textContent = data.own_words.join('\\n');
+          box.appendChild(list);
+        }
+        var foot = box;
 ` : ""}        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
         function button(caption, look, value) {
           var el = document.createElement('button');
-          el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption;${quoteEditor ? "" : " el.setAttribute('style', 'margin:0 .5rem .5rem 0');"}
+          el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption;${quoteEditor ? `
+          el.className = 'studio-message-button' + (look.indexOf('primary') >= 0 || look.indexOf('is-main') >= 0 ? ' is-main' : '');
+          if (caption === 'Replace it' || caption === 'Remove them') el.textContent = 'Apply theme';` : ""}${quoteEditor ? "" : " el.setAttribute('style', 'margin:0 .5rem .5rem 0');"}
           el.addEventListener('click', function () { answer(value); });
           ${quoteEditor ? "foot" : "box"}.appendChild(el);
         }
         if (has && themeId) {
 ${quoteEditor ? `          button('Cancel', 'btn-outline', null);
-          button('Leave them out', 'btn-outline', theme);
-          button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
+          button('Leave out', 'studio-message-button', theme);
+          button('Apply and keep', 'studio-message-button is-main', Object.assign({}, theme, data.own));
 ` : `          button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
           button('Take the theme as it is', 'btn-outline', theme);
 `}        } else {

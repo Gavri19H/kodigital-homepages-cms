@@ -399,6 +399,14 @@ ${choiceBarScript}    function shape(group) {
         if (!first) first = button;
         if (!tab.hidden) active = button;
       });
+      var list = entry.querySelector('[data-defaults-list]');
+      if (list) {
+        if (active) list.value = active.getAttribute('data-insp-tab-btn');
+        list.onchange = function () {
+          entry.querySelectorAll('[data-insp-tab-btn]')[list.selectedIndex].click();
+          list.focus({ preventScroll: true });
+        };
+      }
       if (!active && first) first.click();
     }
     // Leave the row itself in its list. Reorder, remove and collect all use that node.
@@ -499,6 +507,7 @@ ${choiceBarScript}    function shape(group) {
       if (!role && key === 'Theme card') role = 'card_background';
       var name = screen && !select.value ? 'Theme' : roles[role] || 'Theme';
       if (option && !role && /^(None|Transparent|Follow the line|Automatic)$/.test(option.textContent)) name = option.textContent;
+      if (box.closest('[data-look-key~="box.fill.colour2"]') && !select.value && !code.value) name = 'None';
       if (code.placeholder !== name) code.placeholder = name;
       Array.from(select.options).forEach(function (opt) {
         var hex = opt.value.replace(/^own_/, '#');
@@ -961,7 +970,7 @@ ${choiceBarScript}    function shape(group) {
         });
         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
         entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
-          if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
+          if (!select.closest('[data-defaults-list],[data-insp-control$="/pop-up-frame/shape"],[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
         });
         // The unit already stands outside a compact numeric field.
         entry.querySelectorAll('input[type=number][placeholder]').forEach(function (field) {

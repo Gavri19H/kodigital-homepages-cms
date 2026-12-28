@@ -1,4 +1,5 @@
-import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
+import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
+import { baseTokenForRole, FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { PLAIN_JSON_SCRIPT } from "../slots";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
@@ -428,7 +429,20 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     var panelLabel = append(openCell, 'label', 'Panel colour');
     panelLabel.className = 'form-help';
     var panel = picker(panelLabel, 'panel', 'Panel colour', panels, rule.panel || '', 'Colour no longer offered');
+    var palette = ${JSON.stringify(Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, baseTokenForRole(getFunnelDesign(), role)])))};
+    var colourBox = append(panelLabel, 'span');
+    colourBox.setAttribute('data-theme-colour-box', '');
+    var spot = append(colourBox, 'i');
+    spot.setAttribute('data-insp-swatch', '');
+    var more = append(colourBox, 'button', '⋯');
+    more.type = 'button';
+    more.setAttribute('aria-label', 'Panel colour choices');
+    colourBox.appendChild(panel);
+    function paintPanel() { spot.style.backgroundColor = palette[panel.value || 'card_background'] || panel.value; }
+    paintPanel();
+    more.addEventListener('click', function () { panel.focus(); if (panel.showPicker) panel.showPicker(); });
     panel.addEventListener('change', function () {
+      paintPanel();
       if (panel.value) rule.panel = panel.value;
       else delete rule.panel;
     });

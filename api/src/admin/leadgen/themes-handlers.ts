@@ -161,8 +161,10 @@ export function ownValueWords(own: Record<string, unknown>): string[] {
   const walk = (group: string, path: string[], value: unknown): string[] => {
     if (isRecord(value)) return Object.entries(value).flatMap(([key, inner]) => walk(group, [...path, key], inner));
     const colour = group === "roles" || group === "extra_roles", key = path.at(-1) ?? group;
-    const label = (colour && names[key]) || plain((before[group] ?? "") + (path.length ? path.join(" ") : group));
-    const said = value === null ? "taken out" : typeof value === "string" ? (/^#/.test(value) ? value : plain(value)) : String(value);
+    if (key === "version") return [];
+    const setting: Record<string, string> = { text_role: "Text colour", background_role: group === "card_defaults" ? "Card background" : "Button background", border_role: "Card border" };
+    const label = setting[key] || (colour && names[key]) || plain((before[group] ?? "") + (path.length ? path.join(" ") : group));
+    const said = value === null ? "taken out" : typeof value === "string" ? (names[value] ?? (/^#/.test(value) ? value : plain(value))) : String(value);
     return [`${label} (${said}${key.endsWith("_px") && value !== null ? " px" : ""})`];
   };
   return Object.entries(own).flatMap(([group, value]) => walk(group, [], value));

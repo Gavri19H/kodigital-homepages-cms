@@ -138,6 +138,8 @@ function actionCaptions(control: CatalogueControl): string[] {
 }
 
 function inheritedColour(binding: ScalarBinding): string | undefined {
+  if (binding.path.endsWith(".unit_colour")) return "text";
+  if (binding.path.endsWith(".discount_save_colour")) return "error";
   // Studio's OVERRIDE_BACKING_ROLE (ui-section-studio.ts:5193).
   if (binding.path === "design_overrides.buttonBackground") return "button_primary_bg";
   if (binding.path === "design_overrides.buttonText") return "button_primary_text";
@@ -804,6 +806,25 @@ export function shownTabs(entry: CatalogueEntry): readonly { label: string; cont
   // The Connections list owns its picker in both the funnel editor and the Studio side panel.
   const of = (tab: string) => entry.controls.filter(control =>
     control.tab === tab && control.id !== "scr-connections/web-address/add-a-connection");
+  const speeds = ["backdrop-fade", "sheet-slides-up", "sheet-slides-down"];
+  const isSpeed = (c: CatalogueControl) => speeds.includes(lastPart(c));
+  if (entry.id === "part-defaults") {
+    return entry.tabs.map(label => ({ label, controls: of(label).map(control =>
+      control.id === "part-defaults/buttons/hover-and-pressed-colour" ? { ...control, label: "Hover and press" } : control) }));
+  }
+  if (entry.id === "theme-popups") {
+    const open = ["shape", "corners", "shadow", "backdrop-darkness", "panel-colour", "close-button"];
+    return entry.tabs.map(label => {
+      const rows = of(label);
+      const common = rows.filter(c => open.includes(lastPart(c))).map(c =>
+        lastPart(c) === "shape" ? { ...c, t: "select" as const } : c);
+      if (!common.length) return { label, controls: rows };
+      const other = rows.filter(c => !open.includes(lastPart(c)));
+      const more: CatalogueControl = { id: "theme-popups/pop-up-frame/more", label: "More", t: "group", tab: label, groupPath: [], isNew: false,
+        items: [...other.filter(c => !isSpeed(c)), ...other.filter(isSpeed)] };
+      return { label, controls: [...common, more] };
+    });
+  }
   if (entry.kind === "part") return partTabs(entry, of);
   if (entry.id === "scr-funnel-offer-rules") return [{ label: "Rules", controls: of("Rules") }];
   // Launch: each site's row holds its own settings, so there is no "Per site".
@@ -820,8 +841,8 @@ export function shownTabs(entry: CatalogueEntry): readonly { label: string; cont
   const screen = CATALOGUE.find(item => item.id === "screen-settings")?.controls.filter(control => control.tab === "Look") ?? [];
   const popup = screen.findIndex(control => key(control) === "show-as");
   return [
-    { label: "Content", controls: [...screen.slice(popup),
-      { id: SECTION_LOOK, t: "group", label: "Screen look", tab: "Content", groupPath: [], isNew: false, items: [...screen.slice(0, popup), ...timing.filter(place)] },
+    { label: "Content", controls: [...screen.slice(popup).filter(c => !isSpeed(c)),
+      { id: SECTION_LOOK, t: "group", label: "Screen look", tab: "Content", groupPath: [], isNew: false, items: [...screen.slice(0, popup), ...timing.filter(place), ...screen.slice(popup).filter(isSpeed)] },
       { id: "section-settings/content/colours", t: "group", label: "Colours", tab: "Content", groupPath: [], isNew: false, items: of("Colours") }] },
     { label: "Timing", controls: timing.filter(control => !place(control)).sort((a, b) => rank(a) - rank(b)) },
     { label: "Show when", controls: of("Show when") },
@@ -837,5 +858,8 @@ export function renderTabStrip(entry: CatalogueEntry, assets = entry.id === CATA
     const label = escapeHtml(tab.label);
     return `<button type="button" class="studio-tab" role="tab" data-insp-tab-btn="${label}" aria-selected="${index === 0}">${label}</button>`;
   }).join("");
+  if (entry.id === "part-defaults") {
+    return shared + `<select class="form-select" data-defaults-list aria-label="Settings">${tabs.map(tab => `<option>${escapeHtml(tab.label)}</option>`).join("")}</select><div hidden>${buttons}</div>`;
+  }
   return shared + `<div class="studio-tabs" role="tablist">${buttons}</div>`;
 }
