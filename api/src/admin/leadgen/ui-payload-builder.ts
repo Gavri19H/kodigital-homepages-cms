@@ -4944,6 +4944,12 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
       free();
       free = null;
     }
+    // The server moved the mapping rows with this version.
+    function renamesDone() {
+      if (!sent.renames) { return; }
+      renamesStored(renameLog, sent.renames);
+      renameLog = renameLog.filter(function (entry) { return entry.from !== entry.to; });
+    }
     // The newest version is one of this page's own, from a request whose answer was lost.
     function ownStored(now) {
       var own = lostSends.filter(function (before) { return holds(now, before); })[0];
@@ -4955,7 +4961,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     }
     function lost() {
       return readNewest().then(function (now) {
-        if (now.tag !== versionTag && holds(now, sent)) { return stored(now); }
+        if (now.tag !== versionTag && holds(now, sent)) { renamesDone(); return stored(now); }
         if (now.tag !== versionTag) { ownStored(now); }
         lostSends.push(sent);
         return { lost: now.tag === versionTag ? UNSURE : ELSEWHERE };
@@ -4975,12 +4981,13 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
       return (guarded ? inTime(request) : request).then(function (res) {
         if (res.ok && res.body) {
           took(res.body.version, res.body.etag || versionTag);
+          renamesDone();
           return res;
         }
         if (res.status === 412 && lostSends.length) {
           // The newer version can be this page's own, from a Save whose answer was lost.
           return readNewest().then(function (now) {
-            if (holds(now, sent)) { return stored(now); }
+            if (holds(now, sent)) { renamesDone(); return stored(now); }
             return ownStored(now) ? send() : res;
           }, function () { return { lost: UNSURE }; });
         }
@@ -5056,7 +5063,7 @@ ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixe
     }
 ` : ""}    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
 ${builder ? `    // What is typed while this runs is not covered by its answer.
-    var sentRoot = JSON.stringify(buildSchemaJson().root), sentRenames = copyRenames();
+    var sentRoot = JSON.stringify(buildSchemaJson().root);
 ` : `    var versionBefore = activeVersion;
     var settled = false;
     var timer = window.setTimeout(function () {
@@ -5072,8 +5079,7 @@ ${builder ? "" : `      if (settled) { return; }
 `}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       if (res.ok && res.body && res.body.version) {
         activeVersion = res.body.version;
-${builder ? "        renamesStored(renameLog, sentRenames);\n" : ""}        renameLog = ${builder ? "renameLog.filter(function (entry) { return entry.from !== entry.to; })" : "[]"}; // the server moved the mapping rows with this version
-        savedSchemaJson = ${builder ? `'{"version":' + activeVersion + ',"root":' + sentRoot + '}'` : "JSON.stringify(buildSchemaJson())"};
+${builder ? "" : "        renameLog = []; // the server moved the mapping rows with this version\n"}        savedSchemaJson = ${builder ? `'{"version":' + activeVersion + ',"root":' + sentRoot + '}'` : "JSON.stringify(buildSchemaJson())"};
 ${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
@@ -6030,7 +6036,7 @@ ${builder ? `    var shown = shownReading(fixed);
       parseSave.classList.add('lg-saving');
 ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, {
         schema_json: buildSchemaJson(),
-        carrier_parse_json: built.config
+        carrier_parse_json: built.config${builder ? ",\n        renamed_paths: renameLog" : ""}
       }${builder ? ", true" : ""}).then(function (res) {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
