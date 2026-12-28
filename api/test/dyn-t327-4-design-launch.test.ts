@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import { judge, labels, noteBreak, picture, twice, type Finding } from "./helpers/cms-design";
 import { LINE, UNSURE, open, set, startRig, tab, words, type Rig } from "./helpers/dyn-t234-rig";
 import { FE, LIB, ONE, PC } from "./helpers/dyn-t246-eyes";
-import { BAR, Checks, NOT_SAVED, pressSave, pressStatus, second } from "./helpers/dyn-t327-launch";
+import { BAR, Checks, NOT_SAVED, letThrough, pressSave, pressStatus } from "./helpers/dyn-t327-launch";
 
 const N = JSON.stringify, RULES = ["Clear", FE, ONE, "Words", "Controls", "Look", "Minimal", PC];
 const MINE = String.raw`
@@ -54,11 +54,20 @@ const BREAKS: [string, string, string, ("site" | "status")?][] = [
   ["Controls", "every state marked", `for (const e of chips()) put(e, { "background-color": "rgb(27, 58, 92)" })`, "status"],
   ["Minimal", "a hole above", `put(o.status ? BARS()[0] : main(o).parentElement, { "margin-top": "1600px" })`],
 ];
+/** What the START version (44786ac7a) already shows at rest: printed as OLD, never red. From its lines (LINES-start-A1.txt, 390), not guessed.
+ *  One: the site's own address, shown on purpose; the reader of ‘Words’ takes its "http" for a word of the browser. Everything else is new and red. */
+const OLD: [area: "site" | "status", rule: string, says: RegExp][] = [
+  ["site", "Words", /^a word of browser or server: https:\/\/east\.example\/lg\/(join|next|other)$/],
+];
 const SCREENS: Record<string, { status: boolean; conflict: boolean; go(r: Rig): Promise<void> }> = {
   "launch-site": { status: false, conflict: false, async go(r) { await open(r.page, "East"); } },
   "launch-site-conflict": { status: false, conflict: true, async go(r) { await r.send("East", { address: "other" }); await set(r.page, "East", { address: "next" }); await pressSave(r, "East"); await open(r.page, "East"); } },
   "launch-status": { status: true, conflict: false, async go(r) { if (!await tab(r.page, "Status")) throw new Error("no tab Status; " + await words(r.page)); } },
-  "launch-status-conflict": { status: true, conflict: true, async go(r) { const there = await second(r); await tab(r.page, "Status"); await pressStatus(there, "Archived"); await there.page.close(); await pressStatus(r, "Draft"); } },
+  "launch-status-conflict": { status: true, conflict: true, async go(r) {
+    // Draft turns East off; the server answers that another window's Save is newer (its own 412, here given at once: only the look counts).
+    await tab(r.page, "Status"); r.w.kit.rule.refuse = (q: { method: string; path: string }) => q.method !== "GET" && /\/activation\//.test(q.path) ? new Response(JSON.stringify({ ok: false, error: LINE }), { status: 412, headers: { "content-type": "application/json" } }) : null;
+    await pressStatus(r, "Draft"); letThrough(r);
+  } },
 };
 async function design(screen: string, width: number): Promise<void> {
   const s = SCREENS[screen], c = new Checks(`Design ${screen}`, width), o = { width, tabs: true, status: s.status, conflict: s.conflict, ...(s.status ? {} : { open: "East", four: true }) }, r = await startRig(width);
@@ -73,8 +82,11 @@ async function design(screen: string, width: number): Promise<void> {
     await s.go(r); await r.page.mouse.move(1, 1); await run("calm()"); await still();
     await picture(r.page, screen).catch(e => c.is("the picture", "no fault", String(e.message ?? e).slice(0, 300), false));
     const all = await measure();
-    for (const rule of RULES) { const L = [...new Set(all.filter(f => f.rule === rule).map(f => f.says))]; c.is(rule, "no fault", L.length ? L.join(" // ") : "no fault"); }
-    const rest = all.filter(f => !RULES.includes(f.rule)); if (rest.length) c.is("other rules", "no fault", rest.map(f => `${f.rule}: ${f.says}`).join(" // "));
+    const isOld = (f: Finding) => OLD.some(([area, rule, says]) => (area === "status") === s.status && rule === f.rule && says.test(f.says));
+    for (const f of all.filter(isOld)) process.stdout.write(`\nT327 | Design ${screen} | OLD ${f.rule} ${width} | ${f.says}\n`);
+    const fresh = all.filter(f => !isOld(f));
+    for (const rule of RULES) { const L = [...new Set(fresh.filter(f => f.rule === rule).map(f => f.says))]; c.is(rule, "no fault", L.length ? L.join(" // ") : "no fault"); }
+    const rest = fresh.filter(f => !RULES.includes(f.rule)); if (rest.length) c.is("other rules", "no fault", rest.map(f => `${f.rule}: ${f.says}`).join(" // "));
     c.notHere(`${screen}: Layout, Side panel, Canvas: Launch has no page plan, no panel beside a canvas and no canvas`);
     const before = all.map(f => f.says);
     for (const [rule, what, put, only] of BREAKS) {

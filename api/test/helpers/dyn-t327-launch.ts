@@ -7,6 +7,7 @@ import { settle } from "./dyn-t117-editor";
 import { EDITOR } from "./t02-nothing-lost";
 import { EYES, LINE, UNSURE, heads, open, see, shown, tab, toSites, words, type Rig, type Sent, type Site } from "./dyn-t234-rig";
 import { brief, turnOff, whole, type Late } from "./dyn-t246-steps";
+import { status } from "./dyn-t260";
 
 if (process.env.D2_PICS) process.env.DESIGN_PICS ??= process.env.D2_PICS;
 export const NOT_SAVED = "Not saved. Try again.";
@@ -41,6 +42,7 @@ export const row = async (r: Rig, site: Site) => { const s = await shown(r.page,
 /** How often a sentence stands on the screen, wherever. */
 const times = async (r: Rig, text: string): Promise<number> => Number(await see(r.page, `T234.says(/^${text.replace(/[.,]/g, "\\$&")}$/).length`));
 export const lines = async (r: Rig) => ({ LINE: await times(r, LINE), UNSURE: await times(r, UNSURE), NOT_SAVED: await times(r, NOT_SAVED) });
+export const stands = times;
 export const serverWords = async (r: Rig): Promise<number> => Number(await see(r.page, `T234.says(/${SERVER_WORD}/i).length`));
 
 /** Every write since `from` is answered and nothing new comes for 1.5 s. */
@@ -91,9 +93,10 @@ export async function pressStatus(r: Rig, state: State, twice = false): Promise<
   const chip = page.locator(BAR).locator("button, [role=radio]").filter({ visible: true, hasText: new RegExp(`^\\s*${state}\\s*$`) }).first();
   if (!await chip.count()) throw new Error(`no ${state} at Funnel status; ${await words(page)}`);
   if (twice) await chip.dblclick({ timeout: 5000 }); else await chip.click({ timeout: 5000 });
+  // Archived asks 'Archive this funnel?', Draft of an archived one 'Reactivate this funnel?'; Draft of a live one asks in a window of the browser.
   for (let i = 0; i < 25 && r.sent.length === from; i++) {
-    const yes = page.getByRole("button", { name: /^(Turn off|Set to Draft|Switch to Draft|Change to Draft|Archive|Continue|Yes.*)$/ }).filter({ visible: true }).first();
-    if (await yes.count()) { await yes.click({ timeout: 3000 }); break; } await page.waitForTimeout(100);
+    const yes = page.getByRole("button", { name: /^(Turn off|Set to Draft|Switch to Draft|Change to Draft|Archive|Reactivate|Continue|Yes.*)$/ }).filter({ visible: true }).first();
+    if (await yes.count()) { if (twice) await yes.dblclick({ timeout: 3000 }).catch(() => {}); else await yes.click({ timeout: 3000 }); break; } await page.waitForTimeout(100);
   }
   return quiet(r, from);
 }
@@ -110,9 +113,15 @@ export function refuseAll(r: Rig, kind: 400 | 500 | "none"): void {
 export const letThrough = (r: Rig): void => { r.w.kit.rule.refuse = null; };
 /** East On at join again, straight into the store's own door, and the page loaded anew. */
 export async function atJoin(r: Rig): Promise<void> { letThrough(r); await r.send("East", { on: true, address: "join", id: "G-OLD" }); await r.reload(); }
-/** What a visitor of the site gets at this address. */
+/** The status bar's ground: East Off at join, the funnel a draft, the page loaded anew. The server archives no funnel that is live on a site. */
+export async function atDraft(r: Rig): Promise<void> {
+  letThrough(r); await pressStatus(r, "Draft"); await r.reload(); const now = { status: status(r), ...store(r, "East") };
+  if (now.status !== "draft" || now.on || now.address !== "join") throw new Error("set-up: a draft with East Off at join; " + JSON.stringify(now)); if (!await tab(r.page, "Status")) throw new Error("no tab Status");
+}
+/** What a visitor of the site gets at this address. A visitor's site is found by its row in `domains`; the shop of T117 has none (dyn-t125-page.ts and others add theirs the same way). */
 export async function visitor(r: Rig, site: Site, address: string): Promise<string> {
+  const id = site.toLowerCase(), db = r.w.kit.database; if (!db.prepare("SELECT 1 FROM domains WHERE hostname = ?").get(`${id}.example`)) db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES (?, ?, 'active')").run(id, `${id}.example`);
   const { ctx, promises } = ctxCapture(); Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
-  const a = await leadgenPublicRouter.request(`https://${site.toLowerCase()}.example/lg/${address}`, { headers: { accept: "text/html", "cf-connecting-ip": "192.0.2.1", "cf-ipcountry": "US" } } as never, r.w.kit.env as never, ctx as never);
+  const a = await leadgenPublicRouter.request(`https://${id}.example/lg/${address}`, { headers: { accept: "text/html", "cf-connecting-ip": "192.0.2.1", "cf-ipcountry": "US" } } as never, r.w.kit.env as never, ctx as never);
   const text = await a.text(); await Promise.all(promises); return a.status === 200 && /Welcome/.test(text) ? "sees the page" : `no page (${a.status})`;
 }
