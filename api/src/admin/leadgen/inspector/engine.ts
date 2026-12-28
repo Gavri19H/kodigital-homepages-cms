@@ -1305,13 +1305,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var binding = session && session === primary && primaryOwner === 'part' && session.bindings[id];
     if (!binding || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||
         (binding.owner || 'part') !== 'part') return [];
+    // These share the limit group with other rows; only the reveal is theirs.
+    if (['tiles-appear', 'columns-appear', 'parts-inside-appear'].indexOf(place[2]) !== -1) return ['props.dyn.limit.reveal'];
     if (binding.kind === 'scalar') {
       return [binding.path].concat((binding.valueMap || []).map(function (option) { return option.path; }))
         .filter(function (path, at, all) { return path && all.indexOf(path) === at; });
     }
     if (binding.kind !== 'widget' || !binding.owns || !binding.owns.length) return [];
-    // Tiles appear and Columns appear share the limit group with other rows; only the reveal is theirs.
-    if (binding.config && binding.config.setting === 'reveal') return ['props.dyn.limit.reveal'];
     var shared = Object.keys(session.bindings).some(function (control) {
       var other = session.bindings[control];
       return other !== binding && (other.kind === 'scalar' && other.path ? [other.path] : other.owns || []).some(function (path) {
@@ -1356,7 +1356,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       dot.setAttribute('data-here-dot', '');
       dot.title = 'Different here';
       dot.textContent = '●';
-      field.insertBefore(dot, name || field.firstChild);
+      field.appendChild(dot);
     }
     // The button stays the same one while a value is typed, so a press that also ends the typing still counts.
     if (!reset) {
@@ -1364,7 +1364,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       reset.type = 'button';
       reset.setAttribute('data-look-reset', '');
       reset.textContent = 'Reset';
-      field.insertBefore(reset, (name || dot).nextSibling);
+      field.appendChild(reset);
     }
     if (name) reset.setAttribute('aria-label', 'Reset ' + name.textContent.trim());
     reset.onclick = function (event) {
