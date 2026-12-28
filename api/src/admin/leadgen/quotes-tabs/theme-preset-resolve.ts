@@ -404,7 +404,7 @@ export function themeToApplySnippet(quoteEditor = false): string {
     return readToApply(quoteUrl, 'this version').then(function (quote) {
       var before = versionIn(quote, versionId${guard(", read")});
       ${guard(`var stands = (before && before.theme_id) || '';
-      if (stands !== shown && stands !== themeId && themesSent.indexOf(stands) === -1) throw notApplied('${CHANGED_ELSEWHERE}');
+      
       `)}versionStep(quoteUrl, versionId, before);
       return versionSave(Object.assign({}, before, { theme_id: themeId }));
     })${guard(`.then(function (save) {
