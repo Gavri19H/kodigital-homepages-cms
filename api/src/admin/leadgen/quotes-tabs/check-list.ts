@@ -19,7 +19,7 @@ export const launchCheckScript = String.raw`
   function checkBlockWords(b, short) {
     if (short && b.variant_id) {
       var funnel = versionFunnel(b.variant_id), many = ((readBlob('lg-board-data') || {}).funnels || []).length > 1;
-      return (funnel && many ? funnel.name + ', version ' : 'Version ') + b.variant_name + ': The auction is not set up right';
+      return (funnel && many ? funnel.name + ', version ' : 'Version ') + ': The auction is not set up right';
     }
     var fields = (b.fields || []).map(function (field) { return b.code === 'offer_ineligible' ? eligibilityLabel(field) : field; });
     var names = short ? [b.section_name, b.offer_name].filter(Boolean).join(' · ') : '';
