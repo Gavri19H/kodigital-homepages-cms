@@ -4941,7 +4941,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       showModalError('\u201c${allowFallback ? "Seconds" : "Show the offer for (seconds)"}\u201d must be a whole number from 2 to 30.');
       return;
     }
-${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(ADDRESS_OFF); return; }
+${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(ADDRESS_OFF); }
     if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
 ` : ""}    var url = editingPublicId
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
