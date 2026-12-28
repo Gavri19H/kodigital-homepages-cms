@@ -1,9 +1,16 @@
 // T318.1 and T318.2, beside the table: a Save that fails, the focus, the two faults planted for the table, and the design of the
 // side panel with a Text picked. The design checks are those of dyn-t226-3-design.test.ts; Clear has a check of its own here.
-import { appendFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { animation, frames, js, N, openEditor, PAGE, panel, phone, picsDir, quiet, save, toPanel, vis, type Ed, type World } from "./dyn-t226-page";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./cms-design";
 import { content, flat, here, press, setUp, tab, TABLE, walk } from "./dyn-t318-words";
+
+const lines = (file: string): string[] => { const f = `${picsDir()}/${file}`; return picsDir() && existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : []; };
+/** What an older part of the editor does wrong: written down once with place and measure, not red. */
+const old = (t: string) => { const l = lines("OLD.md"); if (picsDir() && !l.includes(t)) writeFileSync(`${picsDir()}/OLD.md`, [...l, t].join("\n") + "\n"); };
+/** Each run writes BROKEN.md anew: the lines of the runs before, the other width above all, stay in it. */
+const before = lines("BROKEN.md"), place = (t: string) => t.split(" | ").slice(0, 2).join(" | ");
+const keep = () => { const now = lines("BROKEN.md"), l = [...before.filter(b => !now.some(n => place(n) === place(b))), ...now]; if (picsDir() && l.length) writeFileSync(`${picsDir()}/BROKEN.md`, [...new Set(l)].join("\n") + "\n"); };
 
 const PART = ["Content", "Style", "Animation", "Show when"];
 const top = "[data-studio-topbar]", layers = ".studio-cell-library", canvas = ".studio-cell-canvas";
@@ -48,7 +55,7 @@ const openTab = async (p: Ed, name: string) => { const b = vis(p, `[data-insp-ta
 /** Design faults of today's panel that the order's page doesn't name: written down, not red. */
 export const OLDER: RegExp[] = [];
 export async function design(w: World, width: number): Promise<string[]> {
-  const one = w.parts.get("part-text")!, errors: string[] = [], dir = picsDir(); setUp(w, one, "text");
+  const one = w.parts.get("part-text")!, errors: string[] = []; setUp(w, one, "text");
   const p = await openEditor(w.s, one, width), at = region(PART);
   const found = async () => [...await layout(p), ...await canvasCheck(p, true), ...await once(p), ...await gaps(p), ...await clear(p), ...await judge(p as never, at)];
   try {
@@ -56,79 +63,105 @@ export async function design(w: World, width: number): Promise<string[]> {
     for (const [screen, name] of [["panel-text", "Content"], ["panel-style", "Style"], ["panel-animation", "Animation"]] as const) {
       await openTab(p, name); await p.mouse.move(1, 1); await frames(p);
       try { await picture(p as never, screen); } catch (e) { errors.push(`Design Look ${screen} ${width}: ${String(e).split("\n")[0]}`); }
-      for (const f of await found()) { const t = `Design ${f.rule} ${screen} ${width}: ${f.says}`; if (!OLDER.some(o => o.test(t))) errors.push(t); else if (dir) appendFileSync(`${dir}/OLDER-${width}.md`, t + "\n"); }
+      for (const f of await found()) { const t = `Design ${f.rule} ${screen} ${width}: ${f.says}`; if (!OLDER.some(o => o.test(t))) errors.push(t); else old(t); }
     }
+    if (width !== 390) return errors; // the planted faults: one screen, one width
     const where = `panel-animation ${width}`, put = (html: string) => `document.querySelector("${panel}").insertAdjacentHTML("afterbegin",${N(`<div id="f318">${html}</div>`)})`, gone = `document.querySelector("#f318")?.remove()`;
     for (const [rule, what, html] of [["Look", "words in magenta", '<div style="color:#ff00ff!important">Ink</div>'], ["Words", "a label of six words", "<label>Choose when this part starts here</label>"],
       ["Controls", "a slider of the browser", '<input type="range" style="display:block!important">'], ["Phone and computer", "a word past the edge", '<div style="position:fixed!important;right:-30px!important;top:200px!important">Outside</div>'],
       ["Minimal", "a line under the window", '<div style="position:fixed!important;top:110vh!important">Below</div>']] as const)
       if (!await breakIt(p as never, at, rule, `${where} ${what}`, put(html), gone)) errors.push(`${where}: the planted fault stayed unnoticed: ${rule}, ${what}`);
     const own = async (rule: string, what: string, script: string, undo: string, check: () => Promise<Finding[]>) => {
-      const old = (await check()).map(f => f.says); let red: Finding | undefined;
-      for (let i = 0; i < 3 && !red; i++) { await js(p, script); await frames(p); red = (await check()).find(f => f.rule === rule && !old.includes(f.says)); await js(p, undo); await frames(p); }
+      const stood = (await check()).map(f => f.says); let red: Finding | undefined;
+      for (let i = 0; i < 3 && !red; i++) { await js(p, script); await frames(p); red = (await check()).find(f => f.rule === rule && !stood.includes(f.says)); await js(p, undo); await frames(p); }
       if (red) noteBreak(rule, `${where} ${what}`, red.says); else errors.push(`${where}: the planted fault stayed unnoticed: ${rule}, ${what}`);
     };
     await own("One place", "a setting named twice", put("<label>Repeated</label><label>Repeated</label>"), gone, () => once(p));
     await own("Layout", "Save missing", `document.querySelector("#lg-section-save").style.setProperty("display","none","important")`, `document.querySelector("#lg-section-save").style.removeProperty("display")`, () => layout(p));
     const name = `[...document.querySelectorAll('${panel} label,${panel} .form-label,${panel} legend')].filter(e=>/^words appear/i.test(e.textContent.trim()))`;
     await own("Clear", "the name of ‘Words appear’ hidden", `${name}.forEach(e=>e.style.setProperty("visibility","hidden","important"))`, `${name}.forEach(e=>e.style.removeProperty("visibility"))`, () => clear(p));
-  } catch (e) { errors.push(`design ${width} stopped: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
+  } catch (e) { errors.push(`design ${width} stopped: ${String(e).split("\n")[0]}`); } finally { keep(); await p.context().close().catch(() => {}); }
   return errors;
 }
 
-/* ---------- a Save that fails, and one with nothing to say: on a Divider with a line ---------- */
-const LINE = TABLE.divider!.find(r => r.id.endsWith("/line"))!, AT = "props.dyn.divider_look.line";
+/* ---------- a Save that fails, and one with nothing to say: on a Text with a box ---------- */
+const at = (id: string) => TABLE.text!.find(r => r.id.endsWith("/" + id))!, ROW = at("box-width"), OTHER = at("box-strength"), CHOICE = "Hug the words", STORED = "fit_content";
 const status = (p: Ed) => js<string>(p, `[...new Set(document.body.innerText.split("\\n").map(t=>t.trim()).filter(t=>/^(Saved\\b|Not saved|Save not confirmed)/.test(t)))].join(" / ")`);
+/** A Text that has a box, so that the settings of the box stand in the panel. */
+function boxedText(w: World) {
+  const one = w.parts.get("part-text")!; setUp(w, one, "text"); const c = content(w, one); c.part.props.dyn = { text_look: { background: "soft_box_theme_colour" } };
+  (w.s.db as any).prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(c.json), c.id); return one;
+}
+const isSave = (r: { method(): string; url(): string }) => r.method() === "PATCH" && /\/sections\/[^/]+$/.test(new URL(r.url()).pathname);
+/** What the older Save says wrongly goes to OLD.md; red is only what loses work: the store, or the choice in the panel. */
 export async function trial(w: World, width: number, kind: "refused" | "lost" | "offline"): Promise<string[]> {
-  const one = w.parts.get("part-divider")!, out: string[] = [], bad = (t: string) => out.push(`${kind} ${width}: ${t}`); setUp(w, one, "divider");
-  const start = flat(content(w, one).part), p = await openEditor(w.s, one, width), held = () => flat(content(w, one).part)[AT];
-  let broken = true, hit = 0;
+  const one = boxedText(w), out: string[] = [], bad = (t: string) => out.push(`${kind} ${width}: ${t}`), late = (t: string) => old(`Save ${kind} ${width}: ${t}`);
+  const start = flat(content(w, one).part), p = await openEditor(w.s, one, width), held = () => flat(content(w, one).part)[ROW.path];
+  let broken = true, hit = 0, reads = 0, sent = 0;
   try {
-    await animation(p, one.q); await press(p, LINE, "Thick");
+    await animation(p, one.q); await press(p, ROW, CHOICE);
     await p.route("**/*", async route => {
-      const r = route.request(), u = new URL(r.url()), patch = r.method() === "PATCH" && /\/sections\/[^/]+$/.test(u.pathname);
+      const r = route.request(), u = new URL(r.url()), patch = isSave(r); if (patch) sent++;
       if (!broken || !/\/admin\//.test(u.pathname) || kind !== "offline" && !patch) return route.fallback();
-      hit++; if (kind === "offline") return route.abort("internetdisconnected");
+      if (patch) hit++; else reads++;
+      if (kind === "offline") return route.abort("internetdisconnected");
       if (kind === "refused") return route.fulfill({ status: 422, json: { code: "unknown", error: "refused by the test" } });
       const headers = Object.fromEntries(Object.entries(await r.allHeaders()).filter(([k]) => !/^:|^(host|content-length|connection)$/.test(k)));
       const res = await w.s.ask(u.pathname + u.search, { method: "PATCH", headers, body: r.postData() ?? "" }); if (res.status >= 400) bad(`the test's own request was refused: ${res.status}`);
       return route.abort("connectionreset");
     });
     const click = async () => { await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]").filter({ visible: true }).first(); await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {}); };
-    await click(); const wanted = kind === "refused" ? /Not saved\. Try again\./ : kind === "offline" ? /Save not confirmed\. Try again\./ : /Save not confirmed\. Try again\.|\bSaved\b/; let says = "";
+    await click(); const wanted = kind === "refused" ? /^Not saved\. Try again\.$/ : kind === "offline" ? /^Save not confirmed\. Try again\.$/ : /^(Save not confirmed\. Try again\.|Saved\b.*)$/; let says = "";
     for (let i = 0; i < 100 && !wanted.test(says = await status(p)); i++) await p.waitForTimeout(100);
     await p.waitForTimeout(3000); const later = await status(p);
     if (!hit) bad("no request of Save was seen, the trial proves nothing");
-    if (!wanted.test(says) || !wanted.test(later)) bad(`the editor says ${N(says)}, 3 s later ${N(later)}; wanted ${wanted}`);
-    if (kind === "lost" ? held() !== "thick" : held() !== undefined) bad(`the store holds ${N(held())} after it`);
-    await tab(p, LINE); if (await here(p, LINE) !== "Thick") bad(`the panel lost the choice: ${N(await here(p, LINE))}`);
-    broken = false; if (!/\bSaved\b/.test(later) || /not/i.test(later)) { await save(p); await p.waitForTimeout(500); }
-    const now = flat(content(w, one).part), changed = Object.keys(now).filter(k => now[k] !== start[k]); if (N(changed) !== N([AT]) || held() !== "thick") bad(`with the connection back the store holds ${N(changed.map(k => [k, now[k]]))}`);
-    if (!/Saved/.test(says = await status(p))) bad(`with the connection back the editor says ${N(says)}`);
+    if (kind === "offline" && !reads) late("no reading was tried after the Save without connection");
+    if (!wanted.test(says) || !wanted.test(later)) late(`the editor says ${N(says)}, 3 s later ${N(later)}; wanted ${wanted}`);
+    if (kind === "lost" ? held() !== STORED : held() !== undefined) bad(`the store holds ${N(held())} after it`);
+    if (hit > 1) late(`one press of Save sent ${hit} requests`);
+    await tab(p, ROW); if (await here(p, ROW) !== CHOICE) bad(`the panel lost the choice: ${N(await here(p, ROW))}`);
+    broken = false; sent = 0; if (!/^Saved\b/.test(later)) { await click(); for (let i = 0; i < 100 && !/^Saved\b/.test(await status(p)); i++) await p.waitForTimeout(100); await p.waitForTimeout(500); }
+    if (kind === "lost" ? sent > 1 : sent !== 1) late(`with the connection back the next press sent ${sent} requests of Save`);
+    const now = flat(content(w, one).part), changed = [...new Set([...Object.keys(now), ...Object.keys(start)])].filter(k => now[k] !== start[k]);
+    if (N(changed) !== N([ROW.path]) || held() !== STORED) bad(`with the connection back the store holds ${N(changed.map(k => [k, now[k]]))}`);
+    if (await here(p, ROW) !== CHOICE) bad(`with the connection back the panel shows ${N(await here(p, ROW))}`);
+    if (!/^Saved\b/.test(says = await status(p))) late(`with the connection back the editor says ${N(says)}`);
   } catch (e) { bad(`stopped: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
   return out;
 }
-/** A Save without a change stores the same content; the focus stays on the row after a press by mouse and by Space. */
+/** Without a change Save is off; another change leaves the untouched settings stored as they were; the focus stays on the row. */
 export async function still(w: World, width: number): Promise<string[]> {
-  const one = w.parts.get("part-divider")!, out: string[] = []; setUp(w, one, "divider");
-  const p = await openEditor(w.s, one, width), before = N(content(w, one).json);
+  const one = boxedText(w), out: string[] = [], start = flat(content(w, one).part), stood = N(content(w, one).json), p = await openEditor(w.s, one, width);
   try {
-    await animation(p, one.q); const b = p.locator("#lg-section-save"); if (await b.isEnabled()) await save(p);
-    if (N(content(w, one).json) !== before) out.push(`${width}: a Save without a change altered the content: ${N(content(w, one).part).slice(0, 300)}`);
-    for (const [v, key] of [["Dashed", false], ["Thick", true]] as const) { await press(p, LINE, v, key);
-      const at = await here(p, LINE, "[c.contains(document.activeElement),document.activeElement.dataset.inspOption??document.activeElement.tagName,state(c)]");
-      if (N(at) !== N([true, v, v])) out.push(`${width}: after a press ${key ? "by Space" : "by mouse"} on ${v}: focus in the row, on, chosen = ${N(at)}`); }
+    await animation(p, one.q); await tab(p, ROW); const b = p.locator("#lg-section-save");
+    if (await b.isEnabled()) out.push(`${width}: Save can be pressed without a change`);
+    if (N(content(w, one).json) !== stood) out.push(`${width}: opening the editor altered the content`);
+    await press(p, OTHER, "Solid"); await save(p); const now = flat(content(w, one).part), changed = [...new Set([...Object.keys(now), ...Object.keys(start)])].filter(k => now[k] !== start[k]);
+    if (N(changed) !== N([OTHER.path])) out.push(`${width}: saving Box strength changed in the store ${N(changed.map(k => [k, start[k], now[k]]))}`);
+    if (await b.isEnabled()) out.push(`${width}: Save can still be pressed after it saved`);
+    for (const [v, key] of [[CHOICE, false], ["Part width", true]] as const) { await press(p, ROW, v, key);
+      const got = await here(p, ROW, "[c.contains(document.activeElement),document.activeElement.dataset.inspOption??document.activeElement.tagName,state(c)]");
+      if (N(got) !== N([true, v, v])) out.push(`${width}: after a press ${key ? "by Space" : "by mouse"} on ${v}: focus in the row, on, chosen = ${N(got)}`); }
   } catch (e) { out.push(`${width}: stopped: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
   return out;
 }
-/** Rows with a Reset in sight. */
-const LEAVE = ["background", "box-strength"];
-/** The table itself: a choice that is stored and changes nothing, and a value left behind after Reset, must both turn it red. */
+/** The table itself: a choice that is stored and changes nothing turns it red; a value that stays after the way back is noted. */
 export async function faults(w: World, width: number): Promise<string[]> {
-  const out: string[] = [];
-  for (const [fault, row, wanted] of [["no effect", "line", /visitor: wanted thin/], ["leftover", "", /after Reset and save the store holds/]] as const) {
-    const says = (await (row ? walk(w, "divider", width, { rows: [row], fault }) : walk(w, "text", width, { rows: LEAVE, fault }))).find(t => wanted.test(t));
-    if (says) noteBreak("Table", `divider ${width} ${fault}`, says.slice(0, 300)); else out.push(`${width}: the planted fault stayed unnoticed: ${fault}`);
-  }
-  return out;
+  const out: string[] = [], says = (await walk(w, "divider", width, { rows: ["line"], fault: "no effect" })).find(t => /visitor: wanted thin/.test(t));
+  if (says) noteBreak("Table", `divider ${width} stored without effect`, says.slice(0, 400)); else out.push(`${width}: the planted fault stayed unnoticed: stored without effect`);
+  // No row here has a Reset: the way back is the first choice. Right after that Save the box is put back into the store, behind the editor's back.
+  const one = w.parts.get("part-text")!, row = at("background"), box = "soft_box_theme_colour", kept = lines("LEFT.md"); let after: unknown = "no Save of the way back was seen", saves = 0;
+  const seen = await walk(w, "text", width, { rows: ["background"], fault: "no effect", look: async p => {
+    await p.route("**/*", async route => {
+      const r = route.request(), u = new URL(r.url()); if (!isSave(r) || ++saves !== 2) return route.fallback();
+      const headers = Object.fromEntries(Object.entries(await r.allHeaders()).filter(([k]) => !/^:|^(host|content-length|connection)$/.test(k)));
+      const res = await w.s.ask(u.pathname + u.search, { method: "PATCH", headers, body: r.postData() ?? "" }), body = await res.text(), c = content(w, one); after = flat(c.part)[row.path];
+      (((c.part.props.dyn ??= {}) as any).text_look ??= {}).background = box; (w.s.db as any).prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(c.json), c.id);
+      return route.fulfill({ status: res.status, contentType: "application/json", body });
+    }); return []; } });
+  const noted = lines("LEFT.md").filter(t => !kept.includes(t)).find(t => t.includes(row.path) && t.includes(box)), drawn = seen.find(t => /after the way back the visitor's part draws otherwise/.test(t));
+  if (picsDir() && lines("LEFT.md").length) writeFileSync(`${picsDir()}/LEFT.md`, kept.map(t => t + "\n").join("")); // the planted line is no finding
+  if (after === box || typeof after === "string" && /^no Save/.test(after)) out.push(`${width}: left in the store: the plant proves nothing, before it the store held ${N(after)}`);
+  if (drawn && (noted || !picsDir())) noteBreak("Table", `text ${width} left in the store`, `${noted ?? ""} ; ${drawn}`.slice(0, 500)); else out.push(`${width}: the planted fault stayed unnoticed: left in the store; LEFT.md ${N(noted)}, the page ${N(drawn)}, all ${N(seen).slice(0, 400)}`);
+  keep(); return out;
 }

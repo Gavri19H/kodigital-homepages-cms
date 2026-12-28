@@ -33,7 +33,7 @@ for (const width of [390, 1280] as const) describe.concurrent(`piece 3 ${width}p
   afterAll(async () => { await w?.close(); }, 60_000);
   const next = (title: string, body: () => Promise<string[]>) => it.concurrent(title, () => { const mine = turn.catch(() => {}).then(body); turn = mine; return mine.then(red); }, 270_000);
   next(`Design panel-text, panel-style, panel-animation ${width}`, () => design(w, width));
-  next("T318 the table turns red for a choice without effect and for a leftover after Reset", () => faults(w, width));
-  next("T318.2 line 4 a Save without a change; the focus stays on the row", () => still(w, width));
-  for (const kind of ["refused", "lost", "offline"] as const) next(`T318.2 line 4 Save and its answer: ${kind}`, () => trial(w, width, kind));
+  next("T318 the table notes a choice stored without effect and a value left in the store after the way back", () => faults(w, width));
+  next("T318 Text: Save is off without a change, another change leaves the rest as stored, the focus stays on the row", () => still(w, width));
+  for (const kind of ["refused", "lost", "offline"] as const) next(`T318 Text: Save and its answer: ${kind}`, () => trial(w, width, kind));
 });
