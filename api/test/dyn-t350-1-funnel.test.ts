@@ -182,6 +182,25 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await promote(r);
     expect(await west()).toBe(before);
   });
+  for (const name of ["own fill colour", "Disabled fill", "mouse fill"]) row("11", name, async r => {
+    const part = go_on("own");
+    const disabled = name === "Disabled fill", mouse = name === "mouse fill";
+    if (disabled) part.props.dyn = { button_look: { disabled_fill: "brand_primary" } };
+    else part.look = { button: { [mouse ? "state.hover.fill" : "box.fill.colour"]: "#1B3A5C" } };
+    await replace(r, [part]);
+    await storedOutline(r);
+    const b = (await visit(r)).locator(button);
+    if (disabled) await b.evaluate((el: any) => { el.disabled = true; });
+    // inspect checks contrast in each state. Only the mouse fill changes the expected ink.
+    const paints = await inspect(b, name, mouse ? "unchanged" : "filled", undefined, disabled);
+    for (const x of paints) {
+      const outlined = mouse && !x.hover;
+      const expected = outlined
+        ? { ink: x.border, fill: clear, size: "2px", style: "solid" }
+        : { ink: "rgb(255, 255, 255)", fill: "rgb(27, 58, 92)" };
+      expect.soft(x, name + " " + JSON.stringify(x)).toMatchObject(expected);
+    }
+  });
   row("design", "panel-ask-look", async r => {
     const p = await edit(r);
     const test = design(p, "panel-ask-look");
