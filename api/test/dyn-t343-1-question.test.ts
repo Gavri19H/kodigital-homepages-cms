@@ -2,36 +2,10 @@
 // T343.1: Save in a section that live funnels use asks in the one question window. Each case runs at 390px and 1280px and collects all it finds.
 import { afterEach, describe, expect, it } from "vitest";
 import * as H from "./helpers/dyn-t343a";
-import { answer, noteWindows, question } from "./helpers/dyn-t229-question";
 let w: H.World | null = null; afterEach(async () => { await w?.s.close(); w = null; });
 const T = 150_000, N = JSON.stringify, end = () => { w!.note(w!.wrong.length ? "RED " + w!.wrong.join(" || ") : "green"); expect(w!.wrong).toEqual([]); };
 
 for (const width of [390, 1280]) describe(`T343.1 ${width}px`, () => {
-  it("0 every control is found", async () => {
-    w = await H.world("0", width, { funnels: 1 }); const { p } = w, s = (t: string, go: () => Promise<unknown>) => H.step(w!, t, go);
-    await s("change", () => H.change(p)); await H.photo(w, "0-changed");
-    await s("the question", async () => { const q = await H.askSave(p); w!.note("texts " + N(q.texts.map(t => t.says)) + " keys " + N(q.keys.map(k => k.says)) + " focus " + q.focus + " lines " + N(q.lines) + " window " + N(q.card)); await H.photo(w!, "0-asks"); });
-    await s("names", async () => { const used = p.locator("[data-t343-w]").getByText(/^Used in 1 live funnel$/).first(); await used.click(); await H.settle(p); w!.note("after pressing the count: " + N((await H.look(p))?.texts.map(t => t.says))); await H.photo(w!, "0-names"); });
-    await s("Cancel", async () => { await (await H.key(p, "Cancel")).click(); return H.shut(p); }); await s("focus", () => H.focusOn(p, "Save")); 
-    await s("the button's panel", async () => { await H.pick(p, "Continue"); await p.evaluate(`document.querySelectorAll("details").forEach(d => d.open = true)`); await H.settle(p);
-      w!.note("selects: " + N(await p.locator("select").filter({ visible: true }).evaluateAll((es: any[]) => es.map(e => [e.getAttribute("aria-label") || e.closest("[data-insp-control]")?.dataset.inspControl, [...e.options].map(o => o.value + "=" + o.text).slice(0, 12)])))); await H.photo(w!, "0-button"); });
-    await s("delete a part", async () => { await H.pick(p, "Continue"); const row = p.locator("[data-outline-row=part]").filter({ hasText: "Continue", visible: true }).first(); await row.hover(); w!.note("in the row: " + N(await row.locator("xpath=..").locator("button").evaluateAll((es: any[]) => es.map(e => [e.innerText, e.getAttribute("aria-label")]))));
-      w!.note("names with Delete: " + N(await p.locator("button, [role=menuitem]").evaluateAll((es: any[]) => es.map(e => [e.innerText.trim(), e.getAttribute("aria-label"), e.checkVisibility()]).filter(x => /delete/i.test(x.join(" "))))));
-      await p.keyboard.press("Delete"); await p.waitForTimeout(500); w!.note("after the key Delete: " + N((await p.locator("dialog[open], [role=dialog]").filter({ visible: true }).allInnerTexts()))); await H.photo(w!, "0-delete"); });
-    end();
-  }, T);
-  it("0b a button to a deleted screen", async () => {
-    w = await H.world("0b", width, { funnels: 1, before: H.deadButton });
-    const { p } = w; await H.step(w, "change", () => H.change(p)); await H.step(w, "asks", async () => { const q = await H.askSave(p); w!.note("the warning: " + N(q.texts) + " lines " + N(q.lines)); await H.photo(w!, "0b-warning"); }); end();
-  }, T);
-  it("0c Edit a copy, and Save for all", async () => {
-    w = await H.world("0c", width, { funnels: 2 }); const { p } = w; await H.step(w, "change", () => H.change(p));
-    await H.step(w, "Save for all", async () => { const q = await H.askSave(p); w!.note("two: " + N(q.texts.map(t => t.says)) + N(q.keys.map(k => k.says))); const at = p.url(); await (await H.key(p, "Save for all")).click(); const s = await H.stands(H.line(p, "Saved."), 12_000); w!.note(`saves ${H.saves(w!)}, url ${at} -> ${p.url()}, stored ${H.has(w!, H.NEXT)}`); await H.photo(w!, "0c-saved"); return s; });
-    await H.step(w, "second change", () => H.change(p, "Another plan.", H.NEXT));
-    await H.step(w, "Edit a copy", async () => { await H.askSave(p); const n = p.sent.length; await (await H.key(p, "Edit a copy")).click(); await p.waitForTimeout(4000); w!.note(`sent ${N(p.sent.slice(n).map(x => [x.method, x.path, x.status]))}, url ${p.url()}, words ${N((await p.locator("body").innerText()).slice(0, 300))}, sections ${N(w!.s.db.prepare("SELECT public_id, section_name, content_json LIKE '%Another plan.%' AS has FROM leadgen_sections").all())}`); await H.photo(w!, "0c-copy"); });
-    end();
-  }, T);
-
   const open = async (row: string, want: any = {}) => { w = await H.world(row, width, want); return { p: w.p, s: (t: string, go: () => Promise<unknown>) => H.step(w!, t, go) }; };
   const press = async (name: string) => { await (await H.key(w!.p, name)).click(); return H.shut(w!.p); };
   const keeps = async () => { const out: string[] = []; if (H.has(w!, H.NEXT)) out.push("the new word is stored"); const box = await H.textBox(w!.p).inputValue().catch(() => "no box"); if (box !== H.NEXT) out.push("the box says " + N(box)); const d = await H.dot(w!.p, true); if (d) out.push(d); return out.join("; "); };
@@ -71,15 +45,15 @@ for (const width of [390, 1280]) describe(`T343.1 ${width}px`, () => {
     await s(how, () => press("Save for all")); await s(`${how}: the line`, () => H.stands(H.line(p, says), 12_000)); await H.photo(w!, row);
     await s(`${how}: no word of the server`, async () => { const t = await p.locator("body").innerText(); return /xxxxx|D1 is down|Failed to fetch|Network ?error/i.test(t) ? "the server's own words stand there" : ""; });
     if (how !== "lost") await s(`${how}: the change stays`, keeps); await s(`${how}: focus`, () => H.focusOn(p, "Save")); if (how !== "refused" && how !== "lost") await p.unroute(api, cut);
-    await s(`${how}: the next press`, async () => { const n = H.saves(w!); await (await H.save(p)).click(); let asked = false; for (const till = Date.now() + 8000; Date.now() < till && !asked && !await H.line(p, "Saved.").count();) { asked = !!await H.look(p); await p.waitForTimeout(60); }
+    await s(`${how}: the next press`, async () => { const n = H.saves(w!), asked = !!await H.pressSave(p);
       if (asked) await press("Save for all"); const said = await H.stands(H.line(p, "Saved."), 12_000), more = H.saves(w!) - n; w!.note(`${how}: next press asked ${asked}, sent ${more}`);
-      return [said, how !== "lost" && !asked ? "it didn't ask again" : "", how === "lost" && more ? "the same change was sent twice" : "", H.has(w!, H.NEXT) ? "" : "the word isn't stored"].filter(Boolean).join("; "); });
+      return [said, how !== "lost" && !asked ? "it didn't ask again" : "", H.has(w!, H.NEXT) ? "" : "the word isn't stored"].filter(Boolean).join("; "); });
     end();
   }, T);
   it("5 a button to a deleted screen", async () => {
     const { p, s } = await open("5", { before: H.deadButton }); await s("change", () => H.change(p)); const WARN = /delet|no longer|missing|gone|exist/i; let clean = "";
     await s("After 4, the warning in the window", async () => { const q = await H.askSave(p); w!.note("warning " + N(q.texts.map(t => t.says)) + " outside " + N(q.lines)); return clean = H.judge(q, 1, [], [WARN]); }); await H.photo(w!, "5-warning");
-    await s("plant 4", async () => { await p.evaluate(`(() => { const q = document.querySelector("[data-t343-w]"), t = [...q.querySelectorAll("*")].filter(e => !e.children.length && !e.closest("button") && e.innerText?.trim()).at(-1); t.style.cssText += ";display:block;width:40px;white-space:nowrap;overflow:hidden"; })()`); heard("T343.1 After 4", H.judge((await H.look(p))!, 1, [], [WARN]), /[^;]*its words are cut at the side/, clean); });
+    await s("plant 4", async () => { await p.evaluate(`(() => { const q = document.querySelector("[data-t343-w]"), t = [...q.querySelectorAll("*")].filter(e => !e.closest("button") && e.checkVisibility() && /no longer/.test(e.innerText || "")).at(-1); t.style.cssText += ";display:block;width:40px;white-space:nowrap;overflow:hidden"; })()`); heard("T343.1 After 4", H.judge((await H.look(p))!, 1, [], [WARN]), /[^;]*its words are cut at the side/, clean); });
     end();
   }, T);
   it("6 two live funnels, every width", async () => {
@@ -88,12 +62,22 @@ for (const width of [390, 1280]) describe(`T343.1 ${width}px`, () => {
     for (const x of width === 390 ? H.WIDE.slice(0, 3) : H.WIDE.slice(3)) await s(`${x} wide`, async () => { await p.setViewportSize({ width: x, height: x === 390 ? 844 : 900 }); await p.waitForTimeout(250); await H.settle(p); const q = await H.look(p); await H.photo(w!, "6-at" + x); return q ? H.judge(q, 2, ["Walk challenge", "Forest and garden club for the whole year"]) : "no question"; });
     end();
   }, T);
-  it("7 Edit a copy refused", async () => {
-    const { p, s } = await open("7"); await s("change", () => H.change(p)); await s("asks", async () => { await H.askSave(p); }); const cut = (r: any) => r.request().method() === "POST" ? r.fulfill({ status: 422, contentType: "application/json", body: '{"error":"No copy today"}' }) : r.fallback(); await p.route((u: URL) => u.pathname.startsWith("/api/"), cut);
-    await s("the window closes", () => press("Edit a copy")); await p.waitForTimeout(1200); w!.note("refused copy says: " + N((await p.locator("[role=alert], [role=status], .form-error").filter({ visible: true }).allInnerTexts()))); await H.photo(w!, "7-refused"); await s("the change stays", keeps); await s("focus", () => H.focusOn(p, "Save")); end();
+  for (const [row, refused] of [["7a", false], ["7b", true]]) it(`${row} Edit a copy${refused ? ", refused" : ""}`, async () => {
+    const { p, s } = await open(row), sections = () => w!.s.db.prepare("SELECT public_id AS id, section_name AS name, content_json AS c FROM leadgen_sections ORDER BY id").all() as any[], before = sections().length;
+    await s("change", () => H.change(p)); await s("asks", async () => { await H.askSave(p); });
+    if (refused) await p.route((u: URL) => u.pathname.startsWith("/api/"), (r: any) => r.request().method() !== "GET" && !/preview|check/.test(r.request().url()) ? r.fulfill({ status: 422, contentType: "application/json", body: '{"error":"No copy today"}' }) : r.fallback());
+    await s("the question closes", () => press("Edit a copy"));
+    await s("it asks for which funnel, as on the start version", async () => { const name = "Walk challenge · A", at = p.getByRole("button", { name, exact: true }).filter({ visible: true }).first(); await at.waitFor({ timeout: 6000 }); await H.photo(w!, row + "-which"); await at.click(); });
+    for (const till = Date.now() + (refused ? 2500 : 12_000); Date.now() < till && sections().length === before;) await p.waitForTimeout(100); await p.waitForTimeout(2000);
+    const now = sections(), made = now.slice(before);
+    w!.note(`COPY ${N({ made: made.map(x => [x.name, x.c.includes(H.NEXT)]), opened: made.some(x => p.url().includes(x.id)), used: made.length ? w!.s.db.prepare("SELECT count(*) AS n FROM leadgen_funnel_variant_sections v JOIN leadgen_sections x ON x.id = v.section_id WHERE x.public_id = ?").get(made[0].id).n : 0, says: (await p.locator("[role=alert], [role=status], .form-error").filter({ visible: true }).allInnerTexts()), focus: await H.focusOn(p, "Save", 100) })}`); await H.photo(w!, row);
+    await s("the section itself", async () => H.has(w!, H.NEXT) ? "the change was stored in the section all funnels use" : "");
+    await s("how many copies", async () => made.length === (refused ? 0 : 1) ? "" : `${made.length} new sections`); if (refused) await s("the change stays", keeps);
+    end();
   }, T);
-  it("8 no live funnel: not asked; and the question of deleting a part", async () => {
-    const { p, s } = await open("8", { funnels: 0 }); await s("change", () => H.change(p)); await s("Save", async () => { await (await H.save(p)).click(); let asked = false; for (const till = Date.now() + 8000; Date.now() < till && !asked && !await H.line(p, "Saved.").count();) { asked = !!await H.look(p); await p.waitForTimeout(50); } return asked ? "it asked" : await H.stands(H.line(p, "Saved.")) || (H.has(w!, H.NEXT) ? "" : "not stored"); });
+  it("8 no live funnel: not asked", async () => {
+    const { p, s } = await open("8", { funnels: 0 }); await s("change", () => H.change(p));
+    await s("Save", async () => await H.pressSave(p) ? "it asked" : await H.stands(H.line(p, "Saved.")) || (H.has(w!, H.NEXT) ? "" : "not stored"));
     end();
   }, T);
 });

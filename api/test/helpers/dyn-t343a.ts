@@ -185,7 +185,11 @@ const WINDOW = String.raw`(() => {
 })()`;
 interface Piece { says: string; left: number; right: number; top: number; bottom: number; cut: string[]; letters: string; ground: string }
 export interface Seen { texts: Piece[]; keys: Piece[]; card: any; modal: boolean; focus: string; inside: boolean; lines: string[]; page: number[]; windows: string[] }
-export const look = (p: Page) => p.evaluate(WINDOW) as Promise<Seen | null>;
+/** The editor loads itself anew after a stored save: in that instant nothing asks. */
+export const look = (p: Page) => (p.evaluate(WINDOW) as Promise<Seen | null>).catch(e => { if (/context was destroyed|navigat/i.test(String(e))) return null; throw e; });
+/** Presses Save and waits for the question or for the page's own new load, whichever comes; "asked" or "". */
+export async function pressSave(p: Page): Promise<string> { let loaded = false; const load = p.waitForEvent("load", { timeout: 10_000 }).then(() => { loaded = true; }, () => { loaded = true; });
+  await (await save(p)).click(); while (!loaded) { if (await look(p)) return "asked"; await nap(60); } await load; await settle(p); return ""; }
 export async function asks(p: Page, ms = 12_000): Promise<Seen> { for (const end = Date.now() + ms; ;) { if (await look(p)) { await nap(250); await settle(p); const s = await look(p); if (s) return s; } if (Date.now() > end) throw new Error("no question opened; the page: " + (await p.locator("body").innerText()).slice(0, 400)); await nap(60); } }
 export async function shut(p: Page, ms = 3000): Promise<string> { let s = await look(p); for (const end = Date.now() + ms; s && Date.now() < end; s = await look(p)) await nap(40); return s ? "the question still stands: " + N([...s.texts, ...s.keys].map(x => x.says)) : ""; }
 export const askSave = async (p: Page) => { await (await save(p)).click(); return asks(p); };
