@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
-import { choice, LABEL, nameBox, NEW, offerPath, OLD, open, opener, picture, plantLine, pressSave, q, reads, refusal, same, say, step, stored, typeLabel, until, waitFor } from "./helpers/dyn-t303s";
+import { choice, LABEL, nameBox, NEW, offerPath, OLD, open, opener, picture, plantLine, pressSave, q, reads, refusal, same, saveAndLoad, say, step, stored, typeLabel, until, waitFor } from "./helpers/dyn-t303s";
 
 // T303: the state in the head is the stored one, also after a Save stored by half and after Archive with the page kept; the red line between the widths.
 let s: Stage;
@@ -28,7 +28,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await step(bad, "the head after the half Save", () => reads(p, NEW, true, "Paused"));
     await step(bad, "the red line stands", async () => (await until(p, r => r.red.length > 0, 500)).red.length ? [] : ["the red line is gone, right is that it stays until the next Save"]);
     await picture(p, `half-${width}`); refuse = false;
-    await step(bad, "the next Save", async () => { await pressSave(p); await waitFor(async () => (await stored(s, id)).label === LABEL); return same(await stored(s, id), { name: NEW, status: "paused", label: LABEL }, "stored"); });
+    await step(bad, "the next Save", async () => { const load = await saveAndLoad(p); return [...load, ...same(await stored(s, id), { name: NEW, status: "paused", label: LABEL }, "stored")]; });
     await step(bad, "after the next Save", async () => { await until(p, r => !r.red.length && !r.head.includes("DOT"), 8000); const found = await reads(p, NEW, false, "Paused"), r = await until(p, r => !r.red.length, 1000); return [...found, ...r.red.length ? [`the red line still stands: ${q(r.red)}`] : []]; });
     return p;
   });
