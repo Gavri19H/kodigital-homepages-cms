@@ -57,7 +57,15 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { for (const place
       for (const key of place.folds) await step(key, async () => { if (parentOf(key)) await turn(w!, place, parentOf(key), true); const held: string[][] = [];
         for (const how of ["click", "Enter"] as const) { await turn(w!, place, key, true, how); await take(w!, place, key); held.push(await js(w!.page, "T232.holds()")); await turn(w!, place, key, false, how); await take(w!, place, key); const left = await js<string[]>(w!.page, "T232.holds()"); if (left.length) wrong.push(`${key}: closed by ${how} it still shows ${N(left)}`); }
         const id = `${place.name} | ${key}`, was = HELD[`${width} ${id}`] || HELD[id]; process.stdout.write(`HELD ${width} ${N(id)}: ${N(held[0])},\n`); if (!held[0]!.length) { await turn(w!, place, key, true); await take(w!, place, key); await photo(place.screen + "-nothing-in-" + key.replace(/\W+/g, "-")); wrong.push(key + ": open it holds nothing; there stands " + await js<string>(w!.page, "T232.body(T232.head()).map(e => e.outerHTML).join(' ').slice(0, 400)")); await turn(w!, place, key, false); } if (N(held[0]) !== N(held[1])) wrong.push(`${key}: by Enter it holds something else; saw ${N(held)}`);
-        if (was && N([...was].sort()) !== N([...held[0]!].sort())) wrong.push(`${key}: it doesn't hold what it held before; before ${N(was)}, now ${N(held[0])}`); if (parentOf(key)) await turn(w!, place, parentOf(key), false); });
+        if (was && N([...was].sort()) !== N([...held[0]!].sort())) {
+          const now = held[0]!;
+          // Keep complete inventories outside the truncated Vitest assertion.
+          for (const [side, items] of [["frozen", was], ["current", now]] as const)
+            items.forEach((item,i) => process.stdout.write(`T232 ${width} ${id} ${side}[${i}] ${N(item)}\n`));
+          process.stdout.write(`T232 ${width} ${id} missing ${N(was.filter(x=>!now.includes(x)))} added ${N(now.filter(x=>!was.includes(x)))}\n`);
+          wrong.push(`${key}: it doesn't hold what it held before; before ${N(was)}, now ${N(held[0])}`);
+        }
+        if (parentOf(key)) await turn(w!, place, parentOf(key), false); });
       await w!.page.waitForTimeout(500); const sent = (w as any).sends.slice(from), after = await saves(); if (sent.length) wrong.push("it sends " + N(sent)); if (before === "[]") wrong.push("no Save in sight"); if (after !== before) wrong.push(`Save isn't as it was; before ${before}, now ${after}`); });
     end(`T232.1 row 2 ${width} ${place.name}`);
   });

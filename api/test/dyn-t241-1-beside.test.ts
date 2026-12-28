@@ -6,7 +6,8 @@ import { answers, byName, check, dot, gone, line, lineCount, notWhole, openAt, o
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 
-const yes = "Yes · up to 3", keep = "Keep side by side", no = "No";
+// T239 captions in the joined side panel.
+const yes = "Yes", keep = "Keep on phones", no = "No";
 const parts = ["Card", "Button", "Plan cards", "Text Inside"] as const;
 type Part = typeof parts[number];
 const frame = "#lg-studio-canvas-frame", ready = "[data-outline-current-section]", tabs = "[data-insp-tab-btn]";

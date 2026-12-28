@@ -65,7 +65,25 @@ for(const width of [390,1280]) describe(width+"px",()=>{
               if(buttons.errors.length)findings.add("row 2 "+JSON.stringify(buttons));
             }
             if(!views.includes(part)){
-              const words=await inventory(p);all.set(tab,words);
+              const words=await inventory(p);
+              // Adapt only these names for the shared T239 vocabulary checks.
+              if ((part==="part-button" && tab==="Content") || (part==="Section" && tab==="Timing")) {
+                const valid=words.filter(w=>w.place.endsWith("/can-be-tapped")&&w.word==="Answers are valid");
+                if(!valid.length||valid.some(w=>w.cut))findings.add("T152 expected whole Answers are valid");
+                for(const choice of valid)choice.word="With valid answers";
+              }
+              if(part==="part-text"&&tab==="Style"){
+                // T304: one control for each dimension. Count its px choice as
+                // the custom option, retaining duplicate and clipping checks.
+                for(const key of ["size.min_height","size.max_width"]){
+                  const choices=words.filter(w=>w.place===key && w.word==="px" && ["button","option"].includes(w.kind));
+                  if(choices.length!==1||choices.some(w=>w.cut))findings.add("T304 expected one whole px option for "+key);
+                  // Preserve the actual wording for nameFaults. placeFaults uses
+                  // the older dimension ids for its one-place count.
+                  for(const choice of choices)choice.custom=true;
+                }
+              }
+              all.set(tab,words);
               if(tab==="Style"&&!pictured&&nameFaults(part,new Map([[tab,words]])).some(f=>f.includes("Custom"))){
                 await sizePicture(p,part);
                 pictured=true;
@@ -76,7 +94,14 @@ for(const width of [390,1280]) describe(width+"px",()=>{
               }
             }
           }
-          const differences=placeFaults(part,seen,labels,all);
+          const locations=new Map(all);
+          if(part==="part-text")locations.set("Style",(all.get("Style")??[]).map(w=>{
+            if(!w.custom)return w;
+            if(w.place==="size.min_height")return {...w,place:"height"};
+            if(w.place==="size.max_width")return {...w,place:"width"};
+            return w;
+          }));
+          const differences=placeFaults(part,seen,labels,locations);
           if(!views.includes(part)) for(const what of nameFaults(part,all)) findings.add("T239.2 row 1 "+what);
           if(differences.length||findings.size)bad.push([...differences,...Array.from(findings,f=>part+" "+f)]);
       }}finally{await previous?.context().close()}

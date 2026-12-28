@@ -5,7 +5,7 @@ import { png } from "./helpers/media-browser";
 import { EDITOR, editSection, yesNo } from "./helpers/t39-stage";
 import {
   THEME, WIDTHS, canvas, closePreview, editor, go, go_on, openStage, option,
-  pick, preview, stored, tab, tapNext, text, visitor,
+  pick, preview, stored, tab, tapNext, text, unfold, visitor,
   type Frame, type Locator, type Obj, type Stage, type Tab,
 } from "./helpers/t41-stage";
 
@@ -100,8 +100,14 @@ async function pictureContent() {
     await fill(cell("label"), label);
     for (const [field, entry] of Object.entries({ imageMediaId: String(result.item.storage_key), image_alt: label,
       value, analytics_id: "pic_" + value, title: "" })) {
-      if (!await cell(field).isVisible()) await row.locator("[data-answer-more] > summary").click();
-      await fill(cell(field), entry);
+      // 41798223e puts secondary cells in More. T115 hides the redundant
+      // Title cell even there. Keep the blank-title fixture and check it on disk too.
+      const more = row.locator("[data-answer-more]");
+      if (await more.getAttribute("open") === null) await more.locator(":scope > summary").click();
+      if (field === "title") {
+        expect(await cell(field).isVisible()).toBe(false);
+        expect(await cell(field).inputValue()).toBe(entry);
+      } else await fill(cell(field), entry);
     }
   }
 }
@@ -116,14 +122,18 @@ async function fresh(a: Scene) {
   }
   await p.locator(`[data-insp-entry="${a.part}"]:visible`).first().waitFor();
   await tab(p, "Content");
-  const input = (id: string) => control(a.part + "/" + id).locator("input[data-insp-input]").first();
+  const edit = async (id: string, value: string) => {
+    const key = a.part + "/" + id;
+    await unfold(p, key); // T115 folds secondary Content settings.
+    await fill(control(key).locator("input[data-insp-input]").first(), value);
+  };
   if (a.part === PIC) await pictureContent();
   else {
-    await fill(input("content/question-label"), "Ready?");
-    await fill(input("content/yes-label"), "Yes");
-    await fill(input("content/no-label"), "No");
+    await edit("content/question-label", "Ready?");
+    await edit("content/yes-label", "Yes");
+    await edit("content/no-label", "No");
   }
-  await fill(input("action/save-the-answer-as"), a.part === PIC ? "picture" : "ready");
+  await edit("action/save-the-answer-as", a.part === PIC ? "picture" : "ready");
   await tab(p, "Style");
   if (a.part === PIC) {
     await option(p, PIC + "/style/answers-per-row", "2");

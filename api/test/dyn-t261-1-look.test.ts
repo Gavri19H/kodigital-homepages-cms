@@ -41,9 +41,16 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     await s.pressable("Try a visitor").click(); await s.rest(); await s.shoot("offer-split-try"); await holds(s, "SPLIT Try a visitor", STATE["SPLIT TRY"]);
     await s.pressable("Used by").click(); await s.rest(); await s.shoot("offer-split-used"); await holds(s, "SPLIT Used by", STATE["SPLIT USED"]);
   });
-  row(2, "EDIT, a condition and Advanced open", async () => {
-    const s = await at("EDIT"); await s.condition(); await s.advanced();
-    await s.shoot("offer-rule-edit-advanced"); await holds(s, "EDIT Advanced", STATE["EDIT CONDITION"]);
+  row(2, "EDIT, a condition, Allowed URL and More open", async () => {
+    const s = await at("EDIT"); await s.condition();
+    // 3f2461600 split the rule window's Advanced group.
+    for (const [name, selector] of [["Allowed URL", "#lg-frr-redirect-url"], ["More", "#lg-frr-status-name"]] as const) {
+      const summary = s.pressable(name);
+      if (!await summary.evaluate(e => e.parentElement!.hasAttribute("open"))) await summary.click();
+      await s.page.locator(selector).waitFor({ state: "visible" });
+    }
+    await s.rest();
+    await s.shoot("offer-rule-edit-advanced"); await holds(s, "EDIT Allowed URL and More", STATE["EDIT CONDITION"]);
     await s.pressable("+ or").click(); await s.rest();
     expect(await s.page.locator("[role=dialog] button:visible").filter({ hasText: /^\s*×\s*$/ }).count(), "SET-UP: two conditions").toBe(2);
     await s.pressable("Save rule").evaluate((e: any) => { for (let up = e; up; up = up.parentElement) if (up.closest("[role=dialog]")) up.scrollTop = up.scrollHeight; });

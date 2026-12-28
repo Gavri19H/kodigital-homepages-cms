@@ -5,25 +5,31 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
+import { studioControl } from "./helpers/part-style";
+
 const TIMEOUT = 300_000, E = "part-headline", SIZE = `${E}/style/exact-size`, OTHER = `${E}/animation/count-up-from`;
 
 describe.skipIf(!hasSqlite)("a number box left half typed", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); editor.page.on("dialog", d => { d.accept().catch(() => {}); }); }, TIMEOUT);
   afterAll(async () => { await editor?.stop(); });
-  const input = (id: string) => editor.page.locator(`[data-insp-control="${id}"] input[data-insp-input]`).first();
-  const marked = () => editor.page.locator(`[data-insp-control="${E}/style/size"] [data-insp-option][aria-pressed="true"]`)
-    .evaluateAll(all => all.map(el => (el as any).getAttribute("data-insp-option")));
+  // T115 puts both Title size writers in Style. The exact input stays
+  // mounted while the preset chips carry the selected name.
+  const style = () => editor.page.locator(`[data-insp-entry="${E}"] [data-insp-tab="Style"]`);
+  const size = () => style().locator('[data-look-key="text.size"] input[type=number]').first();
+  const preset = () => style().locator(`[data-look-preset="${E}/style/size"] [data-look-control="chips"]`);
+  const input = (id: string) => id === SIZE ? size() : editor.page.locator(`[data-insp-control="${id}"] input[data-insp-input]`).first();
+  const marked = () => studioControl(preset()).selected();
 
-  /** Types over what the box holds and stays in it; its tab and its folds are opened first. */
   async function type(id: string, keys: string): Promise<void> {
-    const box = input(id);
-    await box.waitFor({ state: "attached" });
-    for (const tab of await editor.page.locator(`[data-insp-entry="${id.split("/")[0]}"] [data-insp-tab-btn]`).all()) {
-      if (await box.isVisible()) break;
-      await tab.evaluate(el => (el as any).click());
-      await box.evaluate(el => { for (let d = (el as any).closest("details"); d; d = d.parentElement.closest("details")) d.open = true; });
+    await editor.tab(id.split("/")[1] === "style" ? "Style" : id === OTHER ? "Animation" : "Content");
+    if (id === OTHER) {
+      // 4dfeb6e22: reveal the number fields by turning on Count up.
+      const toggle = editor.page.locator(`[data-insp-control="${E}/animation/count-up-when-shown"] input`).first();
+      await studioControl(toggle.locator("xpath=..")).reveal();
+      if (!await toggle.isChecked()) await toggle.locator("xpath=..").click();
     }
+    const box = await studioControl(input(id)).reveal();
     await box.click({ clickCount: 3 });
     await editor.page.keyboard.type(keys);
   }
@@ -60,7 +66,8 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
 
   it.each(["1e", "-"])("a name pressed, then %s: the name stays marked and is stored", { timeout: TIMEOUT }, async keys => {
     await headline({ "text.size": 23 }, async () => {
-      await editor.page.locator(`[data-insp-control="${E}/style/size"] [data-insp-option="Extra large"]`).first().evaluate(el => (el as any).click());
+      await editor.tab("Style");
+      await studioControl(preset()).pick("Extra large");
       await half(SIZE, keys);
       await leave();
       expect([await shows(SIZE), await marked()]).toEqual([["40", false], ["Extra large"]]);
@@ -133,9 +140,9 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
 
   it.each(["1e", "-"])("a box of the look panel, nothing stored, then %s: its Save has nothing to save", { timeout: TIMEOUT }, async keys => {
     await headline(undefined, async () => {
-      const { page } = editor, panel = page.locator('[data-studio-module="different-here"]'), box = panel.locator('[data-look-key="text.size"] input').first();
-      await page.locator(`[data-insp-entry="${E}"] [data-insp-tab-btn="Style"]`).click();
-      await panel.locator('[data-look-tab-toggle="text"]').click();
+      const { page } = editor, panel = style();
+      await editor.tab("Style");
+      const box = await studioControl(size()).reveal();
       const was = await box.inputValue();
       expect(await page.locator("#lg-section-save").isEnabled()).toBe(false);
       await box.click({ clickCount: 3 });

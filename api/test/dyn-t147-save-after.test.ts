@@ -839,7 +839,9 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await design(p, "save-bar-long");
     await plantLong(p, "save-bar-long " + width);
     await at(p.locator(top), ".builder-context > summary").click();
-    await design(p, "save-bar-menu", { extra: { root: menuRoot, content: "[data-full-section-name]" } });
+    // Section usage (§2.4) is a count. Check the whole sentence separately.
+    same("section usage", await at(p, menuRoot + " [data-studio-usage]").innerText(), "Used in 1 funnel");
+    await design(p, "save-bar-menu", { extra: { root: menuRoot, content: "[data-full-section-name],[data-studio-usage]" } });
   });
   row("Design Look timing-refused " + width, async l => {
     const { p, w } = l;
@@ -1062,13 +1064,14 @@ async function timingSetup(l: Lake) {
   await line(p, SAVED);
   await toTimingFromTitle(p);
   same("One after another saved", await button(entry(p), "One after another").getAttribute("aria-pressed"), "true");
-  same("initial Starts", await starts(p).evaluate((e: any) => e.selectedOptions[0].text), "With screen");
+  same("initial Starts", await starts(p).evaluate((e: any) => e.matches("select") ? e.selectedOptions[0].text : e.querySelector('[aria-pressed="true"]').textContent.trim()), "With screen");
   same("initial Wait", Number(await waitBox(p).inputValue()), 0);
   w.asks.length = 0;
 }
 const titleTiming = (p: Page) => at(p, panel + ' [data-part-start="title"]');
 const waitBox = (p: Page) => at(titleTiming(p), "[data-timing-wait] input");
-const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts]");
+// T115: the installed select supplies either the list or its compact bar.
+const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts], [data-timing-starts] + [data-choice-bar]");
 async function waitValue(p: Page, value: string) {
   await waitBox(p).fill(value);
   await p.keyboard.press("Tab")

@@ -6,11 +6,13 @@ import admin from "../src/admin/router";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { checkConformance, formatProblems } from "../src/admin/leadgen/inspector/conformance";
-import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { inspectorClientScript } from "../src/admin/leadgen/inspector/engine";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-funnel";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
-import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { PUBLISH_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { messagesScript } from "../src/admin/leadgen/studio/messages";
+import { withFrameDefaultOn } from "../src/admin/leadgen/quotes-tabs/templates";
 import { SITE_BRANDING_SCRIPT } from "../src/admin/leadgen/quotes-tabs/shared";
 import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
@@ -92,24 +94,24 @@ function writes() { return (db.prepare("SELECT total_changes() AS count").get() 
 
 async function openPublish() {
   const path = "/admin/leadgen/quotes/" + quote.public_id + "/edit";
-  const html = await page(db, path + "?inspector=1");
+  const html = await page(db, path + "?inspector=2");
   const document = miniDocument(html);
-  const markup = renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: ["fn-publish"] });
-  for (const node of miniDocument(markup).root.children) document.getElementById("lg-quote-editor")!.appendChild(node);
+  const script = withFrameDefaultOn(PUBLISH_EDITOR_SCRIPT_V2);
   const asked = dialogs(document);
   const window = Object.assign(new MiniNode("window"), { location: { href: path, hash: "", reload: vi.fn() } });
   const environment = env(db);
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, environment));
   const context = { document, window, fetch, crypto, setTimeout, clearTimeout };
-  expect(html.includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
+  expect(html.includes(script)).toBe(true);
   expect(html).toContain(SITE_BRANDING_SCRIPT);
-  runInNewContext(PUBLISH_EDITOR_SCRIPT, context);
+  runInNewContext(messagesScript, context);
+  runInNewContext(script, context);
   runInNewContext(SITE_BRANDING_SCRIPT, context);
   const list = document.getElementById("lg-activation-list")!;
   function source(site: string) {
     const row = list.querySelector('[data-site-id="' + site + '"]')!;
     return {
-      toggle: row.querySelector("[data-site-enabled]")!, address: row.querySelector("[data-site-slug]")!,
+      row, toggle: row.querySelector("[data-site-enabled]")!, address: row.querySelector("[data-site-slug]")!,
       visitors: row.querySelector("[data-preview-url]")!, analytics: row.querySelector("[data-site-analytics]")!,
       save: row.querySelector("[data-save-activation]")!, deactivate: row.querySelector("[data-deactivate]")!,
     };
@@ -127,21 +129,22 @@ it("mounts the real controls in their catalogue tabs and opens, collects and sav
   const before = stored(), count = writes();
   const { inspector, east, west, field, requests } = await openPublish();
   for (const site of [east, west]) {
-    expect(field("sites/insurissimo-com").querySelectorAll("input")).toContain(site.toggle);
-    expect(field("sites/address").querySelectorAll("input")).toContain(site.address);
-    expect(field("sites/visitors-open").querySelectorAll("a")).toContain(site.visitors);
-    expect(field("sites/btns-4").querySelectorAll("button")).toEqual(expect.arrayContaining([site.save, site.deactivate]));
-    expect(field(analyticsId).querySelectorAll("input")).toContain(site.analytics);
+    expect(site.row.querySelectorAll("input")).toContain(site.toggle);
+    expect(site.row.querySelectorAll("input")).toContain(site.address);
+    expect(site.row.querySelectorAll("a")).toContain(site.visitors);
+    expect(site.row.querySelectorAll("button")).toEqual(expect.arrayContaining([site.save, site.deactivate]));
+    expect(site.row.querySelectorAll("input")).toContain(site.analytics);
+    expect(site.row.closest("[data-insp-tab]")!.getAttribute("data-insp-tab")).toBe("Sites");
   }
   expect([east.toggle.checked, west.toggle.checked]).toEqual([false, true]);
   expect(west.visitors.getAttribute("href")).toBe("https://west.example/lg/enrol");
   expect(west.analytics.value).toBe("G-OLD");
-  expect(field(analyticsId).closest("[data-insp-tab]")!.getAttribute("data-insp-tab")).toBe("Per site");
-  const branding = field("per-site/branding-read-from-the-site");
+  expect(field("sites/insurissimo-com").hidden).toBe(true);
+  const branding = west.row.querySelector('[data-branding-site="west"]')!;
   await vi.waitFor(() => expect(branding.querySelector("[data-branding-status]")?.hidden).toBe(true));
   expect(branding.querySelectorAll("dt").map(dt => dt.textContent)).toEqual(["Site name", "Icon", "Brand colour", "Logo"]);
   expect(branding.querySelector("input,select,textarea")).toBeNull();
-  expect(field("per-site/btns-5").querySelector("a")!.getAttribute("href")).toBe("/admin/settings?site_id=west");
+  expect(branding.querySelector("a")!.getAttribute("href")).toBe("/admin/settings?site_id=west");
   expect(inspector.collect(quote)).toEqual({ changed: false, record: quote });
   east.save.click();
   west.save.click();
@@ -154,10 +157,11 @@ it("mounts the real controls in their catalogue tabs and opens, collects and sav
 it("saves only the edited site's Analytics ID through its original button and route", async () => {
   const before = stored();
   const { inspector, document, east, west, field, requests } = await openPublish();
-  // Edit from the drawn Per site row, then use Save from Sites.
-  document.querySelectorAll("[data-insp-tab-btn]").find(tab => tab.getAttribute("data-insp-tab-btn") === "Per site")!.click();
-  expect(field(analyticsId).closest("[data-insp-tab]")!.hidden).toBe(false);
-  const inputs = field(analyticsId).querySelectorAll("[data-site-analytics]");
+  // 4cee1a05b puts Analytics and Save in the same disclosure on Sites.
+  document.querySelector('[data-insp-tab-btn="Sites"]')!.click();
+  west.row.setAttribute("open", "");
+  expect(west.row.closest("[data-insp-tab]")!.hidden).toBe(false);
+  const inputs = field("sites/btns-4").querySelectorAll("[data-site-analytics]");
   expect(inputs).toEqual([east.analytics, west.analytics]);
   inputs[1]!.value = "  G-NEW  ";
   inputs[1]!.fire("input");
@@ -166,7 +170,7 @@ it("saves only the edited site's Analytics ID through its original button and ro
   const sql = vi.spyOn(db, "prepare");
   west.save.click();
   document.querySelector("[data-publish-anyway]")!.click(); // contract fn-publish/then, L10-47
-  await vi.waitFor(() => expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for West"));
+  await vi.waitFor(() => expect(west.row.querySelector("[data-site-saved]")!.textContent).toBe("Saved"));
   const overrides = { ...original, ga4_measurement_id: "G-NEW" };
   expect(requests()).toEqual([{
     method: "PUT", url: api + activation + "/west", body: { enabled: true, slug: "enrol", settings_overrides: overrides },
@@ -177,7 +181,7 @@ it("saves only the edited site's Analytics ID through its original button and ro
   const settingWrites = mutations.filter(q => !/^UPDATE sites SET content_version\b|^INSERT INTO cache_purge_log\b/i.test(q));
   expect(settingWrites).toEqual([expect.stringMatching(/^UPDATE leadgen_site_quotes SET /i)]);
   sql.mockRestore();
-  expect(field(analyticsId).querySelectorAll("input")).toEqual([east.analytics, west.analytics]);
+  expect(field("sites/btns-4").querySelectorAll("[data-site-analytics]")).toEqual([east.analytics, west.analytics]);
   expect(west.analytics.value).toBe("G-NEW");
   expect((await resolve("west", "enrol"))?.ga4_measurement_id).toBe("G-NEW");
   expect(await resolve("east", "enrol")).toBeNull();
@@ -242,7 +246,7 @@ it("deactivates only the active site without saving its draft Analytics ID", asy
   west.analytics.value = "G-UNSAVED";
   west.analytics.fire("input");
   west.deactivate.click();
-  expect(await asked.answer(false)).toEqual([expect.stringMatching(/^Turn this funnel off on .+\?$/), expect.stringContaining("/lg/enrol, from now on.")]);
+  expect(await asked.answer(false)).toEqual(["Turn off on West?", "Visitors there no longer get it."]);
   await settle();
   expect([requests(), stored()]).toEqual([[], before]);
   document.getElementById("lg-variant-save")!.disabled = true; // Save runs: the reload would cut it off
@@ -278,12 +282,24 @@ it("keeps an independently saved address when retrying an earlier activation edi
   west.address.fire("input");
   west.save.click();
   document.querySelector("[data-publish-anyway]")!.click(); // contract fn-publish/then, L10-47
-  await vi.waitFor(() => expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for West"));
+  await vi.waitFor(() => expect(west.row.querySelector("[data-site-saved]")!.textContent).toBe("Saved"));
   await request("PUT", activation + "/west", { enabled: true, slug: "elsewhere", settings_overrides: original });
   const before = stored(), count = writes();
   west.save.click();
-  await vi.waitFor(() => expect(document.getElementById("lg-quote-error")!.textContent).toContain("changed. Reload"));
+  await settle();
   expect(requests()).toHaveLength(1);
+  expect(writes()).toBe(count);
+  expect(stored()).toEqual(before);
+  // Launch skips unchanged drafts. Review an actual edit against the old revision.
+  west.address.value = "retry";
+  west.address.fire("input");
+  west.save.click();
+  document.querySelector("[data-publish-anyway]")!.click();
+  // 9778dbbfa keeps the refusal with the site whose Save failed.
+  await vi.waitFor(() => expect(west.row.querySelector("[data-site-line]")?.textContent)
+    .toBe("Changed in another window. Copy your change, reload, then save again."));
+  expect(requests()).toHaveLength(2);
+  expect(west.address.value).toBe("retry");
   expect(writes()).toBe(count);
   expect(stored()).toEqual(before);
 });

@@ -8,6 +8,9 @@ import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every the
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 
 const TAP = '[data-insp-control="part-button/action/on-tap"]';
+import { studioControl } from "./helpers/part-style";
+// 1faf9b5db and T115: Content > After reveal can collapse to a list.
+const revealSheet = (name: string) => studioControl(editor.page.locator(REVEAL)).pick(name);
 const REVEAL = '[data-insp-control="part-scratch/action/when-revealed"]';
 const SHOTS = process.env.R8_044_SHOTS;
 
@@ -112,7 +115,7 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
     await editor.open("part-scratch", width);
     await editor.tab("Content");
     await shot(`scratch-menu-${width}`);
-    await editor.page.locator(REVEAL).getByRole("button", { name: "Open reward sheet" }).click();
+    await revealSheet("Open reward sheet");
     await editor.page.locator(REVEAL).getByText("Reward sheet made").waitFor();
     await shot(`scratch-reward-made-${width}`);
     await editor.save();
@@ -170,7 +173,7 @@ describe("the rest of the menu", () => {
     await editor.save(); // left without saving, this sheet would go again
     await editor.open("part-scratch", 1280);
     await editor.tab("Content");
-    await editor.page.locator(REVEAL).getByRole("button", { name: "Open checkout sheet" }).click();
+    await revealSheet("Open checkout sheet");
     const which = editor.page.locator(`${REVEAL} [data-new-popup-offer]`);
     await which.waitFor();
     await shot("scratch-which-offer-1280");
@@ -402,7 +405,7 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
     await editor.open("part-scratch", width);
     await editor.tab("Content");
     const reveal = editor.page.locator(REVEAL);
-    await reveal.getByRole("button", { name: "Open reward sheet" }).click();
+    await revealSheet("Open reward sheet");
     await reveal.getByText("Reward sheet made").waitFor();
     await history("undo");
     await reveal.getByText("Reward sheet is still in this funnel.").waitFor();

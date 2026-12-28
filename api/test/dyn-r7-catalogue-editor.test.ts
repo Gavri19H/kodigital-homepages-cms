@@ -519,8 +519,13 @@ it("filters the split list, creates from the list and requires a matching name f
   await page.waitForURL(/search=Local/);
   for (const [filter,value] of [["type","Static"],["status","Active"]] as const) {
     const menu = page.locator('[data-filter="' + filter + '"]');
-    await menu.locator("summary").click();
-    await menu.getByText(value,{exact:true}).last().click();
+    // T233 shows a bar when it fits, otherwise a disclosure.
+    const bar = page.getByRole("group", { name: filter === "type" ? "Auction type" : "Status", exact: true });
+    if (await bar.isVisible()) await bar.getByText(value,{exact:true}).click();
+    else {
+      await menu.locator("summary").click();
+      await menu.getByText(value,{exact:true}).last().click();
+    }
     await page.waitForURL(url => url.searchParams.get(filter) === value.toLowerCase());
   }
   expect(await text("table")).toMatch(/Local split/);
@@ -584,7 +589,8 @@ it("deletes a waterfall and a show or hide rule through the editor and reloads t
     expect(await page.locator(button(id)).count()).toBe(0);
   }
   await ui.visit("/auction/" + auction.public_id + "/edit?share=" + share.public_id);
-  await tab("Rules");
+  // F27 opens the share on the auction editor's own Rules tab.
+  await page.locator('.lg-atab[data-tab="rules"]').filter({ hasText: "Who goes where" }).click();
   await check(true, true);
   await remove(waterfall.public_id);
   await check(false, true);
@@ -697,7 +703,10 @@ it("saves board settings into the visitor's design, auction, tracking and openin
     await input("#lg-auction-id",String(auction.id));
     const pixel = "123456789012345";
     await input("#lg-funnel-meta-pixel",pixel);
-    await Promise.all([wait(version,"PUT"),wait("/funnels/" + first.public_id,"PATCH"),click("[data-funnel-settings-save]")]);
+    await Promise.all([wait(version,"PUT"),wait("/funnels/" + first.public_id,"PATCH"), (async () => {
+      await click("[data-funnel-settings-save]");
+      await page.locator("dialog[open]").filter({ hasText: "Use Facebook pixel " + pixel }).getByRole("button", { name: "Use", exact: true }).click();
+    })()]);
     const funnel = (await read()).funnels[0], variant = funnel.variants[0];
     expect(funnelMetaPixelId({funnel} as never)).toBe(pixel);
     expect(variant.auction_id).toBe(auction.id);

@@ -142,6 +142,7 @@ async function open(width: number, scratch: boolean) {
   const quoteId = (db.prepare("SELECT id FROM leadgen_quotes WHERE public_id=?").get(quote.public_id) as { id: number }).id;
   const traffic: { path: string; status: number; body: string }[] = [];
   let cut = false, cuts = 0;
+  const sectionReplies: {url:string; status:number; body:string}[] = [];
   const server = createServer(async (incoming, out) => {
     try {
       const chunks: Buffer[] = [];
@@ -157,6 +158,9 @@ async function open(width: number, scratch: boolean) {
         : /^\/(api\/)?admin/.test(path) ? await admin.fetch(req as never, bindings, ctx as never)
         : await worker.fetch(req as never, bindings as never, ctx as never);
       const bytes = Buffer.from(await res.arrayBuffer());
+      // Record the handler's exact bytes before the reload can evict the response.
+      if (req.method === "PATCH" && path.includes("/leadgen/sections/"))
+        sectionReplies.push({url:req.url, status:res.status, body:bytes.toString()});
       const request = body.toString();
       if (path.startsWith("/lg/dyn/") && !new URL(req.url).searchParams.has("reached"))
         traffic.push({ path, status: res.status, body: path === "/lg/dyn/l8/offer" ? bytes.toString() : "" });
@@ -241,9 +245,9 @@ async function open(width: number, scratch: boolean) {
     }
     return page;
   }
-  return { editor, edit, ready, progress, charges, canvas, visit, traffic, side: () => side, cut: () => { cut = true; }, cuts: () => cuts,
+  return { editor, edit, ready, progress, sectionReplies, charges, canvas, visit, traffic, side: () => side, cut: () => { cut = true; }, cuts: () => cuts,
     async close() {
-      await visitor?.close(); await editor.close();
+      await visitor?.close(); await editor.context().close();
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
       await Promise.allSettled(tasks);
@@ -253,16 +257,19 @@ async function open(width: number, scratch: boolean) {
 type Lab = Awaited<ReturnType<typeof open>>;
 
 // A live section asks who should see the change. Reload explicitly when the response includes warnings.
-async function saveSection(p: Page) {
+async function saveSection({editor:p, sectionReplies}: Lab) {
   await p.locator("#lg-section-save").click();
   const all = p.locator("[data-insp-save-all]:visible");
   await all.waitFor();
   const loaded = waitForSectionSaved(p).then(() => true, () => false);
+  const start = sectionReplies.length;
   const [saved] = await Promise.all([
     p.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes("/leadgen/sections/")),
     all.click(),
   ]);
-  const raw = await saved.text();
+  const captured = sectionReplies.slice(start).filter(reply => reply.url === saved.url());
+  expect(captured.map(reply => reply.status)).toEqual([saved.status()]);
+  const raw = captured[0]!.body;
   if (!saved.ok()) throw Error("Section save failed " + saved.status() + " " + raw.slice(0, 500));
   if (JSON.parse(raw).problems?.length) await p.reload();
   else if (!await loaded) throw Error("Section save was not confirmed");
@@ -291,10 +298,9 @@ async function selectPart(p: Page, id: string, tab: string) {
 // Play's own button stands on the developer page of the section, in a tab beside the editor.
 // The canvas frame loads itself again, after which Chromium may never report the page as idle.
 const quiet = (p: Page) => p.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => {});
-let playTab: Page;
 async function play(p: Page) {
   const at = new URL(p.url()), funnel = at.searchParams.get("funnel")!;
-  const tab = playTab = await p.context().newPage();
+  const tab = await p.context().newPage();
   tab.setDefaultTimeout(6000);
   await tab.setViewportSize(p.viewportSize()!);
   await tab.goto(at.origin + "/admin/leadgen/developer?section=" + at.pathname.split("/").at(-2) + "&quote_id=" + at.searchParams.get("quote_id"));
@@ -304,7 +310,7 @@ async function play(p: Page) {
   }, funnel);
   await quiet(tab);
   await tab.locator("[data-play-screen]").click();
-  return tab.frameLocator(".studio-play-surface iframe").frameLocator("iframe[srcdoc]");
+  return {tab, preview:tab.frameLocator(".studio-play-surface iframe").frameLocator("iframe[srcdoc]")};
 }
 // Oak uses the default Navy theme. Resolve its Accent independently of the text being tested.
 const accent = "rgb(232, 93, 38)";
@@ -512,7 +518,7 @@ for (const width of [390, 1280]) {
       expect(await lab.editor.locator("[data-p06-row-how]:visible, [data-p06-row-how] + [data-choice-bar]:visible").count()).toBe(1);
     }, 20000);
     it("6 saved accent and emphasis", async () => {
-      await saveSection(lab.editor);
+      await saveSection(lab);
       await lab.ready();
       visitor = await lab.visit();
       for (const view of [lab.canvas, visitor]) await emphasis(view, true);
@@ -521,7 +527,7 @@ for (const width of [390, 1280]) {
       const p = lab.editor;
       await selectPart(p, "plans_words", "Content");
       await p.getByRole("button", { name: "Remove plan", exact: true }).first().click();
-      await saveSection(p);
+      await saveSection(lab);
       await lab.ready();
       await emphasis(lab.canvas, false);
       await highlight(lab, false);
@@ -548,27 +554,29 @@ for (const width of [390, 1280]) {
   });
 
   describe.sequential("T80.2 Prize " + width, () => {
-    let lab: Lab, visitor: Page, preview: FrameLocator;
-    beforeAll(async () => { lab = await open(width, true); }, 30000);
-    afterAll(async () => lab?.close());
-    for (const [index, pattern] of layers.entries()) {
-      it(index + 1 + " reload and read " + pattern, async () => {
+    async function prize(pattern: Pattern, scratch: boolean) {
+      const lab = await open(width, true);
+      try {
         const p = lab.editor;
         await lab.edit("Prize");
         await selectPart(p, "cover", "Style");
         await option(p, pattern).click();
-        await saveSection(p);
+        await saveSection(lab);
         await lab.ready();
         await selectPart(p, "cover", "Style");
         expect(await option(p, pattern).getAttribute("aria-pressed")).toBe("true");
-        preview = await play(p);
-        visitor = await lab.visit();
+        const {tab, preview} = await play(p);
+        const visitor = await lab.visit();
         for (const view of [preview, visitor]) await checkCover(view, pattern);
-      }, 30000);
-      it("4 scratch " + pattern + " locally", async () => {
-        await scratchAll(playTab, preview);
-        await scratchAll(visitor, visitor);
-      }, 30000);
+        if (scratch) {
+          await scratchAll(tab, preview);
+          await scratchAll(visitor, visitor);
+        }
+      } finally { await lab.close(); }
+    }
+    for (const [index, pattern] of layers.entries()) {
+      it(index + 1 + " reload and read " + pattern, () => prize(pattern, false), 30_000);
+      it("4 scratch " + pattern + " locally", () => prize(pattern, true), 30_000);
     }
   });
 
@@ -581,7 +589,7 @@ for (const width of [390, 1280]) {
       await lab.edit("Extras");
       lab.traffic.length = 0;
       await prices(lab.canvas, decimals, subset, custom);
-      preview = await play(lab.editor);
+      preview = (await play(lab.editor)).preview;
       await prices(preview, decimals, subset, custom);
       expect(lab.traffic.filter(t => t.path === "/lg/dyn/l8/offer")).toEqual([]);
       visitor = await lab.visit(true);
@@ -596,7 +604,7 @@ for (const width of [390, 1280]) {
       await selectPart(p, "extras", "Style");
       for (const [label, value] of colours) await (await colour(p, label)).fill(value);
       await option(p, "Hide decimals").click();
-      await saveSection(p);
+      await saveSection(lab);
       await lab.ready();
       await selectPart(p, "extras", "Style");
       for (const [label, value] of colours) expect((await (await colour(p, label)).inputValue()).toUpperCase()).toBe(value);
@@ -630,7 +638,7 @@ for (const width of [390, 1280]) {
       await lab.edit("Extras");
       await selectPart(lab.editor, "extras", "Style");
       await option(lab.editor, "Show decimals").click();
-      await saveSection(lab.editor);
+      await saveSection(lab);
       await compare(true);
     }, 40000);
   });

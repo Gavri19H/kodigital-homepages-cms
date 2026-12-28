@@ -284,15 +284,20 @@ function serverBlock(body: Obj): string {
 const enableRequests = () => sent.filter(path => path.endsWith("/activation/blue"));
 const writes = (f: Fixture) => sent.filter(path => path === API + "/sections/" + f.ask);
 const settled = () => page.waitForLoadState("networkidle");
-const blue = () => page.getByRole("checkbox", { name: "Blue", exact: true });
-const address = () => page.getByLabel("Address for Blue", { exact: true });
+// 4cee1a05b puts each site's On and Address controls inside its own row.
+const blueRow = () => page.locator('details[data-site-id="blue"]').filter({
+  has: page.locator("[data-site-name]").filter({hasText:/^Blue$/}),
+});
+const blue = () => blueRow().getByRole("checkbox", { name: "On", exact: true });
+const address = () => blueRow().getByLabel("Address", { exact: true });
 const anyway = () => page.getByRole("button", { name: "Publish anyway", exact: true });
 
 async function sites(f: Fixture) {
   const op = operator(page, EDITOR);
   await op.board(f.id, f.funnel, f.variant);
   await openPlace(page, "activation");
-  if (!await blue().isVisible()) await op.tab("Sites");
+  if (!await blueRow().isVisible()) await op.tab("Sites");
+  if (await blueRow().getAttribute("open") === null) await blueRow().locator("summary").click();
   await blue().waitFor();
 }
 async function checkBlue(f: Fixture, on: boolean) {
@@ -307,7 +312,7 @@ async function reviewBlue(f: Fixture) {
   expect(await blue().isChecked()).toBe(false);
   await blue().check();
   await address().fill(f.slug);
-  await page.locator('[data-site-id="blue"] [data-save-activation]').click();
+  await blueRow().locator("[data-save-activation]").click();
   await operator(page, EDITOR).settle();
 }
 async function saveBlue(f: Fixture) {

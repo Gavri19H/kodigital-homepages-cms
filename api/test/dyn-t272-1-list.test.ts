@@ -189,7 +189,7 @@ async function repair(t: Trial) {
     await load(t, "warned"); const list = (u: URL) => u.pathname.endsWith("/activation"), empty = async (x: Route) => isRead(x.request()) ? x.fulfill({ status: 200, contentType: "application/json", body: "{}" }) : x.fallback();
     await p.route(list, empty); await press(t, "Draft"); await p.waitForTimeout(500); const before = (await readOver(p)).texts; await p.unroute(list, empty);
     if (!before.includes(UNREAD)) t.faults.push("SET-UP: Draft without the list of sites doesn't say UNREAD: " + JSON.stringify(before));
-    else { await question(); await step(t, "another sentence after a check that passes", async () => { const o = (await readOver(p)).texts; return o.includes(UNREAD) ? [] : [`${UNREAD} went away with a check that passes: ${JSON.stringify(o)}`]; }); }
+    else { await question(); await step(t, "T296 clears the old site-read error on opening review", async () => { const o = (await readOver(p)).texts; return o.includes(UNREAD) ? [`${UNREAD} still stands with a check that passes: ${JSON.stringify(o)}`] : []; }); }
   } catch (e) { t.faults.push("another sentence: ended: " + String(e).slice(0, 400)); }
   // (ii) the check that couldn't run, then one that passes
   await load(t, "warned"); await refused([{ severity: "error", scope: "section", path: "activation.check.unavailable.x", message: "The check couldn't run.", fix_url: FUN }]);

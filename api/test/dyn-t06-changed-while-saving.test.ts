@@ -330,18 +330,31 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       media.db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label, traffic_allocation_bp, status) VALUES (63, ?, 62, 'A', 10000, 'active')").run("lgn_" + "63".padStart(26, "0"));
       const before = frame(other), place = await twoFunnelSaves(2);
       sent = [];
-      await at("#lg-tpl-target-select").evaluate((el: any, id) => {
+      const pickOther = () => at("#lg-tpl-target-select").evaluate((el: any, id) => {
         el.value = id;
         el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true }));
       }, other);
-      expect(await at("#lg-tpl-target-select").inputValue()).toBe(other);
+      // T125 restores the current selection. T325.2 offers Leave or Stay.
+      await pickOther();
+      expect(await at("#lg-tpl-target-select").inputValue()).toBe(FUNNEL);
+      const question = media.page.getByRole("dialog", {name:"Leave without saving?", exact:true});
+      expect(await question.innerText()).toContain("Your changes here are not saved.");
+      await question.getByRole("button", {name:"Stay", exact:true}).click();
       await quiet();
       answer();
-      await poll(place.says).toMatch(/The selected funnel changed/);
+      await poll(place.says).toMatch(place.unsaved);
       await quiet();
-      expect(await place.says()).toMatch(/The selected funnel changed/);
+      expect(await place.says()).toMatch(place.unsaved);
+      expect(await at("#lg-tpl-target-select").inputValue()).toBe(FUNNEL);
       expect([sent, frame(other)]).toEqual([[], before]);
       expect(frame(FUNNEL)).not.toContain("Second 2");
+      expect(await place.two().inputValue()).toBe("Second 2");
+      await place.save().click();
+      await poll(place.says).toMatch(/^Saved\./);
+      expect(frame(FUNNEL)).toMatch(/First 2.*Second 2|Second 2.*First 2/);
+      await pickOther();
+      await poll(() => at("#lg-tpl-target-select").inputValue()).toBe(other);
+      expect(frame(other)).toBe(before);
     }, WIDE);
     it("funnel page: typing in a tab with its own Save is not named by this Save", async () => {
       const place = PLACES["the funnel page's own Save"]!;

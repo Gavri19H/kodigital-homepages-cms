@@ -124,6 +124,13 @@ async function measure(c: Part, said: string, was: Shape): Promise<Finding[]> {
     if (!await it.count()) { if (which === "caption" || which === "title") say("Look", `${what} is not there`); continue; }
     await middle(it);
     const cut = await why(it);
+    // T303 lets the name yield space to the refusal, retaining its full title.
+    if (which === "title") {
+      if (await it.getAttribute("title") !== c.name) say("Look", "the offer's title does not give its full name");
+      if (cut === "its own words are cut" && await it.evaluate((e: any) =>
+        e.ownerDocument.defaultView.getComputedStyle(e).textOverflow === "ellipsis" &&
+        e.scrollWidth > e.clientWidth && e.scrollHeight <= e.clientHeight)) continue;
+    }
     if (cut) say("Look", `${what} is not whole: ${cut}`);
   }
   return found;

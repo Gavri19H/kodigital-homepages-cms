@@ -1,5 +1,6 @@
 // T125 rows 7 to 10, the cases 2, 6, 12, 15 and THE SAVE PATHS: every request these screens send, every way it can end. In a table
 // what is wrong is collected, so one bad path doesn't hide the next.
+import { firstStep } from "./helpers/t127-progress-step";
 import { describe, expect, it } from "vitest";
 import { ALL_VERSIONS, FOREIGN, FUNNEL_ACTIONS, L, LIST_ACTIONS, SUMMER, abTest, applied, apply, cancel, choices, choose, clean, enter, go, inWorld, isOpen, js, lineProven, lines, message, named, openAB, openApply, openList, openNew, openRename, plantText, press, proven, says, switching, toSwitch, typeName, undo, until, type Action, type Options, type Reply, type World } from "./helpers/dyn-t125-page";
 
@@ -33,18 +34,20 @@ describe("1280px in between", () => {
   case_("path 5: another window saved after Before you switch: nothing is overwritten", {}, async (w, page) => { await toSwitch(w); await w.kit.send("PUT", `/funnels/${w.funnel}/theme`, { looks: { headline: { "text.size": 47 } } }); await go(w); await lineProven("path 5 Apply", page, L.other); expect(applied(w)).toBe(false); });
   case_("case 2: 15 seconds without an answer", {}, async (w, page) => { w.answer = { to: /./, as: "silence", times: 1 }; await LIST_ACTIONS[0]!.first(w); clean("silence", await message(page, L.unsure, 22_000)); });
   case_("path 7: typed while New template runs", {}, async (w, page) => { await openNew(w); await typeName(w, "Autumn"); w.hold = /^POST/; await go(w); await until(page, () => w.held.length, Boolean); await typeName(w, "Later").catch(() => {}); w.hold = null; for (const h of w.held.splice(0)) h.go(); await page.waitForTimeout(900); expect([named(w, "Autumn"), named(w, "Later")]).toEqual([1, 0]); });
-  case_("S0-0560: another funnel with an unsaved change: the open one stays, the line goes with the next change, after a reload the other opens", { second: true }, async (w, page) => {
-    const LINE = "Save first, then pick another funnel.", list = page.locator("select").filter({ has: page.locator("option", { hasText: "Second way" }) }).locator("visible=true").first(), told = () => js<number>(page, `T125.at(${JSON.stringify(LINE)}).length`), pick = async () => { await list.selectOption(await list.locator("option", { hasText: "Second way" }).getAttribute("value")); await page.waitForTimeout(400); };
-    const open = await list.inputValue(), box = async (text: string) => { await js(page, `T125.hit(T125.q("input:not([type]), input[type=text]", T125.panel())[0])`); await page.locator("[data-t125-hit]").fill(text); await page.waitForTimeout(500); };
+  case_("S0-0560: another funnel with an unsaved change: the open one stays, Stay keeps the draft, after a reload the other opens", { second: true }, async (w, page) => {
+    const LINE = "Your changes here are not saved.", list = page.locator("select").filter({ has: page.locator("option", { hasText: "Second way" }) }).locator("visible=true").first(), told = () => js<number>(page, `T125.at(${JSON.stringify(LINE)}).length`), pick = async () => { await list.selectOption(await list.locator("option", { hasText: "Second way" }).getAttribute("value")); await page.waitForTimeout(400); };
+    const open = await list.inputValue(), box = async (text: string) => { await (await firstStep(page)).name.fill(text); await page.waitForTimeout(500); };
     await box("Begin"); await pick(); expect([await list.inputValue(), await told(), w.writes]).toEqual([open, 1, []]);
+    // T325.2 asks before discarding the current funnel's changes.
+    await page.getByRole("dialog", {name:"Leave without saving?"}).getByRole("button", {name:"Stay"}).click();
     await box("Begins"); expect(await told(), "gone with the next change").toBe(0);
     await enter(w); await pick(); expect([await list.inputValue() === open, await told()]).toEqual([false, 0]);
   });
   for (const [what, act] of [["Apply", apply], ["A/B", abTest]] as const) case_(`${what} stored while something typed is unsaved, then Stay: the window is gone and Save works`, {}, async (w, page) => {
-    await js(page, `T125.hit(T125.q("input:not([type]), input[type=text]", T125.panel())[0])`); await page.locator("[data-t125-hit]").fill("Begin"); await until(page, () => js<boolean>(page, "T125.dot()"), Boolean, 3000);
+    await (await firstStep(page)).name.fill("Begin"); await until(page, () => js<boolean>(page, "T125.dot()"), Boolean, 3000);
     const asked: string[] = []; page.removeAllListeners("dialog"); page.on("dialog", d => { asked.push(d.type()); d.dismiss().catch(() => {}); });
     await act(w); expect(await until(page, () => asked.length, Boolean, 8000), "leaving is asked").toBeGreaterThan(0); await page.waitForTimeout(500);
-    expect([await isOpen(w), await js(page, `T125.q("input", T125.panel()).some(e => e.value === "Begin")`)]).toEqual([false, true]);
+    expect([await isOpen(w), (await (await firstStep(page)).name.inputValue()) === "Begin"]).toEqual([false, true]);
     w.writes.length = 0; await press(page, /^Save$/); expect(await until(page, () => w.writes.some(x => /progress/.test(x.path) && x.body.includes("Begin")), Boolean, 8000), JSON.stringify(w.writes.map(x => x.path))).toBe(true);
   });
   case_("case 15: a refused Undo can be pressed again", { thick: true }, async (w, page) => { await apply(w); await until(page, () => applied(w), Boolean); await page.waitForTimeout(500); w.answer = { to: /./, as: "409", times: 1 }; await undo(w); clean("refused", await message(page, L.older)); await undo(w); expect(await until(page, () => !applied(w), Boolean, 8000)).toBe(true); });

@@ -27,11 +27,13 @@ import { LOOK_SHAPE, declareElements } from "../src/public/leadgen/look/index";
 import type { MapRow } from "../src/public/leadgen/look/map/index";
 import { teardown, type Progress } from "./helpers/dyn-look-check7-pages";
 import {
-  LEVELS, PLACES, Records, call, candidates, classRows, countIn, drawAll, drawsSaved, editorControlBinding, editorWrite, measure,
-  drawingsFor, newKeyWrite, oldFieldWrite, outrankingSheet, plant, saveControl, savePart, setup, storedOnce,
-  validateLook, valuesFor,
+  LEVELS, PLACES, Records, call, candidates, classRows, countIn, drawAll, drawsSaved, measure,
+  drawingsFor, newKeyWrite, oldFieldWrite, outrankingSheet, plant, savePart, setup, storedOnce,
+  validateLook,
   type Check7Harness, type EditorBinding, type Level, type Place, type Target, type Values,
 } from "./helpers/dyn-look-editor-save";
+
+import { bindingFor, choices, checkBand, defaults, saveMapped, themeRecord } from "./helpers/dyn-look-i3-controls";
 
 const TIMEOUT = 600_000;
 const hasBrowser = existsSync(chromium.executablePath());
@@ -68,7 +70,11 @@ function contextOf(): Promise<Context> {
     });
     // The part each row edits: the first part the control is offered on whose role elements the page draws (one load).
     const offered = ROWS.map(row => {
-      const binding = editorControlBinding(row.control);
+      const binding = bindingFor(row);
+      if (defaults(row)) {
+        const target: Target = { scope: "funnel", section: h.section, path: [], type: "", qid: "" };
+        return { row, binding, list: [target] };
+      }
       return { row, binding, list: binding ? candidates(h, row, binding) : [] };
     });
     const asks = offered.flatMap(o => o.list.filter(t => t.scope === "part").map(t => ({ pid: String(t.section.public_id), qid: t.qid,
@@ -81,8 +87,8 @@ function contextOf(): Promise<Context> {
       const drawn = [...parts.filter((_, i) => counts[at + i]! > 0), ...list.filter(t => t.scope !== "part")];
       at += parts.length;
       if (!binding) { plans.set(row.control, `the editor has no scalar or widget binding for ${row.control}`); continue; }
-      if (binding.owner !== "part" && binding.owner !== "frame") { plans.set(row.control, `no editor save path in this test for owner "${binding.owner}" (${row.control})`); continue; }
-      const values = valuesFor(row, binding, colours);
+      if (binding.owner !== "part" && binding.owner !== "frame" && !defaults(row)) { plans.set(row.control, `no editor save path in this test for owner "${binding.owner}" (${row.control})`); continue; }
+      const values = choices(row, binding, colours);
       if (typeof values === "string") { plans.set(row.control, values); continue; }
       if (!drawn.length) { plans.set(row.control, `no part of the funnel offers ${row.control} and draws ${row.role} (${list.length} offered)`); continue; }
       plans.set(row.control, { row, binding, values, target: drawn[0]! });
@@ -119,7 +125,10 @@ async function drawProblems(c: Context, plan: Plan, level: Level, docs: Partial<
     for (const place of places) {
       const prior = before ? await measure(c.pages[width], before[place]!, plan.target, plan.row, keys) : undefined;
       const measured = await measure(c.pages[width], docs[place]!, plan.target, plan.row, keys);
-      out[width].push(...drawsSaved(place, measured, plan.row, plan.values, level, width, prior));
+      const issues = plan.row.control === "part-headline/style/look"
+        ? await checkBand(c.pages[width], place, measured, plan.row, plan.values, level, width)
+        : drawsSaved(place, measured, plan.row, plan.values, level, width, prior);
+      out[width].push(...issues);
     }
   }
   return out;
@@ -140,9 +149,18 @@ function jobOf(plan: Plan, level: Level): Promise<Result> {
       for (const { progress, places } of drawingsFor(plan.row)) {
         await start(c, plan, level, progress);
         const before = keys.some(key => /@(phone|desktop)$/.test(key)) ? await drawAll(c.h, plan.target, places) : undefined;
-        const saved = await saveControl(c.h, plan.target, record => editorWrite(record, plan.row.control, plan.binding, plan.values.a.control));
+        const saved = await saveMapped(c.h, plan.target, plan.row, plan.binding, plan.values.a.control);
         if (saved) throw new Error(`the editor's save of "${plan.values.a.label}": ${saved}`);
-        result.storage.push(...storedOnce(c.records.stored(plan.target, plan.row.role), plan.row, keys, level));
+        const stored = c.records.stored(plan.target, plan.row.role);
+        if (defaults(plan.row)) stored.record = themeRecord(c.h);
+        if (keys[0]?.startsWith("motion.count.")) {
+          // S0-0075: count_up is the switch AND the one canonical player field.
+          const path = plan.row.binding.owns![0]!;
+          const field = path.split(".").reduce<unknown>((obj, k) => (obj as Record<string, unknown>)?.[k], stored.record);
+          const expected = keys[0] === "motion.count.in_turn" ? true : plan.values.a.control;
+          if (field !== expected || stored.look[keys[0]] != null)
+            result.storage.push(`${path} must hold ${expected} alone, got ${field} and look ${stored.look[keys[0]]}`);
+        } else result.storage.push(...storedOnce(stored, plan.row, keys, level));
         const docs = await drawAll(c.h, plan.target, places);
         const draw = await drawProblems(c, plan, level, docs, places, before);
         for (const width of WIDTHS) result.draw[width].push(...draw[width]);

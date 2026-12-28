@@ -153,7 +153,7 @@ it("applies the Show chips and bookmarked lead filters and finds names, provider
   }
   const { doc } = await screen();
   const chips = doc.querySelector('[aria-label="Show"]')!.querySelectorAll("a");
-  expect(chips.map(chip => chip.textContent)).toEqual(["All", "Product offers", "Lead offers", "Traffic splits", "Archived"]);
+  expect(chips.map(chip => chip.textContent)).toEqual(["All offers", "Product offers", "Lead offers", "Traffic splits", "Archived"]);
   const names = ["Business lender", "Club <membership>", "Club split", "Retired membership"];
   const expected = [names, [names[1], names[3]], [names[0]], [names[2]], [names[3]]];
   for (const [i, chip] of chips.entries()) expect((await screen(href(chip))).names).toEqual(expected[i]);
