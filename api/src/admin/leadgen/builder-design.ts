@@ -2217,8 +2217,17 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l8-key-status]{margin:4px 0 0;font:400 11.5px/1.45 var(--a-font)}
   & [data-l8-key-status]>.builder-more{margin:0;&>summary{margin:0;font-weight:400;color:inherit}}
   & .one-table[data-l8-id-check] td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  & .one-table[data-l8-id-check] th:nth-child(2){width:26%}
-  & .one-table[data-l8-id-check] th:last-child{width:42%}
+  & .table-wrapper:has(>[data-l8-id-check]){container-type:inline-size}
+  & .one-table[data-l8-id-check]{
+    --plan:max(32cqw,122px);--id:clamp(64px,40cqw - 58px,26cqw);
+    & th{white-space:nowrap;&:first-child{width:var(--plan)}&:nth-child(2){width:var(--id)}}
+    & td:last-child{overflow:visible}
+    & tr:has(details){cursor:pointer}
+    & tr:has([open])>td{vertical-align:top}
+    & [data-l8-id-line]{display:inline-flex;max-width:100%;vertical-align:bottom;&>span{white-space:pre}&>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}&>:last-child:not(:first-child){flex:none}}
+    & .builder-more{margin:0;&>summary{margin:0;overflow:hidden;font-weight:400;color:inherit;&>span{max-width:calc(100% - 15px)}}}
+    & .builder-more>div{box-sizing:border-box;width:100cqw;margin:4px 0 0 calc(-6px - var(--plan) - var(--id));padding:0 6px;white-space:normal;overflow-wrap:anywhere;cursor:auto;&>p{margin:0;font:inherit;color:inherit}}
+  }
 }
 
 /* T294 — lead offer, Facebook click event */
