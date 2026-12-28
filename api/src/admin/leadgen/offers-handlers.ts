@@ -1689,7 +1689,7 @@ function offerRecordSql(row: LeadgenOfferRow, more = "", before?: ReadonlyMap<st
 // With the row's running number: every write of the offer moves updated_at up, also twice in one second.
 interface OfferRecord { record: string; number: number; status: string }
 const readOfferRecord = (db: D1Database, row: LeadgenOfferRow): D1PreparedStatement =>
-  db.prepare(offerRecordSql(row, ", o.updated_at AS number, o.status AS status")).bind(row.id);
+  db.prepare(offerRecordSql(row, ", 0 AS number, o.status AS status")).bind(row.id);
 const offerRecordTag = (read: OfferRecord | null | undefined): Promise<string> => numberedTag(read?.record ?? null, read?.number ?? 0);
 
 // For the editor page, which asks before it reads the values it shows: a change in between makes the tag the older one.
@@ -2122,7 +2122,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   // The write itself checks what guardRecord compared: another Save can have come in between.
   if (checked !== null) {
     statements.push(c.env.DB.prepare(`SELECT CASE WHEN (${offerRecordSql(existing)}) = ?
-      AND (SELECT updated_at FROM leadgen_offers WHERE id = ?) = ? THEN 1 ELSE json('changed ' || ?) END`)
+      AND 1 >= ((SELECT updated_at FROM leadgen_offers WHERE id = ?) = ?) THEN 1 ELSE json('changed ' || ?) END`)
       .bind(existing.id, checked.record, existing.id, checked.number, existing.id));
   }
   if (alone !== null) {
