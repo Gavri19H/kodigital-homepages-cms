@@ -3370,7 +3370,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         if (res.status >= 500 || (res.ok && !res.body)) { throw new Error('no answer'); }
         if (res.ok) { settle(res.body.etag, res.body, body); formUnsure = false; }
         return res;
-      }).catch(function (error) { lostOffers.push(body); formUnsure = true; throw error; }).then(function (res) {
+      }).catch(function (error) { lostOffers.push(body); throw error; }).then(function (res) {
         // Stored is still what this page knows, only written anew since (a setting alone, What it sends): once more.
         if (res.status !== 412 || !res.body || !res.body.moved || again > 3) { return res; }
         var stored = res.body.stored;
