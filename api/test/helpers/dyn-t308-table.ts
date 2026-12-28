@@ -1,9 +1,10 @@
 // T308. One editor and one sweep for each part, no product of heights and widths.
 import { appendFileSync, writeFileSync } from "node:fs";
+import { THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT } from "../../src/public/leadgen/designs/theme";
 import { noteBreak } from "./cms-design";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { canvas, choose, openEditor, picsDir, readRow, reload, style, visit, world, N, PARTS,
-  beside, custom, drag, dragBox, frames, measure, panel, phone, type Axis, type Box, type Ed, type One, type Tab, type World } from "./dyn-t308-page";
+  beside, custom, drag, dragBox, quiet, frames, measure, panel, phone, type Axis, type Box, type Ed, type One, type Tab, type World } from "./dyn-t308-page";
 import { saveSection } from "./dyn-look-section-save";
 import { API } from "./t39-stage";
 import { answers, dot, line, pressAndHear } from "./dyn-t308-pieces";
@@ -76,6 +77,7 @@ const heights=["Auto","Small","Medium","Large"];
 const size={h:"height",w:"width"} as const;
 const axes=["h","w"] as const;
 const names=(r:Row)=>r.entry+" "+[r.h,r.w].filter(Boolean).join(" ");
+const rowLimit=400_000; // The runner also allows time to close tabs and record failures.
 export function suite(piece:number) {
   const only=process.env.T308_ONLY?.split(",").map(x=>x.trim());
   const group=only?piece===1?only.map(entry=>{
@@ -109,7 +111,7 @@ export function suite(piece:number) {
       };
       try{
         if(setup||w.failed.has(row.entry))throw Error(setup||w.failed.get(row.entry));
-        await bounded(walk(w,w.parts.get(row.entry)!,row,piece,red,notes,mark,track,fn=>{release=fn}),110000,()=>step);
+        await bounded(walk(w,w.parts.get(row.entry)!,row,piece,red,notes,mark,track,fn=>{release=fn}),rowLimit,()=>step);
       }catch(e){red.push(String(e).includes("Timeout")?"ran out of time at "+step+" "+String(e):step+" "+String(e))}
       finally{
         stopped=true;release();
@@ -119,7 +121,7 @@ export function suite(piece:number) {
         if(red.length)write(piece,oneLine(row,step,result));
       }
       if(red.length)throw Error(names(row)+" "+red[0]!.slice(0,215)+"\n"+red.slice(1).join("\n"));
-    },120000);
+    },rowLimit+10_000);
   });
 }
 const oneLine=(row:Row,step:string,result:string)=>[row.entry,step,row.h+" "+row.w,"","","","","",result].join(" | ");
@@ -165,7 +167,10 @@ function oneValue(delta:string[],k:Axis,entry="",after?:unknown){
   if(!owners.length)return wrong;
   const groups=new Map<string,string[]>();
   for(const x of owners){
-    const key=pathOf(x).replace(/\.(?:design_overrides|look\.\w+)\.size\.\w+$/, "").replace(axisPath[k],"");
+    // T335.1 line 2: Small replaces the field's older exact height.
+    const removedExact=entry==="part-free-text"&&k==="h"&&
+      x===".content.components.1.props.dyn.field_appearance.box_height 56→undefined";
+    const key=removedExact?".content.components.1":pathOf(x).replace(/\.(?:design_overrides|look\.\w+)\.size\.\w+$/, "").replace(axisPath[k],"");
     groups.set(key,[...groups.get(key)??[],x]);
   }
   if(entry==="part-create-account"&&k==="h"){
@@ -186,6 +191,30 @@ function oneValue(delta:string[],k:Axis,entry="",after?:unknown){
   }
   for(const x of delta)if(companion.test(pathOf(x))&&!owners.some(y=>pathOf(y).replace(axisPath[k],"").replace(/\.size$/,"")===pathOf(x).replace(companion,"")))return wrong;
   return values.size===1?"":wrong;
+}
+// T335.3 line 3: this fixed bar grows from its top edge, not its bottom.
+async function dragSticky(p:Ed,one:One){
+  const before=await canvas(p,one,"Phone");
+  await choose(p,"h","Custom");
+  await quiet(p);
+  const edge=p.frameLocator(phone).locator("[data-m04-height-handle]").filter({visible:true}).first();
+  await edge.scrollIntoViewIfNeeded();
+  const box=await edge.boundingBox();
+  if(!box)throw Error("no top edge");
+  const x=box.x+box.width/2,y=box.y+box.height/2;
+  await p.mouse.move(x,y);
+  await p.mouse.down();
+  let moved:Box;
+  try{
+    await p.mouse.move(x,y-55,{steps:6});
+    await frames(p);
+    moved=await measure(p,one,true);
+  }finally{await p.mouse.up()}
+  await quiet(p);
+  if(moved.height<=before.height+1)throw Error("drag unchanged "+N({before,moved}));
+  const released=await measure(p,one,true);
+  if(compare(moved,released,"h"))throw Error("drag lost on release "+N({moved,released}));
+  return moved;
 }
 function paired(b:Box){
   const [x=0,y=0,width=0,height=0]=b.peer??[];
@@ -248,9 +277,15 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
     const wr=await readRow(p,"w");
     if(N(wr.names)!==N(widths))report("w",1,N(wr));
     if(row.h&&(options.length<2||N([...options].sort())!==N([...expected].sort())))report("h",1,N(options));
-    const cycle=(list:string[],first:string)=>list[0]===first?[...list.slice(1),first]:list;
+    const cycle=(list:string[],first:string)=>list[0]===first?[...list.slice(1),first]:[...list]; // a copy: Icon list puts entries before its own steps
     const steps={h:cycle(options,heightRow?.picked??""),w:cycle(widths,wr.picked)};
     let last:Box[]=[],picks={h:"",w:""},before=await saved(w,one);
+    // T335.3 line 2: finish every Icon list height at the original Row width.
+    const icons=one.entry==="part-iconlist";
+    if(icons){
+      steps.w.unshift(...options.map(()=>""));
+      picks.w=wr.picked;
+    }
     const initial=before;
     visitors.push(...await Promise.all([390,1280].map(x=>w.s.open(x,844).then(track))));
     const show=async()=>{if(!await p!.locator(panel+' [data-insp-tab-btn="Style"][aria-selected=true]').filter({visible:true}).first().isVisible())await style(p!,q)};
@@ -263,7 +298,7 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
     };
     let reloaded=false;
     const samples:{picked:typeof picks;panel:typeof picks;delta:string[];c:Box[];v:Box[];errors:string[]}[]=[];
-    for(let i=0;i<Math.max(options.length,widths.length);i++){
+    for(let i=0;i<Math.max(steps.h.length,steps.w.length);i++){
       const panel={...picks},count=red.length;
       for(const k of [...active].reverse()){
         const next=steps[k][i];if(!next)continue;
@@ -274,6 +309,7 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
         panel[k]=r.picked;
         report(k,1,wrongPick(r.picked,next));
       }
+      if(icons&&steps.h[i])report("w",1,wrongPick((await readRow(p,"w")).picked,wr.picked));
       const label=picks.h+" "+picks.w;
       mark("Phone "+label);
       last=[await canvas(p,one,"Phone")];
@@ -286,7 +322,32 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
       const after=await saved(w,one),delta=changes(before,after);
       before=after;mark("compare "+label);
       const moved=active.filter(k=>steps[k][i]);
-      const extra=delta.filter(x=>!moved.some(k=>belongs(x,k)));
+      // T335.3 lines 1 and 4: distinguish a newly picked height from a legacy
+      // one. Only the part being resized can gain or lose the rendering flag.
+      const marked=["part-car","part-yes-no","part-tick-box"].includes(one.entry);
+      const flag=".content.components.1.design_overrides.size.height_shown";
+      const auto=picks.h==="Auto";
+      const heightEdit=marked&&!!steps.h[i];
+      const expectedFlag=flag+(auto?" true→undefined":" undefined→true");
+      const extra=delta.filter(x=>!moved.some(k=>belongs(x,k))&&!(heightEdit&&x===expectedFlag));
+      if(heightEdit&&(after.content as {components:any[]}).components[1].design_overrides?.size?.height_shown!==(auto?undefined:true))
+        report("h",1,"wrong height_shown for "+picks.h);
+      if(icons&&steps.h[i]&&!auto){
+        // Content may already exceed the minimum. Check the actual visitor rule as well.
+        const preset=picks.h.toLowerCase() as keyof typeof THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT;
+        const expectedMin=THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT[preset];
+        for(const page of visitors){
+          const min=await page.locator(`[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]`)
+            .filter({visible:true}).first().evaluate((el:any)=>el.style.minHeight);
+          if(!expectedMin||min!==expectedMin)report("h",2,picks.h+" visitor minimum "+N({min,expectedMin}));
+        }
+      }
+      if(one.entry==="part-free-text"&&steps.h[i]==="Small"){
+        const heights=changes({},(after.content as {components:any[]}).components[1]).filter(x=>axisPath.h.test(pathOf(x)));
+        if(heights.length!==1||!/→("small"|44|"44px")$/.test(heights[0]!))
+          report("h",1,"expected only Small "+N(heights));
+        for(const b of v)if(Math.abs(b.height-44)>1)report("h",2,"Small "+N(b));
+      }
       if(extra.length)report("w",1,"section changes "+N(extra));
       for(const k of active){
         const d=size[k];
@@ -305,7 +366,7 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
       for(const j of [0,1]){
         const diffs=samples.map(r=>r.c[j]![d]-r.v[j]![d]);
         const dialog=/^part-(popup|exit-offer)$/.test(one.entry);
-        const fixed=!dialog&&offset(diffs);
+        const fixed=!dialog&&!icons&&offset(diffs);
         if(fixed)notes.push("NOTE "+d+" "+[390,1280][j]+" canvas minus visitor "+N(diffs));
         for(const r of samples){
           const c=r.c[j]!,v=r.v[j]!;
@@ -332,10 +393,16 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
     }
     mark("reload");
     if(!reloaded){await reload(p);await style(p,q)}
-    const now=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+    // The canvas draws its part after the reload in steps: measure until two measures in a row agree, at most 5 s. What it then shows is judged.
+    let now=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+    for(let i=0;i<10;i++){
+      const again=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+      const still=again.every((b,j)=>!compare(now[j]!,b,"h")&&!compare(now[j]!,b,"w"));
+      now=again;if(still)break;await p.waitForTimeout(400);
+    }
     for(const k of active){
       const r=await readRow(p,k);
-      if(r.picked!==picks[k]||now.some((b,j)=>compare(last[j]!,b,k)))report(k,4,N({picks,r,last,now}));
+      if(r.picked!==picks[k]||now.some((b,j)=>compare(last[j]!,b,k)))report(k,4,"after the last reload "+N({picked:r.picked,wanted:picks[k],before:last.map(b=>[b.width,b.height]),now:now.map(b=>[b.width,b.height])}));
       const ranked=ordered[k].filter(x=>x!=="Auto"&&seen[k].has(x)).map(x=>seen[k].get(x)!);
       // A pinned Full toast has a deliberate cap of 28rem and 20px gutters on both sides.
       if(k==="w"&&one.entry==="part-answer-toast"){
@@ -355,7 +422,13 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
         if(r.picked!==small)report("w",4,way+" "+N(r));
         report("w",4,await dot(p,true));
       }
-      await choose(p,"w","Large");a.way="late";const count=a.asked.length;
+      // T335.4 line 2: after a lost answer confirm that write first, then save Large once.
+      const lost=a.asked.at(-1)!;
+      if(lost.way!=="lost"||lost.status!==200)throw Error("missing lost save");
+      const kept=await saved(w,one);
+      await choose(p,"w","Large");
+      const preview=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+      a.way="late";const count=a.asked.length;
       await button.click();
       try{
         const all=p.locator("[data-insp-save-all]").filter({visible:true});
@@ -367,18 +440,33 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
         if(a.asked[count]?.status!==200)throw Error("first save did not arrive");
       }finally{a.release()}
       await line(p,"Saved.").waitFor();
-      if(a.asked.length!==count+1||a.asked[count]?.status!==200)report("w",4,"one press "+N(a.asked.slice(count).map(x=>[x.way,x.status])));
+      report("w",4,await dot(p,false));
+      const [retry,next]=a.asked.slice(count);
+      if(a.asked.length!==count+2||retry?.way!=="late"||retry.status!==200||
+        retry.body!==lost.body||retry.match!==lost.match||next?.way!=="right"||next.status!==200||next.body===lost.body)
+        report("w",4,"one press "+N(a.asked.slice(count).map(x=>[x.way,x.status])));
+      const delta=changes(kept,await saved(w,one));
+      if(delta.some(x=>!belongs(x,"w")))report("w",4,"other changes "+N(delta));
+      report("w",4,oneValue(delta,"w"));
+      await reload(p);await style(p,q);
+      report("w",4,wrongPick((await readRow(p,"w")).picked,"Large"));
+      for(const [j,width] of [390,1280].entries()){
+        const b=await visit(visitors[j]!,one,width);
+        report("w",4,compare(preview[j]!,b,"w"));
+        report("w",4,compare(await canvas(p,one,j?"Desktop":"Phone"),b,"w"));
+        if(Math.abs(b.width-seen.w.get("Large")![j]!)>1)report("w",4,"lost Large "+N(b));
+      }
     }catch(e){report("w",4,"save paths "+String(e))}
     const editor=p;
     if(custom.includes(one.entry)||heightRow?.names.some(x=>x.startsWith("Custom")))await bounded((async()=>{
       try{
         mark("Custom drag");if(q.startsWith("part-"))await style(editor,q);else await show();
-        const moved=await drag(editor,one);
+        const moved=one.entry==="part-sticky"?await dragSticky(editor,one):await drag(editor,one);
         report("h",3,await dot(editor,true));
         const v=await saveAndVisit();
         for(const b of v)report("h",3,compare(moved,dragBox(b),"h"));
       }catch(e){report("h",3,String(e))}
-    })(),25000,()=>"Custom drag");
+    })(),rowLimit,()=>"Custom drag");
     if(beside.includes(one.entry))await bounded((async()=>{
       mark("beside next part");
       // Start the second visit from the original sizes, with the neighbours already joined.
@@ -401,7 +489,7 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
         shares.push([b.width,b.peer?.[2]??0]);
       }
       if(shares[1]![0]===shares[0]![0])report("w",3,"same share "+N(shares));
-    })(),25000,()=>"beside next part").catch(e=>report("w",3,String(e)));
+    })(),rowLimit,()=>"beside next part").catch(e=>report("w",3,String(e)));
     if(a){mark("planted faults");await prove(p,one,now[1]!)}
   }finally{
     if(red.length&&dir&&p&&/part-(popup|exit-offer)/.test(one.entry))await p.screenshot({path:dir+"/canvas-"+one.entry+".png",timeout:1500}).catch(()=>{});

@@ -1,0 +1,306 @@
+{
+ "car-box \"small\" 390": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "a36aec79d7787669b947748e"
+ },
+ "car-box \"small\" 1280": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "a36aec79d7787669b947748e"
+ },
+ "car-box \"large\" 1280": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "b2f53f7b178e2a69f78cbf99"
+ },
+ "car-box \"large\" 390": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "b2f53f7b178e2a69f78cbf99",
+  "sent": []
+ },
+ "car-box {\"custom_px\":120} 390": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "96c96eb8caf74708d4ee3d4a"
+ },
+ "car-box {\"custom_px\":120} 1280": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "96c96eb8caf74708d4ee3d4a"
+ },
+ "car-answers \"small\" 390": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "307fe19e161e9a9363937643"
+ },
+ "car-answers \"small\" 1280": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "307fe19e161e9a9363937643"
+ },
+ "car-answers \"large\" 1280": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "bbbec7410f3f64a8506bd916"
+ },
+ "car-answers \"large\" 390": {
+  "part": 52,
+  "h": [
+   52
+  ],
+  "square": 0,
+  "html": "bbbec7410f3f64a8506bd916",
+  "sent": [
+   "\"internal_field\":\"field_allparts_33\",\"answer_value_normalized\":\"441\",\"answer_source\":\"user_selected\",\"event_type\":\"answer_change\""
+  ]
+ },
+ "car-answers {\"custom_px\":120} 1280": {
+  "part": 120,
+  "h": [
+   120
+  ],
+  "square": 0,
+  "html": "e264d5ec99928eeb9bce41a2"
+ },
+ "car-answers {\"custom_px\":120} 390": {
+  "part": 120,
+  "h": [
+   120
+  ],
+  "square": 0,
+  "html": "e264d5ec99928eeb9bce41a2"
+ },
+ "yes-no \"small\" 390": {
+  "part": 116,
+  "h": [
+   52,
+   52
+  ],
+  "square": 0,
+  "html": "56ad8f5e8cdd11dbc36f53a1"
+ },
+ "yes-no \"small\" 1280": {
+  "part": 128,
+  "h": [
+   52,
+   52
+  ],
+  "square": 0,
+  "html": "56ad8f5e8cdd11dbc36f53a1"
+ },
+ "yes-no \"large\" 1280": {
+  "part": 128,
+  "h": [
+   52,
+   52
+  ],
+  "square": 0,
+  "html": "56ad8f5e8cdd11dbc36f53a1"
+ },
+ "yes-no \"large\" 390": {
+  "part": 116,
+  "h": [
+   52,
+   52
+  ],
+  "square": 0,
+  "html": "56ad8f5e8cdd11dbc36f53a1",
+  "sent": [
+   "\"internal_field\":\"field_allparts_9\",\"answer_id\":\"\",\"answer_value_normalized\":\"true\",\"answer_source\":\"user_selected\",\"event_type\":\"answer_click\""
+  ]
+ },
+ "yes-no {\"custom_px\":120} 390": {
+  "part": 116,
+  "h": [
+   52,
+   52
+  ],
+  "square": 0,
+  "html": "56ad8f5e8cdd11dbc36f53a1"
+ },
+ "yes-no {\"custom_px\":120} 1280": {
+  "part": 128,
+  "h": [
+   52,
+   52
+  ],
+  "square": 0,
+  "html": "56ad8f5e8cdd11dbc36f53a1"
+ },
+ "tick-box \"small\" 390": {
+  "part": 20,
+  "h": [
+   20
+  ],
+  "square": 16,
+  "html": "db0ddac36da388f5bf5442ce"
+ },
+ "tick-box \"small\" 1280": {
+  "part": 20,
+  "h": [
+   20
+  ],
+  "square": 16,
+  "html": "db0ddac36da388f5bf5442ce"
+ },
+ "tick-box \"large\" 1280": {
+  "part": 20,
+  "h": [
+   20
+  ],
+  "square": 16,
+  "html": "56c70285dac0ba96bc3ce5c8"
+ },
+ "tick-box \"large\" 390": {
+  "part": 20,
+  "h": [
+   20
+  ],
+  "square": 16,
+  "html": "56c70285dac0ba96bc3ce5c8",
+  "sent": [
+   "\"internal_field\":\"field_allparts_35\",\"answer_value_normalized\":\"true\",\"answer_source\":\"default_applied\",\"event_type\":\"answer_default_applied\""
+  ]
+ },
+ "tick-box {\"custom_px\":120} 390": {
+  "part": 20,
+  "h": [
+   20
+  ],
+  "square": 16,
+  "html": "f6ff58be79875a2f6954d9b9"
+ },
+ "tick-box {\"custom_px\":120} 1280": {
+  "part": 20,
+  "h": [
+   20
+  ],
+  "square": 16,
+  "html": "f6ff58be79875a2f6954d9b9"
+ },
+ "icon-list \"small\" 390": {
+  "part": 249.5,
+  "h": [
+   249.5
+  ],
+  "square": 0,
+  "html": "3d4bad1596eeda7aa9572a43"
+ },
+ "icon-list \"small\" 1280": {
+  "part": 152.75,
+  "h": [
+   152.75
+  ],
+  "square": 0,
+  "html": "3d4bad1596eeda7aa9572a43"
+ },
+ "icon-list \"large\" 390": {
+  "part": 249.5,
+  "h": [
+   249.5
+  ],
+  "square": 0,
+  "html": "4538f640ec5f3283ba603a06"
+ },
+ "icon-list \"large\" 1280": {
+  "part": 152.75,
+  "h": [
+   152.75
+  ],
+  "square": 0,
+  "html": "4538f640ec5f3283ba603a06"
+ },
+ "icon-list {\"custom_px\":120} 390": {
+  "part": 249.5,
+  "h": [
+   249.5
+  ],
+  "square": 0,
+  "html": "af538d0de54c3db524cf0da4"
+ },
+ "icon-list {\"custom_px\":120} 1280": {
+  "part": 152.75,
+  "h": [
+   152.75
+  ],
+  "square": 0,
+  "html": "af538d0de54c3db524cf0da4"
+ },
+ "sticky-bar \"small\" 390": {
+  "part": 198.81,
+  "h": [
+   198.81
+  ],
+  "square": 0,
+  "html": "ed8591dce5ec118287794a5b"
+ },
+ "sticky-bar \"small\" 1280": {
+  "part": 198.81,
+  "h": [
+   198.81
+  ],
+  "square": 0,
+  "html": "ed8591dce5ec118287794a5b"
+ },
+ "sticky-bar \"large\" 390": {
+  "part": 198.81,
+  "h": [
+   198.81
+  ],
+  "square": 0,
+  "html": "4b4953d34440c8fe9f91eede"
+ },
+ "sticky-bar \"large\" 1280": {
+  "part": 198.81,
+  "h": [
+   198.81
+  ],
+  "square": 0,
+  "html": "4b4953d34440c8fe9f91eede"
+ },
+ "sticky-bar {\"custom_px\":120} 1280": {
+  "part": 198.81,
+  "h": [
+   198.81
+  ],
+  "square": 0,
+  "html": "b09b7592c7be193e338673f4"
+ },
+ "sticky-bar {\"custom_px\":120} 390": {
+  "part": 198.81,
+  "h": [
+   198.81
+  ],
+  "square": 0,
+  "html": "b09b7592c7be193e338673f4"
+ }
+}

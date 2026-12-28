@@ -72,6 +72,7 @@ import { tabletColumnsCss } from "../../public/leadgen/dynamic/r6-p07";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
 } from "../../public/leadgen/designs/theme-dyn";
+import { storyPhotoCss } from "../../public/leadgen/dynamic/story/photo-colours";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 // §8.5 layout containers: question/mapping/ZIP walks consume the canonical
 // flattened projection; ONLY the renderer receives the full tree (it recurses).
@@ -2896,7 +2897,7 @@ function previewDynRoleCss(
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
   if (decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
     previewOverride: page.previewOverride }) !== "dyn") return "";
-  const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) +
+  const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) + storyPhotoCss(flattenComponents(nodes), roles) +
     (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
   if (!looks) return css;
   const { levels, parts, design, at } = looks;
@@ -3062,7 +3063,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     let own = draft;
     // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
     try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
-    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) content = own as unknown as LeadgenSectionContent;
+    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) {
+      content = own as unknown as LeadgenSectionContent;
+    }
   }
   const sectionCtx: LeadgenSectionRenderCtx = {
     classic_studio: !inspector,
@@ -3476,7 +3479,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker,
-      body.picture_editor === true || body.studio_canvas === true ? sectionPublicId : undefined) : "";
+      body.picture_editor === true || body.studio_canvas === true ? { section: sectionPublicId, components: renderNodes } : undefined) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });

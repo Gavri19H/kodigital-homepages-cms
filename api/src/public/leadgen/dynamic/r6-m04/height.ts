@@ -2,7 +2,7 @@
 // visitor page, the Studio canvas and Play for every part type the classic renderer does not size itself.
 // Server-side only (no visitor JS, no pack): the part's own markup gets one min-height on its hydration root.
 // A part without the value renders byte-identically (the function returns the html it was given).
-import { THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT } from "../../designs/theme";
+import { THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT, fieldPaddingBlockForPx } from "../../designs/theme";
 
 // presets.ts already applies design_overrides.size.height to these types (sizeStyleEntries call sites; the Studio's
 // own SIZE_CONSUMING_TYPES list, ui-section-studio.ts). They keep their classic drawing untouched.
@@ -51,11 +51,19 @@ export function withPartHeight(node: { type?: unknown; design_overrides?: unknow
   if (css === undefined) return html;
   // border-box: the stored pixels are the part's whole drawn box, as measured when the edge was dragged.
   const declaration = `min-height:${css};box-sizing:border-box`;
-  return html.replace(ROOT_TAG, tag => {
-    if (/ style="[^"]*"/.test(tag)) {
-      return tag.replace(/ style="([^"]*)"/, (_whole, current: string) =>
-        ` style="${current.replace(/;\s*$/, "")}${current.trim() ? ";" : ""}${declaration}"`);
-    }
-    return tag.replace(/\s*(\/?)>$/, (_end, slash: string) => ` style="${declaration}"${slash ? " /" : ""}>`);
-  });
+  // Create account's name: a height dragged since T335.1 carries the mark and belongs to each box, not to the group around them.
+  const overrides = node.design_overrides as { size: { height: unknown; height_shown?: unknown } };
+  if (node.type === "NameFieldsGroup" && overrides.size.height_shown === true && isRecord(overrides.size.height)) {
+    const pad = fieldPaddingBlockForPx(Number.parseFloat(css));
+    return html.replace(/<input class="lg-input"[^<>]*>/g, tag => withStyle(tag, `${declaration};padding-top:${pad};padding-bottom:${pad}`));
+  }
+  return html.replace(ROOT_TAG, tag => withStyle(tag, declaration));
+}
+
+function withStyle(tag: string, declaration: string): string {
+  if (/ style="[^"]*"/.test(tag)) {
+    return tag.replace(/ style="([^"]*)"/, (_whole, current: string) =>
+      ` style="${current.replace(/;\s*$/, "")}${current.trim() ? ";" : ""}${declaration}"`);
+  }
+  return tag.replace(/\s*(\/?)>$/, (_end, slash: string) => ` style="${declaration}"${slash ? " /" : ""}>`);
 }

@@ -15,19 +15,21 @@ export function canvasPlansCss(desktopMin: string): string {
   const circle = '[data-l9-selected="circle_left"][data-l9-mode="buy"] .l9-cards';
   // A part's own Picked plan and Old price take the plain colours: the theme's contrast inks belong to the theme's choice.
   const own = '[data-l9-own-selected]';
-  const picked = '[data-l9-plan][aria-checked="true"]';
+  const picked = '[data-l9-plan]:is([aria-checked="true"],[aria-selected="true"])';
   const text = '[data-l9-badge-look="text_only"]';
   const grey = '[data-l9-unpicked-badge-colour="grey"]';
   const unpicked = '[data-l9-plan]:not([aria-checked="true"])';
   const price = (look: string) => `[data-l9-price-look="${look}"] .l9-row :is([data-l9-price],[data-l9-unit] > b)`;
-  const ribbon = (look: string) => `[data-l9-ribbon-look${look}][data-l9-mode] .l9-plans [data-l9-popular]`;
+  const ribbon = (look: string) => `[data-l9-ribbon-look${look}][data-l9-mode] :is(.l9-plans,.l9-panel) [data-l9-popular]`;
   const size = "[data-l9-plan-size]";
   return `
 ${host} > [data-l9-preview-part=plans]:has(> .l9-plans){display:block}
 ${host} [data-l9-plan]{display:block;align-content:center;justify-content:normal;gap:0;border-color:${role("border")};background:${role("card_background")}}
 ${host} [data-l9-unit] > small{color:var(--l9-filled-muted,var(--lg-dyn-ink-checkout-card-muted,${role("text_muted")}))}
-${host} .l9-plans + [data-l9-preview-renewal]{display:block;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
+${host} :is(.l9-plans,.l9-panel) + [data-l9-preview-renewal]{display:block;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
 ${grid}{display:grid;grid-template-columns:minmax(0,1fr)!important}
+${host} .l9-tabs [role=tab]{text-align:center}
+[data-l9-columns-desktop="side_side"] .l9-tabs{overflow:visible}
 ${columns} .l9-row,${size} .l9-cards .l9-row{grid-template-columns:minmax(0,1fr)}
 ${columns} [data-l9-popular],${size} .l9-cards [data-l9-popular]{max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 @media (min-width:${desktopMin}){
@@ -49,16 +51,18 @@ ${grey}${text} ${unpicked} [data-l9-badge]{color:var(--lg-dyn-ink-checkout-card-
 ${price("price_tag")}{display:inline-block;width:fit-content;max-width:100%;box-sizing:border-box;padding:.1em .5em .1em .75em;clip-path:polygon(0 50%,.5em 0,100% 0,100% 100%,.5em 100%);background:${role("surface_wash")};color:${role("text_primary")}}
 ${price("big_digits_small_cents")}{font-size:1.6em;line-height:1.15;font-weight:bold}
 [data-l9-price-look="big_digits_small_cents"] .l9-cents{font-size:.6em;line-height:0;vertical-align:super}
-[data-l9-ribbon-look] [data-l9-plan]:has([data-l9-popular]){display:flex;flex-direction:column;align-items:stretch}
+[data-l9-ribbon-look] :is([data-l9-plan],.l9-panel):has([data-l9-popular]){display:flex;flex-direction:column;align-items:stretch}
 [data-l9-ribbon-look][data-l9-mode=buy] .l9-cards > [data-l9-plan]:has(> [data-l9-popular]){padding:0}
 [data-l9-ribbon-look][data-l9-mode=buy] .l9-cards [data-l9-popular] + .l9-row{margin:var(--l9-plan-padding,var(--lg-space-md))}
+[data-l9-ribbon-look] .l9-panel > [data-l9-popular]{order:-1}
 ${ribbon("")}{display:block;top:0;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;text-align:center;border:0;padding:var(--lg-space-xs) var(--lg-space-sm)}
 ${ribbon("=band_above_card")}{width:100%;border-radius:var(--lg-radius-md) var(--lg-radius-md) 0 0}
 ${ribbon("=corner_tag")}{width:fit-content;margin-inline-start:auto;font-size:.8em;border-radius:0;border-start-end-radius:var(--lg-radius-md);border-end-start-radius:var(--lg-radius-sm)}
 [data-l9-plan-size="compact"]{--l9-plan-padding:var(--lg-space-sm);--l9-plan-font-size:.875em}
 [data-l9-plan-size="large"]{--l9-plan-padding:var(--lg-space-lg);--l9-plan-font-size:1.125em}
-${size} [data-l9-plan]{font-size:var(--l9-plan-font-size)}
-${size}[data-l9-mode=buy] .l9-cards > [data-l9-plan],${size} .l9-list .l9-row{padding:var(--l9-plan-padding)}
+${size} :is([data-l9-plan],.l9-panel){font-size:var(--l9-plan-font-size)}
+${size}[data-l9-mode=buy] .l9-cards > [data-l9-plan],${size} :is(.l9-list,.l9-panel) .l9-row{padding:var(--l9-plan-padding)}
+${size} .l9-tabs [role=tab]{padding:calc(var(--l9-plan-padding) / 2)}
 ${size} .l9-cards :is(.l9-info,.l9-amount){max-width:100%}
 `;
 }
@@ -94,10 +98,13 @@ export function canvasPlans(props: ProjectedProps, prices: PreviewPricing, optio
       ? /(.[\p{Nd}〇一二三四五六七八九]+)([^\p{Nd}〇一二三四五六七八九]*)$/u.exec(text) : null;
     return cents ? `${escapeHtml(text.slice(0, cents.index))}<span class="l9-cents">${escapeHtml(cents[1]!)}</span>${escapeHtml(cents[2]!)}` : escapeHtml(text);
   };
+  // Tabs: a row of names, and under it the picked plan in full.
+  const tabs = look === "tabs";
   const plans = prices.products.map((product, index) => {
     const item = props.items?.[product.key];
     const { name, note, ribbon } = copy(product.key);
     const picked = product.key === prices.picked;
+    if (tabs && !picked) return "";
     const hasUnit = props.price_shown !== "total" && !product.once;
     const colour = cards?.ribbon_colour as FunnelColour | undefined;
     const ink = colour && ownColourInk(colour);
@@ -107,7 +114,7 @@ export function canvasPlans(props: ProjectedProps, prices: PreviewPricing, optio
     const ribbonStyle = ribbonCss ? ` style="${escapeHtml(ribbonCss)}"` : "";
     const popular = !ribbon ? "" : look === "cards"
       ? `<span data-l9-popular class="lg-badge"${ribbonStyle}>${escapeHtml(ribbon)}</span>` : `<b data-l9-popular${ribbonStyle}>${escapeHtml(ribbon)}</b>`;
-    const dot = look === "list" || selected === "circle_left" ? '<span class="l9-dot" aria-hidden="true"></span>' : "";
+    const dot = look === "list" || !tabs && selected === "circle_left" ? '<span class="l9-dot" aria-hidden="true"></span>' : "";
     const image = item?.media
       ? `<img ${prices.deferMedia ? "data-l9-src" : "src"}="${escapeHtml(item.media)}" alt="${escapeHtml(item.media_alt ?? "")}">` : "";
     const today = '<span class="l9-prices">' +
@@ -116,11 +123,17 @@ export function canvasPlans(props: ProjectedProps, prices: PreviewPricing, optio
     const perUnit = !hasUnit ? "" : `<span data-l9-unit>${span("crossed", product.crossedUnit, "s")}<b>${digits(product.price)}</b>` +
       (unit ? `<small>${escapeHtml(unit)}</small>` : "") + "</span>";
     const heading = item?.heading
-      ? `<span data-l9-heading style="--l9-plan-column:${index + 1}">${escapeHtml(item.heading)}</span>` : "";
-    return heading + `<div data-l9-plan="${escapeHtml(product.key)}" data-l9-preview-plan${picked ? " data-picked" : ""} role="radio" aria-checked="${picked}">` +
-      `${popular}<span class="l9-row">${dot}${image}<span class="l9-info">${span("name", name, "b")}` +
+      ? `<span data-l9-heading${tabs ? "" : ` style="--l9-plan-column:${index + 1}"`}>${escapeHtml(item.heading)}</span>` : "";
+    const body = `${popular}<span class="l9-row">${dot}${image}<span class="l9-info">${span("name", name, "b")}` +
       span("badge", product.badge || item?.badge) + span("note", note) + (hasUnit ? today : "") +
-      `</span><span class="l9-amount">${hasUnit ? perUnit : today}</span></span></div>`;
+      `</span><span class="l9-amount">${hasUnit ? perUnit : today}</span></span>`;
+    return heading + (tabs ? body
+      : `<div data-l9-plan="${escapeHtml(product.key)}" data-l9-preview-plan${picked ? " data-picked" : ""} role="radio" aria-checked="${picked}">${body}</div>`);
   }).join("");
+  if (tabs) {
+    const row = prices.products.map(({ key }) =>
+      `<div data-l9-plan="${escapeHtml(key)}" role="tab" aria-selected="${key === prices.picked}">${escapeHtml(copy(key).name)}</div>`).join("");
+    return `<div class="l9-plans l9-tabs" role="tablist" aria-label="${escapeHtml(label)}">${row}</div><div class="l9-panel" role="tabpanel">${plans}</div>`;
+  }
   return `<div class="l9-plans l9-${look}" role="radiogroup" aria-label="${escapeHtml(label)}">${plans}</div>`;
 }

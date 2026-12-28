@@ -1984,17 +1984,18 @@ export function renderTwoButtonYesNo(
   // X07: the Yes / No buttons take the element's Answer text the same way a
   // choice group does; yesStyle/noStyle.align (their Style pop-ups) win.
   const textFamily: ChoiceTextFamily = isCard ? "tscard" : "button";
+  const shown = shownHeight(node, ctx);
   const btn = (label: string, value: boolean, cs: LeadgenChoiceStyle | undefined, marker: LeadgenSelectedMarker): string => {
     const tp = choiceTextPlan(node, cs, design, ctx);
     return (
-      `<button type="button" class="lg-btn lg-btn-answer${isCard ? " lg-tscard" : ""}" role="radio" aria-checked="false"${choiceItemStyle(node, design, ctx, cs, undefined, choiceTextItemEntries(tp, textFamily, design))}` +
+      `<button type="button" class="lg-btn lg-btn-answer${isCard ? " lg-tscard" : ""}" role="radio" aria-checked="false"${choiceItemStyle(node, design, ctx, cs, shown === undefined ? undefined : { "min-height": shown }, choiceTextItemEntries(tp, textFamily, design))}` +
       // 03 §3.3: data-lg-choice mirrors data-value (the stored boolean).
       ` data-value="${value ? "true" : "false"}" data-lg-choice="${value ? "true" : "false"}">${buttonInnerContent(isCard, marker, label, undefined, undefined, choiceTextLabelStyle(tp, textFamily, design))}</button>`
     );
   };
   return (
     labelLine(node) +
-    `<div class="lg-answer-group lg-yesno" role="radiogroup"${hydration(node)}${choiceHeightsAttr(yesStyle?.size !== undefined || noStyle?.size !== undefined)}${answerGroupRootStyle(node, design, ctx, gridCols)}${buttonStyleAttrs(design, { fill: true, layout: true })}${attr("data-card-select", anyMark ? "mark" : undefined)} data-auto-advance="${autoAdvance ? "true" : "false"}">` +
+    `<div class="lg-answer-group lg-yesno" role="radiogroup"${hydration(node)}${shown === undefined ? "" : ' data-lg-height-shown=""'}${choiceHeightsAttr(yesStyle?.size !== undefined || noStyle?.size !== undefined)}${answerGroupRootStyle(node, design, ctx, gridCols)}${buttonStyleAttrs(design, { fill: true, layout: true })}${attr("data-card-select", anyMark ? "mark" : undefined)} data-auto-advance="${autoAdvance ? "true" : "false"}">` +
     btn(yes, true, yesStyle, yesMarker) +
     btn(no, false, noStyle, noMarker) +
     // CONDUCTOR FIX (P4b regression): the auto error slot nests as the LAST
@@ -2609,6 +2610,34 @@ const VEHICLE_TEXT_PLACEHOLDER: Record<VehicleSourceConfig["asks"], string> = {
   model: "Type your car's model",
 };
 
+// T335.3: the height of a part whose drawing left it out before (a car's typed box, Yes / No buttons with their own Size, the
+// tick box's row). Only a height picked since then carries the mark; without it these draw as they always did.
+function shownHeight(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx | undefined): string | undefined {
+  const size = node.design_overrides?.size;
+  if (size?.height_shown !== true) return undefined;
+  // Without a height of its own the size would answer with the theme's.
+  if (size.height !== undefined) return sizeStyleEntries(node, ctx).height;
+  const look = savedAnswerHeight(node);
+  return look === undefined ? undefined : `${look}px`;
+}
+
+// A save can keep Small / Medium / Large as the answers' look (their lowest height) instead of the old field.
+function savedAnswerHeight(node: LeadgenComponentNode): number | undefined {
+  const look = (node as { look?: { answer_card?: Record<string, unknown> } }).look?.answer_card?.["size.min_height"];
+  return typeof look === "number" && Number.isFinite(look) ? look : undefined;
+}
+
+// A car drawn as a box or a list takes its picked height on the scale of every other box (44 / 52 / 60), not on the answer
+// cards' (52 / 68 / 96) that the save wrote. Without the mark the node stays as it is.
+const VEHICLE_BOX_HEIGHT: ReadonlyMap<number, "small" | "medium" | "large"> = new Map([[52, "small"], [68, "medium"], [96, "large"]] as const);
+function vehicleBoxNode(node: LeadgenComponentNode): LeadgenComponentNode {
+  const size = node.design_overrides?.size;
+  if (size?.height_shown !== true || size.height !== undefined) return node;
+  const look = savedAnswerHeight(node);
+  if (look === undefined) return node;
+  return { ...node, design_overrides: { ...node.design_overrides, size: { ...size, height: VEHICLE_BOX_HEIGHT.get(look) ?? { custom_px: look } } } };
+}
+
 // The typed-answer box (Q6): a short text box saving to the question's own
 // field (its data-lg-input records through the root's data-lg-field). In a
 // "Go to next" Section (continue_mode auto_advance — no Continue button, and
@@ -2631,7 +2660,10 @@ function vehicleTextInput(
   const dragged = !VEHICLE_CARD_TYPES.has(node.type) && typeof node.design_overrides?.size?.width === "object"
     ? sizeStyleEntries(node, ctx).width : undefined;
   const align = node.layout?.align;
-  const width = dragged === undefined ? "" : style({ width: dragged, "max-width": widthCap(dragged), ...(hidden
+  const shown = shownHeight(node, ctx);
+  const pad = shown === undefined ? undefined : fieldPaddingBlockForPx(Number.parseFloat(shown));
+  const sized = shown === undefined ? {} : { "min-height": shown, "padding-top": pad, "padding-bottom": pad, "box-sizing": "border-box" };
+  const width = dragged === undefined ? style(sized) : style({ ...sized, width: dragged, "max-width": widthCap(dragged), ...(hidden
     ? { "margin-left": align === "start" ? "0" : `max(0px,(100% - ${dragged})${align === "end" ? "" : "/2"})` }
     : widthCenteringEntries(dragged, { block: true, align })) });
   return (
@@ -2724,13 +2756,14 @@ function renderVehicleQuestion(
   const cfg = readVehicleSource(node.type, node.props);
   if (cfg === null) return null;
   const data = ctx?.vehicle ?? null;
+  const box = vehicleBoxNode(node);
   const root =
     attr("data-lg-vehicle", cfg.asks) + attr("data-lg-vmake", cfg.make_field) + attr("data-lg-vyear", cfg.year_field);
   // No readable list: the typed-answer box only (P7, Q6).
   if (data === null) {
     return (
       labelLine(node) +
-      `<div class="lg-vehicle"${hydration(node)}${root}>${vehicleTextInput(node, cfg.asks, false, design, ctx)}${slot}</div>` +
+      `<div class="lg-vehicle"${hydration(node)}${root}>${vehicleTextInput(box, cfg.asks, false, design, ctx)}${slot}</div>` +
       fieldHelperLine(node)
     );
   }
@@ -2739,7 +2772,7 @@ function renderVehicleQuestion(
 
   if (cfg.asks === "make") {
     const all = data.makes.map((m) => vehicleChoice(m.name, String(m.make_id)));
-    if (!cards) return renderVehicleDropdown(node, design, ctx, slot, root, all, node.type === "SearchableDropdownQuestion", "", "");
+    if (!cards) return renderVehicleDropdown(box, design, ctx, slot, root, all, node.type === "SearchableDropdownQuestion", "", "");
     // Q8/Q10: the featured makes as cards, in the operator's order (the Q8
     // default set when none is picked); a featured make missing from this
     // snapshot is dropped. Every other make sits under "Other", A→Z.
@@ -2785,7 +2818,7 @@ function renderVehicleQuestion(
   // Year / Model: no choices in the page — the engine fills them from the
   // picked make's file. The Studio canvas / preview passes a sample make
   // (data.sample, Toyota) so the operator sees real choices, with a note.
-  const text = vehicleTextInput(node, cfg.asks, true, design, ctx);
+  const text = vehicleTextInput(box, cfg.asks, true, design, ctx);
   const sample = data.sample;
   const sampleName = vehicleSampleName(data);
   const note =
@@ -2802,14 +2835,14 @@ function renderVehicleQuestion(
       sample === null || newest === undefined
         ? []
         : modelsForYear(sample, newest).map((m) => vehicleChoice(m.name, m.model_id));
-    return renderVehicleDropdown(node, design, ctx, slot, root, models, node.type !== "DropdownQuestion", text, note);
+    return renderVehicleDropdown(box, design, ctx, slot, root, models, node.type !== "DropdownQuestion", text, note);
   }
 
   // Year (newest first).
   const years = sample === null ? null : sample.years.map((y) => String(y.year));
   if (!cards) {
     return renderVehicleDropdown(
-      node, design, ctx, slot, root,
+      box, design, ctx, slot, root,
       (years ?? []).map((y) => vehicleChoice(y, y)),
       node.type === "SearchableDropdownQuestion", text, note,
     );
@@ -3503,7 +3536,16 @@ function choiceItemStyle(
     ...choiceStyleOverlayEntries(choiceStyle, design, ctx),
     ...textEntries,
     ...extraEntries,
+    ...pickedOverLook(node, ctx),
   });
+}
+
+// T335.3: a picked height beside a saved look that sets the lowest height too. A dragged one is newer than the look (the canvas
+// shows it before the save drops the look); beside an 'Exact card height' (lowest height 0) the bigger of the two stands.
+function pickedOverLook(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx | undefined): Record<string, string> {
+  const height = node.design_overrides?.size?.height, look = savedAnswerHeight(node), shown = shownHeight(node, ctx);
+  if (shown === undefined || look === undefined || (typeof height !== "object" && !(look === 0 && height !== undefined))) return {};
+  return { "min-height": `${shown} !important` };
 }
 
 // ---------------------------------------------------------------------------

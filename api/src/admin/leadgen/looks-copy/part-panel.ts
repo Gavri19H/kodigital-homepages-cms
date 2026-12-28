@@ -712,6 +712,34 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (map.keys.length === 1 && map.keys[0] === key && !map.choices?.length && (!map.preset || key === "box.corners.all" && !presets.has(map.id))) combined.add(map.id);
       }
     }
+    // T335.3: Yes / No, Tick box and Car: the last height chosen stands. One picked or dragged takes the exact height away,
+    // an exact one typed takes the picked one and its mark away; both in the same Undo step.
+    const heightSlot: any = Array.from<any>(panel.querySelectorAll('[data-insp-widget-slot="r6-m04"]')).find(slot => slot.m04Stands);
+    // Only while the exact row is of the element that Height sizes: a tick, an icon or a picture has a height of its own.
+    const exactRow = keys.get("size.height");
+    if (heightSlot) {
+      const sized = data.role === (entry === "part-car" ? "input" : "answer_card");
+      const takeExact = () => {
+        if (!sized) return;
+        data.join?.();
+        data.takeHeight?.("size.height");
+        // The row shows it at once.
+        if (exactRow?.querySelector("[data-here-dot]")) exactRow.querySelector("[data-look-reset]")?.click();
+      };
+      heightSlot.takeExact = takeExact;
+      if (!heightSlot.exactHeard) {
+        heightSlot.exactHeard = true;
+        // The panel is arranged again after every answer: always the newest one.
+        heightSlot.addEventListener("m04-picked", () => heightSlot.takeExact());
+      }
+      exactRow?.addEventListener("change", (event: any) => {
+        if (event.target.tagName !== "INPUT" || !event.target.value || !sized || !heightSlot.m04Stands) return;
+        if (heightSlot.m04Shown) { heightSlot.setPicturePixels(undefined); data.join?.(); }
+        else if (heightSlot.m04Value !== undefined) return;
+        data.takeHeight?.("size.min_height");
+        data.join?.();
+      }, true);
+    }
     for (const map of data.controls || []) {
       const field = original(map.id);
       if (single.has(field)) continue;
@@ -754,6 +782,26 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (preset) {
         const bar = preset.querySelector('[data-look-control="chips"]');
         if (!bar) continue;
+        const height: any = field.querySelector('[data-insp-widget-slot="r6-m04"]');
+        if (height && !bar.heightChips) {
+          bar.heightChips = true;
+          // A size picked over a dragged height takes the drag away first, in the same Undo step. On Create account it
+          // goes from every box (m04.ts), and the size is this box's alone.
+          bar.addEventListener("click", (event: any) => {
+            const chip = event.target.closest("[data-look-chip]");
+            if (!chip || chip.disabled || !height.m04Value || typeof height.m04Value !== "object" || preset.dataset.lookEditing?.includes("@desktop")) return;
+            height.setPicturePixels(undefined);
+            data.join?.();
+          }, true);
+          // These sizes are written into the look, past the older field.
+          bar.addEventListener("click", (event: any) => {
+            const chip = event.target.closest("[data-look-chip]");
+            if (chip && !chip.disabled && height.m04Stands && !preset.dataset.lookEditing?.includes("@desktop")) height.takeExact?.();
+          });
+          height.addEventListener("m04-dragged", () => {
+            for (const chip of Array.from<any>(bar.children)) chip.partSync?.();
+          });
+        }
         for (const option of field.querySelectorAll("button[data-insp-option]")) {
           const label = option.dataset.inspOption;
           if (Array.from<any>(bar.children).some(b => b.dataset.lookChip === label)) continue;
@@ -777,9 +825,16 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           extra.addEventListener("click", () => {
             // The visible preset owns the minimum and its companion padding.
             // Clearing just the hidden widget would leave those values in the draft.
-            const reset = label === "Auto" && field.querySelector('[data-insp-widget-slot="r6-m04"]') &&
+            const own: any = label === "Auto" && field.querySelector('[data-insp-widget-slot="r6-m04"]');
+            const reset = own &&
               preset.querySelector('[data-look-chip][aria-pressed=true]') && preset.querySelector("[data-look-reset]");
-            if (!reset) { option.click(); return; }
+            if (!reset) {
+              option.click();
+              for (const chip of Array.from<any>(bar.children)) chip.partSync?.();
+              return;
+            }
+            // A height dragged over the saved size stands in the hidden field: both go, in one Undo step.
+            if (own.m04Value !== undefined) { option.click(); data.join?.(); }
             reset.click();
             // The hidden field is repopulated only when the plan returns.
             extra.setAttribute("aria-pressed", "true");

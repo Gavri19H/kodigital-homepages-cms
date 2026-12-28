@@ -72,17 +72,30 @@ registerInspectorWidget({
     note.textContent = text;
     note.hidden = !text;
   }
+  function m04Marked(slot, value) {
+    if (value === undefined) return false;
+    return slot.m04Marks === true || slot.m04Account === true && typeof value === 'object';
+  }
   function m04Edit(slot, value) {
-    if (JSON.stringify(value) === JSON.stringify(slot.m04Value)) return false;
+    // The same height picked again is a change where the stored one was never drawn.
+    // Create account: dragged pixels are the height of all its boxes. A size picked over them is this box's alone, and the
+    // drag goes from the others too. They are written first, so the edit below records them in its own Undo step.
+    var others = slot.m04Account && (value && typeof value === 'object' || slot.m04Shown) &&
+      window.__LG_INSPECTOR__.accountHeight(value && typeof value === 'object' ? value : undefined, slot.m04Id);
+    if (!others && JSON.stringify(value) === JSON.stringify(slot.m04Value) && (value === undefined && slot.m04Stands ? !slot.m04Shown : !m04Marked(slot, value) || slot.m04Shown)) return false;
+    slot.m04Shown = m04Marked(slot, value);
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);
     slot.m04Hint = false;
     m04Paint(slot);
     onInput(slot.m04ControlId);
     m04Siblings(slot).forEach(function (other) {
       other.m04Value = slot.m04Value === undefined ? undefined : cloneRecord(slot.m04Value);
+      other.m04Shown = slot.m04Shown;
       other.m04Hint = false;
       m04Paint(other);
     });
+    // The last height chosen stands: the panel takes an exact height away in the same Undo step (looks-copy/part-panel.ts).
+    if (slot.m04Stands && value !== undefined) slot.dispatchEvent(new Event('m04-picked'));
     return true;
   }
   function m04Siblings(slot) {
@@ -109,10 +122,21 @@ registerInspectorWidget({
   function m04SizedEl(doc, active) {
     var el = m04PartEl(doc, active);
     if (!el) return null;
+    var tick = el.querySelector('.l2-tick-label');
+    if (tick) return tick;
+    if (active.slot.m04Account) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
+    if (el.classList.contains('lg-vehicle')) return el.querySelector('input') || el;
     if (M04_ANSWERS[active.type] === 1) return el.querySelector('[data-lg-choice]') || el;
     if (M04_INPUTS[active.type] === 1) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
     if (M04_SELECTS[active.type] === 1) return el.tagName === 'SELECT' ? el : (el.querySelector('select, input') || el);
     return el;
+  }
+  // Every box that takes this height, the measured one first: all of them follow the hand.
+  function m04Boxes(doc, active, el) {
+    var part = m04PartEl(doc, active), all = [];
+    if (active.slot.m04Account) all = window.__LG_INSPECTOR__.accountBoxes(doc);
+    else if (M04_ANSWERS[active.type] === 1 && el.hasAttribute('data-lg-choice')) all = part.querySelectorAll('[data-lg-choice]');
+    return [el].concat(Array.prototype.filter.call(all, function (box) { return box !== el; }));
   }
   function m04Remove() {
     if (m04Handle && m04Handle.parentNode) m04Handle.parentNode.removeChild(m04Handle);
@@ -234,7 +258,8 @@ registerInspectorWidget({
     var startY = event.clientY;
     var startHeight = el.getBoundingClientRect().height;
     var fromTop = el.getAttribute('data-lg-stick-fixed') === 'bottom';
-    var before = { minHeight: el.style.minHeight, boxSizing: el.style.boxSizing };
+    var boxes = m04Boxes(doc, active, el);
+    var before = boxes.map(function (box) { return { minHeight: box.style.minHeight, boxSizing: box.style.boxSizing, height: box.style.height }; });
     var moved = false;
     m04Dragging = true;
     // Outside the frame the pointer is in the editor's pixels; the canvas may be drawn smaller.
@@ -246,12 +271,20 @@ registerInspectorWidget({
     function heightAt(clientY, viaParent) {
       return m04Snap(startHeight + (fromTop ? -1 : 1) * (frameY(clientY, viaParent) - startY));
     }
+    // The size picked before is drawn by a rule that beats a plain inline height.
+    function paint(px) {
+      boxes.forEach(function (box) {
+        box.style.boxSizing = 'border-box';
+        box.style.setProperty('min-height', px + 'px', 'important');
+        // An exact height goes with this drag: it must not hold the box meanwhile.
+        if (active.slot.m04Stands) box.style.setProperty('height', 'auto', 'important');
+      });
+    }
     function move(ev, viaParent) {
       if (frameY(ev.clientY, viaParent) === startY && !moved) return;
       moved = true;
       // Preview only: the canvas re-renders the saved value from the server after the drop.
-      el.style.boxSizing = 'border-box';
-      el.style.minHeight = heightAt(ev.clientY, viaParent) + 'px';
+      paint(heightAt(ev.clientY, viaParent));
       if (m04Handle) {
         var rect = el.getBoundingClientRect();
         m04Position(doc, rect, fromTop);
@@ -273,12 +306,18 @@ registerInspectorWidget({
       cleanup();
       if (!moved && frameY(ev.clientY, viaParent) === startY) return; // a press without movement writes nothing
       var px = heightAt(ev.clientY, viaParent);
-      el.style.minHeight = px + 'px';
+      paint(px);
       if (!activeRecord || activeRecord.question_id !== active.qid || !m04Active ||
           m04Active.qid !== active.qid || m04Active.slot !== active.slot ||
           !panel || panel.hidden || !panel.contains(active.slot) || !m04Edit(active.slot, { custom_px: px })) {
-        el.style.minHeight = before.minHeight;
-        el.style.boxSizing = before.boxSizing;
+        boxes.forEach(function (box, i) {
+          box.style.minHeight = before[i].minHeight;
+          box.style.boxSizing = before[i].boxSizing;
+          box.style.height = before[i].height;
+        });
+      } else {
+        // The panel's own row of sizes shows Custom at once.
+        active.slot.dispatchEvent(new Event('m04-dragged'));
       }
       m04Queue();
     }
@@ -320,6 +359,16 @@ registerInspectorWidget({
       slot.m04ControlId = ctx.controlId;
       var size = m04Size(record);
       slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
+      // These parts left a stored height undrawn before; one picked now is marked, and only that one is drawn.
+      slot.m04Marks = record.type === 'TwoButtonYesNo' || !!record.props && record.props.choice_source === 'vehicle';
+      // Where the last height chosen stands. Cards drawn from the look have one height for both rows: theirs is written there.
+      slot.m04Stands = slot.m04Marks && record.type !== 'ButtonAnswerGroup';
+      // A box of Create account: dragged pixels belong to all the form's boxes.
+      slot.m04Id = record.question_id;
+      slot.m04Account = !!window.__LG_INSPECTOR__.accountMembers && window.__LG_INSPECTOR__.accountMembers().some(function (part) {
+        return part.question_id === record.question_id;
+      });
+      slot.m04Shown = !!(size && size.height_shown === true);
       slot.m04Hint = false;
       m04Paint(slot);
     },
@@ -328,6 +377,8 @@ registerInspectorWidget({
       var next = size ? cloneRecord(size) : {};
       if (slot.m04Value === undefined) delete next.height;
       else next.height = cloneRecord(slot.m04Value);
+      if (slot.m04Value !== undefined && slot.m04Shown) next.height_shown = true;
+      else delete next.height_shown;
       // Auto removes the height; an emptied size is removed too (an empty size draws the theme height).
       writePath(scratch, 'design_overrides.size', Object.keys(next).length ? next : undefined);
     }
