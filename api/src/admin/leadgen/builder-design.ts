@@ -1495,7 +1495,10 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .builder-more>.l8-grid{margin-top:0}
   & :is([data-l8-settings],[data-lg-quote-id])>.card+.card{margin-top:8px}
   & :is([data-l8-settings],[data-lg-quote-id])>.card:has(>.builder-more){padding:8px 12px}
-  & [data-lg-quote-id]>.form-help{margin:4px 0 9px}
+  & [data-l8-issue-path=payment_settings]>.builder-more[open]>summary{margin-bottom:9px}
+  & [data-l8-issue-path=payment_settings] .l8-grid>.form-help{margin-top:-3px}
+  & [data-l8-issue-path=payment_settings]>.builder-more>.l8-entry{margin-top:10px}
+  & [data-lg-quote-id] .form-group>button.btn{margin-top:6px}
   & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"])>.form-label,
   & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}

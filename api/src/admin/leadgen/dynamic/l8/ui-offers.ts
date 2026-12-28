@@ -355,7 +355,12 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   var test = settings.querySelector('[name=test_user_ids]').parentElement;
   test.querySelector('span').textContent = 'Test user IDs';
   test.nextElementSibling.textContent = 'PayPro Test only allows listed IDs. No real charges.';
-  settings.before(test, test.nextElementSibling);
+  settings.querySelector('[name=payment_forecast]').options[0].textContent = 'Offer forecast';
+  var quoteHint = settings.querySelector('[name=variable_quote]').closest('div').querySelector('.form-help');
+  // The other text says that the quote list failed; it stays.
+  if (quoteHint.textContent.startsWith('Choose')) quoteHint.textContent = 'Adds a quote’s answers to the variable pickers.';
+  form.querySelector('[name=use_forecast]').parentElement.lastChild.textContent = 'Use forecast';
+  form.querySelector('[name=timeout_ms]').parentElement.querySelector('span').textContent = 'Longest wait (ms)';
   fold(settings);
   form.querySelector('[name=methods_layout][value=choice]').parentElement.lastChild.textContent = 'As a choice';
   form.querySelector('[data-l8-issue-path="settings.wallets"] .form-help').textContent = 'PayPal requires Stripe support.';

@@ -809,7 +809,7 @@ export const inspectorLayoutScript = `(function () {
       var studio = entry.closest('[data-builder-studio]') && (id.indexOf('part-') === 0 || id === 'section-settings');
       if (studio) studioRows(entry);
       if (entry.closest('[data-insp-native="product-offer"]')) {
-        entry.querySelectorAll('[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select[name=payment_forecast],select[name=list_kind]').forEach(listBar);
+        entry.querySelectorAll('[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select:is([name=payment_forecast],[name=paypro_delivery],[name=list_kind])').forEach(listBar);
       }
       var toggle = entry.querySelector('[data-insp-control="' + id + countUp + '"] input[type="checkbox"]');
       if (toggle) itsRows.forEach(function (key) {
