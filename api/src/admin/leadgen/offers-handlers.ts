@@ -1744,7 +1744,7 @@ async function ownSavesOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<
   const undo: Record<string, unknown> = {};
   for (const { read, ...sent } of [...lost].reverse()) {
     if (!isRecord(read)) {
-      if (await offerHolds(c.env, row.id, { ...sent, ...later })) return true;
+      if (await offerHolds(c.env, row.id, sent)) return true;
       continue;
     }
     // Read but not sent: the same write empties it (send_only_json).
