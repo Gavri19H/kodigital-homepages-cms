@@ -111,7 +111,7 @@ async function funnel(p: Page): Promise<Finding[]> {
     ? [] : [{ rule: "Funnel editor", says: "expected five tabs and four actions, saw " + N(seen) }];
 }
 
-async function fields(p: Page, site: Site, stored: boolean): Promise<Finding[]> {
+async function fields(p: Page, site: Site, stored: boolean, on: boolean): Promise<Finding[]> {
   const data = await see(p, `
     const row = document.querySelector("${root}"), s = "${site}", b = row.getBoundingClientRect();
     const inputs = [...row.querySelectorAll("input,textarea,select,[role=switch]")].filter(T234.seen);
@@ -130,17 +130,17 @@ async function fields(p: Page, site: Site, stored: boolean): Promise<Finding[]> 
     return { names, buttons, words: row.innerText, height: b.height, bottom:b.bottom, extra, window:innerHeight, scroll:scrollY };`);
   const out = twice(data.names);
   if (!["switch", "Address", "Analytics ID"].every(x => data.names.includes(x)) ||
-    !["Save","Deactivate"].every(x => data.buttons.includes(x)) || !/Visitors open/.test(data.words) ||
+    N(data.buttons) !== N(on ? ["Save","Deactivate"] : ["Save"]) || !/Visitors open/.test(data.words) ||
     (stored && !["Site name","Icon","Brand colour","Logo"].every(k => data.words.split("\n").includes(k))) ||
     data.height > data.window || (p.viewportSize()!.width === 1280 && data.bottom - data.extra > data.window + 1))
-    out.push({ rule: "Minimal", says: "common site settings and fit, saw " + N(data) });
+    out.push({ rule: "Minimal", says: "common site settings, " + (on ? "Save and Deactivate" : "Save without Deactivate") + " and fit, saw " + N(data) });
   return out;
 }
 
 export async function design(r: Rig, site: Site, screen: string, text?: string, stored = false) {
   // Only a site loaded from the store can show branding. A lost first
   // answer leaves the page without those details until the next read.
-  const { page: p } = r, width = p.viewportSize()!.width;
+  const { page: p } = r, width = p.viewportSize()!.width, on = r.stored(site).on; // Deactivate only where the store says On
   await open(p, site); await settle(p);
   const found = await mark(p, site);
   check(found.row, "open " + site + " row", found);
@@ -150,7 +150,7 @@ export async function design(r: Rig, site: Site, screen: string, text?: string, 
   const all = [...await judge(p, region), ...await funnel(p)];
   if (text) all.push(...await message(p, site, text, false));
   await withoutMessages(p, async () => {
-    all.push(...await fields(p, site, stored));
+    all.push(...await fields(p, site, stored, on));
     for (const css of [tabs, bar]) if (await p.locator(css).count()) all.push(...await judge(p, { root: css }));
   });
   for (const f of all) {
@@ -172,7 +172,7 @@ export async function design(r: Rig, site: Site, screen: string, text?: string, 
     const red = await breakIt(p, region, rule, tag + " " + what, put, 'document.querySelector("#t243bad").remove();' + frames);
     verify(red, "Design " + rule + " " + tag + " missed " + what, all);
   }
-  const common = () => fields(p, site, stored);
+  const common = () => fields(p, site, stored, on);
   const plant = async (rule: string, what: string, put: string, read: () => Promise<Finding[]>) => {
     const old = await read();
     await p.evaluate(`{const row=document.querySelector("${root}"); ${put}};${frames}`);
@@ -185,6 +185,7 @@ export async function design(r: Rig, site: Site, screen: string, text?: string, 
   await plant("Funnel editor", "hide a tab", `const t=document.querySelector("${tabs}").querySelector("button,a,[role=tab]");const s=t.style.cssText;t.style.setProperty("display","none","important");window.undo243=()=>t.style.cssText=s`, () => funnel(p));
   await plant("One place", "duplicate Address", `const a=T234.field("${site}","Address"),d=a.cloneNode(true);d.name="Address";a.after(d);window.undo243=()=>d.remove()`, common);
   await plant("Minimal", "two windows tall", 'const d=document.createElement("div");d.style.setProperty("height","200vh","important");row.prepend(d);window.undo243=()=>d.remove()', common);
+  if (!on) await plant("Minimal", "Deactivate at a site that is Off", `const d=document.createElement("button");d.textContent="Deactivate";T234.button("${site}","Save").after(d);window.undo243=()=>d.remove()`, common);
   if (text && await line(p, text).count() === 1) {
     await line(p, text).evaluate((e: any) => { const s = e.style.cssText; (globalThis as any).undo243 = () => e.style.cssText = s; });
     await line(p, text).evaluate((e: any) => e.setAttribute("data-t243-warning", ""));

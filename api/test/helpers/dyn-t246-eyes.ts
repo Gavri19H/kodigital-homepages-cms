@@ -103,9 +103,10 @@ function check(o) {
       if (own(e) || painted || e.matches("input, select, textarea, button")) f("Minimal", "besides the two rows there stands " + (own(e) ? '"' + own(e).slice(0, 50) + '"' : "an empty box") + " at " + px(at(e).top)); }
   }
   if (o.open) {
-    const site = o.open, n = o.long || site, h = T.head(site), S = T.button(site, "Save"), D = T.button(site, "Deactivate");
+    const site = o.open, n = o.long || site, h = T.head(site), S = T.button(site, "Save"), D = T.button(site, "Deactivate"), off = (o.off || []).includes(site); // off: surely stored Off
     const first = re => inRow(site, re)[0], L = [["the switch", toggleBox(site)], ["Address", T.field(site, "Address")], ["Analytics ID", T.field(site, "Analytics ID")], ["Visitors open", first(/^Visitors open/)],
-      ...(o.four ? [["Site name", first(/^Site name/)], ["Icon", first(/^Icon/)], ["Brand colour", first(/^Brand colour/)], ["Logo", first(/^Logo/)]] : []), ["Save", S], ["Deactivate", D]];
+      ...(o.four ? [["Site name", first(/^Site name/)], ["Icon", first(/^Icon/)], ["Brand colour", first(/^Brand colour/)], ["Logo", first(/^Logo/)]] : []), ["Save", S], ...(off ? [] : [["Deactivate", D]])];
+    if (off && D) f("Minimal", "Deactivate stands in " + n + "'s open row, and the site is Off");
     for (const [w, e] of L) if (!e) f("Minimal", w + " is missing in " + n + "'s open row");
     const there = L.filter(x => x[1]).map(([w, e]) => [w, at(e)]);
     for (let i = 1; i < there.length; i++) { const [a, p] = there[i - 1], [b, q] = there[i]; if (!(sameLine(p, q) ? q.left > p.left : q.top > p.top)) f("Look", b + " stands before " + a + " (tops " + px(q.top) + " and " + px(p.top) + ")"); }

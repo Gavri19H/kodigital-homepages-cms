@@ -112,6 +112,8 @@ async function lastSave(r: Rig, place: Place, pic?: string) {
   if (pic) await picture(page, pic + "-save");
 }
 
+/** Surely stored Off. West after its lost Save is unsure: named by the caller, never counted. */
+const sureOff = (r: Rig, unsure = "") => (["East", "West"] as const).filter(s => s !== unsure && !r.stored(s).on);
 async function firstDraftLost(r: Rig) {
   const { page } = r;
   r.loseNext();
@@ -125,7 +127,7 @@ async function firstDraftLost(r: Rig) {
   compare("both rows open", await see(page, '["East","West"].map(s => !!T234.button(s, "Save"))'), [true, true]);
   compare("UNSURE above tabs and in West", (await told(r, "West")).UNSURE, 2);
   await messages(page, "launch-site-fullest");
-  await design(page, "launch-site-fullest", true);
+  await design(page, "launch-site-fullest", sureOff(r, "West"), true);
 }
 
 const readErrors = {
@@ -231,19 +233,19 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const r = await startRig(width), p = r.page;
     try {
       await open(p, "West");
-      await design(p, "launch-site-empty");
+      await design(p, "launch-site-empty", sureOff(r));
       await set(p, "West", { on: true, address: "west1" });
       compare("typed west1", await dot(p, true), "");
-      await design(p, "launch-site-typed");
+      await design(p, "launch-site-typed", sureOff(r));
       await lose(r, "West", "west1");
-      await design(p, "launch-site-lost");
+      await design(p, "launch-site-lost", sureOff(r, "West"));
       await draft(r);
       await open(p, "West");
-      await design(p, "launch-site");
+      await design(p, "launch-site", sureOff(r));
       await set(p, "West", { on: true });
       await save(r, "West", { once: true });
       await open(p, "West");
-      await design(p, "launch-site-saved");
+      await design(p, "launch-site-saved", sureOff(r));
     } finally { await r.close(); }
   }, 120_000);
 

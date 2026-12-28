@@ -30,8 +30,9 @@ function more(o) {
     for (let i = 1, foot = L[0]?.bottom; i < L.length; i++) { if (L[i].top - foot > 120) f("Minimal", "a hole of " + px(L[i].top - foot) + " px in " + site + "'s open row"); foot = Math.max(foot, L[i].bottom); }
   }
   if (o.end) {
-    toEnd(); for (const w of ["Save", "Deactivate"]) { const why = free(T.button("West", w)); if (why) f("Phone and computer", "at the page's end West's " + w + " " + why); }
-    for (const [w, e] of [["East's Save", T.button("East", "Save")], ["East's Deactivate", T.button("East", "Deactivate")], ["the next row's name", T.head("West")]]) { e?.scrollIntoView({ block: "center", behavior: "instant" }); const why = free(e); if (why) f("Phone and computer", w + " " + why); }
+    toEnd(); for (const w of o.off.includes("West") ? ["Save"] : ["Save", "Deactivate"]) { const why = free(T.button("West", w)); if (why) f("Phone and computer", "at the page's end West's " + w + " " + why); }
+    for (const site of o.off) if (T.button(site, "Deactivate")) f("Phone and computer", "Deactivate stands in " + site + "'s row, and the site is Off");
+    for (const [w, e] of [["East's Save", T.button("East", "Save")], ...(o.off.includes("East") ? [] : [["East's Deactivate", T.button("East", "Deactivate")]]), ["the next row's name", T.head("West")]]) { e?.scrollIntoView({ block: "center", behavior: "instant" }); const why = free(e); if (why) f("Phone and computer", w + " " + why); }
     toEnd();
   }
   return out;
@@ -48,6 +49,7 @@ const FAULTS: Break[] = [
   [PC, "East's row wider than the window", `put(unit("East"), { width: innerWidth + 60 + "px", "min-width": innerWidth + 60 + "px", "max-width": "none" })`],
 ];
 const END: Break[] = [
+  [PC, "Deactivate beside Save of West, that is Off", `add(make("button", "", "Deactivate"), T.button("West", "Save").parentElement)`],
   [PC, "a bar over the lower part of the window", `add(make("div", "position:fixed;left:0;right:0;bottom:0;height:70vh;background:#fff;z-index:2147483647"), document.body)`],
   ["Clear", "LINE in West's row", `add(make("p", "color:#c0392b;font:600 11.5px Inter", ${N(LINE)}), T.button("West", "Save").parentElement)`],
 ];
@@ -76,7 +78,7 @@ async function measure(screen: string, width: number): Promise<Result> {
     L.push(...twice(await labels(r!.page, "[data-t234d-root]"))); return L;
   };
   try {
-    r = await startRig(width); await state.go(r); await r.page.mouse.move(1, 1); await run("calm()"); if (state.end) { await run("toEnd()"); await still(); }
+    r = await startRig(width); await state.go(r); o.off = (["East", "West"] as const).filter(s => !r!.stored(s).on); await r.page.mouse.move(1, 1); await run("calm()"); if (state.end) { await run("toEnd()"); await still(); }
     await picture(r.page, screen).catch(async e => { res.all.push({ rule: "Look", says: `picture: ${String(e.message ?? e).slice(0, 240)}` }); await photo(r!.page, screen); });
     res.all.push(...await check());
     for (const [rule, what, put, only] of state.breaks) {
