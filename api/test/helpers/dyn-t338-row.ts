@@ -19,7 +19,7 @@ export const CASES: [n: number, part: string, address: string][] = [
 ];
 export const STORED: Record<string, string | undefined> = { Left: "start", Centre: "center", Right: "end" };
 type Span = { x: number; w: number };
-export interface Stand { place: Span; part: Span & { y: number; h: number }; how: string; beside: string; sum: number[]; boxes: string[] }
+export interface Stand { place: Span; part: Span & { y: number; h: number }; how: string; beside: string; sum: number[]; boxes: string[]; answers?: Span & { n: number } }
 export type Form = "alone" | "row" | "row, second";
 const near = (a: number, b: number, by = 1) => Math.abs(a - b) <= by;
 export const show = (s: Stand) => `${s.how} ${s.part.x}+${s.part.w} in ${s.place.x}+${s.place.w}, ${s.beside}`;
@@ -39,7 +39,49 @@ export function stands(s: Stand): string[] {
   return [...near(left, 0) ? ["Left"] : [], ...near(left, right) ? ["Centre"] : [], ...near(right, 0) ? ["Right"] : []];
 }
 
+/** Waits until the drawing stands still: for 700 ms nothing in it is written, added or taken away, and no animation with an end runs (the number of a Highlight is counted up in rolling digits). Never still: an error, never a reading. */
+export async function standsStill(page: Page | Frame) {
+  const wait = () => page.evaluate(async () => {
+    const w = globalThis as any, d = w.document, now = () => w.performance.now();
+    let last = now(), what = "nothing";
+    const seen = new w.MutationObserver((all: any[]) => { last = now(); const m = all.at(-1), e = m.target.nodeType === 1 ? m.target : m.target.parentElement; what = m.type + " " + (m.attributeName ?? "") + " in " + (e?.tagName + "." + e?.getAttribute("class")); });
+    seen.observe(d, { subtree: true, childList: true, characterData: true, attributes: true });
+    await d.fonts.ready;
+    try {
+      for (const end = now() + 12000; now() < end;) {
+        const runs = d.getAnimations().find((a: any) => a.playState === "running" && isFinite(a.effect?.getComputedTiming().endTime));
+        if (runs || d.querySelector('[data-lg-countup="running"]')) { last = now(); what = "an animation" + (runs ? " of " + (runs.effect.target?.getAttribute("class") ?? "") : ", counting up"); }
+        if (now() - last >= 700) return "";
+        await new Promise(r => w.setTimeout(r, 50));
+      }
+      return what;
+    } finally { seen.disconnect(); }
+  });
+  let moves = "";
+  // A drawing that is replaced while it is watched is watched again from its beginning.
+  for (let i = 0; ; i++) try { moves = await wait(); break; } catch (e) { if (i >= 3 || !/context was destroyed|navigat/i.test(String(e))) throw e; await page.waitForLoadState("domcontentloaded"); }
+  if (moves) throw new Error("TEST GAP: the drawing never stands still: " + moves);
+}
+
 export class Placed extends Row {
+  /** The editor's requests that have no answer yet. */
+  private asking = (() => { const open = new Set<unknown>(); this.p.on("request", q => void open.add(q)); for (const end of ["requestfinished", "requestfailed"] as const) this.p.on(end as "requestfinished", q => void open.delete(q)); return open; })();
+  /** The editor's last drawing is done (as T350's test): its preview button is on again, no request is open and no drawing waits. */
+  override async canvas(width: number) {
+    let quiet = 0;
+    for (const end = Date.now() + 20000; quiet < 3;) {
+      const busy = this.asking.size > 0 || await this.p.evaluate(() => {
+        const w = globalThis as any, d = w.document;
+        if (!d.querySelector("#lg-studio-canvas-frame")) return false;
+        if (d.querySelector("[data-preview-open]")?.disabled) return true;
+        w.__LG_INSPECTOR__.studio.flushCanvas(); return false;
+      });
+      quiet = busy ? 0 : quiet + 1;
+      if (Date.now() > end) throw new Error("TEST GAP: the editor's drawing never ends, open requests: " + this.asking.size);
+      if (quiet < 3) await this.p.waitForTimeout(100);
+    }
+    return super.canvas(width);
+  }
   address = "";
   /** The badges as a line of text: the only form of Trust badges that Alignment is bound to. */
   textForm = false;
@@ -108,6 +150,7 @@ export class Placed extends Row {
   override async measure(page: Page | Frame, _where: string): Promise<View> {
     const own = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`;
     await toTop(page.locator(own(this.f.q)).first());
+    await standsStill(page);
     const read = () => page.evaluate(({ own, next, part, textForm }) => {
       const w = globalThis as any, d = w.document;
       const box = (e: any) => e.getBoundingClientRect();
@@ -157,9 +200,12 @@ export class Placed extends Row {
       const els = [self, ...self.querySelectorAll("*")].filter(seen), all = els.map(box);
       const boxes = els.slice(0, 40).map((e: any) => { const b = box(e); return `${name(e)} ${n(b.x - b0.x)},${n(b.y - b0.y)} ${n(b.width)}x${n(b.height)}`; });
       const sum = [(b: any) => b.x - b0.x, (b: any) => b.y - b0.y, (b: any) => b.width, (b: any) => b.height].map(f => n(all.reduce((t, b) => t + f(b), 0)));
-      return { place: { x: n(place.x), w: n(place.w) }, part: { x: n(part_.x), w: n(part_.w), y: n(box(self).y - b0.y), h: n(box(self).height) }, how, beside, sum, boxes };
+      // The answers themselves, as one group: the outermost boxes a visitor can press.
+      const press = 'button:not([type="submit"]),label,[role="radio"],[role="checkbox"],[role="option"]', hit = [...self.querySelectorAll(press)].filter((e: any) => seen(e) && !e.parentElement.closest(press)).map(box);
+      const g = hit.length ? span(hit) : null, answers = g ? { x: n(g.x), w: n(g.w), n: hit.length } : undefined;
+      return { answers, place: { x: n(place.x), w: n(place.w) }, part: { x: n(part_.x), w: n(part_.w), y: n(box(self).y - b0.y), h: n(box(self).height) }, how, beside, sum, boxes };
     }, { own: own(this.f.q), next: own("neighbour"), part: this.part, textForm: this.textForm });
-    // The last drawing: the same twice in a row.
+    // It stands still; read twice alike all the same.
     let last = await read();
     for (let i = 0; i < 12; i++) { await page.waitForTimeout(200); const now = await read(); if (JSON.stringify(now) === JSON.stringify(last)) break; last = now; }
     return last as unknown as View;
