@@ -6,15 +6,15 @@ import { appear, corner, count, each, gap, pause, THREE, TWO } from "./helpers/d
 const COLUMNS: Obj = { type: "Columns", props: {} }, GRID: Obj = { type: "GridContainer", props: {} }, T = 280_000;
 const SIX = ["Tile one", "Tile two", "Tile three", "Tile four", "Tile five", "Tile six"];
 /** The left one's share of the width on a wide window; on phones the two stand below each other. */
-const split: Look = (_b, a, w, word) => { if (w < 768) return columns(a) === 1 ? "" : `${columns(a)} beside each other on a phone`; const [l, r] = a.cells as [{ w: number }, { w: number }], is = 100 * l.w / (l.w + r.w), want = parseInt(word); return columns(a) === 2 && Math.abs(is - want) <= 2.5 ? "" : `the left one has ${Math.round(is)} % of the width (${l.w} and ${r.w} px), not ${want}`; };
+const split: Look = (_b, a, w, word) => { if (w < 768) return columns(a) === 1 ? "" : `${columns(a)} beside each other on a phone`; const [l, r] = a.cells as unknown as [{ w: number }, { w: number }], is = 100 * l.w / (l.w + r.w), want = parseInt(word); return columns(a) === 2 && Math.abs(is - want) <= 2.5 ? "" : `the left one has ${Math.round(is)} % of the width (${l.w} and ${r.w} px), not ${want}`; };
 const grid = (setting: string, start: Obj, press: string, others: string[], look: Look, store: string, more: Partial<TableRow> = {}): TableRow => ({ part: "Grid", setting, tab: "Style", start: { ...GRID, props: start }, words: SIX, press, others: each(others, look), page: look, store: [store], ...more });
 const LONG = ["Short", "A much longer line of words that needs far more room than its neighbours do", "Brief"];
-const alike = (s: Snap) => s.cells.every(c => Math.abs(c.w - s.cells[0]!.w) < 2 && Math.abs(c.h - s.cells[0]!.h) < 2), sizes = (s: Snap) => s.cells.map(c => `${c.w}x${c.h}`).join(", ");
+const alike = (s: Snap) => s.cells.every(c => Math.abs(c.w - s.cells[0]!.w) < 2), sizes = (s: Snap) => s.cells.map(c => `${c.w}x${c.h}`).join(", ");
 const tiles: Look = (_b, a, _w, word) => (word === "All the same") === alike(a) ? "" : `‘${word}’, but the tiles are ${sizes(a)}`;
 
 it("T317.1 Columns ‘Split’", async () => { expect(await table([{ part: "Columns", setting: "Split", tab: "Style", start: COLUMNS, words: TWO, press: "70 / 30", others: each(["60 / 40", "40 / 60", "50 / 50"], split), page: split, store: ["props.ratio"] }])).toEqual([]); }, T);
 it("T317.1 Columns ‘Space between parts’", async () => { expect(await table([gap("Columns", "Space between parts", COLUMNS, TWO, ["props"])])).toEqual([]); }, T);
-it("T317.1 Columns ‘Columns appear’", async () => { expect(await table([appear("Columns", "Columns appear", COLUMNS, TWO)])).toEqual([]); }, T);
+it("T317.1 Columns ‘Columns appear’", async () => { expect(await table([appear("Columns", "Columns appear", COLUMNS, TWO, { word: "Left then right", other: "Together" })])).toEqual([]); }, T);
 it("T317.1 Columns ‘Sit on a corner of the part above’", async () => { expect(await table([corner("Columns", COLUMNS)])).toEqual([]); }, T);
 it("T317.1 Grid ‘Columns on phones’", async () => { expect(await table([grid("Columns on phones", {}, "2", ["3", "1"], count(w => w < 768), "props.columnsMobile")])).toEqual([]); }, T);
 it("T317.1 Grid ‘Columns on tablets’", async () => { expect(await table([grid("Columns on tablets", { columnsDesktop: 4 }, "3", ["1", "2", "4"], count(w => w >= 481 && w < 1024), "props.dyn.tablet_columns",

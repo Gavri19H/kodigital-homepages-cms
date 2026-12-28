@@ -58,15 +58,17 @@ const SNAP = String.raw`((from, inside, above) => {
   const seen = inside.map(w => window.__t317?.[w] ?? null), first = Math.min(...seen.filter(v => v !== null));
   return { boxes: boxes.map(el), cells: lines.map((l, i) => el(l[l.indexOf(lay) - 1] ?? leaves[i])), words: leaves.map(el), above: el(roof), seen: seen.map(v => v === null ? null : Math.round(v - first)), missing: "" };
 })`;
-/** From the first frame on: when each part inside is first seen. */
+/** From the first frame on: when each part inside comes into sight for good (the last time it turns from hidden to seen). */
 const WATCH = (words: string[]) => `(() => { const words = ${N(words)}, at = window.__t317 = {}, found = {};
   const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim();
-  const look = () => { if (document.querySelector('#lg-funnel-root[data-lg-ready="1"]')) for (const w of words) { if (at[w] !== undefined) continue;
-      const e = found[w]?.isConnected ? found[w] : found[w] = [...document.querySelectorAll("#lg-funnel-root *")].find(e => own(e) === w && !e.closest("script, style, template")); if (!e || !e.checkVisibility({ checkVisibilityCSS: true })) continue;
-      let o = 1; for (let a = e; a; a = a.parentElement) o *= Number(getComputedStyle(a).opacity); if (o > .3) at[w] = performance.now(); }
+  const up = {}, look = () => { for (const w of words) {
+      const e = found[w]?.isConnected ? found[w] : found[w] = [...document.querySelectorAll("#lg-funnel-root *")].find(e => own(e) === w && !e.closest("script, style, template")); if (!e || !e.checkVisibility({ checkVisibilityCSS: true })) { up[w] = false; continue; }
+      let o = 1; for (let a = e; a; a = a.parentElement) o *= Number(getComputedStyle(a).opacity); if (o > .3 && !up[w]) at[w] = performance.now(); up[w] = o > .3; }
     requestAnimationFrame(look); }; requestAnimationFrame(look); })()`;
 
-export const snapCanvas = async (p: Ed, r: { words: string[] }, as: "Phone" | "Desktop"): Promise<Snap> => { await canvas(p, as); await quiet(p); return js<Snap>(p, `${SNAP}(".studio-cell-canvas", ${N(r.words)}, ${N(ABOVE)})`); };
+export const snapCanvas = async (p: Ed, r: { words: string[]; watch?: number }, as: "Phone" | "Desktop"): Promise<Snap> => { await canvas(p, as); await quiet(p);
+  const read = () => js<Snap>(p, `${SNAP}(".studio-cell-canvas", ${N(r.words)}, ${N(ABOVE)})`); let now = await read(); // an entrance may still be under way
+  for (const end = Date.now() + (r.watch ?? 0) + 1500; Date.now() < end && (now.missing || now.words.some(e => e.sight < .9));) { await p.waitForTimeout(150); now = await read(); } return now; };
 export async function visit(s: Stage, slug: string, r: { words: string[]; watch?: number }, width: number): Promise<Snap> {
   const p = await s.open(width, width === 390 ? 844 : 900) as Tab;
   try { await p.emulateMedia({ reducedMotion: "no-preference" }); await p.addInitScript(WATCH(r.words));
@@ -78,9 +80,9 @@ export async function visits(s: Stage, slug: string, r: TableRow): Promise<Recor
   while (widths.length) { const two = widths.splice(0, 2), got = await Promise.all(two.map(w => visit(s, slug, r, w))); two.forEach((w, i) => { out[w] = got[i]!; }); }
   return out; }
 
-/** The first thing two readings differ in; 1.5 px and, for the moments, 250 ms are none. */
+/** The first thing two readings differ in; 1.5 px and, for the moments, 120 ms are none. */
 export function differ(a: any, b: any, path = ""): string {
-  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= (path.startsWith(".seen") ? 250 : 1.5) ? "" : `${path.slice(1)} ${a} → ${b}`;
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= (path.startsWith(".seen") ? 120 : 1.5) ? "" : `${path.slice(1)} ${a} → ${b}`;
   if (a && b && typeof a === "object" && typeof b === "object") { if (Array.isArray(a) && a.length !== b.length) return `${path.slice(1)}: ${a.length} → ${b.length}`; for (const k of Object.keys({ ...a, ...b })) { const d = differ(a[k], b[k], `${path}.${k}`); if (d) return d; } return ""; }
   if (typeof a === "string" && typeof b === "string" && a !== b) { const n = (t: string) => (t.match(/-?[\d.]+/g) ?? []).map(Number), x = n(a), y = n(b); if (/px/.test(a + b) && x.length === y.length && a.replace(/-?[\d.]+/g, "") === b.replace(/-?[\d.]+/g, "") && x.every((v, i) => Math.abs(v - y[i]!) <= 1.5)) return ""; }
   return a === b ? "" : `${path.slice(1)} ${N(a)} → ${N(b)}`; }
@@ -88,7 +90,7 @@ export function differ(a: any, b: any, path = ""): string {
 /* ---------- the store ---------- */
 
 export const partOf = (s: Stage, section: string): Obj => (stored(s, section).components as Obj[]).find(c => c.question_id === PART)!;
-const leaves = (o: any, path = ""): Record<string, unknown> => o && typeof o === "object" && Object.keys(o).length ? Object.assign({}, ...Object.entries(o).map(([k, v]) => leaves(v, path ? `${path}.${k}` : k))) : { [path]: o };
+const leaves = (o: any, path = ""): Record<string, unknown> => o && typeof o === "object" ? Object.assign({}, ...Object.entries(o).map(([k, v]) => leaves(v, path ? `${path}.${k}` : k))) : { [path]: o };
 export function changed(a: Obj, b: Obj): Record<string, unknown> { const x = leaves(a), y = leaves(b); return Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].filter(k => N(x[k]) !== N(y[k])).map(k => [k, k in y ? y[k] : "(gone)"])); }
 
 /* ---------- a funnel with the part alone on its screen, in today's editor ---------- */
@@ -118,21 +120,28 @@ export async function open(p: Ed, tab: string): Promise<void> {
 export async function find(p: Ed, name: string, fold?: string): Promise<void> {
   const there = async () => (await readRow(p, name)).times > 0; if (await there()) return;
   for (let i = 0; i < 20; i++) {
-    const id = await js<string>(p, `(e => { if (!e) return ""; e.setAttribute("data-t317-tried", "1"); return T304.tag(e); })(T304.heads().find(e => !e.hasAttribute("data-t317-tried") && !e.matches("[role=tab], [aria-haspopup]") && (e.matches("summary") ? !e.closest("details").open : e.getAttribute("aria-expanded") === "false") && (${N(fold ?? "")} === "" || T304.text(e).replace(/[^\\p{L} ]/gu, "").trim() === ${N(fold ?? "")})))`);
+    const id = await js<string>(p, `(e => { if (!e) return ""; e.setAttribute("data-t317-tried", "1"); return T304.tag(e); })(T304.heads().find(e => !e.hasAttribute("data-t317-tried") && !e.matches("[role=tab], [aria-haspopup]") && /\\p{L}/u.test(T304.text(e)) && (e.matches("summary") ? !e.closest("details").open : e.getAttribute("aria-expanded") === "false") && (${N(fold ?? "")} === "" || T304.text(e).replace(/[^\\p{L} ]/gu, "").trim() === ${N(fold ?? "")})))`);
     if (!id) break; await p.locator(`[data-t304-at="${id}"]`).click(); await settle(p); await p.waitForTimeout(150); if (await there()) return; }
   throw new Error(`‘${name}’ isn't in the panel; it has: ${(await js<string[]>(p, `[...T304.names(), ...T304.heads()].map(e => T304.text(e) || T304.own(e))`)).join(", ").slice(0, 700)}`); }
 const switches = (name: string) => `(() => { const at = T304.named(${N(name)})[0]; if (!at) return []; const a = T304.area(at); return [...T304.side().querySelectorAll("[role=switch], input[type=checkbox]")].filter(e => { const r = (e.closest("label") ?? e).getBoundingClientRect(), y = (r.top + r.bottom) / 2; return r.height > 1 && y > a.top && y < a.bottom && (T304.text(e) || y > a.line || e.matches("input")); }); })()`;
+/** The theme's colours of a row: opens its palette and gives each colour's name with the button that picks it. */
+async function palette(p: Ed, name: string): Promise<Record<string, string>> {
+  const read = () => js<{ open: string; all: [string, string][] }>(p, `(() => { const at = T304.named(${N(name)})[0]; if (!at) return { open: "", all: [] }; const a = T304.area(at), mid = e => (T304.box(e).top + T304.box(e).bottom) / 2, mine = [...T304.side().querySelectorAll("button")].filter(e => T304.seen(e) && mid(e) > a.top && mid(e) < a.bottom), dots = mine.find(e => e.getAttribute("aria-label") === "Theme colour palette");
+    return { open: dots && dots.getAttribute("aria-expanded") !== "true" ? T304.tag(dots) : "", all: dots ? mine.filter(e => /^Use /.test(e.getAttribute("aria-label") ?? "")).map(e => [e.getAttribute("aria-label").replace(/^Use | #[0-9A-Fa-f]+$/g, ""), T304.tag(e)]) : [] }; })()`);
+  let now = await read(); if (now.open) { await p.locator(`[data-t304-at="${now.open}"]`).click(); await p.waitForTimeout(200); now = await read(); } return Object.fromEntries(now.all); }
 /** What the panel says under a name, as a person reads it. */
 export async function says(p: Ed, name: string): Promise<{ word: string; offered: string[] }> {
   const r = await readRow(p, name); if (!r.times) return { word: "(the name isn't there)", offered: [] };
   const on = await js<boolean[]>(p, `${switches(name)}.map(e => e.checked ?? e.getAttribute("aria-checked") === "true")`);
   if (on.length === 1 && !r.choices.length) return { word: on[0] ? "On" : "Off", offered: ["On", "Off"] };
-  const named = r.choices.length || r.boxes ? [] : await js<string[]>(p, `(() => { const a = T304.area(T304.named(${N(name)})[0]); return [...T304.side().querySelectorAll("button, [role=radio], [role=button]")].filter(e => T304.seen(e) && (y => y > a.top && y < a.bottom)((T304.box(e).top + T304.box(e).bottom) / 2)).map(e => e.getAttribute("aria-label") || e.getAttribute("title") || "").filter(Boolean); })()`);
+  const named = r.choices.length ? [] : r.boxes ? Object.keys(await palette(p, name)) : await js<string[]>(p, `(() => { const a = T304.area(T304.named(${N(name)})[0]); return [...T304.side().querySelectorAll("button, [role=radio], [role=button]")].filter(e => T304.seen(e) && (y => y > a.top && y < a.bottom)((T304.box(e).top + T304.box(e).bottom) / 2)).map(e => e.getAttribute("aria-label") || e.getAttribute("title") || "").filter(Boolean); })()`);
   return { word: r.refused ? `${plain(r)} (${r.refused})` : plain(r), offered: r.choices.length ? r.choices : named }; }
 /** Pressed as a person does: a list, a bar, a box, a switch, a menu, or a colour that carries its name. */
 export async function press(p: Ed, name: string, word: string): Promise<void> {
   const r = await readRow(p, name);
+  const colours = r.choices.includes(word) ? {} : await palette(p, name);
   if (r.choices.includes(word)) await pick(p, name, word);
+  else if (colours[word]) await p.locator(`[data-t304-at="${colours[word]}"]`).click();
   else if (/^(On|Off)$/.test(word) && (await says(p, name)).offered.join() === "On,Off") { if ((await says(p, name)).word !== word) await p.locator(`[data-t304-at="${await js<string>(p, `T304.tag(${switches(name)}[0])`)}"]`).click({ force: true }); }
   else { const named = await js<string>(p, `(() => { const a = T304.area(T304.named(${N(name)})[0]); const e = [...T304.side().querySelectorAll("button, [role=radio], [role=button]")].find(e => T304.seen(e) && [e.getAttribute("aria-label"), e.getAttribute("title")].includes(${N(word)}) && (y => y > a.top && y < a.bottom)((T304.box(e).top + T304.box(e).bottom) / 2)); return e ? T304.tag(e) : ""; })()`), menu = r.all.find(c => c.kind === "list" && !c.choices.length);
     if (named) await p.locator(`[data-t304-at="${named}"]`).click();
@@ -182,7 +191,7 @@ export async function walk(s: Stage, r: TableRow): Promise<string[]> {
     // 3 after a reload
     await step("reload", async () => { await reload(p!, r.tab); await find(p!, r.setting, r.fold); const got = (await says(p!, r.setting)).word; if (got !== want) bad.push(`panel after the reload says ‘${got}’, not ‘${want}’`); await onCanvas("the reload"); await find(p!, r.setting, r.fold); });
     // 4 Reset, Save, reload: as before the first press
-    if (kept) await step("Reset", async () => { await find(p!, r.setting, r.fold); await reset(p!, r.setting); await quiet(p!); const status = await save(p!, at.section); if (status !== 200) throw new Error(status ? `Save answered ${status}` : "Save sent nothing");
+    if (kept) await step("Reset", async () => { await find(p!, r.setting, r.fold); await reset(p!, r.setting).catch(async e => { throw new Error(`${(e as Error).message}; pressable in the row: ${(await js<string[]>(p!, `(() => { const a = T304.area(T304.named(${N(r.setting)})[0]); return [...T304.side().querySelectorAll("button, a, select, [role=button]")].filter(e => T304.seen(e) && (y => y > a.top && y < a.bottom)((T304.box(e).top + T304.box(e).bottom) / 2)).map(e => e.matches("select") ? "a list" : e.getAttribute("aria-label") || T304.text(e)); })()`)).join(", ")}`); }); await quiet(p!); const status = await save(p!, at.section); if (status !== 200) throw new Error(status ? `Save answered ${status}` : "Save sent nothing");
       const left = changed(store0, partOf(s, at.section)); if (Object.keys(left).length) bad.push(`store after Reset: ${N(left)}`);
       await reload(p!, r.tab); await find(p!, r.setting, r.fold); const got = (await says(p!, r.setting)).word; if (got !== first) bad.push(`panel after Reset says ‘${got}’, before the first press ‘${first}’`);
       for (const v of views) same(`canvas after Reset, ${v}`, c0[v]!, await snapCanvas(p!, r, v));
