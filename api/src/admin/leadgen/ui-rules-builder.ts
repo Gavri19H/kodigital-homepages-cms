@@ -4274,7 +4274,8 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
   var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
-  var copying = {}; // the rules whose Duplicate is on its way
+  // The rules whose Duplicate is on its way. visit: the pressed it waits for a reading in, dropped with the variant; null while it is sent and has no answer yet.
+  var copying = {};
   // What a press without an answer wanted, { pub, status } or { pub, rule, had } for a copy: asked waits for the reading, said is the one the line speaks of,
   // copied holds each rule's Duplicate the line spoke of until that rule's next Duplicate.
   var asked = [], said = null, copied = {};
@@ -4802,20 +4803,23 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
 ${allowFallback ? `  // After a Duplicate without an answer the rule's next one reads the list first, and sends only when the copy isn't there.
   function duplicateRule(rule) {
     var pub = rule.public_id, variant = currentVariantPub, before = copied[pub];
-    if (copying[pub]) { return; }
-    copying[pub] = true;
+    var mark = copying[pub];
+    if (mark && (!mark.visit || mark.visit === pressed)) { return; }
+    mark = copying[pub] = { visit: pressed };
     (!before ? sendCopy(rule, variant) : readFirst().then(function (items) {
-      if (!items || variant !== currentVariantPub) { return; }
+      if (!items || variant !== currentVariantPub || mark.visit !== pressed) { return; }
       delete copied[pub];
       if (!took(before, items)) { return sendCopy(ruleIn(items, pub) || rule, variant); }
-    })).then(function () { delete copying[pub]; });
+    })).then(function () { if (copying[pub] === mark) { delete copying[pub]; } });
   }
   function sendCopy(rule, variant) {
-    var want = { pub: rule.public_id, rule: rule, had: Object.assign({}, known) }, status = 0;
+    var want = { pub: rule.public_id, rule: rule, had: Object.assign({}, known) }, status = 0, mark = copying[want.pub];
+    mark.visit = null;
     showTopError('');
     return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST' })
       .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
       .then(function (body) {
+        mark.visit = pressed;
         var refused = status >= 400 && status < 500, lost = !refused && (status < 200 || status >= 300 || !body);
         if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
         if (variant !== currentVariantPub) { return; } // never over another variant's list
