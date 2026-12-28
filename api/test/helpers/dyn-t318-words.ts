@@ -14,6 +14,7 @@ export const SETUPS: Record<string, { entry: string; props: Obj; record?: Obj }>
   legal: { entry: "part-legal", props: { html: "Read our <a href=\"/terms\">terms</a> first.", dyn: {} } },
   highlight: { entry: "part-highlight", props: { number: { num: 150 }, number_mode: "range", number_to: { num: 300 }, label: "Points", look: "solid_panel", tiles_under_number: [["Age", "42"], ["Goal", "70"], ["Days", "28"], ["Steps", "9"]].map(([label, value]) => ({ label, value })) } },
   "picture-column": { entry: "part-picture", props: { logoMediaId: LOGO(160, "#1f4e79") } },
+  "picture-wide": { entry: "part-picture", props: { logoMediaId: LOGO(900, "#1f4e79") } },
   picture: { entry: "part-picture", props: { logoMediaId: LOGO(160, "#1f4e79") } },
   trust: { entry: "part-trust", props: { items: [{ icon: "✓", text: "Details checked" }, { icon: "✓", text: "Kept private" }], layout: "horizontal", dyn: { trust_look: { show: "both", logos } } } },
   reviews: { entry: "part-reviews", props: { reviews, stars_shown: true, layout: "carousel", card: "outline" } },
@@ -85,7 +86,7 @@ const FIND = `const root=document.querySelector("${panel}"),seen=e=>e.checkVisib
     const l=[...root.querySelectorAll("label,.form-label")].filter(seen).find(e=>low(e.innerText).startsWith(low(name))||choices.some(x=>low(e.innerText)===low(x)));return l?.closest(".form-group")??null};
   const state=c=>{const b=[...c.querySelectorAll("[data-insp-option]")].filter(seen);if(b.length)return b.filter(x=>x.getAttribute("aria-pressed")==="true"||x.getAttribute("aria-checked")==="true").map(x=>x.dataset.inspOption).join("+");
     const s=[...c.querySelectorAll("select")].find(seen);if(s)return s.selectedOptions[0]?.text??"";const k=c.querySelector("input[type=checkbox]");if(k)return k.checked;return c.querySelector("input")?.value??""};`;
-export interface Row { id: string; name: string; choices: unknown[]; path: string; stored?: unknown[]; m: string; ok: (v: any[], base: any, swatch: string[]) => boolean; only?: 390 | 1280; canvas?: false; tells: string }
+export interface Row { id: string; name: string; choices: unknown[]; path: string; stored?: unknown[]; m: string; ok: (v: any[], base: any, swatch: string[]) => boolean; only?: 390 | 1280; canvas?: false; tells: string; /** a count or typing: the canvas shows these end words */ words?: string[] }
 export const here = (p: Ed, r: Row, more = "state(c)") => js<any>(p, `(()=>{${FIND} const c=find(${N(r.id)},${N(r.name)},${N(r.choices.filter(x => typeof x === "string"))});return c?${more}:null})()`);
 export const tab = async (p: Ed, r: Row) => { const b = p.locator(`${panel} [data-insp-tab-btn="${r.id.includes("/animation/") ? "Animation" : "Style"}"]`).filter({ visible: true }).first(); if (await b.getAttribute("aria-selected") !== "true") { await b.click(); await p.waitForTimeout(150); } if (await js<number>(p, `(()=>{const l=[...document.querySelectorAll("${panel} details:not([open])")].filter(d=>d.checkVisibility());l.forEach(d=>{d.open=true});return l.length})()`)) await p.waitForTimeout(300); };
 const hand = async (p: Ed, r: Row, what: string) => (await p.evaluateHandle(`(()=>{${FIND} const c=find(${N(r.id)},${N(r.name)},${N(r.choices.filter(x => typeof x === "string"))});return c&&(${what})||null})()`)).asElement() as any;
@@ -103,19 +104,19 @@ export async function press(p: Ed, r: Row, v: unknown, key = false): Promise<str
   await p.waitForTimeout(250); await quiet(p);
   return String(await here(p, r, `c.querySelector("input[type=color]")?.value??""`));
 }
-/** Reset beside the name; else back to what stood there at first. */
-export async function back(p: Ed, r: Row, first: unknown): Promise<string> {
-  await tab(p, r); if (await here(p, r) === null) return "";
-  const h = await hand(p, r, `[...c.querySelectorAll("[data-look-reset],button")].find(x=>seen(x)&&(x.matches("[data-look-reset]")||/^(↺|reset)/i.test(x.innerText.trim()||x.getAttribute("aria-label")||"")))`);
-  if (h) { await h.click(); await p.waitForTimeout(250); await quiet(p); return ""; }
-  if (typeof first === "string" && /^[\d.]*$/.test(first) && typeof r.choices.find(x => x !== undefined) === "number") { const b = await hand(p, r, `c.querySelector("input[type=number]")`); await b.fill(first); await p.keyboard.press("Tab"); await quiet(p); return ""; }
-  if (first === "" || first === null) return "no Reset at this setting, and at first no choice stood there to go back to";
-  await press(p, r, first); return "?no Reset at this setting, its first choice pressed instead";
+/** Manager's decision 2: a Reset in sight is pressed (then nothing may be left); where none stands, the first choice (then the page
+ *  must draw as before, and what is left in the store goes to LEFT.md). Gives which of the two it was; "gone" = the setting left with another. */
+export async function back(p: Ed, r: Row, first: unknown): Promise<"reset" | "first" | "gone"> {
+  await tab(p, r); if (await here(p, r) === null) return "gone";
+  const h = await hand(p, r, `(()=>{for(let a=c,n=0;a&&n<3&&a!==root;a=a.parentElement,n++){if(n&&a.querySelectorAll("[data-insp-control]").length>1)break;const b=[...a.querySelectorAll("[data-look-reset],button")].find(x=>seen(x)&&(x.matches("[data-look-reset]")||/^(\u21ba|reset)/i.test(x.innerText.trim()||x.getAttribute("aria-label")||"")));if(b)return b}return null})()`);
+  if (h) { await h.click(); await p.waitForTimeout(250); await quiet(p); return "reset"; }
+  if (typeof first === "string" && /^[\d.]*$/.test(first) && typeof r.choices.find(x => x !== undefined) === "number") { const b = await hand(p, r, `c.querySelector("input[type=number]")`); await b.fill(first); await p.keyboard.press("Tab"); await quiet(p); return "first"; }
+  await press(p, r, first === "" || first === null ? await here(p, r, `[...c.querySelectorAll("[data-insp-option]")].find(seen)?.dataset.inspOption??c.querySelector("select")?.options[0]?.text??""`) : first); return "first";
 }
 export const canvasFrame = async (p: Ed) => (await (await p.locator(phone).elementHandle())!.contentFrame())!;
 export const flat = (o: unknown, at = "", out: Record<string, unknown> = {}): Record<string, unknown> => { if (o && typeof o === "object" && (Object.keys(o).length || !at.endsWith("count_up"))) for (const [k, v] of Object.entries(o)) flat(v, at ? at + "." + k : k, out); else out[at] = o && typeof o === "object" ? "{}" : o; return out; };
 
-/* ---------- the table (NEVER RUN YET): choices round by round (undefined = not touched), where stored ("*" = anything), the measure ---------- */
+/* ---------- the table : choices round by round (undefined = not touched), where stored ("*" = anything), the measure ---------- */
 const no = undefined, any = "*", D = "props.dyn.", near = (a: number, b: number, d: number) => Math.abs(a - b) <= d, rgb = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 const far = (c: string) => rgb(c).reduce((s, v) => s + 255 - v, 0), same = (a: string, b: string) => !!a && !!b && rgb(a).every((v, i) => near(v, rgb(b)[i]!, 3));
 const by = (v: any[] | null, end: number) => (v ?? []).find(x => x.end === end), row = (id: string, name: string, choices: unknown[], path: string, stored: unknown[] | undefined, tells: string, m: string, ok: Row["ok"], more: Partial<Row> = {}): Row => ({ id, name, choices, path, stored, tells, m, ok, ...more });
@@ -123,9 +124,10 @@ const twoColours: Row["ok"] = (v, _b, s) => same(v[0], s[0]!) && same(v[1], s[1]
 const counting = (part: string, a: number, b: number, last: unknown[]): Row[] => { const c = `part-${part}/animation/`, d = D + "count_up"; return [
   row(c + "count-up-when-shown", "Count up", [true, no, ...last], d, no, "both numbers count and end on the right one", "counts()", v => !!by(v[0], a) && !!by(v[0], b)),
   row(c + "count-up-from", "Count up from", [20, 60], d + ".from", [20, 60], "the lowest number seen", "counts()", v => near(by(v[0], b)?.from ?? -9, 20, 2) && near(by(v[1], b)?.from ?? -9, 60, 2)),
-  row(c + "count-up-time", "Count up time", [1, 2], d + ".seconds", [1, 2], "seconds a number counts", "counts()", v => near(by(v[0], b)?.takes ?? 0, 1, .4) && near(by(v[1], a)?.takes ?? 0, 2, .6)),
-  row(c + "several-numbers", "Several numbers", ["Count together", "Count one after another"], d + ".in_turn", [any, true], "together: both start at once; in turn: the second starts when the first has ended", "counts()", v => near(by(v[0], a)?.starts ?? -9, by(v[0], b)?.starts ?? 9, .2) && (by(v[1], b)?.starts ?? -9) >= (by(v[1], a)?.stops ?? 99) - .15),
-  row(c + "speed", "Speed", ["Steady", "Slows at the end"], d + ".speed", [any, any], "how far at half time: half, then clearly more", "counts()", v => near(by(v[0], b)?.half ?? 0, .5, .08) && (by(v[1], b)?.half ?? 0) > .62)]; };
+  // Manager's decision 3: with numbers in turn the time is for all numbers together (round 3: first start to last stop).
+  row(c + "count-up-time", "Count up time", [1, 2], d + ".seconds", [1, 2], "seconds a number counts; in turn all of them together", "counts()", v => near(by(v[0], b)?.takes ?? 0, 1, .4) && near(by(v[1], a)?.takes ?? 0, 2, .6) && near((by(v[2], b)?.stops ?? 0) - (by(v[2], a)?.starts ?? 0), 2, .6)),
+  row(c + "several-numbers", "Several numbers", ["Count together", no, "Count one after another"], d + ".in_turn", [any, no, true], "together: both start at once; in turn: the second starts when the first has ended", "counts()", v => near(by(v[0], a)?.starts ?? -9, by(v[0], b)?.starts ?? 9, .2) && (by(v[2], b)?.starts ?? -9) >= (by(v[2], a)?.stops ?? 99) - .15),
+  row(c + "speed", "Speed", ["Steady", "Slows at the end"], d + ".speed", [any, any], "how far at half time: half, then clearly more", "counts()", v => near(by(v[0], b)?.half ?? 0, .5, .08) && (by(v[1], b)?.half ?? 0) > .62)].map(r => ({ ...r, words: [String(a), String(b)] })); };
 const boxed = (part: string): Row[] => { const c = `part-${part}/style/`, d = D + "text_look.", bg = "(x=>x&&px(cs(x).backgroundColor))(box())"; return [
   row(c + "background", "Background", ["Soft box in a theme colour"], d + "background", ["soft_box_theme_colour"], "a box is painted", bg, (v, b) => !!v[0] && !b),
   row(c + "box-strength", "Box strength", ["Light tint", "Solid"], d + "box_strength", [any, "solid"], "Solid stands out more", bg, v => far(v[1]) > far(v[0]) + 60),
@@ -135,7 +137,7 @@ const appear = (w: string[]) => `steps(first(${N(w)}))`, line = `all().find(x=>!
 const H = "part-highlight/", P = "part-picture/style/", T = "part-trust/", V = "part-reviews/", I = "part-iconlist/", HS = D + "highlight_style.";
 // Legal: ‘Links’ stands hidden in the panel and shares its path with ‘Link colour’, which proves it.
 export const TABLE: Record<string, Row[]> = {
-  text: [...boxed("text"), ...counting("text", 120, 480, [false]), row("part-text/animation/words-appear", "Words appear", [no, no, "Typed out"], D + "text_motion.words_appear", [no, no, "typed_out"], "part of the words stands before all do", "typed()", v => v[2] >= 3)],
+  text: [...boxed("text"), ...counting("text", 120, 480, [no, false]), row("part-text/animation/words-appear", "Words appear", [no, no, no, "Typed out"], D + "text_motion.words_appear", [no, no, no, "typed_out"], "part of the words stands before all do", "typed()", v => v[3] >= 3, { words: ["Between 120 and 480 points."] })],
   headline: [row("part-headline/animation/count-up-when-shown", "Count up", [true], D + "count_up", no, "counts, ends on 480", "counts()", v => !!by(v[0], 480))],
   subheadline: [row("part-subheadline/animation/count-up-when-shown", "Count up", [true], D + "count_up", no, "counts, ends on 480", "counts()", v => !!by(v[0], 480)), row("part-subheadline/animation/count-up-time", "Count up time", [1, 2], D + "count_up.seconds", [1, 2], "seconds it counts", "counts()", v => near(by(v[0], 480)?.takes ?? 0, 1, .4) && near(by(v[1], 480)?.takes ?? 0, 2, .6))],
   legal: [row("part-legal/style/link-decoration", "Link decoration", ["None", "Underlined"], D + "legal.decoration", ["none", any], "the line under the link", link("cs(x).textDecorationLine"), v => v[0] === "none" && v[1] === "underline"),
@@ -157,6 +159,9 @@ export const TABLE: Record<string, Row[]> = {
     row(P + "border", "Border", ["Brand", "Accent"], "design_overrides.border_color", ["brand", "accent"], "a line, another colour each", `(x=>x&&px(cs(x).borderTopColor))(all().find(x=>parseFloat(cs(x).borderTopWidth)>0))`, (v, b) => !b && !!v[0] && !!v[1] && v[0] !== v[1]),
     row(P + "shadow", "Shadow", ["Soft", "None"], D + "picture.shadow", ["soft", any], "a shadow, then none", `all().map(x=>cs(x).boxShadow).find(s=>s!=="none")??""`, v => !!v[0] && !v[1]),
     row("part-picture/animation/picture-motion", "Picture motion", ["Slow zoom", "None"], D + "motion.picture_motion", ["slow_zoom", any], "the picture grows while one looks", `await (async()=>{const x=${pic},a=R(x).width;await wait(1500);return Math.abs(R(x).width-a)})()`, v => v[0] > .1 && v[1] < .05)],
+  // Judged with the visitor at 900 px, where the padding is widest; the 900 px picture is part of the set-up.
+  "picture-wide": [row(P + "exact-width", "Exact width", [900], "design_overrides", no, "set-up only", `R(${pic}).width`, () => true),
+    row(P + "allow-picture-past-padding", "Extend past padding", [no, true], D + "picture.extend_to_frame", [no, true], "the 900 px picture reaches further out", `R(${pic}).width`, v => v[1] > v[0] + 4)],
   "picture-column": [row(P + "column-width", "Column width", ["Edge to edge", no, "Inside padding"], D + "picture.column_width", ["edge", no, "content"], "edge to edge is wider", "R(e).width", v => v[0] > v[2] + 4),
     row(P + "column-side-space", "Column side space", [8, 32], D + "picture.column_inset", [8, 32], "24 px more at the side", "R(e).left", v => near(v[1] - v[0], 24, 2)),
     row(P + "height-on-desktop", "Height on desktop", [150, 260], D + "picture.desktop_height_px", [150, 260], "height at 1280, nothing at 390", `R(${pic}).height`, v => near(v[0], 150, 1) && near(v[1], 260, 1), { only: 1280 })],
@@ -185,7 +190,7 @@ export const TABLE: Record<string, Row[]> = {
 /* ---------- the walk: from the press to the store, the reloaded panel, the canvas and the visitor's page, and back ---------- */
 const ENTRY_SECONDS: Record<string, number> = { text: 5, headline: 2.5, subheadline: 3, highlight: 5, iconlist: 4, table: 3.5, divider: 2.5 };
 export interface Shot { name: string; round: number; of: "visitor" | "panel" }
-export interface Way { rows?: string[]; without?: string[]; fault?: "no effect" | "leftover"; shots?: Shot[]; look?: (p: Ed) => Promise<string[]> }
+export interface Way { rows?: string[]; without?: string[]; fault?: "no effect" | "leftover"; shots?: Shot[]; look?: (p: Ed, w: World, one: One, again: () => Promise<unknown>) => Promise<string[]>; /** the visitor's width, where it is another than the editor's */ at?: number; play?: boolean }
 const drawnName = (r: Row) => `${r.id.includes("/animation/") ? "Animation" : "Style"} ‘${r.name}’`;
 const brief = (v: unknown) => (N(v) ?? "nothing").slice(0, 330);
 export async function walk(w: World, scene: string, width: number, way: Way = {}): Promise<string[]> {
@@ -194,16 +199,18 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
   const rounds = Math.max(...rows.map(r => r.choices.length)), miss = new Map<Row, string[]>(rows.map(r => [r, []])), all: string[] = [];
   const say = (r: Row, t: string) => { miss.get(r)!.push(t); }, order = [...rows].sort((a, b) => +(a.canvas === false) - +(b.canvas === false));
   const measure = async (f: { evaluate(s: string): Promise<unknown> }, list: Row[]) => { const seen = new Map<string, unknown>(); for (const r of list) if (!seen.has(r.m)) seen.set(r.m, await see(f, r.m)); return seen; };
-  const arm = way.fault === "no effect" ? `addEventListener("DOMContentLoaded",()=>document.head.insertAdjacentHTML("beforeend",'<style>[data-question-id="${one.q}"] *,[data-lg-dyn-id="${one.q}"] *{border-top-style:solid!important}</style>'))` : undefined;
-  const visitor = async (shot?: string) => { const p = await visitPage(w, one, width, seconds, arm); try { const drawn = await see(p, DRAWN) as string[]; if (shot && dir) await p.screenshot({ path: `${dir}/${shot}-${width}.png` }); return { drawn, m: await measure(p, order) }; } finally { await p.context().close().catch(() => {}); } };
+  const arm = way.fault === "no effect" ? `(()=>{const go=()=>{const e=window.__part?.();for(const x of e?[e,...e.querySelectorAll("*")]:[])if(parseFloat(getComputedStyle(x).borderTopWidth)>0){x.style.setProperty("border-top-style","solid","important");x.style.setProperty("border-top-width","1px","important")}requestAnimationFrame(go)};go()})()` : undefined;
+  // Manager's decision 1: the canvas runs no scripts by design (script-src 'none'): nothing counts or types there by itself, it shows the right END words.
+  const ends = async (r: Row, wait: number) => { for (let t = 0; ; t += 250) { const now = String(await see(await canvasFrame(p) as never, `e.innerText.replace(/\\s+/g," ").trim()`)); if (r.words!.every(x => now.includes(x))) return ""; if (t >= wait) return `the canvas shows ${brief(now)}, not the end words ${brief(r.words)}`; await p.waitForTimeout(250); } };
+  const visitor = async (shot?: string) => { const p = await visitPage(w, one, way.at ?? width, seconds, arm); try { const drawn = await see(p, DRAWN) as string[]; if (shot && dir) await p.screenshot({ path: `${dir}/${shot}-${width}.png` }); return { drawn, m: await measure(p, order) }; } finally { await p.context().close().catch(() => {}); } };
   setUp(w, one, scene);
   const before = content(w, one), start = flat(before.part), rest = (c: { json: Obj; part: Obj }) => N(c.json.components.filter((x: Obj) => x !== c.part));
   const [base, p] = await Promise.all([visitor(), openEditor(w.s, one, width)]);
-  const canvas = (list = order.filter(r => r.canvas !== false && r.only !== 1280)) => canvasFrame(p).then(f => measure(f as never, list));
+  const canvas = (list = order.filter(r => r.canvas !== false && r.only !== 1280 && !r.words)) => canvasFrame(p).then(f => measure(f as never, list));
   const again = async () => { await Promise.all([reload(p), p.waitForTimeout(seconds * 1000 + 1500)]); await animation(p, one.q); };
   try {
     await p.context().addInitScript(LOG(one.q)); await pictures(p); await again();
-    all.push(...await way.look?.(p) ?? []);
+    all.push(...await way.look?.(p, w, one, again) ?? []);
     const canvasBase = await canvas(), first = new Map<Row, unknown>(), shown = new Map<Row, unknown>();
     const atFirst = new Map<Row, unknown>(); for (const r of rows) { await tab(p, r); const s = await here(p, r); if (s !== null) atFirst.set(r, s); }
     const V = new Map<Row, any[]>(rows.map(r => [r, []])), C = new Map<Row, any[]>(rows.map(r => [r, []])), L = new Map<Row, any[]>(rows.map(r => [r, []])), S = new Map<Row, string[]>(rows.map(r => [r, []]));
@@ -217,7 +224,7 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
         } catch (e) { say(r, `press ${brief(v)}: ${String((e as Error).message).split("\n")[0]!.slice(0, 260)}`); }
       }
       for (const r of shown.keys()) { await tab(p, r); shown.set(r, await here(p, r)); }
-      const live = await canvas(order.filter(r => r.id.includes("/style/") && !r.only)); for (const r of rows) L.get(r)![i] = live.get(r.m);
+      const live = await canvas(order.filter(r => r.id.includes("/style/") && !r.only)); for (const r of rows) { L.get(r)![i] = live.get(r.m); if (r.words && r.choices[i] !== undefined) { const t = await ends(r, 5000); if (t) say(r, `straight after the press of ${brief(r.choices[i])} ${t}`); } }
       // The first choice of a row may be the one that stands already: then the editor has nothing to save.
       if (await p.locator("#lg-section-save").isEnabled()) try { await save(p); } catch (e) { all.push(`round ${i + 1}: ${String((e as Error).message).slice(0, 300)}`); }
       const kept = content(w, one), now = flat(kept.part);
@@ -234,27 +241,31 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
       const [seen] = await Promise.all([visitor(shot?.of === "visitor" ? shot.name : undefined), again()]), cv = await canvas();
       if (shot?.of === "panel" && dir) { await tab(p, rows[0]!); await toPanel(p); await p.screenshot({ path: `${dir}/${shot.name}-${width}.png` }); }
       for (const r of rows) {
-        V.get(r)![i] = seen.m.get(r.m); C.get(r)![i] = cv.get(r.m); if (!shown.has(r)) continue;
+        V.get(r)![i] = seen.m.get(r.m); C.get(r)![i] = cv.get(r.m); if (r.words) { const t = await ends(r, 1000); if (t) say(r, `round ${i + 1} after the reload ${t}`); } if (!shown.has(r)) continue;
         await tab(p, r); const s = await here(p, r); if (s !== shown.get(r)) say(r, `after save and reload the panel shows ${brief(s)} instead of ${brief(shown.get(r))}`);
       }
+      if (way.play && i === 1) { await play(p, one, scene, width, rows.at(-1)!).catch(e => tell("PLAY.md", `${scene} ${width}: ${String(e).split("\n")[0]}`)); await again(); }
     }
     for (const r of rows) {
       const good = (v: any[], b: unknown) => { try { return r.ok(v, b, S.get(r)!); } catch { return false; } }, b = base.m.get(r.m), v = V.get(r)!;
       if (r.only && r.only !== width) { if (v.some(x => N(x) !== N(b))) say(r, `visitor at ${width}: must change nothing there; before ${brief(b)}, then ${brief(v)}`); }
       else if (!good(v, b)) say(r, `visitor: wanted ${r.tells}; before ${brief(b)}, then ${brief(v)}${S.get(r)!.some(Boolean) ? ", panel's colours " + brief(S.get(r)) : ""}`);
-      if (r.canvas === false || r.only === 1280) continue;
+      if (r.canvas === false || r.only === 1280 || r.words) continue;
       const cb = canvasBase.get(r.m); if (!good(C.get(r)!, cb)) say(r, `canvas after reload: wanted ${r.tells}; before ${brief(cb)}, then ${brief(C.get(r))}`);
       else if (r.id.includes("/style/") && !r.only && !good(L.get(r)!, cb)) say(r, `canvas straight after the press: wanted ${r.tells}; before ${brief(cb)}, then ${brief(L.get(r))}`);
     }
-    const without = new Set<Row>();
-    for (const r of [...rows].reverse()) if (first.has(r)) try { const t = await back(p, r, first.get(r)); if (t.startsWith("?")) without.add(r); else if (t) say(r, `back: ${t}`); } catch (e) { say(r, `back: ${String((e as Error).message).split("\n")[0]!.slice(0, 200)}`); }
+    const without = new Set<Row>(), held = flat(content(w, one).part), how = new Map<Row, string>();
+    for (const r of [...rows].reverse()) if (first.has(r)) try { const t = await back(p, r, first.get(r)); how.set(r, t); if (t !== "reset") without.add(r); } catch (e) { say(r, `back: ${String((e as Error).message).split("\n")[0]!.slice(0, 200)}`); }
+    tell("BACK.md", `${scene} ${width}: ${[...how].map(([r, t]) => `${r.name} = ${t}`).join(", ")}`);
     if (await p.locator("#lg-section-save").isEnabled()) try { await save(p); } catch (e) { all.push(`Reset: ${String((e as Error).message).slice(0, 300)}`); }
-    if (way.fault === "leftover") { const c = content(w, one); ((c.part.props.dyn ??= {}).divider_look ??= {}).line_width = "full"; (w.s.db as any).prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(c.json), c.id); }
+    if (way.fault === "leftover") { // on a row with a Reset: its last stored value is put back
+      const k = Object.keys(held).find(k => held[k] !== start[k] && [...how].some(([r, t]) => t === "reset" && r.path && (k === r.path || k.startsWith(r.path + ".")))); if (!k) throw new Error("test: no row with a Reset for the planted leftover");
+      const c = content(w, one), steps = k.split("."), end = steps.pop()!; let o: Obj = c.part; for (const x of steps) o = o[x] ??= {}; o[end] = held[k]; (w.s.db as any).prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(c.json), c.id); }
     const end = content(w, one), left = flat(end.part), [last] = await Promise.all([visitor(), again()]);
-    for (const k of new Set([...Object.keys(left), ...Object.keys(start)])) if (left[k] !== start[k]) { const t = `after Reset and save the store holds ${k} = ${brief(left[k])}, at first ${brief(start[k])}`, r = rows.find(r => r.path && (k === r.path || k.startsWith(r.path + "."))); if (r) say(r, t + (without.has(r) ? " (no Reset at this setting, its first choice was pressed)" : "")); else all.push(t); }
+    for (const k of new Set([...Object.keys(left), ...Object.keys(start)])) if (left[k] !== start[k]) { const t = `after Reset and save the store holds ${k} = ${brief(left[k])}, at first ${brief(start[k])}`, r = rows.find(r => r.path && (k === r.path || k.startsWith(r.path + "."))); if (r && without.has(r)) tell("LEFT.md", `${scene} ${width} | ${drawnName(r)} | ${k} | ${brief(left[k])}, at first ${brief(start[k])}`); else if (r) say(r, t); else all.push(t); }
     if (rest(end) !== rest(before)) all.push("after Reset another part of the screen is changed");
-    const off = base.drawn.map((x, i) => [x, last.drawn[i]]).filter(([a, b]) => a !== b); if (off.length || last.drawn.length !== base.drawn.length) all.push(`after Reset the visitor's part draws otherwise than at first: ${brief(off.slice(0, 2))} (${base.drawn.length} pieces, now ${last.drawn.length})`);
-    for (const [r, s] of atFirst) { await tab(p, r); const n = await here(p, r); if (n !== s) say(r, `after Reset the panel shows ${brief(n)}, at first ${brief(s)}`); }
+    const off = base.drawn.map((x, i) => [x, last.drawn[i]]).filter(([a, b]) => a !== b); if (off.length || last.drawn.length !== base.drawn.length) all.push(`after the way back the visitor's part draws otherwise than at first: ${brief(off.slice(0, 2))} (${base.drawn.length} pieces, now ${last.drawn.length})`);
+    for (const [r, s] of atFirst) { if (s === "" && how.get(r) === "first") continue; await tab(p, r); const n = await here(p, r); if (n !== s) say(r, `after Reset the panel shows ${brief(n)}, at first ${brief(s)}`); }
   } catch (e) {
     all.push(`stopped: ${String((e as Error).message).split("\n")[0]!.slice(0, 300)}`); if (dir) await p.screenshot({ path: `${dir}/stopped-${scene}-${width}.png` }).catch(() => {});
   } finally { await p.context().close().catch(() => {}); }
@@ -262,8 +273,21 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
   if (dir && !way.fault) appendFileSync(`${dir}/WALK-${width}.md`, [...lines, ...all.map(t => `RED   ${scene} ${width} the part: ${t}`)].join("\n") + "\n");
   return [...rows.filter(r => miss.get(r)!.length).map(r => `${scene} ${width} ${drawnName(r)}: ${miss.get(r)!.join(" | ")}`), ...all.map(t => `${scene} ${width} the part: ${t}`)];
 }
+const tell = (file: string, t: string) => { console.log(`${file}: ${t}`.slice(0, 900)); const d = picsDir(); if (d) appendFileSync(`${d}/${file}`, t + "\n"); };
+/** The editor's own Play: which buttons the tab offers, and what the part's words do for 5 s after the press. Told in PLAY.md, fails no row. */
+async function play(p: Ed, one: One, scene: string, width: number, r: Row) {
+  await tab(p, r); const find = `[...document.querySelectorAll("${panel} button,${panel} [role=button]")].filter(e=>e.checkVisibility()&&/play|preview|replay|\u25b6/i.test((e.innerText||"")+" "+(e.getAttribute("aria-label")||"")+" "+(e.title||"")))`;
+  const names = await js<string[]>(p, `${find}.map(e=>(e.innerText.trim()||e.getAttribute("aria-label")||e.title).replace(/\\s+/g," "))`); if (!names.length) return tell("PLAY.md", `${scene} ${width}: the tab Animation offers no Play or Preview`);
+  const read = async () => (await Promise.all(p.frames().map((f: any) => f.evaluate(`[...document.querySelectorAll('[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]')].map(e=>e.innerText.replace(/\\s+/g," ").trim().slice(0,60)).find(Boolean)??""`).catch(() => "")))).filter(Boolean).join(" || ");
+  const seen = [await read()]; await js(p, `${find}[0].click()`); for (const t = Date.now(); Date.now() - t < 5000;) { const x = await read(); if (x !== seen.at(-1)) seen.push(x); await p.waitForTimeout(40); }
+  tell("PLAY.md", `${scene} ${width}: offered ${brief(names)}; ${brief(names[0])} pressed, ${seen.length} different texts in 5 s: ${brief([...seen.slice(0, 5), seen.at(-1)])}`);
+}
 /** A Divider saved without ‘Line width’: the panel names no choice the page doesn't draw, not pressed, not in a list, not in words. */
-export async function namedWidth(p: Ed): Promise<string[]> {
+export async function namedWidth(p: Ed, w: World, one: One, again: () => Promise<unknown>): Promise<string[]> {
+  const out = (await named(p)).map(t => "nothing chosen at all: " + t), db = w.s.db as any, { id, json, part } = content(w, one), was = N(json), put = (j: string) => db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(j, id);
+  (part.props.dyn ??= {}).divider_look = { line: "thin" }; put(N(json)); await again(); out.push(...await named(p)); put(was); await again(); return out;
+}
+async function named(p: Ed): Promise<string[]> {
   const r = TABLE.divider!.find(x => x.id.endsWith("/line-width"))!; await tab(p, r);
   const named = await here(p, r), says = String(await here(p, r, `(()=>{const k=c.cloneNode(true);k.querySelectorAll("[data-insp-option],option,select").forEach(e=>e.remove());return k.textContent.replace(/\\s+/g," ")})()`));
   const v = await see(await canvasFrame(p) as never, r.m) as number[], drawn = v?.[0]! > .97 ? "Full" : v?.[0]! < .8 && Math.abs(v[1]!) < 2 ? "Short, centred" : "neither";

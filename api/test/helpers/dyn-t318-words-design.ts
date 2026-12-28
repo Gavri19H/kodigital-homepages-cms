@@ -41,8 +41,8 @@ const clear = (p: Ed) => js<Finding[]>(p, `(()=>{${PAGE}
   const out=[],bad=says=>out.push({rule:"Clear",says}),boxes="button,select,input,textarea,[role=switch]";
   for(const c of all("[data-insp-control]").filter(e=>!e.querySelector("[data-insp-control]"))){
     const box=all(boxes,c)[0]??all("label",c)[0];if(!box)continue;const id=c.dataset.inspControl,g=c.closest(".form-group")??c,b=rect(box);
-    const names=all("*",g).filter(e=>own(e)&&!e.closest("button,select,option,[data-insp-option]")).filter(e=>{const r=rect(e);return r.bottom<=b.top+3&&b.top-r.bottom<40||Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>4});
-    if(!names.some(e=>/[a-z]{3}/i.test(own(e))))bad(id+": no name above or beside its box; there stands "+JSON.stringify(clean(g).slice(0,60)))}
+    const names=all("label,legend,summary,.form-label",g).filter(e=>/[a-z]{3}/i.test(e.innerText)&&!e.closest("button,select,option,[data-insp-option]")).filter(e=>{const r=rect(e);return r.bottom<=b.top+3&&b.top-r.bottom<40||Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>4});
+    if(!names.length)bad(id+": no name above or beside its box; there stands "+JSON.stringify(clean(g).slice(0,60)))}
   return out})()`);
 const openTab = async (p: Ed, name: string) => { const b = vis(p, `[data-insp-tab-btn="${name}"]`).first(); if (await b.getAttribute("aria-selected") !== "true") await b.click(); await quiet(p); await toPanel(p); };
 /** Design faults of today's panel that the order's page doesn't name: written down, not red. */
@@ -70,7 +70,7 @@ export async function design(w: World, width: number): Promise<string[]> {
     };
     await own("One place", "a setting named twice", put("<label>Repeated</label><label>Repeated</label>"), gone, () => once(p));
     await own("Layout", "Save missing", `document.querySelector("#lg-section-save").style.setProperty("display","none","important")`, `document.querySelector("#lg-section-save").style.removeProperty("display")`, () => layout(p));
-    const name = `[...document.querySelectorAll('${panel} [data-insp-control="part-text/animation/words-appear"],${panel} [data-insp-control="part-text/animation/words-appear"] *')].flatMap(e=>[e.closest(".form-group")??e]).flatMap(g=>[...g.querySelectorAll("label,.form-label")])`;
+    const name = `[...document.querySelectorAll('${panel} label,${panel} .form-label,${panel} legend')].filter(e=>/^words appear/i.test(e.textContent.trim()))`;
     await own("Clear", "the name of ‘Words appear’ hidden", `${name}.forEach(e=>e.style.setProperty("visibility","hidden","important"))`, `${name}.forEach(e=>e.style.removeProperty("visibility"))`, () => clear(p));
   } catch (e) { errors.push(`design ${width} stopped: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
   return errors;
@@ -78,7 +78,7 @@ export async function design(w: World, width: number): Promise<string[]> {
 
 /* ---------- a Save that fails, and one with nothing to say: on a Divider with a line ---------- */
 const LINE = TABLE.divider!.find(r => r.id.endsWith("/line"))!, AT = "props.dyn.divider_look.line";
-const status = (p: Ed) => js<string>(p, `[...document.querySelectorAll("[data-insp-save-status],[data-studio-status]")].filter(e=>e.checkVisibility()).map(e=>e.innerText.replace(/\\s+/g," ").trim()).filter(Boolean).join(" / ")`);
+const status = (p: Ed) => js<string>(p, `[...new Set(document.body.innerText.split("\\n").map(t=>t.trim()).filter(t=>/^(Saved\\b|Not saved|Save not confirmed)/.test(t)))].join(" / ")`);
 export async function trial(w: World, width: number, kind: "refused" | "lost" | "offline"): Promise<string[]> {
   const one = w.parts.get("part-divider")!, out: string[] = [], bad = (t: string) => out.push(`${kind} ${width}: ${t}`); setUp(w, one, "divider");
   const start = flat(content(w, one).part), p = await openEditor(w.s, one, width), held = () => flat(content(w, one).part)[AT];
@@ -121,11 +121,13 @@ export async function still(w: World, width: number): Promise<string[]> {
   } catch (e) { out.push(`${width}: stopped: ${String(e).split("\n")[0]}`); } finally { await p.context().close().catch(() => {}); }
   return out;
 }
+/** Rows with a Reset in sight. */
+const LEAVE = ["background", "box-strength"];
 /** The table itself: a choice that is stored and changes nothing, and a value left behind after Reset, must both turn it red. */
 export async function faults(w: World, width: number): Promise<string[]> {
   const out: string[] = [];
-  for (const [fault, row, wanted] of [["no effect", "line", /visitor: wanted thin/], ["leftover", "line-width", /after Reset and save the store holds/]] as const) {
-    const says = (await walk(w, "divider", width, { rows: [row], fault })).find(t => wanted.test(t));
+  for (const [fault, row, wanted] of [["no effect", "line", /visitor: wanted thin/], ["leftover", "", /after Reset and save the store holds/]] as const) {
+    const says = (await (row ? walk(w, "divider", width, { rows: [row], fault }) : walk(w, "text", width, { rows: LEAVE, fault }))).find(t => wanted.test(t));
     if (says) noteBreak("Table", `divider ${width} ${fault}`, says.slice(0, 300)); else out.push(`${width}: the planted fault stayed unnoticed: ${fault}`);
   }
   return out;
