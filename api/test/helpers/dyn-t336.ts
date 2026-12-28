@@ -182,6 +182,7 @@ const probe = (c: Colour, q: string, visitor: boolean) => `(()=>{
       if (!b.height) { top-=half; bottom+=half; }
     }
     const clips = v => ['hidden','clip','scroll','auto'].includes(v);
+    let scaleX = 1, scaleY = 1;
     for (let item=e; item;) {
       const win = item.ownerDocument.defaultView;
       for (let a=item.parentElement; a && a!==item.ownerDocument.documentElement; a=a.parentElement) {
@@ -200,13 +201,17 @@ const probe = (c: Colour, q: string, visitor: boolean) => `(()=>{
       // Map the clipped canvas box into the editor, including preview scaling.
       const frame = item.getBoundingClientRect();
       const sx = frame.width/item.offsetWidth, sy = frame.height/item.offsetHeight;
+      scaleX *= sx; scaleY *= sy;
       const x = frame.left + item.clientLeft*sx, y = frame.top + item.clientTop*sy;
       left=x+left*sx; right=x+right*sx; top=y+top*sy; bottom=y+bottom*sy;
     }
-    const w = right-left, h = bottom-top;
+    // Convert only the surviving rectangle back to page pixels.
+    const w = scaleX>0 ? Math.max(0,right-left)/scaleX : 0;
+    const h = scaleY>0 ? Math.max(0,bottom-top)/scaleY : 0;
     const thin = paint==='stroke' || paint.startsWith('border-') || part==='loading-steps';
     if (w>0 && h>0 && (thin ? Math.max(w,h) : Math.min(w,h))>=4) return true;
-    problems.push('drawn, but cut off: nobody sees it');
+    problems.push((w>0 && h>0 ? 'too small (minimum 4 px)' : 'drawn, but cut off') +
+      ': visible size '+w+' x '+h+' page px for '+selector);
     return false;
   };
   const owner = document.querySelector('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]');
@@ -251,7 +256,7 @@ const probe = (c: Colour, q: string, visitor: boolean) => `(()=>{
       problems.push('wrong answer selected '+card.dataset.lgChoice);
     (card && !card.matches(selected) ? other : hit).push(paint(e));
   }
-  if (!hit.length) problems.push('nothing of it is drawn: '+selector);
+  if (!hit.length && !problems.length) problems.push('nothing of it is drawn: '+selector);
   if (press && (hit.length!==1 || other.length!==1)) problems.push('need one picked and one unpicked');
   if (part==='checkout' && (!nodes.some(e=>e.matches('[data-l9-save]')) || !nodes.some(e=>e.closest('[data-l9-discount]'))))
     problems.push('need both discount amount and saving');
