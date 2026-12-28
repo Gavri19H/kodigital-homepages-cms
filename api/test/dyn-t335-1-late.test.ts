@@ -96,11 +96,11 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
     try {
       await choose(p, "h", "Large"); await look(p, one, width); await save(p);
       const at = (o: any) => N(o.content_json.components.slice(1, 5).map((c: unknown) => heights(c)));
-      const was = await stored(w, one), before = await seen(w, one, width), next = was.content_json.components.at(-1).question_id as string;
+      const was = await stored(w, one), before = await seen(w, one, width), button = (o: any) => o.content_json.components.find((c: any) => c.type === "ContinueButton"), next = button(was).question_id as string; // the text after it has no Height
       if (!heights(was.content_json.components[1]).length) throw Error("no height stored on the name boxes " + at(was));
       await style(p, next); await pull(p, { ...one, entry: "part-button", q: next }, width, next); await save(p);
       const is = await stored(w, one), after = await seen(w, one, width);
-      if (!heights(is.content_json.components.at(-1)).some(x => !N(was).includes(x) && /\d+(px)?"?$/.test(x))) red.push("the drag elsewhere was not stored " + N(heights(is.content_json.components.at(-1))));
+      if (!heights(button(is)).some(x => !N(was).includes(x) && /\d+(px)?"?$/.test(x))) red.push("the drag elsewhere was not stored " + N(heights(button(is))));
       if (at(was) !== at(is)) red.push("the stored heights changed " + at(was) + " " + at(is));
       if (!near(before.height, after.height)) red.push(`the name box was ${before.height}, is ${after.height}`);
     } finally { await p.context().close(); }
