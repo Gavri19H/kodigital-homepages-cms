@@ -306,7 +306,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     }
     // A gap has no line, and a dropdown with a search box stands inside a box of its own.
     if (node.type === "Spacer" && node.props?.variant !== "line" || node.type === "SearchableDropdownQuestion" && entry === "part-dropdown") return;
-    if (!["part-car", "part-contact", "part-sticky"].includes(entry)) return outer[entry];
+    // Car and Contact are boxes around their fields: a start in a field's look never plays, so they keep it in the part's own setting too.
+    if (entry !== "part-sticky") return outer[entry];
     return timingId === node.question_id && timingRole || drawn[entry]?.kinds[node.props?.role || "heading"]
       || roles[entry]?.find(r => !["slot", "field_label", "error_text", "pinned_bar", "chart_label"].includes(r.role))?.role;
   }
