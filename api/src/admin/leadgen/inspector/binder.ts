@@ -225,7 +225,7 @@ function collectEdits(
         return item.option === value && item.stored === stored.read(loaded, path!);
       }))) ||
       (value === "" && binding.number && !binding.valueMap)) {
-      value = undefined;
+      value = binding.number ? 0 : undefined;
     } else if (binding.valueMap && !(binding.colour === "theme-role" && typeof value === "string" && /^own_[0-9a-f]{6}$/i.test(value))) {
       var entry = binding.valueMap.find(function (item) { return item.option === value; });
       if (!entry || entry.stored === undefined) return;
