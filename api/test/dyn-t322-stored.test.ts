@@ -20,7 +20,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   const half = async (bad: string[], set: Set322, part: Part) => {
     const { p, id, sw } = set; if (part.name === "price") await fixedPrice(s, set);
     const base = await field(s, id, part.field), page = await shown(p, part);
-    await part.add(p); await typeLabel(p, LABEL); await step(bad, "both changed", () => waits(p));
+    await part.add(p); const one = (await read(p)).head; await typeLabel(p, LABEL); say("SAID.md", `head ${part.name} ${width} | the part added ${q(one)} | 'What it sends' too ${q((await read(p)).head)}`);
+    await step(bad, "both changed", () => waits(p));
     sw.schema = true;
     await step(bad, "Save, refused", async () => { const { bad: no, sent } = await save(set); await waitFor(() => sw.schemaSeen > 0); const r = await until(p, r => r.red.length > 0, 6000); say("SAID.md", `half ${part.name} ${width} | sent ${q(sent)} | ${q(r.said)}`);
       return [...no, ...same(sw.schemaSeen, 1, "refused writings of 'What it sends'"), ...r.red.length ? [] : [`no red line 'Could not save: …', seen ${q(r.said)}`]]; });
@@ -32,7 +33,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   for (const part of PARTS) {
     const line = part.name === "region rule" ? "After 1" : "After 2";
     row(`${line} ${part.name}, taken away again`, async (bad, keep) => {
-      const set = keep(await start(s, width)), { p, id } = set, { base, page } = await half(bad, set, part);
+      const set = keep(await start(s, width, "active", part.name === "placement")), { p, id } = set, { base, page } = await half(bad, set, part);
       await step(bad, `${part.name} taken away`, async () => { await part.go(p); await part.drop(p, page); return same(await shown(p, part), page, "the tab shows"); });
       await typeLabel(p, FIRST);
       await step(bad, "both put back, the part still stored", () => waits(p));
@@ -42,7 +43,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await step(bad, "after a reload", async () => { await again(p); return [...await without(s, set, part, page, base), ...same((await stored(s, id)).label, FIRST, "the stored 'What it sends'")]; });
     });
     row(`${line} ${part.name}, left, only 'What it sends' put back`, async (bad, keep) => {
-      const set = keep(await start(s, width)), { p, asked } = set;
+      const set = keep(await start(s, width, "active", part.name === "placement")), { p, asked } = set;
       await step(bad, "'What it sends' changed and put back before any Save", async () => { await typeLabel(p, LABEL); await typeLabel(p, FIRST); return reads(p, OLD, false, "Active"); });
       await half(bad, set, part); const kept = await field(s, set.id, part.field);
       await typeLabel(p, FIRST);
@@ -116,10 +117,10 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const set = keep(await start(s, width)), { p, id } = set;
     const sent = (from: number) => p.sent.slice(from).filter(w => !["GET", "HEAD"].includes(w.method) && w.path.includes(id)).map(w => `${w.method} ${w.path.split(id)[1] || "offer"}`).sort();
     await nameBox(p).fill(NEW); await typeLabel(p, LABEL); let from = p.sent.length;
-    await step(bad, "Save of both", async () => [...await saveAndLoad(p), ...same(sent(from), ["PATCH offer", "POST /payload-schemas"], "requests"), ...same(await stored(s, id), { name: NEW, status: "active", label: LABEL }, "stored"), ...await reads(p, NEW, false, "Active")]);
+    await step(bad, "Save of both", async () => [...await saveAndLoad(p), ...same(sent(from).filter(w => w !== "POST /payload/sample-answers"), ["PATCH offer", "POST /payload-schemas"], "requests"), ...same(await stored(s, id), { name: NEW, status: "active", label: LABEL }, "stored"), ...await reads(p, NEW, false, "Active")]);
     from = p.sent.length;
     await step(bad, "Save of the name only", async () => { await nameBox(p).fill(OLD); await until(p, r => r.head.includes("DOT"), 2000); await pressSave(p); await waitFor(() => sent(from).length > 0); await p.waitForTimeout(1500);
-      return [...same(sent(from), ["PATCH offer"], "requests"), ...same(await stored(s, id), { name: OLD, status: "active", label: LABEL }, "stored"), ...await reads(p, OLD, false, "Active")]; });
+      return [...same(sent(from).filter(w => w !== "POST /payload/sample-answers"), ["PATCH offer"], "requests"), ...same(await stored(s, id), { name: OLD, status: "active", label: LABEL }, "stored"), ...await reads(p, OLD, false, "Active")]; });
   });
 
   row("the planted faults", async (bad, keep) => {

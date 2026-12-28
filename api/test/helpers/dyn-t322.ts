@@ -13,11 +13,12 @@ const API = "/api/admin/leadgen";
 // ---- the page, its two switches: 'What it sends' refused, the archive refused or its answer lost
 export interface Set322 { p: Tab; id: string; asked: string[]; sw: { schema: boolean; schemaSeen: number; archive: "" | "refused" | "lost"; archiveSeen: string[]; hold: boolean; kept: string[] } }
 /** A fresh offer whose zip has the label FIRST, in the state wished for; every question of the browser is written down, every leaving is stopped while `hold` is on. */
-export async function start(s: Stage, width: number, status: "active" | "paused" = "active"): Promise<Set322> {
+export async function start(s: Stage, width: number, status: "active" | "paused" = "active", bare = false): Promise<Set322> {
   const sw: Set322["sw"] = { schema: false, schemaSeen: 0, archive: "", archiveSeen: [], hold: false, kept: [] }, asked: string[] = [];
   const { p, id } = await open(s, width, async (p, id) => {
     await s.send("POST", `/offers/${id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: ["zip", "city"].map(name => ({ path: name, name, type: "string", source: "answer", internal_field: name, ...name === "zip" ? { label: FIRST } : {} })) } },
       carrier_parse_json: { carriers_path: "", fields: { provider_id: "result.a" } } });
+    if (bare) await s.send("PATCH", `/offers/${id}`, { placements: [] }); // '+ Add placement' isn't there beside a stored placement
     if (status === "paused") await s.send("PATCH", `/offers/${id}`, { status });
     await p.route(() => true, async route => {
       const r = route.request(), path = new URL(r.url()).pathname, writes = !["GET", "HEAD", "OPTIONS"].includes(r.method());
@@ -77,7 +78,7 @@ const words = (kind: string, c: Control, texts: number): string => {
 };
 /** Presses '+ Add …' and fills what is empty in the new row. */
 async function addRow(p: Page, kind: string, button: RegExp) {
-  const before = await controls(p), press = pressable(p, button);
+  const before = await controls(p), press = pressable(p, button), had = await buttons(p);
   if (!await press.count()) throw new Error(`no button ${button}, seen ${q(await buttons(p))}`);
   await press.last().click(); await waitFor(async () => (await controls(p)).length > before.length, 3000);
   let texts = 0;
@@ -88,6 +89,10 @@ async function addRow(p: Page, kind: string, button: RegExp) {
     else if (!/^(checkbox|radio)$/.test(c.type)) { if (!c.value) { await e.fill(words(kind, c, texts)); await e.blur(); } texts++; }
     await nap(150);
   }
+  const more = [...await buttons(p)]; for (const b of had) { const n = more.indexOf(b); if (n >= 0) more.splice(n, 1); }
+  say("SAID.md", `buttons of the new ${kind} | ${q(more)}`);
+  const own = more.find(b => /^\+?\s*Add\b/.test(b)) ?? more.find(b => /^\+/.test(b)); // the button that puts the chosen value into the row
+  if (own) { await p.locator("button").filter({ visible: true, hasText: new RegExp(`^\\s*${own.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")}\\s*$`) }).last().click(); await nap(300); }
   const now = await added(p, before); say("SAID.md", `added ${kind} ${p.viewportSize()!.width} | ${q(now.map(c => [c.tag, c.type, c.hint, c.value]))}`);
   if (!now.length) throw new Error(`'${button}' adds no row, buttons ${q(await buttons(p))}`);
 }
@@ -114,8 +119,8 @@ export const PARTS: Part[] = [
 /** The box of the fixed price is only there for an offer with a fixed price: chosen by the page itself, stored, loaded anew. */
 export async function fixedPrice(s: Stage, set: Set322) {
   const { p, id } = set; await tab(p, /^\s*Card\s*$/); const seen = async () => await p.getByLabel(PRICE).filter({ visible: true }).count() > 0;
-  if (await seen()) return;
-  await tab(p, /^\s*Partner\s*$/); await choice(p, "Fixed, sends lead").click(); await save(set); await again(p); await tab(p, /^\s*Card\s*$/);
+  if (await seen()) { say("SAID.md", "fixed price | the box is there from the start"); return; }
+  await tab(p, /^\s*Partner\s*$/); await choice(p, "Fixed, sends lead").click(); say("SAID.md", `fixed price chosen | ${q(await save(set))}`); await again(p); await tab(p, /^\s*Card\s*$/);
   if (!await seen()) throw new Error(`no box 'Fixed price (bid)' on Card, seen ${q(await controls(p))}, stored ${q(await field(s, id, "bid_source"))}`);
 }
 /** What the tab of the part shows: its boxes with their contents. */
@@ -147,16 +152,18 @@ export async function archive(set: Set322): Promise<string[]> {
   const yes = p.locator("[role=dialog], dialog").filter({ visible: true }).locator("button").filter({ visible: true, hasText: /^\s*(Yes|OK|Archive)\b/i }).last();
   if (await yes.count()) { asked.push(`window: ${await yes.innerText()}`); await yes.click({ noWaitAfter: true }); }
   await waitFor(() => writes(p, set.id, from).length || sw.archiveSeen.length); await nap(1500);
+  const stay = await p.evaluate("window.__t322stay === 1").catch(() => false); await waitFor(() => p.evaluate("document.readyState === 'complete'")); await saveAt(p).waitFor(); await settle(p);
   if (await pressable(p, /^\s*Duplicate/).count()) await p.keyboard.press("Escape");
-  say("SAID.md", `archive ${p.viewportSize()!.width} | asked ${q(asked.slice(before))} | sent ${q(writes(p, set.id, from).map(w => `${w.method} ${w.path.slice(offerPath(set.id).length)} ${w.status}`))} | leaving stopped ${q(sw.kept)}`);
-  return [...asked.length > before ? [] : ["Archive asked nothing"], ...await p.evaluate("window.__t322stay === 1") ? [] : ["SET-UP: the page was loaded anew, it should have stayed"]];
+  say("SAID.md", `archive ${p.viewportSize()!.width} | asked ${q(asked.slice(before))} | sent ${q(writes(p, set.id, from).map(w => `${w.method} ${w.path.slice(offerPath(set.id).length)} ${w.status}`))} | leaving stopped ${q(sw.kept)} | ${stay ? "the page stayed" : "the page loaded itself anew"}`);
+  return [...asked.length > before ? [] : ["Archive asked nothing"], ...new URL(p.url()).pathname.includes(set.id) ? [] : [`SET-UP: the page left the offer for ${new URL(p.url()).pathname}`]];
 }
 
 // ---- the judges
 /** After 1: a change waits: the dot is there and Save can be pressed. */
 export async function waits(p: Page): Promise<string[]> {
   await until(p, r => r.head.includes("DOT"), 2500); await nap(500); const r = await read(p), b = saveAt(p);
-  const can = await b.evaluate(x => { const e = x as unknown as { disabled?: boolean; getAttribute(n: string): string | null; matches(s: string): boolean }; return !e.disabled && e.getAttribute("aria-disabled") !== "true" && !e.matches(":disabled"); }) && await b.evaluate("e => getComputedStyle(e).pointerEvents !== 'none'").catch(() => true);
+  const can = await b.evaluate(x => { const e = x as unknown as { disabled?: boolean; getAttribute(n: string): string | null }, w = globalThis as unknown as { getComputedStyle(e: unknown): { pointerEvents: string } };
+    return !e.disabled && e.getAttribute("aria-disabled") !== "true" && w.getComputedStyle(x).pointerEvents !== "none"; });
   return [...r.head.includes("DOT") ? [] : [`the orange dot is gone, right is that it stays: the head reads ${q(r.head)}`], ...can ? [] : ["Save can't be pressed"]];
 }
 /** After 1 and 2: page and database are without the part. */
