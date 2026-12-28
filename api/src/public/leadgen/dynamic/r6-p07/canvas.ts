@@ -444,6 +444,8 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       "@keyframes studio-layout-rise{from{transform:translateY(var(--studio-rise))}}" +
       "@media(prefers-reduced-motion:reduce){[data-studio-layout-node]{animation:none!important;transition:none!important}}";
   }
+  // After the rules above: they decide the sizes that are measured here.
+  layCorners();
   return function () {
     cleanup.forEach(function (fn) { fn(); });
     added.forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
