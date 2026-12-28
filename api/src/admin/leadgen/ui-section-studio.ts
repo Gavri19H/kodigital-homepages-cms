@@ -16698,11 +16698,11 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       rowEl.appendChild(note);
     }
     clearChildren(note);
-    note.appendChild(document.createTextNode(byLabel
+    note.appendChild(document.createTextNode(${inspector ? "'Another choice already has this saved value.'" : `byLabel
       ? 'This label makes the saved value ' + now + ', which another choice already has \\u2014 the saved value stays ' +
         (committed === '' ? 'empty' : committed) + '. Change the label, or set the saved value by hand.'
       : 'Another choice already has the saved value ' + now + ' \\u2014 each choice needs its own' +
-        (committed === '' ? '.' : ', so ' + committed + ' was kept.')));
+        (committed === '' ? '.' : ', so ' + committed + ' was kept.')`}));
     // the refusal is no step of its own: it takes the refused edit back —
     // and whatever Redo held before that edit comes back too (review 4)
     var redoKept = typeof redoBeforePush !== 'undefined' ? redoBeforePush.slice() : [];

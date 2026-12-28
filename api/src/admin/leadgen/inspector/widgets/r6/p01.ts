@@ -356,6 +356,8 @@ const fieldsScript = String.raw`
           var draft = api.collect(api.studio.selected()).record;
           updateOther(draft, slot.input.checked);
           populateOtherEditor(draft);
+          // The first enable builds rows before the native editor has a saved list.
+          list.inspectorCollectFromSnapshot = true;
           if (list.inspectorSyncLegacyRows) list.inspectorSyncLegacyRows();
         });
       }

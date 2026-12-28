@@ -1174,11 +1174,11 @@ ${v2 ? `    paintBoxes();
     var list = view.list;
     list.textContent = '';
     var first = buttons.get(view.fields[0]) || list;
-    if (!quoteFor(first)) {
+${v2 ? `    quoteFor(first);` : `    if (!quoteFor(first)) {
       var note = document.createElement('p');
       note.textContent = 'Pick a quote above to see variable names';
       list.appendChild(note);
-    }
+    }`}
     Object.keys(view.spans).forEach(function (id) {
       var token = '{{v:' + id + '}}';
       var field = view.fields.find(function (el) { return el.value.indexOf(token) !== -1; });

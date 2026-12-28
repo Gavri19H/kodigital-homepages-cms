@@ -324,6 +324,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canva
   [data-card-usage-error]){
   font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36;background:#fff;border:1px solid #E4E8EF;border-radius:9px
 }
+body:has([data-builder-studio]) .studio-undo-toast{gap:8px}
 body:has([data-builder-studio]) :is(.studio-confirm>p,.studio-preview-controls>[data-preview-status],
   .studio-topbar .studio-usage-list:has(>p+button)>p){font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36}
 body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canvas-preview-error,.studio-undo-toast,
@@ -448,6 +449,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.
   padding-bottom:12px;border-bottom:1px solid var(--a-line)
 }
 [data-builder-studio] .lg-choice-row>[data-choice-cell=label]{grid-column:1/-1}
+[data-builder-studio] .lg-choice-row>[data-choice-duplicate-note]{grid-column:1/-1}
 [data-builder-studio] .lg-choice-row>[data-choice-cell=emoji]{grid-area:2/2;z-index:1}
 [data-builder-studio] .lg-choice-row>.studio-choice-reorder{grid-area:2/3;z-index:1;display:flex;gap:4px}
 [data-builder-studio] .lg-choice-row :is(.studio-choice-reorder button,[data-emoji-picker]){

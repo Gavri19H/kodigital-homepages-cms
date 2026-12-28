@@ -124,6 +124,7 @@ export const inspectorLayoutScript = `(function () {
       'When the answers on this screen are valid': 'With valid answers',
       'Street, then city · state · ZIP': 'Street first',
       'Fill in one by one': 'One by one',
+      '— not mapped —':'Not mapped',
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
       'No default — the visitor picks':'No default',
       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
@@ -192,13 +193,13 @@ export const inspectorLayoutScript = `(function () {
       }
       var several = owner && ['part-story/style/shows-progress-with','part-story/action/visitor-can','part-timer/content/show',
         'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
-      if (group.matches('[data-insp-several]') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
+      if (group.matches('[data-insp-several],:has(>[data-m06-answer])') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
         mirror(group, list, false);
         group.removeAttribute('data-insp-form');
         if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
         list.forEach(function (b) {
           var word = choiceText(b);
-          if (Object.hasOwn(listNames,word) && !b.children.length && b.textContent !== listNames[word]) b.textContent = listNames[word];
+          if (!b.matches('[data-m06-answer]') && Object.hasOwn(listNames,word) && !b.children.length && b.textContent !== listNames[word]) b.textContent = listNames[word];
           if (b.getAttribute('role') !== 'switch') b.setAttribute('role', 'switch');
           if (b.getAttribute('aria-checked') !== b.getAttribute('aria-pressed')) b.setAttribute('aria-checked', b.getAttribute('aria-pressed'));
         });
@@ -504,6 +505,13 @@ export const inspectorLayoutScript = `(function () {
       }
     }
     var wordsFor = {
+      'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
+      'This section is not in a funnel yet. Add it to a funnel to choose a pop-up.':'Add this section to a funnel first.',
+      'This section is not in a funnel yet. Add it to a funnel to choose a screen.':'Add this section to a funnel first.',
+      'Could not load the pop-ups. The saved choice is kept.':'Not loaded, choice kept. Reload the page.',
+      'Could not load the screens. The saved choice is kept.':'Not loaded, choice kept. Reload the page.',
+      'Only on funnels that run on the newer page engine. A funnel using this screen runs on the older one.':'Off while an older funnel uses this screen.',
+      'Could not check which page engine this screen’s funnels run on, so this setting is hidden.':'Could not check funnels. Reload the page.',
       'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
       'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap',
       'Gap between items (seconds)':'Gap', 'Show at most (items)':'Show at most',
@@ -714,7 +722,7 @@ export const inspectorLayoutScript = `(function () {
           link.href = url;
         }
       });
-      entry.querySelectorAll('[data-p10-rating-variable]').forEach(function (select) {
+      entry.querySelectorAll('[data-p10-rating-variable],[data-insp-control$="/pre-picked-answer"]:not([data-insp-control^=part-yes-no]) select').forEach(function (select) {
         if (!select.hasAttribute('data-entry-list')) select.setAttribute('data-entry-list','');
       });
       var small = entry.querySelector('[data-insp-control="part-highlight/content/small-line"] input');
