@@ -1529,6 +1529,7 @@ const binaryWidget: InspectorWidgetDef = {
       label.className = 'l2-tick-label';
       label.setAttribute('data-binary-consent-preview', '');
       label.style.cssText = 'display:flex;align-items:center;grid-column:1/-1;gap:.5em';
+      if (yes.closest('[data-lg-height-shown]') && yes.style.minHeight) label.style.cssText += ';box-sizing:border-box;min-height:' + yes.style.minHeight;
       var box = doc.createElement('input');
       box.type = 'checkbox';
       box.setAttribute('data-l2-tick', '');
