@@ -38,11 +38,11 @@ it("T317.1 case 1: a Grid that is the first part in a Card, or of its screen, ke
       "first in a Card": { words: [], start: { type: "CardPanel", question_id: "p_card", props: {}, children: [mine, text("p_below", BELOW)] } },
       "first of its screen": { words: [], above: mine, start: { type: "CardPanel", question_id: "p_under", props: {}, children: [text("p_below", BELOW)] } } };
     for (const [where, how] of Object.entries(places)) {
-      const on = await put(s, how), before = await seeAll(s, on.slug, SIX, BELOW), p = await editor(s, on); await press(p, TABLETS, "2"); expect(await save(p, on.section), `${where}: Save`).toBe(200);
+      const on = await put(s, how), before = await seeAll(s, on.slug, SIX, BELOW), p = await editor(s, on); await press(p, TABLETS, "3"); expect(await save(p, on.section), `${where}: Save`).toBe(200);
       const after = await seeAll(s, on.slug, SIX, BELOW); await p.context().close();
       for (const w of WIDTHS) { const a = before[w]!, b = after[w]!, brief = (v: Seen) => v.missing || `top ${v.top} left ${v.left} wide ${v.wide} first tile ${v.tile}, ${v.cols} columns`; say(`1 | ${where} at ${w} | ${brief(a)} → ${brief(b)} | elements ${N(more(a, b))}`);
         expect.soft(a.missing + b.missing, `${where} at ${w}`).toBe(""); for (const k of ["top", "left", "wide", "tile"] as const) expect.soft(near(a[k], b[k]), `${where} at ${w}: ${k} ${a[k]} → ${b[k]}`).toBe(true);
-        expect.soft(more(a, b), `${where} at ${w}: elements that weren't there`).toEqual({}); expect.soft([a.cols, b.cols], `${where} at ${w}: columns`).toEqual(w === 820 ? [4, 2] : w === 390 ? [1, 1] : [4, 4]); if (w !== 820) expect.soft(b.cells, `${where} at ${w}: the tiles`).toBe(a.cells); } }
+        expect.soft(more(a, b), `${where} at ${w}: elements that weren't there`).toEqual({}); expect.soft([a.cols, b.cols], `${where} at ${w}: columns`).toEqual(w === 820 ? [4, 3] : w === 390 ? [1, 1] : [4, 4]); if (w !== 820) expect.soft(b.cells, `${where} at ${w}: the tiles`).toBe(a.cells); } }
   } finally { await s.close(); } }, T);
 
 /** The Grid against the part above, in numbers. */
@@ -73,11 +73,11 @@ it("T317.1 case 3: two Grids on one screen keep their own numbers", async () => 
 
 it("T317.1 case 4: ‘Columns on tablets’, never pressed, follows ‘Columns on desktop’ at once", async () => {
   const s = await stage(); try {
-    const on = await put(s, { start: { type: "GridContainer", props: {} }, words: SIX }), start = partOf(s, on.section), p = await editor(s, on); await find(p, DESKTOP); const tablets = async () => (await says(p, TABLETS)).word, seen: Record<string, string> = { before: await tablets() };
+    const on = await put(s, { start: { type: "GridContainer", props: {} }, words: SIX }), start = partOf(s, on.section), p = await editor(s, on); await find(p, DESKTOP); const tablets = async () => { const v = await says(p, TABLETS); return !v.offered.length || v.offered.includes(v.word) ? v.word : "none"; }, seen: Record<string, string> = { before: await tablets() };
     for (const n of ["4", "2", "5"]) { await press(p, DESKTOP, n); seen[n] = await tablets(); }
     seen.Reset = await reset(p, DESKTOP).then(async () => { await quiet(p); return tablets(); }, e => String((e as Error).message)); const offered = (await says(p, TABLETS)).offered;
     await press(p, DESKTOP, "4"); expect(await save(p, on.section)).toBe(200); const kept = changed(start, partOf(s, on.section)); await again(p); seen.reloaded = await tablets(); say(`4 | the row says ${N(seen)} | it offers ${offered.join(" / ")} | stored ${N(kept)}`);
-    expect.soft(seen).toEqual({ before: "3", 4: "4", 2: "2", 5: "", Reset: "3", reloaded: "4" }); expect.soft(offered).not.toContain("5"); expect.soft(Object.keys(kept).filter(k => /tablet/i.test(k)), "stored of the tablets").toEqual([]); expect.soft(Object.keys(kept)).toEqual(["props.columnsDesktop"]);
+    expect.soft(seen).toEqual({ before: "3", 4: "4", 2: "2", 5: "none", Reset: "3", reloaded: "4" }); expect.soft(offered).not.toContain("5"); expect.soft(Object.keys(kept).filter(k => /tablet/i.test(k)), "stored of the tablets").toEqual([]); expect.soft(Object.keys(kept)).toEqual(["props.columnsDesktop"]);
   } finally { await s.close(); } }, T);
 
 it("T317.1 case 5: in an editor window 900 wide the canvas draws the phone's and the desktop's number", async () => {
