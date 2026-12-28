@@ -2173,7 +2173,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   }
 }
 /* T148 — saved product offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-modal,#lg-offer-editor [data-insp-tab]:where(:not([data-insp-tab=Partner],[data-insp-tab=Request])),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab]{max-width:540px}
@@ -2256,6 +2256,65 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
     & .builder-more{margin:0;&>summary{margin:0;overflow:hidden;font-weight:400;color:inherit;&>span{max-width:calc(100% - 15px)}}}
     & .builder-more>div{box-sizing:border-box;width:100cqw;margin:4px 0 0 calc(-6px - var(--plan) - var(--id));padding:0 6px;white-space:normal;overflow-wrap:anywhere;cursor:auto;&>p{margin:0;font:inherit;color:inherit}}
   }
+
+/* T356 — embedded offer controls */
+[data-builder] #lg-offer-editor [data-insp-tab]:not([data-insp-tab=Partner],[data-insp-tab=Request]){
+  &:not([data-insp-tab=List]) .lg-insp-control{max-width:540px}
+  & .lg-offer-chip-group{flex-wrap:wrap;overflow:visible;gap:3px;font-size:11px;color:var(--a-muted)}
+  & .lg-offer-chip-group b{min-width:100px;font-weight:600;white-space:nowrap}
+  & .lg-offer-chip-group a{padding:5px 9px;max-width:100%;overflow-wrap:anywhere}
+  & .lg-offer-chip-group a[aria-current]{background:var(--a-navy);color:white}
+  & .lg-insp-control:has(.leadgen-offers-list){overflow-x:auto}
+  @media(max-width:960px){& .leadgen-offers-list{min-width:960px}}
+  & .leadgen-offers-list td{overflow-wrap:normal}
+  & .lg-insp-group[open]>summary{margin-bottom:9px}
+  & [data-insp-control$="/daily-cap"]:has(input:not(:checked)) ~ [data-insp-control$="/count"]{display:none}
+  & #lg-pb-tree{max-height:240px;padding:2px}
+  & .lg-pb-node{gap:4px;font-size:11.5px;white-space:nowrap}
+  & .lg-pb-selected{background:var(--a-tint);outline-color:var(--a-navy)}
+  & .lg-pb-children{margin-left:6px;padding-left:3px}
+  & .lg-pb-node-label{display:block;flex:1 1 30px;min-width:0;padding-inline:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+  & .lg-pb-path-tail{display:none}
+  & .lg-pb-node:is(:hover,.lg-pb-selected,:focus-within)+.lg-pb-path-tail{display:block;padding:3px 5px;white-space:normal;overflow-wrap:anywhere;font:400 10.5px var(--a-font)}
+  & .lg-pb-badge{white-space:nowrap;flex:none;padding:0 4px}
+  & .lg-pb-caret[disabled]{display:none}
+  & .lg-pb-node-actions{flex:none}
+  & :is(.lg-pb-node-actions button,#lg-link-reply-values .macro-chip,#lg-test-chips .macro-chip){min-width:0;min-height:0;padding:5px;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  & :is(#lg-link-reply-values,#lg-test-chips) .macro-chip{padding-inline:12px}
+  @media(max-width:540px){
+    & .lg-pb-node{gap:3px;padding-inline:1px}
+    & .lg-pb-icon{min-width:0;padding-inline:1px}
+    & .lg-pb-badge{padding-inline:1px}
+    & :is(.lg-pb-badge-mapped,.lg-pb-badge-note){border-inline:0}
+    & .lg-pb-children{margin-left:3px;padding-left:1px}
+    & .lg-pb-editor-actions,& .lg-insp-buttons:has([data-insp-action=p17-offer-schema]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    & [data-insp-action=p17-offer-schema]:first-child{grid-column:1/-1}
+  }
+  & .lg-pb-badge-mapped{color:#1F8A5B;background:#E3F4EC;border-color:#E3F4EC}
+  & .lg-pb-badge-note{color:#8A5A00;background:#FBF1DC;border-color:transparent}
+  & .lg-pb-badge-error{color:#C0392B;background:white;border-color:#E4E8EF}
+  & #lg-pb-editor details p[class="form-help"]:not([hidden],[data-pb-freetext-note],[data-pb-valuemap-empty],[data-pb-date-invalid-note],[data-pb-outputformat-invalid-note],[data-pb-outputformat-type-note],[data-pb-default-loose],[data-pb-fallback-loose],:has(.lg-pb-chip)){display:none}
+  & #lg-pb-editor [data-pb-panel]{margin-top:9px}
+  & .lg-pb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  & :is(.lg-pb-grid,.lg-pb-grid-2)>*{min-width:0}
+  & textarea.form-textarea{width:100%;padding:6px 8px;border-radius:7px;font:400 11.5px/1.4 var(--a-font)}
+  & [data-pb-open-test],& fieldset:has(#lg-cap-fallback-search) legend{display:none}
+  & .card:has(>#lg-region-rows)>.card-header,& [data-region-scope-help],& [data-region-order-help]{display:none}
+  & [data-pb-answer-mapped] .alert-warning{padding:5px 8px;background:#FBF1DC;color:#8A5A00;font-size:11.5px}
+  & .lg-pb-issue{overflow-wrap:anywhere;font-size:11.5px}
+  & [data-insp-action="p17-offer-test-visit"]{background:white;color:var(--a-navy);border-color:var(--a-line)}
+  & [data-insp-control$="/test/run"]>.form-label,& [data-test-env-help]+.form-help{display:none}
+  & .toolbar-search>label{display:block;margin:0 0 3px;font:600 10.5px/1.45 var(--a-font);text-transform:none;letter-spacing:normal}
+  & #lg-test-results>.form-label{margin-top:9px}
+  & .lg-test-grid>*{min-width:0}
+  & #lg-test-chips{gap:4px}
+  & #lg-test-chips .macro-chip{overflow-wrap:anywhere}
+}
+[data-builder] #lg-offer-modal{
+  & [data-placement-remove]{flex:none;white-space:nowrap}
+  & #lg-offer-modal-status:empty{display:none}
+  & #lg-offer-form>fieldset{margin-bottom:9px}
+  & .lg-mode-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 
 /* T294 — lead offer, Facebook click event */
@@ -2275,7 +2334,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 }
 
 /* T292 — lead offer, Card before its fold */
-[data-builder] #lg-offer-editor [data-insp-tab=Card]>.lg-insp-control{
+[data-builder] :is(#lg-offer-editor [data-insp-tab=Card]>.lg-insp-control,#lg-test-results){
   max-width:540px;margin:9px 0 0;
   &[data-insp-control$="/insert-a-value-into-the-link"]>.form-label{display:none}
   & #lg-link-values-label{display:block}
@@ -2286,14 +2345,14 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 }
 
 /* T288 — lead offer, Partner, the open settings */
-[data-builder] #lg-offer-editor [data-insp-tab=Partner]>.lg-insp-control{
+[data-builder] :is(#lg-offer-editor [data-insp-tab=Partner]>.lg-insp-control,#lg-offer-form){
   max-width:540px;margin:9px 0 0;
   & fieldset{margin:0}
   & fieldset:has([name=auction_mode]){display:flex;flex-wrap:wrap;gap:0}
   & label:has([name=auction_mode]){flex:1 1 auto;justify-content:center;margin:0;padding:3px 2px;border-color:var(--a-line);border-left-color:#EEF1F6;border-right-width:0;border-radius:0;color:var(--a-muted);font:600 10.5px/16.8px var(--a-font);white-space:nowrap}
   & label:has([name=auction_mode])::after{content:none}
   & legend+label:has([name=auction_mode]){border-left-color:var(--a-line);border-radius:7px 0 0 7px}
-  & label:has(#lg-edit-mode-2){border-right-width:1px;border-radius:0 7px 7px 0}
+  & label:has(#lg-edit-mode-2,#lg-offer-mode-2){border-right-width:1px;border-radius:0 7px 7px 0}
   & label:has([name=auction_mode]:checked){color:white}
   & [data-placement-remove]{color:#C0392B}
   & .lg-placement-row{flex-wrap:wrap}

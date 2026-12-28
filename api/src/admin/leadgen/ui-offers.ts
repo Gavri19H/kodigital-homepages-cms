@@ -649,10 +649,13 @@ function renderOffersTable(props: OffersPageProps, builder = false): string {
 // §10.1 Create-Offer modal
 // ---------------------------------------------------------------------------
 
-function renderModeRadios(idPrefix: string): string {
+function renderModeRadios(idPrefix: string, native: boolean): string {
+  const short = ["Fixed price", "Fixed, sends lead", "Asks partner"];
   return OFFER_MODES.map(
     (mode, index) =>
-      `<label class="form-label lg-radio" for="${idPrefix}-${index}" data-old-label="${escapeHtml(mode.oldLabel)}"><input id="${idPrefix}-${index}" type="radio" name="auction_mode" value="${mode.value}" required aria-required="true" /> ${escapeHtml(mode.label)}</label>`,
+      `<label class="form-label lg-radio" for="${idPrefix}-${index}" data-old-label="${escapeHtml(mode.oldLabel)}"><input id="${idPrefix}-${index}" type="radio" name="auction_mode" value="${mode.value}" required aria-required="true" /> ${native
+        ? `<span aria-hidden="true">${short[index]}</span><span class="lg-mode-description">${escapeHtml(mode.label)}</span>`
+        : escapeHtml(mode.label)}</label>`,
   ).join("");
 }
 
@@ -707,8 +710,8 @@ function renderCreateOfferModal(native = false): string {
         ${fieldError("placements")}
       </fieldset>
       <fieldset class="form-group">
-        <legend data-old-label="Auction mode *" class="form-label">How it gets a price *</legend>
-        ${renderModeRadios("lg-offer-mode")}
+        <legend data-old-label="Auction mode *" class="form-label">${native ? "Price *" : "How it gets a price *"}</legend>
+        ${renderModeRadios("lg-offer-mode", native)}
         ${fieldError("auction_mode")}
       </fieldset>
       <div id="lg-offer-static-conditional" hidden>
@@ -3978,8 +3981,8 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
     activeSchema: data.activeSchema,
     schemasCount: data.schemasCount,
     loadError: data.schemasError,
-  })}
-  ${renderTestPanel(o, data.activeSchema)}
+  }, !!native)}
+  ${renderTestPanel(o, data.activeSchema, !!native)}
   ${renderAnalyticsPanel(data.analytics, data.analyticsError, data.timeframe)}
 </div>${native ? native.list : ""}`;
   return leadgenPageShell({
