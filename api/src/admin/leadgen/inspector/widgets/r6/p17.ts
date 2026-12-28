@@ -611,7 +611,27 @@ const fieldScript = String.raw`
   // Replace / Remove write (the page's own writeKey reads each row's data-l8-key when clicked). The set's own key is
   // "<mode>_<shared name>"; with none saved the checkout uses the shared key, and the row says so. Never the mode.
   function p17KeySetStatus(info) {
-    return info.last4 ? 'Set \u00b7 ends in ' + info.last4 + ' \u00b7 updated ' + info.updated_at : 'Set';
+    return info.last4 ? ' \u00b7 ends in ' + info.last4 : '';
+  }
+  // One line; the date is its title and opens under it on a tap, Enter or Space.
+  function p17KeySetShow(status, own, shared) {
+    var info = own || shared;
+    status.setAttribute('role', 'status');
+    if (!info) { if (status.textContent !== 'Not set') status.textContent = 'Not set'; return; }
+    var text = (own ? 'Set' : 'Shared key') + p17KeySetStatus(info);
+    var date = info.updated_at ? 'Updated ' + info.updated_at : '';
+    var line = status.querySelector('summary');
+    if (line && line.textContent === text && line.title === date) return;
+    status.textContent = date ? '' : text;
+    if (!date) return;
+    var more = document.createElement('details');
+    more.className = 'builder-more';
+    line = document.createElement('summary');
+    line.textContent = text;
+    line.title = date;
+    more.appendChild(line);
+    more.appendChild(document.createTextNode(date));
+    status.appendChild(more);
   }
   function p17KeySet(mode, offerId) {
     var keys = document.querySelector('[data-l8-keys]');
@@ -622,18 +642,20 @@ const fieldScript = String.raw`
       if (!row.hasAttribute('data-p17-key-shared')) row.setAttribute('data-p17-key-shared', row.getAttribute('data-l8-key'));
       row.setAttribute('data-l8-key', mode + '_' + row.getAttribute('data-p17-key-shared'));
       var label = row.querySelector('.form-label');
-      if (label) label.textContent = label.textContent.replace(/\s*\((test|live)\)\s*$/, '') + ' (' + mode + ')';
+      if (label) label.textContent = label.textContent.replace(/\s*\((test|live)\)\s*$/, '');
     });
     if (!offerId) return;
     if (!keys.p17KeyWatch && typeof MutationObserver === 'function') {
-      // The page's writeKey reports "Not set" after removing the set's own key: say what the checkout then uses.
-      keys.p17KeyWatch = new MutationObserver(function () {
+      // After the page's writeKey: the date of the saved key, or what the checkout uses once the set's own key is gone.
+      // Only the row it wrote: a refusal in another row stays.
+      keys.p17KeyWatch = new MutationObserver(function (changes) {
         if (keys.p17KeyRefresh) return;
-        var stale = rows.some(function (row) {
+        var stale = rows.filter(function (row) {
           var status = row.querySelector('[data-l8-key-status]');
-          return status && status.textContent === 'Not set';
+          return status && !status.firstElementChild && /^(Set|Not set)/.test(status.textContent)
+            && changes.some(function (change) { return status.contains(change.target); });
         });
-        if (stale) p17KeySetRefresh(keys, rows, offerId);
+        if (stale.length) p17KeySetRefresh(keys, stale, offerId);
       });
       rows.forEach(function (row) {
         var status = row.querySelector('[data-l8-key-status]');
@@ -643,18 +665,18 @@ const fieldScript = String.raw`
     p17KeySetRefresh(keys, rows, offerId);
   }
   function p17KeySetRefresh(keys, rows, offerId) {
-    keys.p17KeyRefresh = true;
+    var ask = keys.p17KeyAsk = (keys.p17KeyAsk || 0) + 1;
+    rows.forEach(function (row) { row.p17KeyAsk = ask; });
     p17Get(api + '/dyn/vault/product_offer/' + encodeURIComponent(offerId)).then(function (entries) {
       var byName = {};
       (entries || []).forEach(function (entry) { byName[entry.name] = entry; });
+      keys.p17KeyRefresh = true;
       rows.forEach(function (row) {
         var status = row.querySelector('[data-l8-key-status]');
-        if (!status) return;
+        if (!status || row.p17KeyAsk !== ask) return;
         var own = byName[row.getAttribute('data-l8-key')];
         var shared = byName[row.getAttribute('data-p17-key-shared')];
-        var text = own ? p17KeySetStatus(own)
-          : shared ? p17KeySetStatus(shared) + ' \u00b7 the shared key (used for test and live)' : 'Not set';
-        if (status.textContent !== text) status.textContent = text;
+        p17KeySetShow(status, own, shared);
       });
     }, function () {}).then(function () { keys.p17KeyRefresh = false; });
   }

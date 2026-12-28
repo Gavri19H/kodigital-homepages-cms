@@ -568,6 +568,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       if (reason) window.setTimeout(function () { reason.scrollIntoView({ block: 'center' }); }, 0);
     } finally { syncing = false; }
   }
+  inspector.followTab = sync;
   // Opening one of these screens from the switcher opens its tab (and the theme screens go back to Templates).
   nav.addEventListener('click', function (event) {
     var lead = event.target.closest && event.target.closest('[data-insp-lead]');

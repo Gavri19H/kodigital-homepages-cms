@@ -624,6 +624,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder] #lg-quote-editor [data-preview-stage]:empty{display:none}
 [data-builder] #lg-quote-editor [data-preview-stage] iframe{box-sizing:content-box;flex:none;width:390px;margin:14px 0;border:9px solid #141B2B;border-radius:34px;background:#fff}
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor .lg-editor-head>#lg-quote-error{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
 /* 'Save allocations' says its line with the shares. */
 [data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:-2px 0 0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
@@ -1656,6 +1657,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & .form-label{flex:none;margin:0;line-height:31px}
   & output{color:var(--a-ink);font:400 11.5px/31px var(--a-font);white-space:nowrap}
   & #lg-publish-check:has(>[data-preflight-state=blocked])>output{color:#C0392B}
+  & #lg-publish-check:has(>[data-preflight-state=pass] [data-level=warning])>output{color:#8A5A00}
   & [data-check-toggle]{flex:none;min-height:0;margin:0 0 0 auto;padding:0;border:0;background:none;color:#2A5D93;font:600 11.5px/31px var(--a-font);white-space:nowrap;cursor:pointer}
   & [data-check-toggle]:hover{text-decoration:underline;box-shadow:none}
   & #lg-publish-status{flex:none;width:auto;margin:0 0 0 auto}
@@ -1669,6 +1671,8 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & .lg-preflight-block{flex-wrap:nowrap;border:0;border-top:1px solid #EEF1F6;border-radius:0;background:none;color:inherit;font:inherit}
   & [data-level=block] [data-check-icon]{background:#fff;color:#C0392B}
   & summary>[data-check-said]{flex:0 1 auto;margin:0;color:inherit;white-space:nowrap}
+  & summary::before{order:1;width:auto;margin-left:auto}
+  & [data-level=warning] [data-check-said]{color:#8A5A00}
   & [data-check-unavailable]{color:#C0392B;font-weight:600}
   & button[data-check-fix]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
 }
@@ -2210,7 +2214,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l8-issue-path=payment_settings] .l8-grid>.form-help{margin-top:-3px}
   & [data-l8-issue-path=payment_settings]>.builder-more>.l8-entry{margin-top:10px}
   & [data-lg-quote-id] .form-group>button.btn{margin-top:6px}
-  & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"])>.form-label,
+  & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"],[data-insp-control$="/keys-and-test/publishable-key"])>.form-label,
   & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}
   & .l8-choices:has(input[type=checkbox]){display:block}
@@ -2224,6 +2228,31 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 }
 @media(max-width:900px){
   [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+}
+
+/* T342 — saved product offer: six folds of one kind in Payment; the keys' lines and the ID check */
+[data-builder] #l8-offer [data-insp-native=product-offer]{
+  & [data-insp-group$="/apple-pay-domain-file-per-site"]{margin:8px 0;padding:8px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white;&>summary{margin:0;font:600 11.5px/1.45 var(--a-font)}}
+  & :is(.card>.builder-more,[data-insp-group$="/apple-pay-domain-file-per-site"])[open]>summary{margin-bottom:9px}
+  & :is([data-l8-settings],[data-lg-quote-id])>.card{& .form-group{margin:0}& .l8-header~*{margin-top:9px}}
+  & [data-insp-control$="/payment/fallback-offer"]{margin-top:8px}
+  & [data-l8-settings] .form-group+.l8-grid{margin-top:9px}
+  & #l8-rates:empty{display:none}
+  & [data-l8-action=remove-static-label]{justify-self:start}
+  & [data-l8-key-status]{margin:4px 0 0;font:400 11.5px/1.45 var(--a-font)}
+  & [data-l8-key-status]>.builder-more{margin:0;&>summary{margin:0;font-weight:400;color:inherit}}
+  & .one-table[data-l8-id-check] td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & .table-wrapper:has(>[data-l8-id-check]){container-type:inline-size}
+  & .one-table[data-l8-id-check]{
+    --plan:max(32cqw,122px);--id:clamp(64px,40cqw - 58px,26cqw);
+    & th{white-space:nowrap;&:first-child{width:var(--plan)}&:nth-child(2){width:var(--id)}}
+    & td:last-child{overflow:visible}
+    & tr:has(details){cursor:pointer}
+    & tr:has([open])>td{vertical-align:top}
+    & [data-l8-id-line]{display:inline-flex;max-width:100%;vertical-align:bottom;&>span{white-space:pre}&>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}&>:last-child:not(:first-child){flex:none}}
+    & .builder-more{margin:0;&>summary{margin:0;overflow:hidden;font-weight:400;color:inherit;&>span{max-width:calc(100% - 15px)}}}
+    & .builder-more>div{box-sizing:border-box;width:100cqw;margin:4px 0 0 calc(-6px - var(--plan) - var(--id));padding:0 6px;white-space:normal;overflow-wrap:anywhere;cursor:auto;&>p{margin:0;font:inherit;color:inherit}}
+  }
 }
 
 /* T294 — lead offer, Facebook click event */

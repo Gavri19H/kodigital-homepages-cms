@@ -7691,6 +7691,9 @@ export interface QuoteActivationBlock {
   code: string;
   fields: string[];
   fix_links: { section_mapping?: string; offer_schema?: string };
+  // The version whose auction is gone. A finding stored earlier has neither.
+  variant_id?: string;
+  variant_name?: string;
 }
 
 export interface QuoteActivationPreflight {
@@ -8127,6 +8130,8 @@ async function computeVariantPreflightBlocks(
         // sweeping this same function for the class. Same register.
         fields: [describeMissingReference("Auction")],
         fix_links: {},
+        variant_id: variant.public_id,
+        variant_name: variant.variant_label,
       });
     } else {
       const participating = await db
@@ -8399,7 +8404,12 @@ async function computeActivationChecks(
   problems.push(...reworkProblems);
   // #27: the same card on several funnels gives identical blocks; report each once (fields kept in the key,
   // so one card's separate findings of one type, e.g. two missing references, all stay).
-  const uniqueBlocks = [...new Map(blocks.map((b) => [JSON.stringify([b.section_id, b.offer_id, b.code, b.fields]), b])).values()];
+  // The first of equal findings stays: it names the first version that has it.
+  const seenBlocks = new Set<string>();
+  const uniqueBlocks = blocks.filter((b) => {
+    const key = JSON.stringify([b.section_id, b.offer_id, b.code, b.fields]);
+    return !seenBlocks.has(key) && Boolean(seenBlocks.add(key));
+  });
   return {
     ok: uniqueBlocks.length === 0,
     quote_id: quote.public_id,
@@ -8597,6 +8607,7 @@ export function activationBlockedReport(preflight: QuoteActivationPreflight): Re
       code: b.code,
       fields: b.fields,
       fix_links: b.fix_links,
+      ...(b.variant_id !== undefined && { variant_id: b.variant_id, variant_name: b.variant_name }),
     })),
   };
 }

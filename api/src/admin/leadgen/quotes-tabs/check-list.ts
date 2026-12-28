@@ -9,7 +9,18 @@ export const launchCheckScript = String.raw`
   var checkRefused = false;
   var NOT_PUBLISHED = 'Not published. Fix the errors below.';
 
+  // The funnel on the board that has this version, or null: its settings can't be opened from here.
+  function versionFunnel(variant) {
+    return ((readBlob('lg-board-data') || {}).funnels || []).filter(function (f) {
+      return (f.variant_public_ids || [f.active_variant_public_id]).indexOf(variant) >= 0;
+    })[0] || null;
+  }
+
   function checkBlockWords(b, short) {
+    if (short && b.variant_id) {
+      var funnel = versionFunnel(b.variant_id), many = ((readBlob('lg-board-data') || {}).funnels || []).length > 1;
+      return (funnel && many ? funnel.name + ', version ' : 'Version ') + b.variant_name + ': The auction is not set up right';
+    }
     var fields = (b.fields || []).map(function (field) { return b.code === 'offer_ineligible' ? eligibilityLabel(field) : field; });
     var names = short ? [b.section_name, b.offer_name].filter(Boolean).join(' · ') : '';
     var label = !short ? preflightCodeLabel(b.code)
@@ -101,6 +112,13 @@ export const launchCheckScript = String.raw`
     line.appendChild(a);
   }
 
+  function checkJump(line, place) {
+    var jump = publishReasonFixNode({ target: { tab: place.tab, sel: place.sel, label: 'Fix ›' } });
+    jump.className = '';
+    jump.setAttribute('data-check-fix', '');
+    return line.appendChild(jump);
+  }
+
   function checkRow(row) {
     var line = checkMake('li'), whole = checkMake('span', '', row.message);
     line.setAttribute('data-level', row.level);
@@ -117,17 +135,16 @@ export const launchCheckScript = String.raw`
       line.setAttribute('data-preflight-code', row.block.code || '');
       checkFix(line, links.section_mapping, 'Fix ›');
       checkFix(line, links.offer_schema, 'Offer ›');
+      if (row.block.variant_id && versionFunnel(row.block.variant_id)) {
+        checkJump(line, { tab: 'builder', sel: '#lg-auction-id' }).setAttribute('data-auction-version', row.block.variant_id);
+      }
       return line;
     }
     line.setAttribute('data-problem-severity', row.problem.severity || '');
     line.setAttribute('data-problem-path', row.path);
     var place = overlapFixTarget(row.path);
-    if (place) {
-      var jump = publishReasonFixNode({ target: { tab: place.tab, sel: place.sel, label: 'Fix ›' } });
-      jump.className = '';
-      jump.setAttribute('data-check-fix', '');
-      line.appendChild(jump);
-    } else checkFix(line, row.fix_url, 'Fix ›');
+    if (place) checkJump(line, place);
+    else checkFix(line, row.fix_url, 'Fix ›');
     return line;
   }
 
@@ -170,7 +187,7 @@ export const launchCheckScript = String.raw`
       if (!lines.length && !blocked) list.appendChild(checkMake('li', 'data-check-none', 'Nothing to fix.'));
       order.forEach(function (key) {
         var count = folds[key].lines.length;
-        var fold = checkFold(key, '“' + folds[key].name + '”: ' + count + ' unchecked id' + (count === 1 ? '' : 's'), open);
+        var fold = checkFold(key, '“' + folds[key].name + '”: ' + count + ' unchecked id' + (count === 1 ? '' : 's'), open, 'warning');
         folds[key].lines.forEach(function (line) { fold.rows.appendChild(checkRow(line)); });
         list.appendChild(fold.line);
       });
@@ -200,6 +217,19 @@ export const launchCheckScript = String.raw`
     updatePublishBadge(preflight);
   }
 
+  // The refusal stands left of Save where the name stays whole, or a cut one keeps 240 px; else in its own row under the head. Every other sentence stays there.
+  function placeRefusal() {
+    var line = byId('lg-quote-error'), save = byId('lg-variant-save'), head = root.querySelector('.lg-editor-head'), title = byId('lg-quote-title');
+    if (!line || !save || !head || !title || save.parentNode !== head) return;
+    if (line.parentNode === head) head.parentNode.insertBefore(line, head.nextSibling);
+    if (line.hidden || line.textContent !== NOT_PUBLISHED || window.innerWidth <= 640) return;
+    head.insertBefore(line, save);
+    if (title.scrollWidth > title.clientWidth && title.clientWidth < 240 || head.scrollWidth > head.clientWidth) head.parentNode.insertBefore(line, head.nextSibling);
+  }
+  window.addEventListener('resize', placeRefusal);
+  // 'Unsaved changes' beside it comes and goes.
+  if (window.ResizeObserver) [byId('lg-quote-title'), root.querySelector('.studio-unsaved')].forEach(function (el) { if (el) new ResizeObserver(placeRefusal).observe(el); });
+
   function checkToggle() { return document.querySelector('#lg-publish-check [data-check-toggle]'); }
 
   function showLaunchCheck(open) {
@@ -207,6 +237,7 @@ export const launchCheckScript = String.raw`
     if (!panel || !button) return;
     panel.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
+    button.textContent = open ? 'Close check' : 'Open check ›';
   }
 
   // The list open, its top in sight: under the page's head where that one stays in place.
