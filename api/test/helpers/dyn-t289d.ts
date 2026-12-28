@@ -180,7 +180,7 @@ export const EIGHT: Fault[] = [
   { rule: "Controls", what: "Priority as a slider", put: "const b=by('box-priority'),v=b.value,t=b.getAttribute('type');b.type='range';undo.push(()=>{t===null?b.removeAttribute('type'):b.setAttribute('type',t);b.value=v})", heard: /Priority|range|slid/ },
   { rule: "Look", what: "the red line in magenta", put: "hard(by('refusal'),'color','#ff00ff')", heard: /255, 0, 255|ff00ff/i },
   { rule: "Minimal", what: "Save rule two windows further down", put: "hard(by('btn-save'),'position','relative');hard(by('btn-save'),'top','200vh')", heard: /Save rule|scrolls/ },
-  { rule: "Phone and computer", what: "the red line in a column of 60 px", put: "for (const [k,v] of [['display','block'],['width','60px'],['min-width','0'],['white-space','normal']]) hard(by('refusal'),k,v)", heard: /refusal takes/ },
+  { rule: "Phone and computer", what: "the red line in a column of 60 px", put: "for (const [k,v] of [['display','block'],['flex','none'],['width','60px'],['max-width','60px'],['min-width','0'],['white-space','normal']]) hard(by('refusal'),k,v)", heard: /refusal takes/ },
   { rule: "Clear", what: "the red line says only Not saved", put: "const e=by('refusal'),n=nodes(e),was=n.map(x=>x.data);n.forEach((x,i)=>x.data=i?'':'Not saved');undo.push(()=>n.forEach((x,i)=>x.data=was[i]))", heard: /Not saved/ },
 ];
 export const ROW1: Fault[] = [
