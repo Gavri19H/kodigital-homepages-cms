@@ -74,6 +74,13 @@ export function corner(part: string, start: Obj): TableRow {
     return off[0]! > 24 || off[1]! > 24 ? `not on the corner ‘${word}’: ${said}` : (midX > up.w / 2) !== right ? `on the wrong side for ‘${word}’: ${said}` : (midY > up.h / 2) === top ? `at the wrong height for ‘${word}’: ${said}` : ""; };
   return { part, setting: "Overlap corner" /* the panel's word for ‘Sit on a corner of the part above’ */, tab: "Style", start, words: ["New"], above: TALL, press: "Top right", others: each(["Top left", "Bottom right", "Bottom left", "No"], look), page: look, store: ["props.dyn.corner"] }; }
 
+/** Card and Columns are as wide as the page and push the part above out of shape there: an OLDER fault of the visitor's page, back on the list.
+ *  Held is what is true today: stored once, Reset leaves nothing, and the canvas gives the part the page's width. walk() asks `page` for the canvas first, then for the page. */
+export function olderCorner(part: string, start: Obj, box: (s: Snap) => El): TableRow {
+  const canvas: Record<number, number> = {};
+  return { ...corner(part, start), others: {}, page: (_b, a, w) => { const wide = box(a).w; if (!(w in canvas)) { canvas[w] = wide; return ""; }
+    process.stdout.write(`T317 | case | 6 | ${part} at ${w} | canvas ${canvas[w]} wide, page ${wide}\n`); return Math.abs(canvas[w]! - wide) <= 2 ? "" : `the canvas gives the part ${canvas[w]} px, the page ${wide}`; } }; }
+
 /* ---------- how many beside each other ---------- */
 
 /** The number of columns in one window; the others stay as they were. */
