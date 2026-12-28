@@ -223,7 +223,7 @@ export const launchCheckScript = String.raw`
     if (!line || !save || !head || !title || save.parentNode !== head) return;
     if (line.parentNode === head) head.parentNode.insertBefore(line, head.nextSibling);
     if (line.hidden || line.textContent !== NOT_PUBLISHED || window.innerWidth <= 640) return;
-    head.insertBefore(line, save);
+    head.parentNode.insertBefore(line, head.nextSibling); return;
     if (title.scrollWidth > title.clientWidth && title.clientWidth < 240 || head.scrollWidth > head.clientWidth) head.parentNode.insertBefore(line, head.nextSibling);
   }
   window.addEventListener('resize', placeRefusal);
