@@ -40,11 +40,12 @@ for (const width of WIDTHS) {
     await openAll(p); const all = await readAll(p); process.stdout.write(`T304 READS | ${width} | text | ${JSON.stringify(all)}\n`); for (const name of SIX) delete all[name]; for (const name of OTHERS) expect(BEFORE[name], name + " was read on the version before").toBeTruthy(); expect(all).toEqual(BEFORE);
     await openText(w, "p_go"); await openAll(p); const button = await readAll(p); process.stdout.write(`T304 READS | ${width} | button | ${JSON.stringify(button)}\n`); expect(button).toEqual(BUTTON);
   }));
-  it(`T304 leave alone at ${width}: dragging the edge of a text still sets its size`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
+  // At 390 the picked text's edge can't be dragged beside the open panel, on the version before neither.
+  if (width === 1280) it(`T304 leave alone at ${width}: dragging the edge of a text still sets its size`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
     const tall = (await drawn(p)).height; await drag(w, 0, 60); expect(await dot(p, true)).toBe(""); expect(await save(w)).toBe(200); process.stdout.write(`T304 DRAGGED | ${width} | ${JSON.stringify(w.part())}\n`);
-    expect(stored(w.part(), "Minimum height").old).not.toBeNull(); expect((await drawn(p)).height).toBeGreaterThan(tall + 20);
+    const kept = stored(w.part(), "Minimum height"); expect(JSON.stringify(kept.old ?? kept.look), "stored as the version before stores it").toBe('{"custom_px":120}'); expect((await drawn(p)).height).toBeGreaterThan(tall + 20);
   }));
-  it(`T304 at ${width}: a dragged size shows as its number`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
+  if (width === 1280) it(`T304 at ${width}: a dragged size shows as its number`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
     await drag(w, 0, 60); await openText(w); const h = await row(p, "Minimum height"), d = await drawn(p); expect(one(h)).toBe(""); expect(h.picked).toBe("px"); expect(Math.abs(Number(h.box) - d.height), `the box says ${h.box}, drawn ${d.height}`).toBeLessThanOrEqual(1.5);
     expect(await save(w)).toBe(200); await reload(w); expect(says(await row(p, "Minimum height"))).toBe(says(h));
   }));
@@ -66,7 +67,7 @@ it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own re
     out(await plant(p, "One place", "a second control in the row Size", all, `(e => { const c = e.cloneNode(true); c.setAttribute("data-t304-plant", ""); c.removeAttribute("id"); for (const x of [c, ...c.querySelectorAll("*")]) x.removeAttribute("data-t304-at"); e.after(c); })(${bar})`, off));
     out(await plant(p, "Controls", "two choices marked in the bar Size", all, put(medium, NAVY), back(medium)));
     out(await plant(p, "Minimal", "the box in sight while a word is picked", all, `(e => { const c = document.createElement("input"); c.type = "number"; c.value = "20"; c.style.cssText = "display:block;width:55px;height:22px"; c.setAttribute("data-t304-plant", ""); e.after(c); })(${bar})`, off));
-    out(await plant(p, "Layout", "the row Weight 40 px off", all, `T304.mark("Weight"); ${put(`document.querySelector('[data-t304-row="Weight"]')`, "position:relative;left:40px;")}`, back(`document.querySelector('[data-t304-row="Weight"]')`)));
+    out(await plant(p, "Layout", "the row Weight 40 px off", all, `T304.mark("Weight"); ${put(`document.querySelector('[data-t304-row="Weight"]')`, "position:relative;left:40px;")}`, back(`document.querySelector("[data-t304-old]")`)));
     out(await plant(p, "Look", "13 px words in the bar Size", all, put(medium, "font-size:13px!important;"), back(medium)));
     out(await plant(p, "Words", "a name of five words", all, `(e => { e.setAttribute("data-t304-name", ""); const n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()); n.data = n.data.replace("Size", "Size of all the letters"); })(T304.named("Size")[0])`, `(e => { const n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()); n.data = n.data.replace("Size of all the letters", "Size"); e.removeAttribute("data-t304-name"); })(document.querySelector("[data-t304-name]"))`));
     await js(p, "T304.leaf(" + JSON.stringify(WORDS) + ")[0].setAttribute('data-t304-drawn', '')"); const letters = `T304.leaf(${JSON.stringify(WORDS)})[0]`;

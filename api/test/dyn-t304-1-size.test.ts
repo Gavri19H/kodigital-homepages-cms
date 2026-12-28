@@ -2,7 +2,7 @@
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 import { expect, it } from "vitest";
 import { dot, gone, line, pressAndHear } from "./helpers/dyn-t304-pieces";
-import { drawn, inWorld, one, pick, reload, reset, row, save, says, SLOW, stored, text, type, undo, wait, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
+import { clean, drawn, inWorld, one, pick, reload, reset, row, save, says, SLOW, stored, text, type, undo, wait, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
 
 const BOTH: Given = { old: { size: "large" }, look: { "text.size": 20 } };
 const SMALL = "The same text stored as small", PLAIN = "The same text with nothing set", LARGE = "The same text stored as large";
@@ -65,6 +65,6 @@ it("T304.1 at 1280: a lost answer keeps the choice, a second press saves it once
 it("T304.1 at 1280: a double press on Save stores it once and right", SLOW, () => inWorld(1280, BOTH, [], async (w, p) => {
   await pick(p, "Size", "Small"); w.wire.way = "late"; await p.locator("#lg-section-save").click(); await wait(async () => w.wire.asked.length, n => n > 0); expect(w.wire.asked.length).toBe(1);
   await p.locator("#lg-section-save").click({ force: true, timeout: 2000 }).catch(e => process.stdout.write("T304 SECOND PRESS not taken: " + String(e).slice(0, 90) + "\n"));
-  w.wire.release(); expect(await dot(p, false, 6000)).toBe(""); process.stdout.write(`T304 SECOND PRESS | ${w.wire.asked.length} saves\n`);
+  w.wire.release(); expect(await clean(w)).toBe(""); process.stdout.write(`T304 SECOND PRESS | ${w.wire.asked.length} saves\n`);
   expect(w.wire.asked.every(a => a.status === 200), JSON.stringify(w.wire.asked.map(a => a.status))).toBe(true); expect(stored(w.part(), "Size")).toEqual({ old: "small", look: null, computer: null }); expect(says(await row(p, "Size"))).toBe("Small");
 }));
