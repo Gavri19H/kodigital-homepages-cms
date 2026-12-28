@@ -8707,7 +8707,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
-${inspectorHost ? `    var changes = ['Address: ' + address];
+${inspectorHost ? `    var changes = ['address: ' + address];
     if (publishStatus() === 'archived') changes.push(title + ' becomes Active again');
     if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Analytics ID removed');
 ` : `    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
