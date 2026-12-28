@@ -11,9 +11,11 @@ import { cardBox } from "./dyn-t270";
 import { read } from "./dyn-t271-design";
 import { openAll, READING as REPLY, writeReading } from "./dyn-t276";
 import { EDITOR } from "./t02-nothing-lost";
+import { next, words as text } from "./t39-stage";
 
 export const PRICE = "Fixed price (bid): enter a price like 1299.00.", LOGO = "Logo: pick a picture or paste an https:// link.", VALUE = "Fixed value: enter a price, or pick Lead.";
 export const HALF = "Offer saved. What it sends: Save not confirmed. Try again.", READING = "Save not confirmed. Try again.", HINT = "Pick a picture or paste a link";
+export const CHANGED = "Changed in another window. Copy your change, reload, then save again.";
 export const AUCTION = "The server could not store this auction because another save was running at the same time.";
 const N = (v: unknown) => JSON.stringify(v);
 
@@ -34,10 +36,12 @@ export function tellOthers(what: string, before: string[], after: string[]) {
 
 /* ---------- the states ---------- */
 export const topSave = (p: Page) => p.locator("[data-insp-host-save]:visible").first();
+/** The button 'Offer ⋯' beside the offer's name. */
+export const more = (p: Page) => p.locator("button, summary, [role=button]").filter({ visible: true, hasText: /^\s*Offer\s*(⋯|…|···|\.\.\.)\s*$/ }).first();
 /** Since T303 five tabs stand in 'Offer ⋯' at 390: a tab that isn't in sight is looked for there. */
 export async function tab(p: Page, name: string) {
   const it = p.locator("[data-insp-tab-btn], [role=menuitem], button").filter({ visible: true, hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
-  if (!await it.isVisible()) { await p.locator("button, summary, [role=button]").filter({ visible: true, hasText: /^\s*Offer\s*(⋯|…|···|\.\.\.)\s*$/ }).first().click({ timeout: 5000 }); await settle(p); }
+  if (!await it.isVisible()) { await more(p).click({ timeout: 5000 }); await settle(p); }
   await it.click({ timeout: 5000 }); await settle(p);
 }
 async function fold(p: Page, name: string) {
@@ -71,14 +75,49 @@ export async function openReading(w: World, h: Here) {
   writeReading(w, REPLY); w.kit.database.prepare("UPDATE leadgen_offers SET calls_provider_api = 1, bid_source = 'static' WHERE public_id = ?").run(w.id);
   await h.reload(); await tab(h.p, "Test"); await openAll(h.p);
 }
-/** Settings of an auction. UNPROVEN: the bodies of the two sends and the address of the page. */
+/** Settings of an auction with a new name in its box; made as in dyn-t249: section, funnel, then the auction on the funnel's quote. Its Save is refused by the server. */
 export async function auction(w: World, h: Here) {
-  const quote = await w.kit.send("POST", "/quotes", { quote_name: "Fresh start", activity: "quote_funnel", vertical: "life" });
-  const made = await w.kit.send("POST", "/auctions", { auction_name: "Leads split", quote_id: quote.id ?? quote.quote?.id, auction_type: "dynamic" });
-  const id = made.public_id ?? made.auction?.public_id; if (!id) throw new Error(`SET-UP: no auction: ${N(made).slice(0, 200)}`);
-  await h.p.route(/\/auctions\/[^/]+\/?$/, r => ["PATCH", "PUT"].includes(r.request().method()) ? r.fulfill({ status: 409, contentType: "application/json", body: N({ error: AUCTION }) }) : r.fallback());
-  await h.p.goto(`${EDITOR}/admin/leadgen/auctions/${id}/edit`); await topSave(h.p).waitFor(); await h.p.waitForTimeout(800); await tab(h.p, "Settings");
-  const name = h.p.getByLabel("Name", { exact: true }).filter({ visible: true }).first(); await fill(h.p, name, "Leads splitx"); await name.blur();
+  const quote = await w.kit.quote("Fresh start", [{ headline: "First", parts: [text("First"), next()] }]);
+  const row = w.kit.database.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.id) as { id: number };
+  const made = await w.kit.send("POST", "/auctions", { auction_name: "Leads split", quote_id: row.id, status: "active" });
+  const id = made.public_id; if (!id) throw new Error(`SET-UP: no auction: ${N(made).slice(0, 200)}`);
+  await h.p.route(/\/auctions\/[^/?]+\/?(\?.*)?$/, r => ["PATCH", "PUT"].includes(r.request().method()) ? r.fulfill({ status: 400, contentType: "application/json", body: N({ error: AUCTION }) }) : r.fallback());
+  await h.p.goto(`${EDITOR}/admin/leadgen/auction/${id}/edit`); await topSave(h.p).waitFor(); await h.p.waitForTimeout(800); await tab(h.p, "Settings");
+  let name: Locator | null = null; const seen: string[] = [];
+  for (const it of await h.p.locator("input:not([type=checkbox]):not([type=radio])").filter({ visible: true }).all()) { const v = await it.inputValue(); seen.push(v); if (v === "Leads split") { name = it; break; } }
+  if (!name) throw new Error(`SET-UP: no box with the auction's name in Settings: ${N(seen)}`);
+  await fill(h.p, name, "Leads splitx"); await name.blur();
+}
+
+/* ---------- the two long lines between the two widths ---------- */
+export const BETWEEN = [641, 768, 900, 1024] as const;
+/** The offer is stored, another window stores a newer version, then this window's version is lost: the newest one isn't what was sent. */
+export async function overtaken(w: World, p: Page) {
+  let n = 0;
+  await p.route(/\/payload-schemas\/?$/, async r => { if (r.request().method() !== "POST") return r.fallback(); await w.there(`There ${++n}`); return r.abort(); });
+}
+/** How far html and body reach over the window's right edge. */
+export const sideways = (p: Page) => p.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth") as Promise<number>;
+/** The line at Save: there once, whole, over neither 'Offer ⋯' nor Save, and the page doesn't scroll sideways for it. `was` = sideways() before any press. */
+export async function longLine(s: State, was: number): Promise<string[]> {
+  const { p } = s, out: string[] = [], seen = await mark(s); if (!seen.atsave) return [`Layout | no line at the button: ${s.said}`];
+  if (seen.copies > 1) out.push(`One place | the line stands there ${seen.copies} times`);
+  const c = await cut(at(p, "atsave")); if (c) out.push(`Phone and computer | the line isn't whole: ${c}`);
+  if (!await more(p).count()) throw new Error("SET-UP: no button 'Offer ⋯' to measure against");
+  await more(p).evaluate((e: any) => e.setAttribute("data-t312d", "more"));
+  out.push(...await p.evaluate(`(()=>{const by=n=>document.querySelector("[data-t312d="+n+"]"), out=[], r=document.createRange(); r.selectNodeContents(by("atsave")); const lines=[...r.getClientRects()], n=q=>[q.left,q.top,q.right,q.bottom].map(Math.round).join(",");
+    for(const [b,what] of [["more","'Offer ⋯'"],["save","Save"]]){const q=by(b).getBoundingClientRect(), hit=lines.find(l=>Math.min(l.right,q.right)-Math.max(l.left,q.left)>1&&Math.min(l.bottom,q.bottom)-Math.max(l.top,q.top)>1); if(hit) out.push("Layout | the line lies over "+what+": line "+n(hit)+", button "+n(q))}
+    const S=by("save").getBoundingClientRect(), far=Math.max(Math.min(...lines.map(l=>l.top))-S.bottom,S.top-Math.max(...lines.map(l=>l.bottom))); if(far>40) out.push("Layout | the line stands "+Math.round(far)+" px away from Save");
+    const out2=lines.find(l=>l.left<-1||l.right>innerWidth+1); if(out2) out.push("Phone and computer | the line leaves the window: "+n(out2)); return out})()`) as string[]);
+  const now = await sideways(p); if (now > 1 && now > was + 1) out.push(`Phone and computer | the page scrolls sideways by ${now} px, before the press by ${was}`);
+  return out;
+}
+/** Presses Save again at this width; true when the line stands there and stays. A Save that can't be pressed any more is told, the line is then read as it stands. */
+export async function pressAgain(s: State): Promise<boolean> {
+  await s.at.click({ timeout: 3000 }).catch(e => tell(`NOTE ${s.screen} ${s.width} | Save couldn't be pressed: ${String(e).split("\n")[0]!.slice(0, 120)}`));
+  await s.p.waitForTimeout(800); let twice = 0;
+  for (const end = Date.now() + 9000; Date.now() < end && twice < 2;) { twice = (await mark(s).catch(() => ({ atsave: false }))).atsave ? twice + 1 : 0; await s.p.waitForTimeout(300); }
+  await settle(s.p); return twice > 1;
 }
 
 /* ---------- one state measured ---------- */
@@ -189,16 +228,23 @@ export const HINT_FAULTS: Fault[] = [
   ["Words", "the old hint", /the hint of Logo is "Choose/, `const h=box.placeholder;undo.push(()=>{box.placeholder=h});box.placeholder="Choose from the Media library, or paste an https:// link"`],
   ["Phone and computer", "the hint without room", /the hint of Logo is cut/, `style(box,{width:"120px","min-width":"0"})`],
 ];
+/** For the two long lines: the same reading must hear each of these. */
+export const LONG_FAULTS: Fault[] = [
+  ["Layout", "the line pushed over Save", /lies over Save/, `const e=by("atsave"),r=document.createRange();r.selectNodeContents(e);const q=r.getClientRects()[0],b=by("save").getBoundingClientRect();style(e,{position:"relative",left:(b.right-q.right)+"px",top:(b.top+4-q.top)+"px"})`],
+  ["Layout", "the line pushed over 'Offer ⋯'", /lies over 'Offer ⋯'/, `const e=by("atsave"),r=document.createRange();r.selectNodeContents(e);const q=r.getClientRects()[0],b=by("more").getBoundingClientRect();style(e,{position:"relative",left:(b.left-q.left)+"px",top:(b.top+4-q.top)+"px"})`],
+  ["Phone and computer", "the line cut after 80 px", /the line isn't whole/, `style(by("atsave"),{display:"block",width:"80px","max-width":"80px",flex:"none","white-space":"nowrap",overflow:"hidden"})`],
+  ["Phone and computer", "a part wider than the window", /scrolls sideways/, `const n=document.createElement("div");n.style.cssText="width:2400px;height:4px";document.body.append(n);undo.push(()=>n.remove());for(const e of [document.documentElement,document.body])style(e,{"overflow-x":"auto"})`],
+];
 /** The same measurement hears each fault with its own words; taken out, the page reads as before. */
-export async function plants(s: State, was: Before, faults: Fault[]): Promise<string[]> {
-  const bad: string[] = [], clean = await measure(s, was);
-  for (const [rule, what, says, put] of faults) { await mark(s); let now: string[] = [], why = "";
-    try { why = await s.p.evaluate(`(()=>{${IN} try{${put};return ""}catch(e){return String(e)}})()`) as string; await settle(s.p); now = (await measure(s, was)).filter(x => !clean.includes(x)); }
+export async function plants(s: State, was: Before | null, faults: Fault[], read: () => Promise<string[]> = () => measure(s, was!)): Promise<string[]> {
+  const bad: string[] = [], clean = await read();
+  for (const [rule, what, says, put] of faults) { await mark(s); if (await more(s.p).count()) await more(s.p).evaluate((e: any) => e.setAttribute("data-t312d", "more")); let now: string[] = [], why = "";
+    try { why = await s.p.evaluate(`(()=>{${IN} try{${put};return ""}catch(e){return String(e)}})()`) as string; await settle(s.p); now = (await read()).filter(x => !clean.includes(x)); }
     catch (e) { why = String(e).slice(0, 200); } finally { await s.p.evaluate(`(window.__t312dUndo||[]).reverse().forEach(f=>f());window.__t312dUndo=[]`); await settle(s.p); }
     const red = now.find(x => x.startsWith(`${rule} | `) && says.test(x))?.slice(rule.length + 3);
     tell(`PLANT ${rule} | ${s.screen} ${s.width} | ${what} | ${red ?? `NOT HEARD; heard ${N(now)} ${why}`}`);
     if (red) noteBreak(rule, `PLANTED on ${s.screen} ${s.width}`, `${what}: ${red}`); else bad.push(`${rule}, ${what}: not heard; ${N(now)} ${why}`);
-    const back = await measure(s, was); if (N([...back].sort()) !== N([...clean].sort())) bad.push(`${rule}, ${what}: taken out, the page reads ${N(back)} instead of ${N(clean)}`);
+    const back = await read(); if (N([...back].sort()) !== N([...clean].sort())) bad.push(`${rule}, ${what}: taken out, the page reads ${N(back)} instead of ${N(clean)}`);
   }
   return bad;
 }

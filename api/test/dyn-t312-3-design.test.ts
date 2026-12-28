@@ -5,7 +5,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { inWorld, T, WIDTHS, type Here, type World } from "./helpers/dyn-t253";
 import { shot } from "./helpers/dyn-t258-new-offer";
 import { typeIn } from "./helpers/dyn-t276";
-import { AUCTION, auction, before, FAULTS, fill, HALF, HINT_FAULTS, hint, LOGO, logo, loseVersions, measure, numbers, offer, openReading, others, pictures, plants, press, PRICE, price, READING, tell, tellOthers, topSave, VALUE, value, type Before, type Fault, type State } from "./helpers/dyn-t312d";
+import { AUCTION, auction, before, BETWEEN, CHANGED, FAULTS, fill, HALF, HINT_FAULTS, hint, LOGO, logo, LONG_FAULTS, longLine, loseVersions, measure, numbers, offer, openReading, others, overtaken, pictures, plants, press, pressAgain, PRICE, price, READING, sideways, tell, tellOthers, topSave, VALUE, value, type Before, type Fault, type State } from "./helpers/dyn-t312d";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 type Case = Parameters<Parameters<typeof run>[1]>[0];
@@ -50,6 +50,20 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     c.ok("set-up: the refusal stands on the auction's page", await said.waitFor({ timeout: 9000 }).then(() => true, () => false)); await shot(p, "auction");
     tell(`NUMBERS auction ${width} | ${JSON.stringify({ line: await said.boundingBox(), save: await topSave(p).boundingBox(), says: await said.innerText() })}`); for (const s of await others(p)) tell(`OLD auction ${width} | ${s}`);
   });
+
+  // Between the two widths, once: what the other window or the lost answer says is long, and the bar is narrow.
+  if (width === 1280) for (const [name, said, start] of [["half", HALF, (_w: World, h: Here) => loseVersions(h.p)], ["changed", CHANGED, (w: World, h: Here) => overtaken(w, h.p)]] as const)
+    design(`the long line '${name}' at ${BETWEEN.join(", ")},`, async (c, w, h) => {
+      const p = h.p, was = new Map<number, number>(), to = async (wide: number) => { await p.setViewportSize({ width: wide, height: 900 }); await p.waitForTimeout(400); };
+      await h.type("Here"); for (const wide of BETWEEN) { await to(wide); was.set(wide, await sideways(p)); if (was.get(wide)! > 1) tell(`OLD long line ${wide} | the page scrolls sideways by ${was.get(wide)} px before any press`); }
+      await start(w, h); let last: State | null = null;
+      for (const wide of BETWEEN) {
+        await to(wide); const s: State = { p, screen: `lead-offer-long-${name}`, width: wide, said, at: topSave(p) }, stands = await pressAgain(s);
+        await shot(p, s.screen); if (stands) { await numbers(s); last = s; }
+        c.is(`'${said}' at ${wide}`, stands ? await longLine(s, was.get(wide)!) : ["Layout | after the press the line doesn't stand at Save"], []);
+      }
+      if (last) c.is(`${last.screen}: planted faults`, await plants(last, null, LONG_FAULTS, () => longLine(last!, was.get(last!.width)!)), []);
+    }, 2 * T);
 
   design("lead-offer-card, planted faults,", (c, w, h) => broken(c, w, h, width, card, FAULTS), 2 * T);
   design("lead-offer-card-visitor, planted faults,", (c, w, h) => broken(c, w, h, width, visitor, HINT_FAULTS), 2 * T);
