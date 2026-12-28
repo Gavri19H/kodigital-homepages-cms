@@ -132,6 +132,7 @@ function check(o) {
     // R7: both links in the link blue. West (off, no address) is judged on the links it draws.
     if (first(new RegExp("^" + other))) f("Words", other + " stands in " + n + "'s open row, and the site is " + (headOff(site) ? "Off" : "On"));
     if (headOff(site) && !plainAddress(site)) f("Look", "the address isn't there as plain words under Address when On in " + n + "'s open row");
+    if (headOff(site) && plainAddress(site)) { const e = plainAddress(site), c = hex(css(e, "color")), g = css(e, "fontWeight"); if (c !== "#1a1f36" || g !== "400") f("Look", "the plain address in " + c + "/" + g + " instead of #1a1f36/400"); }
     for (const [w, e] of [...(headOff(site) ? [] : [["the link of Visitors open", visitors(site)]]), ["Open site settings", settings(site)]]) {
       if (!e) { if (site === "East") f("Look", w + " isn't there as a link in " + n + "'s open row"); continue; }
       for (const t of texts(e)) { const p = t.parentElement, c = hex(css(p, "color")), g = css(p, "fontWeight"); if (c !== "#2a5d93" || g !== "600") f("Look", w + ' ("' + t.data.trim().slice(0, 30) + '") in ' + c + "/" + g + " instead of #2a5d93/600"); } }
@@ -189,6 +190,6 @@ export const OPEN: Break[] = [
   [PC, "Save 14 px wide", `put(T.button("East", "Save"), { width: "14px", "min-width": "0", "max-width": "14px", overflow: "hidden", "white-space": "nowrap", padding: "0" })`],
   [PC, "Save past the window", `by(T.button("East", "Save"), innerWidth, 0)`],
   [PC, "Deactivate in a second row", `by(T.button("East", "Deactivate"), 0, 40)`],
-  ["Look", "the link of Visitors open in navy", `paint(visitors("East"), { color: "#1b3a5c" })`],
+  ["Look", "the link of Visitors open, or the plain address while Off, in navy", `paint(visitors("East") || plainAddress("East"), { color: "#1b3a5c" })`],
   ["Look", "Open site settings in navy", `paint(settings("East"), { color: "#1b3a5c" })`],
 ];

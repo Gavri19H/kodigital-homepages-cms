@@ -131,8 +131,8 @@ async function fields(p: Page, site: Site, stored: boolean, on: boolean): Promis
   const out = twice(data.names);
   if (!["switch", "Address", "Analytics ID"].every(x => data.names.includes(x)) ||
     N(data.buttons) !== N(on ? ["Save","Deactivate"] : ["Save"]) ||
-    // T291: On ‘Visitors open’; Off ‘Address when On’ over the address as plain words, no link to it.
-    !(on ? /Visitors open/.test(data.words) : /Address when On/.test(data.words) && !/Visitors open/.test(data.words) && data.words.includes("https://" + site.toLowerCase() + ".example/lg") && !data.links.some((x: string) => /\.example\b/.test(x))) ||
+    // T291, by the word in the row's head (after a lost answer the store can say something else): On ‘Visitors open’; Off ‘Address when On’ over the address as plain words, no link to it.
+    !(/^\s*\w+\s+On\b/.test(data.words) ? /Visitors open/.test(data.words) : /Address when On/.test(data.words) && !/Visitors open/.test(data.words) && data.words.includes("https://" + site.toLowerCase() + ".example/lg") && !data.links.some((x: string) => /\.example\b/.test(x))) ||
     (stored && !["Site name","Icon","Brand colour","Logo"].every(k => data.words.split("\n").includes(k))) ||
     data.height > data.window || (p.viewportSize()!.width === 1280 && data.bottom - data.extra > data.window + 1))
     out.push({ rule: "Minimal", says: "common site settings, " + (on ? "Save and Deactivate" : "Save without Deactivate") + " and fit, saw " + N(data) });
