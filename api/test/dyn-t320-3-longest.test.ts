@@ -103,14 +103,16 @@ const mark = (p: Page) => js(p, `T304.side().querySelectorAll("*").forEach(e => 
 /** Folds that each answer has for itself ("More") stand once per answer. */
 const perAnswer = (p: Page) => js<string[]>(p, `[...T304.side().querySelectorAll("summary")].filter(e => { for (let up = e.parentElement; up && up !== T304.side(); up = up.parentElement) if ([...(up.parentElement?.children ?? [])].filter(k => k !== up && k.querySelector("summary")?.textContent.trim() === e.textContent.trim()).length) return true; return false; }).map(e => T304.own(e).toLowerCase().trim())`);
 
-const measured = async (c: Case, width: number) => {
+/** Older than T320 and not of its kind: ‘Position’ is a setting and a fold of the Button. It has a row of its own at the end, red until its own order. */
+const OLDER = "p_go Style: One place: position stands there 2 times";
+const measured = async (c: Case, width: number, older = false) => {
   const wrong: string[] = [], start = Date.now(), w = await stand(width), p = w.page;
   for (const part of c.parts) { const name = `${c.id.slice(13)}-${part.qid}`, note = (s: string) => say(`T320 SET | ${name} ${width} | ${s}`);
     await open(w, part.qid, part.tab); wrong.push(...await longest(p, part.folds, note)); await p.mouse.move(2, 2); await eyes(p); await mark(p); const own = await perAnswer(p);
     const seen = await js<string[]>(p, "T320.look()"), rules = [...await judge(p, { root: SIDE, panelSpacing: true, content: "[data-t320-own]" }), ...twice((await labels(p, SIDE)).filter(l => !own.includes(l.toLowerCase())))].map(f => `${f.rule}: ${f.says}`);
     for (const s of seen.filter(s => s.startsWith("shortened"))) say(`T320 SHORTENED | ${name} ${width} | ${s}`);
     for (const s of [...seen.filter(s => !s.startsWith("shortened")), ...rules]) { say(`T320 RED | ${name} ${width} | ${s}`); wrong.push(`${part.qid} ${part.tab}: ${s}`); } await pictures(p, name); say(`T320 TIME | ${name} ${width} | ${Math.round((Date.now() - start) / 1000)} s`); }
-  expect(wrong).toEqual([]); };
+  expect(wrong.filter(x => older || x !== OLDER)).toEqual([]); };
 
 for (const n of [2, 1]) for (const width of WIDTHS) it(`${CASES[n]!.id} at ${width}: nothing cut, overlapping or alone on its row, and the design rules hold`, T, () => measured(CASES[n]!, width));
 
@@ -124,3 +126,5 @@ for (const width of WIDTHS) it(`T320 planted at ${width}: a cut word, an overlap
   expect(missed).toEqual([]); });
 
 for (const n of [3, 0]) for (const width of WIDTHS) it(`${CASES[n]!.id} at ${width}: nothing cut, overlapping or alone on its row, and the design rules hold`, T, () => measured(CASES[n]!, width));
+
+for (const width of WIDTHS) it(`OPEN-ROW POSITION-TWICE at ${width}: no name stands twice in the longest Style tab of a Button`, T, () => measured(CASES.find(c => c.id.endsWith("panel-button-lists"))!, width, true));
