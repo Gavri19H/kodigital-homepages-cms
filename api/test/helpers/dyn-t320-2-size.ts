@@ -68,7 +68,8 @@ export const start = (entries = [...new Set(PAIRS.map(x => x.entry))]) => world(
 
 export const whole = async (w: World, id: string) => (await w.s.send("GET", "/sections/" + id)).content_json.components as Obj[];
 export const part = async (w: World, one: One) => (await whole(w, one.id)).find(x => x.question_id === one.q)!;
-export const owners = (c: Obj, pair: Pair) => Object.entries(leaves(c)).filter(([k, v]) => pair.owner.test(k) && v != null && v !== "").map(([k, v]) => k + "=" + v);
+// A least height of 0 comes with an exact height (the map's "companions"): it is part of the one value, not a second one.
+export const owners = (c: Obj, pair: Pair) => Object.entries(leaves(c)).filter(([k, v]) => pair.owner.test(k) && v != null && v !== "" && !/min_height$/.test(k) || pair.owner.test(k) && /min_height$/.test(k) && Boolean(v) && String(v) !== "0").map(([k, v]) => k + "=" + v);
 /** The rest of the part: everything but this size and the inner space a named box height brings along. */
 export const rest = (c: Obj, pair: Pair) => N(Object.entries(leaves(c)).filter(([k]) => !pair.owner.test(k) && !/box\.pad\.(top|bottom)|size\.box_sizing|size\.pad_y/.test(k)).sort(([a], [b]) => a < b ? -1 : 1));
 
