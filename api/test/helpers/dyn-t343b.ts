@@ -112,8 +112,31 @@ export async function otherWindow(s: Stage, url: string, width: number, ready: s
     check(own.length === 1 && own[0]!.status === 200, "the other window saved once", own); } finally { await p.context().close(); } }
 
 /* ---------- this part's own ---------- */
-/** The page as it stands, for the log: names and roles, then the plain HTML of the area. */
-export async function tell(p: Page, what: string, css = "body", long = 3500) {
-  const aria = await p.locator("body").ariaSnapshot({ timeout: 3000 }).catch(e => String(e));
-  const html = await p.locator(css).first().evaluate((e: any) => { const c = e.cloneNode(true); for (const x of c.querySelectorAll("script, style, svg, template, iframe")) x.remove(); return c.outerHTML.replace(/\s+/g, " "); }).catch(() => "none");
-  console.log(`T343B ${what} | ${p.url()}\nARIA\n${aria.slice(0, long)}\nHTML\n${html.slice(0, long)}\nEND`); }
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+/** The page's words of a case that stopped are printed by `run`; this prints one short line for the log. */
+export const log = (what: string) => console.log("T343B " + what);
+/** A fault was planted: what is heard now and was not heard before must be there, and goes into BROKEN.md. */
+export function planted(after: string, what: string, width: number, before: string[], now: string[]): string {
+  const heard = now.filter(x => !before.includes(x)), one = `${after} | ${what} ${width} | red: ${heard.join(" / ").slice(0, 260)}`;
+  log("BROKEN " + (heard.length ? one : one + "NOTHING")); const dir = process.env.DESIGN_PICS;
+  if (heard.length && dir) { mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, "BROKEN.md"), one + "\n"); }
+  return heard.length ? "" : `planted, but not seen: ${after}, ${what}`; }
+/** The next writes of this kind never reach the server (the line is dead before it), or no request at all does while `all` is on. */
+export async function deadLine(p: Tab, mine: Mine) { const it = { next: 0, all: false, tried: 0 };
+  await p.route(u => u.origin === EDITOR && /^\/api\//.test(u.pathname), async route => { const r = route.request(), own = mine(r.method(), new URL(r.url()).pathname);
+    if (own && (it.next || it.all)) it.tried++;
+    if (it.all || own && it.next && it.next--) return route.abort("connectionfailed"); return route.fallback(); }); return it; }
+/** Rectangle and look of one element, as painted. */
+export const look = (it: Locator) => it.evaluate((e: any) => { const r = e.getBoundingClientRect(), s = (globalThis as any).getComputedStyle(e), n = Math.round;
+  return { x: n(r.left), right: n(r.right), y: n(r.top), bottom: n(r.bottom), mid: n(r.top + r.height / 2), high: n(r.height), wide: n(r.width), font: `${s.fontSize}/${s.fontWeight}`, family: s.fontFamily.split(",")[0], color: s.color, back: s.backgroundColor, edge: `${s.borderTopWidth} ${s.borderTopColor}`, round: s.borderTopLeftRadius }; });
+export type Look = Awaited<ReturnType<typeof look>>;
+/** What differs in these measures, 1 px and nothing else forgiven. */
+export function unlike(what: string, is: Look, as: Look, keys: (keyof Look)[]): string[] {
+  return keys.flatMap(k => { const a = is[k], b = as[k]; return a === b || typeof a === "number" && Math.abs(a - Number(b)) <= 1 ? [] : [`${what}, ${k}: ${a}, not ${b}`]; }); }
+/** A text line drawn once at this place: under a box, or beside / below a button. */
+export async function under(p: Page, words: string, box: Locator, name: string): Promise<string[]> { const it = line(p, words), n = await it.count();
+  if (n !== 1) return [`‘${words}’ under ${name}: stands ${n} times`]; const a = await look(it), b = await look(box);
+  return a.y >= b.bottom - 1 && a.y - b.bottom <= 14 && Math.abs(a.x - b.x) <= 14 ? [] : [`‘${words}’ isn't under ${name}: line ${a.x},${a.y}, box ${b.x},${b.bottom}`]; }
+/** Waits until the write that is held back has reached the server: only then can it be let go. */
+export async function reached(p: Page, a: { asked: unknown[] }) { for (let i = 0; i < 100 && !a.asked.length; i++) await p.waitForTimeout(40); check(a.asked.length, "the first press sent something", a.asked.length); await p.waitForTimeout(150); }
