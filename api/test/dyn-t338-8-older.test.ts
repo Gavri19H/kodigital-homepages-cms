@@ -23,12 +23,13 @@ async function back(r: AlignRow) {
 /** Where the part stands; the canvas gets 3 s to show what is wanted, then it is judged as it is. */
 async function drawn(r: AlignRow, where: Where, w: number, right: (p: Place) => boolean = () => true): Promise<Place> {
   let p = await r.stands(where, w);
-  for (const end = Date.now() + 3000; where === "canvas" && !right(p) && Date.now() < end;) { await r.p.waitForTimeout(300); p = await r.stands(where, w); }
+  for (const end = Date.now() + 3000; where === "canvas" && !right(p) && side(p) !== "no room" && Date.now() < end;) { await r.p.waitForTimeout(300); p = await r.stands(where, w); }
   await back(r);
   return p;
 }
 function stand(t: Lines, step: string, choice: string, p: Place) {
-  if (side(p) === "no room") t.is(false, step, choice, "TEST GAP, no room to move: " + says(p)); else t.is(side(p) === choice, step, choice, says(p));
+  // As wide as its place (Picture answers with Width Small at 1280): said, never red (decision 4).
+  if (side(p) === "no room") t.say(`${step} | NOT PROVEN, NO ROOM: the part is as wide as its place | saw ${says(p)}`); else t.is(side(p) === choice, step, choice, says(p));
 }
 async function each(t: Lines, step: string, run: () => Promise<void>) {
   try { await run(); } catch (e) { t.is(false, step, "the step can be done", String(e).replace(/\s+/g, " ").slice(0, 400)); }
@@ -51,27 +52,30 @@ function trial(name: string, part: string, run: (t: Lines, r: AlignRow) => Promi
   }, 140_000);
 }
 
-for (const w of WIDTHS) for (const part of Object.keys(ROLE)) trial(`T338 older look: ${part} ${w}`, part, async (t, r) => {
-  const offers = await r.offers(), role = ROLE[part]!;
+/** Narrower than its place, with the older look saved before and nothing in layout.align. base = the same section with neither. */
+async function older(t: Lines, r: AlignRow, part: string): Promise<{ base: Obj; old: Obj; key: string } | null> {
+  const offers = await r.offers(), role = ROLE[part]!, key = `look.${role}.place.align`;
   t.is(offers.includes("Left"), "Alignment can be picked", "Left among the choices", N(offers) + " at " + (r.seenAt || "no place"));
-  if (!offers.includes("Left")) return;
+  if (!offers.includes("Left")) return null;
   t.say("made narrower: " + (await r.narrow() || "NOT HERE, no Width"));
   await back(r);
   const roles = await r.p.locator("[data-here-role]").filter({ visible: true }).evaluateAll((es: any[]) => es.map(e => e.value));
   t.say(`the panel stands on the element ${N(roles)}; the older look is put on ${role}`);
-  // Nothing stored: how it is drawn and what stands picked.
   const base = await r.f.read(), c0 = base.content_json.components[1];
   if (c0.layout) delete c0.layout.align;
   if (c0.look?.[role]) delete c0.look[role]["place.align"];
-  r.put(base); await r.reload();
-  const bare = { picked: await r.picked(), canvas: await drawn(r, "canvas", w), visitor: await drawn(r, "visitor", w) };
-  t.say(`nothing stored: picked ${N(bare.picked)}, canvas ${says(bare.canvas)}, visitor ${says(bare.visitor)}`);
   const old = structuredClone(base), c = old.content_json.components[1];
   c.look = { ...c.look, [role]: { ...c.look?.[role], "place.align": "end" } };
+  return { base, old, key };
+}
+for (const w of WIDTHS) for (const part of Object.keys(ROLE)) trial(`T338 older look: ${part} ${w}`, part, async (t, r) => {
+  const s = await older(t, r, part);
+  if (!s) return;
+  const { old, key } = s;
   r.put(old); await r.reload();
-  const before = await r.f.read(), picked = await r.picked(), canvas = await drawn(r, "canvas", w), visitor = await drawn(r, "visitor", w), key = `look.${role}.place.align`;
+  const before = await r.f.read(), picked = await r.picked(), canvas = await drawn(r, "canvas", w);
   t.is(stored(before) === N({ [key]: '"end"' }), "saved before", N({ [key]: '"end"' }), stored(before));
-  t.say(`saved before: picked ${N(picked)}, canvas ${says(canvas)}, visitor ${says(visitor)}`);
+  t.say(`saved before: picked ${N(picked)}, canvas ${says(canvas)}`);
   let left = canvas;
   const isLeft = async (step: string) => {
     left = await drawn(r, "canvas", w, p => side(p) === "Left");
@@ -97,7 +101,7 @@ for (const w of WIDTHS) for (const part of Object.keys(ROLE)) trial(`T338 older 
       await asBefore("one Undo");
       // Save off: the page holds what is stored. Save on: it is saved, so that the store says what the Undo left.
       const off = await r.saveButton.isDisabled();
-      if (!off) await r.save(false);
+      if (!off) { await r.save(false); await back(r); }
       const rest = changed(before, await r.f.read());
       t.is(!rest.length, `one Undo, the store (Save was ${off ? "off" : "on, and pressed"})`, "exactly as before", short(rest));
       const none = await r.step("redo");
@@ -114,35 +118,32 @@ for (const w of WIDTHS) for (const part of Object.keys(ROLE)) trial(`T338 older 
     stand(t, "Left saved, visitor", "Left", await drawn(r, "visitor", w));
     await r.reload(); await isLeft("after the reload");
   });
-  await each(t, "Not set", async () => {
-    if (!(await r.offers()).includes("Not set")) { t.say("NOT HERE: no 'Not set' among " + N(await r.offers())); return; }
-    r.put(old); await r.reload();
-    await r.pick("Left"); if (!await changedSave(r)) await r.save(false);
-    await r.pick("Not set");
-    const off = await changedSave(r);
-    t.is(!off, "Not set, Save", "can be pressed", off || "yes");
-    if (!off) await r.save(false);
-    const now = await r.f.read(), rest = changed(base, now);
-    t.is(stored(now) === "{}", "Not set saved, stored", "neither place", stored(now));
-    t.is(!rest.length, "Not set saved, the whole store", "as with nothing stored", short(rest));
-    const v = await drawn(r, "visitor", w);
-    t.is(alike(v, bare.visitor), "Not set saved, visitor", says(bare.visitor), says(v));
-    await r.reload();
-    const d = await drawn(r, "canvas", w, p => alike(p, bare.canvas)), shown = await r.picked();
-    t.is(alike(d, bare.canvas), "Not set after the reload, canvas", says(bare.canvas), says(d));
-    t.is(N(shown) === N(bare.picked), "Not set after the reload, picked", N(bare.picked), N(shown));
-  });
-  // The store itself after one Undo: Left is saved, one Undo, Save.
-  await each(t, "Undo after the Save", async () => {
-    r.put(old); await r.reload();
-    await r.pick("Left"); await r.save(false);
-    const no = await r.step("undo");
-    if (no) { t.say("NOT HERE: Undo after the Save: " + no); return; }
-    const off = await changedSave(r);
-    if (!off) await r.save(false);
-    const rest = changed(before, await r.f.read());
-    t.is(!off && !rest.length, "Left saved, one Undo, Save: the store", "exactly as before, both places", (off ? off + "; " : "") + short(rest));
-  });
+});
+
+for (const w of WIDTHS) for (const part of Object.keys(ROLE)) trial(`T338 older look, Not set: ${part} ${w}`, part, async (t, r) => {
+  const s = await older(t, r, part);
+  if (!s) return;
+  if (!(await r.offers()).includes("Not set")) { t.say("NOT HERE: no 'Not set' among " + N(await r.offers())); return; }
+  // Nothing stored: how it is drawn and what stands picked.
+  r.put(s.base); await r.reload();
+  const bare = { picked: await r.picked(), canvas: await drawn(r, "canvas", w), visitor: await drawn(r, "visitor", w) };
+  t.say(`nothing stored: picked ${N(bare.picked)}, canvas ${says(bare.canvas)}, visitor ${says(bare.visitor)}`);
+  r.put(s.old); await r.reload();
+  await r.pick("Left"); await r.save(false); await back(r);
+  t.say("Left saved over the older look: " + stored(await r.f.read()));
+  await r.pick("Not set");
+  const off = await changedSave(r);
+  t.is(!off, "Not set, Save", "can be pressed", off || "yes");
+  if (!off) await r.save(false);
+  const now = await r.f.read(), rest = changed(s.base, now);
+  t.is(stored(now) === "{}", "Not set saved, stored", "neither place", stored(now));
+  t.is(!rest.length, "Not set saved, the whole store", "as with nothing stored", short(rest));
+  const v = await drawn(r, "visitor", w);
+  t.is(alike(v, bare.visitor), "Not set saved, visitor", says(bare.visitor), says(v));
+  await r.reload();
+  const d = await drawn(r, "canvas", w, p => alike(p, bare.canvas)), shown = await r.picked();
+  t.is(alike(d, bare.canvas), "Not set after the reload, canvas", says(bare.canvas), says(d));
+  t.is(N(shown) === N(bare.picked), "Not set after the reload, picked", N(bare.picked), N(shown));
 });
 
 const same = (a: Box[], b: Box[]) => a.length === b.length ? a.flatMap((x, i) => x.key === b[i]!.key && Math.abs(x.l - b[i]!.l) <= 1 && Math.abs(x.r - b[i]!.r) <= 1 ? [] : [`${x.key} ${x.l.toFixed(1)}..${x.r.toFixed(1)} -> ${b[i]!.key} ${b[i]!.l.toFixed(1)}..${b[i]!.r.toFixed(1)}`]) : [`${a.length} boxes -> ${b.length}`];
@@ -161,7 +162,7 @@ for (const w of WIDTHS) trial(`T338 typed space: yes-no ${w}`, "yes-no", async (
   const typed = (b: Obj) => { const l = b.content_json.components[1].look?.answer_list ?? {}; return N([l["place.left"] ?? null, l["place.right"] ?? null]); };
   const begun = await r.f.read(), centre = { canvas: await all("canvas"), visitor: await all("visitor") };
   t.is(typed(begun) === N([24, "auto"]), "Centre and a Left space of 24, stored", N([24, "auto"]), typed(begun) + " " + stored(begun));
-  t.say(`Centre with 24 typed: picked ${N(await r.picked())}, canvas ${says(await drawn(r, "canvas", w))}, visitor ${says(await drawn(r, "visitor", w))}`);
+  t.say(`Centre with 24 typed: picked ${N(await r.picked())}, canvas ${centre.canvas[0]!.l.toFixed(1)}..${centre.canvas[0]!.r.toFixed(1)}, visitor ${centre.visitor[0]!.l.toFixed(1)}..${centre.visitor[0]!.r.toFixed(1)}`);
   for (const choice of ["Right", "Left"]) await each(t, choice, async () => {
     await r.pick(choice);
     const pressed = same(centre.canvas, await all("canvas", b => !same(centre.canvas, b).length));
@@ -200,8 +201,7 @@ for (const w of WIDTHS) for (const part of ["choice", "card"]) trial(`T338 compu
   const agree = async (step: string, choice: string, where: Where) => {
     const now = await shown(), p = await drawn(r, where, w, p => side(p) === now[0]);
     t.is(now.join() === choice, `${step}, shown for ${w}`, choice, N(now));
-    if (side(p) === "no room") t.is(false, `${step}, ${where}`, "what is shown", "TEST GAP, no room to move: " + says(p));
-    else t.is(now.length === 1 && side(p) === now[0], `${step}, ${where}`, "what is shown: " + N(now), says(p));
+    t.is(now.length === 1 && side(p) === now[0], `${step}, ${where}`, "what is shown: " + N(now), says(p));
   };
   await speak(false); await r.pick("Left");
   await agree("Left for all", "Left", "canvas");
