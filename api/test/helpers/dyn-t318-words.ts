@@ -218,7 +218,8 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
       }
       for (const r of shown.keys()) { await tab(p, r); shown.set(r, await here(p, r)); }
       const live = await canvas(order.filter(r => r.id.includes("/style/") && !r.only)); for (const r of rows) L.get(r)![i] = live.get(r.m);
-      try { await save(p); } catch (e) { all.push(`round ${i + 1}: ${String((e as Error).message).slice(0, 300)}`); }
+      // The first choice of a row may be the one that stands already: then the editor has nothing to save.
+      if (await p.locator("#lg-section-save").isEnabled()) try { await save(p); } catch (e) { all.push(`round ${i + 1}: ${String((e as Error).message).slice(0, 300)}`); }
       const kept = content(w, one), now = flat(kept.part);
       if (rest(kept) !== rest(before)) all.push(`round ${i + 1}: Save changed another part of the screen`);
       const changed = [...new Set([...Object.keys(now), ...Object.keys(start)])].filter(k => now[k] !== start[k]);
