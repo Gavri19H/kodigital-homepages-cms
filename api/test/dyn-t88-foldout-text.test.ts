@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { editSection, until } from "./helpers/t39-stage";
+import { openParents } from "./helpers/part-style";
 import { editor, go, go_on, openStage, stored, text, WIDTHS,
   type Frame, type Locator, type Obj, type Stage, type Tab } from "./helpers/t41-stage";
 
@@ -86,6 +87,8 @@ async function fill(field: Locator, value: string) {
 }
 async function contents(p: Tab, titled: boolean) {
   const panel = await add(p, "part-foldout");
+  // T115 leaves Items in Content and folds both opening settings into More.
+  await openParents(panel.locator('[data-insp-control="part-foldout/action/first-item-starts-open"]'));
   for (const name of ["Open first item", "One open item"]) {
     const toggle = panel.getByRole("switch", { name, exact: true });
     expect(await toggle.isChecked(), name).toBe(false);
@@ -102,8 +105,11 @@ async function contents(p: Tab, titled: boolean) {
     await showLayers(p);
     await sectionRow(p).click();
     const body = await add(p, "part-text");
-    const kind = body.locator('[data-insp-control="part-text/content/role"] [aria-pressed=true]');
-    expect(await kind.getAttribute("data-insp-option")).toBe("Body");
+    // T115 mirrors the seven Kind buttons in a list. Check the displayed
+    // choice as well as the button that owns the value.
+    const kind = body.locator('[data-insp-control="part-text/content/role"]');
+    expect(await kind.locator('select[data-insp-list]:visible').inputValue()).toBe("Body");
+    expect(await kind.locator('[aria-pressed=true]').getAttribute("data-insp-option")).toBe("Body");
     await fill(body.locator('[data-insp-control="part-text/content/text"] textarea:visible'), line);
   }
 }

@@ -9,13 +9,14 @@ export async function judge(page: Page, region: Region) {
   const findings = await dataDesign(page, {
     ...region, content: [region.content, arrows].filter(Boolean).join(","),
   });
-  // Our region can be the Data panel itself. The shared judge looks for
-  // a panel *below* the region, so measure T229's navigation here too.
-  const panel = page.locator(region.root).and(page.locator('.lg-qpanel[data-panel="dyn-connectors"]'));
-  const row = await panel.locator('.lg-insp-screens > [data-insp-screen]:visible').evaluateAll(items =>
+  // The shared judge finds panels below the region. The grid uses the panel
+  // itself and Save settings uses just its header, both with T229 navigation.
+  const panel = '.lg-qpanel[data-panel="dyn-connectors"]';
+  const root = page.locator(region.root).and(page.locator(`${panel}, ${panel} [data-insp-host] > .builder-head`));
+  const row = await root.locator('.lg-insp-screens > [data-insp-screen]:visible').evaluateAll(items =>
     items.map(e => [e.getAttribute("data-insp-screen"), e.textContent?.trim(),
       e.ownerDocument.defaultView!.getComputedStyle(e).borderTopLeftRadius, e.getAttribute("aria-pressed")]));
-  if (await panel.count()) {
+  if (await root.count()) {
     const valid = row.length === 2 && row[0]![0] === "scr-connections" && row[1]![0] === "scr-event-plan"
       && row[0]![1] === "Funnel connections" && row[1]![1] === "Event plan"
       && row.every(r => r[2] === "999px") && row.filter(r => r[3] === "true").length === 1;

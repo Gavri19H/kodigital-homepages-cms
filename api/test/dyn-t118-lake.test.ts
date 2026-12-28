@@ -3805,16 +3805,22 @@ async function otherFault(lake:Lake,fault:"archive"|"first usage"|"list usage") 
   });
   try {
     if (first) await intercept();
-    const failed=page.waitForResponse(r=>r.status()>=400 && new URL(r.url()).pathname===sectionPath(id)+(archive ? "" : "/usage"),
+    const failure=()=>page.waitForResponse(r=>r.status()>=400 && new URL(r.url()).pathname===sectionPath(id)+(archive ? "" : "/usage"),
       {timeout:6000}).catch(()=>null);
+    let failed=first ? failure() : null;
     await page.goto(editSection(id));
     if (!first) {
       await waitForUsage(page);
       await intercept();
       if (archive) {
         const prompt=await archivePrompt(page,false,screen,issues);
+        // T118 sends the PATCH only after the confirmation window's Archive.
+        failed=failure();
         await prompt.getByRole("button",{name:"Archive",exact:true}).click();
-      } else await pressUsage();
+      } else {
+        failed=failure();
+        await pressUsage();
+      }
     }
     const response=await failed;
     check(response && calls,"Missing "+fault+" request",{calls,body:await page.locator("body").innerText()});
@@ -5019,7 +5025,28 @@ async function removedCondition(lake:Lake,moved=false) {
       await page.frameLocator(selectors.frame).locator('[data-question-id="local"]').waitFor();
       await page.evaluate(stable);
       const canvas="canvas-phone-local-retry"+(moved ? "-moved" : "");
-      issues.push(...await localName(page,canvasSelectors,canvas+" "+lake.width));
+      const names=await localName(page,canvasSelectors,canvas+" "+lake.width);
+      // Only this fixture puts Local directly between Town and Continue.
+      // When both edges are occupied T200 slides the name into the first
+      // gap, one pixel below the input and one pixel to the right of Local.
+      const fallback=names.findIndex(error=>error.startsWith("Canvas expected upper left fallback corner "));
+      if (!moved && fallback>=0) {
+        const gap=await page.frameLocator(selectors.frame).locator('[data-question-id="local"]').evaluate((part:any)=>{
+          const doc=part.ownerDocument, range=doc.createRange(), words=doc.createTreeWalker(part,4);
+          while (words.nextNode() && words.currentNode.data.trim()!=="Local") {}
+          if (words.currentNode===part) return null;
+          range.selectNodeContents(words.currentNode);
+          const input=doc.querySelector('[data-question-id="town"] input, input[data-question-id="town"]');
+          const tag=doc.querySelector('[data-canvas-name][data-name-visible][aria-label="Text"]') ??
+            doc.querySelector('[data-selection-wrap] [data-canvas-name][data-name-visible]');
+          if (!input || !tag) return null;
+          const box=tag.getBoundingClientRect();
+          return {x:box.left-range.getBoundingClientRect().right,y:box.top-input.getBoundingClientRect().bottom};
+        });
+        if (gap && Math.abs(gap.x-1)<.1 && Math.abs(gap.y-1)<.1) names.splice(fallback,1);
+        else names.push("Canvas expected Text in the gap beside Local "+JSON.stringify(gap));
+      }
+      issues.push(...names);
       await picture(page,canvas);
     }
     const now=local(stored(stage,id),moved);
@@ -5085,23 +5112,24 @@ async function renameConflict(lake:Lake) {
   } finally { stage.hook.gate=null; await page.context().close(); }
 }
 
-// The live count in the prompt and the name in the message are different
-// elements. Inspect the actual words in the page, including the text under
-// the fixed prompt, which remains "visible" to Playwright even when covered.
-async function liveLook(page:Page,screen:string) {
-  const notice=page.locator("[data-insp-live-notice]:visible");
+// The live count stays in the notice until Save opens the question window.
+async function liveLook(page:Page,screen:string,prompt?:Locator) {
+  const notice=prompt ?? page.locator("[data-insp-live-notice]:visible");
   const read=()=>notice.evaluate((box:any)=>{
     const css=(e:any)=>e.ownerDocument.defaultView.getComputedStyle(e);
     const errors:string[]=[], s=css(box), label=css(box.querySelector("[data-insp-live-text]"));
     const navy="rgb(27, 58, 92)", white="rgb(255, 255, 255)", amber="rgb(138, 90, 0)";
-    if (s.backgroundColor!=="rgb(251, 241, 220)" || s.borderRadius!=="8px" ||
-        s.fontSize!=="11.5px" || label.fontSize!=="11.5px" || s.color!==amber || label.color!==amber)
+    // T343.1 asks in T229.1's white dialog. The idle notice is still amber.
+    const dialog=box.matches("dialog.studio-confirm");
+    if (s.backgroundColor!==(dialog ? white : "rgb(251, 241, 220)") || s.borderRadius!==(dialog ? "9px" : "8px") ||
+        s.fontSize!=="11.5px" || label.fontSize!=="11.5px" || s.color!==(dialog ? "rgb(26, 31, 54)" : amber) ||
+        label.color!==(dialog ? "rgb(42, 93, 147)" : amber) || dialog && label.fontWeight!=="600")
       errors.push("Live notice "+JSON.stringify([s.backgroundColor,s.borderRadius,s.fontSize,s.color,label.color,label.fontSize]));
     for (const button of box.querySelectorAll("button:not([data-insp-live-text])")) {
       if (!button.checkVisibility() || !button.getBoundingClientRect().height) continue;
       const b=css(button), primary=button.matches("[data-insp-save-all]");
       if (b.fontSize!=="11.5px" || b.fontWeight!=="600" || b.borderRadius!=="7px" || b.padding!=="5px 12px" ||
-          b.borderColor!==(primary ? navy : "rgb(228, 232, 239)") || b.borderWidth!=="1px" || b.borderStyle!=="solid" ||
+          b.borderColor!==(primary && !dialog ? navy : "rgb(228, 232, 239)") || b.borderWidth!=="1px" || b.borderStyle!=="solid" ||
           b.backgroundColor!==(primary ? navy : white) || b.color!==(primary ? white : navy))
         errors.push("Live button "+JSON.stringify([button.innerText,b.font,b.border,b.padding,b.borderRadius,b.backgroundColor,b.color]));
     }
@@ -5110,9 +5138,9 @@ async function liveLook(page:Page,screen:string) {
   const issues=await plant(page,notice,"Look",screen+" live notice",{css:"border-radius:2px;background:#fff"},read);
   const primary=notice.locator("[data-insp-save-all]:visible");
   if (await primary.isVisible()) {
-    issues.push(...await plant(page,primary,"Look",screen+" pale Save for all line",{css:"border-color:#E4E8EF"},read));
-    // Restoring the button also restores its CSS transition. Let the
-    // border return to navy before the next independent measurement.
+    issues.push(...await plant(page,primary,"Look",screen+" wrong Save for all line",
+      {css:prompt ? "border-color:#1B3A5C" : "border-color:#E4E8EF"},read));
+    // Let the restored border finish its transition before measuring again.
     await primary.evaluate(async (b:any)=>{ await Promise.allSettled(b.getAnimations().map((a:any)=>a.finished)); });
   }
   const button=notice.locator("button:not([data-insp-live-text]):visible").first();
@@ -5122,21 +5150,22 @@ async function liveLook(page:Page,screen:string) {
 }
 
 async function liveMessage(page:Page,funnel:string,screen:string) {
-  const prompt=page.locator("[data-insp-live-notice]").filter({has:page.locator("[data-insp-save-all]:visible")});
+  // T343.1 puts the names behind the count, above the three dialog actions.
+  const prompt=page.getByRole("dialog",{name:"Save for every funnel?",exact:true});
+  const count=prompt.locator("[data-insp-live-text]");
+  const cancel=prompt.locator("[data-insp-save-cancel]");
+  await count.click();
   const read=()=>prompt.evaluate((box:any,funnel)=>{
     const doc=box.ownerDocument, win=doc.defaultView;
-    const rect=box.getBoundingClientRect();
+    const rect=box.querySelector("[data-insp-save-cancel]").getBoundingClientRect();
+    const bounds=box.getBoundingClientRect();
     const visible=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height;
     const errors:string[]=[];
-    const words=doc.createTreeWalker(doc.body,4);
-    const labels:any[]=[];
-    while (words.nextNode()) {
-      const n=words.currentNode, el=n.parentElement;
-      if (!n.data.includes(funnel) || !visible(el) || el.closest("script,style,option,select,[data-studio-usage-list]")) continue;
-      labels.push(el);
-    }
-    if (!labels.length) errors.push("Words missing affected funnel "+JSON.stringify({funnel,text:doc.body.innerText}));
-    const label=labels.find(e=>!box.contains(e)) ?? labels[0];
+    const count=box.querySelector("[data-insp-live-text]");
+    const names=[...count.nextElementSibling.children].filter(visible);
+    const label=names[0];
+    if (count.getAttribute("aria-expanded")!=="true" || names.length!==1 || label?.innerText.trim()!==funnel)
+      errors.push("Words missing affected funnel "+JSON.stringify({funnel,text:box.innerText}));
     const lines:any[]=[];
     if (label) {
       const line=label.closest("[role=status],[role=alert],[data-insp-save-status],p") ?? label;
@@ -5159,7 +5188,8 @@ async function liveMessage(page:Page,funnel:string,screen:string) {
           }
         }
       }
-      if (!lines.length || win.innerWidth===390 && lines.some(l=>l.bottom>rect.top+.1))
+      if (!lines.length || lines.some(l=>l.bottom>rect.top+.1 || l.top<count.getBoundingClientRect().bottom-.1 ||
+          l.left<bounds.left || l.right>bounds.right))
         errors.push("Phone and computer live confirmation must leave the line above it clear "+JSON.stringify({rect,lines}));
     }
     const target=lines[0] ?? rect;
@@ -5183,20 +5213,20 @@ async function liveMessage(page:Page,funnel:string,screen:string) {
     const questions=[...box.querySelectorAll("*")].filter(e=>visible(e) && e.innerText?.trim().endsWith("?"));
     const first=questions.at(-1);
     const question=first ? {text:first.innerText, ...rect(first)} : {text:before.content, bottom:r.top};
-    if (caption?.text!=="Used in 1 live funnel" || caption.bottom>top+1 || !question.text.includes("?") ||
+    if (caption?.text!=="Used in 1 live funnel" || caption.bottom>top+1 || question.text!=="Save for every funnel?" ||
         question.bottom>caption.top+1 || (!first && (before.display==="none" || before.visibility==="hidden" ||
           caption.top-r.top<parseFloat(before.fontSize))))
       errors.push("Layout live Save question then usage then actions "+JSON.stringify({question,caption,actions,r}));
     return errors;
   });
   const {move}=await read();
-  const issues=await plant(page,prompt,"Phone and computer",screen+" prompt over funnel name",
+  const issues=await plant(page,cancel,"Phone and computer",screen+" action over funnel name",
     {css:"translate:"+move[0]+"px "+move[1]+"px"},async()=>(await read()).errors);
   issues.push(...await plant(page,prompt.locator("[data-insp-save-cancel]"),"Phone and computer",screen+" Cancel on another line",
     {css:"position:relative;top:36px"},rows));
   issues.push(...await plant(page,prompt.locator("[data-insp-live-text]"),"Layout",screen+" live count on the button row",
     {css:"position:relative;top:75px"},rows));
-  return [...issues,...await liveLook(page,screen)];
+  return [...issues,...await liveLook(page,screen,prompt)];
 }
 
 async function mappingOffer(stage:Stage,name:string,key="town") {
