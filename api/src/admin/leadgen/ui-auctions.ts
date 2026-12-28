@@ -3090,7 +3090,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
         .then(function (res) {
           if (res.ok) { dirty = false; window.location.reload(); return; }
           el.disabled = false;
-          showMsg('lg-a-rules-msg', errorText(res.body, 'Could not change the rule.'), false);
+          showMsg('lg-a-rules-msg', errorText(res.body, 'Could not change the rule.'), false);${builder ? "\n          focusBack(el, 0);" : ""}
         });
       return;
     }
@@ -3433,10 +3433,10 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
     bkSend(bkEditing ? 'PATCH' : 'POST', bkEditing ? '/buckets/' + encodeURIComponent(bkEditing) : '/buckets', payload).then(function (res) {
       if (res.ok) { goToBuckets(); return; }
       if (btn) { btn.disabled = false; }
-      bkShowErrors(res.body);
+      bkShowErrors(res.body);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
       if (btn) { btn.disabled = false; }
-      bkError('form', "Couldn't save. Check your connection and try again.");
+      bkError('form', "Couldn't save. Check your connection and try again.");${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     });
   }
   var bkSaveBtn = byId('lg-bk-save');

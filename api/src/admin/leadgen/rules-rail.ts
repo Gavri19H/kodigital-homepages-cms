@@ -312,10 +312,7 @@ ${SHARED_WORDS}
           if (!res.saved || !isArr(res.body.items)) { return { refused: false }; }
           var now = res.body.items.filter(function (one) { return one.public_id === pub; })[0];
           if (!now) { return { saved: true }; }
-          var same = Object.keys(now).every(function (key) {
-            return key === 'status' || key === 'etag' || key === 'updated_at' || JSON.stringify(now[key]) === JSON.stringify(rule[key]);
-          });
-          return same ? remove(now.etag) : { refused: true, status: 412 };
+          return touched({ was: rule }, { status: now.status }, now) ? { refused: true, status: 412 } : remove(now.etag);
         });
       }, function () { openPub = ''; focusOn = { pub: '', sel: '' }; });
     });
