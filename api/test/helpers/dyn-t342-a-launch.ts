@@ -151,6 +151,19 @@ export async function repair(t, v, auction) {
   const now = held(t, v).auction; if (now !== auction) bad.push(`version ${v.label} holds the auction ${now} instead of ${auction}`); step(t, `version ${v.label}: an auction picked, Save`, `stored: ${auction}`, { stored: now, sent: r.sent.slice(from).map(s => s.status) }, bad); return !bad.length;
 }
 const TYPED = "123456789012345";
+/** The check stands open: from the settings by 'Launch' first (there is no tab Status under Funnel), then Status, then the check, only when it is closed. */
+export async function toCheck(t) {
+  const { p } = t, status = p.locator("button, [role=tab]").filter({ visible: true, hasText: /^\s*Status\s*$/ }), bar = p.locator('[aria-label="Funnel status"]').filter({ visible: true });
+  if (!await status.count() && !await bar.count()) await toSites(p); await toStatus(t); if (!(await read(p)).rows.length) await pressCheck(p);
+}
+/** The settings come back with the fold 'Opening lander' closed: it is opened as a person does, to see what was typed in it. */
+async function openLander(p) {
+  if (await p.evaluate(`["lg-lander-headline", "lg-lander-sub"].some(i => document.getElementById(i)?.checkVisibility())`)) return;
+  const head = p.locator("summary, button, [aria-expanded]").filter({ visible: true, hasText: /^\s*Opening lander/ }).first(); if (!await head.count()) return;
+  await head.click(); await settle(p); await p.waitForTimeout(300);
+}
+/** The page's own question about unsaved settings, when one is open. */
+export const asksNow = async p => await p.evaluate(`[...document.querySelectorAll("dialog[open], [role=dialog], [role=alertdialog]")].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\\s+/g, " ").slice(0, 160)).find(x => /unsaved|discard|leave|not saved/i.test(x)) || ""`);
 /** Types into a settings box near Auction; which one is printed. Nothing is saved. */
 export async function type(t) {
   const { p } = t, first = `["lg-funnel-meta-pixel", "lg-lander-headline", "lg-lander-sub"].map(i => document.getElementById(i)).find(e => e && e.checkVisibility() && !e.disabled)`;
@@ -165,19 +178,20 @@ export async function type(t) {
 /** Decision 12 and 27: 'Fix ›' for another version while these settings hold unsaved values. The page's sentence once, the keyboard at the Save beside it, what was typed kept; then Cancel is pressed. */
 export async function savedFirst(t, v) {
   const { p } = t, SAYS = "Save or cancel these settings first."; await p.waitForTimeout(1200);
-  const s = await p.evaluate(`(() => { const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim(), L = [...document.querySelectorAll("body *")].filter(e => !e.closest("script, style") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && own(e).includes(${N(SAYS)})), a = document.activeElement, press = e => [...e.querySelectorAll("button")].filter(b => b.checkVisibility()), says = (e, w) => press(e).find(b => b.innerText.trim() === w);
+  const look = () => p.evaluate(`(() => { const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim(), L = [...document.querySelectorAll("body *")].filter(e => !e.closest("script, style") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && own(e).includes(${N(SAYS)})), a = document.activeElement, press = e => [...e.querySelectorAll("button")].filter(b => b.checkVisibility()), says = (e, w) => press(e).find(b => b.innerText.trim() === w);
     let row = L[0]; while (row && !(says(row, "Save") && says(row, "Cancel"))) row = row.parentElement; const save = row && says(row, "Save"), cancel = row && says(row, "Cancel"); if (cancel) cancel.setAttribute("data-t342-cancel", "");
-    return { times: L.length, keyboard: a.tagName.toLowerCase() + " " + (a === document.body ? "" : (a.innerText || a.value || "").trim().slice(0, 30)), atSave: !!save && a === save, cancel: !!cancel, typed: [...document.querySelectorAll("input, textarea")].some(e => e.value === "${TYPED}") }; })()`), now = await settingsNow(t, v), bad = [];
+    return { times: L.length, keyboard: a.tagName.toLowerCase() + " " + (a === document.body ? "" : (a.innerText || a.value || "").trim().slice(0, 30)), atSave: !!save && a === save, cancel: !!cancel, typed: [...document.querySelectorAll("input, textarea")].some(e => e.value === "${TYPED}") }; })()`), s = await look(), now = await settingsNow(t, v), bad = [];
+  if (!s.typed) { await openLander(p); s.typed = (await look()).typed; } // the sentence and the keyboard were read before the fold is touched
   if (s.times !== 1) bad.push(`'${SAYS}' stands there ${s.times} times`); if (!s.atSave) bad.push(`the keyboard is at '${s.keyboard}', not at the settings' Save`); if (!s.typed) bad.push("what was typed is gone"); if (!now.version) bad.push(`the settings are titled ${N(now.titles)}, not ${N(titleOf(v))}`);
   step(t, "Fix, away from unsaved settings", `'${SAYS}' once, the keyboard at Save, what was typed kept`, { ...s, titles: now.titles }, bad); if (!s.cancel) return false;
-  await p.locator("[data-t342-cancel]").first().click(); await settle(p); await p.waitForTimeout(500); const left = await p.evaluate(`({ typed: [...document.querySelectorAll("input, textarea")].some(e => e.value === "${TYPED}"), says: [...document.querySelectorAll("body *")].some(e => e.checkVisibility() && e.childElementCount === 0 && e.textContent.includes(${N(SAYS)})) })`);
+  await p.locator("[data-t342-cancel]").first().click(); await settle(p); await p.waitForTimeout(500); await openLander(p); const left = await p.evaluate(`({ typed: [...document.querySelectorAll("input, textarea")].some(e => e.value === "${TYPED}"), says: [...document.querySelectorAll("body *")].some(e => e.checkVisibility() && e.childElementCount === 0 && e.textContent.includes(${N(SAYS)})) })`);
   const stored = ["leadgen_funnels", "leadgen_funnel_variants"].some(x => N(t.r.w.kit.database.prepare("SELECT * FROM " + x).all()).includes(TYPED)); step(t, "Cancel", "what was typed is gone, not stored, no sentence", { ...left, stored }, [...left.typed ? ["what was typed still stands there"] : [], ...left.says ? ["the sentence still stands there"] : [], ...stored ? ["it was stored"] : []]); return true;
 }
 /** Nothing typed is lost: it stands in a box, or it is stored, or the page asks before it leaves (then 'stay' is pressed and it stands there). */
 export async function keptTyped(t, label, asked) {
   const p = t.p; await p.waitForTimeout(1000); const here = () => p.evaluate(`[...document.querySelectorAll("input, textarea")].some(e => e.value === "${TYPED}")`), db = t.r.w.kit.database;
-  const at = await here(), stored = ["leadgen_funnels", "leadgen_funnel_variants"].some(x => N(db.prepare("SELECT * FROM " + x).all()).includes(TYPED)), question = await p.evaluate(`[...document.querySelectorAll("dialog[open], [role=dialog], [role=alertdialog]")].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\\s+/g, " ").slice(0, 160)).find(x => /unsaved|discard|leave|not saved/i.test(x)) || ""`), more = t.r.questions.length - asked;
-  let bad = []; if (question && !at) { await p.keyboard.press("Escape"); await p.waitForTimeout(500); if (!await here()) bad.push("after 'stay' the typed value is gone"); } else if (!at && !stored && more < 1) bad.push("what was typed is gone, and nothing asked");
+  const question = await asksNow(p); if (!question && !await here()) await openLander(p); const at = await here(), stored = ["leadgen_funnels", "leadgen_funnel_variants"].some(x => N(db.prepare("SELECT * FROM " + x).all()).includes(TYPED)), more = t.r.questions.length - asked;
+  let bad = []; if (question && !at) { await p.keyboard.press("Escape"); await p.waitForTimeout(500); if (!await here()) await openLander(p); if (!await here()) bad.push("after 'stay' the typed value is gone"); } else if (!at && !stored && more < 1) bad.push("what was typed is gone, and nothing asked");
   step(t, label, "what was typed stands there, is stored, or the page asks first", { inTheBox: at, stored, question, asked: t.r.questions.slice(asked).map(String) }, bad); return !!question || more > 0;
 }
 /** The refusal at the width of now: once, whole words, nothing over it, no sideways scrolling. */

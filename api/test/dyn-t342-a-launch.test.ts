@@ -5,8 +5,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { settle } from "./helpers/dyn-t249";
 import { LANDER, answer } from "./helpers/dyn-t272-kinds";
 import { LONG, readBar, rename } from "./helpers/dyn-t284";
-import { toStatus } from "./helpers/dyn-t260";
-import { CLOSES, INK, OPENS, RED, TODAY, again, auctionRow, broken, errors, foldHead, held, keptTyped, landed, launch, pressCheck, pressFix, publish, read, refusalFaults, refusalNow, repair, rowFaults, goodAuction, savedFirst, secondFunnel, settingsNow, step, toSettings, type, versions, warned } from "./helpers/dyn-t342-a-launch";
+import { CLOSES, INK, OPENS, RED, TODAY, again, asksNow, auctionRow, broken, errors, foldHead, held, keptTyped, landed, launch, pressCheck, pressFix, publish, read, refusalFaults, refusalNow, repair, rowFaults, goodAuction, savedFirst, secondFunnel, settingsNow, step, toCheck, toSettings, type, versions, warned } from "./helpers/dyn-t342-a-launch";
 vi.setConfig({ testTimeout: 100_000 });
 const N = JSON.stringify, says = F => F.map(f => f.says), warnings = t => { const a = answer(t.r), W = [...a.lines.filter(l => l.level === "Warning").map(l => l.text), ...a.folds.map(f => f.text)], ids = new Set(a.folds.flatMap(f => f.ids.map(i => i.text))); return r => W.includes(r.text) || ids.has(r.text); };
 
@@ -33,7 +32,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
     const rows = (await read(t.p)).rows.filter(r => /auction/i.test(r.text)), bad = on ? ["West was published"] : []; if (rows.length !== 1) bad.push(`${rows.length} rows of the auction: ${N(rows.map(r => r.text))}`); else { if (!rows[0].text.startsWith(`Version ${v.label}: `)) bad.push(`${N(rows[0].text)} doesn't name version ${v.label}`); if (rows[0].links.filter(l => l.text === "Fix ›").length !== 1) bad.push("not one 'Fix ›' in it"); }
     step(t, label, `one row, 'Version ${v.label}: ...', one Fix`, rows, bad); return rows.length === 1 && rows[0].links.length > 0;
   }
-  const toRow = async t => { await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); };
+  const toRow = toCheck;
   it(`T342.3 line 3 both ${width}: versions A and B are both broken: the row names the first, after its repair the second`, () => launch("launch-errors", "line 3 both", width, async t => {
     const { a, b, ok, pick } = await both(t); if (!ok) return; await pressFix(t.p, auctionRow(await read(t.p))); if (!await landed(t, "Fix, both are broken", a) || !await repair(t, a, pick)) return;
     const on = await again(t, true); await toRow(t); if (await names(t, "A is repaired", b, on)) { await pressFix(t.p, auctionRow(await read(t.p))); await landed(t, "Fix, A is repaired", b); }
@@ -55,8 +54,9 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
   }));
   const fixOf = async t => { const row = auctionRow(await read(t.p)), ok = !!row?.links.some(l => l.text === "Fix ›"); if (!ok) step(t, "Fix", "a 'Fix ›' in the auction's row", row ?? "no row", ["no 'Fix ›' of the auction"]); else await pressFix(t.p, row); return ok; };
   it(`T342.3 fix unsaved same ${width}: unsaved settings of the version that 'Fix ›' names`, () => launch("launch-errors", "fix unsaved same", width, async t => {
-    const v = await broken(t, false); await publish(t); if (!await fixOf(t) || !await landed(t, "Fix", v)) return; await type(t); const asked = t.r.questions.length; await toStatus(t); await keptTyped(t, "back in Status", asked); if (!(await read(t.p)).rows.length) await pressCheck(t.p);
-    const n = t.r.questions.length; if (await fixOf(t) && !await keptTyped(t, "Fix once more", n)) await landed(t, "Fix once more, the box", v);
+    const v = await broken(t, false); await publish(t); if (!await fixOf(t) || !await landed(t, "Fix", v)) return; await type(t); const asked = t.r.questions.length; await toRow(t); await toSettings(t); await keptTyped(t, "to Status and back", asked); await toRow(t);
+    const n = t.r.questions.length; if (!await fixOf(t)) return; await t.p.waitForTimeout(1000); // the keyboard's place is read before the fold is opened to see the typing
+    if (!await asksNow(t.p) && t.r.questions.length === n) await landed(t, "Fix once more, the box", v); await keptTyped(t, "Fix once more", n);
   }));
   it(`T342.3 fix unsaved other ${width}: unsaved settings of version A, 'Fix ›' names version B (decision 12)`, () => launch("launch-errors", "fix unsaved other", width, async t => {
     const { a, b, ok, pick } = await both(t); if (!ok || !await fixOf(t) || !await landed(t, "Fix, both are broken: the first", a) || !await repair(t, a, pick)) return;
