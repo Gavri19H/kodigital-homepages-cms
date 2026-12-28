@@ -1,7 +1,7 @@
 // T338.1, each part ALONE on its screen and narrower than its place: every choice of Alignment from the panel to the canvas, the store and the visitor.
 import { it } from "vitest";
 import { world, type Obj } from "./helpers/dyn-t226-page";
-import { changed, closeRow, openRow, PARTS, side, TOKEN, type AlignRow, type Part, type Place } from "./helpers/dyn-t338-table";
+import { aligns, changed, closeRow, holds, openRow, PARTS, side, TOKEN, type AlignRow, type Part, type Place } from "./helpers/dyn-t338-table";
 
 const N = JSON.stringify, WIDTHS = [390, 1280];
 function lines(name: string) {
@@ -12,7 +12,7 @@ function lines(name: string) {
 }
 type Lines = ReturnType<typeof lines>;
 type Drawn = Record<string, Place>;
-const says = (p: Place) => `${side(p)} (left ${p.left}, right ${p.right}, part ${p.w} of ${p.of})`;
+const says = (p: Place) => `${side(p)} (left ${p.left}, right ${p.right}, part ${p.w} of ${p.of}; ${p.by})`;
 const all = (d: Drawn) => Object.entries(d).map(([k, p]) => k + " " + says(p)).join("; ");
 const alike = (a: Drawn, b: Drawn) => Object.entries(b).every(([k, p]) => a[k] && Math.abs(a[k]!.left - p.left) <= 1 && Math.abs(a[k]!.right - p.right) <= 1);
 async function draw(r: AlignRow, where: "canvas" | "visitor"): Promise<Drawn> {
@@ -21,20 +21,21 @@ async function draw(r: AlignRow, where: "canvas" | "visitor"): Promise<Drawn> {
   return out;
 }
 /** Each place on its own line. A part as wide as its place has no room to move: said, never red. */
-function standsAt(t: Lines, step: string, choice: string, d: Drawn) {
+function standsAt(t: Lines, step: string, choice: string, d: Drawn, body?: Obj) {
+  const beside = body ? " | stored then " + holds(body) : "";
   for (const [where, p] of Object.entries(d)) {
-    if (side(p) === "no room") t.note(`${step}, ${where} | NO ROOM: the part is as wide as its place | saw ${says(p)}`);
-    else t.is(`${step}, ${where}`, choice, says(p), side(p) === choice);
+    if (side(p) === "no room") t.note(`${step}, ${where} | NOT PROVEN, NO ROOM: the part is as wide as its place | saw ${says(p)}${beside}`);
+    else t.is(`${step}, ${where}`, choice, says(p) + beside, side(p) === choice);
   }
 }
-const kept = (body: Obj): string | undefined => body.content_json.components[1].layout?.align;
-/** Stored once: layout.align and nowhere else. The choice that stands picked with nothing stored may stay unstored. */
+/** Stored once, wherever that is (it is printed; a place that moves nothing is red by where the part stands). The choice that stands picked with nothing stored may stay unstored. */
 function storedOnce(t: Lines, step: string, choice: string, first: string[], base: Obj, now: Obj) {
-  const align = kept(now), token = TOKEN[choice], byItself = first.includes(choice);
-  t.is(step + ", stored", token ? `layout.align "${token}"${byItself ? " or nothing (it stands picked with nothing stored)" : ""}` : "nothing", N(align ?? "nothing"),
-    token ? align === token || byItself && align === undefined : align === undefined);
-  const other = changed(base, now).filter(c => !c.startsWith("layout.align:"));
-  t.is(step + ", no second place", "nothing else changed in the store", other.length ? other.join(", ").slice(0, 400) : "nothing", !other.length);
+  const at = aligns(now, base), places = Object.entries(at), token = TOKEN[choice], byItself = first.includes(choice);
+  const saw = places.map(([k, v]) => `${k} ${v}`).join(" and ") || "nothing";
+  t.is(step + ", stored once", token ? `"${token}" in one place${byItself ? ", or nothing (it stands picked with nothing stored)" : ""}` : "nothing", saw,
+    token ? places.length === 1 && places[0]![1] === N(token) || byItself && !places.length : !places.length);
+  const other = changed(base, now).filter(c => !/(^|\.)(layout\.align|place\.align(@\w+)?): /.test(c));
+  t.is(step + ", nothing else", "nothing else changed in the store", other.length ? other.join(", ").slice(0, 400) : "nothing", !other.length);
 }
 /** The panel names what is drawn, or picks nothing. */
 function names(t: Lines, step: string, picked: string[], d: Drawn) {
@@ -43,16 +44,19 @@ function names(t: Lines, step: string, picked: string[], d: Drawn) {
     !picked.length || picked.length === 1 && (picked[0] === "Auto" || free.every(p => side(p) === picked[0])));
 }
 async function begin(t: Lines, r: AlignRow, one: Part) {
-  const offers = await r.offers(), choices = one.offers ?? offers.filter(o => o in TOKEN);
-  t.note(`the panel offers ${N(offers)} | ${r.seenAt === "look" ? "NOTE: the row at the listed address is hidden, the newer panel's own row place.align stands in its stead" : r.seenAt ? "at " + r.controlId : "no Alignment in sight"}`);
-  if (r.seenAt === "look" && !offers.length) throw new Error("TEST GAP, no verdict on the product: the choices of the newer panel's row place.align are not read yet");
-  t.is("Alignment can be picked", one.offers ? N(one.offers) : "Left, Centre, Right among the choices", N(offers),
-    !!r.seenAt && (one.offers ? one.offers.every(o => offers.includes(o)) && (r.seenAt === "look" || offers.length === one.offers.length) : choices.length > 1));
+  const offers = await r.offers(), choices = one.offers ?? ["Left", "Centre", "Right"];
+  t.note(`the panel offers ${N(offers)} | ${r.seenAt === "look" ? "in the newer panel's own row place.align, fold Position" : r.seenAt ? "at " + r.controlId : "no Alignment in sight"}`);
+  // The newer row has no 'Auto' of a Picture: printed only, the page leaves 'Auto' alone.
+  const wanted = (one.offers ?? ["Left", "Centre", "Right"]).filter(o => o !== "Auto" || r.seenAt !== "look");
+  if (one.offers?.includes("Auto") && !offers.includes("Auto")) t.note("NOT HERE: 'Auto' is not among the choices a person sees");
+  t.is("Alignment can be picked", N(wanted), N(offers), !!r.seenAt && wanted.every(o => offers.includes(o)) && (one.part !== "trust" || !offers.includes("Right")));
   if (!r.seenAt) return null;
   if (one.content) t.note("measured: what stands in the badges, inside the part (After 2)");
   else {
     const how = await r.narrow();
     if (!r.seenAt) { t.is("Alignment after the Width is saved", "still in the panel", "gone", false); return null; }
+    const came = Object.entries(aligns(await r.f.read()));
+    if (came.length) t.note(`stored before the first press: ${came.map(([k, v]) => k + " " + v).join(", ")}`);
     t.note(how ? `made narrower: ${how}` : "NOT HERE: the panel of this part has no Width to press; it is measured as it stands");
   }
   return { choices: choices.filter(c => offers.includes(c)), base: await r.f.read(), first: await r.picked() };
@@ -79,24 +83,27 @@ for (const one of PARTS) {
   trial(one, "choices alone 390 and 1280", async (t, r) => {
     const s = await begin(t, r, one);
     if (!s) return;
-    if (one.n === 5) s.first = [];
+    // Begun with Right stored: 'Centre' may still take the setting out of the store (decision 11). Judged is that it is shown and drawn in the middle after the reload.
+    if (one.n === 5) s.first = ["Centre"];
     for (const choice of s.choices) await each(t, choice, async () => {
       await r.pick(choice);
       const now = await r.picked();
       t.is(choice + " pressed, picked", N([choice]), N(now), now.join() === choice);
       const canvas = await draw(r, "canvas");
       if (choice !== "Auto") standsAt(t, choice + " pressed", choice, canvas); else t.note("Auto pressed, left alone | saw " + all(canvas));
-      storedOnce(t, choice + " saved", choice, s.first, s.base, await r.save(false));
+      const body = await r.save(false);
+      storedOnce(t, choice + " saved", choice, s.first, s.base, body);
       const visitor = await draw(r, "visitor");
-      if (choice !== "Auto") standsAt(t, choice + " saved", choice, visitor); else t.note("Auto saved, left alone | saw " + all(visitor));
+      if (choice !== "Auto") standsAt(t, choice + " saved", choice, visitor, body); else t.note("Auto saved, left alone | saw " + all(visitor));
       await r.reload();
       const again = await r.picked(), after = await draw(r, "canvas");
       t.is(choice + " after the reload, picked", N([choice]), N(again), again.join() === choice);
       t.is(choice + " after the reload, drawn as before it", all(canvas), all(after), alike(canvas, after));
+      if (choice !== "Auto") standsAt(t, choice + " after the reload", choice, after);
     });
   }, one.n === 5 ? "end" : undefined);
 
-  trial(one, "back and before 390 and 1280", async (t, r) => {
+  trial(one, "back 390 and 1280", async (t, r) => {
     const s = await begin(t, r, one);
     if (!s) return;
     const before = await draw(r, "canvas"), seen = await draw(r, "visitor");
@@ -139,6 +146,11 @@ for (const one of PARTS) {
       if (no) { t.note("NOT HERE: Undo after a Save: " + no); return; }
       await asBefore("Undo after the Save"); await onlyThis("Undo after the Save");
     });
+  });
+
+  trial(one, "saved before 390 and 1280", async (t, r) => {
+    const s = await begin(t, r, one);
+    if (!s) return;
     const sides = s.choices.filter(c => c !== "Auto");
     for (const old of [...sides, "unknown"]) await each(t, "saved before: " + old, async () => {
       const body = structuredClone(s.base), c = body.content_json.components[1];
@@ -153,7 +165,9 @@ for (const one of PARTS) {
       const next = sides[(sides.indexOf(old) + 1) % sides.length]!;
       if (!await r.control.count()) await r.open();
       await r.pick(next);
-      storedOnce(t, `${next} in place of ${old}`, next, s.first, s.base, await r.save(false));
+      const now = await r.save(false);
+      storedOnce(t, `${next} in place of ${old}`, next, s.first, s.base, now);
+      standsAt(t, `${next} in place of ${old}, saved`, next, { "visitor 390": await r.stands("visitor", 390) }, now);
     });
   });
 }
