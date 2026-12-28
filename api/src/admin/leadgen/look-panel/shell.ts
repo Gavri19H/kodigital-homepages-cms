@@ -256,6 +256,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       if (greyValue !== undefined) field.setAttribute("placeholder", studioPart ? String(greyValue) : show(greyValue, control));
       field.addEventListener("change", function () {
         var text = String(field.value).trim();
+        if (studioPart?.isAnswerHeight?.(o.role, field.closest("[data-look-key]")?.dataset.lookKey)) {
+          if (!field.validity.valid) { field.value = isFinite(n) ? String(n) : ""; return; }
+          if (!text && !isFinite(n)) return;
+        }
         if (text === "") { done(null); return; }
         var v = Number(text);
         if (isFinite(v)) done(control.text ? v + control.unit : v);

@@ -1387,7 +1387,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       event.stopPropagation();
       var all = paths.slice();
       paths.forEach(function (path) { all = all.concat(standsWith[path] || []); });
-      clearPaths(all, undefined, coveringId(id));
+      var clear = function () { clearPaths(all, undefined, coveringId(id)); };
+      if (field.writeAnswerHeight) field.writeAnswerHeight(clear);
+      else clear();
       // This press goes no further, so tell the rows that stand only with another one: without One by one there is no gap.
       if (panel) panel.dispatchEvent(new Event('input', { bubbles: true }));
       var own = Array.prototype.filter.call(field.querySelectorAll('button, select, textarea, input:not([type=hidden])'), function (el) {
@@ -2630,7 +2632,16 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (event.type === 'change' && event.target.tagName === 'SELECT') pickSwap(id, event.target.value);
       return;
     }
-    if (field.writeAnswerHeight && !unfinished(event.target)) {
+    if (field.writeAnswerHeight) {
+      // Wait for the committed number. Even a valid prefix can become "1e".
+      if (event.type !== 'change' || unfinished(event.target)) return;
+      var value = event.target.value, range = data.bindings[id].number;
+      if (value === '' && !numberWas) return;
+      if (value !== '' && (!Number.isInteger(Number(value)) || Number(value) < range.min || Number(value) > range.max)) {
+        event.target.value = numberWas;
+        return;
+      }
+      numberWas = value;
       field.writeAnswerHeight(function () { onInput(id); });
       return;
     }
@@ -2651,6 +2662,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (event.target !== numberBox || !unfinished(numberBox)) return;
     if (event.type === 'change') event.stopPropagation();
     numberBox.value = numberWas;
+    // No draft was written for an unfinished answer height.
+    if (numberBox.closest('[data-insp-control]')?.writeAnswerHeight) return;
     numberBox.dispatchEvent(new Event('input', { bubbles: true }));
     // The box is as it was, so nothing in it counts as edited by this visit.
     if (!numberMarks || !numberSession.state) return;

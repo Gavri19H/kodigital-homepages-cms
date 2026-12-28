@@ -167,6 +167,12 @@ export function groupsOfKind(node: Obj): string[] {
 export function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "funnel"): void {
   const segs = path.split(".");
   if (scope === "part") {
+    // Only a cleared answer step owns this container. Leave an existing empty size alone on other edits.
+    if (path === "design_overrides.size.height" && isObj(node) &&
+        (node.type === "MultiChoiceCardGroup" || node.type === "ImageCardAnswerGrid")) {
+      const design = node.design_overrides;
+      if (isObj(design) && isObj(design.size) && !Object.keys(design.size).length) delete design.size;
+    }
     // Only the icon colour: other settings keep an emptied design_overrides (as the inspector's removeEmptyAnswerLook).
     const own = path === "design_overrides.iconColor" && isObj(node) ? node.design_overrides : undefined;
     if (isObj(own) && !Object.keys(own).length) delete (node as Obj).design_overrides;
@@ -377,7 +383,9 @@ function besideTyped(role: RoleId, changes: LookChanges, own: Obj, beneath: Stor
     if (ink !== undefined && (bare || (own[STYLE + end] ?? own[STYLE] ?? "none") !== "none" && (taken(COLOUR) || taken(COLOUR + end)))
       && own[COLOUR] === undefined && own[COLOUR + end] === undefined && (from(COLOUR, end) ?? "old") === "old") put(COLOUR + end, ink);
   }
-  for (const end of from(LEAST, "") === "old" ? ends : []) {
+  // Multi-select also has a floor in the design stylesheet, outside the projected settings.
+  const cardFloor = role === "answer_card" && node?.type === "MultiChoiceCardGroup";
+  for (const end of cardFloor || from(LEAST, "") === "old" ? ends : []) {
     if (typed(HEIGHT + end) && changes[HEIGHT + end] !== "auto" && own[LEAST + end] === undefined) put(LEAST + end, 0);
     else if (taken(HEIGHT + end) && !typed(LEAST + end) && own[LEAST + end] === 0) put(LEAST + end, null);
   }

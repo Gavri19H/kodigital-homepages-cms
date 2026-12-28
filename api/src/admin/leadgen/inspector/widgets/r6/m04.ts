@@ -75,7 +75,8 @@ registerInspectorWidget({
   }
   function m04Edit(slot, value) {
     // A repeated step can still replace a separate answer height.
-    if (slot.writeAnswerHeight) return slot.writeAnswerHeight(function () { return m04Write(slot, value); });
+    if (slot.writeAnswerHeight) return slot.writeAnswerHeight(function () { return m04Write(slot, value); },
+      typeof value === 'string' && value === slot.m04Value);
     return m04Write(slot, value);
   }
   function m04Write(slot, value) {

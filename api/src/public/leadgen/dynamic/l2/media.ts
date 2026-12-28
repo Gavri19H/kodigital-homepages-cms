@@ -571,10 +571,11 @@ export function answerMediaPreviewCss(
   // S2-T3d: the effective answer_card state.picked.tick look value, as serve.ts dynamicPageCss passes it.
   tick?: unknown,
   rows: readonly MapRow[] = MAP_ROWS,
+  sectionId?: string,
 ): string {
   const tiles = usesAnswerMedia(nodes, true, rows);
   return (tiles || usesAnswerMedia(nodes, false, rows) ? mediaCss(tiles, classic) : "") +
     (!classic && usesLayoutFit(nodes) ? layoutFitCss : "") +
     (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + iconListItemsCss(nodes) + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn, tick));
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + iconListItemsCss(nodes) + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, sectionId, themeDyn, tick));
 }

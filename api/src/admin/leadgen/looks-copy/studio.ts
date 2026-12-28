@@ -124,6 +124,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (event.target.closest?.("[data-part-start]")) {
       timingInput = event.target;
       unsettled();
+    } else if (event.target.closest?.("[data-insp-control]")?.writeAnswerHeight) {
+      if (typing && editing === event.target) return;
+      editing = event.target;
+      typing = true;
+      unsettled();
+      editing.addEventListener("blur", () => { typing = false; unsettled(); }, { once: true });
     } else if (event.target.closest?.("[data-insp-entry^=part-] [data-look-key]")) editing = event.target;
   }, true);
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
@@ -670,7 +676,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       };
       slot?.paintHeight?.();
       let moving = false;
-      const writeHeight = (source: any, write: () => any) => {
+      const writeHeight = (source: any, write: () => any, repeatedStep = false) => {
         if (moving || turn !== generation) return write();
         moving = true;
         let result: any;
@@ -680,6 +686,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
               // A step may still be waiting for its plan, including after Undo.
               const at = { qid, type: partType, name: studio.nameOf(selected), role: "answer_card", funnelId };
               for (const key of heights) if (held()[key] != null) {
+                // The widget already holds the mapped step. Its no-op write won't restore a reset minimum.
+                if (repeatedStep && entry !== "part-choice") {
+                  if (key === "size.height") change(at, key, null);
+                  continue;
+                }
                 const reset = picker.value === at.role && home.querySelector('[data-look-editing~="' + key + '"] > [data-look-reset]');
                 if (reset && !reset.hidden) reset.click();
                 else change(at, key, null);
@@ -698,7 +709,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         } finally { moving = false; }
         return result;
       };
-      for (const field of [slot, ...fields]) if (field) field.writeAnswerHeight = (write: () => any) => writeHeight(field, write);
+      for (const field of [slot, ...fields]) if (field) field.writeAnswerHeight = (write: () => any, repeatedStep?: boolean) =>
+        writeHeight(field, write, repeatedStep);
       home.writeAnswerHeight = (write: () => any) => writeHeight(null, write);
     }
     const lookNow = () => {
