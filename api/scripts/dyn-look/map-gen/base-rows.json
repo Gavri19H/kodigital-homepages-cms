@@ -541,7 +541,7 @@
 "part-car/style/look-for-the-whole-funnel":{"kind":"behaviour","owner":"S4","why":"Copies the current settings to the funnel defaults. The action has no separate stored value."},
 "part-car/animation/how-it-appears":{"kind":"","owner":"S4","why":"Entrance type (fade/slide/pop): motion.in.type, read by the player (l5/client/motion.ts). Not mapped yet. Owner: P04."},
 "part-car/animation/starts":{"kind":"","owner":"S4","why":"When the entrance plays (with section / after part above / on scroll): motion.in.start, read by the player (l5/client/motion.ts:89-90). Not mapped yet. Owner: P04."},
-"part-car/animation/extra-wait-before-it-starts":{"kind":"look","owner":"S4","binding":{"kind":"widget","owner":"part","path":"","valueMap":[],"owns":["props.dyn.motion.delay_s"]}},
+"part-car/animation/extra-wait-before-it-starts":{"kind":"","owner":"S4","why":"The answers' box is not the part's own box, so a wait in its look never plays: it stays in the part's own setting (dyn.motion.delay_s)."},
 "part-car/animation/answers-come-in":{"kind":"","owner":"S4","why":"Answers one after another: entrance stagger; sequence on/off cannot be set by stagger_ms alone. Not mapped yet. Owner: P04."},
 "part-car/animation/gap-between-answers":{"kind":"look","owner":"S4"},
 "part-car/animation/when-an-answer-is-picked":{"kind":"","owner":"S4","why":"Pop/tick/glow when picked: picked-state effect. Not mapped yet. Owner: P04."},
