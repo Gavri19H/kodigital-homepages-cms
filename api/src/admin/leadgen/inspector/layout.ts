@@ -28,6 +28,7 @@ export const inspectorLayoutStyles = `
 [data-insp-root] label:has(> input[type="radio"]:checked) { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; }
 [data-insp-root] label:has(> input[type="radio"]:focus-visible) { outline: 2px solid var(--insp-navy); outline-offset: 1px; }
 [data-insp-root] .lg-insp-group + .lg-insp-control { margin-top: 8px; }
+[data-insp-root] [data-insp-control][data-insp-type="num"] { min-width: 480px; }
 [data-insp-root] [data-insp-control]:has(> [data-part-rows]) > :not([data-part-rows], .form-label), [data-insp-root] [data-insp-control]:not([data-insp-type="list"]):has(> [data-part-rows]) > .form-label { display: none !important; }
 [data-insp-root] [data-insp-control][data-insp-type="list"]:has(> [data-part-rows]) { margin-bottom: 0 !important; padding-bottom: 0 !important; }
 [data-insp-root] [data-insp-control][data-insp-type="chips"]:has(> [data-part-rows]) { margin-top: 0 !important; padding-top: 0 !important; }
