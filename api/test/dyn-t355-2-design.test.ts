@@ -2,14 +2,14 @@
 import { describe, expect, it } from "vitest";
 import { judge, type Region } from "./helpers/cms-design";
 import { plantText } from "./helpers/dyn-t125-page";
-import { enter, go, inWorld, js, openFolds, openTab, press, put, reads, save, scan, stored, type World } from "./helpers/dyn-t127-page";
+import { enter, go, inWorld, js, openFolds, openTab, pick, press, put, reads, save, scan, stored, type World } from "./helpers/dyn-t127-page";
 import { LAWS, SETTINGS, control, drawnAs, frameOf, look, measure, once, same, visit } from "./helpers/dyn-t355-2";
 import { lines } from "./helpers/dyn-t355-3";
 import { DRAWN } from "./helpers/dyn-t355-1";
 const LONG = "Which of these many and very different plans would suit your household best", PICS = process.env.T355_PICS;
 const SCREENS = { "tpl-header": async (w: World) => { await go(w, "Layout Logo"); }, "tpl-look": async (w: World) => { await go(w, "Layout Progress"); await openTab(w.page, "Look"); await w.page.waitForTimeout(300); } };
-/** Every switch on, the longest text in every box, the biggest usual number. */
-async function longest(w: World) { const { page } = w; await openFolds(page); for (let i = 0; i < 12; i++) { const c = (await scan(page)).find(c => c.kind === "switch" && !c.on); if (!c) break; await press(w, c); await page.waitForTimeout(200); await openFolds(page); } for (const c of await scan(page)) if (c.kind === "text") await put(w, c, LONG).catch(() => {}); else if (c.kind === "number") await put(w, c, "120").catch(() => {}); await page.waitForTimeout(400); }
+/** Every switch on, the longest text in every box (a phone number and an address where only those are taken), the biggest usual number. */
+async function longest(w: World) { const { page } = w; await openFolds(page); for (let i = 0; i < 12; i++) { const c = (await scan(page)).find(c => c.kind === "switch" && !c.on); if (!c) break; await press(w, c); await page.waitForTimeout(200); await openFolds(page); } for (const c of await scan(page)) if (c.kind === "text") await put(w, c, /^Phone number$/.test(c.name) ? "+44 (0) 20 7946 0018 0018" : /^Link$/.test(c.name) ? "https://pictures.example/" + "a-very-long-address/".repeat(6) : LONG).catch(() => {}); else if (c.name === "Brand name") await pick(w, c, /^Show$/); else if (c.kind === "number") await put(w, c, "120").catch(() => {}); await page.waitForTimeout(400); }
 async function design(w: World, width: number): Promise<string[]> {
   const { page } = w; await page.mouse.move(2, 2); await js(page, "T127.place()"); const region: Region = { root: "[data-t127=place]", content: "[data-t125=canvas], [data-insp-drawing]" };
   const spots = await js<string[]>(page, `T125.q("select, summary, button", T127.place()).filter(e => T127.tint(e) || e.matches("select") && [...e.options].some(o => /muted text/i.test(o.text))).map(e => (T125.own(e) || e.getAttribute("aria-label") || e.value || "").slice(0, 40)).filter(Boolean)`);
