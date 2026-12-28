@@ -1,0 +1,122 @@
+{
+ "part-bars-chart": {
+  "html": "f5c489741b176660ae818d10040301109c4c716ff1180a054cfaad5263d74745",
+  "length": 408,
+  "words": "Progress | ✓",
+  "offer": "",
+  "sizes": {
+   "Auto": [
+    151,
+    151
+   ],
+   "Small": [
+    151,
+    151
+   ],
+   "Medium": [
+    151,
+    151
+   ],
+   "Large": [
+    151,
+    151
+   ]
+  }
+ },
+ "part-story": {
+  "html": "c1dc607157164aa298a4e59a6134b50f69eb1b9cba776de8175a8d84ba52613c",
+  "length": 1185,
+  "words": "First slide | Second slide",
+  "offer": "",
+  "sizes": {
+   "Auto": [
+    65.59375,
+    89.59375
+   ],
+   "Small": [
+    65.59375,
+    89.59375
+   ],
+   "Medium": [
+    65.59375,
+    89.59375
+   ],
+   "Large": [
+    65.59375,
+    89.59375
+   ]
+  }
+ },
+ "part-beforeafter": {
+  "html": "fa6cb0054b4d242537a9e88cee733cb01da7a6357244df703ec5d010fc2b6a2b",
+  "length": 1104,
+  "words": "Before | First view | After | Second view",
+  "offer": "",
+  "sizes": {
+   "Auto": [
+    263,
+    246.5
+   ],
+   "Small": [
+    96,
+    96
+   ],
+   "Medium": [
+    180,
+    180
+   ],
+   "Large": [
+    236,
+    236
+   ]
+  }
+ },
+ "part-plan-cards": {
+  "html": "3dcc569e24fc9b1ccd18eeace0fa1f475b644552b13b44c9c46a57d735d6f072",
+  "length": 1324,
+  "words": "Option A | $10.00 | $2.50 | per week | Option B | Featured | $10.00 | $2.50 | per week",
+  "offer": ".currency.code=USD .currency.decimals=2 .currency.display=USD .currency.rate=1 .products.0.interval.count=4 .products.0.interval.unit=week .products.0.regular_cents=1000 .products.1.interval.count=4 .products.1.interval.unit=week .products.1.regular_cents=1000 .products.2.interval.count=1 .products.2.interval.unit=once .products.2.regular_cents=1000 .products.3.interval.count=1 .products.3.interval.unit=once .products.3.regular_cents=1000",
+  "sizes": {
+   "Small": [
+    220.75,
+    122.375
+   ],
+   "Medium": [
+    220.75,
+    122.375
+   ],
+   "Large": [
+    220.75,
+    122.375
+   ],
+   "Auto": [
+    220.75,
+    122.375
+   ]
+  }
+ },
+ "part-addon-offer": {
+  "html": "b5753ad5a53641accdd2f36557cdaa8f2c38c882057fcf24718aa38ed378fcd1",
+  "length": 2134,
+  "words": "Create account | 1 | Add offer | 2 | Get the app | 3 | Option A | $10 | Featured | Option B | $10 | No thanks | Add to my plan",
+  "offer": ".currency.code=USD .currency.decimals=2 .currency.display=USD .currency.rate=1 .products.0.interval.count=4 .products.0.interval.unit=week .products.0.regular_cents=1000 .products.1.interval.count=4 .products.1.interval.unit=week .products.1.regular_cents=1000 .products.2.interval.count=1 .products.2.interval.unit=once .products.2.regular_cents=1000 .products.3.interval.count=1 .products.3.interval.unit=once .products.3.regular_cents=1000",
+  "sizes": {
+   "Auto": [
+    347.53125,
+    347.53125
+   ],
+   "Small": [
+    347.53125,
+    347.53125
+   ],
+   "Medium": [
+    347.53125,
+    347.53125
+   ],
+   "Large": [
+    347.53125,
+    347.53125
+   ]
+  }
+ }
+}
