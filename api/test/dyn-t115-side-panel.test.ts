@@ -1979,14 +1979,27 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     else await name.fill(next)
     const before=stored(p)
     await press()
-    await expect.poll(()=>statuses.length).toBe(2)
-    same(statuses,[200,200],"confirmed resend")
-    same(writes,[{section_name:first},{section_name:first}],"only the name was sent")
-    if(!lateEdit){
+    const requests=async()=>(await p.requests()).filter(r=>new URL(r.url()).pathname===path)
+    const retry=async()=>{
+      const log=await requests()
+      return log.slice(log.findIndex(r=>r.method()==="PATCH" && r.postDataJSON().section_name===first)+1)
+    }
+    await expect.poll(async()=> (await retry()).map(r=>r.method())).toEqual(lateEdit?["GET"]:["GET","PATCH"])
+    const [read,patch]=await retry()
+    same(new URL(read!.url()).searchParams.get("look_view"),"1","read the editor view first")
+    // Include the GET in the request count checked after another Save below.
+    writes.splice(1,0,{method:read!.method()})
+    if(lateEdit){
+      same(writes,[{section_name:first},{method:"GET"}],"no replay over the other window")
+    }else{
+      const revision=await (await read!.response())!.headerValue("etag")
+      same(await patch!.headerValue("if-match"),revision,"use the revision just read")
+      await expect.poll(()=>statuses.length).toBe(2)
+      same(statuses,[200,200],"both names saved")
       const loaded=p.waitForEvent("load")
       release()
       await loaded
-      same(writes[2],{section_name:next},"next name follows the confirmed resend")
+      same(writes,[{section_name:first},{method:"GET"},{section_name:next}],"only the changed name follows the read")
       same(stored(p),{...before,section_name:next},"Medium kept")
       return
     }
