@@ -559,8 +559,12 @@ class ColourRow extends IconRow {
     const stored = () => get(component(this.storedBody()), "props.choice_text.text_color_role");
     const before = stored();
     const initial = await list.inputValue();
-    const change = Object.keys(themeRGB).find(role => role !== initial && role !== before && role !== value)!;
-    await list.selectOption(change);
+    const offered: string[] = await list.locator("option:enabled:not([data-insp-absent])")
+      .evaluateAll((options: any[]) => options.map(option => String(option.value)));
+    const change = offered.find(role => Object.hasOwn(themeRGB, role) &&
+      role !== initial && role !== before && role !== value);
+    if (!change) throw new Error("no alternate answer text colour in " + show(offered));
+    await list.selectOption({ value: change });
     await settle(this.p);
     if (await list.inputValue() !== change || stored() !== before) throw new Error("need an unsaved answer text colour");
     await this.checkPanel("before local reset", value);
