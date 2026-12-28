@@ -182,22 +182,31 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await promote(r);
     expect(await west()).toBe(before);
   });
-  for (const name of ["own fill colour", "Disabled fill", "mouse fill"]) row("11", name, async r => {
+  for (const name of ["own fill colour", "Disabled fill", "mouse fill", "clear fill",
+    "mouse clears the fill", "pinned bar's fill", "label's own box"]) row("11", name, async r => {
     const part = go_on("own");
     const disabled = name === "Disabled fill", mouse = name === "mouse fill";
+    const transparent = name === "clear fill", clears = name === "mouse clears the fill", label = name === "label's own box";
+    const navy = "rgb(27, 58, 92)", white = "rgb(255, 255, 255)";
     if (disabled) part.props.dyn = { button_look: { disabled_fill: "brand_primary" } };
+    else if (name === "pinned bar's fill") {
+      part.props.dyn = { stick: { to: "bottom" } };
+      part.look = { pinned_bar: { "box.fill.colour": "#1B3A5C" } };
+    } else if (label) part.look = { button_text: { "box.fill.colour": "#1B3A5C" } };
+    else if (transparent) part.look = { button: { "box.fill.colour": "#00000000" } };
+    else if (clears) part.look = { button: { "box.fill.colour": "#1B3A5C", "state.hover.fill": "#00000000" } };
     else part.look = { button: { [mouse ? "state.hover.fill" : "box.fill.colour"]: "#1B3A5C" } };
     await replace(r, [part]);
     await storedOutline(r);
     const b = (await visit(r)).locator(button);
     if (disabled) await b.evaluate((el: any) => { el.disabled = true; });
-    // inspect checks contrast in each state. Only the mouse fill changes the expected ink.
-    const paints = await inspect(b, name, mouse ? "unchanged" : "filled", undefined, disabled);
+    // inspect checks contrast and hover. The label can have its own ground above a clear button.
+    const paints = await inspect(b, name, mouse || clears || label ? "unchanged" : transparent ? "outline" : "filled", undefined, disabled);
     for (const x of paints) {
-      const outlined = mouse && !x.hover;
+      const outlined = transparent || (mouse && !x.hover) || (clears && x.hover);
       const expected = outlined
-        ? { ink: x.border, fill: clear, size: "2px", style: "solid" }
-        : { ink: "rgb(255, 255, 255)", fill: "rgb(27, 58, 92)" };
+        ? { ink: navy, border: navy, fill: clear, size: "2px", style: "solid" }
+        : label ? { ink: white, fill: clear, layers: [navy] } : { ink: white, fill: navy };
       expect.soft(x, name + " " + JSON.stringify(x)).toMatchObject(expected);
     }
   });
