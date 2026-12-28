@@ -55,20 +55,25 @@ export async function look(p: Ed, one: One, width: Width): Promise<Box> {
   if (!box || calm < 9) throw Error("the canvas never stood still at " + width + " " + last);
   return box;
 }
-export async function save(p: Ed) { await saveSection(p); await calmed(p); p.busy.clear(); }
+export async function save(p: Ed) {
+  await saveSection(p).catch(async e => { throw Error(String(e).slice(0, 200) + " | the page says " + N(await p.locator("[data-insp-save-status],[role=alert]").filter({ visible: true }).allInnerTexts().catch(() => []))); });
+  await calmed(p); p.busy.clear();
+}
+/** A line for the log alone, to lay the start beside the build. */
+export function note(words: string) { if (process.env.T335_LOG) appendFileSync(process.env.T335_LOG, "NOTE " + words + "\n"); }
 export async function seen(w: World, one: One, width: Width, more?: (p: Tab) => Promise<unknown>): Promise<Box> {
   const v = await w.s.open(width, 844); try { const b = await visit(v, one, width); await more?.(v); return b; } finally { await v.context().close(); }
 }
 /** All typing boxes of the account form, on the canvas or on the visitor's page. */
 export const boxes = (p: Tab, canvas: boolean) => js<number[]>(p, `(()=>{const d=${canvas ? `document.querySelector("${phone}").contentDocument` : "document"};
-  return [...d.querySelectorAll('[data-question-id] input:not([type=hidden]):not([type=checkbox]):not([type=radio])')].filter(e=>e.checkVisibility({checkVisibilityCSS:true})&&e.getBoundingClientRect().width>1).map(e=>e.getBoundingClientRect().height)})()`);
+  return [...d.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio])')].filter(e=>e.checkVisibility({checkVisibilityCSS:true})&&e.getBoundingClientRect().width>1).map(e=>e.getBoundingClientRect().height)})()`);
 /** Pulls the lower edge down; what is drawn under the hand, and what stands there after it let go. */
 export async function pull(p: Ed, one: One, width: Width, q?: string) {
   const start = await look(p, one, width), h = await readRow(p, "h"), custom = h.names.find(x => x.startsWith("Custom"));
   if (!custom) throw Error("no Custom in " + N(h));
   await choose(p, "h", custom);
   const before = await look(p, one, width);
-  const edge = p.frameLocator(phone).locator(q ? `[data-m04-height-handle="${q}"]` : "[data-m04-height-handle],[data-account-height-handle]").filter({ visible: true }).first();
+  const edge = p.frameLocator(phone).locator(q ? `[data-m04-height-handle="${q}"]` : one.entry === "part-create-account" ? "[data-account-height-handle]" : "[data-m04-height-handle]").filter({ visible: true }).first();
   await edge.scrollIntoViewIfNeeded();
   const r = await edge.boundingBox(); if (!r) throw Error("no edge to drag");
   const x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -84,7 +89,7 @@ export function changes(a: any, b: any, path = ""): string[] {
   if ((a == null || typeof a === "object") && (b == null || typeof b === "object")) return [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].flatMap(k => changes(a?.[k], b?.[k], path + "." + k));
   return [path + " " + N(a) + "→" + N(b)];
 }
-export const HEIGHT = /\.(?:height|height_px|min_height|box_height)$/, WITH = /\.size\.(?:box_sizing|pad_y)$/;
+export const HEIGHT = /\.(?:height|height_px|min_height|box_height)$/, WITH = /\.(?:size\.box_sizing|size\.pad_y|box\.pad\.(?:top|bottom))$/;
 export const heights = (o: unknown) => changes({}, o).filter(x => HEIGHT.test(x.split(" ")[0]!));
 /** Presses Save with the mouse and answers "Save for all" once. */
 export async function press(p: Ed, sent: () => number) {

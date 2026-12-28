@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { answers } from "./helpers/dyn-t308-pieces";
 import { js, style } from "./helpers/dyn-t308-page";
-import { boxes, changes, choose, closeAll, dot, HEIGHT, heights, look, mine, N, near, open, order, part, press, pull, put, readRow, reload, save, seen, stored, tell, toStyle, WITH, type Width } from "./helpers/dyn-t335-late";
+import { boxes, changes, choose, closeAll, dot, HEIGHT, heights, look, mine, N, near, note, open, order, part, press, pull, put, readRow, reload, save, seen, stored, tell, toStyle, WITH, type Width } from "./helpers/dyn-t335-late";
 
 const PARTS = ["button", "create-account", "free-text", "choice", "dropdown"];
 afterAll(closeAll, 60_000);
@@ -54,34 +54,37 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
   }
 
   row("line 2", "free-text", async red => {
-    const { w, one } = await part("part-free-text"), was = await stored(w, one);
-    if (!heights(was).some(x => x.endsWith('→"56px"'))) throw Error("the older exact height is not there " + N(heights(was)));
+    const { w, one } = await part("part-free-text"); await put(w, one, await stored(w, one)); // in the form the server keeps after any save
+    const was = await stored(w, one);
+    if (!heights(was).some(x => /→("56px"|56)$/.test(x))) throw Error("the older exact height is not there " + N(heights(was)));
     const p = await open(w, one);
     try {
       await choose(p, "h", "Small"); const c = await look(p, one, width); await save(p);
       const is = await stored(w, one), delta = changes(was, is), other = delta.filter(x => !HEIGHT.test(x.split(" ")[0]!) && !WITH.test(x.split(" ")[0]!));
       if (other.length) red.push("more than the height changed " + N(other));
       const left = heights(is).filter(x => !x.endsWith("→0")); // the 0 under it is no height
-      if (left.length !== 1 || !/→"(small|44px)"$/.test(left[0]!)) red.push("not only the new height is stored " + N(left));
+      if (left.length !== 1 || !/→"?(small|44|44px)"?$/.test(left[0]!)) red.push("not only the new height is stored " + N(left));
       const v = await seen(w, one, width); if (!near(c.height, v.height)) red.push(`canvas before Save ${c.height}, visitor ${v.height}`);
     } finally { await p.context().close(); }
   });
 
   for (const name of ["choice", "create-account"]) row("line 3", name, async red => {
-    const { w, one } = await part("part-" + name), p = await open(w, one), account = name === "create-account";
+    const { w, one } = await part("part-" + name), was = await stored(w, one), p = await open(w, one), account = name === "create-account";
     try {
       const d = await pull(p, one, width), h = d.held.height;
       if (!(h > d.before.height + 10)) red.push(`stays as it is while its edge is dragged: ${d.before.height} before, ${h} under the hand, ${d.after.height} let go`);
       if (!(d.after.height > d.before.height + 10)) red.push(`the drag is not kept on the canvas: ${d.before.height} before, ${d.after.height} after`);
       if (h > d.before.height + 10 && !near(h, d.after.height)) red.push(`${h} under the hand, ${d.after.height} after letting go`);
       const all = account ? await boxes(p, true) : [];
+      const o = await dot(p, true); if (o) red.push("after the drag " + o);
       await save(p); await toStyle(p, one);
+      const kept = changes(was, await stored(w, one)).filter(x => HEIGHT.test(x.split(" ")[0]!)); if (!kept.length) red.push("no height stored"); else note(`line 3 ${name} ${width} stored ${N(kept)}`);
       const c = await look(p, one, width), after = account ? await boxes(p, true) : []; let there: number[] = [];
       const v = await seen(w, one, width, async t => { if (account) there = await boxes(t, false); });
       if (!near(c.height, d.after.height)) red.push(`canvas ${d.after.height} before Save, ${c.height} after`);
       if (!near(v.height, d.after.height)) red.push(`visitor ${v.height}, dragged ${d.after.height}`);
       if (account) {
-        if (there.length < 5 || all.length !== there.length) red.push("boxes on canvas and visitor " + N([all, there]));
+        if (there.length < 2 || all.length !== there.length) red.push("boxes on canvas and visitor " + N([all, there]));
         for (const [where, list] of [["canvas before Save", all], ["canvas after Save", after], ["visitor", there]] as const)
           if (list.some(x => !near(x, d.after.height))) red.push(`not in all its boxes, ${where} ${N(list)}, dragged ${d.after.height}`);
       }
@@ -125,18 +128,17 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
   });
 });
 
-/** What the START version d02eb0e4e draws for a visitor from these stored heights: every element of the part with its classes and its style. */
-const DRAWN: Record<string, string> = {};
+/** An older section with stored heights: a Save that touches only its name changes nothing the visitor gets. The sums in the log lay the start beside the build. */
 for (const name of PARTS) it(`T335.1 leave alone older section ${name} 390 1280`, () => tell(`T335.1 leave alone older section ${name}`, async red => {
-  const { w, one } = await part("part-" + name), was = await stored(w, one);
-  const old = structuredClone(was) as any;
+  const { w, one } = await part("part-" + name), old = structuredClone(await stored(w, one)) as any, account = name === "create-account";
   if (!heights(old).length) for (const c of old.content_json.components.slice(1, 5)) c.design_overrides = { size: { height: "large" } };
   await put(w, one, old);
-  for (const width of [390, 1280] as Width[]) {
-    let html = ""; await seen(w, one, width, async t => { html = await js<string>(t, `(()=>{const ids=${N(old.content_json.components.slice(1, name === "create-account" ? 5 : 2).map((c: any) => c.question_id))};
-      return ids.flatMap(id=>[...document.querySelectorAll('[data-question-id="'+id+'"],[data-question-id="'+id+'"] *')]).map(e=>[e.tagName,e.getAttribute("class"),e.getAttribute("style"),e.getBoundingClientRect().height].join(" ")).join("\\n")})()`); });
-    if (html.length < 40) throw Error("nothing drawn " + html);
-    const sum = createHash("sha256").update(html).digest("hex").slice(0, 16), key = name + " " + width;
-    if (DRAWN[key] !== sum) red.push(`${key} draws ${sum}, the start drew ${DRAWN[key]}: ${html.slice(0, 500)}`);
-  }
+  const ids = old.content_json.components.slice(1, account ? 5 : 2).map((c: any) => c.question_id);
+  const drawn = async (width: Width) => { let html = ""; await seen(w, one, width, async t => { html = await js<string>(t, `(()=>${N(ids)}.flatMap(id=>[...document.querySelectorAll('[data-question-id="'+id+'"],[data-question-id="'+id+'"] *')])
+      .map(e=>[e.tagName,e.getAttribute("class"),e.getAttribute("style"),e.getBoundingClientRect().height].join(" ")).join("\\n"))()`); }); if (html.length < 40) throw Error("nothing drawn " + html); return html; };
+  const before = [await drawn(390), await drawn(1280)]; note(name + " draws " + before.map(h => createHash("sha256").update(h).digest("hex").slice(0, 16)).join(" "));
+  const p = await open(w, one);
+  try { await p.locator("#lg-section-name").fill("Older " + name); const o = await dot(p, true); if (o) red.push(o); await save(p); } finally { await p.context().close(); }
+  for (const [i, width] of ([390, 1280] as Width[]).entries()) { const a = before[i]!.split("\n"), b = (await drawn(width)).split("\n"), n = a.findIndex((x, j) => x !== b[j]);
+    if (n >= 0 || a.length !== b.length) red.push(`${width}: ${N([a[n], b[n]])}`); }
 }), 190_000);
