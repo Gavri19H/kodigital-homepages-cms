@@ -411,8 +411,16 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       fix: () => revealTiming(h) }));
     if (checks.draw) checks.draw(); else checks.show?.();
   }
-  inspector.partLookTiming = function (node: any, host: any, original: () => void) {
+  inspector.partLookTiming = function (node: any, host: any, original: (before?: () => void) => void) {
     const qid = node.question_id, role = timingElement(node);
+    // An earlier editor stored a Car's or Contact's start in a field's look, where it never played. A new choice takes it out, in the same Undo step.
+    if (!role && ["part-car", "part-contact"].includes(entryOf(types, node) || "")) return original(() => {
+      for (const [name, look] of Object.entries<any>(node.look || {})) {
+        for (const key of Object.keys(look)) if (/^motion[.]in[.](start|delay_ms)(@desktop)?$/.test(key)) delete look[key];
+        if (!Object.keys(look).length) delete node.look[name];
+      }
+      if (node.look && !Object.keys(node.look).length) delete node.look;
+    });
     if (!studio.state().public_id || !role) return original();
     const at = { qid, type: node.type, name: studio.nameOf(node), role, funnelId: undefined as string | undefined };
     const pending = () => all().find(h => h.qid === qid && h.role === role && isTiming(h));

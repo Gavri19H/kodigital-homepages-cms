@@ -772,8 +772,9 @@ export const sectionViewScript = String.raw`
     editor.setAttribute('data-part-start', node.question_id);
     editor.dataset.caption = editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
     line.appendChild(editor);
-    function original() {
+    function original(before) {
       inspectorApi.partTiming(node, editor, function () {
+        if (before) before();
         afterModelChange();
         drawTimeline(node);
       });
