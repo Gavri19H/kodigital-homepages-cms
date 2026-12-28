@@ -1,3 +1,5 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import {
@@ -7,6 +9,11 @@ import { LINE, PLACES, openPrices, openTwo, planA, standing, type Two } from "./
 
 // T278, CMS DESIGN: a product offer refused because another window changed it. T242's design file for the same page, adapted.
 // Red is only what the refusal brought: every rule reads the same screen before the press and after it.
+/** Into the run's pictures: the run's log drops what a green case prints. */
+function keep(file: "BROKEN.md" | "old.txt", line: string) {
+  const dir = process.env.DESIGN_PICS;
+  if (dir) { mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, file), line + "\n"); } else console.log(line);
+}
 const RULES = ["Layout", "One place", "Minimal", "Words", "Controls", "Look", "Clear", "Phone and computer"] as const;
 type Rule = typeof RULES[number];
 type Tab = "plans" | "prices";
@@ -216,7 +223,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await toTop(page);
     await saveButton(page).click();
     const seen = await until(page, () => standing(page), s => s.count > 0 && !s.saving, ANSWER);
-    console.log(`T278 design press ${key} | ${width} | requests ${JSON.stringify(two!.asked.map(a => a.status))} | ${JSON.stringify(seen).slice(0, 400)}`);
+    keep("old.txt", `T278 design press ${key} | ${width} | requests ${JSON.stringify(two!.asked.map(a => a.status))} | ${JSON.stringify(seen).slice(0, 400)}`);
     if (!seen.count) throw new Error(`LINE does not stand after Save; the page says ${JSON.stringify(seen).slice(0, 500)}`);
     let last = NaN, still = 0;
     await until(page, async () => {
@@ -237,7 +244,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     seen.push(...await judge(page, { root: "[data-builder]", tables: true, panelSpacing: true }));
     return seen.filter(f => f.rule !== "Words" || !TYPED.some(t => new RegExp(`["'“‘]${t}["'”’]`).test(f.says)));
   }
-  const old = (found: Finding[]) => { for (const f of found) console.log(`T278 OLD ${f.rule} | ${width} | ${short(f.says)}`); };
+  const old = (found: Finding[]) => { for (const f of found) keep("old.txt", `T278 OLD ${f.rule} | ${width} | ${short(f.says)}`); };
   const shoot = async (name: string, found: Finding[]) => { await picture(page, name).catch(error => found.push({ rule: "Look", says: String(error) })); };
 
   /** Puts the fault in, up to three times, hears the same reading name it, and sees the page as before afterwards. */
@@ -253,7 +260,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     }
     expect.soft(stood, `${where}: the fault "${fault.what}" could be put in`).toBe("");
     expect.soft(!!red, `${where}: ${fault.rule} notices "${fault.what}"; it says ${JSON.stringify(after).slice(0, 900)}`).toBe(true);
-    console.log(red ? `T278 PLANT ${fault.rule} | ${width} | ${short(red.says)}` : `T278 PLANT ${fault.rule} | ${width} | NOT NOTICED: ${fault.what}`);
+    keep("BROKEN.md", `${fault.rule} | PLANTED on ${where} | ${red ? `red: ${short(red.says)}` : `NOT NOTICED: ${fault.what}${stood ? `, not put in: ${short(stood)}` : ""}`}`);
     check((await look()).map(f => f.rule + "|" + f.says), before, `${where}: the page reads as before after "${fault.what}"`);
   }
 
