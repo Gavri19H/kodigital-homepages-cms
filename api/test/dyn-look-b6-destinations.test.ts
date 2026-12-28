@@ -50,7 +50,7 @@ it.each([
   expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
   const refused = await send("POST", "/sections", { ...base, section_name: "Goal 2", content_json: content(gone) });
   expect(refused.status).toBe(400);
-  expect(refused.body.fields).toEqual({ [`content.components[0].${path}`]: `${says} that no longer exists. Choose another one.` });
+  expect(refused.body.fields).toEqual({ [`content.components[0].${path}`]: `${says} that no longer exists. Choose another.` });
 });
 
 // Changed by order of 24 December (the neighbour rule of tapOrderProblems): a dead destination that was stored stops no other edit.
@@ -63,7 +63,7 @@ describe("a destination deleted since", () => {
   };
   const row = () => db.prepare("SELECT public_id, content_json FROM leadgen_sections WHERE section_name = 'Goal'").get() as { public_id: string; content_json: string };
   const change = (content_json: unknown) => send("PATCH", `/sections/${row().public_id}`, { content_json });
-  const says = "An answer goes to a screen that no longer exists. Choose another one.", at = "components[0].props.dyn.after_answer.go_to.yes";
+  const says = "An answer goes to a screen that no longer exists. Choose another.", at = "components[0].props.dyn.after_answer.go_to.yes";
   beforeEach(async () => {
     await send("POST", "/sections", { ...base, section_name: "Goal", content_json: goal({ yes: there }) });
     db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(there);

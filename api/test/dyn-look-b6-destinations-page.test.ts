@@ -5,7 +5,7 @@ import { next, startBoth, text, WIDTHS, type Both, type Obj } from "./helpers/dy
 import { SEC } from "./helpers/dyn-look-s6-apply";
 import { call } from "./helpers/x06-a2-sqlite";
 
-const SAYS = "An answer goes to a screen that no longer exists. Choose another one.", WIDE = 120_000;
+const SAYS = "An answer goes to a screen that no longer exists. Choose another.", WIDE = 120_000;
 const poll = <T>(read: () => T | Promise<T>, options: { message?: string } = {}) => expect.poll(read, { timeout: 15_000, ...options });
 const goal = (go_to: Record<string, string>): Obj => ({ type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum",
   props: { label: "Your goal", dyn: { after_answer: { then: "go_to", go_to } } },

@@ -26,7 +26,7 @@ export function destinationsOf(components: unknown): Destination[] {
           found.push({ part: node, setting: [...fields, name],
             ...(popup && isRecord(value) && typeof value.words === "string" && { linkedWords: value.words }),
             ...(answers && { answer: name, ids: answerIds(node, name) }), path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
-            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
+            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another.` });
         }
       };
       settings(dyn, `${at}.props.dyn`, "", []);
