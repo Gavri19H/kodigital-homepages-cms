@@ -81,6 +81,12 @@ const inPage = (one: One, inCanvas: boolean, read: string) => `(()=>{const N=JSO
   const cards=[...el.querySelectorAll("[data-lg-choice]")];return ${read}})()`;
 /** Sizes and looks of everything inside the part, not its place on the page: what must stay when another setting changes. */
 const INSIDE = `[el,...el.querySelectorAll("*")].filter(e=>rect(e).width).map(e=>{const s=cs(e),b=rect(e);return [e.tagName,Math.round(b.width),e===el?"":Math.round(b.height),s.color,s.backgroundColor,s.backgroundImage.slice(0,80),s.borderTopWidth,s.borderTopColor,s.fontSize,s.lineHeight,s.textAlign,s.position].join()})`;
+/** A chart grows its bars after it is drawn, cell by cell: it is read only when nothing inside changed for a second. `early` is the first reading. */
+async function resting(p: Tab, one: One, inCanvas: boolean) {
+  const read = () => js<string[]>(p, inPage(one, inCanvas, INSIDE)), early = await read(); let last = N(early), since = Date.now();
+  for (const end = since + 9000; Date.now() - since < 1000;) { if (Date.now() > end) throw Error("the part does not come to rest"); await p.waitForTimeout(150); const now = N(await read()); if (now !== last) { last = now; since = Date.now(); } }
+  const inside = JSON.parse(last) as string[]; return { inside, grew: changes(early, inside).length };
+}
 interface Said { found: boolean; says: string[]; min?: string; max?: string; options: string[] }
 const maps = new Map<string, Obj[]>();
 /** Where the map puts a control: its role under "Different here" and the keys of the newer row that stands for it. */
@@ -133,7 +139,7 @@ async function pressOther(p: Ed, id: string) {
 async function visitor(tab: Tab, one: One, width: number, pair: Pair, read: string) {
   await visit(tab, one, width);
   if (pair.press) { await tab.locator(`[data-question-id="${one.q}"] [data-lg-choice],[data-lg-dyn-id="${one.q}"] [data-lg-choice]`).first().click(); await tab.waitForTimeout(700); await frames(tab); }
-  return { name: await js<string>(tab, inPage(one, false, read)), inside: await js<string[]>(tab, inPage(one, false, INSIDE)) };
+  const rest = await resting(tab, one, false); return { name: await js<string>(tab, inPage(one, false, read)), ...rest };
 }
 export type Plant = "name" | "second";
 export async function walk(w: World, pair: Pair, width: 390 | 1280, plant?: Plant) {
@@ -160,7 +166,7 @@ export async function walk(w: World, pair: Pair, width: 390 | 1280, plant?: Plan
     }
     store(w, one, pair.seed);
     const p = await openEditor(w.s, one, width); pages.push(p);
-    const look = async () => { await style(p, one.q); const s = await said(p, id); await canvas(p, one, mode); return { s, name: await js<string>(p, inPage(one, true, read)), inside: await js<string[]>(p, inPage(one, true, INSIDE)) }; };
+    const look = async () => { await style(p, one.q); const s = await said(p, id); await canvas(p, one, mode); const rest = await resting(p, one, true); return { s, name: await js<string>(p, inPage(one, true, read)), ...rest }; };
     const first = await look(), seen = await visitor(tab, one, width, pair, read);
     const dir = picsDir(), shot = `${pair.part}-${pair.control.split("/").at(-1)}${pair.layout ? "-" + pair.layout : ""}-${width}`;
     if (dir) { await p.screenshot({ path: `${dir}/${shot}-editor.png` }); await tab.screenshot({ path: `${dir}/${shot}-visitor.png` }); }
@@ -199,6 +205,7 @@ export async function walk(w: World, pair: Pair, width: 390 | 1280, plant?: Plan
       if (again.name !== first.name || later.name !== seen.name) red.push(`drawn after Save: canvas ${first.name}→${again.name}, visitor ${seen.name}→${later.name}`);
       if (!pair.other) for (const [where, a, b] of [["canvas", first.inside, again.inside], ["visitor", seen.inside, later.inside]] as const) { const x = changes(a, b); if (x.length) red.push(`${where} draws the inside otherwise: ${x.slice(0, 3).join("; ").slice(0, 300)}`); }
       note += ` pressed ${other}=${pressed} stored ${mine.join("; ")}`;
+      const grew = [first.grew, again.grew, seen.grew, later.grew]; if (grew.some(Boolean)) note += ` | values that still changed by themselves after the first reading: canvas ${first.grew} and ${again.grew}, visitor ${seen.grew} and ${later.grew}`;
     }
     return { red, note };
   } finally {

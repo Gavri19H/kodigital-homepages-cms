@@ -20,41 +20,52 @@ const ready = (c: Pair) => (x: Obj) => { bare(c)(x); SHOWN[c.id]?.(x); };
 /** The sample offer has no price below its regular one, so nothing is saved: the plans cost less at first. */
 async function lowerPrice(w: World, one: One) {
   const at = "/dyn/l8/offers/" + part(w, one).props.source.offer, got = await w.s.send("GET", at) as Obj, doc = got.offer ?? got;
-  await w.s.send("PUT", at, { ...doc, products: doc.products.map((x: Obj) => x.addon ? x : { ...x, first_cents: 500 }) });
+  const plans = doc.products.filter((x: Obj) => !x.addon);
+  const put = await w.s.send("PUT", at, { ...doc, price_lists: [{ key: "sale", name: "Sale", kind: "sale", items: plans.map((x: Obj) => ({ product: x.key, price_cents: 500, provider_ref: "coupon_sale" })) }] }).catch((e: unknown) => ({ refused: String(e) }));
+  note("ROWS.txt", `lowerPrice | regular ${N(plans.map((x: Obj) => x.regular_cents))} | the offer's answer ${N(put).slice(0, 700)}`);
 }
 
 /** Canvas and visitor's page side by side: what the start already had apart is told, what a press set apart is red. */
 const beside = (at: string, c: Drawn, v: Drawn, start: string, red: Say, log: Say, only = /^(?!wide)/) => { const d = apart(c, v, only); if (d && d !== start) red(at, "canvas and visitor's page differ: " + d); else if (d) log(at, "canvas and visitor's page differ as at the start: " + d); };
 type Say = (rule: string, what: string) => void;
+/** What the row itself is for, in the unit a person sees: the width of upright bars, the size of a fold-out's title. */
+const EXACT: Record<string, [kind: string, sizes: Record<string, string>]> = {
+  "part-bars-chart/style/bar-thickness": ["bar", { Thin: "4px", Medium: "8px", Thick: "16px" }],
+  "part-foldout/style/title-size": ["title", { Small: "14px", Medium: "16px", Large: "20px" }],
+};
 async function pickedMedium(w: World, one: One, c: Pair, width: number, p: Ed, red: Say, log: Say) {
+  const exact = EXACT[c.id], only = c.entry === "part-foldout" ? /^title$/ : undefined, differ = (a: Drawn, b: Drawn, k?: RegExp) => apart(a, b, only ?? k);
+  const measured = (at: string, name: string, canvas: Drawn, page: Drawn) => { if (!exact) return; const [k, sizes] = exact, want = sizes[name]; log(at, `${name}: ${k} canvas ${N(canvas[k])} visitor ${N(page[k])}`); for (const [where, d] of [["canvas", canvas], ["visitor's page", page]] as const) if (want && N(d[k]) !== N([want])) red(at, `‘${name}’: the ${where} draws ${k} ${N(d[k])}, not ${want}`); };
   const s0 = part(w, one), [v0, seen] = await Promise.all([onPage(w, one, width), row(p, one, c)]), c0 = await onCanvas(p, one, width);
   log("start", `panel ‘${seen.picked}’ of ${N(seen.names)} | stored ${N(places(s0, c))}`);
-  const d0 = apart(c0, v0, /^(?!wide)/); if (d0) log("start", "canvas and visitor's page differ: " + d0);
+  const d0 = differ(c0, v0, /^(?!wide)/); if (d0) log("start", "canvas and visitor's page differ: " + d0);
   if (seen.picked !== c.target) log("start", `NOT DRAWN ALREADY: the row names ‘${seen.picked}’`);
   await row(p, one, c); await press(p, c, c.target);
   const now = (await read(p, c))!, c1 = await onCanvas(p, one, width);
   if (notPicked(now, c.target)) red("before Save", notPicked(now, c.target));
-  if (seen.picked === c.target && apart(c0, c1)) red("before Save", "the canvas changed though it was drawn already: " + apart(c0, c1));
+  if (seen.picked === c.target && differ(c0, c1)) red("before Save", "the canvas changed though it was drawn already: " + differ(c0, c1));
   const kept = await saved(p), s1 = part(w, one); log("saved", kept ? `stored ${N(delta(s0, s1).come)}` : "Save stays off: a press on what is picked already is no change, nothing is stored");
   if (!kept && seen.picked !== c.target) red("Save", `Save stays off after ‘${seen.picked}’ → ‘${c.target}’`);
   if (kept && !places(s1, c).length) red("after Save", `‘${c.target}’ is not stored; stored now ${N(delta(s0, s1))}`);
   if (twoValues(s1, c)) red("after Save", twoValues(s1, c));
   const after = await row(p, one, c); if (notPicked(after, c.target)) red("after Save", notPicked(after, c.target));
   const [v1] = await Promise.all([kept ? onPage(w, one, width) : v0, again(p)]), re = await row(p, one, c), c2 = await onCanvas(p, one, width);
-  if (seen.picked !== c.target) log("after a reload", `‘${c.target}’ against the start: canvas ${apart(c0, c2) || "the same"} | visitor ${apart(v0, v1) || "the same"}`);
+  if (seen.picked !== c.target) log("after a reload", `‘${c.target}’ against the start: canvas ${differ(c0, c2) || "the same"} | visitor ${differ(v0, v1) || "the same"}`);
   if (notPicked(re, c.target)) red("after a reload", notPicked(re, c.target));
-  if (apart(c1, c2)) red("after a reload", "canvas " + apart(c1, c2));
-  if (seen.picked === c.target && apart(v0, v1)) red("after a reload", "the visitor's page changed: " + apart(v0, v1));
-  beside("after a reload", c2, v1, d0, red, log);
+  if (differ(c1, c2)) red("after a reload", "canvas " + differ(c1, c2));
+  if (seen.picked === c.target && differ(v0, v1)) red("after a reload", "the visitor's page changed: " + differ(v0, v1));
+  measured("after a reload", c.target, c2, v1);
+  beside("after a reload", c2, v1, d0, red, log, only);
   // Two in turn, then Reset and another: only the last is stored.
   const other = re.names.filter(n => n !== c.target && !/^(px|Custom|Not set|Auto|Theme|Funnel default)/.test(n)).pop(); if (!other) return red("two in turn", "no second choice in " + N(re.names));
   await row(p, one, c); await press(p, c, other); await press(p, c, c.target); await press(p, c, other); await saved(p);
   const [v2] = await Promise.all([onPage(w, one, width), again(p)]), o = await row(p, one, c), s2 = part(w, one), c3 = await onCanvas(p, one, width);
-  if (apart(c3, v2)) await shots(w, p, one, width, `${c.entry}-${c.kind}-${width}-${other}`.replace(/ /g, "_")); await row(p, one, c);
-  log("two in turn", `${other}: panel ‘${o.picked}’ | stored ${N(places(s2, c))} | canvas ${apart(c2, c3)} | visitor ${apart(v1, v2)}`);
+  if (differ(c3, v2)) await shots(w, p, one, width, `${c.entry}-${c.kind}-${width}-${other}`.replace(/ /g, "_")); await row(p, one, c);
+  log("two in turn", `${other}: panel ‘${o.picked}’ | stored ${N(places(s2, c))} | canvas ${differ(c2, c3)} | visitor ${differ(v1, v2)}`);
   if (notPicked(o, other)) red("two in turn", notPicked(o, other)); if (twoValues(s2, c)) red("two in turn", twoValues(s2, c));
-  if (!apart(c2, c3)) red("two in turn", `the canvas draws ‘${other}’ like ‘${c.target}’`); if (!apart(v1, v2)) red("two in turn", `the visitor's page draws ‘${other}’ like ‘${c.target}’`);
-  beside("two in turn", c3, v2, d0, red, log);
+  if (!differ(c2, c3)) red("two in turn", `the canvas draws ‘${other}’ like ‘${c.target}’`); if (!differ(v1, v2)) red("two in turn", `the visitor's page draws ‘${other}’ like ‘${c.target}’`);
+  measured("two in turn", other, c3, v2);
+  beside("two in turn", c3, v2, d0, red, log, only);
   if (o.reset) { await press(p, c, "Reset"); const none = (await read(p, c))!; log("Reset", `the row then names ‘${none.picked}’`); } else log("Reset", "no Reset at this row");
   await press(p, c, c.target); await saved(p); await again(p);
   const last = await row(p, one, c), s3 = part(w, one);
@@ -138,8 +149,10 @@ const eight: Item[] = [
     const c = byId("part-picture/style/column-width"), was = await row(p, one, c), s0 = part(w, one); if (!was.names.includes("Edge to edge")) throw new Error("no ‘Edge to edge’ in " + N(was.names));
     await press(p, c, "Inside padding"); await press(p, c, "Edge to edge"); await saved(p); await again(p); const re = await row(p, one, c), d = delta(s0, part(w, one));
     const v = await (w.s as any).open(width, 844); await v.goto(`https://one.test/lg/${one.slug}`); await v.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" }); await v.waitForTimeout(500);
-    const box = await v.locator(`[data-question-id="${one.q}"] img,[data-lg-dyn-id="${one.q}"] img`).first().boundingBox(); await v.context().close(); log("after a reload", `panel ‘${re.picked}’ | ${N(d)} | visitor's picture ${N(box)}`);
-    if (notPicked(re, "Edge to edge")) red("after a reload", notPicked(re, "Edge to edge")); if (!box || box.x > 1 || (width === 390 && box.width < 388)) red("drawn", `the visitor's picture keeps an inset: ${N(box)}`); if (d.come.length > 1) red("stored", N(d)); } },
+    const img = v.locator(`[data-question-id="${one.q}"] img,[data-lg-dyn-id="${one.q}"] img`).first(), box = await img.boundingBox();
+    // ‘Edge to edge’ is said of the column: the box whose padding the picture cancels, on a desktop not the window.
+    const column = await img.evaluate((e: any) => { for (let a = e.parentElement; a; a = a.parentElement) { const s = (globalThis as any).getComputedStyle(a); if (s.containerType === "normal" || !s.containerType) continue; const r = a.getBoundingClientRect(), l = parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth); return { x: r.x + l, width: r.width - l - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth) }; } return null; }) as { x: number; width: number } | null; await v.context().close(); log("after a reload", `panel ‘${re.picked}’ | ${N(d)} | visitor's picture ${N(box)} in the column ${N(column)}`);
+    if (notPicked(re, "Edge to edge")) red("after a reload", notPicked(re, "Edge to edge")); if (!box || (width === 390 ? box.x > 1 || box.width < 388 : !column || Math.abs(box.x - column.x) > 1 || Math.abs(box.width - column.width) > 1)) red("drawn", `the visitor's picture keeps an inset: ${N(box)} in the column ${N(column)}`); if (d.come.length > 1) red("stored", N(d)); } },
   { title: "T320.1-11h Reset follows the field last used", entry: "part-email", start: x => bare(byId("part-email/style/border-colour"))(x), work: async (w, one, _width, p, red, log) => {
     const a = byId("part-email/style/border-colour"), b = byId("part-email/style/label-colour"); 
     await row(p, one, a); await press(p, a, OWN); await row(p, one, b); await press(p, b, "#0B6E4F"); const seen = (await read(p, b))!; if (!seen.reset) return red("Reset", "no Reset at the row used last");
@@ -147,8 +160,15 @@ const eight: Item[] = [
     if (notPicked(ra, OWN)) red("after a reload", "the first field: " + notPicked(ra, OWN)); if (rb.hex || N(x).toUpperCase().includes("#0B6E4F")) red("after a reload", "Reset left the last field's colour"); } },
   { title: "T320.1-11d Story text size, an own number", entry: "part-story", work: async (w, one, width, p, red, log) => {
     const all = (await offers(p, one)).filter(x => /text size/i.test(x.label)); log("offers", N(all)); if (!all.some(x => x.names.includes("Medium"))) log("NOT HERE", "no ‘Medium’ at Story's ‘Text size’");
-    const s0 = part(w, one); await px(p, one, "Text size", "31"); await saved(p); await again(p); const now = await px(p, one, "Text size"), d = delta(s0, part(w, one)), v = await onPage(w, one, width);
-    log("after a reload", `the box shows ‘${now}’ | ${N(d)} | visitor ${N(v.font)}`); if (now !== "31") red("after a reload", `the box shows ‘${now}’, typed was 31`); if (!v.font?.includes("31px")) red("after a reload", "the visitor's page does not draw 31px: " + N(v.font)); } },
+    const s0 = part(w, one); await px(p, one, "Text size", "31"); const before = await onCanvas(p, one, width); await saved(p); await again(p); const now = await px(p, one, "Text size"), d = delta(s0, part(w, one)), v = await onPage(w, one, width);
+    log("after a reload", `the box shows ‘${now}’ | ${N(d)} | visitor ${N(v.font)}`); if (now !== "31") red("after a reload", `the box shows ‘${now}’, typed was 31`); if (!v.font?.includes("31px")) red("after a reload", "the visitor's page does not draw 31px: " + N(v.font));
+    const after = await onCanvas(p, one, width); log("canvas", `before Save ${N(before.font)} | after a reload ${N(after.font)}`);
+    if (!before.font?.includes("31px")) red("before Save", "the canvas does not draw 31px: " + N(before.font)); if (!after.font?.includes("31px")) red("after a reload", "the canvas does not draw 31px: " + N(after.font));
+    // A Story saved before the number was drawn holds it without the mark: it keeps its drawing.
+    await begin(w, one, x => { delete x.props.text_size_drawn; }); const old = part(w, one); await again(p); const oc = await onCanvas(p, one, width), ov = await onPage(w, one, width), want = width === 390 ? "28px" : "48px";
+    log("an older Story", `stored ${N(delta(s0, old).come)} | canvas ${N(oc.font)} | visitor ${N(ov.font)}`);
+    if (!delta(s0, old).come.some(l => l.endsWith("=31")) || "text_size_drawn" in old.props) red("an older Story", "not stored as an older one: " + N(delta(s0, old).come));
+    for (const [where, d] of [["canvas", oc], ["visitor's page", ov]] as const) if (!d.font?.includes(want) || d.font.includes("31px")) red("an older Story", `the ${where} draws ${N(d.font)}, before ${want}`); } },
   ...["part-card", "part-email", "part-choice"].map((entry): Item => ({ title: `T320.1-11e None at corners or box colour ${entry}`, entry, work: async (w, one, width, p, red, log) => {
     const all = (await offers(p, one)).filter(x => /^\W*(All corners|Round corners|Corners|Background|Box fill|Box colou?r)/.test(x.label)); log("offers", N(all).slice(0, 900));
     if (!all.length) red("offers", "no such setting seen"); const none = all.filter(x => x.names.includes("None")); if (!none.length) return log("NOT HERE", "no ‘None’ at corners or box colour");
