@@ -8696,7 +8696,7 @@ ${inspectorHost ? `    var changes = [address];
       changes.push(message);
     });
     var card = byId('lg-publish-confirm');
-${inspectorHost ? "    var question = byId('lg-publish-confirm-title');\n    if (question) question.textContent = 'Publish ' + title + ' on ' + site.name + '?';\n" : ""}    var list = card.querySelector('[data-publish-changes]');
+${inspectorHost ? "    var question = byId('lg-publish-confirm-title');\n    if (!question) question.textContent = 'Publish ' + title + ' on ' + site.name + '?';\n" : ""}    var list = card.querySelector('[data-publish-changes]');
     clearChildren(list);
     changes.forEach(function (message) {
       var item = document.createElement('li');
