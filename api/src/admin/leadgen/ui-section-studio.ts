@@ -6066,6 +6066,20 @@ ${ENGINE_WAY_SCRIPT}
   }
   function replayWouldLoseDraft(attempt, draft, saved, stored, same) {
     var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
+    // A stale replay can confirm an omitted "own" even when another window set it.
+    // Don't borrow that revision to replace the choice with a new join.
+    if (sent.content_json && draft.content_json !== attempt.form.content_json) {
+      var before = JSON.parse(attempt.form.content_json), after = JSON.parse(draft.content_json);
+      var conflict = false;
+      walkTree(stored.components, 1, function (node) {
+        if (node.look?.slot?.['place.row'] !== 'own') return;
+        var was = findRefIn(before.components, node.question_id, 1, []);
+        if (!was || was.node.look?.slot?.['place.row'] === 'own') return;
+        var next = findRefIn(after.components, node.question_id, 1, []);
+        if (!next || nodeRowId(next.node) !== nodeRowId(was.node)) conflict = true;
+      });
+      if (conflict) return true;
+    }
     var changedElsewhere = Object.keys(savedSectionBody).some(function (key) {
       if (key in sent || same[key]) return false; // The 200 confirms these, including server cleanup.
       if (same[key] === false && !mapPath(key)) return true;
@@ -9271,15 +9285,17 @@ ${inspector ? `      if (run.start === run.end) clearNodeRow(clone);
       if (!has) { delete node.layout; }
     }
   }
-${inspector ? `  // Single marks let Show rejoin a hidden neighbour. A save only carries visible runs.
+${inspector ? `  // Single marks let Show rejoin a hidden neighbour. Leave split rows intact for validation.
   function visibleRows(content) {
+    var singles = new Map();
     (function visit(list) {
-      list.forEach(function (node, i) {
+      list.forEach(function (node) {
         var row = nodeRowId(node);
-        if (row && nodeRowId(list[i - 1]) !== row && nodeRowId(list[i + 1]) !== row) clearNodeRow(node);
+        if (row) singles.set(row, singles.has(row) ? null : node);
         if (node.children) visit(node.children);
       });
     }(content.components || []));
+    singles.forEach(function (node) { if (node) clearNodeRow(node); });
     return content;
   }
   function setRowPhones(list, row, keep) {
@@ -9385,7 +9401,7 @@ ${inspector ? `  // Single marks let Show rejoin a hidden neighbour. A save only
     ensureLayout(h.node).row = rowId;
     ensureLayout(d.node).row = rowId;${inspector ? `
     // Decide the whole row's phone layout before moveNodeTo takes its single Undo snapshot.
-    if (keepOnPhones === undefined) keepOnPhones = h.node.layout.mobile === 'keep';
+    if (keepOnPhones === undefined) keepOnPhones = !!hostRow && h.node.layout.mobile === 'keep';
     setRowPhones(h.list, rowId, keepOnPhones);
     if (keepOnPhones) d.node.layout.mobile = 'keep';
     else delete d.node.layout.mobile;` : ""}
