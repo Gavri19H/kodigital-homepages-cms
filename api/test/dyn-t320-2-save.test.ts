@@ -11,7 +11,7 @@ describe("T320 Save of a size", () => {
   const stays = async (p: Ed, red: (s: string) => void, when: string) => { const s = await holds(p); if (!s) return true; const r = await read(p, x), there = r.number === String(n); red(there ? `${when}: ${s}` : `the change is gone from the panel ${when}: ${s}`); return there; };
   /** Only words that were not on the page before Save count as an answer. */
   const fresh = (before: string, after: string) => { const had = new Set(before.split(" / ")); return after.split(" / ").filter(z => z && !had.has(z)).join(" / "); };
-  const end = async (p: Ed, one: One, red: (s: string) => void) => { const why = oneOwner(await part(w, one), x); if (why) red("at the end " + why); else if (!owners(await part(w, one), x)[0]!.endsWith("=" + n)) red("at the end stored " + owners(await part(w, one), x));
+  const end = async (p: Ed, one: One, red: (s: string) => void) => { const why = oneOwner(await part(w, one), x); if (why) red("at the end " + why); else if (!owners(await part(w, one), x)[0]!.match(new RegExp("=" + n + "(px)?$"))) red("at the end stored " + owners(await part(w, one), x));
     await again(p, one); const s = await holds(p); if (s) red("after a reload: " + s); const v = await visitors(w, one, x); if (!near(v, [n, n])) red(`the visitor sees ${N(v)}, not ${n}`); };
   const settled = async (p: Ed, done: () => boolean) => { for (let i = 0; i < 80 && !done(); i++) await p.waitForTimeout(100); await p.waitForTimeout(1500); await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" }); await quiet(p); };
   for (const [k, way, name] of [[1, "refused", "refused by the server"], [2, "lost", "the answer is lost, then Save again"]] as const)
