@@ -592,12 +592,72 @@ const leadOfferHeadScript = String.raw`
 `;
 
 const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+  // The refusal that stands at Save. An earlier Save's answer comes later: it never writes over it.
+  var refusalAtSave = '';
+  if (hostStatus && typeof MutationObserver === 'function') {
+    new MutationObserver(function () {
+      if (!refusalAtSave || (hostStatus.textContent === refusalAtSave && !hostStatus.hidden)) return;
+      hostStatus.setAttribute('role', 'alert');
+      say(refusalAtSave);
+    }).observe(hostStatus, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  }
+  // A refused box: the line under it and at Save, the mark, and the box in sight with the focus. "wrong" says whether
+  // the text as it stands is one the page refuses by itself.
+  function boxNote(box, field, view, noteId, wrong) {
+    var line = null, server = false, refusedText = '';
+    function clear() {
+      if (!line) return;
+      if (refusalAtSave === line.textContent) refusalAtSave = '';
+      if (hostStatus && hostStatus.textContent === line.textContent) {
+        hostStatus.textContent = '';
+        hostStatus.hidden = true;
+        hostStatus.removeAttribute('data-elsewhere');
+      }
+      line.remove();
+      line = null;
+      box.removeAttribute('aria-invalid');
+      box.removeAttribute('aria-describedby');
+    }
+    function mark(message, fromServer) {
+      clear();
+      server = !!fromServer;
+      refusedText = box.value;
+      line = document.createElement('span');
+      line.id = noteId;
+      line.className = 'form-error';
+      line.setAttribute('role', 'alert');
+      line.textContent = message;
+      // Under the box and its unit.
+      var unit = box.nextElementSibling;
+      (box.closest('.lg-logo-row') || (unit && unit.matches('.form-help') ? unit : box)).insertAdjacentElement('afterend', line);
+      box.setAttribute('aria-invalid', 'true');
+      box.setAttribute('aria-describedby', line.id);
+    }
+    function stop(message, fromServer) {
+      mark(message, fromServer);
+      refusalAtSave = message;
+      var sends = window.lgPayloadBuilder;
+      if (hostStatus) hostStatus.setAttribute('role', 'alert');
+      if (fromServer && hostStatus && sends && sends.showElsewhere) sends.showElsewhere(hostStatus, message);
+      else say(message);
+      var section = box.closest('[data-insp-tab]');
+      var button = section && section.hidden && view.querySelector('[data-insp-tab-btn="' + section.getAttribute('data-insp-tab') + '"]');
+      if (button) button.click();
+      for (var node = box.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+      box.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'center' });
+    }
+    // The server's refusal stands until its box holds another text.
+    function check() { if (line && !(server && box.value === refusedText) && !wrong()) clear(); }
+    if (inspector.on) inspector.on('changes', check);
+    return { clear: clear, mark: mark, stop: stop, check: check, shown: function () { return boxShown(view, box); } };
+  }
   function leadPrice(control, storedId, noteId) {
     var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
     var priceStored = document.getElementById(storedId);
     if (!priceBox || !priceStored) return null;
     var priceField = priceBox.closest('[data-insp-control]'), priceView = priceBox.closest('[data-insp-entry]');
-    var priceTyped = false, priceNote = null, priceSeen = '';
+    var priceTyped = false, priceSeen = '';
     function priceEdited() { return priceBox.value.trim() !== priceStored.value; }
     // What readPrice() says of the text as it stands, without touching the box someone is typing in.
     function priceWrong() {
@@ -612,35 +672,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
       if (priceTyped && priceBox.value !== priceSeen) tellPanel();
       priceTyped = false;
     }
-    function clearPriceNote() {
-      if (!priceNote) return;
-      if (hostStatus && hostStatus.textContent === priceNote.textContent) { hostStatus.textContent = ''; hostStatus.hidden = true; }
-      priceNote.remove();
-      priceNote = null;
-      priceBox.removeAttribute('aria-invalid');
-      priceBox.removeAttribute('aria-describedby');
-    }
-    function stopAtPrice(message) {
-      clearPriceNote();
-      priceNote = document.createElement('span');
-      priceNote.id = noteId;
-      priceNote.className = 'form-error';
-      priceNote.setAttribute('role', 'alert');
-      priceNote.textContent = message;
-      // Under the box and its unit.
-      var unit = priceBox.nextElementSibling;
-      (unit && unit.matches('.form-help') ? unit : priceBox).insertAdjacentElement('afterend', priceNote);
-      priceBox.setAttribute('aria-invalid', 'true');
-      priceBox.setAttribute('aria-describedby', priceNote.id);
-      if (hostStatus) hostStatus.setAttribute('role', 'alert');
-      say(message);
-      var section = priceBox.closest('[data-insp-tab]');
-      var button = section && section.hidden && priceView.querySelector('[data-insp-tab-btn="' + section.getAttribute('data-insp-tab') + '"]');
-      if (button) button.click();
-      for (var node = priceBox.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
-      priceBox.focus({ preventScroll: true });
-      priceField.scrollIntoView({ block: 'center' });
-    }
+    var note = boxNote(priceBox, priceField, priceView, noteId, priceWrong);
     document.addEventListener('input', function (event) {
       if (event.target !== priceBox) return;
       priceTyped = true;
@@ -654,13 +686,13 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
         if (event.target === priceBox && (type === 'focusout' || event.key === 'Enter')) takePrice();
       }, true);
     });
-    if (inspector.on) inspector.on('changes', function () { if (!priceWrong()) clearPriceNote(); });
     return {
       take: takePrice,
-      clear: clearPriceNote,
-      stop: stopAtPrice,
+      note: note,
+      clear: note.clear,
+      stop: note.stop,
       refused: function () { return priceEdited() ? refusedBox(priceField, {}) : null; },
-      shown: function () { return boxShown(priceView, priceBox); },
+      shown: note.shown,
       restore: function () { priceBox.value = priceStored.value; priceBox.setCustomValidity(''); tellPanel(); },
       // A refused price can be the stored number (1.300 over 1.3), no change to the panel: Save opens, to stop at the box.
       opensSave: function () {
@@ -901,10 +933,9 @@ function nativeAfterHostScript(page: NativePage): string {
         return report;
       });
     }).then(function (report) {
-      // What it sends was changed in another window: that sentence alone, in place of any other.
-      if (hostStatus && sends && sends.elsewhere && report.failed.some(function (failure) { return failure.message === sends.elsewhere; })) {
-        sends.showElsewhere(hostStatus);
-      }
+      // What it sends was changed in another window or is not confirmed: that sentence alone, in place of any other.
+      var own = hostStatus && sends && sends.ownLines && report.failed.filter(function (failure) { return sends.ownLines.indexOf(failure.message) !== -1; })[0];
+      if (own) sends.showElsewhere(hostStatus, own.message);
       return report;
     });
   };

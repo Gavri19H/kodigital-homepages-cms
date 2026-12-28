@@ -3313,7 +3313,11 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
   // --- Save (§9.6: disable + spinner while saving) -----------------------------------------
   if (saveBtn) {
     var sentences = function (errors) { return Object.keys(errors).map(function (key) { return errors[key]; }).join(' '); };
-    // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
+${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
+    var reloadSaved = function () {
+      if (!window.__LG_INSPECTOR__ || !window.__LG_INSPECTOR__.canSave || !window.__LG_INSPECTOR__.canSave()) { window.location.reload(); }
+    };
+` : ""}    // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
     // own edits of this Offer along in "also": the price and how it is set are one answer.
     saveBtn.lgSave = function (also) {
       setTopError('');
@@ -3369,12 +3373,12 @@ ${builder ? `                var elsewhere = arguments[1];
                   return;
                 }
                 setStatus('Saved');
-                window.setTimeout(function () { window.location.reload(); }, 600);
+                window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
                 done('');
               });
             });
           }
-          window.setTimeout(function () { window.location.reload(); }, 600);
+          window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return '';
         }
         if (res.body && res.body.fields) {

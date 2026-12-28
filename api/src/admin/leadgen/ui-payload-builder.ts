@@ -4841,7 +4841,7 @@ function payloadBuilderScript(builder: boolean) {
   // back cleanly we now ASK the server what the active version is and say what
   // actually happened, instead of guessing "failed".
   var SAVE_TIMEOUT_MS = 20000;
-  function verifyAfterLostResponse(versionBefore, finish) {
+${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     getJson('GET', apiBase).then(function (res) {
       var ctx = res && res.body && res.body.builder_context;
       var landed = ctx && ctx.active_schema ? ctx.active_schema.version : null;
@@ -4866,44 +4866,95 @@ function payloadBuilderScript(builder: boolean) {
       finish(false);
     });
   }
-${builder ? `  // The version this page has read. Save a new version sends it back; every answer that makes a version brings the next.
-  // Forgotten after a lost, cut or unreadable answer: the next Save then goes without.
-  var ELSEWHERE = '${CHANGED_ELSEWHERE}';
+`}${builder ? `  // The version this page has read. A Save sends it back; every answer that makes a version brings the next.
+  // After a lost, cut or unreadable answer the newest version is read: only one that holds what was sent is this Save's.
+  // Else the page keeps the version it has read, so the next Save writes over nobody.
+  var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', UNSURE_ON_TOP = 'Offer saved. What it sends: ' + UNSURE;
   var versionTag = root.getAttribute('data-version-tag') || '';
-  var versionBusy = null; // open until the request before is answered, at the latest after SAVE_TIMEOUT_MS
+  var versionBusy = null; // open until the request before is answered or, unanswered, checked
+  var lostSends = []; // may still turn out to be stored
   var storing = false; // a version with these fields is on its way: Save a new version is off
   function setStoring(on) {
     storing = on;
     var button = document.querySelector('[data-insp-control="scr-lead-offer/what-it-sends/save"] [data-insp-action]');
     if (button) { button.disabled = on; }
   }
+  function inTime(request) {
+    return new Promise(function (resolve, reject) {
+      window.setTimeout(function () { reject(new Error('no answer')); }, SAVE_TIMEOUT_MS);
+      request.then(resolve, reject);
+    });
+  }
+  function readNewest() {
+    return inTime(getJson('GET', apiBase + '/payload-schemas')).then(function (res) {
+      if (!res.ok || !res.body || !res.body.etag) { throw new Error('not read'); }
+      return { tag: res.body.etag, item: (res.body.items || [])[0] || {} };
+    });
+  }
+  function holds(now, sent) {
+    return JSON.stringify(plainObject(now.item.schema_json).root) === sent.root &&
+      JSON.stringify(plainObject(now.item.carrier_parse_json)) === sent.reading;
+  }
+  function stored(now) {
+    versionTag = now.tag;
+    lostSends = [];
+    return { ok: true, status: 201, body: now.item };
+  }
   function postVersion(path, body, guarded) {
     if (versionBusy) { return versionBusy.then(function () { return postVersion(path, body, guarded); }); }
-    var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
-    if (guarded && versionTag) { headers['If-Match'] = versionTag; }
     var text = JSON.stringify(body), free = null;
+    // Without a reading of its own a version keeps the one before.
+    var sent = guarded && { root: JSON.stringify(body.schema_json.root),
+      reading: JSON.stringify(plainObject(body.carrier_parse_json || (storedReading && storedReading.config))) };
     versionBusy = new Promise(function (resolve) { free = resolve; });
-    function over(tag) {
-      if (!free) { return; }
-      window.clearTimeout(timer);
-      versionTag = tag;
+    function over() {
       versionBusy = null;
       if (storing) { setStoring(false); }
       free();
-      free = null;
     }
-    var timer = window.setTimeout(function () { over(''); }, SAVE_TIMEOUT_MS);
+    function lost() {
+      return readNewest().then(function (now) {
+        if (now.tag !== versionTag && holds(now, sent)) { return stored(now); }
+        if (lostSends.some(function (before) { return holds(now, before); })) { versionTag = now.tag; }
+        lostSends.push(sent);
+        return { lost: now.tag === versionTag ? UNSURE : ELSEWHERE };
+      }).catch(function () {
+        lostSends.push(sent);
+        return { lost: UNSURE };
+      });
+    }
+    function send() {
+      var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+      if (guarded && versionTag) { headers['If-Match'] = versionTag; }
+      return inTime(fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: text }).then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
+          function () { return { ok: r.ok, status: r.status, body: null }; });
+      })).then(function (res) {
+        if (res.ok && res.body) {
+          versionTag = res.body.etag || versionTag;
+          lostSends = [];
+          return res;
+        }
+        if (!guarded) { return res; }
+        if (res.status === 412 && lostSends.length) {
+          // The newer version can be this page's own, from a Save whose answer was lost.
+          return readNewest().then(function (now) {
+            if (holds(now, sent)) { return stored(now); }
+            if (!lostSends.some(function (before) { return holds(now, before); })) { return res; }
+            stored(now);
+            return send();
+          }, function () { return { lost: UNSURE }; });
+        }
+        return res.status === 412 || (res.body && res.status < 500) ? res : lost();
+      }, function (error) {
+        if (!guarded) { throw error; }
+        return lost();
+      });
+    }
     if (path === '/payload-schemas') { setStoring(true); }
-    return new Promise(function (resolve) {
-      resolve(fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: text }));
-    }).then(function (r) {
-      return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
-        function () { return { ok: r.ok, status: r.status, body: null }; });
-    }).then(function (res) {
-      if (res.ok) { over((res.body && res.body.etag) || ''); }
-      else { over(res.status === 412 || (res.body && res.status < 500) ? versionTag : ''); }
-      return res;
-    }, function (error) { over(''); throw error; });
+    var answer = send();
+    answer.then(over, over);
+    return answer;
   }
   // The sentence stands at the button just pressed and goes at the next press, wherever that is.
   function clearElsewhere() {
@@ -4913,15 +4964,16 @@ ${builder ? `  // The version this page has read. Save a new version sends it ba
       line.hidden = true;
     });
   }
-  function showElsewhere(line) {
+  function showElsewhere(line, words) {
     line.setAttribute('role', 'alert');
     line.setAttribute('data-elsewhere', '');
-    line.textContent = ELSEWHERE;
+    line.textContent = words || ELSEWHERE;
     line.hidden = false;
     line.scrollIntoView({ block: 'nearest' });
   }
-  function saidUnderButtons(ok, words) {
-    var field = words && document.querySelector('[data-insp-control="scr-lead-offer/what-it-sends/save"]');
+  function saidUnderButtons(ok, words, button) {
+    var field = words && (button ? button.closest('[data-insp-control]') || button.parentNode
+      : document.querySelector('[data-insp-control="scr-lead-offer/what-it-sends/save"]'));
     if (!field) { return; }
     var line = field.querySelector('[data-version-line]');
     if (!line) {
@@ -4929,7 +4981,7 @@ ${builder ? `  // The version this page has read. Save a new version sends it ba
       line.setAttribute('data-version-line', '');
       field.appendChild(line);
     }
-    showElsewhere(line);
+    showElsewhere(line, words);
   }
   // The reading of the reply as the newest stored version holds it. Save on top stores it with the fields when it differs.
   var savedReading = null;
@@ -4965,7 +5017,9 @@ ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixe
       return;
     }
 ` : ""}    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
-    var versionBefore = activeVersion;
+${builder ? `    // What is typed while this runs is not covered by its answer.
+    var sentRoot = JSON.stringify(buildSchemaJson().root), sentRenames = renameLog.length;
+` : `    var versionBefore = activeVersion;
     var settled = false;
     var timer = window.setTimeout(function () {
       if (settled) { return; }
@@ -4973,15 +5027,15 @@ ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixe
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       verifyAfterLostResponse(versionBefore, finish);
     }, SAVE_TIMEOUT_MS);
-    ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, { schema_json: buildSchemaJson(), renamed_paths: renameLog${builder ? ", carrier_parse_json: reading ? reading.config : undefined" : ""} }${builder ? ", true" : ""}).then(function (res) {
-      if (settled) { return; }
+`}    ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, { schema_json: buildSchemaJson(), renamed_paths: renameLog${builder ? ", carrier_parse_json: reading ? reading.config : undefined" : ""} }${builder ? ", true" : ""}).then(function (res) {
+${builder ? "" : `      if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
+`}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       if (res.ok && res.body && res.body.version) {
         activeVersion = res.body.version;
-        renameLog = []; // the server moved the mapping rows with this version
-        savedSchemaJson = JSON.stringify(buildSchemaJson());
+        renameLog = ${builder ? "renameLog.slice(sentRenames)" : "[]"}; // the server moved the mapping rows with this version
+        savedSchemaJson = ${builder ? `'{"version":' + activeVersion + ',"root":' + sentRoot + '}'` : "JSON.stringify(buildSchemaJson())"};
 ${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
@@ -4990,7 +5044,7 @@ ${builder ? "        if (reading) { rememberReading(reading.config, reading.show
         finish(true);
         return;
       }
-${builder ? "      if (res.status === 412) { finish(false, ELSEWHERE); return; }\n" : ""}      renderServerOutcome(res.body);
+${builder ? "      if (res.lost) { finish(false, onTop && res.lost === UNSURE ? UNSURE_ON_TOP : res.lost); return; }\n      if (res.status === 412) { finish(false, ELSEWHERE); return; }\n" : ""}      renderServerOutcome(res.body);
       if (serverErrors.length === 0 && res.body && res.body.error) {
         serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
         refreshValidation();
@@ -4998,12 +5052,12 @@ ${builder ? "      if (res.status === 412) { finish(false, ELSEWHERE); return; }
       if (window.showToast) { window.showToast('Schema not saved \\u2014 fix validation errors', 'error'); }
       finish(false);
     }).catch(function () {
-      if (settled) { return; }
+${builder ? "" : `      if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
+`}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       // Do NOT claim "not saved" — the request may have reached D1 and written.
-      verifyAfterLostResponse(versionBefore, finish);
+      ${builder ? "finish(false, onTop ? UNSURE_ON_TOP : UNSURE)" : "verifyAfterLostResponse(versionBefore, finish)"};
     });
   }
   if (saveBtn && builderActive) {
@@ -5018,7 +5072,7 @@ ${builder ? "      if (res.status === 412) { finish(false, ELSEWHERE); return; }
         if (savedSchemaJson === null) { return false; }
         return JSON.stringify(buildSchemaJson()) !== savedSchemaJson;
       },
-      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      elsewhere: ELSEWHERE, showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
+      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      ownLines: [ELSEWHERE, UNSURE_ON_TOP], showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
     };
   }
   var copyBtn = document.getElementById('lg-schema-copy');
@@ -5939,10 +5993,10 @@ ${builder ? `    var shown = shownReading(fixed);
 ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, {
         schema_json: buildSchemaJson(),
         carrier_parse_json: built.config
-      }).then(function (res) {
+      }${builder ? ", true" : ""}).then(function (res) {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
-        if (res.ok && res.body && res.body.version) {
+${builder ? "        if (res.lost || res.status === 412) { saidUnderButtons(false, res.lost || ELSEWHERE, parseSave); return; }\n" : ""}        if (res.ok && res.body && res.body.version) {
           activeVersion = res.body.version;
 ${builder ? "          rememberReading(built.config, built.shown);\n          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
           renderParserSaveErrors([]);
