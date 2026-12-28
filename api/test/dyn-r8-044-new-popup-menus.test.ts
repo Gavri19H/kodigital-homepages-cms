@@ -498,7 +498,9 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
 });
 
 describe.each([1280, 390])("Which offer does it sell?, at %i", width => {
-  const which = () => editor.page.locator("[data-new-popup-offer]:visible");
+  // A short list becomes a bar when all offer names fit.
+  const offers = () => madeLine().locator("select[data-new-popup-offer]");
+  const which = () => madeLine().locator("[data-new-popup-offer]:visible, [data-new-popup-offer] + [data-choice-bar]:visible");
   const twoOffers = async () => { expect((await editor.call("POST", `/dyn/l8/offers/${editor.ids.offers["plans"]}/duplicate`)).status).toBeLessThan(300); };
 
   it("Cancel makes nothing, gives the menu back, and every entry works", async () => {
@@ -528,7 +530,7 @@ describe.each([1280, 390])("Which offer does it sell?, at %i", width => {
     await expect.poll(() => menu().isEnabled()).toBe(true);
     expect(await which().count()).toBe(0);
     await pick("Open checkout sheet");
-    await which().selectOption(editor.ids.offers["plans"]!);
+    await studioControl(offers()).select(editor.ids.offers["plans"]!);
     await madeLine().getByText("Checkout sheet made").waitFor();
   }, 90_000);
 
@@ -558,9 +560,7 @@ describe.each([1280, 390])("the Exit offer's settings and a new pop-up, at %i", 
     await editor.open("part-exit-offer", width);
     const often = editor.page.locator('[data-insp-control="part-exit-offer/action/how-often"] [data-insp-option="Once per screen visit"]');
     await editor.tab("Content");
-    // It stands in a group that can be folded.
-    await often.evaluate((el: any) => { for (let up = el.closest("details"); up; up = up.parentElement.closest("details")) up.open = true; });
-    await often.click(); // waits until the rules are read and the choice is enabled
+    await studioControl(editor.page.locator('[data-insp-control="part-exit-offer/action/how-often"]')).pick("Once per screen visit");
     await expect.poll(() => often.getAttribute("aria-pressed")).toBe("true");
     await editor.page.evaluate(qid => { (globalThis as any).__LG_INSPECTOR__.studio.select(qid); }, more);
     await editor.tab("Content");

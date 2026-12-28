@@ -10,6 +10,7 @@
 // Planted: a press that changes the type, stores nothing or leaves the old look behind is caught; a page without the look too.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
+import { studioControl } from "./helpers/part-style";
 import { sectionControl } from "./dyn-section-control";
 import { ROOT, closePages, differences, measure, part as plain } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
@@ -67,9 +68,12 @@ describe.skipIf(!hasSqlite)("CRB-006: Choice's Look beside its answer type", () 
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(async () => { await editor?.stop(); await closePages(); });
 
-  const setting = (id: string) => editor.page.locator(`[data-insp-control="${ENTRY}/${id}"]`).first();
+  // T115 presents the Look preset and the two type shortcuts in one bar.
+  const setting = (id: string) => id === LOOK
+    ? editor.page.locator(`[data-look-preset="${ENTRY}/${id}"] [data-look-control="chips"]`)
+    : editor.page.locator(`[data-insp-control="${ENTRY}/${id}"]`).first();
   const LOOK = "style/look", TYPE = "content/answer-type";
-  const picked = (id: string) => setting(id).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
+  const picked = (id: string) => id === LOOK ? studioControl(setting(id)).selected() : setting(id).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
   const press = (id: string, option: string) => sectionControl(setting(id), option);
   const selected = () => editor.page.evaluate(() => JSON.stringify((globalThis as any).__LG_INSPECTOR__.studio.selected()));
   const undo = () => editor.page.locator('[data-studio-act="undo"]').first().evaluate(el => (el as unknown as { click(): void }).click()); // at 390 it stands in a menu

@@ -33,7 +33,7 @@ import {
   type Check7Harness, type EditorBinding, type Level, type Place, type Target, type Values,
 } from "./helpers/dyn-look-editor-save";
 
-import { bindingFor, choices, checkBand, defaults, saveMapped, themeRecord } from "./helpers/dyn-look-i3-controls";
+import { bindingFor, choices, checkBand, checkAlignment, checkUpcoming, checkCount, countingTitle, defaults, saveMapped, themeRecord } from "./helpers/dyn-look-i3-controls";
 
 const TIMEOUT = 600_000;
 const hasBrowser = existsSync(chromium.executablePath());
@@ -107,6 +107,10 @@ async function planOf(row: MapRow): Promise<Plan> {
 async function start(c: Context, plan: Plan, level: Level, progress: Progress | null = null): Promise<void> {
   c.records.remember(plan.target.section);
   c.records.reset(progress, plan.target);
+  if (plan.row.look[0]?.startsWith("motion.count.")) {
+    // Give the bound title two actual numbers, including for the in-turn case.
+    c.h.db.prepare("UPDATE leadgen_sections SET headline_text=? WHERE id=?").run(countingTitle, plan.target.section.id);
+  }
   if (level !== "none") {
     const refused = validateLook({ [plan.row.role]: plan.values.b }, level);
     if (refused.length) throw new Error(`B ${JSON.stringify(plan.values.b)} is refused at ${level}: ${JSON.stringify(refused)}`);
@@ -117,7 +121,7 @@ async function start(c: Context, plan: Plan, level: Level, progress: Progress | 
 
 /** The places drawn and measured at both widths: the problems per width. */
 async function drawProblems(c: Context, plan: Plan, level: Level, docs: Partial<Record<Place, string>>,
-  places: readonly Place[] = PLACES, before?: Partial<Record<Place, string>>): Promise<Record<Width, string[]>> {
+  places: readonly Place[] = PLACES, before?: Partial<Record<Place, string>>, progress?: Progress | null): Promise<Record<Width, string[]>> {
   const out = {} as Record<Width, string[]>;
   const keys = Object.keys(plan.values.a.values);
   for (const width of WIDTHS) {
@@ -125,7 +129,14 @@ async function drawProblems(c: Context, plan: Plan, level: Level, docs: Partial<
     for (const place of places) {
       const prior = before ? await measure(c.pages[width], before[place]!, plan.target, plan.row, keys) : undefined;
       const measured = await measure(c.pages[width], docs[place]!, plan.target, plan.row, keys);
-      const issues = plan.row.control === "part-headline/style/look"
+      const page = c.pages[width];
+      const issues = keys[0]?.startsWith("motion.count.")
+        ? await checkCount(page, place, measured, plan.row, plan.values, plan.target, width)
+        : plan.row.control === "theme-progress/look/alignment"
+        ? await checkAlignment(page, place, measured, plan.row, plan.values, level, width)
+        : plan.row.control === "theme-progress/look/upcoming-steps"
+        ? await checkUpcoming(page, place, measured, plan.row, plan.values, level, width, progress === "steps")
+        : plan.row.control === "part-headline/style/look"
         ? await checkBand(c.pages[width], place, measured, plan.row, plan.values, level, width)
         : drawsSaved(place, measured, plan.row, plan.values, level, width, prior);
       out[width].push(...issues);
@@ -162,7 +173,7 @@ function jobOf(plan: Plan, level: Level): Promise<Result> {
             result.storage.push(`${path} must hold ${expected} alone, got ${field} and look ${stored.look[keys[0]]}`);
         } else result.storage.push(...storedOnce(stored, plan.row, keys, level));
         const docs = await drawAll(c.h, plan.target, places);
-        const draw = await drawProblems(c, plan, level, docs, places, before);
+        const draw = await drawProblems(c, plan, level, docs, places, before, progress);
         for (const width of WIDTHS) result.draw[width].push(...draw[width]);
       }
       return result;

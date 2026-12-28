@@ -128,7 +128,7 @@ async function topSave(editor: Page, failTheme = false) {
   await editor.route("**" + funnel + "/*", async route => {
     const req = route.request();
     if (req.method() !== "PUT") return route.fallback();
-    // Give the editor a paint with each write held, including the second frame PUT.
+    // Give the editor a paint with each write held.
     await ok.evaluate(node => new Promise<void>(resolve => {
       node.ownerDocument.defaultView!.requestAnimationFrame(() => resolve());
     }));
@@ -143,18 +143,22 @@ async function topSave(editor: Page, failTheme = false) {
   return { writes, successes, ok, error };
 }
 
-it("B2b F1 · top Save waits for Templates None and Theme Page frame phone margin before Saved.", async () => {
+it("B2b F1 · top Save waits for Templates None and Phone margin before Saved.", async () => {
   const { db, editor } = await chooseNone();
   const margin = await phoneMargin(editor);
   await margin.fill("24");
   await margin.blur();
   expect(await margin.inputValue()).toBe("24");
-  const pending = editor.locator("[data-insp-changes]");
-  expect(await pending.innerText()).toContain("Side margin on phones");
+  expect(await margin.getAttribute("aria-label")).toBe("Phone margin");
+  // T127 puts both fields in Layout. Its dirty state is the top bar's.
+  const pending = editor.locator(".lg-editor-head .studio-unsaved");
+  await pending.waitFor();
+  expect(await pending.getAttribute("title")).toBe("Unsaved changes");
+  expect((await call(db, "GET", framePath)).json.frame_config).not.toHaveProperty("mobile.side_margin_px");
 
   const { writes, successes, ok } = await topSave(editor);
   const frames = writes.filter(write => write.path === framePath);
-  expect.soft(frames.map(write => write.status), "both frame PUTs").toEqual([200, 200]);
+  expect.soft(frames.map(write => write.status), "one Layout PUT").toEqual([200]);
   const bodies = frames.map(write => write.body);
   expect.soft(bodies).toContainEqual(expect.objectContaining({
     frame_config_json: expect.objectContaining({ section_slot: expect.objectContaining({ card: "bare" }) }),
@@ -165,8 +169,9 @@ it("B2b F1 · top Save waits for Templates None and Theme Page frame phone margi
   expect.soft(await ok.isVisible()).toBe(true);
   expect.soft(await ok.innerText()).toMatch(/^Saved\./);
   expect.soft(successes.length).toBeGreaterThan(0);
-  for (const notice of successes) expect.soft(notice.statuses, notice.text).toEqual([200, 200]);
-  expect.soft(await pending.innerText()).not.toContain("Side margin on phones");
+  for (const notice of successes) expect.soft(notice.statuses, notice.text).toEqual([200]);
+  await pending.waitFor({ state: "hidden" });
+  expect.soft(await pending.isVisible()).toBe(false);
 
   const stored = await call(db, "GET", framePath);
   expect(stored.status).toBe(200);
@@ -191,11 +196,11 @@ it("B2b F2 · a Theme 503 names both the unsaved Theme and pending Templates car
   expect.soft(await ok.isVisible()).toBe(false);
   expect.soft(await error.isVisible()).toBe(true);
   const reason = await error.innerText();
-  expect.soft(reason).toMatch(/\btheme\b/i);
-  expect.soft(reason).toMatch(/\b(card|frame|layout)\b/i);
+  expect.soft(reason).toMatch(/\bThemes\b/);
+  expect.soft(reason).toMatch(/\bTemplates\b/);
   expect.soft(reason).toMatch(/\b(unsaved|not (?:been )?saved|could not save|couldn['’]t save|failed to save)\b/i);
   expect.soft(reason).not.toMatch(/(?:^|[.!?]\s+)Saved\./i);
-  expect.soft(reason).not.toMatch(/\b(theme|card|frame|layout)(?: changes?)?(?: was| were)? saved\b/i);
+  expect.soft(reason).not.toMatch(/\b(Themes|Templates|theme|card|frame|layout)(?: changes?)?(?: was| were)? saved\b/i);
 
   const frame = await call(db, "GET", framePath);
   const theme = await call(db, "GET", themePath);

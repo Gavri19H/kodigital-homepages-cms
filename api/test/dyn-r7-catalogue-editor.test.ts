@@ -589,8 +589,10 @@ it("deletes a waterfall and a show or hide rule through the editor and reloads t
     expect(await page.locator(button(id)).count()).toBe(0);
   }
   await ui.visit("/auction/" + auction.public_id + "/edit?share=" + share.public_id);
-  // F27 opens the share on the auction editor's own Rules tab.
-  await page.locator('.lg-atab[data-tab="rules"]').filter({ hasText: "Who goes where" }).click();
+  // #11 moves the share's rules to the inspector. The old tab stays hidden.
+  await tab("Who goes where");
+  expect(await el(button(waterfall.public_id)).count()).toBe(1);
+  expect(await el(button(hide.public_id)).count()).toBe(1);
   await check(true, true);
   await remove(waterfall.public_id);
   await check(false, true);
@@ -830,9 +832,12 @@ it("reads the entered lead token only at the provider boundary and removes it on
   await db.request("PATCH",lead,{api_token_placement:"header",api_token_param_name:"X-Example"});
   for (const save of [true,false]) {
     await ui.visit(lead + "/edit");
+    await tab("Request");
     if (save) await input("#lg-token-value",secret);
     else await click("#lg-token-clear");
-    await Promise.all([wait(lead,"PATCH"),page.waitForEvent("load"),click("#lg-editor-save")]);
+    // T312.1 only reloads after the host has acknowledged every draft.
+    const saveOffer = page.locator("[data-insp-host-save]:visible:enabled").first();
+    await Promise.all([wait(lead,"PATCH"),page.waitForEvent("load"),saveOffer.click()]);
     expect(JSON.stringify(await db.request("GET",lead))).not.toContain(secret);
     expect(await resolveOfferApiToken(db.environment,route() as never)).toMatchObject({kind:save ? "stored" : "absent"});
     await tab("Test");

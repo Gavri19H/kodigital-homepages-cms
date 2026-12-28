@@ -125,7 +125,12 @@ export async function checkBand(page: Page, place: Place, measured: Awaited<Retu
     const steps = await page.evaluate((n) => {
       const root = (globalThis as any).document.querySelector('[data-check7="' + n + '"]');
       const style = (globalThis as any).getComputedStyle(root);
-      const px = (name: string) => parseFloat(style.getPropertyValue("--lg-" + name));
+      const px = (name: string) => {
+        const token = style.getPropertyValue("--lg-" + name).trim();
+        const doc = root.ownerDocument;
+        if (token.endsWith("rem")) return parseFloat(token) * parseFloat(doc.defaultView.getComputedStyle(doc.documentElement).fontSize);
+        return parseFloat(token);
+      };
       return { sm: px("space-sm"), md: px("space-md"), radius: px("radius-md"), width: String(root.computedStyleMap().get("width")) };
     }, el.n);
     const expected = { ...values.a.values, "size.width": "100%", "box.pad.top": steps.sm, "box.pad.bottom": steps.sm,
@@ -133,6 +138,82 @@ export async function checkBand(page: Page, place: Place, measured: Awaited<Retu
     const reading = { ...el, css: { ...el.css, width: steps.width } };
     const single: typeof measured = new Map(Object.keys(expected).map(key => [key, [reading]]));
     problems.push(...drawsSaved(place, single, row, { ...values, a: { ...values.a, values: expected } }, level, width));
+  }
+  return problems;
+}
+
+type Readings = Awaited<ReturnType<typeof measure>>;
+
+// S0-0075: the two stills show the final numbers. On the page and in
+// Play the L3 player reads the component in #lg-config, never CSS.
+export const countingTitle = "From 125 to 250";
+export async function checkCount(page: Page, place: Place, measured: Readings, row: MapRow,
+  values: Values, target: Target, width: Width) {
+  const key = row.look[0]!;
+  const ids = measured.get(key)!.filter(el => el.inState).map(el => el.n);
+  const result = await page.evaluate(({ ids, qid, section }) => {
+    const doc = (globalThis as any).document;
+    const titles = ids.map(id => doc.querySelector('[data-check7="' + id + '"]').textContent);
+    const config = JSON.parse(doc.getElementById("lg-config")?.textContent || "{}");
+    const screen = config.sections?.find((s: any) => s.section_public_id === section);
+    const count = screen?.components.find((part: any) => part.question_id === qid)?.dyn?.count_up;
+    return { titles, count };
+  }, { ids, qid: target.qid, section: target.section.public_id });
+  const problems: string[] = [];
+  if (!ids.length || result.titles.some(title => title !== countingTitle))
+    problems.push(`${place} ${width}: expected "${countingTitle}", saw ${JSON.stringify(result.titles)}`);
+  if (place === "page" || place === "play") {
+    const field = row.binding.owns![0]!.split(".").at(-1)!;
+    const actual = result.count?.[field];
+    const shown = field === "seconds" ? actual * 1000 : actual;
+    if (result.count?.on !== true || shown !== values.a.values[key])
+      problems.push(`${place} ${width}: expected ${key} = ${values.a.values[key]}, player received ${JSON.stringify(result.count)}`);
+  }
+  return problems;
+}
+
+// P8 aligns the whole band with an automatic margin. Its used value may
+// be zero when the band fills the row. Check the computed keyword itself.
+export async function checkAlignment(page: Page, place: Place, measured: Readings, row: MapRow,
+  values: Values, level: Level, width: Width) {
+  const numeric = { ...values.a.values };
+  const problems: string[] = [];
+  for (const side of ["left", "right"]) {
+    const key = "place." + side;
+    if (numeric[key] !== "auto") continue;
+    const rows = measured.get(key)!.filter(el => el.inState);
+    const margins = await page.evaluate(({ ids, side }) => ids.map(id => {
+      const el = (globalThis as any).document.querySelector('[data-check7="' + id + '"]');
+      return String(el.computedStyleMap().get("margin-" + side));
+    }), { ids: rows.map(el => el.n), side });
+    if (!margins.length || margins.some(value => value !== "auto"))
+      problems.push(`${place} ${width}: ${key} must be auto, saw ${JSON.stringify(margins)}`);
+    delete numeric[key];
+  }
+  return problems.concat(drawsSaved(place, measured, row, { ...values, a: { ...values.a, values: numeric } }, level, width));
+}
+
+// X34/X40: the frame carries the colour for the L6 player. Named steps
+// display it on labels WITHOUT data-lg-step-on, at full opacity.
+export async function checkUpcoming(page: Page, place: Place, measured: Readings, row: MapRow,
+  values: Values, level: Level, width: Width, named: boolean) {
+  const key = "state.upcoming.text_colour";
+  const labels = measured.get(key)!;
+  const shown = await page.evaluate(ids => ids.map(id => {
+    const el = (globalThis as any).document.querySelector('[data-check7="' + id + '"]');
+    return {
+      frame: el.closest(".lg-frame-progress")?.className.split(/\s+/),
+      upcoming: el.matches("[data-lg-dyn-progress] [data-lg-progress-label]:not([data-lg-step-on]):not([hidden])"),
+      opacity: el.ownerDocument.defaultView.getComputedStyle(el).opacity,
+    };
+  }), labels.map(el => el.n));
+  const problems: string[] = [];
+  const token = "lg-frame-progress--upcoming-" + values.a.values[key];
+  if (!shown.length || shown.some(el => !el.frame?.includes(token))) problems.push(`${place} ${width}: missing ${token}`);
+  if (named) {
+    const steps = labels.map((el, i) => ({ ...el, inState: shown[i]!.upcoming }));
+    if (shown.some(el => el.upcoming && el.opacity !== "1")) problems.push(`${place} ${width}: upcoming label is not opaque`);
+    problems.push(...drawsSaved(place, new Map([[key, steps]]), row, values, level, width));
   }
   return problems;
 }

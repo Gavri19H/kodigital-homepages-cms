@@ -56,7 +56,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       open: async () => { await media.page.goto(`${media.origin}/admin/leadgen/quotes/${QUOTE}/edit`); await at("#lg-variant-save").waitFor(); },
       one: () => at('[data-frame-key="header.tagline"]'), two: () => at('[data-frame-key="header.secure_badge.text"]'),
       save: () => at("#lg-variant-save"), url: /\/frame$/, first: run => `Open ${run} days`, later: "Open at night", other: "Mind the gap",
-      stored: () => [row("leadgen_funnels", FUNNEL).frame_config_json], unsaved: /Unsaved changes in Templates layout/,
+      stored: () => [row("leadgen_funnels", FUNNEL).frame_config_json], unsaved: /Unsaved changes in Templates\./,
       says: () => media.page.locator("#lg-quote-ok:visible, #lg-quote-error:visible").allInnerTexts().then(all => all.join(" ")),
     },
     "the section editor": {
@@ -201,19 +201,29 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
     const place = PLACES["the funnel page's own Save"]!;
     const pick = (role: string, value: string) => click(at(`[data-role-pick="${value}"][data-role-pick-for="palette.${role}"]`));
     const palette = () => JSON.parse(row("leadgen_funnels", FUNNEL).theme_json ?? "{}").palette ?? {};
+    // T325.2 also saves palette edits automatically after 350 ms. Exercise
+    // both top-bar presses before that timer can store the second colour.
+    const clock = media.page.clock;
+    const now = Date.now();
+    await clock.install({ time: now });
     await place.open();
-    await pick("accent", "error");
-    hold = url => url.endsWith("/theme");
-    await click(place.save());
-    await poll(() => held.length).toBe(1);
-    await pick("page_background", "error");
-    answer();
-    await poll(place.says).toMatch(/Unsaved changes in Templates theme/);
-    expect([palette().accent, palette().page_background === palette().accent, await asks()]).toEqual([expect.anything(), false, true]);
-    await click(place.save());
-    await poll(place.says).toMatch(/^Saved\./);
-    expect(palette().page_background).toEqual(palette().accent);
-    expect(await asks()).toBe(false);
+    await clock.pauseAt(now + 60_000);
+    try {
+      await pick("accent", "error");
+      hold = url => url.endsWith("/theme");
+      await click(place.save());
+      await poll(() => held.length).toBe(1);
+      await pick("page_background", "error");
+      answer();
+      await poll(place.says).toMatch(/Unsaved changes in Themes\./);
+      expect([palette().accent, palette().page_background === palette().accent, await asks()]).toEqual([expect.anything(), false, true]);
+      await click(place.save());
+      await poll(place.says).toMatch(/^Saved\./);
+      expect(palette().page_background).toEqual(palette().accent);
+      expect(await asks()).toBe(false);
+    } finally {
+      await clock.resume();
+    }
   }, WIDE);
 
   it("the funnel page's Save, a version's own colour changed while it is saved", async () => {
@@ -230,7 +240,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
     await poll(() => held.length).toBe(1);
     await pick("page_background");
     answer();
-    await poll(place.says).toMatch(/Unsaved changes in Variant/);
+    await poll(place.says).toMatch(/Unsaved changes in Themes\./);
     expect(Object.keys(own())).toEqual(["accent"]);
     expect(await asks()).toBe(true);
     await click(place.save());

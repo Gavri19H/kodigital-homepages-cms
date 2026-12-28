@@ -430,7 +430,7 @@ async function editBodySize(alsoChangeFrame: boolean) {
 }
 
 // D-01 top Save and D-13 Templates › Settings. Hold the theme write so the
-// banner cannot claim success just because an earlier step has completed.
+// banner cannot claim success while any step is pending.
 async function topSave(editor: Page, failTheme: boolean) {
   const ok = editor.locator("#lg-quote-ok");
   const error = editor.locator("#lg-quote-error");
@@ -474,6 +474,7 @@ async function topSave(editor: Page, failTheme: boolean) {
   }
   await result;
   await editor.locator("#lg-variant-save:enabled").waitFor();
+  await editor.unroute("**" + themePath);
   return { ok, error, successes: await successes.jsonValue(), themeStatuses, frameStatuses };
 }
 
@@ -491,18 +492,27 @@ it("B2b · top Save saves a Theme-panel edit", async () => {
   await reopened.getByRole("button", { name: "Small", pressed: true }).waitFor();
 }, 45_000);
 
-it("B2b · top Save names the unsaved Theme edit after a successful frame write and never says Saved.", async () => {
+it("B2b · top Save names both pending edits on Theme refusal and stores both on retry.", async () => {
   const { db, editor } = await editBodySize(true);
   const { ok, error, successes, themeStatuses, frameStatuses } = await topSave(editor, true);
-  expect.soft(frameStatuses).toEqual([200]);
+  // T125 puts Question card in Templates. The inspector now runs first,
+  // so a Theme refusal must leave the frame draft for the next press.
+  expect.soft(frameStatuses).toEqual([]);
   expect.soft(themeStatuses, "The theme write must reach the forced failure").toEqual([503]);
   expect.soft(successes, "Even a temporary success banner is misleading").toEqual([]);
   expect.soft(await ok.isVisible()).toBe(false);
   expect.soft(await error.isVisible()).toBe(true);
   const reason = await error.innerText();
-  expect.soft(reason).toMatch(/\b(theme|fonts?|body text size)\b/i);
+  expect.soft(reason).toMatch(/Unsaved changes in Themes, Templates\./);
   expect.soft(reason).not.toMatch(/(?:^|[.!?]\s+)Saved\./i);
   const stored = await call(db, "GET", themePath);
   expect(stored.status).toBe(200);
   expect(stored.json.theme).toBeNull();
+  expect((await call(db, "GET", framePath)).json.frame_config).toMatchObject({ section_slot: { card: "card" } });
+  const retry = await topSave(editor, false);
+  expect.soft(retry.themeStatuses).toEqual([200]);
+  expect.soft(retry.frameStatuses).toEqual([200]);
+  expect.soft(await retry.ok.innerText()).toMatch(/^Saved\./);
+  expect((await call(db, "GET", framePath)).json.frame_config).toMatchObject({ section_slot: { card: "bare" } });
+  expect((await call(db, "GET", themePath)).json.theme).toMatchObject({ typography: { size: "s" } });
 }, 45_000);

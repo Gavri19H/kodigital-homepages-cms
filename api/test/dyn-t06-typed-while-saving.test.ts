@@ -286,12 +286,17 @@ async function otherFunnel(name: string, demand: string) {
   p.on("dialog", d => { d.accept().catch(() => {}); });
   const pick = p.locator("#lg-tpl-target-select");
   await pick.selectOption(OTHER);
+  const question = p.getByRole("dialog", { name: "Leave without saving?", exact: true });
+  await question.waitFor();
+  const told = await question.getByText("Your changes here are not saved.", { exact: true }).filter({ visible: true }).count();
+  await question.getByRole("button", { name: "Stay", exact: true }).click();
+  await question.waitFor({ state: "hidden" });
   const during = ran(), picked = await pick.inputValue() === OTHER;
   go();
   await quiet();
   const sent = saves.length, said = await says(p);
-  // Since T125 the list keeps its funnel while something typed is unsaved, and says so; what was typed stays in its field.
-  const kept = await read(p, place.a), told = await p.getByText("Save first, then pick another funnel.", { exact: true }).locator("visible=true").count();
+  // T325.2 keeps the first funnel and the later edit on Stay.
+  const kept = await read(p, place.a);
   await reload(p, place);
   await backLabel.show(p);
   await pick.selectOption(FUNNEL);
