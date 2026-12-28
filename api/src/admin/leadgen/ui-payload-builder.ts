@@ -4933,11 +4933,13 @@ ${builder ? `  // The version this page has read. Save a new version sends it ba
   }
   // The reading of the reply as the newest stored version holds it. Save on top stores it with the fields when it differs.
   var savedReading = null;
-  function readingUnsaved() { return savedReading !== null && JSON.stringify(buildParseConfig().config) !== savedReading; }
+  function readingUnsaved() { return savedReading !== null && JSON.stringify(buildParseConfig(fixedPrice()).config) !== savedReading; }
   function unsaved() { return window.lgPayloadBuilder.dirty() || readingUnsaved(); }
 ` : ""}  function saveSchemaVersion(done${builder ? ", onTop" : ""}) {
     function finish(ok${builder ? ", words" : ""}) { if (typeof done === 'function') { done(ok${builder ? ", words" : ""}); } }
 ${builder ? `    clearElsewhere();
+    // Save on top has stored the offer itself, with its price way, by now.
+    if (onTop) { fixedStored = fixedPrice(); }
     // Another version of this page's own is on its way: its answer brings the tag this Save needs.
     if (versionBusy) {
       versionBusy.then(function () {
@@ -4955,7 +4957,7 @@ ${builder ? `    clearElsewhere();
       finish(false);
       return;
     }
-${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig() : null;
+${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixedPrice()) : null;
     if (reading && reading.mapped === 0) {
       var none = 'Map at least one canonical Carrier field before saving (\\u00a711.7).';
       renderParserSaveErrors([{ message: none }]);
@@ -5768,6 +5770,16 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
         // card. Sample chips always start at the response root.
         var listInput = document.getElementById('lg-parse-carriers-path');
         var listPath = listInput && trimStr(listInput.value);
+        // A fixed price is read from the response root, list or no list, and
+        // takes the first usable piece: the reply goes before a plain text.
+        if (fixedStored && fixedPrice()) {
+          var pieces = splitPaths(lastParseInput.value, true).map(trimStr).filter(Boolean);
+          var last = pieces.length - 1;
+          pieces.splice(last >= 0 && !REPLY_PIECE.test(pieces[last]) ? last : pieces.length, 0, '{response:' + path + '}');
+          lastParseInput.value = pieces.join(', ');
+          lastParseInput.focus();
+          return;
+        }
         if (listPath && path.indexOf(listPath + '.') === 0) {
           path = path.slice(listPath.length + 1).replace(/^[0-9]+[.]/, '');
         }
@@ -5792,10 +5804,23 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
   // { carriers_path?, fields } — a comma-separated row becomes the §11.7
   // first-wins fallback array; a single path stays a string.
 ${builder ? `  // What a person didn't touch stays as it is stored: storedReading is the
-  // reading of the last good answer, with the boxes as they stood at its press.
+  // reading of the last good answer, with the boxes as they stood at its press
+  // and the price way (a fixed price or not) their text was cut by.
   var storedReading = null;
+  var REPLY_PIECE = /^\\{response:[^{}]+\\}$/;
+  // The way picked on the page, or the one the page was opened with.
+  function fixedPrice(opened) {
+    var modes = document.querySelectorAll('input[name="auction_mode"]');
+    var i;
+    for (i = 0; i < modes.length; i++) {
+      if (opened ? modes[i].defaultChecked : modes[i].checked) { return modes[i].value !== 'request_dynamic_bid'; }
+    }
+    return false;
+  }
+  // The offer's stored way: Save the reading doesn't store the way, so it cuts by this one.
+  var fixedStored = fixedPrice(true);
   function plainObject(v) { return Object.prototype.toString.call(v) === '[object Object]' ? v : {}; }
-  function shownReading() {
+  function shownReading(fixed) {
     var rows = {};
     var rowEls = parseRowsBox ? parseRowsBox.querySelectorAll('.lg-parse-row') : [];
     var where = document.getElementById('lg-parse-carriers-path');
@@ -5804,7 +5829,7 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
       input = rowEls[i].querySelector('[data-parse-input]');
       rows[rowEls[i].getAttribute('data-parse-field')] = input ? input.value : '';
     }
-    return { rows: rows, where: where ? where.value : '' };
+    return { rows: rows, where: where ? where.value : '', fixed: fixed };
   }
   function rememberReading(config, shown) {
     config = plainObject(config);
@@ -5812,20 +5837,19 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
   }
   // A fixed price: the visitor's parser takes the first plain text, so that
   // text keeps its commas. Asking the partner: every comma parts two paths.
-  function splitPaths(text) {
+  function splitPaths(text, fixed) {
     var parts = text.split(',');
-    var mode = document.querySelector('input[name="auction_mode"]:checked');
     var i, piece;
-    if (!mode || mode.value === 'request_dynamic_bid') { return parts; }
+    if (!fixed) { return parts; }
     for (i = 0; i < parts.length; i++) {
       piece = trimStr(parts[i]);
-      if (piece !== '' && !/^\\{response:[^{}]+\\}$/.test(piece)) {
+      if (piece !== '' && !REPLY_PIECE.test(piece)) {
         return parts.slice(0, i).concat(parts.slice(i).join(','));
       }
     }
     return parts;
   }
-` : ""}  function buildParseConfig() {
+` : ""}  function buildParseConfig(${builder ? "fixed" : ""}) {
     var fields = ${builder ? "storedReading ? JSON.parse(JSON.stringify(storedReading.fields)) : " : ""}{};
     var mapped = 0;
     var rowEls = parseRowsBox ? parseRowsBox.querySelectorAll('.lg-parse-row') : [];
@@ -5833,12 +5857,13 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
     for (i = 0; i < rowEls.length; i++) {
       key = rowEls[i].getAttribute('data-parse-field');
       input = rowEls[i].querySelector('[data-parse-input]');
-${builder ? `      if (input && storedReading && input.value === storedReading.shown.rows[key]) {
+${builder ? `      // From a fixed price to asking the partner a text with a comma becomes paths.
+      if (input && storedReading && input.value === storedReading.shown.rows[key] &&
+          (fixed || !storedReading.shown.fixed || input.value.indexOf(',') < 0)) {
         if (/[^\\s,]/.test(input.value)) { mapped++; }
         continue;
       }
-      delete fields[key];
-` : ""}      parts = ${builder ? "splitPaths(String(input ? input.value : ''))" : "String(input ? input.value : '').split(',')"};
+` : ""}      parts = ${builder ? "splitPaths(String(input ? input.value : ''), fixed)" : "String(input ? input.value : '').split(',')"};
       list = [];
       for (j = 0; j < parts.length; j++) {
         piece = trimStr(parts[j]);
@@ -5846,15 +5871,14 @@ ${builder ? `      if (input && storedReading && input.value === storedReading.s
       }
       if (list.length === 1) { fields[key] = list[0]; mapped++; }
       else if (list.length > 1) { fields[key] = list; mapped++; }
-    }
+${builder ? "      else { delete fields[key]; }\n" : ""}    }
     var cpEl = document.getElementById('lg-parse-carriers-path');
     var carriersPath = cpEl ? trimStr(cpEl.value) : '';
-${builder ? `    var shown = shownReading();
+${builder ? `    var shown = shownReading(fixed);
     var config = storedReading ? JSON.parse(JSON.stringify(storedReading.config)) : {};
     config.fields = fields;
     if (!storedReading || shown.where !== storedReading.shown.where) {
-      delete config.carriers_path;
-      if (carriersPath !== '') { config.carriers_path = carriersPath; }
+      if (carriersPath !== '') { config.carriers_path = carriersPath; } else { delete config.carriers_path; }
     }
     return { config: config, mapped: mapped, shown: shown };
 ` : `    var config = { fields: fields };
@@ -5873,7 +5897,7 @@ ${builder ? `    var shown = shownReading();
           return;
         }
       }
-      var built = buildParseConfig();
+      var built = buildParseConfig(${builder ? "fixedStored" : ""});
       if (built.mapped === 0) {
         renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);
         return;
@@ -5923,7 +5947,12 @@ ${builder ? "          rememberReading(built.config, built.shown);\n          sa
     }
     renderAll();
     savedSchemaJson = JSON.stringify(buildSchemaJson());
-${builder ? "    rememberReading(bootstrap.active_schema && bootstrap.active_schema.carrier_parse, shownReading());\n    savedReading = JSON.stringify(buildParseConfig().config);\n" : ""}  }
+${builder ? `    // A text the browser filled back in is not stored: the boxes start as the server wrote them.
+    var boxes = parseRowsBox ? Array.prototype.slice.call(parseRowsBox.querySelectorAll('[data-parse-input]')) : [];
+    boxes.concat(document.getElementById('lg-parse-carriers-path') || []).forEach(function (box) { box.value = box.defaultValue; });
+    rememberReading(bootstrap.active_schema && bootstrap.active_schema.carrier_parse, shownReading(fixedStored));
+    savedReading = JSON.stringify(buildParseConfig(fixedStored).config);
+` : ""}  }
   if (testForm) { loadTestForm(); }
   void testBootstrap;
   void testFields;
