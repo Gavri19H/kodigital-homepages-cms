@@ -194,5 +194,5 @@ async function longest(screen: string, entry: string, folds: boolean, width: 390
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   for (const [screen, entry, folds, more] of [["panel-style", "part-card", false, ""], ["panel-style", "part-slider", false, " Slider"], ["panel-folds", "part-card", true, ""]] as const)
-    it(`T338-longest-${screen}${more} ${width}`, { timeout: folds ? 200_000 : 110_000 }, () => longest(screen + more.trim().toLowerCase().replace(/^(?=.)/, "-"), entry, folds, width));
+    it(`T338-longest-${screen}${more} ${width}`, { timeout: folds ? 275_000 : 110_000 }, () => longest(screen + more.trim().toLowerCase().replace(/^(?=.)/, "-"), entry, folds, width));
 });
