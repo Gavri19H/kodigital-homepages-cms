@@ -250,7 +250,7 @@ export async function plantAll(t: Trial, screen: string, faults: Fault[], look: 
   const p = t.r.page, clean = look(await view(t)); if (clean.length) print(t, screen, `the page isn't right by itself (${clean.length} findings), the faults are planted all the same`);
   for (const [rule, what, code] of faults) {
     let red: Finding | undefined, broke = "";
-    try { await view(t); await run(p, `${HANDS} ${code}; return true;`); await settle(p); red = look(await view(t)).find(f => f.rule === rule && !clean.some(c => c.rule === rule && c.says === f.says)); } catch (e) { broke = String(e).split("\n")[0]!.slice(0, 200); }
+    try { await view(t); await run(p, `{ ${HANDS} ${code}; } return true;`); await settle(p); red = look(await view(t)).find(f => f.rule === rule && !clean.some(c => c.rule === rule && c.says === f.says)); } catch (e) { broke = String(e).split("\n")[0]!.slice(0, 200); }
     await run(p, "return undo()").catch(e => { broke += " undo: " + String(e).slice(0, 120); }); await settle(p);
     if (red) { noteRed(rule, screen, t.width, what, red.says); print(t, `${screen}, planted: ${what}`, `${rule} | red: ${red.says}`.slice(0, 300)); }
     else { t.faults.push(`${rule} ${screen} ${t.width} doesn't see: ${what}${broke && "; " + broke}`); print(t, `${screen}, planted: ${what}`, `${rule} | NOT SEEN ${broke}`); }
