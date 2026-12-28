@@ -381,12 +381,13 @@ export function themeToApplySnippet(quoteEditor = false): string {
     });
   }
   function notApplied(message) { var refusal = new Error(message); refusal.refused = true; return refusal; }
-  function versionIn(quote, versionId) {
+  function versionRow(quote, versionId) {
     var found = null;
     (quote.funnels || []).forEach(function (f) { (f.variants || []).forEach(function (v) { if (v.public_id === versionId) found = v; }); });
     if (!found) throw notApplied('This version is no longer available. Nothing was changed.');
-    return found.frame_overrides_json || null;
+    return found;
   }
+  function versionIn(quote, versionId) { return versionRow(quote, versionId).frame_overrides_json || null; }
   function versionSave(overrides) { return { frame_overrides_json: overrides }; }
   function versionStep(quoteUrl, versionId, before) {
     var keeps = Object.keys(before || {}).some(function (key) { return key !== 'theme_id'; });
@@ -402,15 +403,17 @@ export function themeToApplySnippet(quoteEditor = false): string {
       if (shown !== undefined && stands !== shown && stands !== themeId) throw notApplied('${CHANGED_ELSEWHERE}');
       versionStep(quoteUrl, versionId, before);
       return fetch(themeStep.url, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify(Object.assign(versionSave(Object.assign({}, before, { theme_id: themeId })), { read: versionSave(before) })) });
+        body: JSON.stringify(Object.assign(versionSave(Object.assign({}, before, { theme_id: themeId })), { read: Object.assign(versionSave(before), { content_version: versionRow(quote, versionId).content_version }) })) });
     }).then(function (reply) {
       if (reply.status !== 412) return reply;
       if ((again || 0) < 4) return themeOnVersion(quoteUrl, versionId, themeId, shown, (again || 0) + 1);
       throw notApplied('${CHANGED_ELSEWHERE}');
     });
   }
-  function storedNow(step) {
+  // read = takes the version's number, for its save.
+  function storedNow(step, read) {
     return readToApply(step.read, 'the theme').then(function (data) {
+      if (step.version && read) read.content_version = versionRow(data, step.version).content_version;
       return JSON.stringify(step.version ? versionIn(data, step.version) : [data.theme, data.own || null]);
     });
   }
@@ -421,11 +424,17 @@ export function themeToApplySnippet(quoteEditor = false): string {
     el.setAttribute('data-lg-theme-undo', ''); el.setAttribute('style', 'margin-left:.75rem');
     el.addEventListener('click', function () {
       el.disabled = true;
-      return Promise.all([seen, storedNow(step)]).then(function (both) {
-        if (both[0] !== both[1]) throw notApplied('The theme was changed since then. Nothing was undone.');
+      var gone = 'The theme was changed since then. Nothing was undone.', tries = 0;
+      function write() { var read = {}; return Promise.all([seen, storedNow(step, read)]).then(function (both) {
+        if (both[0] !== both[1]) throw notApplied(gone);
         return fetch(step.url, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(step.version ? Object.assign({ read: versionSave(JSON.parse(both[1])) }, step.body) : step.body) });
+          body: JSON.stringify(step.version ? Object.assign({ read: Object.assign(read, versionSave(JSON.parse(both[1]))) }, step.body) : step.body) });
       }).then(function (reply) {
+        if (!step.version || reply.status !== 412) return reply;
+        if (++tries < 5) return write(); // something else of this version was stored since the reading
+        throw notApplied(gone);
+      }); }
+      return write().then(function (reply) {
         return reply.json().then(function (data) { if (!reply.ok) throw notApplied(data.error || 'Could not undo.'); });
       }).then(done).catch(function (error) {
         place.textContent = error && error.refused ? error.message : 'Network error while undoing. Reload to see the theme as it is stored.';

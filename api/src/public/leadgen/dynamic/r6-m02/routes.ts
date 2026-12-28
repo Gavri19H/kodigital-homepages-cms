@@ -280,7 +280,7 @@ export const partLooksPutRoute: DynAdminRoute = {
         const theme_json = JSON.stringify({ ...theme, part_looks: next });
         const refused = await engineSwitchRefusal(c.env, { funnels: [{ ...target, theme_json }] });
         if (refused) return c.json(refused, 409);
-        const written = await c.env.DB.prepare(`UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch()
+        const written = await c.env.DB.prepare(`UPDATE leadgen_funnels SET theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch())
           WHERE id = ? AND theme_json IS ?`).bind(theme_json, target.id, target.theme_json).run();
         if (!written.meta.changes) return c.json({ error: CHANGED_MEANWHILE }, 412);
         const { frameChange, frameVersion, refreshFunnelFrame } = await import("../../../../admin/leadgen/frame-handlers");

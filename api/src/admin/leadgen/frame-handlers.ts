@@ -259,7 +259,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     const refused = await checkFunnelChange(c, next);
     if (refused) return c.json(refused, 409);
     const update = await c.env.DB.prepare(
-      "UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ?, updated_at = unixepoch() " +
+      "UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch()) " +
       "WHERE id = ? AND frame_config_json IS ? AND theme_json IS ?",
     ).bind(frame, next.theme_json, funnel.id, funnel.frame_config_json, funnel.theme_json).run();
     if (update.meta.changes === 0) return staleEdit(c);
@@ -320,7 +320,7 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   const guarded = matched || writeTheme;
   const update = await c.env.DB.prepare(
     "UPDATE leadgen_funnels SET frame_config_json = ?, " + (writeTheme ? "theme_json = ?, " : "") +
-    "updated_at = unixepoch() WHERE id = ?" +
+    "updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?" +
     (guarded ? " AND frame_config_json IS ? AND theme_json IS ?" : ""),
   ).bind(serialized, ...(writeTheme ? [next.theme_json] : []), funnel.id,
     ...(guarded ? [funnel.frame_config_json, funnel.theme_json ?? null] : [])).run();
@@ -511,7 +511,7 @@ async function undoTemplateApply(c: AdminContext, funnel: LeadgenFunnelRow, undo
   if (refused) return c.json(refused, 409);
   const { where, row } = asRead(funnel);
   const update = await c.env.DB.prepare(
-    "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = ?, updated_at = unixepoch()" + where,
+    "UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch())" + where,
   ).bind(templateId, frameJson, next.theme_json, ...row).run();
   if (update.meta.changes === 0) return changedSince();
   frameChanged(c, funnel, frameVersion(frameJson, next.theme_json));
@@ -609,7 +609,7 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
     if (bumped instanceof Response) return bumped;
   } else {
     const update = await c.env.DB.prepare(
-      "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?" + (guarded ? " AND theme_json IS ?" : ""),
+      "UPDATE leadgen_funnels SET theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?" + (guarded ? " AND theme_json IS ?" : ""),
     ).bind(serialized, funnel.id, ...(guarded ? [funnel.theme_json] : [])).run();
     if (guarded && update.meta.changes === 0) return staleEdit(c);
     bumped = await refreshFunnelFrame(c, funnel);
@@ -624,7 +624,7 @@ async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, serial
   // C-37: refresh when any version draws these settings, including a mixed A/B test.
   const draws = await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id);
   const update = await c.env.DB.prepare(
-    "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ? AND theme_json IS ?",
+    "UPDATE leadgen_funnels SET theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ? AND theme_json IS ?",
   ).bind(serialized, funnel.id, funnel.theme_json ?? null).run();
   if (update.meta.changes === 0) return staleEdit(c);
   return draws === false ? 0 : refreshFunnelFrame(c, funnel);
@@ -1394,7 +1394,7 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   const { where, row } = asRead(funnel);
   const update = await c.env.DB.prepare(
     "UPDATE leadgen_funnels SET frame_template_id = ?, " + (materialise ? "frame_config_json = ?, " : "") +
-    (writeTheme ? "theme_json = ?, " : "") + "updated_at = unixepoch()" + where,
+    (writeTheme ? "theme_json = ?, " : "") + "updated_at = MAX(updated_at + 1, unixepoch())" + where,
   ).bind(templateId, ...(materialise ? [nextFrame] : []), ...(writeTheme ? [nextTheme] : []), ...row).run();
   if (update.meta.changes === 0) {
     if (writeTheme && themeJson === undefined) {

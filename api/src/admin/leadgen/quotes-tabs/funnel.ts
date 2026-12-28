@@ -770,6 +770,8 @@ function funnelSettingsForBlob(f: FunnelNode, builder: boolean, arm?: VariantNod
     meta_pixel_id: funnelMetaPixelOf(f),
     bot_check: funnelBotCheckOf(f),
     show_prior_answers: funnelShowPriorOf(f),
+    // The rows' own numbers: each Save sends the one it read, so a late one doesn't fit again.
+    ...(builder && { content_version: (av as { content_version?: number }).content_version, updated_at: (f as { updated_at?: number }).updated_at }),
   };
 }
 
@@ -2289,12 +2291,15 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     other.forEach(function (group) { delete overrideMode[group]; });
     if (other.length && !typedIn) { syncOverrideSwitches(); populateAllControls(); }
   }
-  function readOverrides() {
+  function readOverrides(read) {
     var url = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId);
     return saveFetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(function (reply) {
       if (!reply.ok) { throw new Error('Could not read this version. Try again.'); }
       return reply.json();
-    }).then(function (quote) { return versionIn(quote, variantPublicId) || {}; });
+    }).then(function (quote) {
+      if (read) { read.content_version = versionRow(quote, variantPublicId).content_version; }
+      return versionIn(quote, variantPublicId) || {};
+    });
   }` : ""}
   var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
@@ -6214,10 +6219,11 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         return Object.keys(Object.assign({}, was, mine, now)).some(function (key) { return crossed((was || {})[key], mine[key], now[key]); });
       }
       function write() {
-        return readOverrides().then(function (stored) {
+        var read = {};
+        return readOverrides(read).then(function (stored) {
           if (crossed(from, sentVariant.frame_overrides_json || {}, stored)) throw new Error('${CHANGED_ELSEWHERE}');
           overridesNow = putChanges(deepClone(stored), from, sentVariant.frame_overrides_json || {});
-          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow, read: { frame_overrides_json: stored } }),
+          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow, read: Object.assign(read, { frame_overrides_json: stored }) }),
             { 'content-type': 'application/json', Accept: 'application/json' });
         }).then(function (res) {
           // Stored by another window since the reading: read again, and only what was changed here goes on top.
@@ -7419,16 +7425,16 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
       opened.writing = true;
       body.setAttribute('inert', '');${inspectorHost ? `
       // With each changed field goes what this window had read: the server refuses it when another window stored that field since.
-      function readOf(sent) { var read = {}; Object.keys(sent).forEach(function (key) { read[key] = opened.fields[key]; }); return read; }` : ""}
-      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), Object.assign({ read: readOf(changes) }, changes), unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
+      function readOf(sent) { var read = { content_version: opened.saved.content_version }; Object.keys(sent).forEach(function (key) { read[key] = opened.fields[key]; }); return read; }` : ""}
+      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), Object.assign({ read: readOf(changes) }, changes), opened)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
         if (!res.ok) { throw new Error(firstFieldError(res.body)); }
         Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
-        opened.fields = fields;
+        opened.fields = fields;${inspectorHost ? "\n        if (res.body.content_version) { opened.saved.content_version = res.body.content_version; }" : ""}
       }) : Promise.resolve();
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }
         // Only what changed is sent (JSON drops the undefined ones).
-        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined${inspectorHost ? ", read: { meta_pixel_id: opened.pixel, bot_check: opened.bot, show_prior_answers: opened.prior }" : ""} }${inspectorHost ? ", unsure, variantChanged" : ""}).then(function (res) {
+        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined${inspectorHost ? ", read: { meta_pixel_id: opened.pixel, bot_check: opened.bot, show_prior_answers: opened.prior, updated_at: opened.saved.updated_at }" : ""} }${inspectorHost ? ", opened, variantChanged" : ""}).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
           if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }

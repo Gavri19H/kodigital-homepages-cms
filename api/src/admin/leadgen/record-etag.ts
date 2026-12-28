@@ -41,8 +41,8 @@ export function recordJson(c: AdminContext, stored: StoredRecord, payload: Recor
   });
 }
 
-export function staleRecord(c: AdminContext): Response {
-  return c.json({ error: "Someone else made changes, so nothing was saved. Reload and retry." }, 412);
+export function staleRecord(c: AdminContext, more: Record<string, unknown> = {}): Response {
+  return c.json({ error: "Someone else made changes, so nothing was saved. Reload and retry.", ...more }, 412);
 }
 
 // As for sections, only a specific matching revision needs an in-write guard.

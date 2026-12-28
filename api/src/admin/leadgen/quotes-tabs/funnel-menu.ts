@@ -145,6 +145,22 @@ export const SETTINGS_SCRIPT = String.raw`
     opened.saved = s;
     return true;
   }
+  // What is stored now for this funnel, as the page's own data has it.
+  function fsRead(opened) {
+    return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' }, signal: AbortSignal.timeout(15000) }).then(function (res) {
+      if (!res.ok) { throw new Error(); }
+      return res.text();
+    }).then(function (html) {
+      var stored = readBoardBlob(new DOMParser().parseFromString(html, 'text/html').getElementById('lg-board-data'));
+      if (!stored || !Array.isArray(stored.funnels)) { throw new Error(); }
+      return stored.funnels.filter(function (item) { return item.public_id === opened.funnel; })[0];
+    });
+  }
+  function fsKeep(opened, now) {
+    var shown = funnelByPublic(opened.funnel);
+    if (!now || !shown || !fsTakeStored(opened, now)) { throw new Error(); }
+    shown.settings = now.settings; shown.version_settings = now.version_settings;
+  }
   // After a write without a sure answer the page doesn't know what is stored: read it, then go on. Not read: all stays as typed.
   // "keep": what is typed stays, for the next Save.
   function fsReread(then, keep) {
@@ -154,19 +170,10 @@ export const SETTINGS_SCRIPT = String.raw`
     opened.writing = save.disabled = true;
     body.setAttribute('inert', '');
     fsSay('');
-    fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' }, signal: AbortSignal.timeout(15000) }).then(function (res) {
-      if (!res.ok) { throw new Error(); }
-      return res.text();
-    }).then(function (html) {
-      var stored = readBoardBlob(new DOMParser().parseFromString(html, 'text/html').getElementById('lg-board-data'));
-      if (!stored || !Array.isArray(stored.funnels)) { throw new Error(); }
+    fsRead(opened).then(function (now) {
       if (!here()) { return; }
-      var now = stored.funnels.filter(function (item) { return item.public_id === opened.funnel; })[0], shown = funnelByPublic(opened.funnel);
-      if (keep) {
-        if (!now || !shown || !fsTakeStored(opened, now)) { throw new Error(); }
-        shown.settings = now.settings; shown.version_settings = now.version_settings;
-        return true;
-      }
+      if (keep) { fsKeep(opened, now); return true; }
+      var shown = funnelByPublic(opened.funnel);
       fsettings = null;
       if (!now || !shown) { reloadPage(); return; }
       shown.settings = now.settings; shown.version_settings = now.version_settings;
@@ -200,11 +207,19 @@ export const SETTINGS_SCRIPT = String.raw`
     return error;
   }
   // One write of Settings. What was sent and not surely answered stays in "unsure".
-  function fsSend(method, url, body, unsure, half) {
-    var keys = Object.keys(body).filter(function (key) { return key !== 'read' && body[key] !== undefined; });
+  // "moved": other settings were stored since this window read; the new number is read and the same save goes once more.
+  function fsSend(method, url, body, opened, half, again) {
+    var unsure = opened.unsure, keys = Object.keys(body).filter(function (key) { return key !== 'read' && body[key] !== undefined; });
     function settled(sure) { keys.forEach(function (key) { if (sure) { delete unsure[key]; } else { unsure[key] = { sent: body[key] }; } }); }
     return req(method, url, body, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.ok && res.body) { settled(true); return res; }
+      if (res.status === 412 && res.body && res.body.moved && (again || 0) < 4) {
+        return fsRead(opened).then(function (now) { fsKeep(opened, now); }).catch(function () { throw new Error('The stored values couldn’t be read. Try again.'); }).then(function () {
+          var number = method === 'PUT' ? 'content_version' : 'updated_at';
+          body.read[number] = opened.saved[number];
+          return fsSend(method, url, body, opened, half, (again || 0) + 1);
+        });
+      }
       var error = fsRefusal(res, half);
       if (error.unsure) { settled(false); error.message = 'Save not confirmed. Try again.'; }
       throw error;
