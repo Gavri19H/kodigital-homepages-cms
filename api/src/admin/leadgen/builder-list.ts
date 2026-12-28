@@ -6,21 +6,32 @@ export function listHeader(title: string, count: number | null, action: string):
 }
 
 // Real links keep bookmarks, back/forward, and all the other filters, including custom dates.
-export function listFilter(
-  query: URLSearchParams, key: string, label: string, selected: string, choices: [string, string][],
-): string {
-  const selectedName = choices.find(([value]) => value === selected)?.[1] ?? selected;
-  const options = choices.map(([value, name]) => {
+function filterLinks(query: URLSearchParams, key: string, selected: string, choices: [string, string][]): string {
+  return choices.map(([value, name]) => {
     const next = new URLSearchParams(query);
     next.delete("page");
     if (value) next.set(key, value);
     else next.delete(key);
-    return `<a href="?${escapeHtml(next.toString())}"${value === selected ? ' aria-current="true"' : ""}>${escapeHtml(name)}</a>`;
-  });
+    return `<a href="?${escapeHtml(next.toString())}"${value === selected ? ' aria-current="true"' : ""} title="${escapeHtml(name)}">${escapeHtml(name)}</a>`;
+  }).join("");
+}
+
+export function listFilter(
+  query: URLSearchParams, key: string, label: string, selected: string, choices: [string, string][],
+): string {
+  const selectedName = choices.find(([value]) => value === selected)?.[1] ?? selected;
   return `<details class="builder-filter" data-filter="${escapeHtml(key)}" data-field="${escapeHtml(key)}"${selected !== choices[0]?.[0] ? " data-filtered" : ""}>
-    <summary aria-label="${escapeHtml(label)} · ${escapeHtml(selectedName)}"><span>${escapeHtml(selectedName)}</span></summary>
-    <div class="builder-pop">${options.join("")}</div>
+    <summary aria-label="${escapeHtml(label)} · ${escapeHtml(selectedName)}" title="${escapeHtml(selectedName)}"><span>${escapeHtml(selectedName)}</span></summary>
+    <div class="builder-pop">${filterLinks(query, key, selected, choices)}</div>
   </details>`;
+}
+
+// The same links as one bar. listStyles shows the bar on a computer and the list on a phone, never both.
+export function listFilterBar(
+  query: URLSearchParams, key: string, label: string, selected: string, choices: [string, string][],
+): string {
+  return `<div class="builder-filter-bar" role="group" aria-label="${escapeHtml(label)}">${filterLinks(query, key, selected, choices)}</div>
+    ${listFilter(query, key, label, selected, choices)}`;
 }
 
 export function listChoices(all: string, values: string[]): [string, string][] {
@@ -163,5 +174,52 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
   [data-builder] [data-builder-rows] tbody>tr{gap:4px 8px;padding:8px}
   [data-builder] [data-builder-rows] tbody>tr>td[data-row-actions],[data-builder] [data-builder-rows] [data-offer-heading] .table-actions{order:5;flex-basis:100%;margin-top:4px;justify-content:flex-end}
   [data-builder] [data-builder-rows] tbody>tr>td[data-row-status]{margin-left:auto}
+}
+/* The list of funnels alone (T222): the CMS design's sizes, colours and places. */
+[data-builder]:has(.leadgen-quotes-list) .leadgen-tabs{gap:4px}
+@media(min-width:390px){[data-builder]:has(.leadgen-quotes-list) .leadgen-tabs{flex-wrap:nowrap!important}}
+[data-builder]:has(.leadgen-quotes-list) .leadgen-tab{flex:none;margin:0;padding:3px 8px;border:0;border-radius:6px;font:600 11px/1.45 var(--a-font);color:var(--a-muted);background:none;white-space:nowrap}
+[data-builder]:has(.leadgen-quotes-list) .leadgen-tab.active{color:var(--a-navy);background:var(--a-tint)}
+[data-builder]:has(.leadgen-quotes-list) .builder-head{flex-wrap:nowrap}
+[data-builder]:has(.leadgen-quotes-list) .builder-head h1{font:700 13px/1.45 var(--a-font)}
+[data-builder]:has(.leadgen-quotes-list) :is(.builder-head .btn,[data-builder-rows] .table-actions>:is(.btn,button)){box-sizing:border-box;height:28px;min-height:0;padding:5px 12px;border-radius:7px;font:600 11.5px/16px var(--a-font);white-space:nowrap}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions>:is(.btn,button){border:1px solid var(--a-line)}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions>:is(.btn,button):not([aria-expanded=true]){background:#fff}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions [data-kebab-toggle]{height:28px;min-height:0}
+[data-builder]:has(.leadgen-quotes-list) :is(.builder-head .lg-chip,[data-builder-rows] .badge){padding:2px 8px;border-radius:999px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] tbody>tr{border-radius:9px}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .badge{color:var(--a-muted);background:var(--a-tint)}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .badge-published{color:#1F8A5B;background:#E3F4EC}
+[data-builder]:has(.leadgen-quotes-list) .builder-filters :is(input[type=search],.builder-filter>summary,.lg-dw){box-sizing:border-box;height:31px;min-height:0;border:1px solid #E1E6EE;border-radius:7px;background:#fff}
+[data-builder]:has(.leadgen-quotes-list) .builder-filters :is(input[type=search],.builder-filter>summary){padding:6px 8px;font:400 11.5px/17px var(--a-font);color:var(--a-ink)}
+/* An empty search box gives the place of its hidden x to its words. */
+[data-builder]:has(.leadgen-quotes-list) .builder-filters input[type=search]:placeholder-shown::-webkit-search-cancel-button{display:none}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter{flex:none}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter>summary span{flex:1;min-width:0}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter>summary::after{content:"▾";border:0;font:400 10px/1 var(--a-font);color:var(--a-faint)}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter .builder-pop{top:calc(100% + 4px);max-width:min(420px,90vw);border:1px solid #D6DDE8;border-radius:8px}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter .builder-pop a{padding:4px 7px;font:600 11.5px/17px var(--a-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+[data-builder]:has(.leadgen-quotes-list) .lg-dw{flex:none}
+[data-builder]:has(.leadgen-quotes-list) .lg-dw :is(.lg-dw-toggle,.lg-dw-arrow){height:29px;min-height:0;border-radius:6px;font:400 11.5px/17px var(--a-font);color:var(--a-ink)}
+[data-builder]:has(.leadgen-quotes-list) .lg-dw .lg-dw-arrow{font-weight:600}
+[data-builder]:has(.leadgen-quotes-list) .lg-dw .lg-dw-caret{font-size:10px;color:var(--a-faint)}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar{box-sizing:border-box;display:flex;flex:none;height:31px;overflow:hidden;border:1px solid var(--a-line);border-radius:7px;background:#fff}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a{display:flex;align-items:center;padding:5px 8px;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted);background:#fff;white-space:nowrap;text-decoration:none}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a+a{border-left:1px solid #EEF1F6}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a[aria-current]{color:#fff;background:var(--a-navy)}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a[aria-current]:focus-visible{outline-color:#fff;outline-offset:-4px!important}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=status]{display:none}
+@media(max-width:760px){
+  [data-builder]:has(.leadgen-quotes-list) .builder-filters{position:relative}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter-bar{display:none}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=status]{display:block}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filters .toolbar-search{flex:1 1 110px;min-width:110px}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter{max-width:115px}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter .builder-pop{position:absolute;left:auto;right:0;width:max-content}
+  /* This box stands in the middle: its menu ends at the row's right edge and is wide enough to reach back under it. */
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=activity]{position:static}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=activity] .builder-pop{top:auto;right:12px;margin-top:4px;min-width:200px;max-width:calc(100% - 24px)}
+  [data-builder]:has(.leadgen-quotes-list) .lg-dw{flex:1 0 100%}
+  [data-builder]:has(.leadgen-quotes-list) .lg-dw .lg-dw-toggle{flex:1;justify-content:center}
 }
 `;
