@@ -270,7 +270,33 @@ const QUOTE_TABS_SCRIPT = `
   });
   // A line under the bar takes its height from the panel below it, so the panel's own Save stays in the window.
   var barLines = ['lg-quote-error', 'lg-quote-ok'].map(function (id) { return document.getElementById(id); });
+  // On a phone the Event plan ends in the middle of a row, so it shows that it goes on. What the table gives up stands as room under it: Save keeps its place.
+  function planEdge() {
+    var table = document.querySelector('[data-fo-hosting=scr-event-plan] .event-plan>.table-wrapper');
+    if (!table) return;
+    table.style.maxHeight = table.style.marginBottom = '';
+    if (window.innerWidth > 640 || !table.offsetHeight || table.scrollHeight <= table.clientHeight + 1) return;
+    var top = table.getBoundingClientRect().top + table.clientTop - table.scrollTop, height = table.clientHeight, edge = 0;
+    Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (row) {
+      var box = row.getBoundingClientRect(), start = box.top - top;
+      if (box.height && start + box.height * 0.3 <= height) edge = Math.min(height, start + box.height * 0.65);
+    });
+    var cut = Math.floor(height - edge);
+    if (!edge || cut < 1) return;
+    table.style.maxHeight = table.offsetHeight - cut + 'px';
+    table.style.marginBottom = cut + 'px';
+  }
+  var planPanel = document.querySelector('[data-panel=dyn-connectors]'), edgeAsked = 0;
+  function planLater() {
+    if (!edgeAsked) edgeAsked = window.requestAnimationFrame(function () { edgeAsked = 0; planEdge(); });
+  }
+  if (planPanel) {
+    if (window.ResizeObserver) new ResizeObserver(planLater).observe(planPanel);
+    new MutationObserver(planLater).observe(planPanel, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-fo-hosting', 'open', 'hidden'] });
+  }
+  window.addEventListener('resize', planLater);
   function giveRoom() {
+    planLater();
     var said = barLines.reduce(function (sum, line) { return sum + (line ? line.offsetHeight : 0); }, 0);
     if (said) editor.style.setProperty('--lg-view', 'calc(100dvh - ' + said + 'px)'); else editor.style.removeProperty('--lg-view');
   }
