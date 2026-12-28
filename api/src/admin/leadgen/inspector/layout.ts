@@ -226,7 +226,7 @@ export const inspectorLayoutScript = `(function () {
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = choiceCount(group, list.length) && fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
+      var form = choiceCount(list.length) && fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
         var short = shortChoice(item, label);
@@ -253,10 +253,8 @@ export const inspectorLayoutScript = `(function () {
       }
       mirror(group, list, form === 'list');
     }
-    function choiceCount(control, count) {
-      // Loop keeps all effects together whenever their captions fit.
-      return count >= 2 && (count <= 5 ||
-          control.closest('[data-look-key="motion.loop.effect"],[data-insp-control$="/keeps-drawing-attention"]'));
+    function choiceCount(count) {
+      return count >= 2 && count <= 5;
     }
     function fits(words, room) {
       if (!room) return false;
@@ -278,7 +276,7 @@ export const inspectorLayoutScript = `(function () {
         if (bar) bar.remove();
         return;
       }
-      if (!choiceCount(select, select.options.length) || select.closest('[data-insp-row-elsewhere]')) {
+      if (!choiceCount(select.options.length) || select.closest('[data-insp-row-elsewhere]')) {
         if (bar) bar.remove();
         return;
       }

@@ -229,7 +229,7 @@ ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) output{order
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) output:empty{display:none}
 ${sectionPanel} [data-insp-group$="/colours"] table{width:100%;table-layout:fixed;border-collapse:collapse}
 ${sectionPanel} [data-insp-group$="/colours"] :is(td,th){padding:3px 0;text-align:left;font:400 11.5px/1.45 var(--insp-font)}
-${sectionPanel} [data-insp-group$="/colours"] th:first-child{width:38%}
+${sectionPanel} [data-insp-group$="/colours"] th:first-child{width:84px}
 ${studioPanel} :is([data-studio-explanation],[data-studio-blank],[data-insp-drawing]){display:none!important}
 ${studioPanel} [data-insp-form=joined]>[data-insp-list]{display:none}
 ${studioPanel} [data-insp-form=list]{display:block;min-width:0}
@@ -331,7 +331,7 @@ ${studioPanel} :is(th[data-message-label]+td,.lg-choice-cell)>[data-l1-format-bu
 ${studioPanel} :is(input,textarea,[data-l1-box-chips])~:is([data-l1-value-button],[data-l1-format-button]){margin-top:6px}
 ${studioPanel} th[data-message-label]+td>:is([data-l1-value-button],[data-l1-format-button]){margin-top:0}
 ${studioPanel} table+button{margin-top:6px}
-${sectionPanel} table:has([data-screen-role]) :is(th,td):nth-child(2){padding-left:8px!important}
+${sectionPanel} table:has([data-screen-role]) :is(th,td):nth-child(2){padding-left:4px!important}
 ${studioPanel} .lg-choice-row [data-choice-cell=label]>[data-answer-format]{margin-top:6px}
 ${studioPanel} .lg-choice-row:not(:has([data-answer-more][open])) [data-answer-format],${studioPanel} [data-answer-format]:empty{display:none}
 ${studioPanel} table:not(:has([data-stage-label],[data-message-label],[data-screen-role])) :is(td,th)+:is(td,th){padding-left:8px}
@@ -417,6 +417,8 @@ ${studioPanel} table:has([data-p06-row-how]) :is(thead,tbody){display:block}
 ${studioPanel} table:has([data-p06-row-how]) tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
 ${studioPanel} table:has([data-p06-row-how]) :is(th,td){padding:3px 0!important;min-width:0}
 ${studioPanel} table:has([data-p06-row-how]) tr>:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px;overflow-wrap:anywhere}
+${studioPanel} tr:has([data-p06-row-colour][hidden]) td:has([data-p06-row-how]){grid-column:1/-1}
+${studioPanel} td:has([data-p06-row-colour][hidden]),${studioPanel} table:has([data-p06-row-how]):not(:has([data-p06-row-colour]:not([hidden]))) thead th:last-child{display:none}
 ${studioPanel} [data-number-tools]>.form-label,${studioPanel} [data-insp-control="part-highlight/content/the-number"] [data-insp-widget-slot=value-ref] select{display:none!important}
 ${studioPanel} [data-number-tools]{margin:6px 0 0!important}
 ${studioPanel} [data-number-tools] [data-p05-row]{display:flex;gap:4px;flex-wrap:wrap}

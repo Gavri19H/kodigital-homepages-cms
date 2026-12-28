@@ -187,6 +187,7 @@ const script = `
       withButtonRows(function () { joinRowBeside(node.question_id, info.next.question_id, 'left', keep); });
     }
     refresh();
+    refreshPlacement();
   });
   api.on('populate', refresh);
   refresh();
@@ -287,6 +288,14 @@ const script = `
     removeSelectedFromRow();
     refresh();
     refreshPlacement();
+    // Leave the row disappears. Continue at the visible Beside next part choice.
+    var beside = fields().find(function (field) { return field.getClientRects().length; });
+    if (beside) {
+      var next = Array.prototype.find.call(beside.querySelectorAll('select,button[aria-pressed=true]'), function (el) {
+        return !el.disabled && el.getClientRects().length;
+      });
+      if (next) next.focus();
+    }
   });
   api.action(NUDGE, function (ctx) {
     var node = selectedPart();

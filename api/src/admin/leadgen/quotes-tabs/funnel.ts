@@ -3229,7 +3229,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
   // through that table, and reading it off the boot blob is what made the panel
   // paint Funnel A's brand-primary under P8-Charlie's name while the selects beside
   // it correctly read Charlie's "xl".
-  var targetThemeState = { funnel: funnelPublicId, theme: themeState.theme || {}, tokens: tokens };
+  var targetThemeState = { funnel: funnelPublicId, theme: themeState.theme || {}, tokens: tokens${inspectorHost ? ", own: themeState.own" : ""} };
   // P8-1 H1 (m-2) — a funnel whose theme the rail COULD NOT READ. The discard
   // rule above is "blank for one round-trip", which is only true while a table
   // is on its way: driven against an injected 500, no table ever came and all
@@ -3308,13 +3308,13 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
     // target switch F5 deliberately empties it, so all 16 selects read
     // "Inherit from base design" — MEASURED on 2026-08-03 against P8-Charlie,
     // whose stored theme_json carries typography.display_size = "xl".
-    var themeShown = shownTheme();
+${inspectorHost ? "    syncThemeControls();\n" : `    var themeShown = shownTheme();
     var themeControls = root.querySelectorAll('[data-theme-key]');
     for (i = 0; i < themeControls.length; i++) {
       var tval = getPath(themeShown, themeControls[i].getAttribute('data-theme-key'));
       themeControls[i].value = tval === null || tval === undefined ? '' : String(tval);
     }
-${inspectorHost ? "    syncThemeSizes();\n" : ""}    syncAllMediaFields();
+`}    syncAllMediaFields();
     paintSwatches();
     markStripSelection();
     // P8-1 J1 (F-2): the §4.5 override switch is one of this panel's controls,
@@ -3394,7 +3394,7 @@ ${inspectorHost ? "    syncThemeSizes();\n" : ""}    syncAllMediaFields();
     // P8-1 G1: the colour table rides the same announcement (the rail's ONE
     // GET returns both halves), so the swatches, the authorship tags, the
     // role-pick selection and the harmony chips re-point with the selects.
-    targetThemeState = { funnel: detail.funnel_public_id, theme: detail.theme || {}, tokens: detail.effective_tokens || {} };
+    targetThemeState = { funnel: detail.funnel_public_id, theme: detail.theme || {}, tokens: detail.effective_tokens || {}${inspectorHost ? ", own: detail.own" : ""} };
     if (switchedFunnel) {
       workingTheme = {};
       themeDirty = false;
@@ -3411,34 +3411,39 @@ ${inspectorHost ? "    syncThemeSizes();\n" : ""}    syncAllMediaFields();
   // theme for a single Display-size change). A landed autosave retires the
   // paths it covered here, so Save re-sends only what the rail did not
   // persist — a REJECTED autosave announces nothing and stays retryable.
-${inspectorHost ? `  // Every answer to a stored theme says what the funnel holds now (a copied preset, another window's change). Over it
-  // lie only the settings that are still unsaved. One the answer already holds isn't (its own answer was lost).
-  function syncThemeSizes() {
+${inspectorHost ? `  function syncThemeControls() {
+    var shown = shownTheme(), own = themeTableIsCurrent() && targetThemeState.own;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-theme-key]'), function (el) {
+      if (el === document.activeElement && el.type === 'number') { return; }
+      var path = el.getAttribute('data-theme-key'), value = getPath(shown, path);
+      // A reference carries the funnel's own sizes separately. Never copy them into the draft on read.
+      if (own && el.parentElement.hasAttribute('data-theme-size') && !themeDirtyPaths[path]) {
+        value = getPath(own, path);
+      }
+      el.value = value === null || value === undefined ? '' : String(value);
+    });
     Array.prototype.forEach.call(root.querySelectorAll('[data-theme-size]'), function (row) {
       var pick = row.querySelector('select'), px = row.querySelector('input');
-      px.hidden = px.value === '';
+      px.hidden = px.value === '' && px !== document.activeElement;
       if (!px.hidden) { pick.value = 'exact'; }
     });
   }
+  // Every answer to a stored theme says what the funnel holds now (a copied preset, another window's change). Over it
+  // lie only the settings that are still unsaved. One the answer already holds isn't (its own answer was lost).
   function takeThemeReply(reply, cancelled) {
     if (!reply.effective_tokens) { return; }
-    var unsaved = valuesAt(Object.keys(themeDirtyPaths), workingTheme), held;
+    var unsaved = valuesAt(Object.keys(themeDirtyPaths), workingTheme);
     if (!cancelled) {
       themeDirtyPaths = {};
       changedSince(valuesAt(Object.keys(unsaved), reply.theme || {}), unsaved).forEach(function (path) { themeDirtyPaths[path] = 1; });
       themeDirty = Object.keys(themeDirtyPaths).length > 0;
     }
-    targetThemeState = { funnel: saveTargetFunnelPublicId(), theme: reply.theme || {}, tokens: reply.effective_tokens };
+    targetThemeState = { funnel: saveTargetFunnelPublicId(), theme: reply.theme || {}, tokens: reply.effective_tokens, own: reply.own };
     workingTheme = deepClone(targetThemeState.theme);
     Object.keys(unsaved).forEach(function (path) {
       if (unsaved[path] === null) { clearPath(workingTheme, path); } else { setPath(workingTheme, path, unsaved[path]); workingTheme.version = 1; }
     });
-    held = shownTheme();
-    Array.prototype.forEach.call(root.querySelectorAll('[data-theme-key]'), function (el) {
-      var value = getPath(held, el.getAttribute('data-theme-key'));
-      if (el !== document.activeElement || el.type !== 'number') { el.value = value === null || value === undefined ? '' : String(value); }
-    });
-    syncThemeSizes();
+    syncThemeControls();
     paintSwatches();
     markStripSelection();
   }
@@ -3465,7 +3470,7 @@ ${inspectorHost ? `  // Every answer to a stored theme says what the funnel hold
   document.addEventListener('lg:theme-cancelled', function (ev) {
     if (ev.detail.funnel_public_id !== saveTargetFunnelPublicId() || !themeTableIsCurrent()) { return; }
     ev.detail.paths.forEach(function (path) { delete themeDirtyPaths[path]; });
-    takeThemeReply({ theme: themeBaseline(), effective_tokens: targetTokens() }, true);
+    takeThemeReply({ theme: themeBaseline(), effective_tokens: targetTokens(), own: targetThemeState.own }, true);
     if (Object.keys(themeDirtyPaths).length) { return; }
     themeDirty = false;
     dirty = variantDirty || overridesDirty || frameDirty;
@@ -5918,7 +5923,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         // A change waiting here belongs to the theme it was made on, never to the one another window put in its place.
         var moved = ((stored[1].theme || {}).theme_id || '') !== ((targetThemeState.theme || {}).theme_id || '');
         if (moved && (themeDirty || pageDrafts().some(function (item) { return item.owner === 'theme' || item.owner === 'funnel-theme'; }))) { return; }
-        if (other(stored[1].theme, targetThemeState.theme)) {
+        if (other(stored[1].theme, targetThemeState.theme) || other(stored[1].own, targetThemeState.own)) {
           takeThemeReply(stored[1]);
           if (inspector.acceptFunnelTheme) { inspector.acceptFunnelTheme(target, stored[1].theme); }
           themeStored();

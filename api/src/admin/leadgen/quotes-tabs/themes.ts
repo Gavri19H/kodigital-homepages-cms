@@ -914,10 +914,10 @@ ${v2 ? `  // A refusal is said once, in the row at the Save.
   // funnel's name. GET /funnels/:id/theme already returns both halves
   // ({theme, effective_tokens}: frame-handlers.ts themeProjection), so this is
   // still ONE GET feeding two consumers, not a second mechanism.
-  function announceTargetFunnelTheme(pub, theme, tokens) {
+  function announceTargetFunnelTheme(pub, theme, tokens${v2 ? ", own" : ""}) {
     try {
       var evt = document.createEvent('CustomEvent');
-      evt.initCustomEvent('lg:target-funnel-theme', true, false, { funnel_public_id: pub, theme: theme, effective_tokens: tokens });
+      evt.initCustomEvent('lg:target-funnel-theme', true, false, { funnel_public_id: pub, theme: theme, effective_tokens: tokens${v2 ? ", own: own" : ""} });
       document.dispatchEvent(evt);
     } catch (e) { /* engines without createEvent: the rail's own writes still resolve the target from the hash */ }
   }
@@ -982,7 +982,7 @@ ${v2 ? `  // A refusal is said once, in the row at the Save.
         return;
       }
       themeShownFunnel = targetFunnel;
-      announceTargetFunnelTheme(targetFunnel, res.body.theme || {}, res.body.effective_tokens || {});
+      announceTargetFunnelTheme(targetFunnel, res.body.theme || {}, res.body.effective_tokens || {}${v2 ? ", res.body.own" : ""});
     }).catch(function () {
       announceUnreadableTheme(targetFunnel);
       showPageError(themeReadFailureText(null, targetFunnel));
@@ -1817,10 +1817,9 @@ ${v2 ? `      // Exact opens the number field without editing either stored key.
         if (el === pick) {
           px.hidden = pick.value !== 'exact';
           if (!px.hidden) { ev.stopPropagation(); px.focus(); return; }
-          if (px.value !== '') {
-            px.value = '';
-            px.dispatchEvent(new Event('change', { bubbles: true }));
-          }
+          // A step clears even pixels saved elsewhere since this box was loaded.
+          px.value = '';
+          px.dispatchEvent(new Event('change', { bubbles: true }));
         }
       }
 ` : ""}      // OWNER 2026-08-23 — the px axes are NUMBER inputs, and two things about
