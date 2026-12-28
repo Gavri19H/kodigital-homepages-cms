@@ -70,8 +70,8 @@ select.lg-dropdown:is([data-lg-box][data-lg-field-look="arrow"],[data-lg-box][da
   appearance:none!important;background-image:none!important
 }
 select.lg-dropdown:is([data-lg-field-look="arrow"],[data-lg-field-look="arrow"] *,[data-lg-field-ink],[data-lg-field-ink] *) {
-  appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--lg-p04-ink,currentColor) 50%),
-    linear-gradient(135deg,var(--lg-p04-ink,currentColor) 50%,transparent 50%);
+  appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),
+    linear-gradient(135deg,currentColor 50%,transparent 50%);
   background-position:calc(100% - 1.1rem) 50%,calc(100% - .8rem) 50%;background-size:.3rem .3rem;background-repeat:no-repeat;padding-inline-end:2rem
 }
 [data-lg-car-text] :is(select,option,.lg-answer-label,.lg-card-title) {color:var(--lg-p04-text)!important}
