@@ -189,7 +189,7 @@ export function answerCardCss(
       css += `${root}[data-r6-answer-look="round_pop"]:not(.lg-error) > button[data-lg-choice][aria-checked="false"]:not(${picked}){border-width:0!important}`;
     }
     if (isFunnelColour(design.iconColor)) {
-      css += `${button} > [data-l2-media=icon]{color:${funnelColourCss(design.iconColor)}!important}`;
+      css += `${button} > [data-l2-media=icon-x]{color:${funnelColourCss(design.iconColor)}!important}`;
     }
     if (node.type !== "ButtonAnswerGroup" && isFunnelColour(design.buttonBackground)) {
       css += `${button}${picked}{background:var(--lg-answer-bg,${funnelColourCss(design.buttonBackground)})}`;
