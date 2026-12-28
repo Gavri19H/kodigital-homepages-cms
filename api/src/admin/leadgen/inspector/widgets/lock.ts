@@ -2,6 +2,7 @@ import { fixUrl } from "../../dynamic/check/fix-links";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../adapter";
 import { CATALOGUE } from "../catalogue.generated";
+import { LOCK_SIGN } from "../lock-sign";
 
 export const WIDGET_ID = "lock";
 
@@ -568,7 +569,7 @@ registerInspectorWidget({
             icon.setAttribute('data-insp-offer-map-lock', '');
             icon.setAttribute('role', 'img');
             icon.setAttribute('aria-label', 'Locked');
-            icon.textContent = '🔒 ';
+            icon.innerHTML = '${LOCK_SIGN}';
             cell.insertBefore(icon, cell.firstChild);
           } else if (icon) cell.removeChild(icon);
         });
@@ -670,7 +671,9 @@ registerInspectorWidget({
       Array.prototype.forEach.call(controls, function (el) { el.setAttribute('disabled', ''); });
       lock.setAttribute('data-insp-lock', '');
       var icon = document.createElement('span');
-      icon.textContent = '🔒';
+      icon.innerHTML = '${LOCK_SIGN}';
+      icon.setAttribute('data-insp-lock-sign', '');
+      icon.setAttribute('role', 'img');
       icon.setAttribute('aria-label', 'Locked');
       lock.appendChild(icon);
       var button = document.createElement('button');

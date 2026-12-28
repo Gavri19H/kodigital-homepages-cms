@@ -469,7 +469,12 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] [data-answer-more]>:not(summary){display:block;margin-top:12px}
 [data-builder-studio] [data-answer-more]>[data-answer-format]:empty{display:none}
 [data-builder-studio] [data-answer-more] :is(.lg-choice-valuebox,.lg-choice-image-row){display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-[data-builder-studio] [data-answer-more] [data-insp-lock]{margin-top:4px}
+/* A locked value: its sign in the colour of the panel's other signs, 6 px before "Unlock…", middle on middle. */
+[data-builder-studio] [data-insp-lock]:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:4px}
+[data-builder-studio] :is([data-insp-lock-sign],[data-insp-offer-map-lock]){display:inline-flex;flex:none;color:var(--a-muted)}
+[data-builder-studio] [data-insp-offer-map-lock]{margin-right:6px;vertical-align:-2px}
+[data-builder-studio] [data-insp-lock]>.form-help{flex:1 1 100%;margin:0}
+[data-builder-studio] [data-insp-lock]>.form-help:empty{display:none}
 [data-builder-studio] [data-answer-more] [data-insp-lock] button{padding:2px 8px;font-size:11px}
 [data-builder-studio] .lg-choice-row [data-choice-cell=emoji] .lg-choice-cell-label{display:none}
 [data-builder-studio] [data-emoji-picker] .lg-choice-emoji-preview{font-size:14px;min-width:0}
