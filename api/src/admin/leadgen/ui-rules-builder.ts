@@ -4452,7 +4452,7 @@ ${allowFallback ? `  // After every change of a picker, by hand or by the link: 
     refetchRules()${allowFallback ? `.then(function (items) {
       // A fresh start: a lost copy that stands in this list is seen, so the rule's next Duplicate is one on purpose.
       if (!items || visit !== pressed || variant !== currentVariantPub) { return; }
-      for (var pub in before) { if (copied[pub] === before[pub] && ruleIn(items, pub) && took(before[pub], items)) { delete copied[pub]; } }
+      for (var pub in before) { if (copied[pub] === before[pub] && ruleIn(items, pub) && took(before[pub], items)) { } }
     })` : ""};
   }
   if (quoteSel) { quoteSel.addEventListener('change', onQuoteChange); }
