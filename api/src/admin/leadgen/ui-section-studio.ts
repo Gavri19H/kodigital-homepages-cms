@@ -6251,7 +6251,7 @@ ${ENGINE_WAY_SCRIPT}
       }
       function read(reply) {
         if (reply.status >= 400 && reply.status < 500) {
-          if (patch) uncertainSection = null;
+          if (patch) { uncertainSection = null; savedSectionBody = attempt.form; }
           return { ok: false, status: reply.status, json: function () {
             if (draft || reply.status === 412) return Promise.resolve({});
             return reply.json().catch(function () { return {}; });
