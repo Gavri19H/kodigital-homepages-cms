@@ -642,7 +642,7 @@ const fieldScript = String.raw`
       if (!row.hasAttribute('data-p17-key-shared')) row.setAttribute('data-p17-key-shared', row.getAttribute('data-l8-key'));
       row.setAttribute('data-l8-key', mode + '_' + row.getAttribute('data-p17-key-shared'));
       var label = row.querySelector('.form-label');
-      if (label) label.textContent = label.textContent.replace(/\s*\((test|live)\)\s*$/, '');
+      
     });
     if (!offerId) return;
     if (!keys.p17KeyWatch && typeof MutationObserver === 'function') {

@@ -15,7 +15,7 @@ export async function renderOfferKeys(db: D1Database, { id, provider, mode }: Of
     const status = v2 ? (info ? `Shared key${info.last4 ? ` · ends in ${info.last4}` : ""}` : "Not set")
       : info?.last4 ? `Set · ends in ${info.last4} · updated ${info.updated_at}` : info ? "Set" : "Not set";
     return `<div class="l8-entry" data-l8-key="${name}">
-      <label class="form-group"><span class="form-label">${escapeHtml(label)}${v2 ? "" : ` (${mode})`}</span>
+      <label class="form-group"><span class="form-label">${escapeHtml(label)}${` (${mode})`}</span>
         <input class="form-input" type="password" autocomplete="off" spellcheck="false"${own ? ` aria-describedby="l8-own-${name}"` : ""}></label>${own ? `
       <p class="form-help" id="l8-own-${name}" data-own-key>${OWN_KEY_NOTE}</p>` : ""}
       <p data-l8-key-status role="status">${escapeHtml(status)}</p>
