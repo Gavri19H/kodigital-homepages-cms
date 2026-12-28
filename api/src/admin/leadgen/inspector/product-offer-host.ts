@@ -204,7 +204,7 @@ export const productOfferHost = String.raw`
     var stopped = root.stopAtBox();
     if (stopped) {
       refuse([stopped], standing());
-      stopped.target.focus({ preventScroll: true });
+      (stopped.focus || stopped.target).focus({ preventScroll: true });
       return Promise.resolve({ saved: [], failed: [{ owner: owner, message: stopped.message }] });
     }
     var previous = uncertain;
