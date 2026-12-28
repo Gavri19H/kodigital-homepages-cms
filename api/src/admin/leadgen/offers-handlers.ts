@@ -58,7 +58,7 @@ import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
-import { guardRecord, recordTag, staleRecord } from "./record-etag";
+import { guardNumbered, guardRecord, numberedTag, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import {
   inferSchemaFromExample,
   splitPayloadSchemaErrors,
@@ -1575,9 +1575,12 @@ function mergedField<K extends keyof LeadgenOfferRow>(
   return (updates.has(key) ? updates.get(key) : existing[key]) as LeadgenOfferRow[K];
 }
 
+// The offer's tag before and after a write, read inside its transaction. A page that knew the one before takes the next.
+interface OfferTags { etag_before: string; etag: string }
 async function commitOfferChange(
-  c: AdminContext, writes: D1PreparedStatement[], offer: LeadgenOfferRow, updates: Map<string, unknown>, reason: string,
-): Promise<void> {
+  c: AdminContext, writes: D1PreparedStatement[], offer: LeadgenOfferRow, updates: Map<string, unknown>, reason: string, tagging = false,
+): Promise<OfferTags | undefined> {
+  if (tagging) writes = [readOfferRecord(c.env.DB, offer), ...writes, readOfferRecord(c.env.DB, offer)];
   const readsAndBumps: D1PreparedStatement[] = [];
   const editsTracking = updates.has("status") || updates.has("clickout_meta_conversion") || updates.has("clickout_meta_dataset_id");
   if (editsTracking && "clickout_meta_conversion" in offer) {
@@ -1629,6 +1632,9 @@ async function commitOfferChange(
       ...(variantIds.length ? { variantIds } : {}), ...(quoteIds.size ? { quoteIds: [...quoteIds] } : {}), reason,
     });
   }
+  if (!tagging) return undefined;
+  const tagOf = (result: D1Result<unknown> | undefined) => offerRecordTag(result?.results?.[0] as OfferRecord | undefined);
+  return { etag_before: await tagOf(committed[readsAndBumps.length]), etag: await tagOf(committed[committed.length - 1]) };
 }
 
 // 0068: every saved redirect rule that targets an Offer — Funnel eligibility
@@ -1660,6 +1666,64 @@ function describeRedirectRulesBlockSendOnly(blocking: { names: string[]; total: 
   return `Redirect rules still open this Offer: ${listed}${more}. Point them at another offer first, because a send-only Offer never shows a card.`;
 }
 
+// All that a Save of the whole form writes over, as one text: the row's own settings, headers, region rules, placements.
+// What the offer sends has its own tag (payloadVersionTag). D1 takes at most 32 arguments in one function.
+function offerRecordSql(row: LeadgenOfferRow, more = ""): string {
+  const columns = [...OFFER_PATCH_COLUMNS, "api_token_cipher"].filter((column) => column in row).map((column) => `o.${column}`);
+  const parts: string[] = [];
+  for (let i = 0; i < columns.length; i += 25) parts.push(`json_array(${columns.slice(i, i + 25).join(", ")})`);
+  return `SELECT json_array(${parts.join(", ")},
+    (SELECT json_group_array(json_array(h.header_name, h.value_kind, h.value_text) ORDER BY h.id) FROM leadgen_offer_headers h WHERE h.offer_id = o.id),
+    (SELECT json_group_array(json_array(r.public_id, r.dimension, r.action, r.values_json, r.priority, r.enabled) ORDER BY r.id)
+      FROM leadgen_offer_region_rules r WHERE r.offer_id = o.id),
+    (SELECT json_group_array(json_array(p.public_id, p.placement_id, p.label, p.is_default) ORDER BY p.id)
+      FROM leadgen_offer_placements p WHERE p.offer_id = o.id)) AS record${more} FROM leadgen_offers o WHERE o.id = ?`;
+}
+// With the row's running number: every write of the offer moves updated_at up, also twice in one second.
+interface OfferRecord { record: string; number: number }
+const readOfferRecord = (db: D1Database, row: LeadgenOfferRow): D1PreparedStatement =>
+  db.prepare(offerRecordSql(row, ", o.updated_at AS number")).bind(row.id);
+const offerRecordTag = (read: OfferRecord | null | undefined): Promise<string> => numberedTag(read?.record ?? null, read?.number ?? 0);
+
+// For the editor page, which asks before it reads the values it shows: a change in between makes the tag the older one.
+export async function offerFormTag(db: D1Database, id: string): Promise<string> {
+  const row = await resolveOfferRow(db, id);
+  return row === null ? "" : offerRecordTag(await readOfferRecord(db, row).first<OfferRecord>());
+}
+
+// Is all that this Save writes stored already (its answer was lost)? A pasted token can't be compared.
+async function offerHolds(db: D1Database, id: number, body: Record<string, unknown>): Promise<boolean> {
+  const row = await resolveOfferRow(db, String(id));
+  if (row === null || body["api_token_clear"] === true) return false;
+  if (typeof body["api_token_value"] === "string" && body["api_token_value"].trim() !== "") return false;
+  const errors: FieldErrors = {};
+  const stored = row as unknown as Record<string, unknown>;
+  for (const [column, value] of collectScalarUpdates(body, errors, row.static_order)) {
+    if ((value ?? null) !== (stored[column] ?? null)) return false;
+  }
+  const same = (sent: unknown[], kept: unknown[]) =>
+    JSON.stringify(sent.map((item) => JSON.stringify(item)).sort()) === JSON.stringify(kept.map((item) => JSON.stringify(item)).sort());
+  if (body["headers"] !== undefined) {
+    const sent = collectHeaderInputs(body["headers"], errors) ?? [];
+    const kept = await readOfferHeaders(db, id);
+    if (!same(sent.map((h) => [h.header_name, h.value_kind, h.value_text]), kept.map((h) => [h.header_name, h.value_kind, h.value_text]))) return false;
+  }
+  if (body["region_rules"] !== undefined) {
+    const kept = (await db.prepare(
+      "SELECT public_id, dimension, action, values_json, priority, enabled FROM leadgen_offer_region_rules WHERE offer_id = ?",
+    ).bind(id).all<{ public_id: string; dimension: string; action: string; values_json: string; priority: number; enabled: number }>()).results;
+    const sent = collectRegionRuleInputs(body["region_rules"], errors, new Map(kept.map((r) => [r.public_id, r.priority]))) ?? [];
+    if (!same(sent.map(({ value: r }) => [r.dimension, r.action, JSON.stringify(r.values), r.priority, r.enabled ? 1 : 0]),
+      kept.map((r) => [r.dimension, r.action, r.values_json, r.priority, r.enabled]))) return false;
+  }
+  if (body["placements"] !== undefined) {
+    const sent = collectPlacementInputs(body["placements"], errors) ?? [];
+    const kept = await readOfferPlacements(db, id);
+    if (!same(sent.map((p) => [p.placement_id, p.label, p.is_default]), kept.map((p) => [p.placement_id, p.label, Number(p.is_default) === 1]))) return false;
+  }
+  return Object.keys(errors).length === 0;
+}
+
 // Merge-then-revalidate (listicles pattern): a partial update can never
 // break a merged-state rule — §10.2 flag combo, §10.6 cap coherence, §10.3
 // client-mode secret bans (checked against the EFFECTIVE header set: the
@@ -1670,6 +1734,27 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+
+  // The whole form from an older window is refused (If-Match). `lost` are that page's own earlier Saves without an
+  // answer: when one of them is exactly what is stored, the page is told to send once more.
+  const tagging = c.req.header("If-Match") !== undefined || wantsLookVersion(c);
+  let checked: OfferRecord | null = null;
+  if (c.req.header("If-Match") !== undefined) {
+    const lost = Array.isArray(body["lost"]) ? body["lost"].filter(isRecord) : [];
+    delete body["lost"];
+    const before = await readOfferRecord(c.env.DB, existing).first<OfferRecord>();
+    if (before === null) return c.json({ error: "Not Found" }, 404);
+    const guarded = await guardNumbered(c, before.record, before.number);
+    if (guarded instanceof Response) {
+      if (await offerHolds(c.env.DB, existing.id, body)) {
+        return c.json({ ...await offerDetailJson(c.env.DB, existing), etag: await offerRecordTag(before) });
+      }
+      let own = false;
+      for (const sent of lost) own ||= await offerHolds(c.env.DB, existing.id, sent);
+      return own ? guardNumbered(c, before.record, before.number, true) as Promise<Response> : guarded;
+    }
+    if (guarded) checked = before;
+  }
 
   const errors: FieldErrors = {};
   const updates = collectScalarUpdates(body, errors, existing.static_order);
@@ -1979,6 +2064,12 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
 
   // --- atomic write (offer row + replace-set collections) ----------------
   const statements: D1PreparedStatement[] = [];
+  // The write itself checks what guardRecord compared: another Save can have come in between.
+  if (checked !== null) {
+    statements.push(c.env.DB.prepare(`SELECT CASE WHEN (${offerRecordSql(existing)}) = ?
+      AND (SELECT updated_at FROM leadgen_offers WHERE id = ?) = ? THEN 1 ELSE json('changed ' || ?) END`)
+      .bind(existing.id, checked.record, existing.id, checked.number, existing.id));
+  }
   // Two people at once: one empties the price, the other starts the offer, and each check is right on the row it read.
   // So the whole batch fails ("malformed JSON") when that row's price has changed since, except to what this save writes
   // (Save pressed twice).
@@ -1993,7 +2084,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   if (updates.size > 0) {
     const columns = [...updates.keys()];
     const setClauses = columns.map((column) => `${column} = ?`);
-    setClauses.push("updated_at = unixepoch()");
+    setClauses.push("updated_at = MAX(updated_at + 1, unixepoch())");
     statements.push(
       c.env.DB.prepare(`UPDATE leadgen_offers SET ${setClauses.join(", ")} WHERE id = ?`).bind(
         ...columns.map((column) => updates.get(column) ?? null),
@@ -2002,7 +2093,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     );
   } else {
     statements.push(
-      c.env.DB.prepare("UPDATE leadgen_offers SET updated_at = unixepoch() WHERE id = ?").bind(
+      c.env.DB.prepare("UPDATE leadgen_offers SET updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?").bind(
         existing.id,
       ),
     );
@@ -2100,14 +2191,19 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   if (updates.has("calls_provider_api")) {
     statements.push(recomputeAuctionTypes(c.env.DB, "id IN (SELECT auction_id FROM leadgen_auction_offers WHERE offer_id = ?)", existing.id));
   }
+  let tags: OfferTags | undefined;
   try {
-    await commitOfferChange(c, statements, existing, updates, "leadgen.offer.update");
+    tags = await commitOfferChange(c, statements, existing, updates, "leadgen.offer.update", tagging);
   } catch (err) {
     // Safety net for the two placement uniques (validation catches the
     // in-set cases; this types any residual constraint race as a 400
     // instead of a 500 — the batch rolled back atomically).
     const message = err instanceof Error ? err.message : String(err);
-    if (message.includes("malformed JSON")) return staleRecord(c);
+    if (message.includes("malformed JSON")) {
+      const now = checked && await readOfferRecord(c.env.DB, existing).first<OfferRecord>();
+      const refused = now && await guardNumbered(c, now.record, now.number);
+      return refused instanceof Response ? refused : staleRecord(c);
+    }
     if (placementInputs !== null && message.includes("leadgen_offer_placements")) {
       return c.json(
         {
@@ -2124,7 +2220,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     .bind(existing.id)
     .first<LeadgenOfferRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
-  return c.json(await offerDetailJson(c.env.DB, updated));
+  return c.json({ ...await offerDetailJson(c.env.DB, updated), ...tags });
 }
 
 // ---------------------------------------------------------------------------
@@ -2141,10 +2237,10 @@ export async function deleteOfferHandler(c: AdminContext): Promise<Response> {
   const mode = c.req.query("mode") ?? "";
   if (mode !== "hard") {
     const archive = c.env.DB.prepare(
-      "UPDATE leadgen_offers SET status = 'archived', updated_at = unixepoch() WHERE id = ?",
+      "UPDATE leadgen_offers SET status = 'archived', updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?",
     ).bind(row.id);
-    await commitOfferChange(c, [archive], row, new Map([["status", "archived"]]), "leadgen.offer.archive");
-    return c.json({ ok: true, id: row.id, public_id: row.public_id, status: "archived" });
+    const tags = await commitOfferChange(c, [archive], row, new Map([["status", "archived"]]), "leadgen.offer.archive", wantsLookVersion(c));
+    return c.json({ ok: true, id: row.id, public_id: row.public_id, status: "archived", ...tags });
   }
 
   const usage = await buildOfferUsageReport(c.env.DB, row.id);
@@ -2977,6 +3073,7 @@ async function createSchemaVersion(
   rawSchema: Record<string, unknown>,
   carrierParseJson: string | null | undefined,
   source: LeadgenPayloadSchemaSource,
+  guarded: boolean,
 ): Promise<LeadgenOfferPayloadSchemaRow | null> {
   // FIVE sequential D1 round trips became FOUR (owner incident 2026-08-12: one
   // save took 30.4s of wall clock on 7ms of CPU — the worker was WAITING on D1,
@@ -3005,17 +3102,18 @@ async function createSchemaVersion(
       .prepare(
         `INSERT INTO leadgen_offer_payload_schemas
            (public_id, offer_id, version, schema_json, carrier_parse_json, carrier_parse_version, source, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?${guarded ? " WHERE (SELECT active_payload_schema_id FROM leadgen_offers WHERE id = ?) IS ?" : ""}`,
       )
-      .bind(publicId, offer.id, version, schemaText, parseJson, parseVersion, source, null),
+      // Guarded: the version in use is still the one this Save was compared with. Else nothing is stored.
+      .bind(publicId, offer.id, version, schemaText, parseJson, parseVersion, source, null, ...(guarded ? [offer.id, activeId ?? null] : [])),
     db
       .prepare(
         `UPDATE leadgen_offers
          SET active_payload_schema_id = (SELECT id FROM leadgen_offer_payload_schemas WHERE public_id = ?),
-             updated_at = unixepoch()
-         WHERE id = ?`,
+             updated_at = MAX(updated_at + 1, unixepoch())
+         WHERE id = ? AND EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?)`,
       )
-      .bind(publicId, offer.id),
+      .bind(publicId, offer.id, publicId),
   ]);
   const created = await db
     .prepare("SELECT * FROM leadgen_offer_payload_schemas WHERE public_id = ? LIMIT 1")
@@ -3092,8 +3190,9 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
     rawSchema as Record<string, unknown>,
     carrierParseJson,
     "manual",
+    guarded,
   );
-  if (created === null) return c.json({ error: "Insert failed" }, 500);
+  if (created === null) return guarded ? staleRecord(c) : c.json({ error: "Insert failed" }, 500);
   // A Section mapping binds a payload field BY PATH (owner ruling 2026-08-12 —
   // see leadgen/answer-bindings.ts), so renaming a field here would orphan every
   // question that maps it and the field would silently go empty on the money
@@ -3157,8 +3256,9 @@ export async function createPayloadSchemaFromExampleHandler(c: AdminContext): Pr
     schema as unknown as Record<string, unknown>,
     undefined,
     "auto_from_example",
+    guarded,
   );
-  if (created === null) return c.json({ error: "Insert failed" }, 500);
+  if (created === null) return guarded ? staleRecord(c) : c.json({ error: "Insert failed" }, 500);
   return c.json({ ...schemaRowToApi(created), etag: await payloadVersionTag(created.id) }, 201);
 }
 

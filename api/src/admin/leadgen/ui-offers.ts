@@ -76,7 +76,9 @@ import type {
   LeadgenOfferRegionRuleApi,
 } from "./db-types";
 import { PRICE_ABOVE_ZERO, PRICE_BOX, PRICE_BOX_ATTRS, REFUSED_BOX } from "./box-limits";
-import { buildPaging, payloadVersionTag, type OfferUsageReport } from "./offers-handlers";
+import { LOOK_VERSION } from "./record-etag";
+import { CHANGED_ELSEWHERE } from "./save-fetch";
+import { buildPaging, offerFormTag, payloadVersionTag, type OfferUsageReport } from "./offers-handlers";
 import { editorFontFaces } from "./builder-design";
 import { listFilterBar, reportCells } from "./builder-list";
 import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
@@ -3321,6 +3323,37 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
       var panel = window.__LG_INSPECTOR__, sends = window.lgPayloadBuilder;
       if (!(panel && panel.canSave && panel.canSave()) && !(sends && sends.unsaved())) { window.location.reload(); }
     };
+    // The version of the stored offer this page has read. A Save of the whole form sends it back and takes the next.
+    var offerTag = root.getAttribute('data-offer-tag') || '';
+    var lostOffers = []; // whole forms sent without an answer: they may be stored
+    var sendOffer = function (body, again) {
+      var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+      if (offerTag) { headers['If-Match'] = offerTag; }
+      return fetch(apiUrl, { method: 'PATCH', credentials: 'same-origin', headers: headers,
+        body: JSON.stringify(offerTag && lostOffers.length ? Object.assign({}, body, { lost: lostOffers }) : body) }).then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+      }).then(function (res) {
+        if (res.status >= 500 || (res.ok && !res.body)) { throw new Error('no answer'); }
+        if (res.ok) { lostOffers = []; offerTag = res.body.etag || offerTag; }
+        return res;
+      }).catch(function (error) { lostOffers.push(body); throw error; }).then(function (res) {
+        // Stored is still what this page knows, only written anew since (a setting alone, What it sends): once more.
+        if (res.status !== 412 || !res.body || !res.body.moved || again > 3) { return res; }
+        offerTag = res.body.etag;
+        return sendOffer(body, (again || 0) + 1);
+      });
+    };
+    // A setting stored alone (native-host.ts), or Archive: only when nobody else changed the offer before it.
+    // The part before the dot is the contents (numberedTag).
+    saveBtn.lgTook = function (answer) {
+      if (answer && answer.etag && answer.etag_before && answer.etag_before.split('.')[0] === offerTag.split('.')[0]) { offerTag = answer.etag; }
+    };
+    // It stands beside Save on top (native-host.ts hostSave).
+    var notStored = function (words) {
+      setStatus('');
+      if (!window.__LG_INSPECTOR__) { setTopError(words); }
+      return words;
+    };
 ` : ""}    // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
     // own edits of this Offer along in "also": the price and how it is set are one answer.
     saveBtn.lgSave = function (also) {
@@ -3341,7 +3374,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
       saveBtn.disabled = true;
       saveBtn.classList.add('lg-saving');
       setStatus('Saving\\u2026');
-      return getJson('PATCH', apiUrl, body).then(function (res) {
+      return ${builder ? "sendOffer(body)" : "getJson('PATCH', apiUrl, body)"}.then(function (res) {
         saveBtn.disabled = false;
         saveBtn.classList.remove('lg-saving');
         if (res.ok) {
@@ -3385,7 +3418,7 @@ ${builder ? `                var elsewhere = arguments[1];
           window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return '';
         }
-        if (res.body && res.body.fields) {
+${builder ? "        if (res.status === 412) { return notStored('" + CHANGED_ELSEWHERE + "'); }\n" : ""}        if (res.body && res.body.fields) {
 ${builder ? `          // A box of the panel says it itself, there and at Save (native-host.ts boxRefused).
           var atBox = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.boxRefused && window.__LG_INSPECTOR__.boxRefused(res.body.fields);
           if (atBox) { setStatus(''); return atBox; }
@@ -3401,10 +3434,10 @@ ${builder ? `          // A box of the panel says it itself, there and at Save (
       }).catch(function () {
         saveBtn.disabled = false;
         saveBtn.classList.remove('lg-saving');
-        setTopError('Network error \\u2014 the offer was not saved.');
+${builder ? "        return notStored('Save not confirmed. Try again.');\n" : `        setTopError('Network error \\u2014 the offer was not saved.');
         setStatus('Save failed');
         return 'Network error \\u2014 the offer was not saved.';
-      });
+`}      });
     };
     saveBtn.addEventListener('click', function () { saveBtn.lgSave(); });
   }
@@ -3414,10 +3447,13 @@ ${builder ? `          // A box of the panel says it itself, there and at Save (
     archiveBtn.addEventListener('click', function () {
       var name = root.getAttribute('data-offer-name') || 'this offer';
       if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the Partner tab.')) { return; }
-      getJson('DELETE', apiUrl).then(function (res) {
+      ${builder ? `fetch(apiUrl, { method: 'DELETE', credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json' }, ${JSON.stringify(LOOK_VERSION)}) }).then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+      })` : "getJson('DELETE', apiUrl)"}.then(function (res) {
         if (res.ok) {
           dirty = false;
-${builder ? `          // Who stays on the page sees the stored state, and the page form never sends the old one again.
+${builder ? `          if (saveBtn && saveBtn.lgTook) { saveBtn.lgTook(res.body); }
+          // Who stays on the page sees the stored state, and the page form never sends the old one again.
           document.getElementById('lg-edit-status').value = 'archived';
           if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.overtake) {
             window.__LG_INSPECTOR__.overtake('lead-offer', 'status', 'archived');
@@ -3951,7 +3987,7 @@ interface EditorPageData {
 function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: NativeOfferHost): string {
   const o = data.offer;
   const content = `${renderLeadgenTabs("offers")}
-<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}"${native ? ` data-version-tag="${escapeHtml(native.versionTag)}"` : ""}>
+<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}"${native ? ` data-version-tag="${escapeHtml(native.versionTag)}" data-offer-tag="${escapeHtml(native.offerTag)}"` : ""}>
   <div class="lg-editor-head">
     <a href="/admin/leadgen/offers" class="btn btn-outline">&#8592; Offers</a>
     <h2 class="lg-editor-title">${escapeHtml(o.offer_name)}</h2>
@@ -4056,6 +4092,8 @@ async function clickoutMetaStatusView(c: UiContext): Promise<ClickoutMetaStatusV
 
 export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
   const idParam = c.req.param("id") ?? "";
+  // Read before the values: a change in between makes this window the older one.
+  const offerTag = useInspectorV2(c) ? await offerFormTag(c.env.DB, idParam) : "";
   const got = await apiJson<OfferDetail>(
     c.env,
     `/api/admin/leadgen/offers/${encodeURIComponent(idParam)}`,
@@ -4093,7 +4131,7 @@ export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
         clickoutMeta: await clickoutMetaStatusView(c),
       },
       branding(c),
-      useInspectorV2(c) ? await nativeOfferHost(c, offer) : undefined,
+      useInspectorV2(c) ? await nativeOfferHost(c, offer, offerTag) : undefined,
     ),
   );
 }
@@ -4112,8 +4150,8 @@ const VERSION_REFUSED_STYLES = `
   [data-builder] #lg-offer-editor .lg-insp-host-save>[data-elsewhere]{order:1;flex:1 0 100%;text-align:right}
 }
 `;
-interface NativeOfferHost { versionTag: string; host: string; list: string; styles: string; scripts: string }
-async function nativeOfferHost(c: UiContext, offer: OfferDetail): Promise<NativeOfferHost> {
+interface NativeOfferHost { versionTag: string; offerTag: string; host: string; list: string; styles: string; scripts: string }
+async function nativeOfferHost(c: UiContext, offer: OfferDetail, offerTag: string): Promise<NativeOfferHost> {
   const native = await import("./inspector/native-host");
   const props = await offersListProps(c, false);
   const name = escapeHtml(offer.offer_name);
@@ -4122,6 +4160,7 @@ async function nativeOfferHost(c: UiContext, offer: OfferDetail): Promise<Native
     + `<button type="button" hidden data-native-offer-delete data-offer-delete="${id}" data-offer-name="${name}">Delete</button>`;
   return {
     versionTag: await payloadVersionTag(offer.active_payload_schema_id),
+    offerTag,
     host: native.renderNativeHost("lead-offer", offer.offer_name, null, offer.status),
     // Hidden until its blocks move into the panel (List tab, Used by › Duplicate / Delete); the shared message window
     // (renderLgDialogShell) stays where the list's scripts open it.
