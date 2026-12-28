@@ -6248,7 +6248,7 @@ function withOwnWidth(node: DynamicComponentNode, html: string): string {
   const width = sizeAxisCssValue(resolveFieldSize({ width: leaf.design_overrides.size.width }, DEFAULT_SIZE_THEME_CONTROLS).width, "width");
   if (width === undefined || width === "100%") return html;
   // Alignment places the part itself. A Text's Alignment is its lines' (textLookField), and a Picture has its own renderer.
-  const align = /^(QuestionHeadline|Subheadline|NumberRangeQuestion)$/.test(leaf.type) ? leaf.layout?.align : undefined;
+  const align = /^(Subheadline|NumberRangeQuestion)$/.test(leaf.type) ? leaf.layout?.align : undefined;
   const css = `max-width:${width};margin-inline:${align === "start" ? "0 auto" : align === "end" ? "auto 0" : "auto"}`;
   return html.replace(/<[a-z][^<>]* data-component-type="[^"]+"[^<>]*>/, tag => / style="/.test(tag)
     ? tag.replace(/ style="([^"]*)"/, (_all, current: string) => ` style="${mergePartAttr("style", current, css)}"`)
