@@ -1,10 +1,11 @@
-import { offerSave } from "./offer-save";
+import { CLOSED_BOX, offerSave } from "./offer-save";
 import { varPickerScript } from "../var-picker";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 
 // Only in the newer editor's new offer: a refused price or a box in a fold gets its line here, every other box the browser's bubble.
 const newOfferCheck = String.raw`
   ${REFUSED_BOX}
+  ${CLOSED_BOX}
   ${PRICE_BOX}
   form.noValidate = true;
   // Returns why the press stops, or ''.
@@ -14,7 +15,7 @@ const newOfferCheck = String.raw`
     status.textContent = '';
     var prices = all(form, '[data-price-box]');
     prices.forEach(readPrice);
-    var stopped = refusedBox(form, {});
+    var stopped = refusedOfferBox({});
     // The browser passes over a box in a closed fold: showIssues() opens its folds, and it gets the line.
     if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details'))) {
       showIssues([stopped]);
