@@ -3119,7 +3119,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
     for (i = 0; i < controls.length; i++) {
       var el = controls[i];
       var val = getPath(eff, el.getAttribute('data-frame-key'));
-      if (el.type === 'checkbox') { el.checked = val === true || (val === undefined && el.hasAttribute('data-frame-default-on')); }
+      if (el.type === 'checkbox') { el.checked = val === true; }
       else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { ${inspectorHost ? `if (el.hasAttribute('data-el-own')) { val = getPath(workingOverrides, el.getAttribute('data-frame-key')) || getPath(workingFrame, el.getAttribute('data-frame-key')); }
         if (el.type === 'select-one' && val && !selectHasOption(el, String(val))) { keepOption(el, String(val)); }

@@ -27,7 +27,9 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
   var counter = data.bindings['${COUNTER}screen-counter-today-s-progress-counter-shown-in-the-header'];
   counter.owns = counter.owns.filter(function (path) { return path !== 'counter.hide_on'; });
   // Named steps keep their names until this switch stores that they are hidden: a value of its own, on where none is stored.
-  data.bindings['${STEP_NAMES}'] = Object.assign({}, data.bindings['${LABEL}'], { path: 'progress.show_step_names', key: 'existing:progress.show_step_names' });
+  // Switched on it stores true: a value taken away again would leave the drawing as it was.
+  data.bindings['${STEP_NAMES}'] = Object.assign({}, data.bindings['${LABEL}'], { path: 'progress.show_step_names', key: 'existing:progress.show_step_names',
+    valueMap: [{ option: 'Show', stored: true }, { option: 'Hide', stored: false }] });
   boot.textContent = JSON.stringify(data);
   var second = field('${LABEL}').cloneNode(true);
   second.setAttribute('data-insp-control', '${STEP_NAMES}');

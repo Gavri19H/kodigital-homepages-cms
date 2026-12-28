@@ -693,7 +693,7 @@ function renderProgressRegion(
   const styleDecls: string[] = [];
   if (registeredFrameProgressStyle(p.style)) {
     // Read by both drawers of the steps (l6/client/progress.ts, l6/progress-preview.ts).
-    if (p.style === "dyn_sections" && p.show_step_names === false) classes += " lg-frame-progress--no-label";
+    if (styleKey === "dyn_sections" && p.show_step_names === false) classes += " lg-frame-progress--no-label";
     inner = `<div class="lg-progress" data-lg-dyn-progress="${styleKey}"></div>`;
   } else if (p.style === "dots") {
     // Round-4 P5a label honesty: the label sink is hidden ONLY when !show_label
