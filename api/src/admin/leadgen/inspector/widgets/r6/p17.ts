@@ -533,19 +533,6 @@ const shared = String.raw`
     return '';
   }
   inspector.readonly(P.productTestLink, p17LinkProvider);
-  // FULL-FN: Checkout › Payment methods › From the offer and Layout read the product offer the Checkout's split or offer
-  // picks (owner "product-offer", its settings.wallets: l8/model.ts OfferWallets; the PayPro row follows its provider).
-  inspector.readonly('Payment methods from the offer', function (record) {
-    var wallets = record && record.settings && record.settings.wallets;
-    if (!wallets) return { rows: [] };
-    return { rows: [['Card', 'always'], ['Apple Pay', wallets.apple_pay ? 'on' : 'off'], ['Google Pay', wallets.google_pay ? 'on' : 'off'],
-      ['PayPal', wallets.paypal ? 'on (needs PayPal on in Stripe)' : 'off'],
-      ['PayPro', record.provider === 'paypro' ? 'its own checkout opens in the page' : 'not this offer (' + (record.name || 'Stripe') + ')']] };
-  });
-  inspector.readonly('Payment methods layout', function (record) {
-    var wallets = record && record.settings && record.settings.wallets;
-    return wallets ? (wallets.layout === 'choice' ? 'As a choice' : 'Shown together') : '';
-  });
   inspector.action(A.productForce, function (ctx) {
     return p17Id(p17ProductOfferId(ctx.record), 'productOffer').then(function (id) { return p17Force(ctx, id); });
   });
