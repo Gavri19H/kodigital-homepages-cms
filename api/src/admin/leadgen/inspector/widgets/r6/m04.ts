@@ -208,7 +208,6 @@ registerInspectorWidget({
       m04Handle = doc.createElement('div');
       m04Handle.setAttribute('data-m04-height-handle', active.qid);
       m04Handle.setAttribute('role', 'slider');
-      m04Handle.setAttribute('aria-label', 'Height: drag the bottom edge');
       m04Handle.setAttribute('title', 'Drag to set the height');
       m04Handle.addEventListener('mousedown', m04Down);
       m04Handle.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); });
@@ -218,7 +217,9 @@ registerInspectorWidget({
     m04Handle.style.cssText = 'position:fixed;'
       + 'width:44px;height:8px;border-radius:4px;background:#1B3A5C;border:2px solid #fff;box-sizing:content-box;'
       + 'cursor:ns-resize;z-index:2147483000;pointer-events:auto;box-shadow:0 1px 3px rgba(0,0,0,.35)';
-    m04Position(doc, rect, el.getAttribute('data-lg-stick-fixed') === 'bottom');
+    var fromTop = el.getAttribute('data-lg-stick-fixed') === 'bottom';
+    m04Handle.setAttribute('aria-label', fromTop ? 'Height: drag the top edge' : 'Height: drag the bottom edge');
+    m04Position(doc, rect, fromTop);
     if (m04Handle.parentNode !== doc.body) doc.body.appendChild(m04Handle);
   }
   function m04Down(event) {
@@ -273,7 +274,9 @@ registerInspectorWidget({
       if (!moved && frameY(ev.clientY, viaParent) === startY) return; // a press without movement writes nothing
       var px = heightAt(ev.clientY, viaParent);
       el.style.minHeight = px + 'px';
-      if (!m04Edit(active.slot, { custom_px: px })) {
+      if (!activeRecord || activeRecord.question_id !== active.qid || !m04Active ||
+          m04Active.qid !== active.qid || m04Active.slot !== active.slot ||
+          !panel || panel.hidden || !panel.contains(active.slot) || !m04Edit(active.slot, { custom_px: px })) {
         el.style.minHeight = before.minHeight;
         el.style.boxSizing = before.boxSizing;
       }

@@ -85,6 +85,9 @@ export function accountWidthCss(scope: string, settings: AccountSettings | undef
   if (!ids.length) return "";
   const fields = ids.map(id => '[data-question-id="' + id + '"]').join(",");
   const member = scope + " [data-account-row] > .lg-el:first-child";
-  return scope + " :is(" + fields + "):not([data-account-row] *){max-width:min(100%," + px + "px);margin-inline:auto}" +
+  const field = ":is(" + fields + ")";
+  const cap = "{max-width:min(100%," + px + "px);margin-inline:auto}";
+  return scope + " " + field + ":not([data-account-row] *)" + cap +
+    scope + " .l2-secret:has(> " + field + "):not([data-account-row] *)" + cap +
     "@media(min-width:481px){" + member + "{flex:0 1 min(" + px + "px," + share + "%)}}";
 }

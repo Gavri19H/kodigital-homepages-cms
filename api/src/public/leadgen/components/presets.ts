@@ -6888,7 +6888,7 @@ function renderContainerWrapper(
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";
   if (!empty.endsWith(closer)) return empty; // defensive: unexpected shape
   // The visible-leaf walk bypasses renderComponent's height pass.
-  const wrapper = node.type === "Columns" && !state?.ctx?.classic_studio
+  const wrapper = !state?.ctx?.classic_studio
     ? withPartHeight(node, empty) : empty;
   return wrapper.slice(0, wrapper.length - closer.length) + inner + closer;
 }

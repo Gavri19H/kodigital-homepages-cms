@@ -290,7 +290,10 @@ export const module = {
         frame.style.transform = 'translateX(-50%) scale(' + editorScale + ')';
         // The editor scrolls inside the device bezel. Convert its inner height
         // back to page pixels, keeping the visitor viewport as a lower bound.
-        minimum = Math.max(viewport === 'mobile' ? 844 : 900,
+        var deviceHeight = viewport === 'mobile' ? 844 : 900;
+        // The frame grows with its contents. A dialog is capped by the device instead.
+        doc.documentElement.style.setProperty('--lg-studio-device-height', deviceHeight + 'px');
+        minimum = Math.max(deviceHeight,
           Math.ceil((editor.parentNode.clientHeight || 0) / editorScale));
         doc.body.style.paddingTop = '';
         doc.body.style.minHeight = minimum + 'px';

@@ -1271,6 +1271,7 @@ export function dynamicPageCss(
   looks?: PageLooks,
   markup?: readonly PageMarkup[],
   marker?: boolean,
+  draftAccountSection?: string,
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel);
   const visible = withHeaderParts(config);
@@ -1295,6 +1296,8 @@ export function dynamicPageCss(
     : "";
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     config.sections.map(section => {
+      // The editor paints this form from the draft, including an uncapped Auto or Full.
+      if (section.section_public_id === draftAccountSection) return "";
       const settings = section.dyn?.create_account as AccountSettings | undefined;
       return settings?.width_in_row && /^[a-zA-Z0-9_-]+$/.test(section.section_public_id)
         ? accountWidthCss('[data-lg-section-id="' + section.section_public_id + '"]', settings, registrationParts(section.components)) : "";

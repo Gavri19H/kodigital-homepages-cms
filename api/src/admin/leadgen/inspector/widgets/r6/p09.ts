@@ -1018,7 +1018,7 @@ const script = String.raw`
       if (frag) css.push(frag);
     });
     var box = [];
-    if (typeof part.height === 'number') box.push('height:' + part.height + 'px;min-height:0;overflow:auto');
+    if (typeof part.height === 'number') box.push('height:' + part.height + 'px;min-height:0;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);overflow:auto');
     var pulls = { sm: 8, md: 16, lg: 32 };
     var x = (part.nudge && part.nudge.x) || 0, y = ((part.nudge && part.nudge.y) || 0) - (pulls[part.pull_up] || 0);
     if (x || y) box.push('translate:' + x + 'px ' + y + 'px');
