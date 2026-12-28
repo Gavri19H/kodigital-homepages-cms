@@ -19,8 +19,8 @@ const LONG = ["Sit on a corner of the part above", "Text colour on the card"];
 interface Line { name: string; left: number; right: number; top: number; cut: string; dot: string; reset: string }
 
 /** Every setting's name in sight, with what stands in its line. */
-const LINES = `(() => { const T = T304, side = T.side(), panel = T.box(side), out = [], clear = c => /^transparent$|, 0\\)$|\\/ 0\\)$/.test(c);
-  const all = [...side.querySelectorAll("*")].filter(x => T.seen(x)), own = x => [...x.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join("").trim();
+const LINES = `(() => { const T = T304, side = T.side(), panel = T.box(side), out = [], clear = c => /^transparent$|^rgba\\(.*, 0\\)$|\\/ 0\\)$/.test(c);
+  const all = [...side.querySelectorAll("*")].filter(x => x.checkVisibility({ visibilityProperty: true, opacityProperty: true })), own = x => [...x.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join("").trim();
   const dots = []; for (const x of all) { const b = x.getBoundingClientRect(), s = getComputedStyle(x);
     if (b.width >= 3 && b.width <= 12 && Math.abs(b.width - b.height) <= 1.5 && !clear(s.backgroundColor) && (parseFloat(s.borderTopLeftRadius) >= b.width / 2 - 1 || /%/.test(s.borderTopLeftRadius))) dots.push([b.left, b.right, (b.top + b.bottom) / 2]);
     if (/^[\\u2022\\u25CF\\u00B7]$/.test(own(x))) dots.push([b.left, b.right, (b.top + b.bottom) / 2]);
@@ -65,7 +65,7 @@ async function faults(p: Page, names: string[], stored: string[] = []): Promise<
 
 /** The design check of the CMS on each row; what it says about the rest of the panel is printed only. */
 async function judged(p: Page, names: string[], screen: string): Promise<string[]> {
-  const mine: string[] = []; for (const name of names) { await eyes(p); if (!await js(p, `T304.mark(${N(name)})`)) { mine.push(`${name} isn't there`); continue; }
+  const mine: string[] = []; await eyes(p); for (const name of names) { if (!await js(p, `T304.mark(${N(name)})`)) { mine.push(`${name} isn't there`); continue; }
     for (const f of await judge(p, { root: `[data-t304-row="${name}"]`, panelSpacing: true })) mine.push(`${name} | ${f.rule}: ${f.says}`); }
   for (const f of (await judge(p, { root: SIDE, panelSpacing: true })).filter(f => !mine.some(m => m.endsWith(`${f.rule}: ${f.says}`))).slice(0, 15)) say(`T317 PANEL | ${screen} | ${f.rule}: ${f.says}`);
   return mine; }
@@ -83,20 +83,21 @@ async function choose(p: Page, name: string, word: string) { await eyes(p); cons
   if (!at.id) throw new Error(`‘${name}’ has nothing to press for ‘${word}’: ${at.html.slice(0, 900)}`); const it = p.locator(`[data-t304-at="${at.id}"]`); if (at.how === "click") await it.click(); else { await it.fill("#1b6e5a"); await it.dispatchEvent("change"); } }
 async function set(p: Page, name: string, want: (offered: string[], now: string) => string) { await find(p, name); const s = await told(p, name), word = want(s.offered, s.word); say(`T317 SET | ${name} | ${s.word} -> ${word} | ${s.offered.join(" / ")}`); await choose(p, name, word); await p.waitForTimeout(500); await settle(p); }
 const namesOf = async (p: Page) => [...new Set((await lines(p)).map(l => l.name))];
-const another = (offered: string[], now: string) => offered.filter(o => o !== now && !/^(none|no|not set|no card|theme|default|auto|inherit|automatic|own.*|custom.*)$/i.test(o)).pop()!;
+const another = (offered: string[], now: string) => offered.filter(o => o !== now && !/^(none|no|not set|no card|theme|default|auto|inherit|automatic|own.*|custom.*)$/i.test(o)).pop() ?? offered.filter(o => o !== now).pop()!;
 /** Sets the Grid's and the Group's values by hand and saves them; gives back the stored settings of the Group. */
-async function store(w: World, p: Page): Promise<string[]> {
+async function store(w: World, p: Page, wrong: string[]): Promise<string[]> {
   await openText(w, "p_grid"); await set(p, PHONES, () => "2"); await openText(w, "p_grid", "Animation"); await set(p, APPEAR, () => "One by one");
-  await openText(w, "p_group"); const names = await namesOf(p); say(`T317 NAMES | group | ${names.join(" / ")}`);
-  const card = names.find(n => /card/i.test(n) && !/text|strength/i.test(n)); if (!card) throw new Error("no card colour among: " + names.join(" / ")); await set(p, card, another);
-  const now = await namesOf(p); say(`T317 NAMES | group with a card | ${now.join(" / ")}`); const words = now.find(n => /^text colour/i.test(n)); if (!words) throw new Error("no text colour among: " + now.join(" / "));
-  await set(p, "Strength", another); await set(p, words, another); expect(await save(w)).toBe(200); say(`T317 STORED | ${N(w.part("p_grid"))} | ${N(w.part("p_group"))}`); await reload(w, "p_grid"); return [card, "Strength", words]; }
+  const kept: string[] = [], ground = "Background"; await openText(w, "p_group");
+  try { await find(p, ground); const was = await told(p, ground), words = was.offered.filter(o => o !== was.word && !/^(none|not set)$/i.test(o)).sort((a, b) => Number(/card/i.test(b)) - Number(/card/i.test(a))); let names: string[] = [];
+    for (const word of words) { await set(p, ground, () => word); names = await namesOf(p); say(`T317 NAMES | group, ‘${ground}’ ${word} | ${names.join(" / ")}`); if (names.includes("Strength")) break; }
+    kept.push(ground); const ink = names.find(n => /^text colou?r/i.test(n)); for (const name of ["Strength", ink ?? "Text colour on the card"]) { await set(p, name, another); kept.push(name); } } catch (e) { wrong.push(`store: ${String(e).slice(0, 900)}`); }
+  expect(await save(w)).toBe(200); say(`T317 STORED | ${N(w.part("p_grid"))} | ${N(w.part("p_group"))}`); await reload(w, "p_grid"); return kept; }
 async function rest(p: Page) { await js(p, `document.activeElement?.blur()`); await p.mouse.move(2, 2); await eyes(p); await js(p, `(() => { const n = T304.names()[0]; if (innerWidth < 900) { n?.scrollIntoView({ block: "start" }); scrollBy(0, -110); } else T304.side().scrollTop = 0; })()`); await settle(p); await p.waitForTimeout(250); }
 
 interface Seen { design: string[]; line: string[] }
 const cache: Record<number, Promise<Seen>> = {};
 const collect = (width: number): Promise<Seen> => cache[width] ??= (async () => { const design: string[] = [], line: string[] = [];
-  await inWorld(width, {}, [GRID, GROUP], async (w, p) => { const group = await store(w, p); let longest = { name: "", id: "", tab: "" };
+  await inWorld(width, {}, [GRID, GROUP], async (w, p) => { const group = await store(w, p, design); let longest = { name: "", id: "", tab: "" };
     for (const [id, tab, screen, stored] of [["p_grid", "Style", "panel-style", [PHONES]], ["p_grid", "Animation", "panel-animation", [APPEAR]], ["p_group", "Style", "panel-style-group", group], ["p_group", "Animation", "panel-animation-group", []]] as [string, string, string, string[]][]) {
       const at = `${screen} ${width}`; await openText(w, id, tab); for (const s of stored) await find(p, s).catch(e => design.push(`${at}: ${String(e).slice(0, 160)}`)); await rest(p); await picture(p, screen);
       const all = await lines(p); for (const l of all) { say(`T317 ROW | ${at} | ${l.name} | left ${l.left} | right ${l.right} | ${l.cut} | ${l.dot} | ${l.reset} | ${stored.includes(l.name) ? "stored" : "not stored"}`); if (l.cut !== "whole") design.push(`${at}: the name ‘${l.name}’ is ${l.cut}`); if (l.name.length > longest.name.length) longest = { name: l.name, id, tab }; }
@@ -115,9 +116,9 @@ for (const width of WIDTHS) {
 
 it("T317.1 planted at 1280 and 390: every rule's fault is seen by the row's own reader", T, async () => {
   const saw: string[] = [], out = (s: string) => { if (s) saw.push(s); }, off = `document.querySelectorAll("[data-t304-plant]").forEach(e => e.remove())`;
-  const put = (e: string, css: string) => `(e => { e.dataset.t304Old = e.getAttribute("style") ?? ""; e.style.cssText += ${N(css)}; })(${e})`, back = `document.querySelectorAll("[data-t304-old]").forEach(e => { e.dataset.t304Old ? e.setAttribute("style", e.dataset.t304Old) : e.removeAttribute("style"); delete e.dataset.t304Old; })`;
+  const put = (e: string, css: string) => `(e => { e.dataset.t304Old = e.getAttribute("style") ?? ""; e.style.cssText += ${N(css)}; })(${e})`, back = `[...document.querySelectorAll("[data-t304-old]"), ...T304.leaf(${N(TILES[1])}).filter(e => e.dataset.t304Old !== undefined)].forEach(e => { e.dataset.t304Old ? e.setAttribute("style", e.dataset.t304Old) : e.removeAttribute("style"); delete e.dataset.t304Old; })`;
   const choice = (word: string) => `document.querySelector('[data-t304-at="' + T304.segmentOf(${N(PHONES)}, ${N(word)}) + '"]')`, NAVY = "color:rgb(255,255,255)!important;background:rgb(27,58,92)!important;", PALE = "color:rgb(107,116,134)!important;background:rgb(255,255,255)!important;";
-  await inWorld(1280, {}, [GRID], async (w, p) => { await openText(w, "p_grid"); await canvas(p, "Phone"); await set(p, PHONES, () => "2"); await rest(p); const names = await namesOf(p), all = () => faults(p, names, [PHONES]), bar = `${choice("2")}.parentElement`, plain = names.find(n => n !== PHONES)!;
+  await inWorld(1280, {}, [GRID], async (w, p) => { await openText(w, "p_grid"); await canvas(p, "Phone"); await set(p, PHONES, () => "2"); await rest(p); const plain = "Columns on desktop", names = [PHONES, "Columns on tablets", plain, "Space between tiles"], all = () => faults(p, names, [PHONES]), bar = `${choice("2")}.parentElement`;
     out(await plant(p, "One place", "a second control in the row ‘Columns on phones’", all, `(e => { const c = document.createElement("div"); c.setAttribute("data-t304-plant", ""); for (const word of ["1", "3"]) { const b = document.createElement("button"); b.type = "button"; b.textContent = word; c.append(b); } e.after(c); })(${bar})`, off));
     out(await plant(p, "Controls", "two choices marked in one bar", all, put(choice("3"), NAVY), back));
     out(await plant(p, "Minimal", "a number box in sight while a word is picked", all, `(e => { const c = document.createElement("input"); c.type = "number"; c.value = "20"; c.style.cssText = "display:block;width:55px;height:22px"; c.setAttribute("data-t304-plant", ""); e.after(c); })(${bar})`, off));
