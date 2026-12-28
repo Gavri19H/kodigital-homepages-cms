@@ -3088,7 +3088,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
         body: JSON.stringify({ enabled: turnOn })
       }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
         .then(function (res) {
-          if (res.ok) { ${builder ? "keepFocus(el); " : ""}dirty = false; window.location.reload(); return; }
+          if (res.ok) { dirty = false; window.location.reload(); return; }
           el.disabled = false;
           showMsg('lg-a-rules-msg', errorText(res.body, 'Could not change the rule.'), false);${builder ? "\n          focusBack(el, 0);" : ""}
         });
@@ -3101,7 +3101,6 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
         method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
       }).then(${builder ? `function (r) {
         if (r.status === 412) { return r.json().then(function (j) { showMsg('lg-a-rules-msg', errorText(j, ''), false); }); }
-        keepFocus(el);
         dirty = false; window.location.reload();
       }` : "function () { dirty = false; window.location.reload(); }"});
     }
@@ -3169,7 +3168,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
       }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
         .then(function (res) {
           shareSave.disabled = false;
-          if (res.ok) { ${builder ? "keepFocus(shareSave); " : ""}dirty = false; window.location.reload(); return; }
+          if (res.ok) { dirty = false; window.location.reload(); return; }
           showMsg('lg-s-msg', errorText(res.body, 'Save failed.'), false);${builder ? "\n          focusBack(shareSave, 0);" : ""}
         }, function () {
           shareSave.disabled = false;
@@ -3214,7 +3213,7 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
     if (btn) { btn.disabled = true; }
     bkListMsg('');
     bkSend(method, path, body).then(function (res) {
-      if (res.ok) { ${builder ? "if (btn) { keepFocus(btn); } " : ""}goToBuckets(); return; }
+      if (res.ok) { goToBuckets(); return; }
       if (btn) { btn.disabled = false; }
       bkListMsg(errorText(res.body, failText));${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
@@ -3432,7 +3431,7 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
     var btn = byId('lg-bk-save');
     if (btn) { btn.disabled = true; }
     bkSend(bkEditing ? 'PATCH' : 'POST', bkEditing ? '/buckets/' + encodeURIComponent(bkEditing) : '/buckets', payload).then(function (res) {
-      if (res.ok) { ${builder ? "keepFocusOn(['[data-bucket-edit=\"' + (bkEditing || (res.body && res.body.public_id) || '') + '\"]']); " : ""}goToBuckets(); return; }
+      if (res.ok) { goToBuckets(); return; }
       if (btn) { btn.disabled = false; }
       bkShowErrors(res.body);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
