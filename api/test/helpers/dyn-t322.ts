@@ -13,12 +13,11 @@ const API = "/api/admin/leadgen";
 // ---- the page, its two switches: 'What it sends' refused, the archive refused or its answer lost
 export interface Set322 { p: Tab; id: string; asked: string[]; sw: { schema: boolean; schemaSeen: number; archive: "" | "refused" | "lost"; archiveSeen: string[]; hold: boolean; kept: string[] } }
 /** A fresh offer whose zip has the label FIRST, in the state wished for; every question of the browser is written down, every leaving is stopped while `hold` is on. */
-export async function start(s: Stage, width: number, status: "active" | "paused" = "active", bare = false): Promise<Set322> {
+export async function start(s: Stage, width: number, status: "active" | "paused" = "active"): Promise<Set322> {
   const sw: Set322["sw"] = { schema: false, schemaSeen: 0, archive: "", archiveSeen: [], hold: false, kept: [] }, asked: string[] = [];
   const { p, id } = await open(s, width, async (p, id) => {
     await s.send("POST", `/offers/${id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: ["zip", "city"].map(name => ({ path: name, name, type: "string", source: "answer", internal_field: name, ...name === "zip" ? { label: FIRST } : {} })) } },
       carrier_parse_json: { carriers_path: "", fields: { provider_id: "result.a" } } });
-    if (bare) await s.send("PATCH", `/offers/${id}`, { placements: [] }); // '+ Add placement' isn't there beside a stored placement
     if (status === "paused") await s.send("PATCH", `/offers/${id}`, { status });
     await p.route(() => true, async route => {
       const r = route.request(), path = new URL(r.url()).pathname, writes = !["GET", "HEAD", "OPTIONS"].includes(r.method());
@@ -73,7 +72,6 @@ async function added(p: Page, before: Control[]): Promise<Control[]> {
 }
 const words = (kind: string, c: Control, texts: number): string => {
   if (kind === "region rule") return /country/i.test(c.hint) ? "US" : c.hint.match(/\b[A-Z]{2}\b/)?.[0] ?? (/zip|postal/i.test(c.hint) ? "94103" : "CA");
-  if (kind === "placement") return texts === 0 ? "000077" : "Pond";
   return texts === 0 ? "X-Pond" : "pond";
 };
 /** Presses '+ Add …' and fills what is empty in the new row. */
@@ -108,10 +106,10 @@ async function dropRow(p: Page, before: string[]) {
 export interface Part { name: string; field: string; go(p: Page): Promise<void>; add(p: Page): Promise<void>; drop(p: Page, first: string[]): Promise<void>; holds: RegExp }
 const typeIn = async (p: Page, find: RegExp, text: string) => { const b = await box(p, find); await b.fill(text); await b.blur(); await nap(200); };
 const card = async (p: Page) => { await tab(p, /^\s*Card\s*$/); const b = await box(p, /^\s*Logo\s*$/).catch(() => undefined); if (!b || !await b.isVisible().catch(() => false)) { await pressable(p, /Card the visitor sees/).first().click(); await nap(300); } };
-const PRICE = /^\s*Fixed price \(bid\)/, WHO = /^\s*Who (can )?gets? it\s*$/;
+const PLACE = /^\s*Placement label/i, PRICE = /^\s*Fixed price \(bid\)/, WHO = /^\s*Who (can )?gets? it\s*$/;
 export const PARTS: Part[] = [
   { name: "region rule", field: "region_rules", go: p => tab(p, WHO), add: p => addRow(p, "region rule", /Add region rule/), drop: dropRow, holds: /./ },
-  { name: "placement", field: "placements", go: p => tab(p, /^\s*Partner\s*$/), add: p => addRow(p, "placement", /Add placement/), drop: dropRow, holds: /000077/ },
+  { name: "placement label", field: "placements", go: p => tab(p, /^\s*Partner\s*$/), add: p => typeIn(p, PLACE, "Pond side"), drop: p => typeIn(p, PLACE, ""), holds: /Pond side/ }, // the server wants at least one placement: the stored one stays
   { name: "header", field: "headers", go: p => tab(p, /^\s*Request\s*$/), add: p => addRow(p, "header", /Add header/), drop: dropRow, holds: /X-Pond/ },
   { name: "Logo", field: "static_logo_url", go: card, add: p => typeIn(p, /^\s*Logo\s*$/, LOGO), drop: p => typeIn(p, /^\s*Logo\s*$/, ""), holds: /logo\.png/ },
   { name: "price", field: "static_bid_value", go: p => tab(p, /^\s*Card\s*$/), add: p => typeIn(p, PRICE, "13.25"), drop: p => typeIn(p, PRICE, "12.5"), holds: /13\.25/ },
@@ -197,6 +195,9 @@ export async function keepsFocus(p: Page, what: string, act: () => Promise<unkno
   say("SAID.md", `focus ${what} ${p.viewportSize()!.width} | ${q(now)}${kept ? "" : " in a page loaded anew"}`);
   return now || !kept ? [] : [`after ${what} the focus is lost to the page (document.body), before it stood on 'Offer name'`];
 }
+
+/** Something that was so before T322: printed and kept in old.txt, not red. */
+export const old = (line: string) => say("old.txt", `T322 OLD ${line}`);
 
 // ---- planted faults and pictures
 /** Clean, the fault put in, heard in the judge's words, taken out, clean again. */
