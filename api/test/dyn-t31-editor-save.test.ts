@@ -276,7 +276,7 @@ for (const row of [1, 2, 5, 6, 7]) {
     expect(await storedRules()).toEqual(before);
     if (row === 2) expect(storedName()).toBe("Changed funnel");
     if (row < 3) {
-      named(notices, "Pop-up rules");
+      named(notices, "Pop-ups");
       return;
     }
     if (row === 5) await saveTable(page, 200);
@@ -303,13 +303,14 @@ for (const part of ["a", "b"]) {
   scenario(`T31.2/4${part} Flow first, Name in reports`, async page => {
     await funnel(page, "4" + part);
     const selector = '[data-l12-screen] input[name="report_name"]';
-    await show(page, selector, ...pressesTo("dyn-flow"));
-    await page.locator('[data-insp-entry="scr-test-links"]').waitFor();
+    const summary = '[data-l12-screen] details > summary';
+    await show(page, summary, ...pressesTo("dyn-flow"), '[data-insp-screen="fn-visits"]', '[data-insp-entry="fn-visits"] [data-insp-tab-btn="Progress"]');
+    await page.locator(summary).click();
     const reports = page.locator(selector);
     await reports.fill("Changed report");
     expect(await reports.inputValue()).toBe("Changed report");
     const notices = part === "a" ? await savePage(page) : [];
     await reload(page, true);
-    if (part === "a") named(notices, "Flow settings");
+    if (part === "a") named(notices, "Flow");
   });
 }

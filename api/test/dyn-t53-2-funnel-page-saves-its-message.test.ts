@@ -1,13 +1,14 @@
 // T53.2: two windows of the funnel page (Templates, Settings, Part and motion defaults, Short messages) save the funnel's
 // own message; the saved theme stays Soft and Rounded. Every row in both orders; a case's line names the row.
 import { afterAll, beforeAll, describe } from "vitest";
-import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, start, themeLook, type, type Kit, type Look } from "./helpers/dyn-t53-two";
+import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, themeLook, type, type Kit, type Look } from "./helpers/dyn-t53-two";
+import { startSectionWindows } from "./helpers/section-answer-message";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const SOLID = { style: "Solid" }, SQUARE = { corners: "Square" }, PILL = { corners: "Pill" };
 describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () => {
   let kit: Kit;
-  beforeAll(async () => { kit = await start(); }, 60_000);
+  beforeAll(async () => { kit = await startSectionWindows(); }, 60_000);
   afterAll(() => kit?.close());
   const { bothKept, firstStays, two, took, requests, stands } = rows("funnel", () => kit);
 

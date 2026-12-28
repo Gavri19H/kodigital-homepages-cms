@@ -1,8 +1,8 @@
-import { addFromSearch } from "./helpers/dyn-look-add-part";
-// T46.1: two hidden parts of one kind have the same telling names under the canvas as in Layers. Written from the page
+import { openParents } from "./helpers/part-style";
+// T46.1: two hidden parts of one kind have distinct names in Layers. Written from the page
 // (tasks/T46-tester.md) and from the screen alone, before any product code was read. The real editor over the real Worker
 // with a store of its own per width. The parts and their rules are made by hand, as an operator does.
-// Readings: LIST = the buttons under 'Not on the page at the start'. A complete name = all words in the button before the
+// Readings: T118 retired the list below the canvas. LIST = the part buttons marked "when" in Layers. A complete name = all words in the button before the
 // screen clips them, without the icon in front and 'when' behind. "On hover" = the button's hover text (title) or a tooltip that
 // comes up; a name that stands there unclipped is read as well. SAME = LIST has exactly the hidden parts' names in Layers, in Layers' order.
 import { afterAll, beforeAll, describe, it } from "vitest";
@@ -15,7 +15,9 @@ const T = 180_000, clean = (s: string) => s.replace(/\s+/g, " ").trim();
 const plain = (s: string) => clean(s).replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s*\bwhen$/i, "").trim();
 
 const layers = (p: Page) => p.locator("[data-outline-row=part]").filter({ visible: true });
-const list = (p: Page) => p.locator("main *").filter({ hasText: "Not on the page at the start" }).filter({ has: p.locator("button") }).last().locator("button").filter({ visible: true });
+const list = (p: Page) => p.locator(".studio-outline-line")
+  .filter({ has: p.locator("[data-outline-badge]:visible", { hasText: /^when$/ }) })
+  .locator("[data-outline-row=part]:visible");
 const names = async (l: Locator) => (await l.evaluateAll((all: any[]) => all.map(e => e.textContent as string))).map(plain);
 /** LIST's nth button of a kind; where the names don't say the kind, by its place: two charts, two Stars, three Texts. */
 async function item(p: Page, kind: "Bar chart" | "Stars" | "Text", nth: number) {
@@ -30,7 +32,7 @@ const inspector = (p: Page) => p.getByRole("complementary", { name: "Component i
 const tab = (p: Page, name: string) => inspector(p).getByRole("tab", { name, exact: true });
 const summary = (p: Page) => inspector(p).locator("[data-insp-rule-summary]").filter({ visible: true }).first();
 /** What stands above the inspector's tabs: the part's title. */
-const title = (p: Page) => tab(p, "Content").evaluate((e: any) => { let at = e.closest("[role=tablist]"); while (!at.previousElementSibling?.innerText?.trim()) at = at.parentElement; return at.previousElementSibling.innerText as string; }).then(clean);
+const title = (p: Page) => inspector(p).locator('[data-insp-entry="part-rating"]:visible > .builder-group > b').innerText().then(clean);
 const writes = (p: Tab) => p.sent.filter(x => !/preview|check-save|\/plan\b/.test(x.path)).map(x => `${x.method} ${x.path}`);
 /** How often Layers is drawn anew while nobody touches the page for two seconds. */
 const redraws = (p: Page) => p.evaluate(`new Promise(done => { let n = 0; const row = () => document.querySelector('[data-outline-row=part]'); let was = row();
@@ -55,10 +57,16 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
     await go(p, url); await layers(p).first().waitFor(); await list(p).first().waitFor({ timeout: 6000 }).catch(() => {}); await p.waitForTimeout(500);
     return p;
   }
-  async function same(c: Case, p: Page, when: string, hidden = 7) {
+  async function same(c: Case, p: Page, when: string, secondRating: 4 | 5 = 5) {
+    const hidden = 7;
     const inList = await names(list(p)), all = await names(layers(p));
     // Ready has the question first and Continue last; every other part is hidden, unless its rule was taken away.
     c.is(`${when}: LIST has the hidden parts`, inList.length, hidden);
+    // Check the independently known fixture names too, now that both readings use the rail.
+    const second = secondRating === 4 ? "Stars 4" : "Stars 5 · no. 2";
+    c.is(`${when}: hidden charts`, charts(inList), ["Bar chart", "Bar chart · no. 2"]);
+    c.is(`${when}: hidden ratings`, stars(inList), ["Stars 5", second]);
+    c.is(`${when}: hidden texts`, inList.filter(n => /^Text\b/.test(n)), [A, B, C].map(text => "Text " + text));
     const want = all.filter(n => !/^(Yes \/ No|Button)\b/.test(n)).slice(-hidden);
     c.ok(`${when}: LIST says ${JSON.stringify(short(inList))}, Layers ${JSON.stringify(short(want))}`, JSON.stringify(inList) === JSON.stringify(want));
     return { inList, all };
@@ -93,7 +101,12 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
       await go(p, url);
       const add = async (part: string) => {
         const n = await layers(p).count();
-        await addFromSearch(p, part); await p.waitForTimeout(500);
+        const tile = `[data-part-id="${part}"]`;
+        const group = p.locator("[data-part-group]").filter({ has: p.locator(tile) });
+        const summary = group.locator("summary:visible").first();
+        await until(p, summary, () => p.locator('[data-rail-tab="add"]').click());
+        if (!await group.locator(tile).isVisible()) await summary.click();
+        await group.locator(tile).click(); await p.waitForTimeout(500);
         await until(p, layers(p), () => p.locator('[data-rail-tab="layers"]').click());
         for (let i = 0; i < 20 && await layers(p).count() === n; i++) await p.waitForTimeout(200); };
       const pick = async (kind: RegExp, nth: number) => { await layers(p).filter({ hasText: kind }).nth(nth).click(); await p.waitForTimeout(300); };
@@ -127,7 +140,7 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
   }, T);
   afterAll(async () => { await s?.close(); }, 60_000);
 
-  it("row 1: seven telling names under the canvas, the same as in Layers", () => run(`46.1-1@${width}`, async c => {
+  it("row 1: seven telling names marked when, in Layers order", () => run(`46.1-1@${width}`, async c => {
     const p = await open(c), { inList, all } = await same(c, p, "on opening");
     c.note(`Layers redrawn ${await redraws(p)} times in 2 s; LIST ${JSON.stringify(inList.map(n => n.slice(0, 70)))}; Layers ${JSON.stringify(all.map(n => n.slice(0, 70)))}`);
     c.is("LIST's different names", new Set(inList).size, 7);
@@ -174,7 +187,7 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
   }), T);
   it("row 6: five and four stars need no number", () => run(`46.1-6@${width}`, async c => {
     const p = await open(c); await fourStars(p);
-    const { inList, all } = await same(c, p, "unsaved");
+    const { inList, all } = await same(c, p, "unsaved", 4);
     c.is("Layers", stars(all), ["Stars 5", "Stars 4"]); c.is("LIST", stars(inList), ["Stars 5", "Stars 4"]);
     c.is("nothing is written", writes(p), []);
   }), T);
@@ -207,7 +220,9 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
         await inspector(p).getByLabel(/^(Condition|Boolean) value$/).filter({ visible: true }).first().selectOption({ label: "Yes" }); await p.waitForTimeout(400); })());
       const before = (await within(5000, "reading the page", seen(p))).split("\n");
       await within(15_000, "Count up on and the keys", (async () => { await tab(p, "Animation").click();
-        await inspector(p).getByLabel("Count up when shown", { exact: true }).filter({ visible: true }).first().setChecked(true, { force: true }); await p.waitForTimeout(400);
+        const toggle = inspector(p).locator('[data-insp-entry]:visible [data-insp-control$="/animation/count-up-when-shown"] input[type="checkbox"]').first();
+        await openParents(toggle);
+        await toggle.setChecked(true, { force: true }); await p.waitForTimeout(400);
         await time.click(); await p.keyboard.press("ControlOrMeta+a"); for (const key of typed) { await p.keyboard.press(key); await p.waitForTimeout(150); } })());
       c.is("the box right after the last key", await stands(), typed);
       await p.waitForTimeout(1500);
@@ -255,7 +270,7 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
     let p = await open(c); await fourStars(p); await save(p);
     for (const when of ["after the save", "after a fresh load"]) {
       if (when === "after a fresh load") p = await open(c);
-      const { inList, all } = await same(c, p, when);
+      const { inList, all } = await same(c, p, when, 4);
       c.is(`${when}: Layers`, stars(all), ["Stars 5", "Stars 4"]); c.is(`${when}: LIST`, stars(inList), ["Stars 5", "Stars 4"]);
     }
   }), T);

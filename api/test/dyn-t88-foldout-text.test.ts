@@ -86,7 +86,7 @@ async function fill(field: Locator, value: string) {
 }
 async function contents(p: Tab, titled: boolean) {
   const panel = await add(p, "part-foldout");
-  for (const name of ["First item starts open", "Only one open at a time"]) {
+  for (const name of ["Open first item", "One open item"]) {
     const toggle = panel.getByRole("switch", { name, exact: true });
     expect(await toggle.isChecked(), name).toBe(false);
   }

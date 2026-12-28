@@ -176,8 +176,9 @@ export async function leadEditor(sales: Sales) {
       await op.list(q.public_id, f.public_id);
       const panel = page.locator("#lg-preflight-panel:visible");
       await panel.waitFor();
-      const blockers = await panel.locator('[data-problem-severity="error"] .lg-problem-msg:visible, [data-preflight-code]:visible').allInnerTexts();
-      const warnings = await panel.locator('[data-problem-severity="warning"] .lg-problem-msg:visible').allInnerTexts();
+      // T272 keeps the old message hidden and draws each finding in data-check-said.
+      const blockers = await panel.locator(':is([data-problem-severity="error"], [data-preflight-code]) > [data-check-said]:visible').allInnerTexts();
+      const warnings = await panel.locator('[data-problem-severity="warning"] > [data-check-said]:visible').allInnerTexts();
       expect(await panel.getAttribute("data-preflight-state")).toBe(blockers.length ? "blocked" : "pass");
       const enabled = state()?.enabled === 1;
       expect(await tick.isChecked()).toBe(enabled);

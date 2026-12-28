@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import { expect, it } from "vitest";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
+import { openParents } from "./helpers/part-style";
 import { openPlace } from "./helpers/quote-tabs";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
@@ -154,19 +155,24 @@ async function run(kit: Kit, row: number) {
   }
   const logo = (p: Page) => p.locator('[data-tplbox-panel="logo"]');
   const tagline = (p: Page) => logo(p).locator('[data-frame-key="header.tagline"]');
-  const style = (p: Page, value: string) => p.locator(`[data-tplbox-panel="progress"] input[name="lg-progress-style"][value="${value}"]`);
+  // T127 seats the inspector's Style list in Layout.
+  const style = (p: Page) => p.locator('[data-progress-place] [data-insp-control="theme-progress/style/style"] select[data-progress-list]');
+  const styles = { bar: "Thin bar", dots: "Dots", percent: "Percent" };
   const tag = tagline(a);
-  async function openLayout(p: Page, progress: string) {
+  async function openLayout(p: Page, progress: keyof typeof styles) {
     await openPlace(p, "templates");
     await p.locator('[data-template-view="layout"]').click();
     await p.locator('[data-tplbox-pick="progress"]').click();
-    expect(await style(p, progress).isChecked()).toBe(true);
+    await style(p).waitFor();
+    expect(await style(p).inputValue()).toBe(styles[progress]);
     await p.locator('[data-tplbox-pick="logo"]').click();
     expect(await logo(p).locator('[data-frame-key="header.enabled"]').isChecked()).toBe(true);
+    await openParents(tagline(p)); // T127 puts the tagline under Extras.
     expect(await logo(p).locator('[data-header-toggle="header.tagline"]').isChecked()).toBe(true);
+    await tagline(p).waitFor();
   }
   // Reopen both pages in a third tab, leaving A's unsaved input alone.
-  async function finalState(text: string, progress: string, kept: boolean) {
+  async function finalState(text: string, progress: keyof typeof styles, kept: boolean) {
     await check(text, progress, kept);
     const fresh = await a.context().newPage();
     fresh.setDefaultTimeout(10_000);
@@ -220,7 +226,8 @@ async function run(kit: Kit, row: number) {
     expect(await tag.inputValue()).toBe("Old");
     if (row === 8) {
       await a.locator('[data-tplbox-pick="progress"]').click();
-      await style(a, "dots").check();
+      await style(a).selectOption({ label: styles.dots });
+      expect(await style(a).inputValue()).toBe(styles.dots);
     } else {
       await tag.fill("New");
       await tag.press("Tab");

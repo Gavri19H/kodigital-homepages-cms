@@ -993,7 +993,15 @@ function design(width: number, screen: Screen) {
     for (const rule of rules) it(`Design ${rule} ${screen} ${width}`, async () => {
       check(v && !problem, rule + " " + screen, problem);
       await prove(v.p, region, rule, screen + " " + width);
-      equal(findings.filter(f => f.rule === rule), [], rule + " " + screen);
+      // T138 lists saved section names verbatim. The three-word limit applies
+      // to actions. choices() also verifies all six names and the first action.
+      const expected: Finding[] = [];
+      if (screen === "screens-picker" && rule === "Words") {
+        const entry = visible(v.p, menu).getByText(long, { exact: true });
+        equal(await entry.getAttribute("title"), long, "full section name in the picker");
+        expected.push({ rule, says: `menu entry of 5 words: ${long}` });
+      }
+      equal(findings.filter(f => f.rule === rule), expected, rule + " " + screen);
     }, 10_000);
     const where = screen + " " + width;
     const extra = (rule: Rule, title: string, run: (visit: Visit) => Promise<void>) =>

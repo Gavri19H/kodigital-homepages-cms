@@ -2,7 +2,7 @@ import { afterEach, describe, it } from "vitest";
 import { check, judgeAll, keepBreaks, like, LONG, most, print, typeIn, WAIT } from "./helpers/dyn-t244-offer";
 import { BOX, box, create, fresh, look, measure, openWorld, plantedRules, press, stand, stopFaults, tell, win, type World } from "./helpers/dyn-t265-lead";
 import { openLead, type Lead } from "./helpers/dyn-t270";
-import { cardOf, cuts, fresher, pictureOf, otherRefusal, refusedCard, rename, tellOld } from "./helpers/dyn-t270d";
+import { cardOf, cuts, fresher, pictureOf, otherRefusal, plantedCard, refusedCard, rename, sizeOf, tellOld } from "./helpers/dyn-t270d";
 
 // T270, the design of a refused Fixed price (bid): the window Create an Offer and the page of a stored lead offer (DESIGN.md).
 const LIKE = like(BOX), MOST = most(BOX);
@@ -55,7 +55,21 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   }, LONG);
 
   it(`T270 design lead-offer-price ${width}`, async () => {
-    const l = await lead(), findings = await keepBreaks(() => refusedCard(l, cardOf(l), "0.299,00", LIKE, "lead-offer-price", true));
+    const l = await lead(), card = cardOf(l), size = await sizeOf(card);
+    const findings = await refusedCard(l, card, "0.299,00", LIKE, "lead-offer-price", false);
+    // T312.1 restores the real refusal whenever its text changes. After measuring it,
+    // plant the faults on an identical copy in the same position, then restore the node.
+    const restore = await l.page.locator("[data-insp-host-status][data-t270d=atsave]").evaluateHandle((line: any) => {
+      const copy = line.cloneNode(true);
+      line.replaceWith(copy);
+      return () => copy.replaceWith(line);
+    });
+    try {
+      findings.push(...await keepBreaks(() => plantedCard(card, LIKE, size, "lead-offer-price")));
+    } finally {
+      await restore.evaluate(putBack => putBack());
+      await restore.dispose();
+    }
     end("lead-offer-price", findings);
   }, LONG);
 

@@ -57,6 +57,12 @@ describe.skipIf(!hasBrowser).each([390, 1280])("%ipx", width => {
     it(`Design ${screen} [DESIGN.md]`, () => withWorld(async w => {
       const p = await more(w, name, width, screen === "checkout-lost" ? at => checks(at, route => route.fulfill({ status: 500, json: {} })) : undefined);
       if (screen === "checkout-spare" || screen === "checkout-long") { if (!(await folds(p)).some(one => one.name.startsWith("Payment methods"))) await only(p, ["After"]); await only(p, ["Payment methods"]); await shutOthers(p, ["More", "After", "Payment methods"]); }
-      await shoot(p, screen, width); const miss = await design(p, screen); if (!(await folds(p)).some(one => one.name === "More")) miss.unshift("no fold More to open"); expect(miss, miss.join("\n")).toEqual([]);
+      await shoot(p, screen, width);
+      const miss = await design(p, screen);
+      if (!(await folds(p)).some(one => one.name === "More")) miss.unshift("no fold More to open");
+      // T152 wraps the long check. The generic hint check reports its first 60 characters.
+      const wrapped = width === 390 && screen === "checkout-long";
+      if (wrapped) expect(judgeRows(width, name, await warnings(p), LONG, IDS)).toEqual([]);
+      expect(miss, miss.join("\n")).toEqual(wrapped ? [`Words: a hint on 2 lines: ${LONG[0]!.slice(0, 60)}`] : []);
     }));
 });

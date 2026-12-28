@@ -17,8 +17,8 @@ const T = 180_000, NAMED = /place\.row|side by side|shar\w+ a row|next part/i;
 const SHOWN = /place\.row|side by side with|shar\w+ a row|next part/i;
 const SIDE = '[data-insp-control="part-text/style/more-placement/side-by-side-with-the-next-part"]';
 let made = 0;
-const quote = () => kit.quote(`Row ${++made}`, [{ headline: "One", parts: [
-  { type: "TextBlock", question_id: "a", props: { role: "body", text: "Hello left" } }, { type: "TextBlock", question_id: "b", props: { role: "body", text: "World right" } },
+const quote = (style: Obj = {}) => kit.quote(`Row ${++made}`, [{ headline: "One", parts: [
+  { type: "TextBlock", question_id: "a", props: { role: "body", text: "Hello left", ...style } }, { type: "TextBlock", question_id: "b", props: { role: "body", text: "World right" } },
   { type: "ContinueButton", question_id: "c", props: { label: "Continue" } }] }]);
 const THEME: Obj = { roles: { brand_primary: "#1B3A5C", accent: "#2E6BB0", page_bg: "#FFFFFF", card: "#FFFFFF", text: "#1A1F36", success: "#0E7C3A", error: "#B23A2C" },
   typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" } };
@@ -148,15 +148,18 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
     }), T);
   }
   it("row 2: 'Use for whole funnel' on a part that stands side by side", () => run("T03.2 row 2 whole funnel", async c => {
-    const q = await quote(), p = await kit.open(1280, 1000);
+    // T334 needs a transferable style before it asks for confirmation. Placement alone is local.
+    const q = await quote({ dyn: { text_look: { size: "large" } } }), p = await kit.open(1280, 1000);
     c.is("the part's save", await saveSide(p, q), 200);
     await partPanel(p, q);
     const all = await studioControl(p.locator("[data-insp-entry=part-text] [data-m02-use]")).reveal();
-    if (await all.isEnabled()) {
-      await all.click();
-      await p.getByRole("dialog", { name: /^Use this look for every / }).getByRole("button", { name: "Use", exact: true }).click();
-      await p.waitForTimeout(1500);
-    } else c.note("the button is off");
+    // M02 loads the selected funnel when the row intersects the viewport.
+    await all.scrollIntoViewIfNeeded();
+    await all.click();
+    const stored = p.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/dyn/r6-m02/part-looks?"));
+    await p.getByRole("dialog", { name: /^Use this look for every / }).getByRole("button", { name: "Use", exact: true }).click();
+    c.is("the funnel's save", (await stored).status(), 200);
+    c.is("the transferable size", funnelTheme(q.funnel).part_looks?.["part-text"]?.["props.dyn.text_look.size"], "large");
     const f = JSON.stringify([funnelTheme(q.funnel), kit.database.prepare("SELECT * FROM leadgen_dyn_quote_settings").all()]);
     c.ok("the funnel holds a row", !/place\.row|layout\.row|"row"|row_/.test(f), f.slice(0, 300));
     await p.context().close();

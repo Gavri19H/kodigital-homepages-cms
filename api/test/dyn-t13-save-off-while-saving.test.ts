@@ -442,13 +442,14 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   it("row 2, section editor: a field that can't be read yet doesn't turn Save on while a save runs", () => row("2", "section editor, a half rule in a field", async is => {
     const at = section(RULE), t = await tab(), p = t.page, h = await startSave(t, at), before = t.sent.length, on: string[] = [];
     const look = async (when: string) => { await p.waitForTimeout(500); if (!await at.save(p).isDisabled()) on.push(when); };
-    const code = p.locator("[data-outline-row=part]").filter({ hasText: /code/i }).first(), rule = p.locator('input[aria-label="Custom rule"]:visible');
+    const code = p.locator("[data-outline-row=part]").filter({ hasText: /code/i }).first(), rule = p.locator('[data-insp-control="part-free-text/content/custom-rule"] input[data-insp-input]:visible');
     await code.click();
     const panel = p.locator('[data-insp-entry="part-free-text"]:visible');
     await panel.locator('[data-insp-tab-btn="Content"]').click();
     const allowed = panel.locator('[data-insp-control="part-free-text/content/allowed"]');
     await revealField(allowed);
-    await allowed.getByRole("button", { name: "Custom rule", exact: true }).click();
+    // T115 puts choices that do not fit in a list that drives the same widget.
+    await allowed.locator("select[data-insp-list]:visible").selectOption({ label: "Custom rule" });
     await rule.click();
     await p.keyboard.type("[A-Z");
     await look("half typed");
