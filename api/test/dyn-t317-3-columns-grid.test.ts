@@ -1,7 +1,7 @@
 // T317.1: every setting of the parts Columns and Grid, from the press in the panel to the visitor's page and back.
 import { expect, it } from "vitest";
 import { columns, table, type Look, type Obj, type Snap, type TableRow } from "./helpers/dyn-t317-table";
-import { appear, corner, count, each, gap, pause, THREE, TWO } from "./helpers/dyn-t317-rows";
+import { appear, corner, count, each, gap, olderCorner, pause, THREE, TWO } from "./helpers/dyn-t317-rows";
 
 const COLUMNS: Obj = { type: "Columns", props: {} }, GRID: Obj = { type: "GridContainer", props: {} }, T = 280_000;
 const SIX = ["Tile one", "Tile two", "Tile three", "Tile four", "Tile five", "Tile six"];
@@ -15,7 +15,7 @@ const tiles: Look = (_b, a, _w, word) => (word === "All the same") === alike(a) 
 it("T317.1 Columns ‘Split’", async () => { expect(await table([{ part: "Columns", setting: "Split", tab: "Style", start: COLUMNS, words: TWO, press: "70 / 30", others: each(["60 / 40", "40 / 60", "50 / 50"], split), page: split, store: ["props.ratio"] }])).toEqual([]); }, T);
 it("T317.1 Columns ‘Space between parts’", async () => { expect(await table([gap("Columns", "Space between parts", COLUMNS, TWO, ["props"])])).toEqual([]); }, T);
 it("T317.1 Columns ‘Columns appear’", async () => { expect(await table([appear("Columns", "Columns appear", COLUMNS, TWO, { word: "Left then right", other: "Together" })])).toEqual([]); }, T);
-it("T317.1 Columns ‘Sit on a corner of the part above’", async () => { expect(await table([corner("Columns", COLUMNS)])).toEqual([]); }, T);
+it("T317.1 Columns ‘Sit on a corner of the part above’ (older fault, back on the list)", async () => { expect(await table([olderCorner("Columns", COLUMNS, s => s.boxes.find(b => b.cols) ?? s.boxes.at(-1)!)])).toEqual([]); }, T);
 it("T317.1 Grid ‘Columns on phones’", async () => { expect(await table([grid("Columns on phones", {}, "2", ["3", "1"], count(w => w < 768), "props.columnsMobile")])).toEqual([]); }, T);
 it("T317.1 Grid ‘Columns on tablets’", async () => { expect(await table([grid("Columns on tablets", { columnsDesktop: 4 }, "3", ["1", "2", "4"], count(w => w >= 481 && w < 1024), "props.dyn.tablet_columns",
   { widths: [390, 820, 1280], canvas: "the canvas has a phone and a desktop, no tablet", rest: (word, page, w) => w !== 820 || word === String(columns(page)) ? "" : `the panel says ‘${word}’, the page draws ${columns(page)}` })])).toEqual([]); }, T);
