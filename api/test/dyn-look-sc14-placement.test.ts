@@ -138,9 +138,9 @@ it("refuses a dangling join and a fourth member before issuing a PATCH", () => {
 
 // Use the live mappings, including parts with no membership writer.
 const read = (components: Node[]) => (partReadBack({ components }) as { components: Node[] }).components;
-const store = (before: Node[], after: Node[], stale = false) => {
+const store = (before: Node[], after: Node[]) => {
   const edits = partLookEdits({ components: before }, { components: after }, MAP_ROWS, true);
-  return writePartEdits(partWithoutEchoes({ components: before }, { components: after }, MAP_ROWS, true, stale), edits).components as Node[];
+  return writePartEdits(partWithoutEchoes({ components: before }, { components: after }), edits).components as Node[];
 };
 
 it("reads and releases stored joins even when the departing part has no row mapping", () => {
@@ -161,7 +161,6 @@ it("reads and releases stored joins even when the departing part has no row mapp
     const split = read(rest);
     delete split[0]!.layout;
     const pair = store(rest, split), view = read(pair);
-    expect(store(pair, split, true)).toEqual(pair);
     expect(choices(pair)[1]).toBe(join);
     expect(view[1]!.layout?.row).toBeTruthy();
     expect(view[2]!.layout?.row).toBe(view[1]!.layout?.row);
@@ -201,29 +200,6 @@ it("replays the same draft after a lost response to leaving a stored pair", () =
   expect(saved[0]!.look).toBeUndefined();
   expect(clean(saved)).toBe(true);
   expect(store(saved, draft)).toEqual(saved);
-});
-
-it("accepts an omitted own on retry while retaining differences in text and joins", () => {
-  const triple: Node[] = [
-    { type: "TextBlock", question_id: "a", props: { role: "body" }, look: { slot: { [key]: keep } } },
-    { ...part("mail"), type: "EmailInputQuestion", look: { slot: { [key]: keep } } },
-    { type: "TextBlock", question_id: "b", props: { role: "body" } },
-  ];
-  const draft = read(triple);
-  for (const member of draft) delete member.layout;
-  const saved = store(triple, draft);
-  expect(choices(saved)[0]).toBe("own");
-  expect(store(saved, draft, true)).toEqual(saved);
-  const other = structuredClone(saved); other[2]!.look = { slot: { [key]: "own" } }; expect(store(other, draft, true)).toEqual(other);
-  expect(choices(read(other))[2]).toBe("own");
-  expect(choices(read(saved))[2]).toBeUndefined();
-  other[0]!.props!.text = "Other window"; expect(store(other, draft, true)).not.toEqual(other);
-  const changed = structuredClone(saved);
-  changed[0]!.props!.text = "Other window";
-  expect(store(changed, draft, true)).not.toEqual(changed);
-  const joined = structuredClone(saved);
-  joined[0]!.look = { slot: { [key]: yes } };
-  expect(store(joined, draft, true)).not.toEqual(joined);
 });
 
 it("keeps the adjacent survivors of a deletion and restores each original join on unrelated edits", () => {

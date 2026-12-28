@@ -1699,7 +1699,7 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   const sent = typeof raw === "string" ? parseJsonColumn(raw) : raw;
   if (!isRecord(sent)) return;
   const before = parseJsonColumn(existing.content_json), after = partKeptBack(before, sent);
-  const kept = partWithoutEchoes(before, after, undefined, resets, stale);
+  const kept = partWithoutEchoes(before, after, undefined, resets);
   // Restoring a kept preset hides the displayed sides. On a replay, those missing
   // sides are not a reset if the original view has no edits and the entire tree matches.
   const replay = stale && after !== sent && sameJsonValue(kept, before) && !partLookEdits(before, sent, undefined, resets).length;

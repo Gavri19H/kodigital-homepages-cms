@@ -6066,20 +6066,6 @@ ${ENGINE_WAY_SCRIPT}
   }
   function replayWouldLoseDraft(attempt, draft, saved, stored, same) {
     var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
-    // A stale replay can confirm an omitted "own" even when another window set it.
-    // Don't borrow that revision to replace the choice with a new join.
-    if (sent.content_json && draft.content_json !== attempt.form.content_json) {
-      var before = JSON.parse(attempt.form.content_json), after = JSON.parse(draft.content_json);
-      var conflict = false;
-      walkTree(stored.components, 1, function (node) {
-        if (node.look?.slot?.['place.row'] !== 'own') return;
-        var was = findRefIn(before.components, node.question_id, 1, []);
-        if (!was || was.node.look?.slot?.['place.row'] === 'own') return;
-        var next = findRefIn(after.components, node.question_id, 1, []);
-        if (!next || nodeRowId(next.node) !== nodeRowId(was.node)) conflict = true;
-      });
-      if (conflict) return true;
-    }
     var changedElsewhere = Object.keys(savedSectionBody).some(function (key) {
       if (key in sent || same[key]) return false; // The 200 confirms these, including server cleanup.
       if (same[key] === false && !mapPath(key)) return true;

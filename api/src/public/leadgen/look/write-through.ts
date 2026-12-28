@@ -576,7 +576,7 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
 
 /** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). `readBack`: false for a
  *  save that is not the Studio's: a part it sends without any look keeps its fields, or their value would be stored nowhere. */
-export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS, readBack = true, stale = false): Obj {
+export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS, readBack = true): Obj {
   const opened = byQuestion(before);
   const old = groups(before, rows), next = groups(after, rows, true);
   let out: Obj | undefined;
@@ -588,12 +588,6 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
       delete kept.unmatched_presets;
     }
     const run = old.get(node.question_id);
-    // A lost Save can leave a server-written "own" absent from the retry.
-    // Restore only that default for an ungrouped part on both sides of the comparison.
-    if (stale && readBack && was && !run && !next.has(node.question_id) &&
-        roleLooks(was.look, "slot")?.[ROW] === "own" && roleLooks(kept.look, "slot")?.[ROW] === undefined) {
-      kept = { ...kept, look: mergedLooks(kept.look, { slot: { [ROW]: "own" } }) };
-    }
     if (readBack && was && run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
       const layout = { ...kept.layout };
       for (const k of ["row", "mobile"]) {
