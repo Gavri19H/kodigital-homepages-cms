@@ -676,7 +676,6 @@ const script = String.raw`
         out.setAttribute('data-r6p09-save-as', '');
         if (question) {
           p09Button(line, 'Edit').addEventListener('click', function () { p09Select(question.question_id); });
-          p09El(slot, 'small', 'name connectors use · locked on live funnels');
         }
       } else if (use === 'add-part') {
         p09Button(slot, '+ Add part').addEventListener('click', p09AddPart);
