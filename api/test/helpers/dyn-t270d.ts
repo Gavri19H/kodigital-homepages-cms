@@ -31,7 +31,9 @@ export async function find(c: Card, said: string): Promise<{ under: boolean; atS
   await c.save.evaluate((e: any) => e.setAttribute("data-t270d", "save"));
   return page.evaluate(`(() => { ${TOOLS}
     const box=by('box'), save=by('save'), b=rect(box), s=rect(save), said=${q(said)}, name=${q(c.name)};
-    const label=box.labels?.[0]; if (label) (label.contains(box) ? label.firstElementChild && !label.firstElementChild.contains(box) ? label.firstElementChild : label : label).setAttribute('data-t270d','caption');
+    // The caption is a text of its own above the box, no label: the nearest one that stands over it.
+    const over=plain.filter(e=>e!==box && !e.contains(box) && !e.closest('[role=alert],.form-error,button,select') && text(e)!=='*').filter(e=>{const r=rect(e); return r.bottom<=b.top+2 && b.top-r.bottom<=24 && r.left<b.right && r.right>b.left;}).sort((x,y)=>rect(y).bottom-rect(x).bottom)[0];
+    if (over) over.setAttribute('data-t270d','caption');
     const title=plain.filter(e=>text(e).length>3 && (text(e)===name || text(e).endsWith('…') && name.startsWith(text(e).slice(0,-1)))).sort((x,y)=>rect(x).top-rect(y).top)[0];
     if (title && !title.dataset.t270d) title.setAttribute('data-t270d','title');
     const copies = said ? [...document.querySelectorAll('body *')].filter(e => !e.matches('script,style,option') && drawn(e) && text(e)===said && ![...e.children].some(k=>text(k)===said)) : [];
@@ -81,8 +83,9 @@ export async function measureCard(c: Card, said: string, size: Size): Promise<Fi
     if (!box.matches('input[type=text],input[type=number],input:not([type])') || s.backgroundColor!=='rgb(255, 255, 255)' || h>44) say('Controls',${q(BOX)}+' is '+box.tagName+' '+box.type+' '+s.backgroundColor+' '+h+' px high instead of one white text box on one line');
     if (box.scrollWidth>box.clientWidth+1) say('Controls','the amount is cut in its box');
     for (const one of [${q(BOX)},'Price currency','Click link']) if (!captions(one).length) say('Minimal','the common setting '+one+' does not stand open');
-    const called=(box.labels?.[0]?.textContent||box.getAttribute('aria-label')||'').trim();
+    const called=(by('caption')?.textContent||'').trim();
     if (!called.toLowerCase().startsWith(${q(BOX.toLowerCase())})) say('Clear','the line speaks of '+${q(BOX)}+', the box is called '+(called||'nothing'));
+    const heard=(box.labels?.[0]?.textContent||box.getAttribute('aria-label')||'').trim(); if (!heard.toLowerCase().startsWith(${q(BOX.toLowerCase())})) say('Clear','a screen reader calls the box '+(heard||'nothing'));
     for (const e of plain.filter(e=>!e.closest('button,select') && text(e) && text(e)!=='*' && (e.closest('[role=alert],.form-error') || isRed(e)))) if (text(e)!==said) say('Words','other words of refusal stand there: '+text(e).slice(0,160));
     const body=text(document.body), odd=body.match(/could not save[^.]*\\.?|validation failed|static_bid_value.{0,40}|must be a positive number/i);
     if (odd) say('Words','the page says '+odd[0]);
@@ -116,7 +119,7 @@ export async function measureCard(c: Card, said: string, size: Size): Promise<Fi
   // Only now anything is scrolled.
   for (const [which, what] of [["box", "the box"], ["caption", "the box's name"], ["save", "SAVE"], ["title", "the offer's name"], ...lines.map(([w, where]) => [w, "the line " + where] as const)] as const) {
     const it = mark(page, which);
-    if (!await it.count()) continue;
+    if (!await it.count()) { if (which === "caption" || which === "title" && c.name) found.push({ rule: "Look", says: `${what} is not there` }); continue; }
     await middle(it);
     const cut = await why(it);
     if (cut) found.push({ rule: "Look", says: `${what} is not whole: ${cut}` });
@@ -129,16 +132,16 @@ const IN = `const by=n=>document.querySelector('[data-t270d='+n+']'), box=by('bo
   const hard=(e,k,v)=>{const s=e.getAttribute('style'); undo.push(()=>s===null?e.removeAttribute('style'):e.setAttribute('style',s)); e.style.setProperty(k,v,'important');};
   const all=(e,o)=>{for (const k in o) hard(e,k,o[k]);}, reword=(e,t)=>{const old=[...e.childNodes]; undo.push(()=>e.replaceChildren(...old)); e.replaceChildren(t);};
   const after=(e,n)=>{e.after(n); undo.push(()=>n.remove());}, top=e=>{const r=document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().top;};
-  const named=n=>[...document.querySelectorAll('label')].find(e=>e.checkVisibility()&&e.textContent.trim().toLowerCase().startsWith(n));`;
+  const named=n=>[...document.querySelectorAll('body *')].find(e=>!e.matches('script,style,option') && e.checkVisibility() && [...e.childNodes].some(c=>c.nodeType===3 && c.data.trim().toLowerCase()===n));`;
 const OUT = "for (const back of (window.__t270dUndo||[]).reverse()) back(); window.__t270dUndo = [];";
 const FAULTS: [rule: string, what: string, says: RegExp, put: string][] = [
   ["Layout", "the line at SAVE hidden", /no line at SAVE/, "hard(by('atsave'),'display','none')"],
-  ["One place", "a second Fixed price (bid)", /stands there 2 times/, "const l=box.labels[0], g=l.contains(box)?l:l.parentElement, n=g.cloneNode(true); n.querySelectorAll('[data-t270d]').forEach(e=>e.removeAttribute('data-t270d')); n.querySelectorAll('[data-t270d-own]').forEach(e=>e.removeAttribute('data-t270d-own')); n.removeAttribute('data-t270d'); after(g,n)"],
+  ["One place", "a second Fixed price (bid)", /stands there 2 times/, "let g=by('caption'); while (!g.contains(box)) g=g.parentElement; const n=g.cloneNode(true); n.querySelectorAll('[data-t270d]').forEach(e=>e.removeAttribute('data-t270d')); n.querySelectorAll('[data-t270d-own]').forEach(e=>e.removeAttribute('data-t270d-own')); n.removeAttribute('data-t270d'); after(g,n)"],
   ["Words", "Could not save at SAVE", /could not save/i, "const e=by('atsave'); reword(e,'Could not save: '+e.textContent)"],
   ["Controls", "the box as a slider", /is INPUT range/, "const t=box.type, v=box.value; undo.push(()=>{box.type=t; box.value=v}); box.type='range'"],
   ["Look", "the line under the box in magenta", /under the box in rgb\(255, 0, 255\)/, "hard(by('under'),'color','#ff00ff')"],
-  ["Minimal", "Price currency in a closed fold", /Price currency does not stand open/, "const l=named('price currency'), d=document.createElement('details'); l.before(d); d.append(l); undo.push(()=>d.replaceWith(l))"],
-  ["Clear", "the box under another name", /the box is called Amount/, "const w=document.createTreeWalker(box.labels[0],4); let n; while ((n=w.nextNode()) && !n.data.trim()); const old=n.data; undo.push(()=>{n.data=old}); n.data='Amount'"],
+  ["Minimal", "Price currency in a closed fold", /Price currency does not stand open/, "let l=named('price currency'); while (!l.querySelector('select')) l=l.parentElement; if (l.contains(box)) throw new Error('its group holds the price box too'); const d=document.createElement('details'); l.before(d); d.append(l); undo.push(()=>d.replaceWith(l))"],
+  ["Clear", "the box under another name", /the box is called Amount/, "const w=document.createTreeWalker(by('caption'),4); let n; while ((n=w.nextNode()) && !n.data.trim()); const old=n.data; undo.push(()=>{n.data=old}); n.data='Amount'"],
   ["Phone and computer", "the line under the box in a narrow column", /under the box stands on/, "all(by('under'),{display:'block',width:'60px','white-space':'normal'})"],
   ["Phone and computer", "SAVE on two lines", /SAVE stands on [2-9] lines/, "all(save,{width:'26px','min-width':'0','max-width':'26px',padding:'0','white-space':'normal','word-break':'break-all'})"],
   ["Layout", "the line at SAVE beside it (at 1280: under it)", /beside it: line|not left of it/, "const e=by('atsave'), s=save.getBoundingClientRect(); all(e,{display:'block',position:'relative',top:(innerWidth<900?s.top-top(e):s.bottom+4-top(e))+'px'})"],
