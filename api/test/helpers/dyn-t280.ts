@@ -21,7 +21,7 @@ const THREE = [
 
 type Edge = { left: number; right: number; top: number; bottom: number };
 export interface Text { words: string; rows: number; high: number; lineHeight: number; size: string; weight: string; colours: string[]; upper: boolean; link: boolean; r: Edge; lost: string }
-export interface Button extends Edge { words: string; pad: string; size: string; weight: string; ground: string; line: string; corners: string; upper: boolean; lost: string }
+export interface Button extends Edge { words: string; pad: string; size: string; weight: string; ground: string; line: string; letters: string[]; corners: string; upper: boolean; lost: string }
 export interface View {
   tab: string; title: Text | null; lines: Text[]; buttons: Button[]; rest: string[]; faint: (Text & { box: string }) | null;
   card: (Edge & { border: string; widths: string; corners: string; inner: Edge; marks: string[]; orange: string[]; cards: number }) | null;
@@ -60,8 +60,9 @@ const VIEW = String.raw`
   if (L[0]) mark(L[0].h, "title"); L.slice(1).forEach((x, i) => { if (x.h !== C && x.h !== L[0].h) mark(x.h, "line" + i); });
   for (const b of mine) mark(b, /^publish/i.test(plain(b)) ? "publish" : /^cancel/i.test(plain(b)) ? "cancel" : "more");
   const button = e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(), upper = css(e, "textTransform") === "uppercase";
+    const sides = ["Top", "Right", "Bottom", "Left"].map(k => num(e, "border" + k + "Width") > 0 && hex(css(e, "border" + k + "Color")) || "missing"), inked = [e, ...e.querySelectorAll("*")].filter(x => [...x.childNodes].some(n => n.nodeType === 3 && n.data.trim()));
     return { ...edge(at(e)), words: upper ? plain(e).toUpperCase() : plain(e), pad: ["Top", "Right", "Bottom", "Left"].map(k => px(num(e, "padding" + k))).join(" "), size: css(e, "fontSize"), weight: css(e, "fontWeight"), ground: hex(css(e, "backgroundColor")),
-      line: num(e, "borderTopWidth") > 0 ? hex(css(e, "borderTopColor")) : "", corners: ["TopLeft", "TopRight", "BottomRight", "BottomLeft"].map(k => px(num(e, "border" + k + "Radius"))).join(" "), upper, lost: lost(at(e), e) || (r.width ? lost(r, e) : "") }; };
+      line: [...new Set(sides)].length === 1 ? sides[0] : sides.join(" "), letters: [...new Set(inked.map(x => hex(css(x, "color"))))], corners: ["TopLeft", "TopRight", "BottomRight", "BottomLeft"].map(k => px(num(e, "border" + k + "Radius"))).join(" "), upper, lost: lost(at(e), e) || (r.width ? lost(r, e) : "") }; };
   const others = read(root, n => { if (C && C.contains(n) || S && S.box.contains(n)) return true; const g = document.createRange(); g.selectNodeContents(n); return !under(g.getBoundingClientRect()); });
   const F = others.find(x => /^save a site/i.test(x.n.map(n => n.data).join("").trim())); if (F) mark(F.h, "faint");
   const things = [...root.querySelectorAll("svg, img, input, select, textarea, hr, canvas, video")].filter(e => seen(e) && under(at(e)) && !(C && C.contains(e)) && !(S && S.box.contains(e)) && !e.closest(BTN)).map(e => "<" + e.tagName.toLowerCase() + ">");
@@ -177,7 +178,10 @@ export function askDesign(v: View, want: string[], foreign: string[]): Finding[]
   const B = v.buttons, ink = { Cancel: "#ffffff", "Publish anyway": "#1b3a5c" } as Record<string, string>;
   for (const b of B) { if (b.pad !== "5 12 5 12") f("Controls", `${b.words} has ${b.pad} inside instead of 5 x 12`); if (b.size !== "11.5px" || b.weight !== "600") f("Look", `${b.words} is ${b.weight} ${b.size} instead of 600 11.5px`);
     if (b.corners !== "7 7 7 7") f("Look", `${b.words} has the corners ${b.corners} instead of 7`); if (ink[b.words] && b.ground !== ink[b.words]) f("Look", `${b.words} is ${b.ground || "without a ground"} instead of ${ink[b.words]}`);
-    if (b.words === "Cancel" && b.line !== "#e4e8ef") f("Look", `the line of Cancel is ${b.line || "missing"} instead of #e4e8ef`); if (b.lost) f("Phone and computer", `${b.words} isn't whole: ${b.lost}`); }
+    if (b.words === "Cancel" && b.line !== "#e4e8ef") f("Look", `the line of Cancel is ${b.line} instead of #e4e8ef`);
+    // Navy to its edge: the same navy on all four sides, or no line at all.
+    if (b.words === "Publish anyway" && b.line !== "#1b3a5c" && b.line !== "missing") f("Look", `the line of Publish anyway is ${b.line} instead of #1b3a5c or none`);
+    if (b.words === "Publish anyway" && b.letters.join() !== "#ffffff") f("Look", `the letters of Publish anyway are ${b.letters.join(", ") || "without a colour"} instead of #ffffff`); if (b.lost) f("Phone and computer", `${b.words} isn't whole: ${b.lost}`); }
   if (B.length > 1) { const [a, b] = B.slice(-2) as [Button, Button]; if (!near(b.left - a.right, 6)) f("Controls", `the buttons stand ${Math.round((b.left - a.right) * 10) / 10} px apart instead of 6`); if (!near(a.top, b.top, 1) || !near(a.bottom, b.bottom, 1)) f("Phone and computer", `the buttons aren't in one row: ${a.top}-${a.bottom}, ${b.top}-${b.bottom}`); }
   if (B.length && all.length && Math.min(...B.map(b => b.top)) < Math.max(...all.map(l => l.r.bottom)) - 1) f("Controls", "the buttons don't stand under the lines");
   if (c.bottom > v.high) f("Minimal", `the question ends at ${c.bottom}, the window at ${v.high}`);
@@ -204,6 +208,7 @@ export const HANDS = `const Q = n => document.querySelector('[data-t280="' + n +
   const add = (where, how, tag, text) => { if (!where) throw new Error("nothing to stand beside"); const e = make(tag, "", text); where[how](e); UNDO.push(() => e.remove()); };
   const last = L[L.length - 1], address = C && (nodes(C).find(n => /https:/.test(n.data)) || nodes(C)[1]);`;
 export type Fault = [rule: Rule, what: string, code: string];
+const LIGHT = "a light line round Publish anyway";
 export const ASK_FAULTS: Fault[] = [
   ["Funnel editor", "the tab Logic hidden", `put(five().tabs[2], { display: "none" })`],
   ["Words", "a line missing", `put(last, { display: "none" })`],
@@ -222,6 +227,7 @@ export const ASK_FAULTS: Fault[] = [
   ["Look", "a round mark in front of a line", `const e = make("i", "display:inline-block;width:6px;height:6px;border-radius:50%;background:#1b3a5c"); last.prepend(e); UNDO.push(() => e.remove())`],
   ["Look", "a line 14/22 in grey", `paint(last, { "font-size": "14px", "line-height": "22px", color: "#888888" })`],
   ["Look", "Publish anyway green, corners 2", `put(PU, { "background-color": "#1a7f37", "border-radius": "2px" })`],
+  ["Look", LIGHT, `put(PU, { border: "1px solid #e4e8ef" })`],
   ["Minimal", "the card 3000 px further down", `by(C, 0, 3000)`],
   ["Clear", "a title that doesn't say what goes live", `say(nodes(H)[0], () => "Sure?")`],
   ["Phone and computer", "a line that runs out of the card", `put(last, { "white-space": "nowrap", width: "max-content", "max-width": "none", "padding-left": "1300px" })`],
@@ -252,7 +258,9 @@ export async function plantAll(t: Trial, screen: string, faults: Fault[], look: 
     let red: Finding | undefined, broke = ""; const ORDER = /^the buttons from left to right/;
     try { await view(t); await run(p, `{ ${HANDS} ${code}; } return true;`); await settle(p); const now = look(await view(t)); red = now.find(f => f.rule === rule && !clean.some(c => c.rule === rule && c.says === f.says));
       // Where they stand the wrong way round already (the version before), changing them over makes them right: the measure must see that.
-      const wrong = clean.find(c => ORDER.test(c.says)); if (what === "the buttons changed over" && wrong) red = now.some(f => ORDER.test(f.says)) ? undefined : { rule, says: `${wrong.says} (so the page had it; changed over, the finding was gone)` }; } catch (e) { broke = String(e).split("\n")[0]!.slice(0, 200); }
+      const wrong = clean.find(c => ORDER.test(c.says)); if (what === "the buttons changed over" && wrong) red = now.some(f => ORDER.test(f.says)) ? undefined : { rule, says: `${wrong.says} (so the page had it; changed over, the finding was gone)` };
+      // The light line: only its own finding counts. Where the version before has that very line already, planting it changes nothing: that is said.
+      if (what === LIGHT) { const L = now.find(f => /^the line of Publish anyway is #e4e8ef /.test(f.says)); red = L && { rule: L.rule, says: L.says + (clean.some(c => c.says === L.says) ? " (so the page had it already)" : "") }; } } catch (e) { broke = String(e).split("\n")[0]!.slice(0, 200); }
     await run(p, "return undo()").catch(e => { broke += " undo: " + String(e).slice(0, 120); }); await settle(p);
     if (red) { noteRed(rule, screen, t.width, what, red.says); print(t, `${screen}, planted: ${what}`, `${rule} | red: ${red.says}`.slice(0, 300)); }
     else { t.faults.push(`${rule} ${screen} ${t.width} doesn't see: ${what}${broke && "; " + broke}`); print(t, `${screen}, planted: ${what}`, `${rule} | NOT SEEN ${broke}`); }
