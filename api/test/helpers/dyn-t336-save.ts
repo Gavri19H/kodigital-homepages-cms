@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { editor } from "./t41-stage";
 import { world, type Obj } from "./dyn-t226-page";
+import { settle } from "./dyn-t247-pieces";
 import { carrier, setup } from "./dyn-t309-table";
 import { IconRow, node } from "./dyn-t333";
 
@@ -50,7 +51,8 @@ export async function both(id: string, screen: typeof screens[number], run: (r: 
           offer.price_lists = [{ key: "summer", name: "Summer", kind: "sale",
             items: ["plan_a", "plan_b"].map(product => ({ product, price_cents: 700, provider_ref: "coupon_" + product })) }];
           props.source = { offer: (await w.s.send("POST", "/dyn/l8/offers", offer)).id };
-          Object.assign(props.show, { summary: true, payment: false });
+          // With payment hidden the editor maps this same Checkout node to Plan cards.
+          Object.assign(props.show, { summary: true, payment: true });
           props.show_save_line = true;
           delete props.summary_look.discount_save_colour;
         }
@@ -71,6 +73,23 @@ export async function both(id: string, screen: typeof screens[number], run: (r: 
 export class ColourRow extends IconRow {
   override get controlId() { return `part-${this.part}/style/${this.setting.slug}`; }
   get isNumber() { return this.part === "number"; }
+  async outlineRow() {
+    const row = this.p.locator(`[data-outline-qid="${this.f.q}"] [data-outline-row="part"]`);
+    await row.waitFor({ state: "attached" });
+    const layers = this.p.locator('[data-rail-tab="layers"]:visible').first();
+    if (this.size === 390 || !await row.isVisible()) await layers.click();
+    await row.waitFor({ state: "visible" });
+    await settle(this.p);
+    return row;
+  }
+  override async open() {
+    if (this.part === "checkout") {
+      const row = await this.outlineRow();
+      await row.click();
+      await this.entryBox.waitFor({ state: "visible" });
+    }
+    await super.open();
+  }
   get key() { return this.isNumber ? "unit_colour" : "discount_save_colour"; }
   ink(c: Obj) { return (this.isNumber ? c.props?.dyn?.field_appearance : c.props?.summary_look)?.[this.key]; }
   record() {

@@ -30,8 +30,7 @@ const number: Sample = p => {
   };
 };
 const pictures: Sample = p => {
-  p.dyn.answer_style = { look: "photo_band", picked: "outline" };
-  delete p.dyn.answer_motion;
+  p.dyn.answer_style = { look: "photo_band" };
 };
 const slider: Sample = p => { delete p.dyn.slider_look; }; // Keep the number in sight even at rest.
 const cycle: Sample = p => {
@@ -120,10 +119,16 @@ function set(o: Obj, path: string, value?: string) {
 function sample(c: Colour, body: Obj, old?: string) {
   const part = node(body), p = part.props;
   c.sample(p);
+  if (c.part === "picture-answers") {
+    // The fixture's wash clears the selected title background and conflicts with Outline.
+    delete p.selected_marker;
+    delete p.dyn.answer_motion;
+    if (themeSetting(c)) delete p.dyn.answer_style;
+    else if (c.path === answer + "picked_colour") p.dyn.answer_style.picked = "outline";
+  }
   // The script-free canvas paints the authored default. The visitor will choose the other answer.
   if (c.press) {
     p.defaultValue = c.part === "multi-select" ? [part.choices[0].value] : part.choices[0].value;
-    if (themeSetting(c)) delete p.dyn.answer_style;
   }
   if (!themeSetting(c)) set(part, c.path, old);
   if (!old) return;
@@ -211,6 +216,9 @@ class Report {
   wrong: string[] = [];
   constructor(readonly c: Colour) {}
   log(step: string, where: string, want: unknown, saw: unknown, why = "") {
+    // A probe can fail even in FIND336, when there is no expected colour to compare.
+    if (saw && typeof saw === "object" && "problems" in saw && Array.isArray(saw.problems) && saw.problems.length)
+      why = [saw.problems.join(", ") || "paint probe failed", why].filter(Boolean).join(", ");
     const line = ["T336", this.c.id, step, where, want, saw, why ? "WRONG: " + why : "ok"].map(show).join(" | ");
     say(line);
     if (why) this.wrong.push(line);
@@ -232,6 +240,24 @@ const cssOf = (v: string) => v === own ? OWN.drawn : themeRGB[v]!;
 const clean = "default";
 const find = process.env.FIND336 === "1";
 
+// A transition can start on the next style flush, including on the answer just deselected.
+export async function stablePaint<T>(at: Frame | Page, read: () => Promise<T>, ready = (_: T) => true): Promise<T> {
+  const end = Date.now() + 1800;
+  let previous: string | undefined;
+  for (;;) {
+    await at.evaluate(`(()=>{
+      for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+    })()`);
+    const result = await read();
+    const current = JSON.stringify(result);
+    const expired = Date.now() >= end;
+    if (previous === current && (ready(result) || expired)) return result;
+    if (expired) throw new Error("Paint did not settle: " + previous + " then " + current);
+    previous = current;
+    await at.waitForTimeout(80);
+  }
+}
+
 async function readPaint(at: Frame | Page, c: Colour, q: string, visitor: boolean): Promise<Paint> {
   if (visitor && c.press && !find) {
     const grid = at.locator('[data-question-id="' + q + '"]');
@@ -244,15 +270,7 @@ async function readPaint(at: Frame | Page, c: Colour, q: string, visitor: boolea
   }
   const script = probe(c, q, visitor && !find);
   // Visitor packs (offers, charts, units) can finish mounting after the section itself.
-  const end = Date.now() + 1800;
-  for (;;) {
-    await at.evaluate(`(()=>{
-      for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
-    })()`);
-    const result = await at.evaluate(script) as Paint;
-    if (!result.problems.length || Date.now() >= end) return result;
-    await at.waitForTimeout(80);
-  }
+  return stablePaint(at, () => at.evaluate(script) as Promise<Paint>, result => !result.problems.length);
 }
 
 class ColourRow extends IconRow {
@@ -328,12 +346,28 @@ class ColourRow extends IconRow {
     return this.checkPanel(step + " " + width, value);
   }
   async history(action: "undo" | "redo", value: string) {
-    await this.report.try(action, "panel", value, async () => {
-      const button = this.p.locator('[data-studio-act="' + action + '"]').filter({ visible: true }).first();
-      await button.click({ timeout: 1700 });
-      await settle(this.p);
+    const where = "panel " + this.size;
+    const pressed = await this.report.try(action, where, value, async () => {
+      const menu = this.p.locator('[data-studio-topbar] details.builder-context');
+      const toggle = menu.locator('summary[title="More actions"]');
+      const button = menu.locator('[data-studio-act="' + action + '"]');
+      if (await menu.getAttribute("open") === null) await toggle.click();
+      try {
+        await button.waitFor({ state: "visible" });
+        if (await button.isDisabled()) {
+          const name = action === "undo" ? "Undo" : "Redo";
+          this.report.log(action, where, "enabled", "disabled", name + " is disabled");
+          return false;
+        }
+        await button.click();
+        return true;
+      } finally {
+        if (await menu.getAttribute("open") !== null) await toggle.click();
+        await settle(this.p);
+      }
     });
-    return this.checkPanel(action, value);
+    const matches = await this.checkPanel(action, value);
+    return pressed && matches;
   }
 
   storedBody(): Obj {
@@ -396,7 +430,7 @@ class ColourRow extends IconRow {
     const actual = await readPaint(at, this.c, this.f.q, where.startsWith("visitor"));
     const old = this.before.get(where);
     let want: unknown = this.c.selector + " " + this.c.property;
-    const problems = [...actual.problems];
+    const problems: string[] = [];
     if (!this.expected) {
       this.before.set(where, actual);
     } else if (this.expected === clean) {

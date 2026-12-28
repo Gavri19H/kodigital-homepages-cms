@@ -4,6 +4,7 @@ import { editor, visitor, type Frame, type Page } from "./helpers/t41-stage";
 import { phone, type Obj } from "./helpers/dyn-t226-page";
 import { answers, gone, line, pressAndHear, settle, stands } from "./helpers/dyn-t247-pieces";
 import { OWN, pick, picked } from "./helpers/dyn-t333";
+import { stablePaint } from "./helpers/dyn-t336";
 import { both, ColourRow, screens, type Report } from "./helpers/dyn-t336-save";
 
 const refused = "Not saved. Try again.", lost = "Save not confirmed. Try again.";
@@ -38,7 +39,7 @@ async function paint(r: ColourRow, log: Report, step: string, at: Page | Frame, 
   const first = at.locator(targets[0]!).filter({ visible: true });
   await first.nth(count - 1).waitFor({ timeout: 4500 }).catch(() => {});
   for (const css of targets) {
-    const drawn = await at.locator(css).evaluateAll((nodes: any[]) => {
+    const drawn = await stablePaint(at, () => at.locator(css).evaluateAll((nodes: any[]) => {
       const hosts = new Set();
       return nodes.filter(e => {
         const rect = e.getBoundingClientRect();
@@ -48,7 +49,7 @@ async function paint(r: ColourRow, log: Report, step: string, at: Page | Frame, 
         hosts.add(host);
         return { text: e.innerText.trim(), colour: e.ownerDocument.defaultView.getComputedStyle(e).color, part: hosts.size };
       });
-    });
+    }));
     log.check(step + " " + css, where, count + " drawn in " + OWN.drawn, drawn,
       drawn.length === count && drawn.every((e, i) => e.part === i + 1 && e.colour === OWN.drawn),
       drawn.length ? "wrong number or colour of labels" : "nothing of it is drawn");
@@ -196,10 +197,18 @@ async function copies(r: ColourRow, log: Report) {
     log.check(step + " colours", "store", [OWN.own, OWN.own], rows.map(c => r.ink(c)));
   };
   await log.tryStep("Duplicate", "panel", async () => {
-    const menu = p.locator(`[data-outline-qid="${f.q}"] summary[aria-label="Part actions"]`);
-    if (!await menu.isVisible()) await p.locator('[data-rail-tab="layers"]:visible').first().click();
+    const row = await r.outlineRow();
+    const part = p.locator(`[data-outline-qid="${f.q}"]`);
+    const menu = part.locator('summary[aria-label="Part actions"]');
+    if (!await menu.isVisible()) await row.click();
+    // A scroll outside Part actions closes it. Finish the trip up from the phone before opening it.
+    await menu.scrollIntoViewIfNeeded();
+    await settle(p);
+    const duplicate = part.locator('[data-outline-act="duplicate"]');
     await menu.click();
-    await p.locator('[data-outline-act="duplicate"]:visible').click();
+    await settle(p);
+    if (!await duplicate.isVisible()) await menu.click();
+    await duplicate.click();
     await settle(p);
     const n = r.replies.asked.length;
     await press(r);

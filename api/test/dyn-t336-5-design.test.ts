@@ -58,6 +58,8 @@ async function layout(r: ColourRow): Promise<string[]> {
   });
 }
 
+const canvasTarget = (r: ColourRow) => r.isNumber ? ".l2-unit-label" : "[data-l9-preview-part=summary], [data-l9-summary]";
+
 async function canvas(r: ColourRow): Promise<string[]> {
   return r.p.locator(phone).evaluate((f: any, target) => {
     const d = f.contentDocument, bad: string[] = [];
@@ -76,7 +78,7 @@ async function canvas(r: ColourRow): Promise<string[]> {
       }
     }
     return bad;
-  }, r.isNumber ? ".l2-unit-label" : "[data-l9-preview-part=summary], [data-l9-summary]");
+  }, canvasTarget(r));
 }
 
 async function onePlace(r: ColourRow) {
@@ -98,7 +100,7 @@ async function trial(r: ColourRow, log: Report, rule: string, what: string, read
       await put();
       await settle(r.p);
       const after = await read();
-      const red = after.find(s => !before.includes(s));
+      const red = after.find(s => !before.includes(s) && (rule !== "Canvas" || s.startsWith("Part name covers ")));
       log.check(rule + " plant " + what, where, "new finding", red ?? after, !!red, "planted fault missed");
       if (red) noteBreak(rule, log.id + " " + log.width + " " + what, red);
     } finally {
@@ -147,8 +149,15 @@ async function design(r: ColourRow, log: Report, screen: string) {
     duplicate.id = "t336-plant"; duplicate.removeAttribute("data-t336-focus"); e.after(duplicate);
   }), remove);
   await toTop(p.locator(panel));
-  await trial(r, log, "Layout", "move settings over canvas", () => layout(r),
-    style(panel + "{transform:translate(" + (log.width === 390 ? "0,-180px" : "-180px,0") + ")!important}"), remove);
+  await trial(r, log, "Layout", "move settings over canvas", () => layout(r), async () => {
+    // The phone is centred in the desk. On desktop the empty margin alone can exceed 180 px.
+    const mid = await p.locator(".studio-cell-canvas:visible").first().boundingBox();
+    const right = await p.locator(panel + ":visible").first().boundingBox();
+    if (!mid || !right) throw new Error("missing canvas or settings");
+    const dx = mid.x + (mid.width - right.width) / 2 - right.x;
+    const dy = mid.y - right.y;
+    await style(panel + `{transform:translate(${dx}px,${dy}px)!important;z-index:9999!important}`)();
+  }, remove);
   await trial(r, log, "Funnel editor", "hide Save", async () => {
     const missing: string[] = [];
     for (const s of [".studio-back", "#lg-section-name", "[data-preview-show]", "#lg-section-save"]) {
@@ -157,21 +166,18 @@ async function design(r: ColourRow, log: Report, screen: string) {
     return missing;
   }, style("#lg-section-save{display:none!important}"), remove);
 
-  await trial(r, log, "Canvas", "part name over words", () => canvas(r), () => p.locator(phone).evaluate((frame: any) => {
-    const d = frame.contentDocument, walk = d.createTreeWalker(d.body, 4), range = d.createRange();
-    for (let n; (n = walk.nextNode());) {
-      if (!n.data.trim() || !n.parentElement.checkVisibility() || n.parentElement.closest("style,script,[data-lg-editor-only],[data-canvas-name]")) continue;
-      range.selectNodeContents(n);
-      const rect = range.getBoundingClientRect();
-      if (!rect.width || !rect.height) continue;
-      const tag = d.createElement("div");
-      tag.id = "t336-cover"; tag.setAttribute("data-canvas-name", ""); tag.textContent = "Part name";
-      tag.style.cssText = "position:fixed!important;z-index:999999!important;left:" + rect.left + "px;top:" + rect.top + "px;background:white";
-      d.body.appendChild(tag);
-      return;
-    }
-    throw new Error("no words to cover");
-  }), () => p.locator(phone).evaluate((frame: any) => frame.contentDocument.getElementById("t336-cover")?.remove()));
+  await trial(r, log, "Canvas", "part name over words", () => canvas(r), () => p.locator(phone).evaluate((frame: any, target) => {
+    const d = frame.contentDocument;
+    const part = [...d.querySelectorAll(target)].find(e => e.checkVisibility() && e.getBoundingClientRect().height);
+    if (!part) throw new Error("no part to cover");
+    part.scrollIntoView({ block: "center", behavior: "instant" });
+    const tag = d.createElement("div");
+    tag.id = "t336-cover"; tag.setAttribute("data-canvas-name", ""); tag.textContent = "Part name";
+    // Studio normally hides name tags and removes their visible flag as the phone scrolls.
+    tag.style.cssText = "position:fixed!important;inset:0!important;width:auto!important;max-width:none!important;" +
+      "visibility:visible!important;opacity:1!important;z-index:2147483647!important;background:#1B3A5C;color:white";
+    d.body.appendChild(tag);
+  }, canvasTarget(r)), () => p.locator(phone).evaluate((frame: any) => frame.contentDocument.getElementById("t336-cover")?.remove()));
 }
 
 for (const screen of screens) {
