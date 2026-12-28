@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../../../save-fetch";
 import { embedFn } from "../../../embed-fn";
 import { rulePatch } from "../../../../../public/leadgen/dynamic/r6-p16/rule-edit";
 
@@ -78,12 +79,50 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   form.addEventListener('input',change);
   form.addEventListener('change',change);
   form.addEventListener('lg:rules-builder-change',function () { identifyConditions(); refresh(); });
+  // Sent, and no answer came: the next press reads the rule first.
+  var sent = null;
+  function done(publicId) {
+    if (!publicId) { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
+    var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
+    savedUrl.searchParams.delete('inspector');
+    savedUrl.searchParams.set('rule', publicId);
+    ${panel ? "navigate" : "window.location.replace"}(savedUrl.pathname + savedUrl.search);
+  }
+  function say(text) { status.textContent = text; busy = false; form.inert = false; }
+  function lost() { say('Save not confirmed. Try again.'); }
   function write(method, body) {
     if (busy) return;
+    if (!sent || !id) { send(method, body); return; }
     busy = true; form.inert = true; status.textContent = 'Saving…';
+    fetch(url, {credentials:'same-origin', cache:'no-store'}).then(function (reply) {
+      if (!reply.ok) throw new Error('not read');
+      return reply.json();
+    }).then(function (list) {
+      var before = sent, item = list.items.find(function (one) { return one.public_id === id; });
+      if (!item && before.method === 'DELETE') { done(); return; }
+      if (item && item.etag !== saved.etag && before.method === 'PATCH') {
+        var ours = Object.keys(saved).every(function (key) {
+          if (['etag','updated_at','conditions_hash'].includes(key)) return true;
+          return JSON.stringify(item[key]) === JSON.stringify(key in before.body ? before.body[key] : saved[key]);
+        });
+        if (ours) {
+          if (method === 'PATCH' && JSON.stringify(body) === JSON.stringify(before.body)) { done(id); return; }
+          saved.etag = item.etag;
+        }
+      }
+      busy = false; send(method, body);
+    }).catch(lost);
+  }
+  function send(method, body) {
+    busy = true; form.inert = true; status.textContent = 'Saving…';
+    sent = {method:method, body:body};
+    var answer = 0, headers = {'Content-Type':'application/json'};
+    if (id && saved.etag) headers['If-Match'] = saved.etag;
     fetch(url + (id ? '/' + encodeURIComponent(id) : ''), {method:method, credentials:'same-origin',
-      headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)})
+      headers:headers, body:body === undefined ? undefined : JSON.stringify(body)})
       .then(async function (reply) {
+        answer = reply.status;
+        if (method === 'DELETE' && answer === 404) { done(); return; }
         var result = await reply.json();
         if (!reply.ok) {
           Object.entries(result.fields || {}).forEach(function (entry) {
@@ -93,14 +132,14 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
             var message=document.createElement('p'); message.className='p16-error'; message.textContent=entry[1];
             control.closest('.form-group').appendChild(message);
           });
-          throw new Error(Object.values(result.fields || {}).join(' ') || result.error || 'Could not save the rule.');
+          throw new Error('refused');
         }
-        if (method === 'DELETE') { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
-        var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
-        savedUrl.searchParams.delete('inspector');
-        savedUrl.searchParams.set('rule', result.public_id);
-        ${panel ? "navigate" : "window.location.replace"}(savedUrl.pathname + savedUrl.search);
-      }).catch(function (error) { status.textContent = error.message; busy = false; form.inert = false; });
+        done(method === 'DELETE' ? '' : result.public_id);
+      }).catch(function () {
+        if (answer < 400 || answer >= 500) { lost(); return; }
+        sent = null;
+        say(answer === 412 ? '${CHANGED_ELSEWHERE}' : 'Not saved. Try again.');
+      });
   }
   form.addEventListener('submit',function (event) {
     event.preventDefault();
