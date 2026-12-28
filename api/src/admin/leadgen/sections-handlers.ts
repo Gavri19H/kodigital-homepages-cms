@@ -4646,7 +4646,6 @@ export const funnelDrawsLooks = (db: D1Database, cache: KVNamespace, funnelPubli
  *  canvas first paint decides with them (ui-sections.ts). */
 export async function funnelPageEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<{
   config: LeadgenPublicConfig | null; themeDyn?: Record<string, unknown> | null; framePacks: number; marker?: boolean;
-  tokens?: EffectiveTokens;
 } | null> {
   // Slice 3.1e: decided over the version the page serves (resolver.ts getControlVariantForFunnel), so that version's
   // own theme_id, frame_template_id and design count as they do on the page.
@@ -4658,8 +4657,7 @@ export async function funnelPageEngine(db: D1Database, cache: KVNamespace, funne
   if (result.kind !== "ok") return null;
   const frame = result.frame;
   const framePacks = registeredFrameProgressStyle(frame.composition?.frame.progress?.style)?.packs ?? [];
-  return { config: frame.liveConfig ?? null, themeDyn: frame.themeRecord?.dyn, framePacks: framePacks.length, marker: frame.engineMarker,
-    tokens: frame.composition?.effectiveTokens };
+  return { config: frame.liveConfig ?? null, themeDyn: frame.themeRecord?.dyn, framePacks: framePacks.length, marker: frame.engineMarker };
 }
 
 export async function funnelEngineHandler(c: AdminContext): Promise<Response> {

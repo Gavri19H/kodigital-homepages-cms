@@ -25,7 +25,7 @@ import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
 import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/precedence";
 import { rowDestinations } from "../../../public/leadgen/look/binding-fields";
-import { rowFor, sameSize } from "../../../public/leadgen/look/project";
+import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { keptPresets, partReadBack } from "../../../public/leadgen/look/write-through";
@@ -252,12 +252,6 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
       ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
     });
-  }
-  // T320.2: an older exact size without a look value is still the number drawn: its box shows it.
-  if (scope === "part" && typeof role === "string" && isObj(reply["values"])) for (const r of partRows) {
-    const key = r.draws?.[0], old = (r.binding?.path ?? "").split(".").reduce<unknown>((v, k) => isObj(v) ? v[k] : undefined, isObj(current) ? current["node"] : undefined);
-    if (!key || r.role !== role || r.binding.valueMap?.length || typeof old !== "number" || reply["values"][key] != null || !partRows.some(name => sameSize(name, r))) continue;
-    reply["values"][key] = key === "size.height" ? old + "px" : old;
   }
   if (changes !== undefined) {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);

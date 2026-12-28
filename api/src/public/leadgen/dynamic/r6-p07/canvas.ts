@@ -297,12 +297,6 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       });
       deck(host, reviews, dyn.show_as);
     }
-    // The visitor's pack (l1/client/inputs-slider.ts) scales the theme's own rail; the frame runs no pack.
-    var thickness = dyn.slider_look && dyn.slider_look.track_thickness;
-    var rail = thickness === "thin" || thickness === "thick" ? host.querySelector(".lg-range-track") : null;
-    var view = doc.defaultView;
-    var railHeight = rail && view && view.getComputedStyle ? parseFloat(view.getComputedStyle(rail).getPropertyValue("height")) : 0;
-    if (rail && railHeight) style(rail, "height:" + railHeight * (thickness === "thin" ? .5 : 2) + "px!important");
     if (["GridContainer", "Columns", "CardPanel", "Stack"].indexOf(node.type || "") === -1) return;
     if (preview.timer === node.question_id) sampleText(node);
     var box = host;
@@ -412,15 +406,8 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (show && show.mode === "collapsible" && dyn.display_details) {
       var size: Record<string, string> = { small: ".875rem", medium: "1rem", large: "1.25rem" };
       var details = dyn.display_details;
-      var titles = '[data-component-type="TextBlock"],[data-component-type="QuestionHeadline"],[data-component-type="Subheadline"]';
-      // Titles and answers that stand straight in the list, without item wrappers, fold as one item on the
-      // visitor's page (l3/client/collapsible.ts): its title is the first text part itself.
-      var inside = slots.some(function (slot) { return !!slot.querySelector(titles); });
-      var own = inside || slots.length < 2 ? undefined : slots.find(function (slot) {
-        return ["TextBlock", "QuestionHeadline", "Subheadline"].indexOf(slot.getAttribute("data-component-type") || "") !== -1;
-      });
       slots.forEach(function (slot, i) {
-        var title = slot === own ? slot : slot.querySelector(titles);
+        var title = slot.querySelector('[data-component-type="TextBlock"],[data-component-type="QuestionHeadline"],[data-component-type="Subheadline"]');
         if (title && details.title_size_px) style(title, "font-size:var(--lg-fold-title-size)!important");
         else if (title && size[details.title_size]) style(title, "font-size:" + size[details.title_size] + "!important");
         if (title && details.title_weight) style(title, "font-weight:var(--lg-fold-title-weight)!important");

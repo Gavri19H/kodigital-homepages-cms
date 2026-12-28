@@ -3,11 +3,11 @@
 const ANSWER_ID = /^(components\[\d+\](?:\.children\[\d+\])*)\.choices\[(\d+)\]\.analytics_id$/;
 
 type Row = Record<string, unknown>;
-export const isRow = (value: unknown): value is Row => typeof value === "object" && value !== null && !Array.isArray(value);
+const isRow = (value: unknown): value is Row => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown) => String(value ?? "");
 const idOf = (answer: Row) => typeof answer.analytics_id === "string" ? answer.analytics_id.trim() : "";
 
-export function partsIn(nodes: unknown, base = "components"): { path: string; node: Row }[] {
+function partsIn(nodes: unknown, base = "components"): { path: string; node: Row }[] {
   return Array.isArray(nodes) ? nodes.flatMap((node, i) => isRow(node)
     ? [{ path: `${base}[${i}]`, node }, ...partsIn(node.children, `${base}[${i}].children`)] : []) : [];
 }
