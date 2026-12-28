@@ -787,7 +787,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     function alone() {
       var sent = Object.assign({}, body, { read: {} });
       // Another way to get the price can end "send the lead only" in the same write.
-      var written = 'bid_source' in body || 'calls_provider_api' in body ? keys.concat('send_only_json') : keys;
+      var written = 'bid_source' in body || 'calls_provider_api' in body ? keys : keys;
       written.forEach(function (key) { sent.read[key] = offerRead && offerRead[key] !== undefined ? offerRead[key] : null; });
       return sent;
     }
