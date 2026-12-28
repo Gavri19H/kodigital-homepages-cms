@@ -207,7 +207,11 @@ function pushButtonStyleRules(
       rule(`${scope} .lg-continue[data-btn-fill="outline"],${scope} .lg-auto-advance[data-btn-fill="outline"]`, {
         background: "transparent",
         color: color.primary,
+        "--lg-outline-ink": color.primary,
         border: `2px solid ${color.primary}`,
+      }),
+      rule(`${scope} .lg-continue[data-btn-fill="outline"][data-loading="true"] .lg-btn-spinner`, {
+        "border-color": "transparent currentColor currentColor",
       }),
       rule(`${scope} .lg-answer-group[data-btn-fill="outline"] .lg-btn-answer`, {
         "border-width": "2px",

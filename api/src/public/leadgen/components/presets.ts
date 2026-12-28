@@ -4763,6 +4763,22 @@ function withButtonHeight(node: LeadgenComponentNode, html: string, design: Defa
   return withPartHeight(node, html);
 }
 
+function advanceButtonColor(
+  node: LeadgenComponentNode,
+  design: DefaultFunnelDesign,
+  ctx?: LeadgenSectionRenderCtx,
+): string {
+  const chosen = ovColor(node, "buttonText", design, ctx) ??
+    sectionRoleValue(design, ctx, "button_primary_text");
+  if (chosen !== undefined) return chosen;
+  const ink = design.primaryButton.color;
+  // L4 removes data-btn-fill for a button's own look. Its Filled look
+  // copies this inline value and needs the original ink as the fallback.
+  return readButtonStyle(design)?.fill === "outline" && !("buttonTextChosen" in design)
+    ? `var(--lg-outline-ink,${ink})`
+    : ink;
+}
+
 export function renderContinueButton(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -4783,10 +4799,7 @@ export function renderContinueButton(
   const bgOverride =
     ovColor(node, "buttonBackground", design, ctx) ??
     sectionRoleValue(design, ctx, "button_primary_bg");
-  const fg =
-    ovColor(node, "buttonText", design, ctx) ??
-    sectionRoleValue(design, ctx, "button_primary_text") ??
-    design.primaryButton.color;
+  const fg = advanceButtonColor(node, design, ctx);
   const radius = exactButtonSize(design, ctx)?.radius;
   const corners = (ctx?.picture_branding !== undefined || radius || funnelPartShape(design)?.radius) && nodeCornersRadius(node);
   return (
@@ -4836,10 +4849,7 @@ export function renderAutoAdvanceButton(
   const bgOverride =
     ovColor(node, "buttonBackground", design, ctx) ??
     sectionRoleValue(design, ctx, "button_primary_bg");
-  const fg =
-    ovColor(node, "buttonText", design, ctx) ??
-    sectionRoleValue(design, ctx, "button_primary_text") ??
-    design.primaryButton.color;
+  const fg = advanceButtonColor(node, design, ctx);
   return (
     // 03 §3.3: an AutoAdvanceButton is a manual advance control too → it
     // carries the same data-lg-continue hook (auto-advance sections advance on
