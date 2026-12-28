@@ -8679,7 +8679,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
 ${inspectorHost ? `    var changes = [address];
     if (publishStatus() === 'archived') changes.push(title + ' becomes Active again');
-    if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Analytics ID removed');
+    if (analyticsChanged) if (analyticsId) changes.push('Analytics ID: ' + analyticsId);
 ` : `    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
     if (publishStatus() === 'archived') changes.unshift('Reactivate ' + title + '.');
     if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Remove the Analytics ID for this site.');
@@ -8687,7 +8687,7 @@ ${inspectorHost ? `    var changes = [address];
     Array.prototype.forEach.call(byId('lg-preflight-panel').querySelectorAll('[data-problem-severity="warning"]'), function (problem) {
       var path = problem.getAttribute('data-problem-path');
       if (path.indexOf('activation.check.live_change.') !== 0) return;
-      var message = problem.querySelector('${inspectorHost ? "[data-check-said]" : ".lg-problem-msg"}').textContent;
+      var message = problem.querySelector('${".lg-problem-msg"}').textContent;
       var sectionPrefix = 'activation.check.live_change.section.';
       if (path.indexOf(sectionPrefix) === 0 && message.indexOf('This section ') === 0) {
         var section = root.querySelector('[data-lib-card][data-section-public-id="' + publishSafeId(path.slice(sectionPrefix.length)) + '"]');
