@@ -4,9 +4,9 @@ process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 import { expect, it } from "vitest";
 import { judge, picture } from "./helpers/cms-design";
 import { plant } from "./helpers/dyn-t304-design";
-import { canvas, inWorld, js, openText, reload, row, save, text, UNITS, WIDTHS, type World } from "./helpers/dyn-t304-rows";
+import { canvas, inWorld, js, openText, pick, reload, row, save, text, UNITS, WIDTHS, type World } from "./helpers/dyn-t304-rows";
 import { settle } from "./helpers/dyn-t304-pieces";
-import { find, press, says as told } from "./helpers/dyn-t317-table";
+import { find, says as told } from "./helpers/dyn-t317-table";
 import type { Page } from "./helpers/t39-stage";
 
 const N = JSON.stringify, SIDE = ".studio-cell-inspector", T = { timeout: 280_000 }, say = (s: string) => process.stdout.write(s + "\n");
@@ -75,7 +75,13 @@ async function columnsAreTrue(p: Page, rule: string): Promise<string[]> { await 
   const drawn = await js<number>(p, `(() => { const at = ${N(TILES)}.map(t => T304.leaf(t)[0]).filter(Boolean).map(e => Math.round(T304.box(e).top)); return at.filter(y => Math.abs(y - at[0]) <= 2).length; })()`);
   return String(drawn) === r.picked ? [] : [`${rule}: ‘${PHONES}’ says ‘${r.picked}’, the canvas draws ${drawn}`]; }
 
-async function set(p: Page, name: string, choose: (offered: string[], now: string) => string) { await find(p, name); const s = await told(p, name), word = choose(s.offered, s.word); say(`T317 SET | ${name} | ${s.word} -> ${word} | ${s.offered.join(" / ")}`); await press(p, name, word); await settle(p); }
+/** Presses a word in a setting's own line or block: a bar and a list as T304 does, a colour by its spoken name or its box. */
+async function choose(p: Page, name: string, word: string) { await eyes(p); const r = await row(p, name); if (r.all.some(c => c.kind === "bar" || c.kind === "list") && r.choices.includes(word)) return pick(p, name, word);
+  const at = await js<{ id: string; how: string; html: string }>(p, `(() => { const T = T304, n = T.named(${N(name)})[0], a = T.area(n), all = [...T.side().querySelectorAll("button, [role=radio], [role=option], input, select, label")].filter(e => { if (!T.seen(e)) return false; const b = T.box(e), y = (b.top + b.bottom) / 2; return y > a.top && y < a.bottom; });
+    const said = e => [T.text(e), e.getAttribute("aria-label"), e.title, e.value], hit = all.find(e => said(e).some(s => s && (s === ${N(word)} || s.endsWith(${N(" " + word)}) || s.endsWith(${N(": " + word)})))), hex = all.find(e => e.matches("input") && (e.type === "color" || /^#/.test(e.value || e.placeholder)));
+    return { id: hit ? T.tag(hit) : hex ? T.tag(hex) : "", how: hit ? "click" : "hex", html: all.map(e => e.tagName + "." + (e.type || "") + " " + said(e).join("~")).join(" ; ") }; })()`);
+  if (!at.id) throw new Error(`‘${name}’ has nothing to press for ‘${word}’: ${at.html.slice(0, 900)}`); const it = p.locator(`[data-t304-at="${at.id}"]`); if (at.how === "click") await it.click(); else { await it.fill("#1b6e5a"); await it.dispatchEvent("change"); } }
+async function set(p: Page, name: string, want: (offered: string[], now: string) => string) { await find(p, name); const s = await told(p, name), word = want(s.offered, s.word); say(`T317 SET | ${name} | ${s.word} -> ${word} | ${s.offered.join(" / ")}`); await choose(p, name, word); await p.waitForTimeout(500); await settle(p); }
 const namesOf = async (p: Page) => [...new Set((await lines(p)).map(l => l.name))];
 const another = (offered: string[], now: string) => offered.filter(o => o !== now && !/^(none|no|not set|no card|theme|default|auto|inherit|automatic|own.*|custom.*)$/i.test(o)).pop()!;
 /** Sets the Grid's and the Group's values by hand and saves them; gives back the stored settings of the Group. */
