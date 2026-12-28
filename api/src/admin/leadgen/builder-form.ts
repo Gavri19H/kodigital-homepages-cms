@@ -56,11 +56,11 @@ export const formStyles = `
   & .lg-frr-chip{box-sizing:border-box;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:top;background:var(--a-tint);color:var(--a-navy)}
   & [data-frr-row]:has(+[data-frr-refused])>td{border-bottom-color:transparent}
   & [data-frr-refused]>td{padding-top:0}
-  & .toolbar{flex-flow:row wrap;justify-content:flex-start;margin:6px 0 0}
+  & .toolbar{flex-flow:row wrap;justify-content:flex-start;margin:6px 0 0;padding:0;border:0;background:none}
   & [data-lg-frr-new]{padding:5px 6px;border:0;background:none;color:var(--a-navy)}
 }
-/* The second range: the menu of the CMS stands beside the page and leaves the name no room. */
-@media(max-width:760px),(min-width:769px) and (max-width:940px){
+/* Up to 1100: the menu of the CMS and a redirect rule's label leave the name of a line no room. */
+@media(max-width:1100px){
   [data-builder][data-builder] #lg-frr-root>[data-lg-frr-body]{
     padding:0;border:0;border-radius:0;background:none;
     & .lg-frr-table{display:block;position:relative}
