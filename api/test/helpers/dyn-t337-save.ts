@@ -18,7 +18,7 @@ export class SizeRow extends Row {
   constructor(w: World, readonly at: Size, f: Awaited<ReturnType<typeof setup>>, p: Tab) {
     super(w, at.part, { task: "T337", name: at.name, slug: at.control.split("/").at(-1)!, parts: [at.part], async run() {} } as Setting, f, p);
   }
-  get controlId() { return this.at.control; }
+  override get controlId() { return this.at.control; }
 }
 export const N = JSON.stringify;
 export const say = (s: string) => { process.stdout.write(s.replace(/\s+/g, " ").slice(0, 900) + "\n"); };
