@@ -18,27 +18,31 @@ it("T317 look", async () => {
   const shows = (p: Ed, id: string) => js(p, `(()=>{const f=document.querySelector('.studio-cell-inspector [data-insp-control="${id}"]');return [f.innerText.replace(/\\s+/g," ").slice(0,90),[...f.querySelectorAll("[aria-pressed=true]")].map(e=>e.innerText||e.title).join("+"),[...f.querySelectorAll("select,input")].map(e=>e.value).join("|")].join(" / ")})()`);
   const press = async (p: Ed, id: string, word: string) => {
     const f = field(p, id), b = f.locator("[data-insp-option],button").filter({ visible: true, hasText: word }).first(), s = f.locator("select").filter({ visible: true }).first();
-    if (word && await b.count()) await b.click();
+    if (word && await b.count()) await b.click({ timeout: 4000 });
     else if (await s.count()) await s.selectOption(word ? { label: word } : { index: 1 });
     else await f.locator("[data-insp-option],button").filter({ visible: true }).nth(1).click();
     await quiet(p);
   };
   try {
-    for (const [entry, name, rows, second] of [
+    for (const [entry, name, rows] of [
       ["part-grid", "Style", [["part-grid/style/columns-on-phones", "2"], ["part-grid/style/tile-sizes", "Fit their content"], ["part-grid/style/columns-on-tablets", "2"]]],
       ["part-grid", "Animation", [["part-grid/animation/tiles-appear", "One by one"]]],
-      ["part-group", "Style", [["part-group/style/card-colour", ""], ["part-group/style/direction", "Side by side"], ["part-group/style/space-between-parts", "Large"]]],
+      ["part-group", "Style", [["part-group/style/background", "Card"], ["part-group/style/card-colour", ""], ["part-group/style/direction", "Side by side"], ["part-group/style/space-between-parts", "Large"]]],
+      ["part-group", "Animation", [["part-group/animation/parts-inside-appear", "One by one"]]],
       ["part-columns", "Style", [["part-columns/style/split", "60 / 40"]]],
-      ["part-card", "Style", [["part-card/style/background", "Soft wash"], ["part-card/style/more-placement/sit-on-a-corner-of-the-part-above", "Top left"]]],
-    ] as [string, string, [string, string][], undefined][]) {
+      ["part-card", "Style", [["part-card/style/background", "Outline only"], ["part-card/style/card-colour", ""], ["part-card/style/more-placement/sit-on-a-corner-of-the-part-above", "Top left"]]],
+    ] as [string, string, [string, string][]][]) {
       const one = w.parts.get(entry)!, p = await openEditor(w.s, one, 1280);
       const errors: string[] = []; p.on("pageerror", (e: any) => errors.push(String(e).slice(0, 200)));
       try {
         await tab(p, one, name); log("==", entry, name, "BEFORE", stored(one)); log("marks at start", await marks(p));
+        for (const [id] of [...rows].reverse()) await field(p, id).locator(":scope > [data-look-reset]").click({ timeout: 2500 }).catch(() => log("nothing to reset first", id));
+        await quiet(p); await save(p).catch(() => log("nothing to save first")); await quiet(p); log("NEVER STORED", stored(one));
+        log("WHERE", await js(p, `[...document.querySelectorAll(".studio-cell-inspector .form-label,.studio-cell-inspector [data-part-caption]")].filter(e=>e.checkVisibility()&&/^(Card colour|Background|Shadow|Border|Strength|Tiles appear|Gap between them)$/.test(e.textContent.trim())).map(e=>{let o=e.textContent.trim()+": ";for(let a=e,i=0;a&&i<5;a=a.parentElement,i++)o+=" < "+a.tagName+[...a.attributes].filter(x=>/^data|hidden/.test(x.name)).map(x=>"["+x.name+"="+x.value.slice(0,60)+"]").join("");return o})`));
         const first: Record<string, unknown> = {};
         for (const [id, word] of rows) {
           first[id] = await shows(p, id);
-          if (id.match(/phones|card-colour|tiles-appear/)) log("HTML", await js<string>(p, `(()=>{const f=document.querySelector('[data-insp-control="${id}"]'),g=getComputedStyle(f);return g.display+" "+g.gridTemplateColumns+" "+f.outerHTML.slice(0,900)})()`));
+          if (id.match(/card.style.background|card.style.card-colour|parts-inside/)) log("HTML", await js<string>(p, `(()=>{const f=document.querySelector('[data-insp-control="${id}"]'),g=getComputedStyle(f);return g.display+" "+g.gridTemplateColumns+" "+f.outerHTML.slice(0,900)})()`));
           await press(p, id, word).catch(e => log("PRESS", id, String(e).slice(0, 200)));
           log("pressed", id, await shows(p, id));
         }
