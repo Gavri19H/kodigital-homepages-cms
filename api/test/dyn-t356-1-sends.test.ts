@@ -210,7 +210,12 @@ async function fieldLine(line:Locator, name:string, required:boolean) {
       parts.push(seen);
       if(b.left<bounds.left-1||b.right>bounds.right+1||b.top<bounds.top-1||b.bottom>bounds.bottom+1)
         faults.push(text+" outside row at x="+b.left+" to "+b.right+", y="+b.top+" to "+b.bottom);
-      if(Math.abs(b.top+b.height/2-bounds.top-bounds.height/2)>3)faults.push(text+" off line");
+      // T327.7: on a phone marks and buttons may stand together on ONE second line under the name, never between it.
+      const words=row.querySelector(".lg-pb-node-words"), rest=row.querySelector(".lg-pb-node-actions");
+      const first=words.getBoundingClientRect(), second=rest.getBoundingClientRect();
+      const two=win.innerWidth<=640&&second.top>=first.bottom-1;
+      const at=!two?bounds:words.contains(e)?first:second;
+      if(Math.abs(b.top+b.height/2-at.top-at.height/2)>3)faults.push(text+" off line");
       for(const other of parts.slice(0,-1))
         if(Math.min(other.x+other.w,b.right)-Math.max(other.x,b.left)>=1&&Math.min(other.y+other.h,b.bottom)-Math.max(other.y,b.top)>=1)
           faults.push(text+" overlaps "+other.text);
