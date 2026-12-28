@@ -49,7 +49,7 @@ const clear = (p: Ed) => js<Finding[]>(p, `(()=>{${PAGE}
   for(const c of all("[data-insp-control]").filter(e=>!e.querySelector("[data-insp-control]"))){
     const box=all(boxes,c)[0]??all("label",c)[0];if(!box)continue;const id=c.dataset.inspControl,g=c.closest(".form-group")??c,b=rect(box);
     const only=a=>all("[data-insp-control]",a).every(x=>g.contains(x)||x.contains(g));let wide=g;for(let n=0;n<4&&wide.parentElement&&wide.parentElement!==document.querySelector("${panel}")&&only(wide.parentElement);n++)wide=wide.parentElement;
-    const names=all("label,legend,summary,.form-label",wide).filter(e=>/[a-z]{3}/i.test(e.innerText)&&!e.closest("button,select,option,[data-insp-option]")).filter(e=>{const r=rect(e);return r.bottom<=b.top+3&&b.top-r.bottom<40||Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>4});
+    const names=all("label,legend,summary,.form-label,span",wide).filter(e=>/[a-z]{3}/i.test(own(e))&&!e.closest("button,select,option,[data-insp-option]")).filter(e=>{const r=rect(e);return r.bottom<=b.top+3&&b.top-r.bottom<20||Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>4});
     if(!names.length)bad(id+": no name above or beside its box; there stands "+JSON.stringify(clean(g).slice(0,60))+" in "+(()=>{const l=[];for(let a=box,n=0;a&&n<7;a=a.parentElement,n++)l.push(a.tagName.toLowerCase()+"."+String(a.className).split(" ").slice(0,2).join("."));return l.join(" < ")})()+", above it "+all("*",g.parentElement).filter(e=>own(e)&&rect(e).bottom<=b.top+3).slice(-2).map(e=>e.tagName+"."+e.className+" "+own(e)).join(", "))}
   return out})()`);
 const openTab = async (p: Ed, name: string) => { const b = vis(p, `[data-insp-tab-btn="${name}"]`).first(); if (await b.getAttribute("aria-selected") !== "true") await b.click(); await quiet(p); await toPanel(p); };
@@ -79,8 +79,9 @@ export async function design(w: World, width: number): Promise<string[]> {
     };
     await own("One place", "a setting named twice", put("<label>Repeated</label><label>Repeated</label>"), gone, () => once(p));
     await own("Layout", "Save missing", `document.querySelector("#lg-section-save").style.setProperty("display","none","important")`, `document.querySelector("#lg-section-save").style.removeProperty("display")`, () => layout(p));
-    const name = `[...document.querySelectorAll('${panel} label,${panel} .form-label,${panel} legend')].filter(e=>/^entrance/i.test(e.textContent.trim()))`;
-    await own("Clear", "the name of ‘Entrance’ hidden", `${name}.forEach(e=>e.style.setProperty("visibility","hidden","important"))`, `${name}.forEach(e=>e.style.removeProperty("visibility"))`, () => clear(p));
+    const name = `[...document.querySelectorAll('${panel} *')].filter(e=>!e.closest("select,button")&&/^entrance/i.test([...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join("").trim()))`;
+    const why = async () => N(await js(p, `(()=>{${PAGE}const h=${name};return [h.map(e=>e.tagName+"."+e.className+" "+clean(e)),all("[data-insp-control]").map(e=>e.dataset.inspControl+": "+clean(e).slice(0,40))]})()`));
+    await own("Clear", "the name of ‘Entrance’ hidden", `${name}.forEach(e=>e.style.setProperty("visibility","hidden","important"))`, `${name}.forEach(e=>e.style.removeProperty("visibility"))`, () => clear(p)); if (errors.some(e => /unnoticed: Clear/.test(e))) errors.push(`the names and settings there: ${(await why()).slice(0, 900)}`);
   } catch (e) { errors.push(`design ${width} stopped: ${String(e).split("\n")[0]}`); } finally { keep(); await p.context().close().catch(() => {}); }
   return errors;
 }
@@ -117,7 +118,9 @@ export async function trial(w: World, width: number, kind: "refused" | "lost" | 
     for (let i = 0; i < 100 && !wanted.test(says = await status(p)); i++) await p.waitForTimeout(100);
     await p.waitForTimeout(3000); const later = await status(p);
     if (!hit) bad("no request of Save was seen, the trial proves nothing");
-    if (kind === "offline" && !asked.some(a => a.startsWith("GET"))) late(`after the Save without connection nothing was read, asked was ${N(asked)}`);
+    if (kind === "offline") { // pressed again, still without a connection: this press reads first, and the reading fails too
+      step = "the second press without connection"; await click(); await p.waitForTimeout(3000); const again = await status(p); if (!wanted.test(again)) late(`pressed again without connection the editor says ${N(again)}; wanted ${wanted}`);
+      if (!asked.some(a => a.startsWith("GET"))) late(`pressed twice without connection nothing was read, only ${hit} times sent`); hit = 1; }
     if (kind !== "lost" && loads) late(`the page loaded itself anew ${loads} times after the failing Save`);
     if (!wanted.test(says) || !wanted.test(later)) late(`the editor says ${N(says)}, 3 s later ${N(later)}; wanted ${wanted}`);
     if (kind === "lost" ? held() !== STORED : held() !== undefined) bad(`the store holds ${N(held())} after it`);
