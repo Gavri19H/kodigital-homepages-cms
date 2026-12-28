@@ -290,6 +290,18 @@ for(const width of widths)describe(width+"px",()=>{
       await checkField(root,"zip","zip-"+state.replace(" ","-"),r,state!=="optional",state==="required wider");
     });
   }
+  // S0:LEAD-FIELD-DEEP-390: five levels deep, required, with a rule of its own ("adv") the name stays readable.
+  sends("deep field",async(w,h,r)=>{
+    const node={name:LONG,path:"one.two.three.four."+LONG,type:"string",source:"answer",internal_field:LONG,required:true,transform:[{op:"trim"}]};
+    w.kit.database.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json=? WHERE id=?").run(JSON.stringify({version:1,root:{type:"object",children:[{name:"zip",path:"zip",type:"string",source:"answer",internal_field:"zip"},node]}}),w.stored().newest);
+    await h.reload();
+    const root=panel(h.p);
+    await fix.buttons(root,LONG).first().waitFor({timeout:10_000});
+    await fix.buttons(root,LONG).first().click();await h.p.mouse.move(1,1);await settle(h.p);
+    const seen=await fix.buttons(root,LONG).first().evaluate((e:any)=>{const l=e.closest(".lg-pb-node");return l.innerText.replace(/\s+/g," ")+" | "+Math.round(e.getBoundingClientRect().width);});
+    r.want(/required.*adv/.test(seen)&&Number(seen.split("| ").pop())>=54,"all marks, and room for eight letters (54 px)",seen);console.log("deep "+width+": "+seen);
+    await checkField(root,LONG,"deep-field",r,true);
+  });
   sends("long field",async(w,h,r)=>{
     await many(w,h);
     const root=panel(h.p);
