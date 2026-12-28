@@ -384,6 +384,17 @@ function touches(tag:Bounds118, edge:Bounds118) {
     (near(edge.left,tag.left,tag.right) || near(edge.right,tag.left,tag.right));
 }
 
+// T200: with no free corner the name stands in the nearest free place and covers nothing. Nearest means that it
+// stands in the corner, or touches what keeps it from there: at most 2 px lie between them.
+function nearestPlace(frame:Bounds118,name:Bounds118,viewport:Bounds118,taken:Bounds118[]) {
+  const covered=taken.filter(b=>coversInk(name,b));
+  const inside=name.left>=viewport.left-1 && name.right<=viewport.right+1 && name.top>=viewport.top-1 && name.bottom<=viewport.bottom+1;
+  const beside=name.left>=frame.left-1 && name.left<=frame.left+10 || taken.some(b=>b.top<name.bottom+1 && b.bottom>name.top-1 && b.right>=frame.left &&
+    name.left-b.right>=-1 && name.left-b.right<=2);
+  return inside && !covered.length && beside ? [] :
+    ["Canvas expected the nearest free place "+JSON.stringify({frame,name,viewport,covered,inside,beside})];
+}
+
 // Reflect the name's actual inset and overlap onto all four frame corners.
 // A caption is ink at the top of the frame, never a second frame above it.
 function firstCorner(frame:Bounds118,tag:Bounds118,viewport:Bounds118,ink:Bounds118[]) {
@@ -1466,7 +1477,10 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
     const tag=state.tags[0], frame=state.frames[0];
     if (!frame || !tag) return {errors:["Canvas missing Card selection "+JSON.stringify({frame,tag})]};
     const order=firstCorner(frame,tag,state.phone,state.tagLines);
-    const errors=order.errors;
+    const handles=state.marks.filter(m=>/^(?:side )?handle |^height bar$/.test(m.name));
+    const over=tag.bottom-frame.top;
+    const errors=blocked<4 ? order.errors : [...nearestPlace(frame,tag,state.phone,[...state.tagLines,...state.obstacles,...handles]),
+      ...(over>=-1 && over<=4 ? [] : ["Canvas expected the name at the frame's upper edge "+JSON.stringify({frame,tag})])];
     if (order.options.some((c,i)=>c.free!==(i>=blocked)))
       errors.push("Canvas wrong arrangement of neighbours "+JSON.stringify({blocked,order}));
     return {errors,tag,frame,selector:state.tagSelector};
@@ -1478,6 +1492,11 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
   const read=async()=>(await sample()).errors;
   const issues=await plant(page,target,"Canvas","canvas-phone wrong corner with "+blocked+" taken",
     {css:"translate:"+(x-tag.left)+"px 0"},read);
+  if (blocked===4) {
+    issues.push(...await plant(page,target,"Canvas","canvas-phone name on words",
+      {css:"translate:"+(frame.left+10-tag.left)+"px 0"},read));
+    issues.push(...await plant(page,target,"Canvas","canvas-phone name away from the nearest free place",{css:"translate:20px 0"},read));
+  }
   if (!blocked) {
     issues.push(...await plant(page,target,"Canvas","canvas-phone 11px inset",
       {css:"translate:"+(frame.left+11-tag.left)+"px 0"},read));
@@ -1506,19 +1525,22 @@ export async function cornerAtRim(page:Page,selectors:CanvasSelectors,offset:num
   const state=await selectedGeometry(page,"card",selectors), tag=state.tags[0];
   if (!tag) return ["Canvas lost fallback at top "+JSON.stringify({offset,scale,viewport:state.viewport,frames:state.frames})];
   const read=async()=>{
-    const {viewport,tags,frames}=await decoration(page,"card",selectors);
+    const {viewport,tags,frames,tagLines,obstacles,marks}=await decoration(page,"card",selectors);
+    const handles=marks.filter(m=>/^(?:side )?handle |^height bar$/.test(m.name));
     const name=tags[0], frame=frames[0];
     const distance=frame && (frame.top-viewport.top)*scale;
     if (name && frame && distance!==undefined && distance>=offset-.01 && distance<offset+1.01 &&
         frame.top>=viewport.top-1 && frame.top<=viewport.top+9 &&
         name.top>=viewport.top-1 && name.bottom<=viewport.bottom+1 &&
         name.left>=viewport.left-1 && name.right<=viewport.right+1 &&
-        name.left>=frame.left-1 && name.left<=frame.left+10 && name.top<=Math.max(frame.top+1,viewport.top+3) && name.bottom>=frame.top-1)
-      return [];
-    return ["Canvas fallback must stay at the upper left inside Phone "+JSON.stringify({offset,distance,scale,viewport,tags,frames})];
+        name.left>=frame.left-1 && name.top<=Math.max(frame.top+1,viewport.top+3) && name.bottom>=frame.top-1)
+      return nearestPlace(frame,name,viewport,[...tagLines,...obstacles,...handles]);
+    return ["Canvas fallback must stay at the upper edge inside Phone "+JSON.stringify({offset,distance,scale,viewport,tags,frames})];
   };
   const target=page.frameLocator(selectors.frame).locator(state.tagSelector).nth(tag.index);
-  return plant(page,target,"Canvas","canvas-phone fallback clipped at "+offset+"px",{css:"translate:0 -40px"},read);
+  const issues=await plant(page,target,"Canvas","canvas-phone fallback clipped at "+offset+"px",{css:"translate:0 -40px"},read);
+  issues.push(...await plant(page,target,"Canvas","canvas-phone fallback away from the nearest place at "+offset+"px",{css:"translate:20px 0"},read));
+  return [...new Set(issues)];
 }
 
 // Reserve both lower corners with real text from the next two parts, as in

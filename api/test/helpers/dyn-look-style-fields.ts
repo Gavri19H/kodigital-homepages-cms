@@ -16,7 +16,8 @@ export async function revealSetting(setting: Locator) {
   await setting.waitFor({ state: "visible" });
 }
 
-export const sizeRefusal = "Text size needs a valid value.";
+// T115: the refusal names the setting as its row does, here Size.
+export const sizeRefusal = "Size needs a valid value.";
 export const colourRefusal = "Six digits, like #005CAB";
 
 // A previous refusal may already be visible. Wait until this Save's

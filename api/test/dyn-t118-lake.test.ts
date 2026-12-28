@@ -442,7 +442,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     } finally { await page.context().close(); }
   },25_000);
 
-  it(`T118.1 row 4 — Design Canvas canvas-phone ${width} first free corner and upper left fallback`,async()=>{
+  it(`T118.1 row 4 — Design Canvas canvas-phone ${width} first free corner, else the nearest free place (T200)`,async()=>{
     const id=await lake.stage.section("Corner order",[
       {type:"Stack",question_id:"group",props:{gap_px:40},children:[
         text("word0","Air"),text("word1","Air"),
