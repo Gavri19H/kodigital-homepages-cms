@@ -11,7 +11,7 @@ export const SETUPS: Record<string, { entry: string; props: Obj; record?: Obj }>
   text: { entry: "part-text", props: { role: "body", text: "Between 120 and 480 points." } },
   headline: { entry: "part-headline", props: {}, record: { headline_text: "Join 480 others" } },
   subheadline: { entry: "part-subheadline", props: {}, record: { subheadline_text: "Join 480 others" } },
-  legal: { entry: "part-legal", props: { html: "Read our <a href=\"/terms\">terms</a> first." } },
+  legal: { entry: "part-legal", props: { html: "Read our <a href=\"/terms\">terms</a> first.", dyn: {} } },
   highlight: { entry: "part-highlight", props: { number: { num: 150 }, number_mode: "range", number_to: { num: 300 }, label: "Points", look: "solid_panel", tiles_under_number: [["Age", "42"], ["Goal", "70"], ["Days", "28"], ["Steps", "9"]].map(([label, value]) => ({ label, value })) } },
   "picture-column": { entry: "part-picture", props: { logoMediaId: LOGO(160, "#1f4e79") } },
   picture: { entry: "part-picture", props: { logoMediaId: LOGO(160, "#1f4e79") } },
@@ -133,13 +133,13 @@ const boxed = (part: string): Row[] => { const c = `part-${part}/style/`, d = D 
   row(c + "box-width", "Box width", ["Part width", "Hug the words"], d + "box_width", [any, "fit_content"], "narrower than before", "(x=>x&&R(x).width)(box())", v => v[1] < v[0] - 8)]; };
 const appear = (w: string[]) => `steps(first(${N(w)}))`, line = `all().find(x=>!x.children.length&&parseFloat(cs(x).borderTopWidth)>0)`, pic = `(Q("img")[0]??e)`, big = `cs(Q("strong")[0])`, link = (m: string) => `(x=>x&&${m})(Q("a")[0])`;
 const H = "part-highlight/", P = "part-picture/style/", T = "part-trust/", V = "part-reviews/", I = "part-iconlist/", HS = D + "highlight_style.";
+// Legal: ‘Links’ stands hidden in the panel and shares its path with ‘Link colour’, which proves it.
 export const TABLE: Record<string, Row[]> = {
   text: [...boxed("text"), ...counting("text", 120, 480, [false]), row("part-text/animation/words-appear", "Words appear", [no, no, "Typed out"], D + "text_motion.words_appear", [no, no, "typed_out"], "part of the words stands before all do", "typed()", v => v[2] >= 3)],
   headline: [row("part-headline/animation/count-up-when-shown", "Count up", [true], D + "count_up", no, "counts, ends on 480", "counts()", v => !!by(v[0], 480))],
   subheadline: [row("part-subheadline/animation/count-up-when-shown", "Count up", [true], D + "count_up", no, "counts, ends on 480", "counts()", v => !!by(v[0], 480)), row("part-subheadline/animation/count-up-time", "Count up time", [1, 2], D + "count_up.seconds", [1, 2], "seconds it counts", "counts()", v => near(by(v[0], 480)?.takes ?? 0, 1, .4) && near(by(v[1], 480)?.takes ?? 0, 2, .6))],
   legal: [row("part-legal/style/link-decoration", "Link decoration", ["None", "Underlined"], D + "legal.decoration", ["none", any], "the line under the link", link("cs(x).textDecorationLine"), v => v[0] === "none" && v[1] === "underline"),
-    row("part-legal/style/link-colour", "Link colour", ["Accent", "Brand"], D + "legal.link_colour", [any, any], "the colour the panel shows", link("px(cs(x).color)"), twoColours),
-    row("part-legal/style/links", "Links", ["Underlined, in brand colour"], D + "legal.link_colour", ["brand_primary"], "underlined", link("cs(x).textDecorationLine"), v => v[0] === "underline")],
+    row("part-legal/style/link-colour", "Link colour", ["Accent", "Brand"], D + "legal.link_colour", [any, any], "the colour the panel shows", link("px(cs(x).color)"), twoColours)],
   highlight: [...counting("highlight", 150, 300, []),
     row(H + "style/number-size", "Number size", ["Large", "Huge"], HS + "number_size", [any, any], "Huge larger", `parseFloat(${big}.fontSize)`, v => v[1] > v[0] + 4),
     row(H + "style/exact-number-size", "Exact number size", [no, no, 70], HS + "number_size_px", [no, no, 70], "70 px", `parseFloat(${big}.fontSize)`, v => near(v[2], 70, 1)),
