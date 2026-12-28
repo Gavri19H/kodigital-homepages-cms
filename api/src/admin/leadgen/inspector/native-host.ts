@@ -701,6 +701,7 @@ function nativeAfterHostScript(page: NativePage): string {
         say('Saved.');
       }, function (error) {
         report.failed.push({ owner: 'page-form', message: error.message });
+        if (hostStatus && formSelector === '#lg-editor-form') hostStatus.setAttribute('role', 'alert');
         say('Could not save: ' + error.message);
       }).then(function () { return report; });
     }).then(function (report) {
