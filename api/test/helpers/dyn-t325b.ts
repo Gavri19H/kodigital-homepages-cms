@@ -128,7 +128,7 @@ export const question = (p: Page) => p.getByText("Leave without saving?", { exac
 /** A new connection under Data, Funnel connections; it stands in the page alone. */
 export async function addConnection(p: Page, name: string) {
   await goTo(p, "Data"); await press(p, "Funnel connections").first().click(); await press(p, "+ Connection").click(); await press(p, "Google Ads").click();
-  await p.locator("input[name=name]").filter({ visible: true }).fill(name); await p.locator("input[name=tag_id]").filter({ visible: true }).fill("AW-123456");
+  await p.locator("input[name=name]").filter({ visible: true }).fill(name); await p.locator("input[name=tag_id]").filter({ visible: true }).fill("AW-" + [...name].reduce((n, c) => n * 7 + c.charCodeAt(0), 1) % 900000);
   await press(p, "Done").click(); await p.waitForTimeout(500);
 }
 /** The first free cell of the Event plan gets an event; it stands in the page alone. */

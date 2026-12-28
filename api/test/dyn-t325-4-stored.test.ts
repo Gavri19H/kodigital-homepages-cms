@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { calm, chosen, goTo, hear, inventory, isWrite, leaves, list, lines, openStage, ownSave, picture, pickInThemes, planted, press, question, row, say, settingsPart, themesPicker, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
+import { addConnection, calm, chosen, goTo, hear, inventory, isWrite, leaves, list, lines, openStage, ownSave, picture, pickInThemes, planted, press, question, row, say, settingsPart, stored as funnelRow, templatesPicker, themesPicker, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
 import { check, openAt } from "./helpers/dyn-t325-pieces-b";
 
 const INHERIT = "Inherit from base", SIZE = "Body text size", FILL = "Fill";
@@ -112,5 +112,51 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     r.is("the picker shows", (await picker.innerText()).trim(), name === "Stay" ? "East" : "West"); r.is("the choice shows", await chosen(list(p, SIZE)), name === "Stay" ? "Large" : INHERIT);
     if (name === "Leave") r.is("East's store is as before", await stored(w, SIZE), INHERIT);
     expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
+  for (const where of ["Themes", "Templates"]) it(`4f Leave with a changed connection, over ${where}`, async () => {
+    const w = await world(stage), r = row(`4f ${where}`, width), p = await openAt(stage, w.url, width, "text=Launch"); let browser = 0; p.on("dialog", () => { browser++; });
+    let east: unknown, west: unknown; const shows = async () => where === "Themes" ? (await themesPicker(p).innerText()).trim() : chosen(templatesPicker(p));
+    await r.step("a connection, then another funnel", async () => { await addConnection(p, "Harbour tag"); await goTo(p, "Look", where); if (where === "Themes") await pickInThemes(p, "West"); else await templatesPicker(p).selectOption({ label: "West" });
+      await question(p).waitFor({ timeout: 4000 }); r.is("questions on the page", await question(p).count(), 1); await picture(p, `after4-connection-${width}-${where}`); await press(p, "Leave").click();
+      for (let i = 0; i < 40 && await shows().catch(() => "") !== "West"; i++) await p.waitForTimeout(150); await p.waitForTimeout(1500);
+      r.is("a second question", await question(p).count(), 0); r.is("windows of the browser", [browser, p.asked.length], [0, 0]); r.is("the funnel shown", await shows(), "West"); });
+    await r.step("a theme choice after it", async () => { await calm(p); east = funnelRow(stage, w.east); west = funnelRow(stage, w.west); await goTo(p, "Look", "Themes"); r.is("the funnel shown in Themes", (await themesPicker(p).innerText()).trim(), "West");
+      await list(p, SIZE).selectOption({ label: "Large" }); await topSave(p).click(); await calm(p); await picture(p, `after4-connection-saved-${width}-${where}`);
+      const l = leaves(String(funnelRow(stage, w.west).theme_json || "{}")), old = leaves(String((west as any).theme_json || "{}")); r.is("West's theme has the choice", Object.keys(l).filter(k => l[k] !== old[k]).length > 0, true); say(`rows-${width}.txt`, `4f ${where}: West's theme ${JSON.stringify(l)}`);
+      r.is("East's row", funnelRow(stage, w.east), east); r.is("windows of the browser", browser, 0); r.is("nothing unsaved", await unsaved(p), false); });
+    expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
+  it("4g a funnel's own values beside a saved theme, stored by the tab itself", async () => {
+    const w = await world(stage), r = row("4g", width), OWN = { roles: { accent: "#C2410C" }, controls: { corners: "sharp" } }, theme = () => String(funnelRow(stage, w.east).theme_json);
+    stage.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: w.theme, ...OWN }), w.east);
+    const p = await open(w), before = theme(), l0 = leaves(before);
+    const kept = (json: string) => { const l = leaves(json); return Object.keys(leaves(JSON.stringify(OWN))).filter(k => l[k]?.toLowerCase() !== l0[k]?.toLowerCase()).map(k => `the own value ${k} was ${l0[k]}, now ${l[k]}`); };
+    await r.step("a choice, no press", async () => { await picture(p, `after4-own-${width}-before`); await list(p, SIZE).selectOption({ label: "Large" }); for (let i = 0; i < 150 && theme() === before; i++) await p.waitForTimeout(100);
+      await calm(p); say(`rows-${width}.txt`, `4g: before ${before} after ${theme()}`); r.is("the tab stored by itself", theme() !== before, true); r.bad.push(...kept(theme())); r.is("a planted loss is heard", kept(JSON.stringify({ theme_id: w.theme })).length, 2); await picture(p, `after4-own-${width}-after`); });
+    r.is("a window opened afresh shows the choice", await stored(w, SIZE), "Large");
+    await r.step("a second choice, Save on top", async () => { await list(p, FILL).selectOption({ label: "Outline" }); await topSave(p).click(); await calm(p); r.bad.push(...kept(theme()).map(b => "after Save on top: " + b)); });
+    expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
+  it("4h two windows: a theme choice there, the Templates layout here", async () => {
+    const w = await world(stage), r = row("4h", width), here = await openAt(stage, w.url, width, "text=Launch"), there = await open(w);
+    await r.step("there", async () => { await list(there, SIZE).selectOption({ label: "Large" }); await topSave(there).click(); await calm(there); });
+    await r.step("here, one press", async () => { await goTo(here, "Look", "Templates"); await list(here, "Style").selectOption({ label: "Dots" }); await here.waitForTimeout(400); await topSave(here).click(); await calm(here); await picture(here, `after4-layout-${width}`);
+      r.is("no refusal", (await lines(here)).filter(l => /another window|not saved|not confirmed/i.test(l)), []); r.is("nothing unsaved", await unsaved(here), false); });
+    r.is("stored: there", await stored(w, SIZE), "Large");
+    await r.step("stored: here", async () => { const q = await openAt(stage, w.url, width, "text=Launch"); try { await goTo(q, "Look", "Templates"); r.is("the style", await chosen(list(q, "Style")), "Dots"); } finally { await q.context().close(); } });
+    expect(r.end(here)).toEqual([]);
+  }, 170_000);
+
+  it("4i Save on top with an open connection, a theme choice in another window", async () => {
+    const w = await world(stage), r = row("4i", width), here = await open(w), there = await open(w);
+    await r.step("there", async () => { await list(there, SIZE).selectOption({ label: "Large" }); await topSave(there).click(); await calm(there); });
+    await r.step("here", async () => { await addConnection(here, "Harbour tag"); await goTo(here, "Look", "Templates"); await list(here, "Style").selectOption({ label: "Dots" }); await here.waitForTimeout(400); await topSave(here).click(); await calm(here); await picture(here, `after4-open-connection-${width}`);
+      const all = await lines(here); r.is("the line names the connection", all.filter(l => l.includes("Funnel connections")).length, 1); r.is("'Saved.' alone", all.filter(l => /^Saved\.? @/.test(l)), []);
+      await goTo(here, "Look", "Themes"); r.is("the other window's choice shows", await chosen(list(here, SIZE)), "Large"); });
+    await r.step("the connection is still open", async () => { await goTo(here, "Data"); await press(here, "Funnel connections").first().click(); await here.waitForTimeout(300); r.is("Harbour tag stands", await here.getByText("Harbour tag").filter({ visible: true }).count() > 0, true); r.is("it is unsaved", await unsaved(here), true); });
+    expect(r.end(here)).toEqual([]);
   }, 170_000);
 });
