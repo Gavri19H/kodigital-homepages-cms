@@ -4618,7 +4618,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       delete rowBusy[mine.pub];
       if (variant !== currentVariantPub) { return; } // never over another variant's list
       // 404: another window deleted it.
-      if (res.status === 412 || res.status === 404) { refuseRow(mine.pub); }
+      if (res.status === 412) { refuseRow(mine.pub); }
       else if (res.saved) { refetchRules(); }
       else if (!res.refused) { asked.push({ pub: mine.pub, status: status }); readAgain(mine.pub); }
       else { refuseTop(NOT_SAVED); }
