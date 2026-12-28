@@ -1736,7 +1736,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       activate('builder');
       // The panel follows the page tab only after this press: bring the board's screen now, or its Settings tab cannot open.
       var panel = window.__LG_INSPECTOR__;
-      if (panel && panel.followTab) { panel.followTab(); }
+      
       window.__lgVersionAuction(version);
       return;
     }` : ""}
