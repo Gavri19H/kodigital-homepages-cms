@@ -714,7 +714,7 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
   const pickedLook = props.plan_cards_look?.selected ?? themed("selected");
   const oldPrice = props.plan_cards_look?.crossed ?? themed("crossed");
   const label = texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label;
-  const canvas = prices && !oneTap && plansLook !== "tabs"
+  const canvas = prices && !oneTap
     ? canvasPlans(props, prices, { look: plansLook, selected: pickedLook, label, unit, copy }) : undefined;
   const rows = canvas ?? keys.map(key => {
     const item = items.get(key);

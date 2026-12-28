@@ -36,15 +36,15 @@ function productsFor(answer: OfferAnswer, props: Checkout) {
 function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, deferMedia: boolean, theme?: Part, desktopMin?: string) {
   const products = productsFor(answer, props);
   const picked = pickedProduct(products, props, version, undefined);
-  if (!picked) return;
+  // An add-on that is gone from the offer: the visitor keeps the steps and both buttons, without a plan.
+  if (!picked && props.mode !== "one_tap") return;
   // Price and rhythm are both those of the plan it renews into (client/plans.ts, the line under the plans).
-  const renews = answer.products.find(product => product.key === picked.renews_into) ?? picked;
-  const { unit: every, count } = renews.interval;
+  const renews = picked && (answer.products.find(product => product.key === picked.renews_into) ?? picked);
   const money = (cents: number) => formatMoney(cents, answer.currency, props.mode === "one_tap" && props.plan_cards_look?.hide_zero_decimals);
   return renderPricedCheckout(props, {
-    picked: picked.key,
-    renewal: picked.interval.unit === "once" || every === "once" ? undefined
-      : { price: money(renews.regular_cents), period: `${count} ${every}${count === 1 ? "" : "s"}` },
+    picked: picked?.key ?? "",
+    renewal: !picked || !renews || picked.interval.unit === "once" || renews.interval.unit === "once" ? undefined
+      : { price: money(renews.regular_cents), period: `${renews.interval.count} ${renews.interval.unit}${renews.interval.count === 1 ? "" : "s"}` },
     version, theme, deferMedia, desktopMin, cents: answer.currency.decimals > 0,
     products: products.map(product => {
       const price = productPrice(answer, product);
