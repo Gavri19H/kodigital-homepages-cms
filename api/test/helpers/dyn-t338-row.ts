@@ -64,8 +64,14 @@ export async function standsStill(page: Page | Frame) {
 }
 
 export class Placed extends Row {
-  /** The editor's requests that have no answer yet. */
-  private asking = (() => { const open = new Set<unknown>(); this.p.on("request", q => void open.add(q)); for (const end of ["requestfinished", "requestfailed"] as const) this.p.on(end as "requestfinished", q => void open.delete(q)); return open; })();
+  /** The editor's own calls that have no answer yet. A page that is opened anew has none of the old ones. */
+  private asking = (() => {
+    const open = new Set<unknown>();
+    this.p.on("request", q => { if (/^(fetch|xhr)$/.test(q.resourceType())) open.add(q); });
+    this.p.on("requestfinished", q => void open.delete(q)); this.p.on("requestfailed", q => void open.delete(q));
+    this.p.on("framenavigated", f => { if (f === this.p.mainFrame()) open.clear(); });
+    return open;
+  })();
   /** The editor's last drawing is done (as T350's test): its preview button is on again, no request is open and no drawing waits. */
   override async canvas(width: number) {
     let quiet = 0;
@@ -77,7 +83,7 @@ export class Placed extends Row {
         w.__LG_INSPECTOR__.studio.flushCanvas(); return false;
       });
       quiet = busy ? 0 : quiet + 1;
-      if (Date.now() > end) throw new Error("TEST GAP: the editor's drawing never ends, open requests: " + this.asking.size);
+      if (Date.now() > end) throw new Error("TEST GAP: the editor's drawing never ends, open requests: " + [...this.asking].map((q: any) => q.method() + " " + new URL(q.url()).pathname).join(", "));
       if (quiet < 3) await this.p.waitForTimeout(100);
     }
     return super.canvas(width);

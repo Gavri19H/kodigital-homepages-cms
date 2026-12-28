@@ -93,10 +93,11 @@ function measure() {
 
   // 2. overlapping. A text box counts with its inside when words lie over it: a unit or ▾ may stand in its own margin.
   const layer = e => up(e, p => /^(fixed|sticky)$/.test(getComputedStyle(p).position)), roll = e => up(e.parentElement, p => scrolls(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1);
-  const cutTo = (r, e) => { let q = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (hides(s.overflowX) || hides(s.overflowY)) { const b = box(p); q = { left: Math.max(q.left, b.left), right: Math.min(q.right, b.right), top: Math.max(q.top, b.top), bottom: Math.min(q.bottom, b.bottom) }; } } return q; };
+  // What is only scrolled away is not cut: from the box that scrolls it outwards nothing takes its height (else two things over each other above or below the window count as nothing).
+  const cutTo = (r, e) => { let q = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }, high = true; for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (scrolls(s.overflowY) && p.scrollHeight > p.clientHeight + 1) high = false; if (hides(s.overflowX) || hides(s.overflowY)) { const b = box(p); q = { left: Math.max(q.left, b.left), right: Math.min(q.right, b.right), top: high ? Math.max(q.top, b.top) : q.top, bottom: high ? Math.min(q.bottom, b.bottom) : q.bottom }; } } return q; };
   const inner = e => { const r = box(e), s = getComputedStyle(e), f = k => parseFloat(s[k]) || 0; return { left: r.left + f("paddingLeft"), right: r.right - f("paddingRight"), top: r.top, bottom: r.bottom }; };
   const things = [...controls.map(e => ({ e, words: false, L: [cutTo(box(e), e)] })), ...texts.filter(t => !t.e.matches(CONTROL)).map(t => { const s = getComputedStyle(t.e), clip = hides(s.overflowX) || hides(s.overflowY) ? box(t.e) : null; return { e: t.e, words: true, L: t.L.map(r => cutTo(clip ? { left: Math.max(r.left, clip.left), right: Math.min(r.right, clip.right), top: Math.max(r.top, clip.top), bottom: Math.min(r.bottom, clip.bottom) } : r, t.e)).map(r => ({ ...r, top: r.top + 2, bottom: r.bottom - 2 })) }; })].map(t => ({ ...t, layer: layer(t.e), roll: roll(t.e), label: t.e.closest("label") }));
-  const view = (t, r) => { if (!t.roll) return r; const b = box(t.roll); return { left: r.left, right: r.right, top: Math.max(r.top, b.top), bottom: Math.min(r.bottom, b.bottom) }; };
+  const view = (t, r) => { if (!t.roll) return r; const b = cutTo(box(t.roll), t.roll); return { left: r.left, right: r.right, top: Math.max(r.top, b.top), bottom: Math.min(r.bottom, b.bottom) }; };
   for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) {
     const a = things[i], b = things[j]; if (a.e.contains(b.e) || b.e.contains(a.e) || a.layer !== b.layer) continue;
     if (a.label && a.label === b.label && [a, b].some(t => t.e.matches("input[type=checkbox], input[type=radio]"))) continue;
@@ -184,8 +185,8 @@ async function longest(screen: string, entry: string, folds: boolean, width: 390
     await type("one word"); await look("one word");
     // The measuring itself: each planted fault is seen.
     for (const [rule, html] of PLANTS) {
-      const seen = await run(`(() => { const d = document.createElement("div"); d.id = "t338-plant"; d.innerHTML = ${N(html)}; R.prepend(d); try { return measure().out.filter(f => f.rule === ${N(rule)} && /plant|px/i.test(f.what)).map(f => f.what + ": " + f.saw); } finally { d.remove(); } })()`);
-      say(`planted: ${rule}`, "noticed", seen[0] ?? "nothing", seen.length > 0);
+      const seen = await run(`(() => { const d = document.createElement("div"); d.id = "t338-plant"; d.innerHTML = ${N(html)}; R.prepend(d); try { const b = d.getBoundingClientRect(), at = " | the plant " + Math.round(b.width) + "x" + Math.round(b.height) + " at " + Math.round(b.left) + "," + Math.round(b.top) + " in a window of " + innerHeight, L = measure().out.filter(f => f.rule === ${N(rule)} && /plant|px/i.test(f.what)).map(f => f.what + ": " + f.saw + at); return { L, at }; } finally { d.remove(); } })()`);
+      say(`planted: ${rule}`, "noticed", seen.L[0] ?? "nothing" + seen.at, seen.L.length > 0);
     }
   } finally { await w.close(); }
   if (wrong.length) throw new Error(wrong.join("\n"));

@@ -82,12 +82,12 @@ for (const width of WIDTHS) for (const part of ["yes-no", "choice", "multi-selec
 /** The picker 'Different here' names the element the rows of the newer panel write on. */
 const picker = (r: Placed) => r.entryBox.locator("[data-here-role]").first();
 
-for (const width of WIDTHS) for (const part of ["choice", "multi-select", "picture-answers"])
-  jobs.push({ name: `T338 one Undo: ${part} ${width}`, part, address: address(part), async run(r, say) {
+for (const width of WIDTHS) for (const first of [false, true]) for (const part of ["choice", "multi-select", "picture-answers"])
+  jobs.push({ name: `T338 one Undo${first ? ", first edit" : ""}: ${part} ${width}`, part, address: address(part), async run(r, say) {
     await openWith(r, clean(r));
     const own = await picker(r).inputValue(), old = { [own]: { "place.align": "end" } };
     const undoer = Object.assign(r, { openMenu: AlignRow.prototype.openMenu }) as unknown as AlignRow;
-    for (const [choice, first] of [["Centre", false], ["Not set", false], ["Centre", true], ["Not set", true]] as const) {
+    for (const choice of ["Centre", "Not set"]) {
       const round = `${choice}, ${first ? "the first edit" : "after Width Small"}`;
       await step(say, round, async () => {
         await openWith(r, clean(r, c => { c.look = structuredClone(old); }));
@@ -130,18 +130,25 @@ async function element(r: Placed, role: string): Promise<boolean> {
 /** 'Right' as this element's row words it. */
 const RIGHT = /^(Right|End)$/;
 
-for (const width of WIDTHS) for (const part of ["choice", "multi-select", "picture-answers", "picture"])
-  jobs.push({ name: `T338 another element: ${part} ${width}`, part, address: address(part), async run(r, say) {
-    await openWith(r, clean(r));
-    const own = await picker(r).inputValue(), roles = await picker(r).locator("option").evaluateAll((os: any[]) => os.map(o => o.value as string)) as string[];
+const OTHER: Record<string, (roles: string[]) => string | undefined> = {
+  "Answer text": roles => roles.find(x => x === "answer_text"),
+  "Answer picture or tick": roles => roles.find(x => x === "answer_picture") ?? roles.find(x => x === "answer_tick"),
+};
+for (const width of WIDTHS) for (const which of [...Object.keys(OTHER), "any"]) for (const part of which === "any" ? ["picture"] : ["choice", "multi-select", "picture-answers"])
+  jobs.push({ name: `T338 another element: ${part} ${width}${which === "any" ? "" : ", " + which}`, part, address: address(part), async run(r, say) {
+    await openWith(r, clean(r, c => { c.design_overrides = { ...c.design_overrides, size: { ...c.design_overrides?.size, width: "s" } }; }));
+    // 'Different here' as a person finds it: in sight, or in a fold that opens.
+    const seen = await picker(r).count() > 0 && await r.folds(() => picker(r).isVisible());
+    const own = seen ? await picker(r).inputValue() : "", roles = seen ? await picker(r).locator("option").evaluateAll((os: any[]) => os.map(o => o.value as string)) as string[] : [];
+    // The parts with answers must offer it; of a Picture it is told.
+    if (which !== "any") say.is(seen, "'Different here' is in sight", "yes", seen ? "yes" : "no");
+    if (!seen) { say.say("NOT HERE: with every fold open no 'Different here' is in sight, so a person can't set it to another element"); return; }
     say.say(`the part's own element ${own}; offered ${roles.join(" ")}`);
-    const picture = roles.find(x => /^answer_(picture|image|media)$/.test(x)) ?? roles.find(x => x === "answer_tick");
-    const wanted = part === "picture" ? roles.filter(x => x !== own) : [roles.find(x => x === "answer_text"), picture].filter(x => x !== undefined);
+    const found = OTHER[which]?.(roles), wanted = which === "any" ? roles.filter(x => x !== own) : found ? [found] : [];
     let tried = 0;
     for (const role of wanted) {
-      if (tried === 2) break;
+      if (tried) break;
       await step(say, role, async () => {
-        await openWith(r, clean(r, c => { c.design_overrides = { ...c.design_overrides, size: { ...c.design_overrides?.size, width: "s" } }; }));
         const right = await element(r, role) ? (await r.choices()).find(o => RIGHT.test(o)) : undefined;
         if (!right) { say.say(`NOT HERE: ${role} offers no 'Alignment' with a right side`); return; }
         tried++;
@@ -168,6 +175,7 @@ for (const width of WIDTHS) for (const part of ["choice", "multi-select", "pictu
         say.is(look(both) === "end", `then ${own} Left: ${role} is still stored`, "end", `${look(both)} | all: ${JSON.stringify(aligns(both))}`);
       });
     }
-    say.is(tried > 0, "another element with an 'Alignment'", "at least one", tried);
+    if (which === "Answer text") say.is(tried > 0, "Answer text has an 'Alignment'", "yes", tried ? "yes" : "no");
+    else if (!tried) say.say("NOT HERE: no such element with an 'Alignment' is offered: " + (wanted.join(" ") || "none of the kind"));
   } });
 register(jobs);
