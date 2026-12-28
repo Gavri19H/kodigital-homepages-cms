@@ -217,16 +217,18 @@ export const launchCheckScript = String.raw`
     updatePublishBadge(preflight);
   }
 
-  // The refusal stands left of Save where it and the name fit whole, else in its own row under the head. Every other sentence stays there.
+  // The refusal stands left of Save where the name stays whole, or a cut one keeps 240 px; else in its own row under the head. Every other sentence stays there.
   function placeRefusal() {
     var line = byId('lg-quote-error'), save = byId('lg-variant-save'), head = root.querySelector('.lg-editor-head'), title = byId('lg-quote-title');
     if (!line || !save || !head || !title || save.parentNode !== head) return;
     if (line.parentNode === head) head.parentNode.insertBefore(line, head.nextSibling);
-    if (line.hidden || line.textContent !== NOT_PUBLISHED || window.innerWidth <= 640 || title.scrollWidth > title.clientWidth) return;
+    if (line.hidden || line.textContent !== NOT_PUBLISHED || window.innerWidth <= 640) return;
     head.insertBefore(line, save);
-    if (title.scrollWidth > title.clientWidth || head.scrollWidth > head.clientWidth) head.parentNode.insertBefore(line, head.nextSibling);
+    if (title.scrollWidth > title.clientWidth && title.clientWidth < 240 || head.scrollWidth > head.clientWidth) head.parentNode.insertBefore(line, head.nextSibling);
   }
   window.addEventListener('resize', placeRefusal);
+  // 'Unsaved changes' beside it comes and goes.
+  if (window.ResizeObserver) [byId('lg-quote-title'), root.querySelector('.studio-unsaved')].forEach(function (el) { if (el) new ResizeObserver(placeRefusal).observe(el); });
 
   function checkToggle() { return document.querySelector('#lg-publish-check [data-check-toggle]'); }
 
