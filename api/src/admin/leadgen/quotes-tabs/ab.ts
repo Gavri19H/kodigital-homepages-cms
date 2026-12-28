@@ -191,10 +191,10 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     <div id="lg-ab-variant-list" class="lg-alloc-list">${allocRows || `<p class="form-help">No variants.</p>`}</div>
     <p class="lg-alloc-summary" role="status">Total <strong data-alloc-sum>${totalBp / 100} %</strong> <span data-alloc-sum-note class="form-help">${totalBp === 10000 ? "✓" : "(must equal 100 % to start)"}</span></p>
     <div class="toolbar">
-      <button type="button" id="lg-save-allocations" class="btn btn-primary"${builder ? ` data-shares-tag="${escapeHtml(funnel?.shares_tag ?? "")}"` : ""}>Save allocations</button>
+      <button type="button" id="lg-save-allocations" class="btn btn-primary"${builder ? ` data-shares-tag="${escapeHtml(funnel?.shares_tag ?? "")}"` : ""}>Save allocations</button>${builder ? '<p class="form-help" data-ab-shares-line role="status" hidden></p>' : ""}
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>
       ${lifecycle}
-    </div>${builder ? '<p class="form-help" data-ab-shares-line role="status" style="margin:6px 0 0" hidden></p>' : ""}${winnerNote}${waitingNote}
+    </div>${winnerNote}${waitingNote}
     ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>`}${addVariantWhy}
   </div>
   ${preview}

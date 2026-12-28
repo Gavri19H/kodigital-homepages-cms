@@ -1011,6 +1011,7 @@ const boardSaveScript = `var boardSent = {}, boardTurn = Promise.resolve(), boar
     if (kind === 'order') BOARD.funnels.forEach(function (f) { f.display_order = value.indexOf(f.public_id) + 1; });
     BOARD[kind + '_tag'] = tag;
     delete boardSent[kind]; boardStored = true;
+    nameEpoch++; // a reading begun before this holds the old order and tag: refreshBoard asks again
   }
   function boardValue(kind, tree) {
     if (kind === 'order') return tree.funnels.slice().sort(function (a, b) { return (a.display_order || a.id) - (b.display_order || b.id) || a.id - b.id; }).map(function (f) { return f.public_id; });
@@ -1018,7 +1019,12 @@ const boardSaveScript = `var boardSent = {}, boardTurn = Promise.resolve(), boar
     return chosen ? chosen.public_id : null;
   }
   // make() gives what the press asks for on the board as it stands, or null for nothing.
-  function boardSave(kind, make) {
+  function boardFocus(pub) {
+    var at = document.activeElement, column = document.querySelector('[data-funnel-col][data-funnel-public-id="' + pub + '"]');
+    var dots = column && column.querySelector('[data-funnel-kebab]');
+    if (dots && (!at || at === document.body || at.closest('.lg-hidden'))) dots.focus({ preventScroll: true });
+  }
+  function boardSave(kind, pub, make) {
     var url = API + '/quotes/' + encodeURIComponent(quoteId), limit = function () { return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined; };
     boardTurns++;
     boardTurn = boardTurn.then(function () {
@@ -1050,13 +1056,14 @@ const boardSaveScript = `var boardSent = {}, boardTurn = Promise.resolve(), boar
       if (--boardTurns && !problem) return;
       if (boardStored) {
         boardStored = false;
-        if (problem) window.__lgBoardRenewed = function () { showInlineErr(null, problem); };
-        reloadPage();
+        if (problem || window.__lgBoardRenewal) window.__lgBoardRenewed = function () { if (problem) showInlineErr(null, problem); boardFocus(pub); };
+        Promise.resolve(reloadPage()).then(function () { boardFocus(pub); });
       }
       if (problem) showInlineErr(null, problem);
+      boardFocus(pub);
     });
   }
-  function setDefaultFunnel(pub) { boardSave('default', function () { return pub; }); }`;
+  function setDefaultFunnel(pub) { boardSave('default', pub, function () { return pub; }); }`;
 
 function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   const clearAbError = inspectorHost ? "hide(abDialog.querySelector('[data-ab-error]')); " : "";
@@ -7041,7 +7048,7 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
       reloadPage();
     }${noAnswer});
   }`}
-  function moveFunnel(pub, dir) {${inspectorHost ? "\n    boardSave('order', function () {" : ""}
+  function moveFunnel(pub, dir) {${inspectorHost ? "\n    boardSave('order', pub, function () {" : ""}
     var fs = orderedFunnels(); var idx = -1; var i;
     for (i = 0; i < fs.length; i++) { if (fs[i].public_id === pub) { idx = i; break; } }
     if (idx < 0) { return${inspectorHost ? " null" : ""}; }

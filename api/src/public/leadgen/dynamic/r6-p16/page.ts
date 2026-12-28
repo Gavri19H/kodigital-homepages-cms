@@ -16,6 +16,9 @@ main.p16{max-width:64rem;margin:auto;padding:clamp(12px,3vw,30px);overflow-wrap:
 .p16 .p16-radio{display:inline-flex;align-items:center;gap:.25rem;margin:0 .65rem .3rem 0}.p16 pre{white-space:pre-wrap}
 .p16 .p16-error{color:var(--c-danger,#a11)}.p16 a{overflow-wrap:anywhere}`;
 
+const refusal = `
+.p16 #p16-rule-status.p16-error{margin:0 0 4px;color:#C0392B}`;
+
 export async function editorPage(c: UiContext): Promise<Response> {
   const screen = c.req.param("screen") as Screen;
   if (!screens.includes(screen)) return c.notFound();
@@ -65,5 +68,5 @@ export async function editorPage(c: UiContext): Promise<Response> {
   const content = '<main class="p16" data-p16-screen="' + h(screen) + '">'
     + (back && !c.req.query("embedded") ? '<a href="' + h(back) + '">← Back to the editor</a>' : "")
     + "<h1>" + h(entry.name) + "</h1>" + navigation + body.html + "</main>";
-  return c.html(leadgenStandalonePageShell({ builder, content, styles, scripts: selectScript + "\n" + (body.script ?? "") }));
+  return c.html(leadgenStandalonePageShell({ builder, content, styles: builder ? styles + refusal : styles, scripts: selectScript + "\n" + (body.script ?? "") }));
 }

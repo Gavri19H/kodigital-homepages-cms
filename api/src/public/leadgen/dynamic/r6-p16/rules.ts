@@ -27,7 +27,7 @@ function radio(label: string, name: string, saved: unknown, options: readonly { 
     `<label class="p16-radio"><input type="radio" name="${h(name)}" value="${h(String(o.stored))}"${o.stored === saved ? " checked" : ""}>${h(o.option)}</label>`).join("") + "</div>");
 }
 
-function form(r: RuleValues, offers: Offer[], fields: RulesBuilderField[], variant: string, returnUrl: string): PageBody {
+function form(r: RuleValues, offers: Offer[], fields: RulesBuilderField[], variant: string, returnUrl: string, older: boolean): PageBody {
   const isAfter = r.redirect_show_seconds != null;
   function scalar(label: string) {
     const c = rule(label);
@@ -64,7 +64,7 @@ function form(r: RuleValues, offers: Offer[], fields: RulesBuilderField[], varia
   const conditions = conditionFields.map(([label,selector]) => ({id:rule(label).id,label,selector}));
   return { html, panel: { saved:r, fields, offers, conditions, returnUrl },
     script: RULES_BUILDER_SCRIPT + ruleFormScript(jsonForScriptTag(r), jsonForScriptTag(fields),
-      jsonForScriptTag(offers), jsonForScriptTag(conditions), jsonForScriptTag(returnUrl)) };
+      jsonForScriptTag(offers), jsonForScriptTag(conditions), jsonForScriptTag(returnUrl), false, older) };
 }
 
 export async function rulesPage(c: UiContext, scope: Scope, only?: string): Promise<PageBody> {
@@ -103,6 +103,6 @@ export async function rulesPage(c: UiContext, scope: Scope, only?: string): Prom
   if (!fields.length) throw new Error("Could not load this funnel’s questions. Reopen the rule to try again.");
   const offers = allOffers.body.items.map(({ id, offer_name, has_own_click_url, send_only }) =>
     ({ id, offer_name, has_own_click_url, send_only }));
-  const editor = form(selected,offers,fields,variant.public_id,linkHere(c,{rule:null}));
+  const editor = form(selected,offers,fields,variant.public_id,linkHere(c,{rule:null}), !useInspectorV2(c));
   return { html:(only === "rule" ? "" : intro) + '<h2>Rule · ' + h(scope.funnel?.funnel_name) + ' · ' + h(variant.variant_label) + '</h2>' + editor.html, script:editor.script, panel:editor.panel };
 }

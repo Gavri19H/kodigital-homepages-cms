@@ -305,7 +305,18 @@ ${SHARED_WORDS}
     confirmStep({ title: 'Delete \\u201c' + rule.rule_name + '\\u201d?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
       if (!yes || !rail()) { return; }
       act(pub, null, function () {
-        return ask('DELETE', ruleUrl(pub), null, rule.etag).then(function (res) { return res.status === 404 ? { saved: true } : res; });
+        function remove(tag) { return ask('DELETE', ruleUrl(pub), null, tag).then(function (res) { return res.status === 404 ? { saved: true } : res; }); }
+        if (!stale[pub]) { return remove(rule.etag); }
+        // A press before got no answer: read what is stored. Only its switch may differ from the card this window showed.
+        return ask('GET', listUrl()).then(function (res) {
+          if (!res.saved || !isArr(res.body.items)) { return { refused: false }; }
+          var now = res.body.items.filter(function (one) { return one.public_id === pub; })[0];
+          if (!now) { return { saved: true }; }
+          var same = Object.keys(now).every(function (key) {
+            return key === 'status' || key === 'etag' || key === 'updated_at' || JSON.stringify(now[key]) === JSON.stringify(rule[key]);
+          });
+          return same ? remove(now.etag) : { refused: true, status: 412 };
+        });
       }, function () { openPub = ''; focusOn = { pub: '', sel: '' }; });
     });
   }
