@@ -4601,7 +4601,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     var press = pressed[pub];
     rowBusy[pub] = 'reading';
     readFirst().then(function (items) {
-      if (!items || variant !== currentVariantPub || visit !== pressed || press !== pressed[pub] || rowBusy[pub] === true) { return; }
+      if (!items || variant !== currentVariantPub || visit !== pressed || rowBusy[pub] === true) { return; }
       var now = ruleIn(items, pub);
       if (!now) { if (said && said.pub === pub) { refuseRow(pub); } return; }
       delete rowBusy[pub];
