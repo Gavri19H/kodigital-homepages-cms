@@ -357,7 +357,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           }
           if (row.dataset.lookEditing.endsWith("@desktop") || row.querySelector("[data-here-dot]")) return;
           for (const [value, button] of buttons) if (button.getAttribute("aria-pressed") === "true") select.value = value;
-          if (entry !== "part-card") return;
+          // The choice places the part itself (layout.align), not what stands inside it.
+          if (entry === "part-car" || entry === "part-button") return;
           select.addEventListener("change", (event: any) => {
             const button = buttons.get(select.value);
             if (!button) return;
