@@ -5,6 +5,7 @@ import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { paymentTextDefaults, type PaymentTextKey } from "../l10/shared/texts";
 import type { DynIssue } from "../registry";
 import { parseVarRef } from "../shared/variables";
+import { addonLookPreviewCss, addonStepsPreview } from "./addon-steps-preview";
 import { addonActionStyles, addonRadioCss, checkoutLayoutCss, oneTapCss, type AddonActionLook } from "./plan-css";
 import { CHECKOUT_THEME_FIELDS, checkoutThemeValue } from "./theme";
 import { badgeColours } from "./badge";
@@ -765,16 +766,17 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
   const customActions = actions.add || actions.skip || actions.above;
   function previewActions() {
     const style = (css: string) => css ? ` style="${escapeHtml(css)}"` : "";
-    const under = customActions && props.addon_look?.under_button;
+    const under = (prices || customActions) && props.addon_look?.under_button;
     const button = `<button type="button" class="lg-btn" data-l9-add${style(actions.add)}>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
       (under ? `<p data-l9-under-button>${escapeHtml(under)}</p>` : "");
-    const skip = `<button type="button" data-l9-skip${style(actions.skip)}>${escapeHtml(texts.skip ?? "No thanks")}</button>`;
+    const skip = `<button type="button" data-l9-skip${prices && props.addon_look?.skip_as === "button" ? " data-l9-skip-button" : ""}${style(actions.skip)}>${escapeHtml(texts.skip ?? "No thanks")}</button>`;
     return actions.above ? skip + button : button + skip;
   }
   if (oneTap && prices) {
     // The visitor sets the authored badge colours on the offer host; the canvas scopes them to this offer.
     const badge = badgeColours(props.plan_cards_look).map(([key, value]) => value ? `${key}:${value};` : "").join("");
-    return `<div data-l9-preview data-l9-priced data-l9-mode="one_tap" data-l9-selected="${pickedLook}" data-l9-crossed-look="${oldPrice}"${badge ? ` style="${badge}"` : ""}>` +
+    return `<div data-l9-preview data-l9-priced data-l9-mode="one_tap" data-l9-selected="${pickedLook}" data-l9-crossed-look="${oldPrice}"${props.addon_look?.lines_look === "plain" ? ' data-l9-addon-lines="plain"' : ""}${badge ? ` style="${badge}"` : ""}>` +
+      (props.addon_look?.steps_shown === "shown" ? addonStepsPreview() : "") +
       `<div data-l9-preview-part="plans" class="l9-plans l9-${plansLook}" role="radiogroup" aria-label="${escapeHtml(label)}">${rows}</div>${finePrint}` +
       previewActions() + "</div>";
   }
@@ -792,7 +794,7 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
 
 export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPricing): string {
   if (props.mode === "one_tap") {
-    return `<style>${checkoutLayoutCss()}${oneTapCss()}${addonRadioCss}[data-l9-preview-plan] .l9-amount{white-space:nowrap}</style>` +
+    return `<style>${checkoutLayoutCss()}${oneTapCss()}${addonRadioCss}${addonLookPreviewCss(props.addon_look)}[data-l9-preview-plan] .l9-amount{white-space:nowrap}</style>` +
       renderCheckoutPreview(props, prices);
   }
   // The visitor's layout comes last: it wins over the skeleton's plain rows.
