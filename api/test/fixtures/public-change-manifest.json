@@ -338,7 +338,7 @@
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas": {
     "effect": "none",
-    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3264, src/public/leadgen/config-dto.ts:965)."
+    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3274, src/public/leadgen/config-dto.ts:965)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": {
     "effect": "none",
