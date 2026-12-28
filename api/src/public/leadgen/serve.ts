@@ -47,6 +47,8 @@
 // DISTINCT data attributes (contract 06 §15.1 G4 — never aliased), branded
 // through the funnel.ts prefix-validating constructors.
 
+import { accountWidthCss, type AccountSettings } from "./dynamic/r6-p14/settings";
+import { registrationParts } from "./dynamic/r6-p14/form";
 import type { Context } from "hono";
 import type { Env } from "../../env";
 import { answerCardCss, photoCardCss } from "./dynamic/l2/answer-cards";
@@ -1292,6 +1294,11 @@ export function dynamicPageCss(
       `${LOOK_SCOPE} .lg-frame-header-slot>:first-child{margin-top:0}`
     : "";
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
+    config.sections.map(section => {
+      const settings = section.dyn?.create_account as AccountSettings | undefined;
+      return settings?.width_in_row && /^[a-zA-Z0-9_-]+$/.test(section.section_public_id)
+        ? accountWidthCss('[data-lg-section-id="' + section.section_public_id + '"]', settings, registrationParts(section.components)) : "";
+    }).join("") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
     photoCardCss(dyn?.card_look, tick) + config.sections.map((section, i) =>
       answerCardCss(markup?.[i]?.answers ?? section.components, design, section.section_public_id, dyn, tick)).join("") +

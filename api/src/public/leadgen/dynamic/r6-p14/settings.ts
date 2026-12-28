@@ -12,7 +12,7 @@ export interface AccountSettings {
   nudge?: { x: number; y: number };
   space_above_below?: "none" | "xs" | "s" | "m" | "l" | "xl";
   side_by_side?: true;
-  width_in_row?: "s" | "m" | "l" | "full";
+  width_in_row?: "s" | "m" | "l" | "full" | "small" | "medium" | "large";
   pull_up?: "sm" | "md" | "lg";
 }
 
@@ -28,7 +28,7 @@ export function validateAccountSettings(value: unknown): SettingIssue[] {
     field_look: ["theme", "filled", "outline"], labels: ["above", "inside"],
     enter: ["theme", "none", "fade_up", "slide", "pop"], start: ["show", "after_prev", "scroll"],
     loop: ["none", "pulse", "shine", "float"], space_above_below: ["none", "xs", "s", "m", "l", "xl"],
-    width_in_row: ["s", "m", "l", "full"], pull_up: ["sm", "md", "lg"],
+    width_in_row: ["s", "m", "l", "full", "small", "medium", "large"], pull_up: ["sm", "md", "lg"],
   } as const;
   const issue = (path: string, message: string) => ({ code: "invalid_create_account", path, message });
   if (!value || typeof value !== "object" || Array.isArray(value)) return [issue("", "Enter registration form settings.")];
@@ -72,4 +72,19 @@ export function lookOf(settings: AccountSettings | undefined): AccountLook {
   const look: Record<string, unknown> = {};
   for (const key of LOOK_KEYS) if (settings && Object.prototype.hasOwnProperty.call(settings, key)) look[key] = settings[key];
   return look as AccountLook;
+}
+
+// The original s/m/l only size a shared row. Keep their drawing unchanged.
+// New choices cap the form alone too. Full and Auto already share equally.
+export function accountWidthCss(scope: string, settings: AccountSettings | undefined,
+  parts: ReturnType<typeof import("./form").registrationParts>): string {
+  const width = settings?.width_in_row;
+  if (!parts || (width !== "small" && width !== "medium" && width !== "large")) return "";
+  const [px, share] = { small: [300, 33], medium: [384, 50], large: [480, 67] }[width];
+  const ids = Object.values(parts).map(part => part?.question_id).filter(id => id && /^[a-zA-Z0-9_-]+$/.test(id));
+  if (!ids.length) return "";
+  const fields = ids.map(id => '[data-question-id="' + id + '"]').join(",");
+  const member = scope + " [data-account-row] > .lg-el:first-child";
+  return scope + " :is(" + fields + "):not([data-account-row] *){max-width:min(100%," + px + "px);margin-inline:auto}" +
+    "@media(min-width:481px){" + member + "{flex:0 1 min(" + px + "px," + share + "%)}}";
 }

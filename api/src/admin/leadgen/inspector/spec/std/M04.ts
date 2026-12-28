@@ -17,7 +17,8 @@ export const HEIGHT_OWNS = ["design_overrides.size"] as const;
 const MORE_STYLE = ["part-address", "part-amount", "part-button", "part-car", "part-choice", "part-date", "part-dropdown",
   "part-email", "part-free-text", "part-loading-steps", "part-multi-select", "part-name", "part-number", "part-phone",
   "part-picture-answers", "part-reviews", "part-slider", "part-yes-no", "part-zip"];
-const MORE_PLACEMENT = ["part-addon-offer", "part-bars-chart", "part-beforeafter", "part-card", "part-columns", "part-contact",
+const MORE_PLACEMENT = ["part-plan-cards", "part-get-app", "part-checkout",
+  "part-addon-offer", "part-bars-chart", "part-beforeafter", "part-card", "part-columns", "part-contact",
   "part-cycle", "part-foldout", "part-grid", "part-group", "part-headline", "part-highlight", "part-iconlist",
   "part-in-page-progress", "part-legal", "part-picture", "part-plan-stages", "part-question-group", "part-rating",
   "part-ring-loader", "part-scale", "part-scratch", "part-slides", "part-sticky", "part-story", "part-subheadline",

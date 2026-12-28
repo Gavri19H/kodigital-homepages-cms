@@ -14,7 +14,7 @@ registerInspectorWidget({ id: IDS[1], lane: "9a", owns: ["dyn.create_account"], 
     var resolveAccount = ${P14_ES5.registrationParts};
     ${P14_ES5.installSettings}(window.__LG_INSPECTOR__, resolveAccount, ${P14_ES5.validateAccountSettings});
     Promise.resolve().then(function () { ${P14_ES5.installCanvas}(window.__LG_INSPECTOR__, resolveAccount,
-      ${P14_ES5.drawAccount}, ${JSON.stringify(ACCOUNT_CSS)}); });`,
+      ${P14_ES5.drawAccount}, ${JSON.stringify(ACCOUNT_CSS)}, ${P14_ES5.accountWidthCss}); });`,
 } });
 
 registerInspectorWidget({ id: IDS[2], lane: "9a", owns: ["report_name", "show_when"], source: {

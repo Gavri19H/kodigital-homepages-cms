@@ -62,6 +62,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const [alias, primary] of [
       ["part-scale/content/accessibility/described-for-screen-readers-as", "part-scale/content/title"],
       ["part-legal/style/links", "part-legal/style/link-colour"],
+      ["part-button/style/size", "part-button/style/more-style/height"],
       ["part-highlight/style/width", "part-highlight/style/more-placement/width-in-its-row"],
     ]) {
       const row = panel.querySelector('[data-insp-control="' + alias + '"]');

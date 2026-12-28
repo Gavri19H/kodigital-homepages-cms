@@ -1076,7 +1076,16 @@ const script = String.raw`
         style.setAttribute('id', 'lg-r6-p09-canvas');
         (doc.head || doc.documentElement).appendChild(style);
       }
-      style.textContent = p09CanvasCss(part, scope);
+      // The render root fills the device (min-height:inherit!important).
+      // Size the dialog section inside it, or the unit's content without a frame.
+      // Both selectors survive the canvas replacing its markup on edits.
+      if (scope === '#lg-studio-canvas-render' && (part.width || part.height)) {
+        scope += ' :is([data-lg-section],.lg-preview > .lg-content)';
+      }
+      var panelCss = part.width || part.height
+        ? scope + '{box-sizing:border-box;margin-inline:auto;overflow:auto;' +
+          (part.width ? 'width:calc(100vw - 48px);' : '') + '}' : '';
+      style.textContent = panelCss + p09CanvasCss(part, scope);
     });
   }
   // No 'changes' subscriber: a subscriber makes every widget edit publish synchronously (engine onInput), which

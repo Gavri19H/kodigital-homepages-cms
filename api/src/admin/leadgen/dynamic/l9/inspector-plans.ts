@@ -542,11 +542,11 @@ const plansSettingsScript = (v2: boolean) => `
 export const PLANS_SETTINGS_SCRIPT = plansSettingsScript(false);
 export const PLANS_SETTINGS_V2_SCRIPT = plansSettingsScript(true);
 
-// Used only by the V2 inspector. These actions also edit adjacent Studio nodes or need a measured canvas height.
+// Used only by the V2 inspector. The row action edits adjacent Studio nodes. Height uses the shared canvas widget.
 export const PLAN_PLACEMENT_SCRIPT = `(function () {
   var api = window.__LG_INSPECTOR__;
   if (!api || typeof api.action !== 'function' || typeof api.on !== 'function') return;
-  // Every panel with these two rows (Plan cards, Checkout, Get the app); the one on screen shows what its part stores.
+  // Every panel with this row (Plan cards, Checkout, Get the app); the one on screen shows what its part stores.
   function rowOf(action) {
     var button = Array.prototype.find.call(document.querySelectorAll('[data-insp-action="' + action + '"]'), function (el) {
       var panel = el.closest('[data-insp-entry]');
@@ -554,9 +554,7 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
     });
     return button ? button.closest('[data-insp-control]') : null;
   }
-  if (!document.querySelector('[data-insp-action="plan-height"]')) return;
-  var heights = { Small: 'small', Medium: 'medium', Large: 'large' };
-  var custom = 'Custom (drag the edge)';
+  if (!document.querySelector('[data-insp-action="plan-side-by-side"]')) return;
   var yes = 'Yes (up to 3 in a row)';
   var rowText = ${JSON.stringify(SIDE_BY_SIDE_TEXT)};
 
@@ -569,23 +567,8 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
   function refresh() {
     var node = selected();
     if (!node && typeof activeRecord !== 'undefined') node = activeRecord;
-    var heightField = rowOf('plan-height'), rowField = rowOf('plan-side-by-side');
-    if (!node || !heightField || !rowField) return;
-    var heightId = heightField.getAttribute('data-insp-control');
-    var height = node.design_overrides && node.design_overrides.size && node.design_overrides.size.height;
-    var customPx = height && typeof height === 'object' && typeof height.custom_px === 'number';
-    var caption = height === undefined ? 'Auto' : customPx ? custom
-      : Object.keys(heights).find(function (key) { return heights[key] === height; });
-    var kept = heightField.querySelector('[data-insp-custom-kept]');
-    if (kept) kept.parentNode.removeChild(kept);
-    press(heightField, caption);
-    if (caption === undefined) showCustom(heightId, heightField, node, height);
-    var resize = option(heightField, custom);
-    // Only the Studio's active canvas handles can set custom_px (ui-section-studio.ts:8677, 9272).
-    resize.disabled = typeof isSizeConsumingType !== 'function' || !isSizeConsumingType(node.type);
-    resize.title = (customPx ? String(height.custom_px) + ' px. ' : '') + (resize.disabled
-      ? 'Canvas resizing is unavailable for this part.' : 'Drag the top or bottom edge of the part on the canvas.');
-
+    var rowField = rowOf('plan-side-by-side');
+    if (!node || !rowField) return;
     var ref = typeof findRef === 'function' && typeof nodeRowId === 'function' && findRef(node.question_id);
     var next = ref && ref.list[ref.index + 1];
     var currentRow = ref && nodeRowId(node);
@@ -668,22 +651,6 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
     // Preserve pending fields before a Studio gesture takes its history snapshot (the Studio's swapType does this too).
     if (api.collect(node).changed) api.select(node);
   }
-  api.action('plan-height', function (ctx) {
-    var node = selected();
-    if (!node || node !== ctx.record) return;
-    if (ctx.caption === custom) {
-      if (typeof showRefusal === 'function') showRefusal('Drag the top or bottom edge of the selected part on the canvas.');
-      return;
-    }
-    var current = node.design_overrides && node.design_overrides.size && node.design_overrides.size.height;
-    var preset = heights[ctx.caption];
-    if ((!preset && ctx.caption !== 'Auto') || current === preset) return;
-    flush(node);
-    // ui-section-studio.ts:11239–11249, 11266–11275 handle the stored height and Undo.
-    if (preset) setHeightPreset(preset);
-    else resetHeightCustom();
-    refresh();
-  });
   api.action('plan-side-by-side', function (ctx) {
     var node = selected();
     if (!node || node !== ctx.record || typeof findRef !== 'function' || (ctx.caption !== yes && ctx.caption !== 'No')) return;

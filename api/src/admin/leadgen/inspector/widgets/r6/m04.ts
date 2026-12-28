@@ -100,8 +100,8 @@ registerInspectorWidget({
   function m04PartEl(doc, active) {
     if (!doc || !active || !active.qid || !doc.querySelectorAll) return null;
     var found = null;
-    Array.prototype.forEach.call(doc.querySelectorAll('[data-question-id]'), function (el) {
-      if (!found && el.getAttribute('data-question-id') === active.qid) found = el;
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-question-id],[data-lg-dyn-id]'), function (el) {
+      if (!found && (el.getAttribute('data-question-id') || el.getAttribute('data-lg-dyn-id')) === active.qid) found = el;
     });
     return found;
   }
@@ -143,11 +143,12 @@ registerInspectorWidget({
     m04Queued = true;
     Promise.resolve().then(function () { m04Queued = false; m04Place(); });
   }
-  function m04Position(doc, rect) {
+  // The bottom of a pinned bar cannot move. Resize from its free edge.
+  function m04Position(doc, rect, fromTop) {
     // Include the white border in the 48 x 12 grip. Slide along the
     // lower edge first, then try the nearest clear line of the part.
     var centre = rect.left + rect.width / 2;
-    var y = rect.height >= 40 ? rect.bottom - 15 : Math.round(rect.bottom - 4);
+    var y = fromTop ? rect.top + 3 : rect.height >= 40 ? rect.bottom - 15 : Math.round(rect.bottom - 4);
     var words = [], rows = [y];
     var range = doc.createRange && doc.createRange();
     if (doc.createTreeWalker && range && range.getClientRects) {
@@ -217,7 +218,7 @@ registerInspectorWidget({
     m04Handle.style.cssText = 'position:fixed;'
       + 'width:44px;height:8px;border-radius:4px;background:#1B3A5C;border:2px solid #fff;box-sizing:content-box;'
       + 'cursor:ns-resize;z-index:2147483000;pointer-events:auto;box-shadow:0 1px 3px rgba(0,0,0,.35)';
-    m04Position(doc, rect);
+    m04Position(doc, rect, el.getAttribute('data-lg-stick-fixed') === 'bottom');
     if (m04Handle.parentNode !== doc.body) doc.body.appendChild(m04Handle);
   }
   function m04Down(event) {
@@ -231,6 +232,7 @@ registerInspectorWidget({
     var frame = typeof canvasFrameEl === 'function' ? canvasFrameEl() : null;
     var startY = event.clientY;
     var startHeight = el.getBoundingClientRect().height;
+    var fromTop = el.getAttribute('data-lg-stick-fixed') === 'bottom';
     var before = { minHeight: el.style.minHeight, boxSizing: el.style.boxSizing };
     var moved = false;
     m04Dragging = true;
@@ -241,7 +243,7 @@ registerInspectorWidget({
       return (clientY - box.top) / (box.width / frame.offsetWidth || 1);
     }
     function heightAt(clientY, viaParent) {
-      return m04Snap(startHeight + frameY(clientY, viaParent) - startY);
+      return m04Snap(startHeight + (fromTop ? -1 : 1) * (frameY(clientY, viaParent) - startY));
     }
     function move(ev, viaParent) {
       if (frameY(ev.clientY, viaParent) === startY && !moved) return;
@@ -251,7 +253,7 @@ registerInspectorWidget({
       el.style.minHeight = heightAt(ev.clientY, viaParent) + 'px';
       if (m04Handle) {
         var rect = el.getBoundingClientRect();
-        m04Position(doc, rect);
+        m04Position(doc, rect, fromTop);
         m04Handle.setAttribute('aria-valuenow', String(Math.round(rect.height)));
       }
     }
@@ -268,7 +270,7 @@ registerInspectorWidget({
     }
     function finish(ev, viaParent) {
       cleanup();
-      if (!moved) return; // a press without movement writes nothing
+      if (!moved && frameY(ev.clientY, viaParent) === startY) return; // a press without movement writes nothing
       var px = heightAt(ev.clientY, viaParent);
       el.style.minHeight = px + 'px';
       if (!m04Edit(active.slot, { custom_px: px })) {

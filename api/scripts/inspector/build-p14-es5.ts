@@ -24,7 +24,7 @@ const SOURCES: Readonly<Record<string, readonly string[]>> = {
   "client/studio.ts": ["installForm", "installSettings", "installCanvas", "installFlow"],
   "client/presentation.ts": ["drawAccount"],
   "form.ts": ["registrationParts"],
-  "settings.ts": ["validateAccountSettings"],
+  "settings.ts": ["validateAccountSettings", "accountWidthCss"],
 };
 /** The TypeScript files the generated copy is compiled from (api-relative), for scanners that read the sources. */
 export const P14_ES5_SOURCE_FILES: readonly string[] = Object.keys(SOURCES).map(file => P14 + file);

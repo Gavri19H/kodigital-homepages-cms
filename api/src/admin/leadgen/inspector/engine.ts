@@ -1814,6 +1814,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // Clearing the last scalar leaves no look. Clean up after applying just the
   // edited leaves, so a sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
+    // Auto removes the last layout key on a Continue button. Keep any sibling placement.
+    if (paths.indexOf('layout.width') !== -1 && record.layout && !Object.keys(record.layout).length) delete record.layout;
     ['choice_look', 'date_look', 'field_appearance', 'picture'].forEach(function (key) {
       var group = 'props.dyn.' + key;
       if (!paths.some(function (path) { return path.indexOf(group + '.') === 0; })) return;
