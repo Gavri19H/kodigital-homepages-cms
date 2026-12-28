@@ -59,33 +59,34 @@ export async function archive(d: Desk): Promise<{ asked: string[]; leaving: numb
 }
 
 /* ---------- everything said, also what is gone again after a moment ---------- */
-export interface Heard { said(): Promise<string[]> }
+/** `calm`: what stands there now is no news. */
+export interface Heard { said(): Promise<string[]>; calm(): Promise<void> }
 export async function listen(d: Desk): Promise<Heard> {
   const all: string[] = [], lines = () => d.p.evaluate("document.body.innerText").then(t => String(t).split("\n").map(s => s.replace(/\s+/g, " ").trim()).filter(Boolean));
   const before = new Set(await lines());
   await d.p.exposeFunction("t312rHeard", (s: string) => { all.push(s); });
-  const watch = `(() => { ${TIDY} const tell = n => { const e = n.nodeType === 3 ? n.parentElement : n; if (!e || !e.innerText || e.matches("html, body, main") || !seen(e)) return; const t = tidy(e.innerText); if (t && t.length < 400) window.t312rHeard(t); };
+  const watch = `(() => { ${TIDY} const tell = n => { const e = n.nodeType === 3 ? n.parentElement : n; if (!e || !e.innerText || e.matches("html, body, main") || !seen(e)) return; for (const t of e.innerText.split("\\n").map(tidy)) if (t && t.length < 400) window.t312rHeard(t); };
     const go = () => new MutationObserver(all => requestAnimationFrame(() => { for (const m of all) { if (m.type === "childList") m.addedNodes.forEach(n => (n.nodeType === 1 || n.nodeType === 3) && tell(n)); else tell(m.target); } })).observe(document.body, { childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class", "style"], subtree: true });
     document.body ? go() : document.addEventListener("DOMContentLoaded", go); })()`;
   await d.p.addInitScript(watch); await d.p.evaluate(watch);
-  return { async said() { return [...new Set([...all, ...await lines()])].filter(s => !before.has(s)); } };
+  return { async calm() { for (const s of [...all, ...await lines()]) before.add(s); }, async said() { return [...new Set([...all, ...await lines()])].filter(s => !before.has(s)); } };
 }
-const NOTHING = /nothing (was |has been |is )?(generated|made|created)|(could not|couldn.t|cannot|can.t|did not|didn.t|failed to) generate|generat\w*(?: \w+){0,3} failed|(not|weren.t|wasn.t) generated|no (fields?|version|schema)( \w+){0,2} generated/i;
+const NOTHING = /nothing (was |has been |is )?(generated|built|made|created|stored|saved|changed)|(could not|couldn.t|cannot|can.t|did not|didn.t|failed to) (generate|build)|(generat|build)\w*(?: \w+){0,3} failed|(not|weren.t|wasn.t) (generated|built)|no (fields?|version|schema|list)( \w+){0,2} (generated|built)/i;
 export const lie = (said: string[]) => said.filter(s => NOTHING.test(s)).map(s => `it says that nothing was generated: ${N(s.slice(0, 160))}`);
 export const window2 = (said: string[]) => said.some(s => /Changed in another window/i.test(s)) ? [`it says '${LINE}', no other window changed anything`] : [];
 /** What of it is a message: for the notes. */
-export const messages = (said: string[]) => said.filter(s => s.length < 170 && /generat|saved|confirm|again|could|fail|refus|window|error|reload/i.test(s)).slice(0, 8);
+export const messages = (said: string[]) => said.filter(s => s.length < 170 && /generat|buil[dt]|nothing|saved|confirm|again|could|fail|refus|window|error|reload/i.test(s)).slice(0, 8);
 
 /* ---------- the fields from an example ---------- */
-/** Puts the example in and presses 'Generate…' under What it sends; closed folds are opened until the button is seen. */
-export async function generate(d: Desk, example: Obj): Promise<string> {
-  const { p } = d, knob = p.locator("button").filter({ visible: true, hasText: /^\s*Generate\b/ }).first(); await tab(p, "What it sends");
+/** Puts the example in and presses its button ('Build the list from this example', 'Generate…') under What it sends; closed folds are opened until the button is seen. */
+export async function generate(d: Desk, example: Obj, ready: () => Promise<void>): Promise<string> {
+  const { p } = d, knob = p.locator("button").filter({ visible: true, hasText: /^\s*(Generate|Build the list from)\b/ }).first(); await tab(p, "What it sends");
   for (let i = 0; i < 12 && !await knob.count(); i++) { const folds = p.locator("details:not([open]) > summary").filter({ visible: true }), like = folds.filter({ hasText: /Advanced|example/i }), f = await like.count() ? like : folds; if (!await f.count()) break; await f.first().click({ timeout: 2000 }); await nap(250); }
-  check(await knob.count(), "set-up: a button 'Generate…' under What it sends", await p.locator("button:visible").allInnerTexts());
+  check(await knob.count(), "set-up: the button that makes the fields from an example, under What it sends", await p.locator("button:visible").allInnerTexts());
   const mark = await knob.evaluate((k: any) => { const doc = k.ownerDocument, all = [...doc.querySelectorAll("textarea")].filter((t: any) => t.checkVisibility() && k.compareDocumentPosition(t) & 2), t: any = all.at(-1); t?.setAttribute("data-t312r", "example"); return !!t; });
   check(mark, "set-up: a box for the example before the button", ""); const words = await knob.innerText();
-  await p.locator('[data-t312r="example"]').fill(N(example)); await knob.click({ timeout: 4000 }); await nap(400);
-  const yes = p.locator("[role=dialog], dialog").filter({ visible: true }).locator("button").filter({ visible: true, hasText: /^\s*(Yes|OK|Generate|Replace)\b/i }).last(); if (await yes.count()) await yes.click({ timeout: 2000 }).catch(() => {});
+  await p.locator('[data-t312r="example"]').fill(N(example)); await nap(300); await ready(); await knob.click({ timeout: 4000 }); await nap(400);
+  const yes = p.locator("[role=dialog], dialog").filter({ visible: true }).locator("button").filter({ visible: true, hasText: /^\s*(Yes|OK|Generate|Build|Replace)\b/i }).last(); if (await yes.count()) await yes.click({ timeout: 2000 }).catch(() => {});
   await rest(d); return words;
 }
 export const newest = (d: Desk): string => String((d.w.kit.database.prepare("SELECT schema_json AS j FROM leadgen_offer_payload_schemas WHERE id = ?").get(d.w.stored().newest) as Obj).j);
@@ -95,7 +96,7 @@ export const newest = (d: Desk): string => String((d.w.kit.database.prepare("SEL
 export async function mapQuestion(d: Desk, field: string) {
   const id = (d.w.kit.database.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(d.w.id) as Obj).id, q = { question_id: "q_place", question_key: "place", internal_field: "place", answer_type: "string" };
   await d.w.kit.send("POST", "/sections", { section_name: "Place", headline_text: "Place", activity: "quote_funnel", vertical: "life", status: "active", continue_mode: "button",
-    content_json: { components: [{ type: "TextInputQuestion", ...q, required: false, props: { label: "Place" } }, { type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }] },
+    content_json: { components: [{ type: "FreeTextQuestion", ...q, required: false, props: { label: "Place" } }, { type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }] },
     selected_offers: [id], answer_maps: [{ ...q, offer_id: id, offer_payload_field_path: field, provider_expected_type: "string", required_for_offer: false }] });
   check(!(mapped(d, field)).length, "set-up: the question fills the field", mapped(d, field));
 }

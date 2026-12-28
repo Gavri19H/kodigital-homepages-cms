@@ -52,7 +52,7 @@ describe.skipIf(!hasSqlite)("T312 repair 1", () => {
         const w = await ways(d), ear = await listen(d), n = kept(d.w).count;
         if (how === "stored") await plant(c, d, "R4", "a line that nothing was generated", async () => { const t = await d.p.locator("body").innerText(); return lie(t.split("\n")); }, () => css(d, "body", `const s = document.createElement("p"); s.id = "t312r-lie"; s.setAttribute("role", "alert"); s.textContent = "Nothing was generated."; e.prepend(s)`), () => css(d, "#t312r-lie", "e.remove()"), /nothing was generated/);
         const own1 = (all: string[]) => all.filter(s => s !== "Nothing was generated.");
-        w.next = how; const words = await generate(d, { zip: "10001", city: "Austin", email: "ann@example.com" }); let all = own1(await ear.said());
+        w.next = how; const words = await generate(d, { zip: "10001", city: "Austin", email: "ann@example.com" }, ear.calm); let all = own1(await ear.said());
         c.note(`${how}: '${words}' sent ${N(w.seen)}; versions ${n} > ${kept(d.w).count}; said ${N(messages(all))}`);
         c.is(`${how}: set-up, the request`, [w.seen[0], kept(d.w).count], [`example ${how}`, how === "stored" ? n + 1 : n]);
         if (how === "stored") c.is(`${how}: said`, lie(all), []); else c.note(`${how}, nothing is stored: ${lie(all)[0] ?? "no sentence says that nothing was generated"}`);
