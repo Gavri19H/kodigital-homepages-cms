@@ -197,7 +197,7 @@ function collectEdits(
     if (binding.older) binding.older.forEach(function (item) {
       if (stored.read(working, item.path) !== undefined) stored.edit(id, item.path, undefined);
     });
-    if (binding.olderColour && stored.read(working, binding.olderColour) !== undefined) stored.edit(id, binding.olderColour, undefined);
+    
     if (binding.overruledBy) binding.overruledBy.forEach(function (field) {
       if (stored.read(working, field) !== undefined) stored.edit(id, field, undefined);
     });
