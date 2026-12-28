@@ -46,11 +46,13 @@ async function small(r: Placed): Promise<string> {
   return "Width Small";
 }
 /** The free room left and right of the part, and of its answers as one group, in the part's place. */
-function sideOf(s: Stand, part: string): { side: string; saw: string } {
+function sideOf(s: Stand, part: string): { side: string; saw: string; full?: boolean } {
   const g = ANSWERS.includes(part) ? s.answers : undefined;
   const frame = stands(s).join("/") || "elsewhere", own = g ? stands({ ...s, part: { ...s.part, x: g.x, w: g.w } }).join("/") || "elsewhere" : frame;
   if (ANSWERS.includes(part) && !g) return { side: "no answers drawn", saw: show(s) };
-  return { side: own, saw: g ? `the ${g.n} answers ${own} ${g.x}+${g.w} | frame ${frame}: ${show(s)}` : `${frame}: ${show(s)}` };
+  // As wide as its place and lying on it: no room to move. As wide but beside its place is not that.
+  const at = g ?? s.part, full = own === "no room" && Math.abs(at.x - s.place.x) <= 1 && Math.abs(at.x + at.w - s.place.x - s.place.w) <= 1;
+  return { full, side: own, saw: g ? `the ${g.n} answers ${own} ${g.x}+${g.w} | frame ${frame}: ${show(s)}` : `${frame}: ${show(s)}` };
 }
 /** A step that can't be done is red by itself; the steps after it still run. */
 async function step(say: Say, what: string, run: () => Promise<void>) {
@@ -62,20 +64,26 @@ for (const width of WIDTHS) for (const part of ["yes-no", "choice", "multi-selec
     await openWith(r, clean(r));
     const before = kept(await r.component());
     say.say(await small(r) || "NOT HERE: the panel of this part has no 'Width Small'");
-    let last: Stand | undefined;
+    // No room at this width: said, not red, and the other width is judged in its stead, so that the trial never proves nothing.
+    const judge = async (what: string, choice: string, read: (w: number) => Promise<Stand>) => {
+      for (const w of [width, ...WIDTHS.filter(w => w !== width)]) {
+        const at = sideOf(await read(w), part);
+        if (!at.full) { say.is(at.side === choice, `${what} ${w}`, choice, at.saw); return; }
+        say.say(`${what} ${w} | NOT PROVEN, NO ROOM: the part is as wide as its place | saw ${at.saw}`);
+      }
+      say.is(false, what, "room to move at one width at least", "no room at " + WIDTHS.join(" and "));
+    };
     for (const choice of ["Right", "Left"]) await step(say, `${choice}, not saved`, async () => {
       await back(r); await r.pick(choice);
       say.is(await picked(r) === choice, `${choice}, not saved: picked`, choice, await picked(r));
-      last = await r.drawnAs(width, s => sideOf(s, part).side === choice);
-      const at = sideOf(last, part);
-      say.is(at.side === choice, `${choice}, not saved: canvas ${width}`, choice, at.saw);
+      await judge(`${choice}, not saved: canvas`, choice, w => r.drawnAs(w, s => { const at = sideOf(s, part); return at.full || at.side === choice; }));
       const stored = kept(await r.component());
       say.is(isDeepStrictEqual(stored, before), `${choice}: nothing is saved yet`, before, stored);
     });
     await step(say, "Left, saved", async () => {
       await r.save(false);
-      const at = sideOf(await r.page(width), part);
-      say.is(at.side === "Left", `Left, saved: visitor ${width}`, "Left", at.saw + " | stored " + JSON.stringify(kept(await r.component())));
+      say.say("Left, saved: stored " + JSON.stringify(kept(await r.component())));
+      await judge("Left, saved: visitor", "Left", w => r.page(w));
     });
   } });
 
