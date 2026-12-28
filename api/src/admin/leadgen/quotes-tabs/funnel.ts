@@ -8853,7 +8853,6 @@ ${inspectorHost ? `    // Only a person's press speaks, not the check that calls
       if (!pendingPublish) return;
       var site = pendingPublish.site;
       closePublishReview();
-      revealPublishControl(site.save);
     });
     card.querySelector('[data-publish-anyway]').addEventListener('click', function () {
       if (!pendingPublish) return;
