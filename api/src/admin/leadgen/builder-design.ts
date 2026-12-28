@@ -2221,17 +2221,22 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & .lg-pb-node{gap:4px;font-size:11.5px;white-space:nowrap}
   & .lg-pb-selected{background:var(--a-tint);outline-color:var(--a-navy)}
   & .lg-pb-children{margin-left:6px;padding-left:3px}
-  & .lg-pb-node-label{flex:1 1 30px;min-width:0;font-size:11.5px}
+  & .lg-pb-node-label{display:block;flex:1 1 30px;min-width:0;padding-inline:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
   & .lg-pb-path-tail{display:none}
   & .lg-pb-node:is(:hover,.lg-pb-selected,:focus-within)+.lg-pb-path-tail{display:block;padding:3px 5px;white-space:normal;overflow-wrap:anywhere;font:400 10.5px var(--a-font)}
   & .lg-pb-badge{white-space:nowrap;flex:none;padding:0 4px}
   & .lg-pb-caret[disabled]{display:none}
   & .lg-pb-node-actions{flex:none}
-  & :is(.lg-pb-node-actions button,#lg-link-reply-values .macro-chip,#lg-test-chips .macro-chip){min-width:0;min-height:0;padding:5px 12px;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  & :is(.lg-pb-node-actions button,#lg-link-reply-values .macro-chip,#lg-test-chips .macro-chip){min-width:0;min-height:0;padding:5px;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  & :is(#lg-link-reply-values,#lg-test-chips) .macro-chip{padding-inline:12px}
   @media(max-width:540px){
-    & .lg-pb-editor-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-    & .lg-insp-buttons:has([data-insp-action=p17-offer-schema]){gap:4px}
-    & [data-insp-action=p17-offer-schema]{letter-spacing:-0.75px}
+    & .lg-pb-node{gap:3px;padding-inline:1px}
+    & .lg-pb-icon{min-width:0;padding-inline:1px}
+    & .lg-pb-badge{padding-inline:1px}
+    & :is(.lg-pb-badge-mapped,.lg-pb-badge-note){border-inline:0}
+    & .lg-pb-children{margin-left:3px;padding-left:1px}
+    & .lg-pb-editor-actions,& .lg-insp-buttons:has([data-insp-action=p17-offer-schema]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    & [data-insp-action=p17-offer-schema]:first-child{grid-column:1/-1}
   }
   & .lg-pb-badge-mapped{color:#1F8A5B;background:#E3F4EC;border-color:#E3F4EC}
   & .lg-pb-badge-note{color:#8A5A00;background:#FBF1DC;border-color:transparent}
