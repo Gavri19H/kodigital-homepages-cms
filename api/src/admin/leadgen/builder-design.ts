@@ -1887,6 +1887,34 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l11-cell-body] .table-actions{position:sticky;bottom:0;background:#F7F9FC;padding-block:5px}
   & [data-l11-cell-body] :is(input,select,button,summary){scroll-margin-block:52px}
   & .plan-switches{max-height:168px;overflow:auto}
+  /* T145: the Copy plan window. Matches and table scroll, title and buttons stay. */
+  & [data-insp-control]:has(>* .plan-copy[open]){display:contents}
+  & [data-insp-control]:has(>* .plan-copy[open])>.form-label{display:none}
+  & .plan-copy{box-sizing:border-box;width:min(640px,calc(100vw - 32px));max-width:none;max-height:90dvh;margin:auto;padding:16px;overflow:hidden;border:1px solid #D6DDE8;border-radius:9px;background:white;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & .plan-copy[open]{display:flex;flex-direction:column}
+  & .plan-copy>*{flex:none}
+  & .plan-copy h3{margin:0;font:700 13px/1.45 var(--a-font);color:var(--a-ink)}
+  & .plan-copy>label{display:block;margin:9px 0 0;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
+  & .plan-copy select{display:block;width:100%;min-height:0;margin:0;padding:6px 24px 6px 8px;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
+  & .plan-copy>label select{margin-top:3px}
+  & .plan-copy .plan-matches{flex:0 1 auto;min-height:0;overflow:auto}
+  & .plan-copy :is(.plan-group,caption){margin:0;padding:12px 0 6px;color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-align:left;text-transform:uppercase}
+  & .plan-match{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px}
+  & .plan-match+.plan-match{margin-top:6px}
+  & .plan-copy :is(.plan-match>span,td){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & .plan-copy .table-wrapper{max-height:35dvh;margin:0;padding:0;border:0;overflow:auto}
+  & .plan-copy :is(table,thead,tbody,caption){display:block}
+  & .plan-copy thead{position:sticky;top:0;z-index:1}
+  & .plan-copy tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  & .plan-copy td:first-child{font-weight:600}
+  & .plan-copy td:nth-child(5){grid-column:1/-1;overflow:visible;white-space:normal;overflow-wrap:anywhere}
+  & .plan-copy td:nth-child(5):empty{display:none}
+  & .plan-copy tr:has(td:nth-child(5):not(:empty)) td:not(:nth-child(5)){border-bottom:0}
+  & .plan-copy .table-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:12px 0 0}
+  & .plan-copy .table-actions>p{flex:1;min-width:0;margin:0}
+  & .plan-copy .table-actions>[role=status]{color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
+  & .plan-copy .table-actions>button{flex:none;margin:0;padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
+  & .plan-copy .table-actions>.btn-primary:disabled{opacity:.5}
 }
 @media(max-width:900px){
   [data-builder] #lg-quote-editor .plan-mounted .event-plan .tbl{min-width:calc(var(--columns) * (100cqw / 3))}
