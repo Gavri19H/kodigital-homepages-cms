@@ -13,6 +13,8 @@ type Obj = Record<string, any>;
 const N = JSON.stringify, BID = "cpc, price", LIST = ["cpc", "price"], LEAF = "zq_head", PIECE = `{response:${LEAF}}`;
 const ASKS = "Asks the partner for a price", FIXED = "Sends the lead, fixed price";
 const SAMPLE = { [LEAF]: "Acme", zq_list: [{ zq_name: "One" }] };
+/** R1: two cards in the list READING points at. */
+const CARDS = { matches: [{ cpc: 4.5, name: "One" }, { cpc: 3, name: "Two" }] }, CPC = "matches.0.cpc";
 
 /* ---------- own helpers ---------- */
 /** Every visible control as a line, for the print when something isn't found. */
@@ -51,35 +53,35 @@ function apart(boxed: string, stored: unknown, field: Field): string[] {
   const v = (stored as Obj)?.fields?.[field], said = Array.isArray(v) ? v.join(", ") : v ?? ""; return said === boxed ? [] : [`${field}: the box says ${N(boxed)}, the store ${N(v)}`];
 }
 /** A sample reply into the store where the page keeps one (the column is looked up), the page loaded again; else pasted into the page's own box and saved. Says how. */
-async function sample(s: Stage): Promise<string> {
-  const db = s.w.kit.database, p = s.h.p, chips = () => p.evaluate(chipsJs) as Promise<number>;
+async function sample(s: Stage, reply: Obj = SAMPLE, leaf = LEAF): Promise<string> {
+  const db = s.w.kit.database, p = s.h.p, chips = () => p.evaluate(chipsJs(leaf)) as Promise<number>;
   const cols = db.prepare("SELECT m.name AS t, c.name AS c FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND m.name LIKE 'leadgen_offer%' AND (c.name LIKE '%sample%' OR c.name LIKE '%response%' OR c.name LIKE '%reply%')").all() as Obj[];
   console.log(`COLUMNS ${N(cols.map(x => `${x.t}.${x.c}`))}`); const tried: string[] = [];
   for (const { t, c } of cols.filter(x => /sample/.test(x.c) && !/_at$|_by$|status|hash/.test(x.c))) {
     const where = t === "leadgen_offers" ? "public_id = ?" : t === "leadgen_offer_payload_schemas" ? "id = (SELECT active_payload_schema_id FROM leadgen_offers WHERE public_id = ?)" : ""; if (!where) { tried.push(`${t}.${c} skipped`); continue; }
     const was = (db.prepare(`SELECT ${c} AS v FROM ${t} WHERE ${where}`).all(s.w.id) as Obj[])[0]?.v ?? null;
-    try { db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${where}`).run(N(SAMPLE), s.w.id); } catch (e) { tried.push(`${t}.${c} ${String(e).slice(0, 80)}`); continue; }
+    try { db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${where}`).run(N(reply), s.w.id); } catch (e) { tried.push(`${t}.${c} ${String(e).slice(0, 80)}`); continue; }
     await s.h.reload(); await openAll(p); if (await chips()) return `written into ${t}.${c}, reloaded`;
     db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${where}`).run(was, s.w.id); tried.push(`${t}.${c} gives no chip`);
   }
   await s.h.reload(); await openAll(p);
   const areas = p.locator("textarea").filter({ visible: true }); for (let i = 0; i < await areas.count(); i++) {
     const a = areas.nth(i), about = await a.evaluate((e: any) => [e.id, e.name, e.placeholder, e.getAttribute("aria-label"), ...[...(e.labels || [])].map((l: any) => l.textContent), ...e.getAttributeNames()].join(" ")); if (!/sample|reply|response/i.test(about) || /parse-input/.test(about)) continue;
-    await a.fill(N(SAMPLE)); await a.blur(); await settle(p); if (await chips()) return `pasted into the page's box (${about.slice(0, 80)}), not saved`;
+    await a.fill(N(reply)); await a.blur(); await settle(p); if (await chips()) return `pasted into the page's box (${about.slice(0, 80)}), not saved`;
     const save = p.getByRole("button", { name: /(save|use|read|keep).*(sample|reply|response)/i }).filter({ visible: true }).and(p.locator(":not(#lg-parse-save)")).first();
     if (await save.count()) { await save.click(); await wait(async () => !!await chips().catch(() => 0), 5000); await openAll(p); if (await chips()) return `pasted and saved on the page (${about.slice(0, 80)})`; } tried.push(`box ${about.slice(0, 60)} gives no chip`);
   }
   check(false, "set-up: a sample reply brings chips", { tried, page: await controls(p) }); return "";
 }
-/** Marks the chip of LEAF, the one nearest to Headline first, and counts them. */
-const chipsJs = `(() => { document.querySelectorAll("[data-t276-chip]").forEach(e => e.removeAttribute("data-t276-chip"));
-  const all = [...document.querySelectorAll("button, [role=button]")].filter(e => e.checkVisibility() && (e.textContent.includes("${LEAF}") || [...e.attributes].some(a => a.value.includes("${LEAF}"))));
-  const own = all.find(e => e.closest('[data-parse-field="headline"]')) || all[0]; if (own) own.setAttribute("data-t276-chip", ""); return all.length; })()`;
-/** The Headline box is the last one touched, then a real press on the chip. Says which chip and what the box shows. */
-async function pressChip(p: Page): Promise<string> {
-  const many = await p.evaluate(chipsJs) as number; check(many, "set-up: a chip to press", await controls(p)); await (await box(p, "headline")).click();
+/** Marks the chip of `leaf`, one inside the field itself first, and counts them. */
+const chipsJs = (leaf: string, field = "headline") => `(() => { document.querySelectorAll("[data-t276-chip]").forEach(e => e.removeAttribute("data-t276-chip"));
+  const all = [...document.querySelectorAll("button, [role=button]")].filter(e => e.checkVisibility() && (e.textContent.includes("${leaf}") || [...e.attributes].some(a => a.value.includes("${leaf}"))));
+  const own = all.find(e => e.closest('[data-parse-field="${field}"]')) || all[0]; if (own) own.setAttribute("data-t276-chip", ""); return all.length; })()`;
+/** The field's box (Headline) is the last one touched, then a real press on the chip. Says which chip and what the box shows. */
+async function pressChip(p: Page, field: Field = "headline", leaf = LEAF): Promise<string> {
+  const many = await p.evaluate(chipsJs(leaf, field)) as number; check(many, "set-up: a chip to press", await controls(p)); await (await box(p, field)).click();
   const it = p.locator("[data-t276-chip]"), what = await it.evaluate((e: any) => e.cloneNode(false).outerHTML.slice(0, 200) + e.textContent.trim().slice(0, 40)); await it.click(); await settle(p);
-  return `${many} chips, pressed ${what}; Headline shows ${N(await (await box(p, "headline")).inputValue())}`;
+  return `${many} chips, pressed ${what}; ${field} shows ${N(await (await box(p, field)).inputValue())}`;
 }
 /** Leaves for another page of the CMS: a link that stands on the screen is pressed, else its address is opened. Only a page this world really serves; if it serves none, a stand-in page at the first link's address. Says how. */
 async function leave(p: Page, here: string): Promise<string> {
@@ -108,7 +110,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
 
   row("F1a", "a fixed price, Bid with a comma, READ; then it asks the partner, TOP", "static", async (c, s) => {
     const p = s.h.p, bid = await bidField(p); await typeIn(p, bid, BID); await save(c, s, "READ", reading({ [bid]: BID }));
-    c.note(await price(p, ASKS)); await onTop(c, s, reading({ [bid]: LIST })); c.is("the price in the store", offer(s.w).bid, "response");
+    c.note(await price(p, ASKS)); await onTop(c, s, reading({ [bid]: LIST, headline: ["Fast", "easy"] })); c.is("the price in the store", offer(s.w).bid, "response");
   });
 
   row("F1b", "it asks the partner, a fixed price picked but not saved, Bid with a comma, READ", "response", async (c, s) => {
@@ -138,6 +140,12 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     const p = s.h.p, same = reading({ tracking_id: "x.y" }); writeReading(s.w, same); await s.h.reload(); await openAll(p); c.is("Tracking id at the start", (await shown(p)).tracking_id, "x.y"); const last = readings(s.w).at(-1)!.v;
     await typeIn(p, "tracking_id", "x.y "); await s.h.type("Here"); await openAll(p); c.note(`before TOP Tracking id shows ${N((await shown(p)).tracking_id)}`);
     await onTop(c, s, same); c.is("zip's Field label", newer(s.w, last).map(v => v.zip), ["Here"]);
+  });
+
+  // The price picked but not saved, then a chip out of the list of cards: its path inside a card. A fixed price that becomes "asks" reads the untouched Headline anew, as a list.
+  row("R1", "a fixed price, it asks the partner picked but not saved, a card's chip into Bid, TOP", "static", async (c, s) => {
+    const p = s.h.p; c.note(`sample reply: ${await sample(s, CARDS, CPC)}`); c.note(await price(p, ASKS)); await openAll(p); const bid = await bidField(p); c.is("Bid at the start", await (await box(p, bid)).inputValue(), "");
+    c.note(await pressChip(p, bid, CPC)); c.is("Bid after the chip", await (await box(p, bid)).inputValue(), "cpc"); await onTop(c, s, reading({ [bid]: "cpc", headline: ["Fast", "easy"] })); c.is("the price in the store", offer(s.w).bid, "response");
   });
 
   // One real press, then what is wanted written over its version (so this runs on any build), each fault put in and taken out again.
