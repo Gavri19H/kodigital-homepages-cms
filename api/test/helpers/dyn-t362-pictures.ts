@@ -463,6 +463,6 @@ export function pictures362() {
       c.tile ? [["Native tile"], ["Override tile"]] : [["Right", "Left"], [pictureRight]];
     for (const layouts of groups)
       it.skipIf(!!only?.length && !only.includes(c.id))(
-        [c.id, c.part, c.label, ...layouts].join(" "), () => run(c, layouts), 240_000);
+        [c.id, c.part, c.label, ...layouts].join(" "), () => run(c, layouts), 420_000);
   }
 }

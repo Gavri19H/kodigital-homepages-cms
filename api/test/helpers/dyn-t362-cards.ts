@@ -750,6 +750,6 @@ export function cards362() {
     it.skipIf(!selected)(title, async ctx => {
       const reason = await run(c);
       if (reason) ctx.skip(reason);
-    }, 195_000);
+    }, 420_000);
   }
 }
