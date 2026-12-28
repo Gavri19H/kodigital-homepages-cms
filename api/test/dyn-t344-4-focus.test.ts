@@ -77,10 +77,11 @@ describe.each([390, 1280] as const)("%ipx", width => {
     await p.route("**/api/admin/leadgen/sections/" + s.id, r => r.request().method() === "PATCH"
       ? r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ fields: { "content.components[2].props.label": reason } }) }) : r.fallback());
     await p.locator("#lg-section-save").click(); await p.getByText(REFUSED, { exact: true }).filter({ visible: true }).first().waitFor(); await nap(500);
-    const own = p.locator('[data-insp-control="part-button/content/label"]').getByText(reason).filter({ visible: true });
-    expect(await own.count(), "the line at its own box").toBe(1); expect(await label.inputValue(), "typed").toBe("A longer label");
+    const places = () => p.evaluate(`[...document.querySelectorAll("body *")].filter(e => !e.children.length && e.textContent.includes(${JSON.stringify(reason)}) && e.checkVisibility()).map(e => e.closest("[data-insp-control]")?.dataset.inspControl || e.parentElement.className || e.parentElement.tagName)`) as Promise<string[]>;
+    expect(await label.inputValue(), "typed").toBe("A longer label");
     await p.getByRole("button", { name: /^Checks/ }).filter({ visible: true }).first().click(); await nap(500);
-    expect(await p.getByText(reason).filter({ visible: true }).count(), "the line at its box and the one in Checks").toBe(2);
+    // Seen on the start version at both widths: one line, in the list behind Checks, none beside the box.
+    expect(await places(), "its line, once, in Checks").toEqual(["LI"]);
   }, LONG);
 });
 describe.each([390, 1280] as const)("%ipx", width => {
