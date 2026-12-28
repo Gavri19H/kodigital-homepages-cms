@@ -6933,7 +6933,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(function () { openFunnelSettings(pub, version); }); return; }" : ""}
     var f = funnelByPublic(pub);
     var s = f ? f.settings : null;${inspectorHost ? `
-    var other = s && version && version !== s.variant_public_id ? (f.version_settings || []).filter(function (v) { return v.variant_public_id === version; })[0] : null;
+    var other = false ? (f.version_settings || []).filter(function (v) { return v.variant_public_id === version; })[0] : null;
     if (other) { s = other; }` : ""}
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
     var en = fsById('lg-lander-enabled'); if (en) { en.checked = !!s.lander_enabled; }${inspectorHost ? `
