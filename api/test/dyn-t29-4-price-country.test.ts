@@ -94,7 +94,11 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.4 an answer sets the price count
     await box.click(); await page.tab.keyboard.press("ControlOrMeta+a"); await page.tab.keyboard.type("G1", { delay: 20 }); await page.tab.keyboard.press("Tab");
     const answers = await page.save();
     expect(answers.filter(status => status < 300), "nothing was saved").toEqual([]);
+    // T118: the bar says the screen isn't saved and marks the part; the reason stands under Checks.
+    await page.tab.getByRole("button", { name: /^Checks/ }).click();
+    await page.tab.getByText(REFUSED).filter({ visible: true }).first().waitFor({ timeout: 5000 });
     expect(await says(page.tab)).toContain(REFUSED);
+    await page.tab.getByRole("button", { name: "Close", exact: true }).filter({ visible: true }).click();
     expect(at.stored(at.screens.country)).toEqual(kept);
     expect(JSON.stringify(kept)).not.toContain("G1");
     await page.reload();

@@ -4,12 +4,14 @@ import { confirmRuleDelete } from "./helpers/s0-studio-question";
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { judge } from "./helpers/cms-design";
-import { LINE as CHANGED, LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, row, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
+import { LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, row, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
 import { newButton, newRule, note, rest, tell, view } from "./helpers/dyn-t257";
 import { stored, windowGone } from "./helpers/dyn-t262";
 import { FOURTH, LIST, addFaults, buttonFaults, listFaults, redirect, seen, short, sideways, storeFaults } from "./helpers/dyn-t285";
 
 const N = JSON.stringify;
+/** T342: the line after a refused press; no typed change stands there to copy. */
+const CHANGED = "Changed in another window. Reload, then try again.";
 /** LIST (or FULL) on the page, one world for each trial. */
 async function open(name: string, width: number, full: boolean, run: (h: Here, more: Awaited<ReturnType<typeof redirect>> | null) => Promise<void>) {
   const w = await world({ full: true });

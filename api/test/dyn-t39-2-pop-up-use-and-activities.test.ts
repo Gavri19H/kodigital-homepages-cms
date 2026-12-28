@@ -176,6 +176,8 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     c.is("the activity after a reload", await shown(p), "Readers");
     await go(p, summer);
     const before = await p.getByText("Welcome", { exact: true }).filter({ visible: true }).count();
+    // The board shows a page's "+ Section" while the pointer or the focus is on that page.
+    await p.locator("[data-shared-page-card]").hover();
     await button(p, /^[+＋] ?section$/i).click();
     await p.waitForTimeout(1000);
     const there = await p.getByText("Welcome", { exact: true }).filter({ visible: true }).count() > before
