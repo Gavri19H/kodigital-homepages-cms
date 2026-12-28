@@ -8521,7 +8521,6 @@ ${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
     state.setAttribute('data-site-state', saved.enabled ? 'on' : 'off');
     state.textContent = saved.enabled ? 'On' : 'Off';
     site.row.querySelector('[data-site-saved]').textContent = '';
-    site.elsewhere = false;
     showDeactivate(site);
 ` : ""}    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
       if (option.value !== id) return;
