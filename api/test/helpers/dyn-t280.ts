@@ -9,7 +9,7 @@ for (const [name, x] of Object.entries({ open, see, startRig, words, check, sett
 
 const N = JSON.stringify;
 export const FAINT = "Save a site to publish.", TITLE = "Publish Member cover on East?";
-export const at = (slug: string) => `https://east.example/lg/${slug}`;
+export const at = (slug: string) => `Address: https://east.example/lg/${slug}`;
 export const NEWID = "Analytics ID: G-NEW12345", NOID = "Analytics ID removed";
 export const LINE9 = "Version B: No visitors. Check screens before launch.", LINE10 = "This switches the page to the new page engine";
 /** 6, 9 and 10 of the page FINDINGS, word for word. */
