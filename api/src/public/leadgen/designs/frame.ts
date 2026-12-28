@@ -69,7 +69,7 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { isFunnelColour, ownColourHex, ownColourInk, pageColour } from "./colour";
+import { drawnRole, isFunnelColour, ownColourHex, ownColourInk, pageColour } from "./colour";
 import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
@@ -1178,7 +1178,9 @@ function renderFreeTextEntry(entry: FrameFreeTextEntry): string {
   if (inner === "") return "";
   const gating = pageTargetGating(entry.pages);
   const classes = elementClasses("lg-frame-freetext", entry.align, entry.typography);
-  const ink = ownColourHex(entry.typography?.color);
+  // A theme colour saved before has only its class, and .lg-frame-freetext wins over it: that funnel keeps its drawing.
+  const role = drawnRole(entry.typography?.color);
+  const ink = role ? `var(--lg-role-${role})` : ownColourHex(entry.typography?.color);
   return region(
     "free_text",
     classes,

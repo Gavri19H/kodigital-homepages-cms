@@ -22,7 +22,7 @@
 //     (shape-checked here; its meaning and KV lookup belong to the theme /
 //     handler layers).
 
-import { isFunnelColour, isPhoneColour, pageColour, type FunnelColour } from "./colour";
+import { drawnRole, isFunnelColour, isPhoneColour, pageColour, type DrawnRole, type FunnelColour } from "./colour";
 import { funnelTokenRoleLabelList, THEME_RECORD_FONT_NAMES } from "./theme";
 import type { Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
@@ -561,7 +561,7 @@ export interface FramePageTarget {
 // alignment). Every field OPTIONAL; absent = the theme default.
 export interface FrameTypographyOverride {
   size?: (typeof FRAME_TYPO_SIZES)[number];
-  color?: FunnelColour;
+  color?: FunnelColour | DrawnRole;
   align?: (typeof FRAME_ELEMENT_ALIGNS)[number];
 }
 
@@ -1682,7 +1682,7 @@ function validateFrameTypography(value: unknown, path: string, push: FramePush):
   if (value["size"] !== undefined && !inEnum(value["size"], FRAME_TYPO_SIZES)) {
     push("error", `${path}.size`, `The text size must be one of: ${labelList(FRAME_TYPO_SIZES, FRAME_TYPO_SIZE_LABELS)}.`);
   }
-  if (value["color"] !== undefined && !isFunnelColour(value["color"])) {
+  if (value["color"] !== undefined && !isFunnelColour(value["color"]) && !drawnRole(value["color"])) {
     push("error", `${path}.color`, `The text colour must be a theme colour role: ${funnelTokenRoleLabelList()}.`);
   }
   if (value["align"] !== undefined && !inEnum(value["align"], FRAME_ELEMENT_ALIGNS)) {

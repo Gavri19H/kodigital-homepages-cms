@@ -48,6 +48,14 @@ export function pageColour(value: FunnelColour | PhoneColour): FunnelColour {
   return isPhoneColour(value) ? value.slice(6) as FunnelColour : value;
 }
 
+/** A free text's theme colour picked since it is drawn. One saved before has no "drawn_" and keeps the page's text colour. */
+export type DrawnRole = `drawn_${FunnelTokenRole}`;
+
+export function drawnRole(value: unknown): FunnelTokenRole | undefined {
+  const role = typeof value === "string" && value.startsWith("drawn_") ? value.slice(6) : undefined;
+  return isFunnelTokenRole(role) ? role : undefined;
+}
+
 export function resolveFunnelColour(roles: Record<FunnelTokenRole, string>, value: FunnelColour): string {
   return isFunnelTokenRole(value) ? roles[value] : ownColourHex(value) ?? "";
 }

@@ -158,6 +158,14 @@ function brandLogos(): string {
 /** For the Save and the preview alike: a colour picked for the page is drawn on phones too, one saved before is not. */
 export const PAGE_COLOUR_PICK = "if (el.getAttribute('data-frame-key') === 'background.role' && el.hasAttribute('data-el-colour') && el.value !== '') { return 'phone_' + el.value; }";
 
+/** For the Save and the preview alike: a theme colour picked for a free text is drawn, one saved before goes back as it was. */
+export const TEXT_COLOUR_SCRIPT = `
+  function textColour(select) {
+    var was = select.elColour || ['', ''], now = select.value;
+    if (now !== was[0]) { select.elColour = was = [now, now === '' || now.indexOf('own_') === 0 ? now : 'drawn_' + now]; }
+    return was[1];
+  }`;
+
 /** For the Save and the preview alike. An image saved before stands in the centre whatever its align says: the panel names
  *  that, and its align and caption go back as they were until another is picked or typed. */
 export const IMAGE_PLACE_SCRIPT = `

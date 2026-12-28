@@ -70,7 +70,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { builderDevices, builderDeviceScript } from "../builder-design";
-import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK } from "./element-panels";
+import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK, TEXT_COLOUR_SCRIPT } from "./element-panels";
 import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { confirmEs5 } from "../studio/messages";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -2718,7 +2718,7 @@ ${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireF
     return out;
   }
 
-  function collectFreeText() {
+${builder ? TEXT_COLOUR_SCRIPT.slice(1) + "\n" : ""}  function collectFreeText() {
     var rows = qa(tplListEl('free_text'), '[data-ft-entry-row]');
     var out = [];
     var i;
@@ -2736,7 +2736,7 @@ ${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireF
       var color = valOf(rows[i], '[data-ft-typo-color]');
       var typo = {};
       if (size !== '') { typo.size = size; }
-      if (color !== '') { typo.color = color; }
+      if (color !== '') { typo.color = ${builder ? "textColour(q(rows[i], '[data-ft-typo-color]'))" : "color"}; }
       if (size !== '' || color !== '') { entry.typography = typo; }
       var pt = collectPageTarget(rows[i]);
       if (pt) { entry.pages = pt; }

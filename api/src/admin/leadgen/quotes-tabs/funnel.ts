@@ -18,7 +18,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { COLOUR_NAMES } from "../colour-names";
-import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK } from "./element-panels";
+import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK, TEXT_COLOUR_SCRIPT } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
 import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
@@ -3888,7 +3888,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var b = ftBloc
     }
     return out;
   }
-  function collectFreeText() {
+${inspectorHost ? TEXT_COLOUR_SCRIPT.slice(1) + "\n" : ""}  function collectFreeText() {
     var list = tplList('free_text');
     if (!list) { return []; }
     var rows = list.querySelectorAll('[data-ft-entry-row]');
@@ -3911,7 +3911,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
       var typo = {};
       var hasTypo = false;
       if (sizeEl && sizeEl.value !== '') { typo.size = sizeEl.value; hasTypo = true; }
-      if (colorEl && colorEl.value !== '') { typo.color = colorEl.value; hasTypo = true; }
+      if (colorEl && colorEl.value !== '') { typo.color = ${inspectorHost ? "textColour(colorEl)" : "colorEl.value"}; hasTypo = true; }
       if (hasTypo) { entry.typography = typo; }
       var pt = collectPageTarget(r);
       if (pt) { entry.pages = pt; }
@@ -3934,7 +3934,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
       var sizeEl = row.querySelector('[data-ft-typo-size]');
       var colorEl = row.querySelector('[data-ft-typo-color]');
       if (sizeEl) { sizeEl.value = (e.typography && e.typography.size) || ''; }
-      if (colorEl) { ${inspectorHost ? "setListFieldValue(colorEl, (e.typography && e.typography.color) || '')" : "colorEl.value = (e.typography && e.typography.color) || ''"}; }
+      if (colorEl) { ${inspectorHost ? "var ink = (e.typography && e.typography.color) || ''; setListFieldValue(colorEl, ink.replace(/^drawn_/, '')); colorEl.elColour = [colorEl.value, ink]" : "colorEl.value = (e.typography && e.typography.color) || ''"}; }
       fillPageTarget(row, e.pages);
       var blocks = Object.prototype.toString.call(e.blocks) === '[object Array]' ? e.blocks : [];
       var b;
