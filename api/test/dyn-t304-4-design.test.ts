@@ -60,7 +60,7 @@ for (const width of WIDTHS) {
 }
 it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own reader", { timeout: 280_000 }, async () => {
   const saw: string[] = [], out = (s: string) => { if (s) saw.push(s); }, off = `document.querySelectorAll("[data-t304-plant]").forEach(e => e.remove())`;
-  const put = (e: string, css: string) => `(e => { e.dataset.t304Old = e.getAttribute("style") ?? ""; e.style.cssText += ${JSON.stringify(css)}; })(${e})`, back = (_e?: string) => `document.querySelectorAll("[data-t304-old]").forEach(e => { e.dataset.t304Old ? e.setAttribute("style", e.dataset.t304Old) : e.removeAttribute("style"); delete e.dataset.t304Old; })`;
+  const put = (e: string, css: string) => `(e => { e.dataset.t304Old = e.getAttribute("style") ?? ""; e.style.cssText += ${JSON.stringify(css)}; })(${e})`, back = (_e?: string) => `[...document.querySelectorAll("[data-t304-old]"), ...T304.leaf(${JSON.stringify(WORDS)}).filter(e => e.dataset.t304Old !== undefined)].forEach(e => { e.dataset.t304Old ? e.setAttribute("style", e.dataset.t304Old) : e.removeAttribute("style"); delete e.dataset.t304Old; })`;
   const segment = async (_p: Page, word: string) => `document.querySelector('[data-t304-at="' + T304.segmentOf("Size", ${JSON.stringify(word)}) + '"]')`; // looked up anew at every step: the bar may be drawn again in between
   await inWorld(1280, {}, NEIGHBOURS, async (w, p) => {
     const all = () => faults(p); await pick(p, "Size", "Small"); const bar = `${await segment(p, "Small")}.parentElement`, medium = await segment(p, "Medium"), NAVY = "color:rgb(255,255,255)!important;background:rgb(27,58,92)!important;", PALE = "color:rgb(107,116,134)!important;background:rgb(255,255,255)!important;";
