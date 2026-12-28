@@ -1899,9 +1899,9 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   }
 }
 /* A line at Save stands beside it where it fits whole, else in a row of its own under the head; Save keeps its corner.
-   A short word (Saved.) always fits: 60px. Right: Save, 53.1px wide, and its gaps. */
+   A short word (Saved.) always fits: 60px. Right: Save, 53.2px wide, and its gaps. */
 [data-builder] #lg-offer-editor [data-insp-native=lead-offer] .builder-head:has(.lg-insp-host-save>[data-insp-host-status]:not([hidden],:empty)){
-  position:relative;padding-right:71.1px;
+  position:relative;padding-right:71.2px;
   & .offer-head{flex-basis:min(320px,calc(100% - 60px));min-height:28.1px}
   & .lg-insp-host-save{display:contents}
   & .lg-insp-host-save>[data-insp-host-status]{flex:0 1 auto;min-width:0}
