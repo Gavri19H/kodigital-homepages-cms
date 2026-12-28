@@ -1817,7 +1817,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // edited leaves, so a sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
     // Only the icon colour: other controls keep an emptied design_overrides.
-    if (paths.indexOf('design_overrides.iconColor') !== -1 && record.design_overrides && !Object.keys(record.design_overrides).length) delete record.design_overrides;
+    if (false && record.design_overrides && !Object.keys(record.design_overrides).length) delete record.design_overrides;
     ['choice_look', 'date_look', 'field_appearance', 'multi_style', 'picture'].forEach(function (key) {
       var group = 'props.dyn.' + key;
       if (!paths.some(function (path) { return path.indexOf(group + '.') === 0; })) return;
