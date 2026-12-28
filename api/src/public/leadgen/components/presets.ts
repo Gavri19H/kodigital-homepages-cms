@@ -1821,12 +1821,13 @@ function answerGroupRootStyle(
 }
 
 // Exact answer cards (choice_look.card_width) size their grid and centre it past its own margins (l3/section-layout.ts
-// answerGridWidthCss). Names the side to it, for a part narrower than its place without a space typed by hand.
+// answerGridWidthCss). Names the side to it, for a part with a width of its own (Yes / No: at any
+// width) and without a space typed by hand.
 function answerSide(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx | undefined): string {
   const align = node.layout?.align;
   const look = (node.props?.dyn as { choice_look?: { card_width?: unknown } } | undefined)?.choice_look;
   if ((align !== "start" && align !== "end") || typeof look?.card_width !== "number") return "";
-  if (![sizeStyleEntries(node, ctx).width, placementWidthCss(node.layout ?? {}, ctx)].some(w => w !== undefined && w !== "100%")) return "";
+  if (node.type !== "TwoButtonYesNo" && ![sizeStyleEntries(node, ctx).width, placementWidthCss(node.layout ?? {}, ctx)].some(w => w !== undefined && w !== "100%")) return "";
   if (Object.entries(node.look?.answer_list ?? {}).some(([key, v]) => /^place\.(left|right)(@|$)/.test(key) && v !== "auto")) return "";
   return attr("data-lg-side", align);
 }

@@ -77,8 +77,10 @@ export function answerGridWidthCss(root: string): string {
   const grid = root + local;
   return `${frameColumn}:has(${grid}){container-type:inline-size}` +
     `${grid}{width:max-content!important;max-width:100cqi!important;place-self:unsafe center;margin-inline:0!important}` +
-    // A side picked for a part with a width of its own (presets.ts answerSide). Too wide for its place, it shrinks to it.
-    `${grid}[data-lg-side]{justify-self:start;max-width:100%!important}${grid}[data-lg-side=end]{justify-self:end}`;
+    // A picked side (presets.ts answerSide). Too wide for its place, the part shrinks to it. The margins place it where a
+    // browser doesn't know justify-self in a plain block.
+    `${grid}[data-lg-side]{justify-self:start;margin-inline:0 auto!important;max-width:100%!important}` +
+    `${grid}[data-lg-side=end]{justify-self:end;margin-inline:auto 0!important}`;
 }
 
 // Only full-column pictures can borrow padding. The frame slot (or standalone
