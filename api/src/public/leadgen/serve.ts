@@ -83,6 +83,7 @@ import {
   loadAnswerMapVersions,
   type LeadgenPublicConfig,
 } from "./config-dto";
+import { tabletColumnsCss } from "./dynamic/r6-p07";
 import {
   DYN_ANSWER_PAGE_CSS, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
 } from "./designs/theme-dyn";
@@ -1590,7 +1591,7 @@ function renderFunnelShell(
     ga4HeadSnippet(resolved.ga4_measurement_id, resolved.ga4_measurement_id ? personalLinkParameters(config, resolved) : []) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
     (botCheck !== null ? botCheckShellScript(botCheck.siteKey) : "") +
-    `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
+    `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}${tabletColumnsCss(rootHtml)}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
     ((composition !== null && followTheme(composition.effectiveTokens)) || dynamicPage
