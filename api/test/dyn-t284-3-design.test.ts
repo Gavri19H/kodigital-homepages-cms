@@ -11,7 +11,7 @@ import { browserWords } from "./helpers/dyn-t260";
 import { readOver, startTrial as start260, toStatus } from "./helpers/dyn-t260";
 import { LIST_FAULTS, FIX_FAULTS, STATUS_FAULTS, design as listDesign, isOpen, passed, planted, takeOut, view as listView } from "./helpers/dyn-t272";
 import { CHECK, LANDER, answer, refuseOnce, setState, ways } from "./helpers/dyn-t272-kinds";
-import { ASK_FAULTS, EMPTY_FAULTS, LINE10, LINE9, NEWID, askDesign, at, emptyDesign, findings, noteRed, plantAll, pressAsk, pressSave, view as askView } from "./helpers/dyn-t280";
+import { ASK_FAULTS, EMPTY_FAULTS, LINE9, NEWID, askDesign, at, emptyDesign, findings, noteRed, plantAll, pressAsk, pressSave, view as askView } from "./helpers/dyn-t280";
 import { BAR_FAULT, FIRST, LONG, barFindings, closeMenu, design, line84, openMenu, plantMine, readMenu, rename, rest, run84, trial, typeName } from "./helpers/dyn-t284";
 
 const photo = async (t, name) => { await picture(t.r.page, name).catch(e => { t.faults.push(`picture ${name}: ${String(e?.message ?? e).slice(0, 300)}`); }); };
@@ -52,7 +52,7 @@ const SITE_FAULTS = [
   ["Minimal", "a hole where Deactivate stood", `const b = ${ED}.cloneNode(true); b.style.setProperty("visibility", "hidden", "important"); ${WS}.after(b); UNDO.push(() => b.remove())`],
   [PC, "a long word that runs out", `add(make("p", "white-space:nowrap;font:400 11.5px Inter;color:#1a1f36", "Mm".repeat(130)), unit("West"))`],
 ];
-const FULL = [at("last"), NEWID, LINE9, LINE10];
+const FULL = [at("last"), NEWID, LINE9];
 const mine80 = t => ({ r: t.r, place: t.place, width: t.width, heard: t.r.sent.length, faults: t.faults });
 async function toQuestion(t) { // as dyn-t280-1: a first Save whose answer brings the lines, then a new address and a new ID
   const x = mine80(t), p = t.r.page; await findings(x); await set(p, "East", { address: "next" }); await pressSave(x); await pressAsk(x, "publish"); await set(p, "East", { address: "last", id: "G-NEW12345" }); await pressSave(x); await top(t);

@@ -54,6 +54,9 @@ const lost = (r, e) => { // "" when all of r is drawn and nothing painted lies o
   for (const x of [r.left + 2, (r.left + r.right) / 2, r.right - 2]) { const o = document.elementFromPoint(x, (r.top + r.bottom) / 2); if (o && !o.contains(e) && !e.contains(o) && (own(o) || hex(css(o, "backgroundColor")) || o.matches("input, select, textarea, img, svg"))) return "covered by " + o.tagName.toLowerCase() + " " + (own(o) || called(o)).slice(0, 30); }
   return ""; };
 const cutter = (h, u) => upTo(h, u).find(p => clips(p, "X") && p.scrollWidth > p.clientWidth + 1);
+// T291: Off is what the row's head says. An Off site has ‘Address when On’ over its address as plain words, an On one ‘Visitors open’ over a link.
+const headOff = site => { const h = T.head(site); if (!h) return false; const b = textBox(h), m = b.top + b.height / 2; return [...root.querySelectorAll("*")].some(e => seen(e) && own(e) === "Off" && !e.closest("svg, option") && Math.abs(textBox(e).top + textBox(e).height / 2 - m) < 10); };
+const plainAddress = site => { const l = inRow(site, /^Address when On/)[0]; if (!l) return null; const b = textBox(l); return inRow(site, /^https:\/\/[a-z]+\.example\/lg/).filter(e => !e.closest("a, [role=link], button, [tabindex]") && at(e).bottom > b.top - 6 && at(e).top < b.bottom + 30)[0] || null; };
 const visitors = site => { const l = inRow(site, /^Visitors open/)[0]; if (!l) return null; const b = textBox(l); return [...root.querySelectorAll("a, [role=link], button")].filter(e => seen(e) && T.inside(e, site) && /[/.]/.test(flat(e)) && at(e).bottom > b.top - 6 && at(e).top < b.bottom + 30)[0] || null; };
 const settings = site => [...root.querySelectorAll("a, [role=link], button")].filter(e => seen(e) && T.inside(e, site) && /^Open site settings/.test(flat(e)))[0] || null;
 const toggleBox = site => { const e = T.toggle(site); return e && (seen(e) ? e : e.closest("label")); };
@@ -62,7 +65,7 @@ const toggleBox = site => { const e = T.toggle(site); return e && (seen(e) ? e :
 function marks(o) {
   for (const k of ["root", "strip", "own"]) document.querySelectorAll("[data-t234d-" + k + "]").forEach(e => e.removeAttribute("data-t234d-" + k));
   root.setAttribute("data-t234d-root", ""); const s = strip(); if (s) s.box.setAttribute("data-t234d-strip", "");
-  for (const x of SITES) T.head(x)?.setAttribute("data-t234d-own", "");
+  for (const x of SITES) T.head(x)?.setAttribute("data-t234d-own", ""); for (const x of SITES) plainAddress(x)?.setAttribute("data-t234d-own", ""); // as the link's words
   // Words and colours of the site itself: its name, and the spot in its brand colour.
   for (const e of root.querySelectorAll("*")) if (/^(east|west)\.example$/.test(own(e)) || hex(css(e, "backgroundColor")) === "#1ba8c8") e.setAttribute("data-t234d-own", "");
   return { outside: !!s && !root.contains(s.box), body: root === document.body };
@@ -113,13 +116,13 @@ function check(o) {
   }
   if (o.open) {
     const site = o.open, n = o.long || site, h = T.head(site), S = T.button(site, "Save"), D = T.button(site, "Deactivate"), off = (o.off || []).includes(site); // off: surely stored Off
-    const first = re => inRow(site, re)[0], L = [["the switch", toggleBox(site)], ["Address", T.field(site, "Address")], ["Analytics ID", T.field(site, "Analytics ID")], ["Visitors open", first(/^Visitors open/)],
+    const where = headOff(site) ? "Address when On" : "Visitors open", other = headOff(site) ? "Visitors open" : "Address when On", first = re => inRow(site, re)[0], L = [["the switch", toggleBox(site)], ["Address", T.field(site, "Address")], ["Analytics ID", T.field(site, "Analytics ID")], [where, first(new RegExp("^" + where))],
       ...(o.four ? [["Site name", first(/^Site name/)], ["Icon", first(/^Icon/)], ["Brand colour", first(/^Brand colour/)], ["Logo", first(/^Logo/)]] : []), ["Save", S], ...(off ? [] : [["Deactivate", D]])];
     if (off && D) f("Minimal", "Deactivate stands in " + n + "'s open row, and the site is Off");
     for (const [w, e] of L) if (!e) f("Minimal", w + " is missing in " + n + "'s open row");
     const there = L.filter(x => x[1]).map(([w, e]) => [w, at(e)]);
     for (let i = 1; i < there.length; i++) { const [a, p] = there[i - 1], [b, q] = there[i]; if (!(sameLine(p, q) ? q.left > p.left : q.top > p.top)) f("Look", b + " stands before " + a + " (tops " + px(q.top) + " and " + px(p.top) + ")"); }
-    for (const w of ["Address", "Analytics ID", "Visitors open", "Site name", "Icon", "Brand colour", "Logo", "Save", "Deactivate"]) { const c = inRow(site, new RegExp("^" + w + ":?$")).length; if (c > 1) f("One place", w + " stands there " + c + " times"); }
+    for (const w of ["Address", "Analytics ID", "Visitors open", "Address when On", "Site name", "Icon", "Brand colour", "Logo", "Save", "Deactivate"]) { const c = inRow(site, new RegExp("^" + w + ":?$")).length; if (c > 1) f("One place", w + " stands there " + c + " times"); }
     if (S && D) { const a = at(S), b = at(D); if (!sameLine(a, b)) f("Phone and computer", "Save and Deactivate not in one row: tops " + px(a.top) + " and " + px(b.top)); else if (b.left - a.right < 3 || b.left - a.right > 16) f("Look", "between Save and Deactivate stand " + px(b.left - a.right) + " px instead of 3 to 16"); }
     if (h && h.clientWidth && h.scrollWidth > h.clientWidth + 1) f("Phone and computer", "the name " + n + " is cut in its open row");
     for (const [w, r] of there) if (r.right > innerWidth + 0.5 || r.left < -0.5) f("Phone and computer", w + " goes past the window: " + px(r.left) + " to " + px(r.right) + " of " + innerWidth);
@@ -136,7 +139,9 @@ function check(o) {
         if (hex(css(e, "color")) !== "#c0392b" || Math.abs(parseFloat(css(e, "fontSize")) - 11.5) > 0.5 || css(e, "fontWeight") !== "600") f("Look", "the refusal in " + hex(css(e, "color")) + " " + css(e, "fontSize") + "/" + css(e, "fontWeight") + " instead of #c0392b 11.5px/600"); }
     }
     // R7: both links in the link blue. West (off, no address) is judged on the links it draws.
-    for (const [w, e] of [["the link of Visitors open", visitors(site)], ["Open site settings", settings(site)]]) {
+    if (first(new RegExp("^" + other))) f("Words", other + " stands in " + n + "'s open row, and the site is " + (headOff(site) ? "Off" : "On"));
+    if (headOff(site) && !plainAddress(site)) f("Look", "the address isn't there as plain words under Address when On in " + n + "'s open row");
+    for (const [w, e] of [...(headOff(site) ? [] : [["the link of Visitors open", visitors(site)]]), ["Open site settings", settings(site)]]) {
       if (!e) { if (site === "East") f("Look", w + " isn't there as a link in " + n + "'s open row"); continue; }
       for (const t of texts(e)) { const p = t.parentElement, c = hex(css(p, "color")), g = css(p, "fontWeight"); if (c !== "#2a5d93" || g !== "600") f("Look", w + ' ("' + t.data.trim().slice(0, 30) + '") in ' + c + "/" + g + " instead of #2a5d93/600"); } }
     // R8: at 1280 the red words and the words of the buttons have one middle line.

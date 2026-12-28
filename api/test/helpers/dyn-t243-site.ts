@@ -127,10 +127,12 @@ async function fields(p: Page, site: Site, stored: boolean, on: boolean): Promis
     let heading = h;
     if (above) while (heading.parentElement !== prior && !heading.parentElement.contains(save)) heading = heading.parentElement;
     const extra = above ? Math.max(0, prior.getBoundingClientRect().height - heading.getBoundingClientRect().height) : 0;
-    return { names, buttons, words: row.innerText, height: b.height, bottom:b.bottom, extra, window:innerHeight, scroll:scrollY };`);
+    return { names, buttons, words: row.innerText, links: [...row.querySelectorAll("a,[role=link]")].filter(T234.seen).map(e => e.innerText + " " + (e.href || "")), height: b.height, bottom:b.bottom, extra, window:innerHeight, scroll:scrollY };`);
   const out = twice(data.names);
   if (!["switch", "Address", "Analytics ID"].every(x => data.names.includes(x)) ||
-    N(data.buttons) !== N(on ? ["Save","Deactivate"] : ["Save"]) || !/Visitors open/.test(data.words) ||
+    N(data.buttons) !== N(on ? ["Save","Deactivate"] : ["Save"]) ||
+    // T291: On ‘Visitors open’; Off ‘Address when On’ over the address as plain words, no link to it.
+    !(on ? /Visitors open/.test(data.words) : /Address when On/.test(data.words) && !/Visitors open/.test(data.words) && data.words.includes("https://" + site.toLowerCase() + ".example/lg") && !data.links.some((x: string) => /\.example\b/.test(x))) ||
     (stored && !["Site name","Icon","Brand colour","Logo"].every(k => data.words.split("\n").includes(k))) ||
     data.height > data.window || (p.viewportSize()!.width === 1280 && data.bottom - data.extra > data.window + 1))
     out.push({ rule: "Minimal", says: "common site settings, " + (on ? "Save and Deactivate" : "Save without Deactivate") + " and fit, saw " + N(data) });
