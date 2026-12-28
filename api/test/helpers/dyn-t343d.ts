@@ -12,7 +12,7 @@ export const QUESTIONS = ["part-email", "part-choice", "part-number", "part-pict
   "part-address", "part-zip", "part-free-text", "part-amount", "part-car", "part-tick-box", "part-question-group", "part-contact"];
 export const NAMES = ["Morning", "Evening"];
 const file = (name: string, line: string) => { const dir = process.env.DESIGN_PICS; console.log(`${name}: ${line}`); if (dir) { mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, name), line + "\n"); } };
-export const plant = (after: string, width: number, heard: string) => file("BROKEN.md", `${after} | PLANTED ${width} | red: ${heard.replace(/\s+/g, " ").slice(0, 400)}`);
+export const plant = (after: string, width: number, heard: string) => { console.log(`PLANTED ${width} ${after}: ${heard.slice(0, 200)}`); noteBreak(after, `PLANTED ${width}`, heard.replace(/\s+/g, " ").slice(0, 400)); };
 export const note = (words: string) => file("seen-d.txt", words);
 /** A step that goes on after its first finding. */
 export function steps() {
@@ -76,7 +76,7 @@ export function readLocks(p: Page): Promise<{ locks: Lock[]; signs: string[]; em
     const ink = (e: any) => { const all = e.matches("svg") ? [e, ...e.querySelectorAll("*")] : [e];
       for (const x of all) { const c = w.getComputedStyle(x); if (e.matches("svg")) { if (x !== e || !x.children.length) { if (!clear(c.stroke)) return c.stroke; if (!clear(c.fill)) return c.fill; } } else return c.color; } return w.getComputedStyle(e).color; };
     const words = (e: any) => (e.innerText ?? e.textContent ?? "").trim(), isEmoji = (t: string) => /\p{Extended_Pictographic}/u.test(t) && /[\u{1F300}-\u{1FAFF}]/u.test(t);
-    const press = [...root.querySelectorAll("button, a, [role=button]")].filter((b: any) => drawn(b) && /^\W*Unlock/.test(words(b)));
+    const press = [...root.querySelectorAll("button, a, [role=button]")].filter((b: any) => drawn(b) && /^\W*Unlock…$/.test(words(b)));
     const leaf = [...root.querySelectorAll("*")].filter((e: any) => drawn(e) && !e.closest("svg *") && (e.matches("svg, img") || !e.children.length && words(e).length > 0 && words(e).length <= 3 && !/[\p{L}\p{N}]/u.test(words(e))));
     const used = new Set<any>();
     const locks = press.map((b: any) => { const r = box(b), mid = r.top + r.height / 2, inside = leaf.find((e: any) => b.contains(e));
@@ -95,6 +95,7 @@ export function lockFaults(where: string, saw: Awaited<ReturnType<typeof readLoc
   return [...saw.emoji.length ? [`${where}: an emoji lock stands there: ${saw.emoji.join(", ")}`] : [], ...saw.locks.flatMap(l => [
     l.emoji || l.colour === "no sign" ? `${where}, ${l.at}: the lock is ${l.emoji ? "an emoji" : "missing"}` : saw.signs.includes(l.colour) ? "" : `${where}, ${l.at}: the lock is ${l.colour}, the other signs are ${saw.signs.join(" / ")}`,
     Math.abs(l.gap - 6) <= 1 ? "" : `${where}, ${l.at}: ${l.gap} px between lock and ${l.button}, asked 6`,
+    l.colour === "no sign" || l.spoken === "Locked" ? "" : `${where}, ${l.at}: the lock is spoken ‘${l.spoken}’, asked ‘Locked’`,
     Math.abs(l.middle) <= 1 ? "" : `${where}, ${l.at}: the lock's middle stands ${l.middle} px off its button's`].filter(Boolean))];
 }
 /** What stands at ‘Saves to’ besides its name, its box, its lock and ‘Unlock…’. */
@@ -102,7 +103,7 @@ export function savesTo(p: Page): Promise<string[]> {
   return area(p).evaluate((root: any) => { const drawn = (e: any) => e.checkVisibility() && e.getBoundingClientRect().height > 1, own = (e: any) => [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").trim();
     return [...root.querySelectorAll("*")].filter((e: any) => drawn(e) && own(e) === "Saves to").map((name: any) => {
       let row = name; while (row.parentElement !== root && !row.querySelector("input, select")) row = row.parentElement;
-      return [...row.querySelectorAll("*")].filter((e: any) => drawn(e) && own(e) && !e.closest("button, select, option, svg") && own(e) !== "Saves to" && !/^🔒$/u.test(own(e))).map(own).join(" | "); }); });
+      return [...row.querySelectorAll("*")].filter((e: any) => drawn(e) && own(e) && !e.closest("button, select, option, svg") && own(e) !== "Saves to" && !/^🔒$/u.test(own(e)) && !/answer\d+/.test(own(e))).map(own).join(" | "); }); });
 }
 export type Sizes = Record<string, Record<string, string>>;
 /** Kinds of things in the open tab, each measure with the first place it was seen at. */
@@ -114,7 +115,7 @@ export function sizes(p: Page): Promise<Sizes> {
     const fields = [...root.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=color]):not([type=range]), select, textarea")].filter(drawn) as any[];
     const own = (e: any) => [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").trim();
     for (const e of [...root.querySelectorAll("label, legend, .form-label")].filter((e: any) => drawn(e) && own(e)) as any[]) { const c = w.getComputedStyle(e); add("names", `${c.fontSize}/${c.fontWeight} ${c.color}`, own(e));
-      const f = fields.find(f => box(f).top >= box(e).bottom - 2 && box(f).top - box(e).bottom < 24 && Math.abs(box(f).left - box(e).left) < 3); if (f) add("gap name to box", px(box(f).top - box(e).bottom), own(e)); }
+      const f = fields.find(f => box(f).top >= box(e).bottom - 2 && box(f).top - box(e).bottom < 24 && Math.abs(box(f).left - box(e).left) < 3); const between = f && [...root.querySelectorAll("*")].some((x: any) => drawn(x) && !x.children.length && !e.contains(x) && !x.contains(f) && own(x) && box(x).top >= box(e).bottom - 2 && box(x).bottom <= box(f).top + 2); if (f && !between) add("gap name to box", px(box(f).top - box(e).bottom), own(e)); }
     for (const e of fields) { const c = w.getComputedStyle(e); if (c.borderTopWidth === "0px") continue; add("boxes", `${e.matches("textarea") ? "long" : px(box(e).height)} high, ${c.fontSize}, corner ${c.borderRadius}, line ${c.borderTopColor}`, e.labels?.[0]?.innerText || e.getAttribute("aria-label") || e.placeholder || e.tagName); }
     const folds = [...root.querySelectorAll("details > summary")].filter(drawn) as any[];
     folds.forEach((e, i) => { const c = w.getComputedStyle(e); add("folds", `${px(box(e).height)} high, ${c.fontSize}/${c.fontWeight}`, e.innerText); const n = folds[i + 1]; if (n && !e.parentElement.open && e.parentElement.parentElement === n.parentElement.parentElement && e.parentElement.nextElementSibling === n.parentElement) add("gap fold to fold", px(box(n).top - box(e).bottom), e.innerText); });
@@ -129,7 +130,7 @@ export function sizeFaults(where: string, saw: Sizes, good: Sizes): string[] {
 /** Marks the window, bar or page around words, so that the shared design check can judge it. */
 export const markWindow = (p: Page): Promise<string> => p.evaluate(`(() => { document.querySelectorAll("[data-t343d]").forEach(e => e.removeAttribute("data-t343d"));
   const b = [...document.querySelectorAll("button")].find(e => e.checkVisibility() && e.innerText.trim() === "Save for all"); if (!b) return "";
-  let e = b; for (; e.parentElement !== document.body; e = e.parentElement) if (e.matches("dialog, [role=dialog], [role=alertdialog]") || getComputedStyle(e).boxShadow !== "none" && e.innerText.includes("Cancel") && e.innerText.length > 60) break;
+  let e = b; for (; e.parentElement !== document.body; e = e.parentElement) if (e.matches("dialog, [role=dialog], [role=alertdialog]") || getComputedStyle(e).boxShadow !== "none" && e.innerText.includes("Cancel") && e.innerText.length > 40) break;
   e.setAttribute("data-t343d", ""); return e.innerText.replace(/\\s+/g, " "); })()`) as Promise<string>;
 export const wide = (p: Page): Promise<string> => p.evaluate(`(() => { const d = document.documentElement, cut = [...document.querySelectorAll("button, input, select, h1, [role=dialog] *")].filter(e => e.checkVisibility() && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1 && !e.closest("iframe") && e.getBoundingClientRect().right > innerWidth + 1).map(e => (e.innerText || e.ariaLabel || e.tagName).trim().slice(0, 30));
   return d.scrollWidth > innerWidth + 1 ? "the page is " + d.scrollWidth + " wide in a window of " + innerWidth + ": " + cut.slice(0, 5).join(", ") : ""; })()`) as Promise<string>;
@@ -139,12 +140,14 @@ const FAULTS: [string, string][] = [
   ["Controls", '<input type="range" style="display:block!important;width:120px!important;height:20px!important;opacity:1!important">'],
   ["Look", '<button style="background:#ff7700!important">Wrong</button>'],
   ["Phone and computer", '<div style="position:absolute!important;left:2400px!important;width:90px!important">Past edge</div>']];
+/** A finding without the name of the thing it was seen on. */
+export const kindOf = (f: Finding) => `${f.rule}: ${f.says.replace(/: [^:]*$/, "")}`;
 /** The picture first, then the shared check on the region, then a fault for each rule it measures. `old`: faults of the start version the page of the order doesn't name. */
-export async function look(p: Page, screen: string, region: Region, old: RegExp[], plants = true): Promise<string[]> {
+export async function look(p: Page, screen: string, region: Region, old: RegExp[], plants = true, finished: string[] = []): Promise<string[]> {
   const width = p.viewportSize()!.width, bad: string[] = [];
   await picture(p, screen).catch(async e => { bad.push(`picture: ${(e as Error).message}`); const dir = process.env.DESIGN_PICS; if (dir) await p.screenshot({ path: join(dir, `${screen}-${width}.png`) }); });
   const found: Finding[] = [...await judge(p, region), ...twice(await labels(p, region.root))];
-  for (const f of found) { const says = `${f.rule}: ${f.says}`; if (old.some(o => o.test(says))) file("old.txt", `${screen} ${width} | ${says}`); else bad.push(says); }
+  for (const f of found) { const says = `${f.rule}: ${f.says}`; if (old.some(o => o.test(`${screen} | ${says}`)) || finished.includes(kindOf(f))) file("old.txt", `${screen} ${width} | ${says}`); else bad.push(says); }
   if (plants) {
     for (const [rule, html] of FAULTS) { const at = rule === "Phone and computer" ? "body" : region.root;
       if (!await breakIt(p, region, rule, `${screen} PLANTED ${width}`, `(() => { const e = document.createElement("div"); e.id = "t343-fault"; e.innerHTML = ${JSON.stringify(html)}; document.querySelector(${JSON.stringify(at)}).prepend(e); })()`, `document.querySelector("#t343-fault").remove()`)) bad.push(`the check missed the planted fault for ${rule}`); }

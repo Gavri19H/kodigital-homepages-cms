@@ -22,7 +22,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
         if (tab === "Content") { const more = (await savesTo(q)).filter(Boolean); if (more.length) bad.push(`${part}: under ‘Saves to’ stands ${more.join(" / ")}`); }
         if (saw.locks.length) note(`${width} ${part} ${tab}: ${saw.locks.length} locks, ${JSON.stringify(saw.locks[0])}, signs ${saw.signs.join(" / ")}`);
         if (saw.locks.length && !planted) { planted = true;
-          await area(q).evaluate((root: any) => { const b = [...root.querySelectorAll("button")].find((b: any) => b.checkVisibility() && /^\W*Unlock/.test(b.innerText));
+          await area(q).evaluate((root: any) => { const b = [...root.querySelectorAll("button")].find((b: any) => b.checkVisibility() && /^\W*Unlock…\s*$/.test(b.innerText));
             const sign = b.ownerDocument.createElement("span"); sign.id = "t343-lock"; sign.textContent = "🔒"; sign.style.cssText = "margin-right:14px"; b.before(sign); });
           const red = lockFaults(part, await readLocks(q)); if (red.some(r => /emoji/.test(r)) && red.some(r => /px between/.test(r))) plant("T343.3 After 1 (emoji, gap)", width, red.join("; ")); else bad.push("the planted emoji lock wasn't seen: " + red.join("; "));
           await q.evaluate(`document.querySelector("#t343-lock").remove()`);
@@ -30,7 +30,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
             if (n) { const d = n.ownerDocument.createElement("div"); d.id = "t343-line"; d.textContent = "planted line"; n.after(d); } });
           const line = (await savesTo(q)).join(" "); if (line.includes("planted line")) plant("T343.3 After 1 (line under ‘Saves to’)", width, "under ‘Saves to’ stands " + line); else bad.push("the planted line under ‘Saves to’ wasn't seen");
           await q.evaluate(`document.querySelector("#t343-line")?.remove()`); } });
-      count += locks; if (!locks) note(`${width} ${part}: no ‘Unlock…’ in any tab`);
+      count += locks; if (!locks) bad.push(`${part}: no ‘Unlock…’ in any tab, the start version has one`);
       return bad.join("\n");
     });
     if (!count) wrong.push("no ‘Unlock…’ in the whole group: the section isn't live");
@@ -40,7 +40,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   it("T343.3 After 1: ‘Unlock…’ asks as on the start version; the Add list", async () => {
     const { wrong, step } = steps();
     await step("Unlock…", async () => { for (const part of ["part-email", "part-number", "part-choice"]) {
-      const p = await room.pick(width, part); await openFolds(p); const said = await asks(p); note(`${width} ${part} Unlock… asks: ${said}`); if (!said) wrong.push(`${part}: ‘Unlock…’ asks nothing`);
+      const p = await room.pick(width, part); await openFolds(p); const said = await asks(p); note(`${width} ${part} Unlock… asks: ${said}`); for (const word of ["Unlock this field?", "Used in 1 live funnel.", "Keep locked"]) if (!said.includes(word)) wrong.push(`${part}: ‘Unlock…’ doesn't say ‘${word}’: ${said.slice(0, 200)}`);
       await p.context().close(); } });
     await step("Add list", async () => { const p = await room.pick(width, "part-email"); await button(p, "Add").click(); await settle(p);
       note(`${width} Add list: ${(await visible(p, ".studio-cell-library").first().innerText()).replace(/\s*\n\s*/g, " | ").slice(0, 900)}`); });

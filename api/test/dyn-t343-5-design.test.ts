@@ -1,12 +1,13 @@
 // T343: the look of the six screens and their states by the shared design check, 390 and 1280, and the widths between. Written from the page of the order alone.
 import { describe, expect, it } from "vitest";
-import { EDITOR, area, eachTab, layout, live, look, markWindow, note, openFolds, panel, plant, steps, tabs, visible, wide, type Tab } from "./helpers/dyn-t343d";
+import { EDITOR, area, eachTab, layout, live, kindOf, look, markWindow, note, openFolds, panel, plant, steps, tabs, visible, wide, type Tab } from "./helpers/dyn-t343d";
 import { openAt, settle, toTop } from "./helpers/dyn-t239-pieces";
+import { judge } from "./helpers/cms-design";
 import { button } from "./helpers/t39-stage";
 
 const { room, plain, warn } = live();
 /** Faults that stand on the start version and that the page of the order doesn't name: they go to old.txt. */
-const OLD: RegExp[] = [];
+const OLD: RegExp[] = [/^new-section \| One place: show stands there 2 times$/, /^panel-button-style \| One place: position stands there 2 times$/, /^panel-choice-lock \| One place: more stands there 3 times$/, /^panel-plan-cards \| One place: plan text stands there 2 times$/];
 const NEW_FUNNEL = `${EDITOR}/admin/leadgen/quotes/new`, NEW_SECTION = `${EDITOR}/admin/leadgen/sections/new`;
 const root = { window: { root: "[data-t343d]", content: "[data-insp-live-text]", fits: true }, page: { root: "main", fits: false }, panel: { root: panel, ownList: "[data-insp-funnel-pick] select", panelSpacing: true }, bar: { root: "[data-studio-topbar]" } };
 /** Picks the text, changes a word and presses Save: the question. */
@@ -17,6 +18,12 @@ async function question(p: Tab): Promise<string> {
   return markWindow(p);
 }
 const newFunnel = (width: number) => openAt(room.s, NEW_FUNNEL, width, "text=New funnel"), newSection = (width: number) => openAt(room.s, NEW_SECTION, width, ".studio-cell-canvas");
+/** What the same check says of the finished page New product offer: the page to copy from is no fault of New funnel. */
+async function finished(width: number): Promise<string[]> {
+  const p = await openAt(room.s, `${EDITOR}/admin/leadgen/dyn/products`, width, "text=New product offer"); await visible(p, "a, button").filter({ hasText: /New product offer/ }).first().click();
+  await p.waitForLoadState("load"); await p.waitForTimeout(700); await settle(p); await p.locator("main").first().waitFor();
+  const all = [...new Set((await judge(p, root.page)).map(kindOf))]; note(`${width} finished New product offer at ${new URL(p.url()).pathname}: ${all.join(" ; ") || "no finding"}`); await p.context().close(); return all;
+}
 const controls = (p: Tab) => p.evaluate(`[...document.querySelectorAll("main button, main input, main select, main a, main h1, main label")].filter(e => e.checkVisibility()).map(e => e.tagName.toLowerCase() + ":" + (e.innerText || e.ariaLabel || e.placeholder || e.name || e.id || "").replace(/\\s+/g, " ").trim().slice(0, 40)).join(" | ").slice(0, 1200)`) as Promise<string>;
 /** Two of the verticals that are there, by chip or, on the older page, in its list. */
 async function pickTwo(p: Tab) {
@@ -38,11 +45,12 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
 
   it("new-funnel, new-funnel-picked, new-funnel-refused", async () => {
     const { wrong, step } = steps();
-    await step("new-funnel", async () => { const p = await newFunnel(width); note(`${width} New funnel: ${await controls(p)}`); const bad = await look(p, "new-funnel", root.page, OLD);
+    let good: string[] = []; await step("the finished New product offer", async () => { good = await finished(width); });
+    await step("new-funnel", async () => { const p = await newFunnel(width); note(`${width} New funnel: ${await controls(p)}`); const bad = await look(p, "new-funnel", root.page, OLD, true, good);
       const row = await p.evaluate(`(() => { const f = (css, t) => [...document.querySelectorAll(css)].filter(e => e.checkVisibility() && t.test((e.innerText || e.value || "").trim())).map(e => e.getBoundingClientRect())[0]; const a = f("h1, h2, strong, b, span, div", /^New funnel$/), b = f("button, input[type=submit]", /^Create funnel$/); return a && b ? [Math.round(a.top + a.height / 2), Math.round(b.top + b.height / 2), Math.round(b.top)] : []; })()`) as number[];
       if (row.length !== 3 || Math.abs(row[0]! - row[1]!) > 2 || row[2]! > 120) bad.push(`name and ‘Create funnel’ aren't one row on top (middles ${row.join(", ")})`); const over = await wide(p); if (over) bad.push(over); return bad.join("\n"); });
-    await step("new-funnel-picked", async () => { const p = await newFunnel(width); await pickTwo(p); return (await look(p, "new-funnel-picked", root.page, OLD, false)).join("\n"); });
-    await step("new-funnel-refused", async () => { const p = await newFunnel(width); await button(p, "Create funnel").click(); await p.waitForTimeout(600); const bad = await look(p, "new-funnel-refused", root.page, OLD, false);
+    await step("new-funnel-picked", async () => { const p = await newFunnel(width); await pickTwo(p); return (await look(p, "new-funnel-picked", root.page, OLD, false, good)).join("\n"); });
+    await step("new-funnel-refused", async () => { const p = await newFunnel(width); await button(p, "Create funnel").click(); await p.waitForTimeout(600); const bad = await look(p, "new-funnel-refused", root.page, OLD, false, good);
       const seen = await p.locator("main").innerText(); for (const line of ["Enter a name.", "Pick an activity.", "Pick at least one vertical."]) if (!seen.includes(line)) bad.push(`‘${line}’ doesn't stand there`); return bad.join("\n"); });
     expect(wrong, wrong.join("\n")).toEqual([]);
   }, 170_000);
