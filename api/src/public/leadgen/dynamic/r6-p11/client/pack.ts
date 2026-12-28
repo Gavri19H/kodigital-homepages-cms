@@ -2,7 +2,7 @@ import { conditionMet } from "../../../runtime/dependencies";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import {
-  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, TOAST_TICK_STYLE, toastPartSpace, toastStyle, type AnswerToast,
+  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, TOAST_TICK_STYLE, layoutToastRow, toastPartSpace, toastStyle, type AnswerToast,
 } from "../toast-model";
 
 // R6-P11 visitor pack: a question's own answer toast settings (props.dyn.answer_toast). The L2 pack still decides when a
@@ -95,12 +95,7 @@ function show(entry: Entry): void {
     if (next) {
       // Side by side with the next part: the toast and that part share one row while the toast shows.
       const before = next.getAttribute("style");
-      next.style.display = "inline-block";
-      next.style.verticalAlign = "middle";
-      next.style.maxWidth = "calc(100% - 12rem)";
-      node.style.display = "inline-flex";
-      node.style.verticalAlign = "middle";
-      node.style.margin = "0 .75rem 0 0";
+      layoutToastRow(node, next);
       next.before(node);
       restore = () => { if (before === null) next.removeAttribute("style"); else next.setAttribute("style", before); };
     } else el.after(node);

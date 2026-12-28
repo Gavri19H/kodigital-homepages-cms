@@ -2,6 +2,7 @@ import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
+import { layoutToastRow } from "../../../public/leadgen/dynamic/r6-p11/toast-model";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
@@ -183,7 +184,11 @@ export const module = {
       (function (window) { ${packSource("l3-place")} })(page);
       return hooks;
     })();
+    var layoutToastRow = ${embedFn(layoutToastRow)};
     function spaceParts(doc) {
+      Array.prototype.forEach.call(doc.querySelectorAll('[data-r6-toast-beside]'), function (toast) {
+        if (toast.nextElementSibling) layoutToastRow(toast, toast.nextElementSibling);
+      });
       if (place) Array.prototype.forEach.call(doc.querySelectorAll('[data-lg-part-space]'), function (part) {
         var section = part.closest('[data-lg-section]') || part.closest('.lg-preview');
         if (section) place.decorateSection(null, section);
@@ -717,6 +722,17 @@ export const module = {
         '[data-name-visible],.studio-canvas-render .studio-container-chip[data-name-visible]{visibility:visible;opacity:1!important}' +
         '.studio-canvas-render [data-name-visible]:is([data-container-chip],[data-move-handle]){pointer-events:auto!important}';
       doc.head.appendChild(style);
+      // The sample is a sibling of its question. Open the same view as its outline entry.
+      doc.addEventListener('click', function (event) {
+        var toast = event.target.closest('[data-r6-toast-beside]');
+        if (!toast) return;
+        var row = document.querySelector('[data-outline-view="part-answer-toast"][data-outline-for="' +
+          CSS.escape(toast.getAttribute('data-r6-toast-beside')) + '"]');
+        if (row) {
+          event.stopPropagation();
+          row.click();
+        }
+      }, true);
       if (window.requestAnimationFrame && window.addEventListener) trackCanvasNames(doc);
       if (window.MutationObserver) {
         new window.MutationObserver(function (records) {

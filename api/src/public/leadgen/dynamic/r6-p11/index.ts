@@ -44,7 +44,9 @@ function previewToast(value: unknown, node: Record<string, unknown>, html: strin
   // Let the canvas resolve the facing margins with its ordinary L3 spacing pass.
   const length = toastPartSpace(placed);
   const space = length ? ` data-lg-part-space="${length}"` : "";
-  const preview = `<div${space} data-r6-toast-preview="${escapeHtml(position)}" role="note" ` +
+  const row = inline && toast.beside_next && previewContext?.studio
+    ? ` data-r6-toast-beside="${escapeHtml(String(node.question_id))}"` : "";
+  const preview = `<div${space}${row} data-r6-toast-preview="${escapeHtml(position)}" role="note" ` +
     `style="${escapeHtml(base + ";" + pin + defaultIcon + toastStyle(placed))}">${tick}${escapeHtml(text)}</div>`;
   // The canvas already pads its column. Give a full pinned bar the same viewport-wide parent it has
   // on the visitor page, while keeping the preview in flow so it won't cover another editable part.
