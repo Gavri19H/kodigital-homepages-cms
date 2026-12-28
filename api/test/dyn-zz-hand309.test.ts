@@ -4,13 +4,13 @@ import { isDeepStrictEqual } from "node:util";
 import { it } from "vitest";
 import { editor, text, visitor, type Page } from "./helpers/t41-stage";
 import { phone, world, type Obj } from "./helpers/dyn-t226-page";
-import { byName, settle } from "./helpers/dyn-t247-pieces";
+import { byName, line, settle, stands } from "./helpers/dyn-t247-pieces";
 import { Row, carrier, setup, special, windowPart, type View, type Box } from "./helpers/dyn-t309-table";
 
 const slugs = ["", "pull-up-over-the-part-above", "fine-tune-position-up-to-48-px-each-way",
   "side-by-side-with-the-next-part", "space-above-and-below-overrides-the-section-gap"];
 const names = ["", "Overlap above", "Adjust position", "Beside next part", "Vertical space"];
-const fields = [/^$/, /^pull_up$/, /^nudge(_[xy])?$/, /^(row|mobile|side_by_side|beside_next)$/, /^(space_above_below|space)$/];
+const fields = [/^$/, /^pull_up$/, /^nudge(_[xy])?$/, /^(row|mobile|side_by_side|beside_next)$/, /^(space_above_below|space|place\.above|place\.below)$/];
 const codes: Record<string,string> = { None:"none", "Extra small":"xs", Small:"s", Medium:"md", Large:"lg", "Extra large":"xl" };
 const clean = (v: unknown) => String(v instanceof Error ? v.message : v).replaceAll("|","/").replace(/\s+/g," ").trim();
 const near = (a:number,b:number) => Math.abs(a-b)<1;
@@ -124,7 +124,7 @@ async function walk(part:string, tasks:number[], width:number, variant:string) {
       }
 
       async function panel(){
-        if(task===1 && absent) return {words:await entry.innerText(),picked:"", count:await entry.locator('[data-insp-control$="/'+slugs[1]+'"]').count()};
+        if(task===1 && absent) return {words:await entry.innerText(),picked:"", count:await entry.locator('[data-insp-control$="/'+slugs[1]+'"]').filter({visible:true}).count()};
         const words=clean(await r.control.innerText());
         const list=select();
         const picked=await list.isVisible()?await list.locator("option:checked").allTextContents():
@@ -149,9 +149,16 @@ async function walk(part:string, tasks:number[], width:number, variant:string) {
         }
         await settle(p);
       }
-      async function save(){
+      async function save(unchanged:boolean){
         actions.push("Save");
         const n=r.replies.asked.length;
+        if(unchanged && await r.saveButton.isDisabled()){
+          actions.push("press disabled Save");
+          await r.saveButton.click({force:true});
+          await settle(p);
+          return {disabled:true,status:r.replies.asked.slice(n).map(x=>x.status)};
+        }
+        const loaded=p.waitForEvent("domcontentloaded",{timeout:8000}).then(()=>true,()=>false);
         await r.saveButton.click();
         const all=p.locator("[data-insp-save-all]:visible").first();
         for(let i=0;i<60 && n===r.replies.asked.length;i++){
@@ -162,9 +169,11 @@ async function walk(part:string, tasks:number[], width:number, variant:string) {
           }
           await p.waitForTimeout(40);
         }
-        for(let i=0;i<80 && !r.replies.asked[n]?.status;i++) await p.waitForTimeout(40);
+        if(!await loaded) throw Error("editor did not reload after Save");
+        const error=await stands(line(p,"Saved."),8000);
+        if(error) throw Error(error);
         await settle(p);
-        return r.replies.asked.slice(n).map(x=>x.status);
+        return {disabled:false,status:r.replies.asked.slice(n).map(x=>x.status)};
       }
       async function canvas(){
         await p.waitForTimeout(220);
@@ -221,7 +230,14 @@ async function walk(part:string, tasks:number[], width:number, variant:string) {
           const initialErrors:string[]=[];
           if(!matches(first,home)) initialErrors.push("initial selection "+home);
           if(task===3 && first.words.includes("Keep on phones")===both) initialErrors.push("phone option availability");
-          if(legacy && !Object.values(initial).includes("l")) initialErrors.push("saved Large missing");
+          function spaceMatches(values:Obj,label:string){
+            const keys=Object.keys(values);
+            const pair=keys.length===2 && keys.some(k=>k.endsWith("place.above") &&
+              keys.includes(k.replace(/above$/,"below")));
+            const allowed=label==="Large"?["l","lg"]:label==="Small"?["s","sm"]:[codes[label]];
+            return (keys.length===1 || pair) && Object.values(values).every(v=>allowed.includes(v) && v===values[keys[0]!]);
+          }
+          if(legacy && !spaceMatches(initial,"Large")) initialErrors.push("saved Large missing");
           log(actions.join(" then "),{panel:first,canvas:summary(start),store:initial,visitor:summary(guest)},initialErrors);
           let saved=initial, published=guest;
           async function step(label:string,persist=true,unchanged=false){
@@ -278,9 +294,9 @@ async function walk(part:string, tasks:number[], width:number, variant:string) {
                 check(isDeepStrictEqual(result.stillSaved,saved),"draft changed store");
                 return;
               }
-              const status=await save();
+              const {disabled,status}=await save(unchanged);
               result.save=status;
-              check(status.length===1 && status[0]===200,"Save response");
+              check(disabled?status.length===0:status.length===1 && status[0]===200,"Save response");
               actions.push("reload editor");
               await p.reload({waitUntil:"domcontentloaded"});
               await open();
@@ -294,15 +310,16 @@ async function walk(part:string, tasks:number[], width:number, variant:string) {
               if(unchanged) check(isDeepStrictEqual(base,data),"unchanged Save altered section");
               else if(label===home) check(isDeepStrictEqual(saved,initial),"stored reset");
               else if(task===1) check(vals.some(v=>(v?.step??v)===(label==="Small"?"sm":codes[label])),"stored lift");
-              else if(task===4) check(vals.length===1 && vals[0]===codes[label],"single stored space");
+              else if(task===4) check(spaceMatches(saved,label),"single stored space");
               else if(task===2){
                 const axis=(key:string)=>Object.entries(saved).find(([k])=>k.endsWith("nudge_"+key))?.[1]
                   ?? vals.find(v=>typeof v==="object")?.[key] ?? 0;
                 check(axis("x")===x && axis("y")===y,"stored axes");
               } else {
-                const rows=Object.entries(saved).filter(([k])=>k.endsWith(".row")).map(([,v])=>v);
+                const layout=(key:string)=>[1,2].map(i=>saved["content_json.components."+i+".layout."+key]);
+                const rows=layout("row");
                 check(both?vals.includes(true):rows.length>=2 && rows[0]===rows[1] && !!rows[0] &&
-                  vals.includes("keep")===(label==="Keep on phones"),"stored neighbours");
+                  layout("mobile").every(v=>(v==="keep")===(label==="Keep on phones")),"stored neighbours");
               }
               actions.push("view visitor page"+(toast?" click 1 m":popup?" move mouse outside":""));
               const [after,visit]=await Promise.all([canvas().catch(record),r.visit(width).catch(record)]);
