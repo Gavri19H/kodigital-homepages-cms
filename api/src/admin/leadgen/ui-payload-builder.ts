@@ -6017,9 +6017,17 @@ ${builder ? `    var shown = shownReading(fixed);
 `}  }
   var parseSave = document.getElementById('lg-parse-save');
   if (parseSave) {
-    parseSave.addEventListener('click', function () {
+    parseSave.addEventListener('click', function${builder ? " saveReading" : ""} () {
       renderParserSaveErrors([]);
-      if (builderActive) {
+${builder ? `      // As Save does: a version on its way is waited for before anything is read from the page.
+      parseSave.disabled = !!versionBusy;
+      parseSave.classList.toggle('lg-saving', !!versionBusy);
+      if (versionBusy) {
+        clearElsewhere();
+        versionBusy.then(function () { window.setTimeout(saveReading, 0); });
+        return;
+      }
+` : ""}      if (builderActive) {
         var split = splitBlocking(allIssues());
         if (split.blocking.length > 0) {
           renderParserSaveErrors(split.blocking);
