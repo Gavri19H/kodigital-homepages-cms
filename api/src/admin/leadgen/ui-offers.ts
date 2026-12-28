@@ -3328,6 +3328,19 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     var lostOffers = []; // whole forms sent without an answer: they may be stored
     var statusRead = root.getAttribute('data-offer-status'); // as stored, by all this page knows
     var archivedOver = null; // an Archive got no answer: what the form's Status said then
+    // A sure answer, or what the server says is stored: nothing sent before it stands open any more.
+    var settle = function (tag, stored, sent) {
+      var panel = window.__LG_INSPECTOR__;
+      if (panel && panel.tookOffer) { panel.tookOffer(Object.assign.apply(null, [{}].concat(lostOffers, sent || [])), stored || {}); }
+      lostOffers = [];
+      archivedOver = null;
+      offerTag = tag || offerTag;
+      statusRead = (stored && stored.status) || statusRead;
+    };
+    // What is stored may differ from what the form shows: it counts as unsaved until its next yes, also when its fields are
+    // set back.
+    var formUnsure = false;
+    saveBtn.lgUnsure = function () { return formUnsure; };
     // Who stays on the page sees the stored state, and the page form never sends the old one again.
     saveBtn.lgArchived = function () {
       var panel = window.__LG_INSPECTOR__;
@@ -3337,6 +3350,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         panel.overtake('lead-offer', 'status', 'archived');
         panel.refreshChanges(true);
       }
+      archivedOver = null; // taken over: from here on Active is the operator's own choice
     };
     saveBtn.lgArchiveSent = function () { return { status: 'archived', read: { status: statusRead } }; };
     saveBtn.lgArchiveLost = function (sent) {
@@ -3353,18 +3367,17 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
       }).then(function (res) {
         if (res.status >= 500 || (res.ok && !res.body)) { throw new Error('no answer'); }
-        if (res.ok) {
-          lostOffers = []; offerTag = res.body.etag || offerTag; statusRead = res.body.status || statusRead;
-          var settings = window.__LG_INSPECTOR__;
-          if (settings && settings.tookOffer) { settings.tookOffer(body, res.body); }
-        }
+        if (res.ok) { settle(res.body.etag, res.body, body); formUnsure = false; }
         return res;
-      }).catch(function (error) { lostOffers.push(body); throw error; }).then(function (res) {
+      }).catch(function (error) { lostOffers.push(body); formUnsure = true; throw error; }).then(function (res) {
         // Stored is still what this page knows, only written anew since (a setting alone, What it sends): once more.
         if (res.status !== 412 || !res.body || !res.body.moved || again > 3) { return res; }
-        offerTag = res.body.etag;
+        var stored = res.body.stored;
         // This page's Archive was stored: the state that stood in the form at that press doesn't undo it.
-        if (res.body.status === 'archived' && body.status === archivedOver) {
+        var archived = stored && stored.status === 'archived' && body.status === archivedOver;
+        settle(res.body.etag, stored);
+        formUnsure = true;
+        if (archived) {
           body.status = 'archived';
           saveBtn.lgArchived();
         }
@@ -3374,11 +3387,10 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     // A setting stored alone (native-host.ts), or Archive: only when nobody else changed the offer before it.
     // The part before the dot is the contents (numberedTag).
     saveBtn.lgTook = function (answer, sent) {
-      if (answer && answer.status) { statusRead = answer.status; }
       if (answer && answer.status === 'archived' && fieldValue('status') === archivedOver) { saveBtn.lgArchived(); }
+      if (answer && answer.status) { statusRead = answer.status; archivedOver = null; }
       if (answer && answer.etag && answer.etag_before && answer.etag_before.split('.')[0] === offerTag.split('.')[0]) {
-        offerTag = answer.etag;
-        lostOffers = lostOffers.filter(function (was) { return !was.read; });
+        settle(answer.etag, answer);
       } else if (sent) { saveBtn.lgAlone(sent); }
     };
     // Settings stored alone, or perhaps stored, that offerTag doesn't know: the next Save of the form names them, each with

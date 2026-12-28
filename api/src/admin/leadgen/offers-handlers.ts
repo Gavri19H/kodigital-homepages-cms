@@ -1687,9 +1687,9 @@ function offerRecordSql(row: LeadgenOfferRow, more = "", before?: ReadonlyMap<st
       FROM leadgen_offer_placements p WHERE p.offer_id = o.id)) AS record${more} FROM leadgen_offers o WHERE o.id = ?`;
 }
 // With the row's running number: every write of the offer moves updated_at up, also twice in one second.
-interface OfferRecord { record: string; number: number; status: string }
+interface OfferRecord { record: string; number: number }
 const readOfferRecord = (db: D1Database, row: LeadgenOfferRow): D1PreparedStatement =>
-  db.prepare(offerRecordSql(row, ", o.updated_at AS number, o.status AS status")).bind(row.id);
+  db.prepare(offerRecordSql(row, ", o.updated_at AS number")).bind(row.id);
 const offerRecordTag = (read: OfferRecord | null | undefined): Promise<string> => numberedTag(read?.record ?? null, read?.number ?? 0);
 
 // For the editor page, which asks before it reads the values it shows: a change in between makes the tag the older one.
@@ -1736,12 +1736,24 @@ async function offerHolds(env: Env, id: number, body: Record<string, unknown>): 
   return Object.keys(errors).length === 0;
 }
 
-// The form's page also stored settings alone, and doesn't know it (`lost` with what each had `read`): is the offer, with
-// those set back, the one the form had read?
-async function ownSettingsOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<string, unknown>[]): Promise<boolean> {
+// The form's page stored things it doesn't know of (`lost`, in the order sent; a setting alone and Archive with what each
+// had `read`). Is the offer one of its whole forms with the settings stored after it, or, with those settings set back, the
+// one the form had read?
+async function ownSavesOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<string, unknown>[]): Promise<boolean> {
+  let later: Record<string, unknown> = {};
   const undo: Record<string, unknown> = {};
-  for (const { read, ...sent } of lost) {
-    if (isRecord(read) && await offerHolds(c.env, row.id, sent)) Object.assign(undo, read);
+  for (const { read, ...sent } of [...lost].reverse()) {
+    if (!isRecord(read)) {
+      if (await offerHolds(c.env, row.id, { ...sent, ...later })) return true;
+      continue;
+    }
+    // Read but not sent: the same write empties it (send_only_json).
+    for (const key of Object.keys(read)) {
+      if (!(key in sent) && (row as unknown as Record<string, unknown>)[key] === null) sent[key] = null;
+    }
+    if (!await offerHolds(c.env, row.id, sent)) continue;
+    later = { ...sent, ...later };
+    for (const key of Object.keys(sent)) if (!(key in undo)) undo[key] = read[key];
   }
   const before: ReadonlyMap<string, unknown> = collectScalarUpdates(undo, {}, row.static_order);
   if (before.size === 0) return false;
@@ -1782,7 +1794,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   // The whole form from an older window is refused (If-Match). `lost` are that page's own earlier Saves without an
-  // answer: when one of them is exactly what is stored, the page is told to send once more.
+  // answer: when they alone made what is stored, the page gets that and sends once more.
   const tagging = c.req.header("If-Match") !== undefined || wantsLookVersion(c);
   let checked: OfferRecord | null = null;
   if (c.req.header("If-Match") !== undefined) {
@@ -1795,10 +1807,8 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
       if (await offerHolds(c.env, existing.id, body)) {
         return c.json({ ...await offerDetailJson(c.env.DB, existing), etag: await offerRecordTag(before) });
       }
-      let own = false;
-      for (const sent of lost) own ||= !isRecord(sent["read"]) && await offerHolds(c.env, existing.id, sent);
-      own ||= await ownSettingsOnly(c, existing, lost);
-      return own ? staleRecord(c, { moved: true, etag: await offerRecordTag(before), status: before.status }) : guarded;
+      return await ownSavesOnly(c, existing, lost)
+        ? staleRecord(c, { moved: true, etag: await offerRecordTag(before), stored: await offerDetailJson(c.env.DB, existing) }) : guarded;
     }
     if (guarded) checked = before;
   }

@@ -761,6 +761,18 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
   inspector.unsureOffer = function (body) {
     Object.keys(body).forEach(function (key) { (unsure[key] = unsure[key] || []).push(body[key]); });
   };
+  // A setting that may be stored was set back since: the server may hold what this page no longer shows. The page form
+  // brings what is shown (below, formUnsure). Not after an Archive: only the operator makes the offer active again.
+  var underway = []; // on their way now: no change of the panel, and not set back either
+  inspector.setBack = function () {
+    var open = Object.keys(unsure).filter(function (key) { return key !== 'status' && underway.indexOf(key) === -1; });
+    if (!open.length) return false;
+    var changed = [];
+    inspector.collectOwners().forEach(function (item) {
+      if (item.owner === 'lead-offer') changed = item.paths.map(function (path) { return path.split('.')[0]; });
+    });
+    return open.some(function (key) { return changed.indexOf(key) === -1; });
+  };
   // The panel's own PATCH of the lead offer (as p17.ts sends it), here because a refusal names its boxes.
   var withPageForm = inspector.saveWithPageForm;
   inspector.saveWithPageForm = function (owner, body, paths) {
@@ -771,7 +783,9 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     // For the page's form, which goes on from what this stored (ui-offers.ts).
     function alone() {
       var sent = Object.assign({}, body, { read: {} });
-      keys.forEach(function (key) { sent.read[key] = offerRead && offerRead[key] !== undefined ? offerRead[key] : null; });
+      // Another way to get the price can end "send the lead only" in the same write.
+      var written = 'bid_source' in body || 'calls_provider_api' in body ? keys.concat('send_only_json') : keys;
+      written.forEach(function (key) { sent.read[key] = offerRead && offerRead[key] !== undefined ? offerRead[key] : null; });
       return sent;
     }
     function send(again) {
@@ -799,7 +813,9 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
         return send(again + 1);
       });
     }
+    underway = keys;
     return send(0).then(function (res) {
+      underway = [];
       return Promise.resolve(res.json).then(function (json) {
         if (res.ok && form && form.lgTook) form.lgTook(json, alone());
         if (res.ok) { inspector.tookOffer(body, json); return json; }
@@ -808,7 +824,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
         throw new Error(inspector.boxRefused(fields) || Object.keys(fields).map(function (key) { return fields[key]; }).join(' ') ||
           (json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').'));
       });
-    });
+    }, function (error) { underway = []; throw error; });
   };
   if (leadPrices.length) {
     var canSavePrice = inspector.canSave;
@@ -900,10 +916,15 @@ function nativeAfterHostScript(page: NativePage): string {
     var sends = window.lgPayloadBuilder;
     return !!sends && (halfSaved && sends.unsaved ? sends.unsaved() : sends.dirty());
   }
+  // The older form still has to be sent: it went out without an answer (ui-offers.ts), or a setting was set back after one.
+  function formUnsure() {
+    var button = legacySave();
+    return !!(button && button.lgUnsure && button.lgUnsure()) || !!(inspector.setBack && inspector.setBack());
+  }
   var legacyOpened = null, legacyOpenedFields = [];
   function legacyCheck() {
     if (legacyOpened === null) return;
-    var dirty = legacyState() !== legacyOpened || treeChanged();
+    var dirty = legacyState() !== legacyOpened || treeChanged() || formUnsure();
     if (dirty === legacyDirty && !dirty) return;
     legacyDirty = dirty;
     if (inspector.refreshChanges) inspector.refreshChanges(true);
