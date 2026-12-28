@@ -136,6 +136,7 @@ type WidenLeaves<T> = T extends string
 export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
   readonly funnelShape?: { radius?: string; borderWidth?: string };
   readonly numberedStepInk?: string;
+  readonly buttonTextChosen?: true;
   readonly buttonHover?: ThemeButtonDefaults["hover"];
   readonly [FIELD_DEFAULTS_STASH]?: EffectiveFieldDefaults;
   readonly [FONT_MEDIA_STASH]?: string;
@@ -2083,7 +2084,10 @@ export function resolveTokens(
   // step reads the effective radius scale and role picks read resolved roles.
   const bd = theme.button_defaults ?? safeRecordButtonDefaults(record) ?? {};
   if (bd.background_role !== undefined) design.primaryButton.background = resolveFunnelColour(roles, bd.background_role);
-  if (bd.text_role !== undefined) design.primaryButton.color = resolveFunnelColour(roles, bd.text_role);
+  if (bd.text_role !== undefined) {
+    design.primaryButton.color = resolveFunnelColour(roles, bd.text_role);
+    Object.defineProperty(design, "buttonTextChosen", { value: true });
+  }
   if (bd.hover === "same" || bd.hover === "darker") Object.defineProperty(design, "buttonHover", { value: bd.hover });
   if (bd.radius !== undefined) design.primaryButton.borderRadius = design.radius[bd.radius];
   if (bd.min_height !== undefined) design.primaryButton.minHeight = BUTTON_MIN_HEIGHT_CSS[bd.min_height];

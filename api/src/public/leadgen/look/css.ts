@@ -30,7 +30,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
+  readButtonStyle, scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { L3_CONTAINER_TYPES } from "../dynamic/l3/options";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
@@ -877,6 +877,25 @@ const PLANS = ".l9-plans";
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  // Keep ink in the same cascade as the fill, including states and responsive rules.
+  function outlineInk(decls: Decl[]) {
+    if (!["button", "pinned_bar", "button_text"].includes(def.id) ||
+        !c.design || readButtonStyle(c.design)?.fill !== "outline") return;
+    const chosen = decls.find(([p]) => p === "color");
+    if (chosen && def.id !== "button_text") decls.push(["--lg-filled-ink", chosen[1]]);
+    if (!decls.some(([p]) => p === "background-color" || p === "background-image")) return;
+    const visible = (v: LookValue | undefined) => v !== undefined &&
+      !(typeof v === "string" && /^(?:transparent|#[0-9a-f]{6}00)$/i.test(v));
+    // A state background-color doesn't remove the base gradient.
+    const painted = decls.some(([p, v]) => p === "background-color" && visible(v)) ||
+      (c.get("box.fill.type") === "gradient" &&
+        (visible(c.get("box.fill.colour")) || visible(c.get("box.fill.colour2"))));
+    // A clear label reveals the button, whereas a clear button reveals the page.
+    if (painted || def.id !== "button_text") {
+      decls.push(["--lg-outline-ink", painted ? "initial" : "var(--lg-outline-frame)"]);
+    }
+  }
+  outlineInk(baseDecls);
   // Leave focus and error colours to the field rules without increasing resting specificity.
   const inputBorder = def.id === "input" ? baseDecls.findIndex(([p]) => p === "border-color") : -1;
   if (inputBorder >= 0) {
@@ -1075,6 +1094,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       const key = `state.${name}.${value}`;
       return c.has(key) ? write(c.get(key)!) : [];
     });
+    outlineInk(decls);
     if (name === "stuck" && def.stuckNow && decls.length) {
       const held = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p + def.stuckNow, partScope)));
       if (held.length) out.push(rule(held, decls.splice(0)));

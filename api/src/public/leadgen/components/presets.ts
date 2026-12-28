@@ -4763,6 +4763,22 @@ function withButtonHeight(node: LeadgenComponentNode, html: string, design: Defa
   return withPartHeight(node, html);
 }
 
+function advanceButtonColor(
+  node: LeadgenComponentNode,
+  design: DefaultFunnelDesign,
+  ctx?: LeadgenSectionRenderCtx,
+) {
+  const chosen = ovColor(node, "buttonText", design, ctx) ??
+    sectionRoleValue(design, ctx, "button_primary_text");
+  if (chosen !== undefined) return { color: chosen };
+  const ink = design.primaryButton.color;
+  // L4 removes data-btn-fill for a button's own look. Its Filled look
+  // copies this inline value and needs the original ink as the fallback.
+  return readButtonStyle(design)?.fill === "outline" && !("buttonTextChosen" in design)
+    ? { color: `var(--lg-outline-ink,${ink})`, "--lg-filled-ink": ink }
+    : { color: ink };
+}
+
 export function renderContinueButton(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -4783,16 +4799,13 @@ export function renderContinueButton(
   const bgOverride =
     ovColor(node, "buttonBackground", design, ctx) ??
     sectionRoleValue(design, ctx, "button_primary_bg");
-  const fg =
-    ovColor(node, "buttonText", design, ctx) ??
-    sectionRoleValue(design, ctx, "button_primary_text") ??
-    design.primaryButton.color;
+  const fg = advanceButtonColor(node, design, ctx);
   const radius = exactButtonSize(design, ctx)?.radius;
   const corners = (ctx?.picture_branding !== undefined || radius || funnelPartShape(design)?.radius) && nodeCornersRadius(node);
   return (
     // 03 §3.3: data-lg-continue is the engine's advance hook.
     `<button type="submit" class="lg-btn lg-continue"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": corners ?? radius }) +
+    style({ "--lg-btn-bg": bgOverride, ...fg, "border-radius": corners ?? radius }) +
     attr("data-loading-label", loadingLabel) +
     ` data-loading="false">` +
     `<span class="lg-btn-spinner" aria-hidden="true"></span>` +
@@ -4836,16 +4849,13 @@ export function renderAutoAdvanceButton(
   const bgOverride =
     ovColor(node, "buttonBackground", design, ctx) ??
     sectionRoleValue(design, ctx, "button_primary_bg");
-  const fg =
-    ovColor(node, "buttonText", design, ctx) ??
-    sectionRoleValue(design, ctx, "button_primary_text") ??
-    design.primaryButton.color;
+  const fg = advanceButtonColor(node, design, ctx);
   return (
     // 03 §3.3: an AutoAdvanceButton is a manual advance control too → it
     // carries the same data-lg-continue hook (auto-advance sections advance on
     // answer_click; this button is the explicit fallback, §3.5 step 4).
     `<button type="button" class="lg-btn lg-auto-advance"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
+    style({ "--lg-btn-bg": bgOverride, ...fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     ` data-auto-advance="true">${esc(label)}</button>`
   );
 }
