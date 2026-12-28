@@ -6,7 +6,7 @@ export const CLOSED_BOX = String.raw`
   function refusedOfferBox(empty) {
     var box = form.elements.payment_forecast_url;
     var closed = box && box.disabled && form.elements.payment_forecast.value === 'off';
-    if (closed) box.disabled = false;
+    
     var stopped = refusedBox(form, empty);
     if (closed) box.disabled = true;
     // A closed box takes no keyboard: it goes to the choice that opens the box.
