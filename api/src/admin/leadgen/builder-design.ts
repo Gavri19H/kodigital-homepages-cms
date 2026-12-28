@@ -2193,7 +2193,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l8-issue-path=payment_settings] .l8-grid>.form-help{margin-top:-3px}
   & [data-l8-issue-path=payment_settings]>.builder-more>.l8-entry{margin-top:10px}
   & [data-lg-quote-id] .form-group>button.btn{margin-top:6px}
-  & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"])>.form-label,
+  & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"],[data-insp-control$="/keys-and-test/publishable-key"])>.form-label,
   & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}
   & .l8-choices:has(input[type=checkbox]){display:block}
@@ -2207,6 +2207,21 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 }
 @media(max-width:900px){
   [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+}
+
+/* T342 — saved product offer: six folds of one kind in Payment; the keys' lines and the ID check */
+[data-builder] #l8-offer [data-insp-native=product-offer]{
+  & [data-insp-group$="/apple-pay-domain-file-per-site"]{margin:8px 0;padding:8px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white}
+  & :is(.card>.builder-more,[data-insp-group$="/apple-pay-domain-file-per-site"])[open]>summary{margin-bottom:9px}
+  & :is([data-l8-settings],[data-lg-quote-id])>.card{& .form-group{margin:0}& .l8-header~*{margin-top:9px}}
+  & [data-l8-settings] .form-group+.l8-grid{margin-top:9px}
+  & [data-l8-action=remove-static-label]{justify-self:start}
+  & [data-l8-key-status]{margin:4px 0 0;font:400 11.5px/1.45 var(--a-font)}
+  & [data-l8-key-status]>.builder-more{margin:0;&>summary{margin:0;font-weight:400;color:inherit}}
+  & [data-l8-id-check] :is(th,td){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & [data-l8-id-check] th:nth-child(2){width:26%}
+  & [data-l8-id-check] th:last-child{width:40%}
+  & .one-table:has(#l8-labels){table-layout:auto}
 }
 
 /* T294 — lead offer, Facebook click event */
