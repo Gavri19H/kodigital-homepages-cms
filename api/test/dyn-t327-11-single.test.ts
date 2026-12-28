@@ -14,9 +14,9 @@ const WAYS: Record<string, string> = { s2s_postback: "Server postback", browser_
 const HEADLINE: Setting = { name: "Headline", tab: "Card", end: "/headline", column: "static_headline", old: "Old", here: "Here", there: "There", third: "Third" };
 const REPORTS: Setting = { name: "How the partner reports a sale", tab: "Partner", end: "/how-the-partner-reports-a-sale", column: "conversion_tracking_method", old: "s2s_postback", here: "script", there: "browser_side_pixel", third: "browser_side_pixel" };
 /** A switch has two states: Here and There are the same one. */
-const CAP: Setting = { name: "Daily cap", tab: "Who can get it", end: "/daily-cap", column: "cap_enabled", old: "0", here: "1", there: "1", third: "0" };
+const CAP: Setting = { name: "Daily cap", tab: "Who gets it", end: "/daily-cap", column: "cap_enabled", old: "0", here: "1", there: "1", third: "0" };
 const ALL = [HEADLINE, REPORTS, CAP];
-const START = { static_headline: HEADLINE.old, conversion_tracking_method: REPORTS.old, cap_enabled: 0, cap_amount: 5 };
+const START = { static_headline: HEADLINE.old, conversion_tracking_method: REPORTS.old, cap_enabled: 0, cap_amount: 5, cap_timezone: "America/New_York", cap_count_by: "clicks" };
 const stored = (d: Desk, s: Setting) => String(offer(d.w)[s.column] ?? "");
 
 /** The row of a setting: its tab as an operator reaches it (on a phone perhaps in the head's menu), then the closed folds one by one. */
