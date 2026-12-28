@@ -15,6 +15,8 @@ const fields = {
   min_height: ["minimum-answer-height", "Minimum answer height", 139, 197, 163, 229],
 } as const;
 type Key = keyof typeof fields;
+// The original panel had no Reset for these settings, so the next step clears the box instead.
+const optionalReset = new Set<Key>(["card_width", "min_height"]);
 type Part = "choice" | "multi-select" | "picture-answers" | "yes-no";
 const label = (part: string, key: Key) =>
   key === "card_height" && part !== "yes-no" ? "Answer height" : fields[key][1];
@@ -523,7 +525,8 @@ class Cards extends TimedRow {
     const reset = field.getByRole("button", { name: /^Reset\b/i })
       .or(field.locator("[data-look-reset],[data-insp-reset]")).filter(shown);
     if (!await reset.count()) {
-      this.log("Reset", "panel", "Reset", "no reset beside this control", "missing Reset");
+      if (optionalReset.has(this.key)) this.log("Reset", "panel", "Reset or clear", "no Reset here, emptied instead");
+      else this.log("Reset", "panel", "Reset", "no reset beside this control", "missing Reset");
       return false;
     }
     const prior = this.stored();
