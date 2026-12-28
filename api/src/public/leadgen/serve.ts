@@ -1271,7 +1271,7 @@ export function dynamicPageCss(
   looks?: PageLooks,
   markup?: readonly PageMarkup[],
   marker?: boolean,
-  draftAccountSection?: string,
+  draftSection?: string,
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel);
   const visible = withHeaderParts(config);
@@ -1297,13 +1297,14 @@ export function dynamicPageCss(
   return themeCss + (themeCss ? DYN_ANSWER_PAGE_CSS : "") +
     config.sections.map(section => {
       // The editor paints this form from the draft, including an uncapped Auto or Full.
-      if (section.section_public_id === draftAccountSection) return "";
+      if (section.section_public_id === draftSection) return "";
       const settings = section.dyn?.create_account as AccountSettings | undefined;
       return settings?.width_in_row && /^[a-zA-Z0-9_-]+$/.test(section.section_public_id)
         ? accountWidthCss('[data-lg-section-id="' + section.section_public_id + '"]', settings, registrationParts(section.components)) : "";
     }).join("") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
-    photoCardCss(dyn?.card_look, tick) + config.sections.map((section, i) =>
+    // The open section's rules come from the draft (answerMediaPreviewCss): the stored ones would keep the size before.
+    photoCardCss(dyn?.card_look, tick) + config.sections.map((section, i) => section.section_public_id === draftSection ? "" :
       answerCardCss(markup?.[i]?.answers ?? section.components, design, section.section_public_id, dyn, tick)).join("") +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.

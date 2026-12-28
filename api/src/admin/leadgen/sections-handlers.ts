@@ -3055,13 +3055,17 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
   const draftJson = inspector ? JSON.stringify(content.components) : "";
   const drawnId = (draftJson.includes('"look":{') || (body.look_read_back === true && /"height":"(small|medium|large)"/.test(draftJson))) && body["section_public_id"];
+  let asStored = false;
   const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
   if (drawnRow) {
     const draft = content as unknown as Record<string, unknown>;
     let own = draft;
     // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
     try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
-    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) content = own as unknown as LeadgenSectionContent;
+    if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) {
+      content = own as unknown as LeadgenSectionContent;
+      asStored = true;
+    }
   }
   const sectionCtx: LeadgenSectionRenderCtx = {
     classic_studio: !inspector,
@@ -3119,7 +3123,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       if (body["match_live"] === true && !editingHeader) {
         // The live parser preserves positional dynamic part IDs before the
         // top-level frame-scope filter in serve.ts:1059–1060.
-        const nodes = parseSectionComponents(typeof rawContent === "string" ? rawContent : JSON.stringify(content));
+        // The converted draft (partsAsStored above) where there is one: the draft as sent still holds the look of the size before.
+        const nodes = parseSectionComponents(typeof rawContent === "string" && !asStored ? rawContent : JSON.stringify(content));
         content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       }
     }
