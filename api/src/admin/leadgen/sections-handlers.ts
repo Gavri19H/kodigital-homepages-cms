@@ -3469,6 +3469,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker,
       body.picture_editor === true || body.studio_canvas === true ? sectionPublicId : undefined) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
+    { const hit: string[] = []; const w = (o: any, p: string) => { if (o && typeof o === "object") for (const k of Object.keys(o)) { if ((k === "text.size" || k === "size_px") && o[k] === 22) hit.push(p + "." + k); else w(o[k], p + "." + k); } };
+      w(sheetConfig, "sheet"); w(levels, "levels"); w(renderFrame, "frame"); w(theme, "theme"); w(content, "content"); w(renderNodes, "nodes"); w(headerNodes, "header"); w(frame.funnelDyn, "fdyn");
+      const n = (x: string) => (x.match(/font-size:22px/g) ?? []).length;
+      console.log("ZZB5 sheet " + n(dynSheet) + " chrome " + n(chromeCss) + " composed " + n(String(composed)) + " ids " + liveConfig.sections.map(s => s.section_public_id === sectionPublicId).join() + " hits " + hit.slice(0, 8).join(" ; ") + " rule " + (dynSheet.match(/[^{}]{0,160}\{[^{}]*font-size:22px/)?.[0] ?? "")); }
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
