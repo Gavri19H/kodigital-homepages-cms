@@ -3,7 +3,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import type { Locator, Page } from "playwright";
 import { EDITOR, next, openStage, words, type Stage, type Tab } from "./t39-stage";
-import { settle } from "./dyn-t325-pieces-b";
+import { answers, settle } from "./dyn-t325-pieces-b";
 
 export const DIR = process.env.DESIGN_PICS ?? "/tmp/hand-pictures/design";
 export function say(file: string, text: string) { mkdirSync(DIR, { recursive: true }); appendFileSync(`${DIR}/${file}`, text + "\n"); console.log(text); }
@@ -58,19 +58,26 @@ export const chosen = (l: Locator): Promise<string> => l.evaluate((e: any) => e.
 /** Unsaved, as a person sees it: the orange dot or the word. */
 export const unsaved = (p: Page): Promise<boolean> => p.evaluate(`[...document.querySelectorAll(".studio-unsaved, [role=status], [role=alert]")].some(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
   && e.getBoundingClientRect().width > 0 && (e.matches(".studio-unsaved") || /unsaved/i.test(e.innerText)))`);
+/** The piece answers(), with its list kept on the page: the piece notes a status at the LAST request sent, so a write that another one
+ *  overtook keeps status 0 in p.sent although it was answered (run j1, 3a at 390). calm() therefore reads this list too. */
+export async function hear(s: Stage, p: Tab, mine: Parameters<typeof answers>[2], refusal?: () => Response) {
+  const a = await answers(s, p, mine, refusal); (p as any).heard = a.asked; return a; }
 /** Waits until no write is under way and none has come for `quiet` ms. */
 export async function calm(p: Tab, quiet = 900) {
+  const heard = (): { path: string; body: string; status: number }[] => (p as any).heard ?? [];
+  const ended = (w: { path: string; body: string; status: number }) => { if (w.status) return true; const same = (x: { path: string; body: string }) => x.path.split("?")[0] === w.path.split("?")[0] && x.body === w.body;
+    return heard().filter(x => x.status && same(x)).length >= p.sent.filter(same).length; };
   let n = -1, since = Date.now();
   for (const end = Date.now() + 20_000; Date.now() < end; await p.waitForTimeout(60)) {
-    const now = p.sent.length * 1000 + p.sent.filter(w => w.status).length;
-    if (now !== n) { n = now; since = Date.now(); } else if (Date.now() - since > quiet && p.sent.every(w => w.status)) return;
+    const now = p.sent.length * 1000 + p.sent.filter(ended).length;
+    if (now !== n) { n = now; since = Date.now(); } else if (Date.now() - since > quiet && p.sent.every(ended)) return;
   }
-  throw new Error("the page's writes never ended: " + JSON.stringify(p.sent.slice(-4).map(w => [w.method, w.path, w.status])));
+  throw new Error("the page's writes never ended: " + JSON.stringify(p.sent.filter(w => !ended(w)).map(w => [w.method, w.path, w.status])));
 }
 /** Every sentence about saving that stands on the page now, with its height on the screen. */
 export const lines = (p: Page): Promise<string[]> => p.evaluate(`(() => { const out = [], w = document.createTreeWalker(document.body, 4);
   for (let n; (n = w.nextNode());) { const e = n.parentElement, t = n.data.replace(/\\s+/g, " ").trim();
-    if (!t || e.closest("button, a, option, script, style") || !/\\bsaved\\b|not confirmed|unsaved|own Save|100 ?%|another window|not saved|x{20}/i.test(t)) continue;
+    if (!t || e.closest("button, a, option, script, style") || !/\\bsaved\\b|not confirmed|unsaved|own Save|100 ?%|another window|not saved|enter a number|x{20}/i.test(t)) continue;
     if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue; const r = e.getBoundingClientRect(); if (r.width > 1) out.push(t + " @y" + Math.round(r.top)); }
   return out; })()`);
 /** Collects what is wrong and goes on, so that one row says all it has found. */
@@ -105,3 +112,30 @@ export async function changeOne(p: Page, turn: number): Promise<string> {
 /** Every value of a request's body by its path. */
 export function leaves(body: string): Record<string, string> { const out: Record<string, string> = {};
   const walk = (v: any, at: string) => { if (v && typeof v === "object") for (const k of Object.keys(v)) walk(v[k], at + "/" + k); else out[at] = JSON.stringify(v); }; walk(JSON.parse(body || "{}"), ""); return out; }
+
+// ---- steps of the second hand-over (test builder B2) ----
+/** A funnel's whole row in the store. */
+export const stored = (s: Stage, funnel: string): Record<string, unknown> => s.db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(funnel) as Record<string, unknown>;
+/** The funnel list of Look, Themes: a button that opens it, its choices under it. */
+export const themesPicker = (p: Page) => p.locator("summary").filter({ visible: true, hasText: /^\s*(East|West)\s*$/ }).first();
+export async function pickInThemes(p: Page, name: string) {
+  const choice = p.locator("button, [role=option]").filter({ visible: true, hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
+  if (!await choice.count()) { await themesPicker(p).click(); await choice.waitFor({ timeout: 3000 }); }
+  await choice.click();
+}
+export const templatesPicker = (p: Page) => p.getByRole("combobox").filter({ visible: true, has: p.locator("option", { hasText: "West" }) }).first();
+export const question = (p: Page) => p.getByText("Leave without saving?", { exact: true }).filter({ visible: true });
+/** A new connection under Data, Funnel connections; it stands in the page alone. */
+export async function addConnection(p: Page, name: string) {
+  await goTo(p, "Data"); await press(p, "Funnel connections").first().click(); await press(p, "+ Connection").click(); await press(p, "Google Ads").click();
+  await p.locator("input[name=name]").filter({ visible: true }).fill(name); await p.locator("input[name=tag_id]").filter({ visible: true }).fill("AW-123456");
+  await press(p, "Done").click(); await p.waitForTimeout(500);
+}
+/** The first free cell of the Event plan gets an event; it stands in the page alone. */
+export async function changeCell(p: Page, event: string) {
+  await goTo(p, "Data"); await press(p, "Event plan").first().click(); await p.waitForTimeout(400);
+  await p.locator("button, a, [role=button]").filter({ visible: true, hasText: /^\s*\+\s*$/ }).first().click(); const keep = press(p, "Save cell"); await keep.waitFor();
+  const box = p.locator('input[name=event], input[aria-label="Event name"]').filter({ visible: true }).first(); if (await box.count()) await box.fill(event);
+  await keep.click(); await p.waitForTimeout(500);
+  if (await keep.count()) throw new Error("the cell didn't take the event: " + JSON.stringify((await inventory(p)).slice(-25)));
+}

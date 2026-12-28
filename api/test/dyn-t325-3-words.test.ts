@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { calm, changeOne, chosen, goTo, inventory, isWrite, lines, list, openStage, ownSave, picture, planted, press, row, say, settingsPart, topSave, world, type Stage } from "./helpers/dyn-t325b";
-import { answers, notWhole, openAt } from "./helpers/dyn-t325-pieces-b";
+import { calm, changeOne, chosen, goTo, hear, inventory, isWrite, lines, list, openStage, ownSave, picture, planted, press, row, say, settingsPart, topSave, world, type Stage } from "./helpers/dyn-t325b";
+import { notWhole, openAt } from "./helpers/dyn-t325-pieces-b";
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("%ipx", width => {
   let stage: Stage;
@@ -53,10 +53,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 170_000);
 
   it("2a the shares' line stands with the shares", async () => {
-    const w = await world(stage), r = row("2a", width); let a!: Awaited<ReturnType<typeof answers>>;
+    const w = await world(stage), r = row("2a", width); let a!: Awaited<ReturnType<typeof hear>>;
     await r.step("a running test of two versions", async () => { const v = String((stage.db.prepare("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?").get(w.east) as any).public_id);
       const t = await stage.send("POST", `/funnels/${w.east}/experiments`, { name: "Two" }); await stage.send("POST", `/experiments/${t.public_id}/start`); await stage.send("POST", `/variants/${v}/fork`); });
-    const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await answers(stage, t, isWrite); });
+    const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await hear(stage, t, isWrite); });
     await goTo(p, "Launch", "A/B"); const boxes = p.locator("input[type=number]").filter({ visible: true }), save = press(p, "Save allocations"), bare = (l: string) => l.replace(/ @y.*/, ""), start = (await lines(p)).map(bare);
     const fresh = async () => (await lines(p)).filter(l => !start.includes(bare(l)) && !/^[A-Z] · |^Unsaved changes @|must equal 100 % to start/.test(l));
     const check = async () => { const bad: string[] = [], all = await fresh(), y = (await save.boundingBox())!.y, tabs = (await p.locator("button, [role=tab]").filter({ visible: true, hasText: /^\s*Split\s*$/ }).first().boundingBox())!.y;
@@ -64,15 +64,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     r.is("two versions", await boxes.count(), 2);
     for (const [what, first, second, way] of [["not 100 %", "60", "30", "right"], ["no number", "", "40", "right"], ["a lost answer", "60", "40", "lost"]] as const) await r.step(what, async () => {
       await goTo(p, "Launch", "A/B"); await boxes.nth(0).fill(first); await boxes.nth(1).fill(second); await boxes.nth(1).press("Tab"); a.way = way; await save.click(); await p.waitForTimeout(1200); await calm(p);
-      await picture(p, `after2-shares-${width}-${what.replace(/\W+/g, "_")}`); const said = (await fresh()).map(bare); r.bad.push(...(await check()).map(b => `${what}: ${b}`));
+      await picture(p, `after2-shares-${width}-${what.replace(/\W+/g, "_")}`); const said = (await fresh()).map(bare);
+      if (what === "no number") { r.is("the box is empty", await boxes.nth(0).evaluate((e: any) => [e.value, e.validity.badInput]), ["", false]); r.is("its sentence", said, ["Enter a number between 0 and 100."]); } r.bad.push(...(await check()).map(b => `${what}: ${b}`));
       if (what === "not 100 %") { const m = await planted("After 2", width, check, () => save.evaluate((e: any) => { const d = e.ownerDocument.createElement("p"); d.id = "planted"; d.textContent = "Not saved. Planted 100 %."; d.style.cssText = "position:fixed;top:40px;left:40px"; e.ownerDocument.body.append(d); }), () => p.evaluate("document.getElementById('planted').remove()")); if (m) r.bad.push(m); }
       await goTo(p, "Screens"); r.is(`${what}: under Screens`, (await lines(p)).map(bare).filter(l => said.includes(l)), []); a.way = "right"; });
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 
   for (const part of ["Colours", "Fonts and text sizes", "Page templates", "Pop-up frame", "Chart colours", "Part and motion defaults", "Progress ›", "Page frame ›", "Screens, Settings"]) it(`2b ${part}`, async () => {
-    const w = await world(stage), r = row(`2b ${part}`, width); let a!: Awaited<ReturnType<typeof answers>>;
-    const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await answers(stage, t, isWrite); });
+    const w = await world(stage), r = row(`2b ${part}`, width); let a!: Awaited<ReturnType<typeof hear>>;
+    const p = await openAt(stage, w.url, width, "text=Launch", async t => { a = await hear(stage, t, isWrite); });
     if (part === "Screens, Settings") await goTo(p, "Screens", "Settings"); else await settingsPart(p, part);
     const save = async () => part === "Screens, Settings" ? press(p, "Save").last() : ownSave(p), word = (re: RegExp) => lines(p).then(ls => ls.filter(l => re.test(l)));
     const what = await changeOne(p, 1); if (!what) { r.end(p); say(`rows-${width}.txt`, `2b ${part}: no setting of the three kinds here, not tested`); return; }

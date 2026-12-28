@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { calm, chosen, goTo, inventory, isWrite, leaves, list, lines, openStage, ownSave, picture, planted, press, row, say, settingsPart, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
-import { answers, check, openAt } from "./helpers/dyn-t325-pieces-b";
+import { calm, chosen, goTo, hear, inventory, isWrite, leaves, list, lines, openStage, ownSave, picture, pickInThemes, planted, press, question, row, say, settingsPart, themesPicker, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
+import { check, openAt } from "./helpers/dyn-t325-pieces-b";
 
 const INHERIT = "Inherit from base", SIZE = "Body text size", FILL = "Fill";
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("%ipx", width => {
@@ -28,8 +28,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 170_000);
 
   for (const first of [false, true]) it(`3a put back to the inherited one while Save runs${first ? ", Progress goes first" : ""}`, async () => {
-    const w = await world(stage), r = row(`3a${first ? " Progress first" : ""}`, width); let a!: Awaited<ReturnType<typeof answers>>;
-    const p = await open(w, async t => { a = await answers(stage, t, isWrite); }), themes = () => a.asked.filter(x => /\/theme$/.test(x.path));
+    const w = await world(stage), r = row(`3a${first ? " Progress first" : ""}`, width); let a!: Awaited<ReturnType<typeof hear>>;
+    const p = await open(w, async t => { a = await hear(stage, t, isWrite); }), themes = () => a.asked.filter(x => /\/theme$/.test(x.path));
     // The tab stores by itself after some seconds (decision 15): so the held Save is judged by what its request carried.
     const plain = async (label: string) => { await list(p, SIZE).selectOption({ label }); await topSave(p).click(); await calm(p); return leaves(themes().at(-1)!.body); };
     await r.step("the press", async () => {
@@ -106,9 +106,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 170_000);
 
   for (const [name, end] of [["Stay", "button"], ["Stay", "Escape"], ["Leave", "button"]] as const) it(`4e Themes picker: ${name} by ${end}`, async () => {
-    const w = await world(stage), r = row(`4e ${name} ${end}`, width), p = await open(w), picker = p.locator("summary").filter({ visible: true, hasText: /^\s*(East|West)\s*$/ }).first(), ask = p.getByText("Leave without saving?", { exact: true }).filter({ visible: true });
-    await r.step("change and pick", async () => { await list(p, SIZE).selectOption({ label: "Large" }); const west = press(p, "West").first(); await p.waitForTimeout(400); for (let i = 0; i < 3 && !await west.isVisible(); i++) { await picker.click(); await p.waitForTimeout(300); } await west.click(); await ask.waitFor({ timeout: 3000 }); });
-    if (await ask.count()) await r.step("the answer", async () => { if (end === "Escape") await p.keyboard.press("Escape"); else await press(p, name).click(); await p.waitForTimeout(900); });
+    const w = await world(stage), r = row(`4e ${name} ${end}`, width), p = await open(w), picker = themesPicker(p), ask = question(p);
+    await r.step("change and pick", async () => { await list(p, SIZE).selectOption({ label: "Large" }); await p.waitForTimeout(400); await pickInThemes(p, "West"); await ask.waitFor({ timeout: 3000 }); await picture(p, `after4-themes-${width}-${name}-${end}`); });
+    if (await ask.count()) await r.step("the answer", async () => { if (end === "Escape") await p.keyboard.press("Escape"); else await press(p, name).click(); for (let i = 0; i < 40 && name === "Leave" && !/West/.test(await picker.innerText().catch(() => "")); i++) await p.waitForTimeout(150); await p.waitForTimeout(900); });
     r.is("the picker shows", (await picker.innerText()).trim(), name === "Stay" ? "East" : "West"); r.is("the choice shows", await chosen(list(p, SIZE)), name === "Stay" ? "Large" : INHERIT);
     if (name === "Leave") r.is("East's store is as before", await stored(w, SIZE), INHERIT);
     expect(r.end(p)).toEqual([]);
