@@ -691,7 +691,9 @@ describe("several picks, one save: only the last one is kept", () => {
       one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
       await save(p, popup);
       // S0 row 4344 and fcd11b15f (corners): the number comes from the shadow in effect under it, so no hard bar is left.
-      expect((await now()).looks?.popup).toEqual({ ...OWN, "box.shadow.blur": choice === "strong" ? 48 : 8 });
+      const blur = choice === "strong" ? 48 : 8;
+      expect((await now()).looks?.popup).toEqual({ ...OWN, "box.shadow.blur": blur });
+      expect(numberInput(popup, "box.shadow.blur").value).toBe(String(blur));
       expect((await now()).dyn?.popups?.shadow).toBeUndefined();
     });
     it.each(["none", "soft", "strong"])("%s: a new chip replaces both", async choice => {

@@ -566,26 +566,45 @@ export function studioRecordsScript(): string {
     return (quote ? quoteFunnels(quote) : Promise.resolve(null)).then(function (rows) {
       if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows);
       if (!pid) return null;
-      return openRequest('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
-        var ids = [], quotes = [], shared = new Set();
-        ((reply.body.usage && reply.body.usage.variants) || []).forEach(function (variant) {
-          var id = variant && variant.funnel_public_id;
-          var owner = variant && variant.quote_id != null ? String(variant.quote_id) : null;
-          if (!owner || (quote && owner !== quote)) return;
-          // A shared first page or a triggered popup belongs to the quote, without a variant.
-          if (id === null) shared.add(owner);
-          else if (id) ids.push(id);
-          else return;
-          if (quotes.indexOf(owner) === -1) quotes.push(owner);
-        });
-        function using(list) { return list.filter(function (row) { return ids.indexOf(row.public_id) !== -1 || shared.has(String(row.quote_id)); }); }
-        if (rows) return pickFunnel(using(rows).length ? using(rows) : rows);
-        return Promise.all(quotes.map(quoteFunnels)).then(function (lists) {
-          return pickFunnel(using([].concat.apply([], lists)));
-        });
+      return sectionFunnels(pid, rows, quote).then(function (using) {
+        return pickFunnel(using.length ? using : rows || []);
       });
     });
   }
+  function sectionFunnels(pid, rows, onlyQuote) {
+    return openRequest('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
+      var ids = [], quotes = [], shared = new Set();
+      ((reply.body.usage && reply.body.usage.variants) || []).forEach(function (variant) {
+        var id = variant && variant.funnel_public_id;
+        var owner = variant && variant.quote_id != null ? String(variant.quote_id) : null;
+        if (!owner || (onlyQuote && owner !== onlyQuote)) return;
+        // A shared first page or a triggered popup belongs to the quote, without a variant.
+        if (id === null) shared.add(owner);
+        else if (id) ids.push(id);
+        else return;
+        if (quotes.indexOf(owner) === -1) quotes.push(owner);
+      });
+      function using(list) { return list.filter(function (row) { return ids.indexOf(row.public_id) !== -1 || shared.has(String(row.quote_id)); }); }
+      if (rows) return using(rows);
+      return Promise.all(quotes.map(quoteFunnels)).then(function (lists) {
+        return using([].concat.apply([], lists));
+      });
+    });
+  }
+  // The preview may use the first row. A whole-funnel write needs an eligible destination.
+  var lookTargets;
+  inspector.lookFunnels = function () {
+    var pid = sectionRef();
+    if (!pid) return funnelContext().then(function (row) { return row ? [row] : []; });
+    if (!lookTargets) lookTargets = sectionFunnels(pid).then(function (rows) {
+      var requested = new URLSearchParams(window.location.search).getAll('funnel');
+      var opened = rows.filter(function (row) {
+        return requested.length ? requested.length === 1 && requested[0] === row.public_id : String(row.quote_id) === quote;
+      });
+      return opened.length ? opened : rows;
+    }).catch(function (error) { lookTargets = null; throw error; });
+    return lookTargets;
+  };
   function funnelContext() {
     if (!contextRequest) contextRequest = resolveFunnel().then(function (row) {
       // An address that names a funnel wrongly finds none either: that says nothing about the section.

@@ -1987,6 +1987,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     delete record.props.dyn.trust_look;
     if (!Object.keys(record.props.dyn).length) delete record.props.dyn;
   }
+  // A Text's exact size belongs to the part. Move only its size keys when Kind changes.
+  function moveTextSize(record, before, after) {
+    if (record.type !== 'TextBlock' || !record.look || before === after) return;
+    var roles = data.textRoles;
+    var from = roles.kinds[before || 'heading'] || roles.role;
+    var to = roles.kinds[after || 'heading'] || roles.role;
+    if (from === to || !record.look[from]) return;
+    ['text.size', 'text.size@phone', 'text.size@desktop'].forEach(function (key) {
+      if (!own(record.look[from], key)) return;
+      if (!record.look[to]) record.look[to] = {};
+      record.look[to][key] = record.look[from][key];
+      delete record.look[from][key];
+    });
+    if (!Object.keys(record.look[from]).length) delete record.look[from];
+  }
   function edits(session) {
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
@@ -2029,6 +2044,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
+    if (result.paths.includes('props.role')) moveTextSize(result.record, (session.state.snapshot.props || {}).role, (result.record.props || {}).role);
     removeEmptyAnswerLook(result.record, result.paths);
     session.state.touched.forEach(function (id) {
       var binding = bindings[id];
@@ -2044,6 +2060,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function applyEdits(session, record, result) {
     var owner = session.owner;
+    if (result.paths.includes('props.role')) moveTextSize(record, (record.props || {}).role, (result.record.props || {}).role);
     result.paths.forEach(function (path) {
       var destination = currentPath(session, path);
       if (destination === undefined) return;
@@ -2888,6 +2905,7 @@ function pairs(): { name: string; exact: string; role: string; key: string; px: 
 function bootstrapJsonFor(design: EffectiveDesign): string {
   const specBindings = bindingsForDesign(mergedBindings(), design);
   const anchors = valueAnchorBindings(specBindings);
+  const text = MAP_ROWS.find(row => row.entry === "part-text" && row.role_by_node)!;
   const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
     name: entry.name,
     tabs: entry.tabs,
@@ -2904,6 +2922,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
     lazyWidgetIds: registeredWidgets().filter(isLazyWidget).map(def => def.id),
+    textRoles: { role: text.role, kinds: text.role_by_node },
     presetLooks: presetLooks(), pairs: pairs(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
 }
 

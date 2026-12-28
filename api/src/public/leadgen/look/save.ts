@@ -680,7 +680,8 @@ export function lookSavePlanner(deps: {
       }
       if (!carried) break;
     }
-    shadows(withoutCleared(scope, records, clear), true);
+    // Reset borrows the missing number from the choice in effect before this press.
+    shadows(records, true);
     for (const [dest, changes] of Object.entries(looks)) {
       const next = parseObj(mergedLooks(stored, { [dest]: changes })?.[dest]), rest = withoutCleared(scope, records, clear);
       besideTyped(dest, changes, next, { ...input.below, old: { ...input.below?.old, [scope]: oldSource(rest) }, rows }, rest.node);
