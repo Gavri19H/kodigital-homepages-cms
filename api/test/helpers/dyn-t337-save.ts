@@ -56,8 +56,8 @@ export class SaveRow extends SizeRow {
         return route.fulfill({ status: one.status, contentType: "application/json", body: N({ error: "words of the server" }) });
       }
       if (patch && this.fault === "lost") this.replies.way = "lost";
-      await route.fallback();
-      if (patch) { const before = this.replies.asked.length; for (let i = 0; i < 100 && !this.replies.asked.slice(Math.max(0, before - 1)).at(-1)?.status; i++) await new Promise(r => setTimeout(r, 50)); one.status = this.replies.asked.at(-1)?.status ?? 0; }
+      const at = this.replies.asked.length; await route.fallback();
+      if (patch) for (let i = 0; i < 200 && !one.status; i++) { await new Promise(r => setTimeout(r, 50)); one.status = this.replies.asked[at]?.status ?? 0; }
     });
   }
   patches(from = 0) { return this.log.slice(from).filter(x => x.method === "PATCH"); }
