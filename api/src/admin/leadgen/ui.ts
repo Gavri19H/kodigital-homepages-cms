@@ -43,6 +43,7 @@ import * as data from "../data";
 import { leadgenDeveloperPage } from "./developer/page";
 import {
   adminLayout,
+  mobileMenuButton,
   adminStandalonePage,
   escapeHtml,
 } from "../templates/layout";
@@ -253,12 +254,17 @@ export function leadgenPageShell(options: {
   scripts?: string;
 }): string {
   const list = options.builder && options.list;
+  // The newer editor's pages with the LeadGen tabs bring their own top row: no title bar, the menu button first in it.
+  const tabRow = /<nav class="leadgen-tabs"[^>]*>/;
+  const ownTopRow = !!options.builder && tabRow.test(options.content);
+  const menuFirst = (html: string) => ownTopRow ? html.replace(tabRow, (row) => row + mobileMenuButton(options.conversionsUiEnabled)) : html;
   return adminLayout({
     title: "LeadGen",
     activePath: options.activePath,
     userEmail: options.userEmail,
     conversionsUiEnabled: options.conversionsUiEnabled,
-    content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
+    ownTopRow,
+    content: options.builder ? `<div data-builder>${menuFirst(builderContent(options.content))}</div>` : options.content,
     styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
     scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });

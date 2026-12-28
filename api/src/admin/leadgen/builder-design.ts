@@ -798,7 +798,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 @media(min-width:961px){
   [data-builder-studio] .builder-grid:has([data-funnel-panel]:not([hidden])){grid-template-columns:230px minmax(0,1fr) clamp(360px,36vw,560px)}
 }
-[data-studio-embed] :is(.admin-sidebar,.admin-header,.leadgen-tabs,.tm-back,.tm-topbar-v2 [data-builder-devices],.builder-theme [data-tm-canvas]){display:none}
+[data-studio-embed] :is(.admin-sidebar,.admin-header,.leadgen-tabs,.mobile-menu-btn,.tm-back,.tm-topbar-v2 [data-builder-devices],.builder-theme [data-tm-canvas]){display:none}
 [data-studio-embed] :is(.admin-main,.admin-content){margin:0;padding:0;width:100%;min-width:0}
 [data-studio-embed] [data-builder] .builder-theme>aside:first-child{max-height:180px}
 [data-studio-embed] [data-builder] #lg-quote-editor>:is(.lg-editor-head,.lg-qtabs){display:none}
@@ -1446,6 +1446,14 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>b{overflow-wrap:anywhere}
 body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 @media(max-width:640px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{padding:10px}[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex-basis:100%}}
+/* The page's own head stands on top: no title bar, the menu button first in the row of the LeadGen tabs. */
+[data-builder] .leadgen-tabs>button.mobile-menu-btn{flex:none;box-sizing:border-box;width:32px;height:28px;min-height:0;margin-block:-2px;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;background:white;color:var(--a-navy)}
+[data-builder] .leadgen-tabs>button.mobile-menu-btn svg{display:block;width:14px;height:14px}
+@media(min-width:769px){[data-builder] .leadgen-tabs>button.mobile-menu-btn{display:none}}
+@media(max-width:768px){
+ [data-builder] .leadgen-tabs{padding-inline:8px}
+ [data-builder] .leadgen-tabs .leadgen-tab{padding-inline:4px}
+}
 /* T148 — saved product offer */
 [data-builder] #l8-offer [data-insp-native=product-offer]{
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);

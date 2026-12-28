@@ -158,7 +158,7 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
 [data-builder] [data-builder-rows] .lg-offer-report dd{overflow-wrap:anywhere}
 @media(max-width:760px){
   [data-builder] .builder-filters .toolbar-search{flex-basis:100%}
-  [data-builder] .builder-filter .builder-pop{position:fixed;top:15vh;left:5vw;right:5vw;width:auto;max-width:none}
+  [data-builder] .builder-filter .builder-pop{position:fixed;top:calc(15vh - 60px);left:5vw;right:5vw;width:auto;max-width:none}
   [data-builder] [data-builder-rows] tbody{padding:8px}
   [data-builder] [data-builder-rows] tbody>tr{gap:4px 8px;padding:8px}
   [data-builder] [data-builder-rows] tbody>tr>td[data-row-actions],[data-builder] [data-builder-rows] [data-offer-heading] .table-actions{order:5;flex-basis:100%;margin-top:4px;justify-content:flex-end}
