@@ -44,8 +44,10 @@ ${parent} [data-lg-story-bars],[data-lg-show-as="slides"] [data-lg-story-preview
   const above = nav === "tabs" ? `calc(1.7em + 1lh + ${deck?.tab_border === "none" ? 0 : 2}px)` : "0px";
   const below = { dots: "2em", arrows: "calc(1.1em + 1lh)", dashes: "1.875em", tabs: "0px", swipe: "0px" }[nav];
   if (looks || bars || nav !== "dots") {
-    // Bars and dots stand in the slide's margins, outside its card or photo, as for a visitor.
-    css += `${item}{position:relative;margin-block:calc(${above} + ${bars ? "3px + var(--lg-space-xs,.25rem)" : "0px"}) ${below}}
+    // Bars and dots stand in rows of their own above and below the slides, outside their card or photo, as for a visitor.
+    // Not in the slides' margins: the last part of a frame has none at the bottom, written inline.
+    css += `${parent}{grid-template-rows:calc(${above} + ${bars ? "3px + var(--lg-space-xs,.25rem)" : "0px"}) auto ${below};row-gap:0}
+${item}{position:relative;grid-area:2/1}
 ${item}>[data-lg-story-preview-only]{position:absolute;left:0;margin:0!important}
 ${item}>[data-lg-story-preview-bars]{bottom:calc(100% + var(--lg-space-xs,.25rem))}
 ${item}>[data-lg-story-preview-dots]{top:calc(100% + .5em)}`;
