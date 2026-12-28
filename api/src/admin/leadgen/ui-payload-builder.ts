@@ -5577,6 +5577,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
   renderResponseChoices(replyChoices, (bootstrap.active_schema || {}).sample_paths || [],
     'Run a test with a JSON reply to see its values here.');
 
+  function linkBox() { return ${builder ? `document.querySelector('[data-insp-control="scr-lead-offer/card/click-link"] [data-insp-input]') || ` : ""}document.querySelector('[name="banner_url_template"]'); }
   // A fresh Test reply replaces the saved sample choices on Card as well.
   // The required-macro warnings still use the same response_field_paths.
   function renderChips(paths) {
@@ -5586,7 +5587,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
     var flags = document.getElementById('lg-test-macro-flags');
     if (!flags) { return; }
     clearChildren(flags);
-    var bannerInput = document.querySelector('[name="banner_url_template"]');
+    var bannerInput = linkBox();
     var template = bannerInput ? String(bannerInput.value || '') : '';
     var required = [];
     template.replace(/\\{response:([A-Za-z0-9_.]+)(\\??)\\}/g, function (all, p1, p2) {
@@ -5623,7 +5624,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
     if (!chip) { return; }
     var path = chip.getAttribute('data-response-macro');
     var token = path === null ? '{' + chip.getAttribute('data-visit-macro') + '}' : '{response:' + path + '}';
-    var input = document.querySelector('[name="banner_url_template"]');
+    var input = linkBox();
     if (!input) {
       if (path !== null) { copyText(token, 'Copied ' + token); }
       return;
