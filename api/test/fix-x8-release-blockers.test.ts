@@ -7,6 +7,9 @@
 import { describe, expect, it } from "vitest";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
 import "../src/admin/leadgen/inspector/widgets";
+import { renderActivationPanel } from "../src/admin/leadgen/quotes-tabs/activation";
+import { PUBLISH_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { miniDocument } from "./helpers/mini-dom";
 import { publishFieldsScript } from "../src/admin/leadgen/inspector/widgets/publish";
 import { QUOTE_OFFER_SCREENS_SCRIPT } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import { part as eventPlan } from "../src/admin/leadgen/inspector/spec/offer-screens/scr-event-plan";
@@ -53,10 +56,30 @@ describe("FIX-X8 2: Event plan edits reach Save; its readouts list the funnel", 
 });
 
 describe("FIX-X8 3: Publish row Save", () => {
-  it("returns the moved fields after the click reaches the window, never in a microtask", () => {
-    expect(publishFieldsScript).not.toContain("Promise.resolve().then(function () { homes.forEach");
-    expect(publishFieldsScript).toContain("window.addEventListener('click', restoreFields);");
-    expect(publishFieldsScript).toContain("setTimeout(restoreFields, 0);");
+  it("keeps each site's fields beside the Save that submits them (Launch 4cee1a05b)", () => {
+    const sites = ["east", "west"].map((id, i) => ({
+      site_id: id, site_name: id, activated: true, enabled: !i, slug: id, domain: null,
+      preview_url: "/lg/" + id, settings_overrides_json: { ga4_measurement_id: "G-" + id },
+    }));
+    const doc = miniDocument(renderActivationPanel({ quote_id: "q", sites }, "", true));
+    for (const site of sites) {
+      const row = doc.querySelector(`#lg-activation-list details[data-site-id="${site.site_id}"]`)!;
+      expect(row.querySelectorAll("[data-save-activation]")).toHaveLength(1);
+      expect(row.querySelector("[data-site-enabled]")!.hasAttribute("checked")).toBe(site.enabled);
+      expect(row.querySelector("[data-site-slug]")!.getAttribute("value")).toBe(site.slug);
+      expect(row.querySelector("[data-site-analytics]")!.getAttribute("value")).toBe("G-" + site.site_id);
+    }
+    expect(publishFieldsScript).not.toContain("homes.forEach");
+    expect(publishFieldsScript).not.toContain("restoreFields");
+    const save = PUBLISH_EDITOR_SCRIPT_V2.split("if (el.hasAttribute('data-save-activation')) {")[1]!.split("}).then(function (r)")[0]!;
+    for (const field of ["enabled", "slug", "analytics"]) expect(save).toContain(`row.querySelector('[data-site-${field}]')`);
+    expect(save).toContain("var payload = { enabled: enabled, slug: slug }");
+    expect(save).toContain("payload.settings_overrides =");
+    expect(save).toContain("reviewSiteSave(siteId, payload");
+    expect(save).toContain("body: JSON.stringify(payload)");
+    expect(save).toContain("'/activation/' + encodeURIComponent(siteId)");
+    expect(save).toContain("method: 'PUT'");
+    expect(save).toContain("body: request.body");
   });
 });
 

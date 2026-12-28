@@ -288,7 +288,7 @@ describe("rows already stored", () => {
     island.select("q_m03_c");
     expect(pressed("part-text")).toEqual(["No"]);
     expect(chip("part-text", YES).disabled).toBe(true);
-    expect(chip("part-text", YES).getAttribute("title")).toBe(SIDE_BY_SIDE_TEXT.full);
+    expect((chip("part-text", YES) as MiniNode & { title: string }).title).toBe(SIDE_BY_SIDE_TEXT.full);
     expect(note("part-text")!.textContent).toBe(SIDE_BY_SIDE_TEXT.full);
     expect(note("part-text")!.hidden).toBe(false);
     // B · No: A and B stay together, C leaves.
@@ -315,7 +315,7 @@ describe("rows already stored", () => {
     expect(note("part-text")!.textContent).toBe(SIDE_BY_SIDE_TEXT.otherRow);
     island.select("q_m03_d");
     expect(chip("part-text", YES).disabled).toBe(true);
-    expect(chip("part-text", YES).getAttribute("title")).toBe(SIDE_BY_SIDE_TEXT.last);
+    expect((chip("part-text", YES) as MiniNode & { title: string }).title).toBe(SIDE_BY_SIDE_TEXT.last);
     expect(note("part-text")!.textContent).toBe(SIDE_BY_SIDE_TEXT.last);
     expect(note("part-text")!.textContent).not.toContain("Not available yet");
   }, 600_000);

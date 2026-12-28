@@ -1,12 +1,13 @@
+import { layoutElement } from "./helpers/funnel-layout-element";
 // T41.2 What stands over the footer: Continue stuck to the bottom, and the colours of a bar only while it is pinned.
 // Written from the page tasks/T41-tester.md and from the screen alone, before any product code was opened.
 // Readings: row 1 looks inside each document on its own; Preview's document is held at 844 px so that it scrolls;
 // the list on the screen has no 'Company details': 30 'about paragraph' blocks stand for them; 'pinned' = after 400 and after 500 px the bar stands at the same height near the top.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { WIDTHS, canvas, closePreview, editor, eyes, flip, funnelRow, go_on, openPart, openStage, option, preview, run, save, saveSettings, setLook, settings, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage } from "./helpers/t41-stage";
+import { WIDTHS, canvas, closePreview, editor, eyes, EDITOR, go, flip, funnelRow, go_on, openPart, openStage, option, preview, run, save, saveSettings, setLook, settings, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage } from "./helpers/t41-stage";
 
-const T = 150_000, FOOT = "theme-frame/footer", STUCK = ["rgb(18, 52, 86)", "rgb(255, 136, 0)", "rgb(171, 205, 239) 0px 4px 9px 0px"];
+const T = 150_000, STUCK = ["rgb(18, 52, 86)", "rgb(255, 136, 0)", "rgb(171, 205, 239) 0px 4px 9px 0px"];
 let s: Stage;
 
 /** Scrolls until the button lies over the footer and says what is on top in the middle of the shared piece. */
@@ -54,7 +55,10 @@ describe.skipIf(!hasSqlite)("T41.2", () => {
       short = await s.section(`Short ${slug}`, [text("t", "A short line"), go_on()]);
       f = await s.funnel(slug, first, [short, await s.section(`Next ${slug}`, [text("n", "This is Next"), go_on("n_go")])]); s.link("one", f.id, slug);
       ed = await editor(s, width);
-      await settings(ed, f.id, f.funnel, "theme-frame", "Footer"); await flip(ed, `${FOOT}/show-the-footer`, true); await flip(ed, `${FOOT}/hide-the-footer-on-phones`, false);
+      await go(ed, `${EDITOR}/admin/leadgen/quotes/${f.id}/edit?funnel=${f.funnel}`);
+      const footer = await layoutElement(ed, "footer");
+      await footer.locator('[data-frame-key="footer.enabled"]').check();
+      await footer.locator("[data-footer-hide-mobile]").uncheck();
       await saveSettings(ed); const { frame } = funnelRow(s, f.funnel); console.log(`T41.2 set-up ${width}: ${JSON.stringify(frame.footer)}`);
       frame.footer = { ...frame.footer, blocks: Array.from({ length: 30 }, () => ({ type: "about_paragraph", html: "Sample line", text: "Sample line" })) }; await s.send("PUT", `/funnels/${f.funnel}/frame`, { frame_config_json: frame });
       await openPart(ed, short, f.id, "b_go"); await tab(ed, "Style"); await option(ed, "part-button/style/position", "Stuck to the bottom"); await save(ed);
@@ -79,8 +83,10 @@ describe.skipIf(!hasSqlite)("T41.2", () => {
         const first = await s.section(`Welcome ${slug}`, [text("w", "Welcome"), go_on("w_go")]), rest = Array.from({ length: 70 }, (_, i) => text(`l${i}`, `Line ${i + 2}`));
         long = await s.section(`Long ${slug}`, [text("l", "Line 1"), ...(bar ? [{ type: "Stack", question_id: "st", props: { dyn: { stick: { to: "bottom" } } }, children: [text("in", "In the bar")] }] : []), ...rest, go_on()]);
         f = await s.funnel(slug, first, [long]); s.link("one", f.id, slug); ed = await editor(s, width);
-        await settings(ed, f.id, f.funnel, "theme-progress", "Style"); await option(ed, "theme-progress/style/style", bar ? "Off" : "Thin bar");
-        if (!bar) { await tab(ed, "Look"); await option(ed, "theme-progress/look/position", "Top of page"); await flip(ed, "theme-progress/look/stays-on-top-while-scrolling", true); }
+        await go(ed, `${EDITOR}/admin/leadgen/quotes/${f.id}/edit?funnel=${f.funnel}`);
+        const progress = await layoutElement(ed, "progress");
+        await progress.locator('[data-insp-control="theme-progress/style/style"] select:visible').selectOption({ label: bar ? "Off" : "Thin bar" });
+        if (!bar) { await tab(ed, "Look"); await progress.locator('[data-insp-control="theme-progress/look/position"] select:visible').selectOption({ label: "Top of page" }); await flip(ed, "theme-progress/look/stays-on-top-while-scrolling", true); }
         await saveSettings(ed);
         if (bar) { await openPart(ed, long, f.id, "st"); await tab(ed, "Style"); await option(ed, "part-sticky/style/stick-to", "Top"); await save(ed); }
         await settings(ed, f.id, f.funnel, "part-defaults", "Answers");

@@ -1,11 +1,11 @@
 // A screen that an answer leads to was deleted. In the real editor, at 390 and 1280: every other edit of the section is still saved and
-// the save names the dead destination; a newly picked one that is gone by now is refused, Checks names the part and Save goes to it.
+// Checks names the dead destination; a newly picked one that is gone by now is refused, Checks names the part and Save goes to it.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { next, startBoth, text, WIDTHS, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { SEC } from "./helpers/dyn-look-s6-apply";
 import { call } from "./helpers/x06-a2-sqlite";
 
-const SAYS = "An answer goes to a screen that no longer exists. Choose another one.", WIDE = 120_000;
+const SAYS = "goes to a screen that no longer exists. Choose another one.", WIDE = 120_000;
 const poll = <T>(read: () => T | Promise<T>, options: { message?: string } = {}) => expect.poll(read, { timeout: 15_000, ...options });
 const goal = (go_to: Record<string, string>): Obj => ({ type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum",
   props: { label: "Your goal", dyn: { after_answer: { then: "go_to", go_to } } },
@@ -51,7 +51,7 @@ describe("an answer that leads to a deleted screen", () => {
   };
 
   describe.each(WIDTHS)("at %i", width => {
-    it("stored before: an answer's words can still be changed, and the save names the part with the dead destination", async () => {
+    it("stored before: an answer's words can still be changed, and Checks names the part with the dead destination", async () => {
       const gone = await screen(`Gone ${width}`);
       await both.show([goal({ yes: gone }), next()]);
       remove(gone);
@@ -61,10 +61,10 @@ describe("an answer that leads to a deleted screen", () => {
       await label.blur();
       expect(await save()).toBe(200);
       expect([part().choices[0].label, part().props.dyn.after_answer]).toEqual([`New words ${width}`, { then: "go_to", go_to: { yes: gone } }]);
-      const box = both.editor.locator("[data-studio-save-problems]");
-      await box.waitFor();
-      expect(await box.innerText()).toContain("worth checking");
-      expect((await box.innerText()).replace(/\s+/g, " ")).toContain(`Your goal: ${SAYS}`);
+      // T147 keeps successful-save advisories in Checks.
+      await both.editor.locator("[data-studio-validation-chip]").click();
+      const warning = both.editor.locator('[data-studio-check-panel] [data-check-rule="deleted_destination"][data-level="warning"]:visible [data-check-said]');
+      await poll(() => warning.allInnerTexts()).toContain(`“Your goal”: The answer “New words ${width}” ${SAYS}`);
     }, WIDE);
 
     it("picked now, but deleted in the meantime: refused with the reason on the part, and the record stays", async () => {
@@ -85,8 +85,10 @@ describe("an answer that leads to a deleted screen", () => {
       await pick.selectOption(then);
       remove(then);
       expect(await save()).toBe(400);
-      await poll(() => page.locator('[data-outline-qid="q_goal"] [data-outline-issue]').first().textContent(), { message: "the part's own row says it" }).toContain(SAYS);
-      await poll(() => page.locator("body").innerText()).toContain(SAYS);
+      await poll(() => page.locator('[data-outline-qid="q_goal"] [data-outline-issue]').first().textContent(), { message: "T118 marks the part with a blocking issue" }).toBe("Check this part.");
+      const checks = page.locator("[data-studio-check-panel]");
+      if (!await checks.isVisible()) await page.locator("[data-studio-validation-chip]").click();
+      await poll(() => checks.locator('[data-level="block"]:visible').allInnerTexts()).toEqual(expect.arrayContaining([expect.stringContaining(`An answer ${SAYS}`)]));
       expect(row(SEC.a).content_json).toBe(before);
       expect(await page.locator("#lg-section-save").isEnabled(), "the button is back").toBe(true);
     }, WIDE);

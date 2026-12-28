@@ -7,6 +7,7 @@ import { FUNNEL_DEFAULT_TARGETS } from "../src/admin/leadgen/inspector/spec/scre
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { validateTheme, type ThemeJson } from "../src/public/leadgen/designs/theme";
+import { lookQuestion } from "./helpers/funnel-look-question";
 import { miniDocument } from "./helpers/mini-dom";
 
 const useLook = "Use for whole funnel";
@@ -18,7 +19,7 @@ type Provider = {
   write(record: ThemeJson, paths: string[]): Promise<void> | void;
 };
 type Client = {
-  studio?: { selected(): Part; state(): { public_id: string; content: { components: Part[] }; answer_maps: unknown[] } };
+  studio?: { on: () => void; selected(): Part; state(): { public_id: string; content: { components: Part[] }; answer_maps: unknown[] } };
   select(part: Part | null): void;
   collect(part: Part): { changed: boolean; record: Part };
   changes(): { path: string }[];
@@ -95,6 +96,12 @@ function page(source: ReturnType<typeof example>, confirmed = true, otherParts: 
   }
   const entries = [...new Set([entry, ...otherParts.map(node => entryForNode(node)!)])];
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: row.quote_id, sectionPublicId: sectionId }, { entries }));
+  // The stored-value dot removes itself on Reset.
+  const create = document.createElement.bind(document);
+  document.createElement = tag => {
+    const node = create(tag);
+    return Object.assign(node, { remove() { node.parentNode?.removeChild(node); } });
+  };
   const confirm = vi.fn(() => confirmed);
   const messages: string[] = [];
   const notify = (message: string) => { messages.push(message); };
@@ -102,8 +109,8 @@ function page(source: ReturnType<typeof example>, confirmed = true, otherParts: 
   let selectedId = part.question_id;
   const selectedNode = () => section.content.components.find(node => node.question_id === selectedId)!;
   const markDirty = vi.fn();
-  const window = { location: { search: "?inspector=2&funnel=" + row.public_id }, confirm, alert: notify } as
-    { location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
+  const window = { __studio: lookQuestion(confirm), location: { search: "?inspector=2&funnel=" + row.public_id }, confirm, alert: notify } as
+    { __studio: ReturnType<typeof lookQuestion>; location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
   const context = createContext({ document, window, URLSearchParams, setTimeout, clearTimeout, fetch, confirm, alert: notify, showRefusal: notify,
     selectedNode, markDirty });
   new Script(inspectorClientScript()).runInContext(context);
@@ -116,7 +123,7 @@ function page(source: ReturnType<typeof example>, confirmed = true, otherParts: 
     register(name, provider);
   };
   new Script(studioRecordsScript()).runInContext(context);
-  client.studio = { selected: selectedNode, state: () => section }; // ui-section-studio.ts:4716–4737
+  client.studio = { on: vi.fn(), selected: selectedNode, state: () => section }; // ui-section-studio.ts:4716–4737
   function open(node: Part) {
     selectedId = node.question_id;
     client.select(node);
@@ -176,7 +183,7 @@ describe("Look for the whole funnel", () => {
       background_role: "accent", text_role: "text_primary" } };
     expect(ui.puts()).toEqual([{ method: "PUT", url: ui.themeUrl, body: { theme_json: expected } }]);
     expect(ui.confirm).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^Use this look for every button in this funnel\? Parts that set their own look keep it\.$/i));
+      expect.stringMatching(/^Use this look for every button in this funnel\? Parts with their own look keep it\.$/i));
     expectWritePaths(ui, ["button_defaults.fill", "button_defaults.background_role", "button_defaults.text_role"]);
     expect((await ui.provider.read())).toEqual(expected);
     expect(ui.feedback()).toContain(saved);
@@ -275,7 +282,7 @@ describe("Look for the whole funnel", () => {
     expect(ui.puts()).toEqual([{ method: "PUT", url: ui.themeUrl, body: { theme_json: { ...ui.theme,
       card_defaults: { background_role: "accent", radius: "md", shadow: "sm" } } } }]);
     expect(ui.confirm).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^Use this look for every card in this funnel\? This also replaces an exact card corner set for this funnel\. Parts that set their own look keep it\.$/i));
+      expect.stringMatching(/^Use this look for every card in this funnel\? Custom looks stay\. Exact card corners go\.$/i));
     expectWritePaths(ui, ["card_defaults.background_role", "card_defaults.radius", "card_defaults.shadow"]);
   });
 

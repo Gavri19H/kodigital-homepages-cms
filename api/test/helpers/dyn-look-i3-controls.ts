@@ -50,9 +50,8 @@ export function bindingFor(row: MapRow): EditorBinding | undefined {
 export function choices(row: MapRow, binding: EditorBinding, colours: string[]): Values | string {
   // 11b654877: the headline options set different subsets of the union.
   if (row.control === "part-headline/style/look") {
-    const band = row.options.band!;
-    return { a: { label: "In a band", control: "In a band", values: band },
-      b: { ...row.options.plain!, "size.box_sizing": "content", "box.border.style": "solid" } };
+    return { a: { label: "Plain", control: "Plain", values: row.options.plain! },
+      b: { ...row.options.band!, "box.border.style": "solid" } };
   }
   const pair = (control: string | number, value: number | boolean, other: number | boolean) => ({
     a: { label: String(control), control, values: { [row.look[0]!]: value } }, b: { [row.look[0]!]: other },

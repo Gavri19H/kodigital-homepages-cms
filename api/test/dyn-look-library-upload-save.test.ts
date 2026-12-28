@@ -1,3 +1,4 @@
+import { layoutElement } from "./helpers/funnel-layout-element";
 // A picture uploaded INSIDE the Media library window is the picture of the setting the window was opened from: Save stores it, it is
 // there after a reload, and it stands in the library. A refused upload says why, and nothing looks saved.
 // Pressed in a real browser at 390 and 1280. Red on the base: the window kept the file for the library only, Save wrote nothing.
@@ -359,17 +360,22 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto("about:blank");
         await page.goto(`${media.origin}/admin/leadgen/quotes/${QUOTE}/edit?funnel=${FUNNEL}`);
-        await press(page.locator(`[data-insp-screen="${screen}"]`));
+        await page.waitForLoadState("networkidle");
+        const panel = await layoutElement(page, screen === "theme-header" ? "logo" : "background");
+        if (screen === "theme-header") {
+          await panel.locator('[data-frame-key="header.enabled"]').check();
+          await panel.locator('select[data-frame-key="header.logo_source"]').selectOption("manual");
+        }
       };
       await open();
-      const field = page.locator(`[data-insp-entry="${screen}"] [data-media-field]`).filter({ has: page.locator(`[data-frame-key="${path}"]`) }).first();
+      const field = page.locator(`[data-tplbox-panel]:visible [data-media-field]`).filter({ has: page.locator(`[data-frame-key="${path}"]`) }).first();
       const choose = field.locator("[data-media-choose]");
       await choose.waitFor({ state: "attached" });
       await poll(async () => { await press(choose); return picker().isVisible(); }).toBe(true);
       await picker().locator("#lg-media-upload-file").setInputFiles({ name, mimeType: "image/png", buffer: png(300, 100) });
       await picker().locator("#lg-media-upload-btn").click();
       await picker().waitFor({ state: "hidden" });
-      const key = media.rows(name)[0]!.storage_key, button = page.locator("[data-insp-host-save]:visible").first();
+      const key = media.rows(name)[0]!.storage_key, button = page.locator("#lg-variant-save:visible");
       await poll(() => button.isEnabled()).toBe(true);
       await button.click();
       await poll(() => stored(frame())).toBe(key);
