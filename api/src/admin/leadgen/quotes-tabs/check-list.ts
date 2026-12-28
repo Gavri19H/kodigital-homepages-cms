@@ -237,7 +237,7 @@ export const launchCheckScript = String.raw`
     if (!panel || !button) return;
     panel.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
-    button.textContent = open ? 'Close check' : 'Open check ›';
+    button.textContent = 'Open check ›';
   }
 
   // The list open, its top in sight: under the page's head where that one stays in place.
