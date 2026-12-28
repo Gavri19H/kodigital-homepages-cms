@@ -54,6 +54,22 @@ export async function guardRecord(c: AdminContext, stored: StoredRecord, theme?:
   return true;
 }
 
+// An offer's tag: its contents, and its row's updated_at, which moves up at every write. So a late Save doesn't fit again
+// when a change was set back.
+export function numberedTag(stored: StoredRecord, number: number | string): Promise<string> {
+  return recordTag(stored, String(number));
+}
+
+// Only the number moved, or what is stored is the page's `own` Save that got no answer: the refusal says `moved` and brings
+// the tag of now, and the page sends the same Save once more. A late request has no page behind it.
+export async function guardNumbered(c: AdminContext, stored: StoredRecord, number: number | string, own = false): Promise<boolean | Response> {
+  const guarded = await guardRecord(c, stored, String(number));
+  if (!(guarded instanceof Response)) return guarded;
+  const etag = await numberedTag(stored, number);
+  const contents = etag.slice(0, etag.indexOf(".") + 1);
+  return own || c.req.header("If-Match")?.includes(contents) ? staleRecord(c, { moved: true, etag }) : guarded;
+}
+
 // A list saved whole: its reads and saves answer tagStored, the page sends that tag back, guardRecord refuses.
 export async function tagStored(c: AdminContext, stored: StoredRecord): Promise<void> {
   c.header("ETag", await recordTag(stored));
