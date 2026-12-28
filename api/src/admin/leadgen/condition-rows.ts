@@ -24,7 +24,7 @@ export const OFFER_RULE_ROWS = `  // The conditions of this window: one short ro
       var fold = qs(condMount, '.lg-rb-advanced');
       if (fold.classList.contains('lg-frr-fold')) { return; }
       txt(qs(condMount, '.lg-rb-warning'), 'These conditions can\\u2019t be edited here. They stay as stored.');
-      fold.classList.add('lg-frr-fold'); fold.open = false; txt(qs(fold, 'summary'), 'Stored conditions');
+      fold.classList.add('lg-frr-fold'); txt(qs(fold, 'summary'), 'Stored conditions');
       return;
     }
     trimRows();
