@@ -8,7 +8,7 @@ export const TRIM_ROWS = `  /** The visitor facts that are always text need no c
       var kind = qs(line, '.lg-rb-vtype'), field = qs(line, '.lg-rb-field').value;
       txt(qs(line, '.btn-danger'), 'Remove');
       if (kind) { kind.hidden = kind.value === 'text' && /^(utm_|device$|os$|state$)/.test(field); }
-      Array.prototype.forEach.call(qsa(line, '.lg-rb-op option'), function (option) { var words = option.textContent.replace(/ \\([^)]*\\)$/, ''); if (words !== option.textContent) { txt(option, words); } });
+      Array.prototype.forEach.call(qsa(line, '.lg-rb-op option'), function (option) { var words = option.textContent.replace(/ \\([^)]*\\)$/, '');  });
     });
   }
 `;
