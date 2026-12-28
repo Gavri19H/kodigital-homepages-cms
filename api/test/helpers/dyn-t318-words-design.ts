@@ -174,7 +174,7 @@ export async function leftover(w: World, width: number): Promise<string[]> {
       return route.fulfill({ status: res.status, contentType: "application/json", body });
     }); return []; } });
   const noted = lines("LEFT.md").filter(t => !kept.includes(t)).find(t => t.includes(row.path) && t.includes(box)), drawn = seen.find(t => /after the way back the visitor's part draws otherwise/.test(t));
-  if (picsDir() && lines("LEFT.md").length) writeFileSync(`${picsDir()}/LEFT.md`, kept.map(t => t + "\n").join("")); // the planted line is no finding
+  if (picsDir() && noted) writeFileSync(`${picsDir()}/LEFT.md`, lines("LEFT.md").filter(t => t !== noted).map(t => t + "\n").join("")); // the planted line is no finding; those of the walks beside it stay
   if (after === box || typeof after === "string" && /^no Save/.test(after)) out.push(`${width}: left in the store: the plant proves nothing, before it the store held ${N(after)}`);
   if (drawn && (noted || !picsDir())) noteBreak("Table", `text ${width} left in the store`, `${noted ?? ""} ; ${drawn}`.slice(0, 500)); else out.push(`${width}: the planted fault stayed unnoticed: left in the store; LEFT.md ${N(noted)}, the page ${N(drawn)}, all ${N(seen).slice(0, 400)}`);
   keep(); return out;
