@@ -17,7 +17,7 @@ async function openAll(p: Page) { for (let i = 0; i < 12; i++) { const id = awai
 /** Every setting of the open tab with its choices, as a person reads them. */
 async function readAll(p: Page) { const names = await js<string[]>(p, `[...new Set(T304.names().map(T304.own))]`), out: Record<string, string> = {}; for (const n of names) { const r = await row(p, n); out[n] = `${says(r)} | ${r.choices.join(" / ")}`; } return out; }
 async function drag(w: World, dx: number, dy: number) { const p = w.page; await row(p, "Size");
-  const at = await js<{ x: number; y: number }>(p, `(() => { let e = T304.leaf(${JSON.stringify(WORDS)})[0]; while (e.parentElement && T304.text(e.parentElement) === ${JSON.stringify(WORDS)}) e = e.parentElement; e.scrollIntoView({ block: "center" }); let r = e.getBoundingClientRect(), x = r.right, y = r.bottom, f = e.ownerDocument.defaultView.frameElement; if (f) { const b = f.getBoundingClientRect(), z = b.width / f.offsetWidth; x = b.left + x * z; y = b.top + y * z; } return { x, y }; })()`);
+  const at = await js<{ x: number; y: number } | null>(p, "T304.handle()"); if (!at) throw new Error("the picked text has no corner to drag");
   await p.mouse.move(at.x, at.y); await p.waitForTimeout(200); await p.mouse.down(); for (let i = 1; i <= 6; i++) await p.mouse.move(at.x + dx * i / 6, at.y + dy * i / 6); await p.mouse.up(); await p.waitForTimeout(500); }
 
 for (const width of WIDTHS) {
