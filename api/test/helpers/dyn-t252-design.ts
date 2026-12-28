@@ -14,19 +14,23 @@ const faults: Break[] = [
   [ONE, "a second Address box for West", 'twin(T.field("West","Address"))'],
   ["Look", "pink Save, 17px", 'put(T.button("West","Save"), {color:"#ff00aa","font-size":"17px"})'],
   ["Minimal", "hide Analytics ID", 'put(T.field("West","Analytics ID"), {display:"none"})'],
-  [PC, "move Deactivate to a second row", 'by(T.button("West","Deactivate"), 0, 40)'],
+];
+const onFaults: Break[] = [[PC, "move Deactivate to a second row", 'by(T.button("West","Deactivate"), 0, 40)']];
+const offFaults: Break[] = [
+  ["Minimal", "Deactivate beside Save, West is Off", 'add(make("button","","Deactivate"), T.button("West","Save").parentElement)'],
+  [PC, "move Save past the window", 'by(T.button("West","Save"), innerWidth, 0)'],
 ];
 function verdict(rule: string, screen: string, p: Page, found: Finding[]) {
   const bad = found.filter(f => f.rule === rule).map(f => f.says);
   expect.soft(bad, `Design ${rule} ${screen} ${width(p)} — saw ${N(bad)}`).toEqual([]);
 }
-async function measure(p: Page, both: boolean): Promise<Finding[]> {
+async function measure(p: Page, both: boolean, off: string[]): Promise<Finding[]> {
   const found = await run<Finding[]>(p, `
     marks({});
     const west = unit("West");
     west.setAttribute("data-t252-west","");
-    const out = check({ strip:true, open:"West", width:innerWidth });
-    if (${both}) out.push(...check({open:"East", width:innerWidth}));
+    const out = check({ strip:true, open:"West", width:innerWidth, off:${N(off)} });
+    if (${both}) out.push(...check({open:"East", width:innerWidth, off:${N(off)}}));
     for (const tab of strip()?.tabs || []) {
       const style = ["fontSize","fontWeight","paddingTop","paddingRight","paddingBottom","paddingLeft"].map(k => css(tab,k));
       if (style.join() !== "11px,600,3px,8px,3px,8px") out.push({rule:"Look", says:flat(tab)+" tab font, weight and padding "+style.join()});
@@ -46,19 +50,20 @@ async function measure(p: Page, both: boolean): Promise<Finding[]> {
 
 // The only changed screen is Sites. The two messages have separate places,
 // so measure them with the page intact, then leave them out for gaps and fit.
-export async function design(p: Page, screen: string, both = false) {
+// off: the sites surely stored Off, they have no Deactivate.
+export async function design(p: Page, screen: string, off: string[], both = false) {
   await toTop(p.locator('[data-panel="activation"]:visible'));
   await run(p, "return calm()");
   if (!both) await picture(p, screen);
   await withoutMessages(p, async () => {
-    const clean = await measure(p, both);
+    const clean = await measure(p, both, off);
     const rules = new Set([FE, ONE, "Words", "Controls", "Look", "Minimal", PC, ...clean.map(f => f.rule)]);
     for (const rule of rules) verdict(rule, screen, p, clean);
-    for (const [rule, fault, put] of faults) {
+    for (const [rule, fault, put] of [...faults, ...(off.includes("West") ? offFaults : onFaults)]) {
       await run(p, put);
       await settle(p);
       try {
-        const bad = (await measure(p, both)).find(f => f.rule === rule && !clean.some(c => c.rule === rule && c.says === f.says));
+        const bad = (await measure(p, both, off)).find(f => f.rule === rule && !clean.some(c => c.rule === rule && c.says === f.says));
         expect.soft(bad, `Design ${rule} ${screen} ${width(p)} missed ${fault}`).toBeDefined();
         if (bad) noteBreak(rule, `${screen} ${width(p)} ${fault}`, rule + " — " + bad.says);
       } finally { await run(p, "return undo()"); await settle(p); }

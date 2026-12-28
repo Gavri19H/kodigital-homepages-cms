@@ -112,9 +112,10 @@ function check(o) {
       if (own(e) || painted || e.matches("input, select, textarea, button")) f("Minimal", "besides the two rows there stands " + (own(e) ? '"' + own(e).slice(0, 50) + '"' : "an empty box") + " at " + px(at(e).top)); }
   }
   if (o.open) {
-    const site = o.open, n = o.long || site, h = T.head(site), S = T.button(site, "Save"), D = T.button(site, "Deactivate");
+    const site = o.open, n = o.long || site, h = T.head(site), S = T.button(site, "Save"), D = T.button(site, "Deactivate"), off = (o.off || []).includes(site); // off: surely stored Off
     const first = re => inRow(site, re)[0], L = [["the switch", toggleBox(site)], ["Address", T.field(site, "Address")], ["Analytics ID", T.field(site, "Analytics ID")], ["Visitors open", first(/^Visitors open/)],
-      ...(o.four ? [["Site name", first(/^Site name/)], ["Icon", first(/^Icon/)], ["Brand colour", first(/^Brand colour/)], ["Logo", first(/^Logo/)]] : []), ["Save", S], ["Deactivate", D]];
+      ...(o.four ? [["Site name", first(/^Site name/)], ["Icon", first(/^Icon/)], ["Brand colour", first(/^Brand colour/)], ["Logo", first(/^Logo/)]] : []), ["Save", S], ...(off ? [] : [["Deactivate", D]])];
+    if (off && D) f("Minimal", "Deactivate stands in " + n + "'s open row, and the site is Off");
     for (const [w, e] of L) if (!e) f("Minimal", w + " is missing in " + n + "'s open row");
     const there = L.filter(x => x[1]).map(([w, e]) => [w, at(e)]);
     for (let i = 1; i < there.length; i++) { const [a, p] = there[i - 1], [b, q] = there[i]; if (!(sameLine(p, q) ? q.left > p.left : q.top > p.top)) f("Look", b + " stands before " + a + " (tops " + px(q.top) + " and " + px(p.top) + ")"); }
@@ -235,7 +236,8 @@ const SAVED: Break[] = [
   ["Look", "Saved in pink", `put(T.says(/^Saved\\.?$/)[0], { color: "#ff00aa" })`],
   [PC, "Saved 60 px lower", `by(T.says(/^Saved\\.?$/)[0], 0, 60)`],
 ];
-const HINTS: Break[] = [["Words", "Address without its hint", `(() => { const e = T.field("West", "Address"), was = e.placeholder; e.placeholder = "Path"; UNDO.push(() => { e.placeholder = was; }); })()`],
+const HINTS: Break[] = [["Minimal", "Deactivate beside Save of a site that is Off", `add(make("button", "", "Deactivate"), T.button("West", "Save").parentElement)`],
+  ["Words", "Address without its hint", `(() => { const e = T.field("West", "Address"), was = e.placeholder; e.placeholder = "Path"; UNDO.push(() => { e.placeholder = was; }); })()`],
   ["Look", "the hint words in the browser's own grey", `(() => { const s = make("style", "", ':root:root:root [data-t234d-hint][data-t234d-hint]::placeholder { color: #757575 !important; -webkit-text-fill-color: #757575 !important; }'); document.head.append(s); UNDO.push(() => s.remove()); })()`]];
 
 type State = { rules: string[]; o: Record<string, unknown>; go(r: Rig): Promise<unknown>; breaks: Break[]; fits?: boolean; only?: number; bare?: boolean };
@@ -299,7 +301,7 @@ async function measure(screen: string, width: number): Promise<Result> {
     return L;
   };
   try {
-    r = await startRig(width); await state.go(r); await r.page.mouse.move(1, 1); await run("calm()");
+    r = await startRig(width); await state.go(r); if (!state.o.line) o.off = (["East", "West"] as const).filter(s => !r!.stored(s).on); await r.page.mouse.move(1, 1); await run("calm()");
     await picture(r.page, screen).catch(async e => { res.all.push({ rule: "Look", says: `picture: ${String(e.message ?? e).slice(0, 240)}` }); await photo(r!.page, screen); });
     res.all.push(...await check());
     for (const [rule, what, put, only] of state.breaks) {
