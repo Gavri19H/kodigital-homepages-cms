@@ -231,7 +231,7 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
     const ground = [e, e.parentElement, e.closest("thead")].filter(Boolean).map((x: any) => hex(css(x).backgroundColor)).find(c => c !== "none"); if (ground) say("head", e, "ground", ground, "none");
   }
   for (const e of all) if (e.matches("td")) {
-    const s = css(e), row = css(e.parentElement); card = o.width === 390 && !!e.closest("#lg-frr-root [data-frr-row]"); mark("cell", e); inside("cell", e, card ? 0 : 6, card ? 0 : 6); // T285: on the phone a rule is a card
+    const s = css(e), row = css(e.parentElement), card = o.width === 390 && !!e.closest("#lg-frr-root [data-frr-row]"); mark("cell", e); inside("cell", e, card ? 0 : 6, card ? 0 : 6); // T285: on the phone a rule is a card
     const lines = (x: any): string[] => ["Top", "Bottom"].filter(k => parseFloat(x["border" + k + "Width"]) > 0 && x["border" + k + "Style"] !== "none").map(k => hex(x["border" + k + "Color"]));
     // The cell's own line wins; a row's line is painted only where the table's borders are collapsed.
     const line = lines(s).length ? lines(s) : s.borderCollapse === "collapse" ? lines(row) : [];

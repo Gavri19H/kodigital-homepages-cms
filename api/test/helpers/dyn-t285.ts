@@ -1,7 +1,7 @@
 // T285: an auction's Offer rules, the list of rules: what a person reads and finds in it. Own pieces only; the world, the page and the
 // measures `notWhole` and `lineCount` come from ./dyn-t249. Rules are found by their shown name, buttons by their shown words.
 import type { Locator } from "playwright";
-import { LONG, check, inRow, lineCount, notWhole, row, settle, type Page, type World } from "./dyn-t249";
+import { LONG, check, lineCount, notWhole, row, settle, type Page, type World } from "./dyn-t249";
 import { newButton } from "./dyn-t257";
 import { kept } from "./dyn-t262";
 
@@ -12,23 +12,26 @@ const TYPES: Record<string, string> = { eligibility: "Eligibility", disqualifica
 export const buttonsOf = (r: Rule) => ["Edit", "Duplicate", r.label === "Active" ? "Disable" : "Enable", "Delete"];
 
 interface Box { left: number; right: number; top: number; bottom: number }
-export interface Seen { name: string; title: string; dots: boolean; priority: string; type: string; label: string; spots: Box[]; card: Box; ground: string; lines: number; out: string[] }
-/** Every rule in the list. `spots`: the painted words of its five cells, cut where they are cut. `priority`: with a word painted by style. */
+export interface Seen { name: string; title: string; dots: boolean; priority: string; type: string; label: string; spots: Box[]; card: Box; ground: string; lines: number; out: string[]; rows: number; whole: boolean; room: number }
+/** Every rule in the list. `spots`: the painted words of its five cells, cut where they are cut. `priority`: with a word painted by style.
+ *  `rows`, `whole`, `room`: the name's own words alone, without a note under them: lines, nothing cut off, painted width. */
 export const seen = (p: Page) => p.evaluate(`(() => {
-  const clean = t => (t || "").replace(/\\s+/g, " ").trim(), css = e => getComputedStyle(e), plain = r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+  const clean = t => (t || "").replace(/\\s+/g, " ").trim(), css = (e, side) => getComputedStyle(e, side), plain = r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
   const rgb = c => { const m = c.match(/[\\d.]+/g).map(Number); return m[3] === 0 ? "none" : "#" + m.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, "0")).join(""); };
   const cut = (box, from, end) => { const o = plain(box); for (let x = from; x && x !== end; x = x.parentElement) if (css(x).overflowX !== "visible") { const v = x.getBoundingClientRect(); o.left = Math.max(o.left, v.left); o.right = Math.min(o.right, v.right); } return o; };
   const texts = e => { const w = document.createTreeWalker(e, 4), all = []; for (let n; (n = w.nextNode());) if (clean(n.data) && n.parentElement.checkVisibility()) all.push(n); return all; };
-  const painted = (e, side) => { const c = css(e, side).content; return /^"/.test(c) ? JSON.parse(c) : ""; };
+  const painted = (e, side) => { const s = css(e, side), said = /^"((?:[^"\\\\]|\\\\.)*)"/.exec(s.content); return said && s.display !== "none" && s.visibility === "visible" && s.opacity !== "0" && e.checkVisibility() ? said[1] : ""; };
   const word = e => clean([e, ...e.querySelectorAll("*")].map(x => painted(x, "::before")).join(" ") + " " + e.innerText + " " + [e, ...e.querySelectorAll("*")].map(x => painted(x, "::after")).join(" "));
   return [...document.querySelectorAll("[data-frr-row]")].filter(r => r.checkVisibility()).map(r => {
     const cells = [...r.children], first = texts(cells[1])[0], own = first.parentElement, card = r.getBoundingClientRect(), s = css(r); let dots = false;
     for (let x = own; x && x !== r; x = x.parentElement) if (css(x).textOverflow === "ellipsis" && css(x).overflowX !== "visible" && x.scrollWidth > x.clientWidth + 1) dots = true;
+    const mine = document.createRange(); mine.selectNodeContents(first); const full = mine.getBoundingClientRect(), kept = cut(full, own, r), tops = []; for (const b of mine.getClientRects()) if (b.width > 0 && !tops.some(t => Math.abs(t - b.top) < 2)) tops.push(b.top);
     const titled = own.closest("[title]"), spots = cells.map(c => { const all = texts(c).map(n => { const g = document.createRange(); g.selectNodeContents(n); return cut(g.getBoundingClientRect(), n.parentElement, r); });
       return { left: Math.min(...all.map(b => b.left)), right: Math.max(...all.map(b => b.right)), top: Math.min(...all.map(b => b.top)), bottom: Math.max(...all.map(b => b.bottom)) }; });
     const out = [...r.querySelectorAll("*")].filter(e => e.checkVisibility()).filter(e => { const b = cut(e.getBoundingClientRect(), e.parentElement, r); return b.right - b.left > 0 && (b.left < card.left - 1 || b.right > card.right + 1 || b.top < card.top - 1 || b.bottom > card.bottom + 1); }).map(e => clean(e.innerText).slice(0, 40) || e.tagName);
     return { name: clean(first.data), title: titled && r.contains(titled) ? titled.getAttribute("title") : "", dots, priority: word(cells[0]), type: clean(cells[2].innerText), label: clean(cells[3].innerText), spots, card: plain(card),
-      ground: rgb(s.backgroundColor), lines: ["Top", "Right", "Bottom", "Left"].filter(k => parseFloat(s["border" + k + "Width"]) > 0 && s["border" + k + "Style"] !== "none" && rgb(s["border" + k + "Color"]) !== "none").length, out };
+      ground: rgb(s.backgroundColor), lines: ["Top", "Right", "Bottom", "Left"].filter(k => parseFloat(s["border" + k + "Width"]) > 0 && s["border" + k + "Style"] !== "none" && rgb(s["border" + k + "Color"]) !== "none").length, out,
+      rows: tops.length, whole: !dots && kept.left <= full.left + 1 && kept.right >= full.right - 1 && full.left >= -1 && full.right <= innerWidth + 1, room: Math.round(kept.right - kept.left) };
   }); })()`) as Promise<Seen[]>;
 
 export async function middle(it: Locator) { await it.evaluate((e: any) => { e.scrollIntoView({ block: "center", inline: "nearest" }); }); await settle(it.page()); }
@@ -41,6 +44,17 @@ export const short = (s: Seen) => `${s.name.slice(0, 20)}${s.dots ? "…" : ""} 
 export const sideways = (p: Page) => p.evaluate(`(() => { const out = [], d = document.documentElement; if (d.scrollWidth > d.clientWidth + 1) out.push("sideways: the page is " + d.scrollWidth + " wide, the window " + d.clientWidth);
   for (let e = document.querySelector("[data-frr-row]").parentElement; e && e !== d; e = e.parentElement) if (e.clientWidth && getComputedStyle(e).overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1) out.push("sideways: " + e.tagName + " " + (e.id || e.className) + " holds " + e.scrollWidth + " in " + e.clientWidth);
   return out; })()`) as Promise<string[]>;
+
+/** The four buttons of one rule: each once and whole, in one line of words, side by side in one row. */
+export async function buttonFaults(at: Locator, r: Rule): Promise<string[]> {
+  const out: string[] = [], boxes: Box[] = [], say = (what: string) => { out.push(`${r.name.slice(0, 20)}: ${what}`); }, button = (b: string) => at.locator("button, a").filter({ hasText: new RegExp(`^\\s*${b}\\s*$`), visible: true });
+  for (const b of buttonsOf(r)) { const it = button(b), n = await it.count(); if (n !== 1) { say(`button ${b} stands there ${n} times`); continue; }
+    const cut = await whole(it), l = await lineCount(it); if (cut || l !== 1) say(`button ${b} not whole: ${l} lines ${cut}`); }
+  for (const b of buttonsOf(r)) if (await button(b).count() === 1) boxes.push(await button(b).evaluate((e: any) => { const q = e.getBoundingClientRect(); return { left: q.left, right: q.right, top: q.top, bottom: q.bottom }; }));
+  if (boxes.some(b => Math.abs(b.top - boxes[0]!.top) > 2)) say(`buttons not in one row: tops ${boxes.map(b => Math.round(b.top)).join(", ")}`);
+  if (boxes.some((b, i) => i > 0 && b.left < boxes[i - 1]!.right - 1)) say(`buttons not side by side in their order: ${boxes.map(b => `${Math.round(b.left)}-${Math.round(b.right)}`).join(", ")}`);
+  return out;
+}
 
 /** THEN of row 1 (390) and row 2 (1280): every fault, with the rule's name in front. Empty = right. */
 export async function listFaults(p: Page, width: number, rules = LIST): Promise<string[]> {
@@ -62,11 +76,7 @@ export async function listFaults(p: Page, width: number, rules = LIST): Promise<
     if (!(width === 390 ? new RegExp(`^Priority ?${r.priority}$`, "i") : new RegExp(`^(Priority ?)?${r.priority}$`, "i")).test(s.priority)) say(`priority "${s.priority}", not ${width === 390 ? "Priority " : ""}${r.priority}`);
     else { const cut = await whole(cells.nth(0)); if (cut) say(`priority not whole: ${cut}`); }
     // the four buttons
-    const boxes: Box[] = []; for (const b of buttonsOf(r)) { const it = inRow(p, r.name, b), n = await it.count(); if (n !== 1) { say(`button ${b} stands there ${n} times`); continue; }
-      const cut = await whole(it), l = await lineCount(it); if (cut || l !== 1) say(`button ${b} not whole: ${l} lines ${cut}`); }
-    for (const b of buttonsOf(r)) if (await inRow(p, r.name, b).count() === 1) boxes.push(await inRow(p, r.name, b).evaluate((e: any) => { const q = e.getBoundingClientRect(); return { left: q.left, right: q.right, top: q.top, bottom: q.bottom }; }));
-    if (boxes.some(b => Math.abs(b.top - boxes[0]!.top) > 2)) say(`buttons not in one row: tops ${boxes.map(b => Math.round(b.top)).join(", ")}`);
-    if (boxes.some((b, i) => i > 0 && b.left < boxes[i - 1]!.right - 1)) say(`buttons not side by side in their order: ${boxes.map(b => `${Math.round(b.left)}-${Math.round(b.right)}`).join(", ")}`);
+    out.push(...await buttonFaults(row(p, r.name), r));
     const [prio, title, type, state, act] = s.spots as [Box, Box, Box, Box, Box]; if (s.out.length) say(`out of its card or row: ${N(s.out)}`);
     if (width === 1280) { if (![prio, type, state, act].every(b => sameLine(b, title))) say(`not one line: middles ${s.spots.map(b => Math.round((b.top + b.bottom) / 2)).join(", ")}`); continue; }
     // the card at 390
@@ -87,12 +97,16 @@ export async function addFaults(p: Page): Promise<string[]> {
   const a = await it.evaluate((e: any) => { const w = globalThis as any, d = w.document, s = w.getComputedStyle(e), num = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number), g = d.createRange(); g.selectNodeContents(e); const t = g.getBoundingClientRect();
     const rows = [...d.querySelectorAll("[data-frr-row]")].filter((r: any) => r.checkVisibility()).map((r: any) => r.getBoundingClientRect());
     return { rgb: num(s.color), ground: num(s.backgroundColor), image: s.backgroundImage, shadow: s.boxShadow, outline: s.outlineStyle, lines: ["Top", "Right", "Bottom", "Left"].filter(k => parseFloat(s["border" + k + "Width"]) > 0 && s["border" + k + "Style"] !== "none" && num(s["border" + k + "Color"])[3] !== 0).length,
-      left: t.left, top: t.top, rowsLeft: Math.min(...rows.map(r => r.left)), low: Math.max(...rows.map(r => r.bottom)) }; });
+      bar: (() => { const out: string[] = []; for (let x = e.parentElement; x && x !== d.body && !x.querySelector("[data-frr-row]"); x = x.parentElement) { const c = w.getComputedStyle(x), who = x.tagName + "." + x.className;
+        if (["Top", "Right", "Bottom", "Left"].some(k => parseFloat(c["border" + k + "Width"]) > 0 && c["border" + k + "Style"] !== "none" && num(c["border" + k + "Color"])[3] !== 0) || c.boxShadow !== "none") out.push(who + " draws a line");
+        if (num(c.backgroundColor)[3] !== 0 || c.backgroundImage !== "none") out.push(who + " has a ground " + c.backgroundColor); } return out; })(),
+      left: e.getBoundingClientRect().left, top: t.top, rowsLeft: Math.min(...rows.map(r => r.left)), low: Math.max(...rows.map(r => r.bottom)) }; });
   const [r = 0, g = 0, b = 0] = a.rgb; if (!(r <= 60 && g <= 90 && b >= 70 && b <= 130 && b > r + 30)) out.push(`+ New rule isn't navy: rgb ${a.rgb.join(" ")}`);
   if (a.lines || a.shadow !== "none" || a.outline !== "none") out.push(`+ New rule has a frame: ${a.lines} lines, shadow ${a.shadow}, outline ${a.outline}`);
   if (a.image !== "none" || a.ground[3] !== 0 && a.ground.slice(0, 3).some(v => v !== 255)) out.push(`+ New rule has a ground: ${a.ground.join(" ")} ${a.image}`);
   if (a.top < a.low - 1 || a.top > a.low + 24) out.push(`+ New rule isn't right under the last rule: ${Math.round(a.top - a.low)} px`);
-  if (Math.abs(a.left - a.rowsLeft) > 24) out.push(`+ New rule isn't at the left: words at ${Math.round(a.left)}, the rules at ${Math.round(a.rowsLeft)}`);
+  if (Math.abs(a.left - a.rowsLeft) > 2) out.push(`+ New rule isn't at the left: its box starts at ${Math.round(a.left)}, the rules at ${Math.round(a.rowsLeft)}`);
+  if (a.bar.length) out.push(`the bar round + New rule: ${a.bar.join(", ")}`);
   return out;
 }
 
