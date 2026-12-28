@@ -18,6 +18,7 @@
 // Bucket and share names are shown only here, in the Simulator and in the
 // results log — never to visitors, Offers, partners or ad platforms.
 
+import { bucketOrderTag, bucketTag, lostRace, rowUnchanged, unchanged, withTag, type Held } from "./auction-tags";
 import { conditionsHash } from "../../leadgen/auction-rules";
 import { mintPublicId } from "../../leadgen/ids";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
@@ -347,6 +348,23 @@ function readToggle(raw: unknown): boolean | null {
   return null;
 }
 
+// What a tagged change of one Bucket needs: its tag as stored now, and the check that goes into the write.
+const SHARES_SQL = `(SELECT json_group_array(json_array(${["public_id", "name", "share_pct", ...SHARE_SETTING_KEYS].join(", ")}))
+  FROM (SELECT * FROM leadgen_auction_bucket_shares WHERE bucket_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC))`;
+async function bucketNow(db: D1Database, auctionId: number, bucket: BucketRow, held: Held) {
+  const shares = (await db.prepare(`SELECT ${SHARES_SQL} AS shares`).bind(bucket.id).first<{ shares: string }>())?.shares;
+  const item = (await readBuckets(db, auctionId)).find((b) => b.id === bucket.id) ?? null;
+  const tag = item ? await bucketTag(item) : "";
+  held.is(tag);
+  return {
+    item, tag,
+    checks: [
+      rowUnchanged(db, "leadgen_auction_buckets", bucket, ["position", "revision"]),
+      unchanged(db, `${SHARES_SQL} IS ?`, [bucket.id, shares]),
+    ],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // GET /auctions/:id/buckets
 // ---------------------------------------------------------------------------
@@ -610,7 +628,7 @@ export async function createAuctionBucketHandler(c: AdminContext): Promise<Respo
 // its Bucket's conditions or shares change" — the revision goes up, so the
 // turn counts and the visitors' remembered shares start fresh. A rename or
 // turning the Bucket off/on keeps the count.
-export async function patchAuctionBucketHandler(c: AdminContext): Promise<Response> {
+export const patchAuctionBucketHandler = withTag(async (c, held) => {
   const db = c.env.DB;
   const auction = await resolveAuctionRow(db, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
@@ -618,6 +636,8 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
   if (bucket === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+
+  const now0 = held && await bucketNow(db, auction.id, bucket, held);
 
   const errors: FieldErrors = {};
   let name = bucket.name;
@@ -657,6 +677,7 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
   const now = nowSeconds();
   const statements: D1PreparedStatement[] = [];
   let sharesChanged = false;
+  let sharesStored = true;
   if (shares !== null) {
     const current = ((
       await db
@@ -673,6 +694,12 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
     const storedSettings = new Map(current.map((s) => [s.public_id, shareSettingsOf(s)]));
     const settings = await resolveShareSettings(db, auction, shares, storedSettings, current[0] ? shareSettingsOf(current[0]) : null, errors);
     if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
+    // A share that was added has no id in the window yet: it is told by its place and its values.
+    sharesStored = shares.length === current.length && shares.every((s, i) => {
+      const old = current[i]!;
+      return (s.public_id === null || s.public_id === old.public_id) && s.name === old.name &&
+        bpOf(s.share_pct) === bpOf(Number(old.share_pct)) && sameSettings(shareSettingsOf(old), settings[i]!);
+    });
     const kept = new Set(shares.map((s) => s.public_id).filter((id): id is string => id !== null));
     for (const s of current) {
       if (!kept.has(s.public_id)) {
@@ -701,6 +728,11 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
       }
     });
   }
+  if (held && now0?.item) {
+    const same = sharesStored && name === bucket.name && !conditionsChanged && enabled === bucket.enabled;
+    const done = held.answer(same, now0.tag, { ...now0.item, count_restarted: false });
+    if (done) return done;
+  }
   const restart = conditionsChanged || sharesChanged;
   statements.unshift(
     db
@@ -711,21 +743,23 @@ export async function patchAuctionBucketHandler(c: AdminContext): Promise<Respon
       )
       .bind(name, conditionsJson, hash, enabled, restart ? 1 : 0, now, bucket.id),
   );
+  if (now0) statements.unshift(...now0.checks);
   try {
     await db.batch(statements);
-  } catch {
+  } catch (error) {
+    if (held && lostRace(error)) throw error;
     return c.json({ error: "Couldn't save. Nothing was changed. Try again." }, 500);
   }
   const items = await readBuckets(db, auction.id);
   const updated = items.find((b) => b.id === bucket.id);
   if (updated === undefined) return c.json({ error: "Update failed" }, 500);
   return c.json({ ...updated, count_restarted: restart });
-}
+});
 
 // ---------------------------------------------------------------------------
 // PUT /auctions/:id/buckets/order — { order: [bucket public ids, first → last] }
 // ---------------------------------------------------------------------------
-export async function orderAuctionBucketsHandler(c: AdminContext): Promise<Response> {
+export const orderAuctionBucketsHandler = withTag(async (c, held) => {
   const db = c.env.DB;
   const auction = await resolveAuctionRow(db, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
@@ -733,6 +767,8 @@ export async function orderAuctionBucketsHandler(c: AdminContext): Promise<Respo
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const order = body["order"];
   const live = await readBuckets(db, auction.id);
+  const shown = held && await bucketOrderTag(live);
+  if (held && shown) held.is(shown);
   const liveIds = new Set(live.map((b) => b.public_id));
   if (
     !Array.isArray(order) ||
@@ -755,24 +791,34 @@ export async function orderAuctionBucketsHandler(c: AdminContext): Promise<Respo
       .prepare("UPDATE leadgen_auction_buckets SET position = ?, updated_at = ? WHERE public_id = ? AND auction_id = ? AND deleted_at IS NULL")
       .bind(i + 1, now, id, auction.id),
   );
+  if (held && shown) {
+    const done = held.answer((order as string[]).every((id, i) => live[i]!.public_id === id), shown, { items: live });
+    if (done) return done;
+    statements.unshift(unchanged(db, `(SELECT json_group_array(public_id) FROM (SELECT public_id FROM leadgen_auction_buckets
+      WHERE auction_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC)) IS ?`, [auction.id, JSON.stringify(live.map((b) => b.public_id))]));
+  }
   try {
     if (statements.length > 0) await db.batch(statements);
-  } catch {
+  } catch (error) {
+    if (held && lostRace(error)) throw error;
     return c.json({ error: "Couldn't save. Nothing was changed. Try again." }, 500);
   }
   return c.json({ items: await readBuckets(db, auction.id) });
-}
+});
 
 // ---------------------------------------------------------------------------
 // DELETE /auctions/:id/buckets/:bucket_id — soft delete (the Bucket and its
 // shares). Their rules stay in the database untouched, and unused.
 // ---------------------------------------------------------------------------
-export async function deleteAuctionBucketHandler(c: AdminContext): Promise<Response> {
+export const deleteAuctionBucketHandler = withTag(async (c, held) => {
   const db = c.env.DB;
   const auction = await resolveAuctionRow(db, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const bucket = await resolveBucketRow(db, auction.id, c.req.param("bucket_id") ?? "");
   if (bucket === null) return c.json({ error: "Not Found" }, 404);
+  const now0 = held && await bucketNow(db, auction.id, bucket, held);
+  const done = held && now0?.item && held.answer(false, now0.tag, now0.item);
+  if (done) return done;
   // #11 (C2): the last Bucket can't be removed, nor can a Bucket whose removal
   // would leave a Bucket with conditions (or turned off) last.
   const remaining = (
@@ -785,11 +831,13 @@ export async function deleteAuctionBucketHandler(c: AdminContext): Promise<Respo
   const now = nowSeconds();
   try {
     await db.batch([
+      ...(now0?.checks ?? []),
       db.prepare("UPDATE leadgen_auction_buckets SET deleted_at = ?, updated_at = ? WHERE id = ?").bind(now, now, bucket.id),
       db.prepare("UPDATE leadgen_auction_bucket_shares SET deleted_at = ? WHERE bucket_id = ? AND deleted_at IS NULL").bind(now, bucket.id),
     ]);
-  } catch {
+  } catch (error) {
+    if (held && lostRace(error)) throw error;
     return c.json({ error: "Couldn't delete. Nothing was changed. Try again." }, 500);
   }
   return c.json({ id: bucket.id, public_id: bucket.public_id, deleted: true });
-}
+});

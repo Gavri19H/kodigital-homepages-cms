@@ -18,6 +18,7 @@
 // carrier_match_json / field_map_json reuse the Stage-A `LeadgenCarrierMatch`
 // (auction-rules.ts) / `LeadgenBannerFieldMap` (banner-default/styles.ts).
 
+import { bannerTag, offersTag, rowUnchanged, ruleTag, settingsTag, takeSettings, unchanged, withTag } from "./auction-tags";
 import { sampleAnswerComputed, sampleAnswerComputedByOffer, sampleVehicleAnswers } from "../../leadgen/sample-computed";
 import { mintPublicId } from "../../leadgen/ids";
 import { capExceeded, effectiveCountBy, readCapStatus, type LeadgenCapOffer } from "../../leadgen/caps";
@@ -721,7 +722,7 @@ export async function getAuctionHandler(c: AdminContext): Promise<Response> {
 // attribution refs (merge-over-existing).
 // ---------------------------------------------------------------------------
 
-export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
+export const patchAuctionHandler = withTag(async (c, held) => {
   const row = await resolveAuctionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
@@ -733,6 +734,9 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
   // nothing (not even updated_at).
   stripMovedAuctionFields(body);
   if (Object.keys(body).length === 0) return c.json(auctionRowToApi(row));
+
+  const shown = held && await settingsTag(auctionRowToApi(row));
+  if (held && shown) held.is(takeSettings(held.tag, shown, body));
 
   const errors: FieldErrors = {};
 
@@ -807,6 +811,19 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
     if (clickError !== null) return c.json({ error: clickError, fields: { click_behavior: clickError } }, 400);
   }
 
+  let saved: string | null = null;
+  if (held && shown) {
+    const written = await settingsTag(auctionRowToApi({
+      ...row, auction_name: auctionName, quote_id: quoteId, funnel_id: funnelId, funnel_variant_id: funnelVariantId,
+      banner_design_id: value.banner_design_id, render_mode: value.render_mode, status: value.status,
+      carrier_normalization_version: value.carrier_normalization_version, banner_config_json: value.banner_config_json,
+      ...(cardSettings !== undefined && { dyn_settings_json: cardSettings }), ...(clickBehavior !== undefined && { click_behavior: clickBehavior }),
+    }));
+    saved = takeSettings(held.tag, written, body);
+    const done = held.answer(saved === takeSettings(held.tag, shown, body), takeSettings(held.tag, shown, body), auctionRowToApi(row));
+    if (done) return done;
+  }
+
   const bindingVersion = body["carrier_normalization_version"] === undefined ? null : value.carrier_normalization_version;
   const update = c.env.DB.prepare(
     `UPDATE leadgen_auctions SET
@@ -826,7 +843,8 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
       ...(clickBehavior === undefined ? [] : [clickBehavior]), row.id,
     );
   if (bindingVersion === null) {
-    await update.run();
+    if (held) await c.env.DB.batch([rowUnchanged(c.env.DB, "leadgen_auctions", row), update]);
+    else await update.run();
   } else {
     // The attempt binds the auction selected by the variant. An auction's own
     // attribution fields can name a different quote. Compare at commit time.
@@ -834,13 +852,14 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
       JOIN leadgen_funnel_variants v ON v.auction_id = a.id AND v.status = 'active'
       JOIN leadgen_funnels f ON f.id = v.funnel_id AND f.status = 'active'
       WHERE a.id = ? AND a.carrier_normalization_version != ?`).bind(row.id, bindingVersion);
-    await commitLeadgenContentChange(c, [update], consumers, "leadgen.auction.update");
+    await commitLeadgenContentChange(c, held ? [rowUnchanged(c.env.DB, "leadgen_auctions", row), update] : [update], consumers, "leadgen.auction.update");
   }
 
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_auctions WHERE id = ? LIMIT 1").bind(row.id).first<LeadgenAuctionRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
+  if (saved !== null) c.header("ETag", saved);
   return c.json(auctionRowToApi(updated));
-}
+});
 
 // #11 (C3): the settings that moved to the Bucket shares (and the derived
 // auction type, K2). POST and PATCH /auctions ignore them (stripMovedAuctionFields).
@@ -1207,11 +1226,17 @@ interface PreparedPlacement {
 // batch). Each placement must EXIST + belong to an ACTIVE Offer matching the
 // attributed Quote's activity + one of its verticals (the §12.4 section-picker
 // rule, applied to the auction's Quote).
-export async function putAuctionOffersHandler(c: AdminContext): Promise<Response> {
+export const putAuctionOffersHandler = withTag(async (c, held) => {
   const auction = await resolveAuctionRow(c.env.DB, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+
+  const listSql = `(SELECT json_group_array(json_array(offer_placement_id, static_order, static_bid_override, enabled))
+    FROM (SELECT * FROM leadgen_auction_offers WHERE auction_id = ? ORDER BY offer_placement_id))`;
+  const list = held && (await c.env.DB.prepare(`SELECT ${listSql} AS list`).bind(auction.id).first<{ list: string }>())?.list;
+  const shown = held && await offersTag(await readAuctionOffers(c.env.DB, auction.id));
+  if (held && shown) held.is(shown);
 
   const rawOffers = body["offers"];
   if (!Array.isArray(rawOffers)) {
@@ -1334,9 +1359,16 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
     return c.json({ error: "Validation failed", fields: errors }, 400);
   }
 
+  const written = held && await offersTag(parsed);
+  if (held && shown) {
+    const done = held.answer(written === shown, shown, { items: (await readAuctionOffers(c.env.DB, auction.id)).map(auctionOfferRowToApi) });
+    if (done) return done;
+  }
+
   // One atomic replace-set batch: DELETE all, then single-row INSERTs
   // (≤6 bindings each — 100-binding-safe, so no multi-row VALUES chunking).
   const statements: D1PreparedStatement[] = [
+    ...(held ? [unchanged(c.env.DB, `${listSql} IS ?`, [auction.id, list])] : []),
     c.env.DB.prepare("DELETE FROM leadgen_auction_offers WHERE auction_id = ?").bind(auction.id),
   ];
   for (const p of parsed) {
@@ -1363,6 +1395,7 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
     auction.id, JSON.stringify(enabledOffers));
   if (bump) await commitLeadgenContentChange(c, statements, bump, "leadgen.auction.offers");
   else await c.env.DB.batch(statements);
+  if (written) c.header("ETag", written);
 
   // 05 §5.1 site 2 (R4): per-offer eligibility WARNINGS on the saved set —
   // the save is ACCEPTED (draft auctions may reference not-yet-ready Offers);
@@ -1383,7 +1416,7 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
 
   const rows = await readAuctionOffers(c.env.DB, auction.id);
   return c.json({ items: rows.map(auctionOfferRowToApi), warnings });
-}
+});
 
 // ---------------------------------------------------------------------------
 // §21.4 conditions validation
@@ -2105,11 +2138,13 @@ async function resolveRuleRow(db: D1Database, auctionId: number, ruleParam: stri
   return row ?? null;
 }
 
-export async function patchAuctionRuleHandler(c: AdminContext): Promise<Response> {
+export const patchAuctionRuleHandler = withTag(async (c, held) => {
   const auction = await resolveAuctionRow(c.env.DB, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const existingRow = await resolveRuleRow(c.env.DB, auction.id, c.req.param("rule_id") ?? "");
   if (existingRow === null) return c.json({ error: "Not Found" }, 404);
+  const shown = held && await ruleTag(auctionRuleRowToApi(existingRow));
+  if (held && shown) held.is(shown);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
@@ -2131,6 +2166,12 @@ export async function patchAuctionRuleHandler(c: AdminContext): Promise<Response
   const hasShares = await rulesHaveShares(c.env.DB);
   const { errors, value } = await prepareRule(c.env.DB, auction.id, body, base, ruleShareId !== null);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
+  if (held && shown) {
+    const stored = existingRow as unknown as Record<string, unknown>;
+    const same = Object.entries(value).every(([key, v]) => !(key in stored) || (stored[key] ?? null) === (v ?? null));
+    const done = held.answer(same, shown, { ...auctionRuleRowToApi(existingRow), warnings: [] });
+    if (done) return done;
+  }
   const shareError =
     ruleShareId !== null
       ? null
@@ -2149,7 +2190,7 @@ export async function patchAuctionRuleHandler(c: AdminContext): Promise<Response
     return c.json({ error: "Rule conflict: equal-priority strictly_override rules with opposing actions", conflicts: hard }, 409);
   }
 
-  await c.env.DB.prepare(
+  const update = c.env.DB.prepare(
     `UPDATE leadgen_auction_rules SET
        rule_level = ?, target_offer_id = ?, action = ?, conditions_json = ?, conditions_hash = ?,
        carrier_match_json = ?, strictly_override = ?, priority = ?, enabled = ?, traffic_share_pct = ?, tiers_json = ?
@@ -2159,23 +2200,35 @@ export async function patchAuctionRuleHandler(c: AdminContext): Promise<Response
       value.rule_level, value.target_offer_id, value.action, value.conditions_json, value.conditions_hash,
       value.carrier_match_json, value.strictly_override, value.priority, value.enabled, value.traffic_share_pct, value.tiers_json,
       existingRow.id,
-    )
-    .run();
+    );
+  if (held) await c.env.DB.batch([rowUnchanged(c.env.DB, "leadgen_auction_rules", existingRow), update]);
+  else await update.run();
 
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_auction_rules WHERE id = ? LIMIT 1").bind(existingRow.id).first<LeadgenAuctionRuleRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
+  if (held) {
+    const written = Object.fromEntries(Object.entries(value).filter(([key]) => key in existingRow));
+    c.header("ETag", await ruleTag(auctionRuleRowToApi({ ...existingRow, ...written })));
+  }
   return c.json({ ...auctionRuleRowToApi(updated), warnings });
-}
+});
 
-export async function deleteAuctionRuleHandler(c: AdminContext): Promise<Response> {
+export const deleteAuctionRuleHandler = withTag(async (c, held) => {
   const auction = await resolveAuctionRow(c.env.DB, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const rule = await resolveRuleRow(c.env.DB, auction.id, c.req.param("rule_id") ?? "");
   if (rule === null) return c.json({ error: "Not Found" }, 404);
   // Rules are pure config (no status column in the DDL) → hard delete.
-  await c.env.DB.prepare("DELETE FROM leadgen_auction_rules WHERE id = ?").bind(rule.id).run();
+  const remove = c.env.DB.prepare("DELETE FROM leadgen_auction_rules WHERE id = ?").bind(rule.id);
+  if (held) {
+    const shown = await ruleTag(auctionRuleRowToApi(rule));
+    held.is(shown);
+    const done = held.answer(false, shown, auctionRuleRowToApi(rule));
+    if (done) return done;
+    await c.env.DB.batch([rowUnchanged(c.env.DB, "leadgen_auction_rules", rule), remove]);
+  } else await remove.run();
   return c.json({ id: rule.id, public_id: rule.public_id, deleted: true });
-}
+});
 
 // ---------------------------------------------------------------------------
 // GET/PUT /auctions/:id/banner — §20 banner builder (manual config vs automatic
@@ -2199,7 +2252,7 @@ export async function getAuctionBannerHandler(c: AdminContext): Promise<Response
   });
 }
 
-export async function putAuctionBannerHandler(c: AdminContext): Promise<Response> {
+export const putAuctionBannerHandler = withTag(async (c, held) => {
   const auction = await resolveAuctionRow(c.env.DB, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
@@ -2208,6 +2261,15 @@ export async function putAuctionBannerHandler(c: AdminContext): Promise<Response
   const existing = await c.env.DB.prepare("SELECT * FROM leadgen_auction_banners WHERE auction_id = ? LIMIT 1")
     .bind(auction.id)
     .first<LeadgenAuctionBannerRow>();
+
+  const shownBanner = {
+    auction_id: auction.id,
+    mode: existing?.mode ?? "automatic",
+    field_map_json: existing ? parseJsonColumn(existing.field_map_json) : {},
+    banner_config_json: parseJsonColumn(auction.banner_config_json),
+  };
+  const shown = held && await bannerTag(shownBanner);
+  if (held && shown) held.is(shown);
 
   const errors: FieldErrors = {};
   let mode: LeadgenBannerMode = existing?.mode ?? "automatic";
@@ -2263,9 +2325,18 @@ export async function putAuctionBannerHandler(c: AdminContext): Promise<Response
 
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
 
+  const written = held && await bannerTag({ mode, field_map_json: parseJsonColumn(fieldMapJson), banner_config_json: parseJsonColumn(bannerConfigJson) });
+  if (held && shown) {
+    const done = held.answer(written === shown, shown, shownBanner);
+    if (done) return done;
+  }
+
   // Atomic: UNIQUE(auction_id) upsert on the banner row + the auction's manual
   // config column, together.
   await c.env.DB.batch([
+    ...(held ? [unchanged(c.env.DB, `(SELECT banner_config_json FROM leadgen_auctions WHERE id = ?) IS ?
+      AND (SELECT json_array(mode, field_map_json) FROM leadgen_auction_banners WHERE auction_id = ?) IS ?`,
+      [auction.id, auction.banner_config_json, auction.id, existing ? JSON.stringify([existing.mode, existing.field_map_json]) : null])] : []),
     c.env.DB.prepare(
       `INSERT INTO leadgen_auction_banners (auction_id, mode, field_map_json) VALUES (?, ?, ?)
        ON CONFLICT(auction_id) DO UPDATE SET mode = excluded.mode, field_map_json = excluded.field_map_json`,
@@ -2273,13 +2344,14 @@ export async function putAuctionBannerHandler(c: AdminContext): Promise<Response
     c.env.DB.prepare("UPDATE leadgen_auctions SET banner_config_json = ?, updated_at = unixepoch() WHERE id = ?").bind(bannerConfigJson, auction.id),
   ]);
 
+  if (written) c.header("ETag", written);
   return c.json({
     auction_id: auction.id,
     mode,
     field_map_json: parseJsonColumn(fieldMapJson),
     banner_config_json: parseJsonColumn(bannerConfigJson),
   });
-}
+});
 
 // ---------------------------------------------------------------------------
 // GET /auctions/:id/analytics — §18.9 (NULLIF ratios at read). `auctions` =
