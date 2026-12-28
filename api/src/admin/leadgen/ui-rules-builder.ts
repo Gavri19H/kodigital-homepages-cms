@@ -4445,12 +4445,12 @@ ${allowFallback ? `  // After every change of a picker, by hand or by the link: 
   }
   function onVariantChange() {
     ${allowFallback ? "unread = false; " : ""}showTopError('');
-    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; asked = []; listed = false; picked();\n    var visit = pressed = {}, before = Object.assign({}, copied);" : ""}
+    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; asked = []; listed = false; picked();\n    var visit = pressed = {}, variant = currentVariantPub, before = Object.assign({}, copied);" : ""}
     if (currentVariantPub === '') { showBody(false); return; }
     loadVariantFields(currentVariantPub, function () {});
     refetchRules()${allowFallback ? `.then(function (items) {
       // A fresh start: a lost copy that stands in this list is seen, so the rule's next Duplicate is one on purpose.
-      if (!items || visit !== pressed) { return; }
+      if (!items || visit !== pressed || variant !== currentVariantPub) { return; }
       for (var pub in before) { if (copied[pub] === before[pub] && ruleIn(items, pub) && took(before[pub], items)) { delete copied[pub]; } }
     })` : ""};
   }
@@ -4595,12 +4595,12 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   }
   // A press on a row whose list couldn't be read: read, then do what is still to do, with the fresh revision. Edit only reads.
   function pressUnread(rule, button) {
-    var pub = rule.public_id, visit = pressed;
+    var pub = rule.public_id, variant = currentVariantPub, visit = pressed;
     if (!hasAttr(button, 'data-frr-edit')) { pressed[pub] = {}; }
     var press = pressed[pub];
     rowBusy[pub] = 'reading';
     readFirst().then(function (items) {
-      if (!items || visit !== pressed || press !== pressed[pub] || rowBusy[pub] === true) { return; }
+      if (!items || variant !== currentVariantPub || visit !== pressed || press !== pressed[pub] || rowBusy[pub] === true) { return; }
       var now = ruleIn(items, pub);
       if (!now) { if (said && said.pub === pub) { refuseRow(pub); } return; }
       delete rowBusy[pub];
