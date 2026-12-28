@@ -30,7 +30,7 @@ export const TRAFFIC_SPLIT_ACTIONS = {
 } as const;
 
 export const TRAFFIC_SPLIT_TEXT = {
-  none: "No traffic split in the funnels in view. Pick one in Funnels board › Funnel settings.",
+  none: "No traffic split in the funnels in view. Pick one in Screens › Settings.",
   noProduct: "No product-offer split in the funnels in view.",
   nothingOpen: "Nothing is being edited here, so there is nothing to cancel.",
   archived: "Archived.",

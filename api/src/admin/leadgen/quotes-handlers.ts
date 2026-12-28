@@ -2681,7 +2681,10 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
     .first<LeadgenQuoteRow>();
 
   const blockers: string[] = [];
+  // T133: the same, by code: the newer editor writes its own lines from these.
+  const reasons: Array<{ code: "default" | "rule" | "test"; rule?: string }> = [];
   if (quote?.default_funnel_id === funnel.id) {
+    reasons.push({ code: "default" });
     blockers.push(A5_DELETE_DEFAULT_FUNNEL(funnel.funnel_name));
   }
   const targeting = await c.env.DB.prepare(
@@ -2691,21 +2694,26 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
     .all<{ rule_name: string }>();
   for (const r of targeting.results ?? []) {
     blockers.push(A5_DELETE_RULE_TARGET(funnel.funnel_name, r.rule_name));
+    reasons.push({ code: "rule", rule: r.rule_name });
   }
   const test = await c.env.DB.prepare("SELECT name FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
     .bind(funnel.id)
     .first<{ name: string }>();
-  if (test) blockers.push(DELETE_RUNNING_TEST(funnel.funnel_name, test.name));
+  if (test) {
+    blockers.push(DELETE_RUNNING_TEST(funnel.funnel_name, test.name));
+    reasons.push({ code: "test" });
+  }
   // Without a working default the visitor page serves the first active funnel, so that one is switched on too.
   if (quote && blockers.length === 0) {
     const live = await c.env.DB.prepare("SELECT 1 FROM leadgen_site_quotes WHERE quote_id = ? AND enabled = 1 LIMIT 1").bind(quote.id).first();
     const served = live && selectQuoteEntryFunnel(await getActiveFunnelsForQuote(c.env.DB, quote.id), quote.default_funnel_id, null);
     if (served && served.funnel.id === funnel.id) {
+      reasons.push({ code: "default" });
       blockers.push(`Can't delete '${funnel.funnel_name}': visitors get it now, because ${quote.default_funnel_id == null ? "no default funnel is set" : "the default funnel isn't active"}. Set another funnel as default first.`);
     }
   }
   if (blockers.length > 0) {
-    return c.json({ error: "funnel_delete_blocked", funnel: funnel.public_id, blockers }, 409);
+    return c.json({ error: "funnel_delete_blocked", funnel: funnel.public_id, blockers, reasons }, 409);
   }
 
   // Allowed → explicit cascade (children first; each DELETE's subquery must
@@ -7260,6 +7268,17 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
     pagesByVariant.set(id, composeVariantPages(pageRowsByVariant.get(id) ?? [], slotsByPage, candidatesByVariant.get(id) ?? new Map()));
   }
 
+  // ?all_pages=1 (the delete question of a funnel): the pages of every version, by name, and the screens on them.
+  const everyPage = new Map<number, Array<{ name: string | null; screens: string[] }>>();
+  if (c.req.query("all_pages") === "1") {
+    await Promise.all(funnels.map(async funnel => {
+      const lists = await Promise.all((variantsByFunnel.get(funnel.id) ?? []).map(variant => loadVariantPages(c.env.DB, variant.id)));
+      everyPage.set(funnel.id, lists.flat().map(page => ({
+        name: page.name?.trim() || null,
+        screens: page.slots.flatMap(slot => slot.candidates.map(candidate => candidate.section.public_id)),
+      })));
+    }));
+  }
   // Every read is done; the tree assembles synchronously in the funnels' order.
   const funnelTree: Record<string, unknown>[] = funnels.map((funnel) => {
     const variants = variantsByFunnel.get(funnel.id) ?? [];
@@ -7294,6 +7313,7 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
       ab_tests: abTests.map(abTestRowToApi),
       active_variant_public_id: primaryActive?.public_id ?? null,
       active_variant_pages: pages.map(pageToApi),
+      ...(everyPage.has(funnel.id) && { all_pages: everyPage.get(funnel.id) }),
       ...(c.req.query("placement") === "1" && primaryActive?.status === "active" && {
         pages_tag: resolvedPagesTag(pages, primaryActive.public_id),
       }),

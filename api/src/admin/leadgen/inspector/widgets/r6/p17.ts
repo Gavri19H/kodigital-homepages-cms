@@ -478,7 +478,7 @@ const shared = String.raw`
         });
         rows.push([split.name + ' rules', 'edit in Rules › ' + split.links.funnel_rules]);
       });
-      return { rows: rows.length ? rows : [['No split used here', 'set one in Funnels board › Funnel settings']] };
+      return { rows: rows.length ? rows : [['No split used here', 'set one in Screens › Settings']] };
     });
   });
   p17Readout(P.overviewVersion, p17OverviewKey, function () {
@@ -486,7 +486,7 @@ const shared = String.raw`
       var names = o.versions.map(function (v) {
         return (v.split ? v.split.name : 'No split') + ' (' + (v.funnel.funnel_name || 'funnel') + ' › ' + (v.variant.variant_label || 'version') + ')';
       });
-      return names.length ? names.join('; ') + ' (set in Funnels board › Funnel settings)' : 'No funnel version in view';
+      return names.length ? names.join('; ') + ' (set in Screens › Settings)' : 'No funnel version in view';
     });
   }, '');
   inspector.action(A.overviewLinks, function (ctx) {

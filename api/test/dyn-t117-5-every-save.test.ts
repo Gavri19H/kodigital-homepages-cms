@@ -39,7 +39,7 @@ const PANELS: Record<string, Panel> = {
   "A/B shares": { tab: "Launch", label: "A/B", named: /\bA\/B\b|\ballocations?\b|\bshares\b/i, own: page => page.locator("button").filter({ hasText: /^\s*Save allocations\s*$/, visible: true }).first(), to: "70,30",
     read: page => shares(page).evaluateAll(L => L.map(e => (e as unknown as { value: string }).value).join()), write: async (page, v) => { const V = v.split(","); for (let i = 0; i < V.length; i++) await shares(page).nth(i).fill(V[i]!); } },
   Activation: { tab: "Launch", label: "Activation", named: /\bactivation\b/i, own: first("button[data-save-activation]"), ...box(first('input[aria-label="Address for East"]')), to: "kept-way" },
-  Settings: { tab: "Screens", label: "Settings", named: /(?<!\bflow )\bsettings\b/i, own: first("button[data-funnel-settings-save]"), ...box(page => field(page, "Lander headline")), to: "Kept words" },
+  Settings: { tab: "Screens", label: "Settings", named: /(?<!\bflow )\bsettings\b/i, own: first("button[data-funnel-settings-save]"), ...box(page => field(page, "Headline")), to: "Kept words" },
 };
 const NAMES = Object.keys(PANELS), TIMER = "Offer countdown", CALC = "Year number";
 /** Opens a stored timer or calculation by its row, unless it stands open. */

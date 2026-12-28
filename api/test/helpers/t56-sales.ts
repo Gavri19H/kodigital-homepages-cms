@@ -333,6 +333,7 @@ function store(browser: Browser) {
     await p.waitForLoadState("networkidle");
     const tab = p.locator('[data-insp-tab-btn="Settings"]:visible').first();
     await tab.click();
+    await p.locator("[data-fs-fold=tracking] > summary:visible").click(); // T133: rare settings stand in folds
     const box = p.locator("#lg-funnel-meta-pixel:visible");
     await box.waitFor();
     return box;

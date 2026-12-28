@@ -54,7 +54,8 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
       '<script id="lg-quote-data" type="application/json">' + JSON.stringify({ quote_id: quote.id, sections: selected.sections.map((s: Row) => ({ public_id: s.section_public_id })) }) +
       '</script><div data-funnel-col data-funnel-public-id="' + funnel.public_id + '" data-funnel-active-variant="' +
       selectedFunnel.active_variant_public_id + '"><button data-preview></button><button data-ab-badge></button></div>' +
-      renderScreenNav([entry]) + renderInspectorV2({ sectionPublicId: null, quoteId: quote.id, live: false }, { entries: [entry] }) + '</div>');
+      renderScreenNav([entry]) + renderInspectorV2({ sectionPublicId: null, quoteId: quote.id, live: false }, { entries: [entry] }) +
+      '<input type="hidden" id="lg-lander-hero" value="' + (row("leadgen_funnel_variants", selectedArm.id).lander_hero_media_url ?? "") + '" /></div>');
     const window: Record<string, any> = { location: { search: "?inspector=2", href: "http://localhost/" }, confirm: () => true,
       addEventListener() {}, localStorage: { getItem: () => null, setItem() {} } };
     const requests: { path: string; body: Row; method: string }[] = [];
@@ -63,7 +64,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
       return admin.request(path, init, worker);
     };
     runInNewContext(inspectorClientScript() + "\n;\n" + screenHostScript(false), {
-      document, window, fetch, URL, URLSearchParams, Promise, setTimeout, clearTimeout,
+      document, window, fetch, Event: class { constructor(public type: string) {} }, URL, URLSearchParams, Promise, setTimeout, clearTimeout,
       MutationObserver: class { observe() {} disconnect() {} },
     });
     const control = (name: string) => document.querySelector('[data-insp-control="' + entry + '/' + name + '"]')!;
@@ -161,7 +162,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     const ui = await host("fn-board");
     const id = "name/reference-id";
     await ui.wait(id);
-    expect(ui.input(id)?.value).toBe(quote.public_id);
+    expect(ui.control(id).textContent).toContain(quote.public_id); // T133: a grey line, not a box
     await ui.save();
     expect(ui.requests).toEqual([]);
   });
@@ -195,6 +196,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     const ui = await host("fn-board");
     const id = "settings/lander-picture";
     await ui.wait(id);
+    const dialogField = ui.document.getElementById("lg-lander-hero") as unknown as { value: string; dispatchEvent: () => void }; dialogField.dispatchEvent = () => {};
     const field = ui.control(id);
     expect(field.querySelector("img")?.getAttribute("src")).toBe("/media/existing-walk.webp");
     expect(field.querySelectorAll("button").map(b => b.textContent)).toEqual(expect.arrayContaining(["Upload", "Library", "Create with AI"]));
@@ -204,9 +206,10 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     field.querySelectorAll("button").find(b => b.textContent === "Library")!.click();
     await vi.waitFor(() => expect(field.querySelectorAll("button").some(b => b.textContent === "walk-photo.webp")).toBe(true));
     field.querySelectorAll("button").find(b => b.textContent === "walk-photo.webp")!.click();
+    // T133 (S0-0578): a pick fills the field of the open Settings panel, whose own Save stores it (dyn-t133-2, row 7).
+    await vi.waitFor(() => expect(dialogField.value).toBe("/media/walk-photo.webp"));
     await ui.save();
-    expect(ui.requests).toHaveLength(1);
-    expect(row("leadgen_funnel_variants", armA.id).lander_hero_media_url).toBe("/media/walk-photo.webp");
+    expect(ui.requests).toEqual([]);
     expect(row("leadgen_funnel_variants", armB.id)).toEqual(armB);
   });
 

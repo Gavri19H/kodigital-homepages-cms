@@ -59,10 +59,10 @@ function ruleView(rule: any, chips: string[], place: any, data: any, state: any)
     warnings.map(function (one) { return '<span class="lg-qr-warn" role="note" ' + one[0] + ">" + esc(one[1]) + "</span>"; }).join("") +
     (state.error ? '<span class="lg-qr-card-err" data-qr-card-error role="alert">' + esc(state.error) + "</span>" : "") +
     '</button><div class="builder-pop"' + (state.open ? "" : " hidden") + ">" +
-    '<button type="button" class="lg-qr-act" data-qr-edit>Edit</button>' +
-    '<button type="button" class="lg-qr-act" data-qr-duplicate' + off + ">Duplicate</button>" +
-    '<label class="lg-qr-act"><span>Enabled</span><input type="checkbox" role="switch" data-qr-toggle' + (on ? " checked" : "") + off + "></label>" +
-    '<button type="button" class="lg-qr-act del" data-qr-delete' + off + ">Delete</button>" +
+    '<button type="button" class="lg-qr-act" title="Edit" data-qr-edit>Edit</button>' +
+    '<button type="button" class="lg-qr-act" title="Duplicate" data-qr-duplicate' + off + ">Duplicate</button>" +
+    '<label class="lg-qr-act" title="Enabled"><span>Enabled</span><input type="checkbox" role="switch" data-qr-toggle' + (on ? " checked" : "") + off + "></label>" +
+    '<button type="button" class="lg-qr-act del" title="Delete" data-qr-delete' + off + ">Delete</button>" +
     "</div></div>";
   return { card: card, when: always ? "For every visitor" : "When " + when, acts: acts.join(", "), offer: offer, warnings: warnings };
 }
