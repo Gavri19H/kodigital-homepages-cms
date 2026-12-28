@@ -772,8 +772,8 @@ export const sectionViewScript = String.raw`
     editor.setAttribute('data-part-start', node.question_id);
     editor.dataset.caption = editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
     line.appendChild(editor);
-    function original(before) {
-      inspectorApi.partTiming(node, editor, function () {
+    function original(before, draft) {
+      inspectorApi.partTiming(draft || node, editor, function () {
         if (before) before();
         afterModelChange();
         drawTimeline(node);
@@ -830,6 +830,12 @@ export const sectionViewScript = String.raw`
     }
     refreshLinks(selectedNode());
   };
+  // A start from an older look can differ between phone and desktop: the row and the line follow the canvas.
+  document.addEventListener('click', function (event) {
+    if (!event.target.closest?.('[data-canvas-switch],[data-canvas-viewport]')) return;
+    drawTimeline(selectedNode());
+    refreshLinks(selectedNode());
+  });
   // The reveal buttons update the draft on click without firing a change event.
   timingTab.addEventListener('click', function (event) {
     if (event.target.closest('[data-reveal-parts]')) inspectorApi.refreshMotion();

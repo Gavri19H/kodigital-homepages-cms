@@ -306,15 +306,25 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     }
     // A gap has no line, and a dropdown with a search box stands inside a box of its own.
     if (node.type === "Spacer" && node.props?.variant !== "line" || node.type === "SearchableDropdownQuestion" && entry === "part-dropdown") return;
-    // Car and Contact are boxes around their fields: a start in a field's look never plays, so they keep it in the part's own setting too.
+    // Car and Contact are boxes around their fields, so they keep their start in the part's own setting too.
     if (entry !== "part-sticky") return outer[entry];
     return timingId === node.question_id && timingRole || drawn[entry]?.kinds[node.props?.role || "heading"]
       || roles[entry]?.find(r => !["slot", "field_label", "error_text", "pinned_bar", "chart_label"].includes(r.role))?.role;
   }
+  // An earlier editor stored a Contact's start in a look. The page plays the one of its box, and the one of its fields on each field that is
+  // a part itself (not Name). It counts while the Contact has no start of its own. A Car's never plays: its box is no part.
+  // Its row has no Desktop button, so it goes by the width of the canvas.
+  const wideCanvas = () => !!root.ownerDocument?.querySelector?.('#lg-studio-canvas-frame[data-canvas-frame-viewport="desktop"]');
+  function heldElement(node: any): string | undefined {
+    const own = node.props?.dyn?.motion;
+    if (entryOf(types, node) !== "part-contact" || own?.start != null || own?.delay_s != null) return;
+    return ["group_box", "input"].find(role => (role === "group_box" || node.children?.some((child: any) => timingElement(child) === "input"))
+      && ["motion.in.start", "motion.in.delay_ms"].some(key => node.look?.[role]?.[key] != null || wideCanvas() && node.look?.[role]?.[key + "@desktop"] != null));
+  }
   // The link, strip and selected Timing row use the same draft, including a pending Reset.
-  inspector.partMotion = (node: any, role = timingElement(node), values = node.look?.[role || ""]) => {
+  inspector.partMotion = (node: any, role = timingElement(node) ?? heldElement(node), values = node.look?.[role || ""]) => {
     const pending = all().find(h => h.qid === node.question_id && h.role === role && isTiming(h))?.edits;
-    return resolvedMotion(node, role, values, desktop, pending);
+    return resolvedMotion(node, role, values, timingElement(node) ? desktop : wideCanvas(), pending);
   };
   function resolvedMotion(node: any, role: string | undefined, values: any, wide: boolean, pending?: Record<string, unknown>) {
     let old = node.props?.dyn?.motion;
@@ -411,16 +421,27 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       fix: () => revealTiming(h) }));
     if (checks.draw) checks.draw(); else checks.show?.();
   }
-  inspector.partLookTiming = function (node: any, host: any, original: (before?: () => void) => void) {
+  inspector.partLookTiming = function (node: any, host: any, original: (before?: () => void, draft?: any) => void) {
     const qid = node.question_id, role = timingElement(node);
-    // An earlier editor stored a Car's or Contact's start in a field's look, where it never played. A new choice takes it out, in the same Undo step.
-    if (!role && ["part-car", "part-contact"].includes(entryOf(types, node) || "")) return original(() => {
-      for (const [name, look] of Object.entries<any>(node.look || {})) {
-        for (const key of Object.keys(look)) if (/^motion[.]in[.](start|delay_ms)(@desktop)?$/.test(key)) delete look[key];
-        if (!Object.keys(look).length) delete node.look[name];
-      }
-      if (node.look && !Object.keys(node.look).length) delete node.look;
-    });
+    // A Car or Contact shows the start that plays, from a look too (heldElement). A new choice goes into the part's own setting and takes
+    // every start out of the looks, in the same Undo step.
+    if (!role && ["part-car", "part-contact"].includes(entryOf(types, node) || "")) {
+      const held = heldElement(node) && inspector.partMotion(node);
+      const draft = held && { props: { dyn: { motion: { start: held.start, delay_s: held.delay_s } } } };
+      return original(() => {
+        if (draft) {
+          const { start: _start, delay_s: _wait, ...rest } = node.props?.dyn?.motion ?? {};
+          const motion = { ...rest, ...draft.props.dyn.motion };
+          if (Object.keys(motion).length) ((node.props ??= {}).dyn ??= {}).motion = motion;
+          else if (node.props?.dyn) delete node.props.dyn.motion;
+        }
+        for (const [name, look] of Object.entries<any>(node.look || {})) {
+          for (const key of Object.keys(look)) if (/^motion[.]in[.](start|delay_ms)(@desktop)?$/.test(key)) delete look[key];
+          if (!Object.keys(look).length) delete node.look[name];
+        }
+        if (node.look && !Object.keys(node.look).length) delete node.look;
+      }, draft);
+    }
     if (!studio.state().public_id || !role) return original();
     const at = { qid, type: node.type, name: studio.nameOf(node), role, funnelId: undefined as string | undefined };
     const pending = () => all().find(h => h.qid === qid && h.role === role && isTiming(h));
