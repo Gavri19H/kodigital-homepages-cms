@@ -3382,7 +3382,10 @@ ${builder ? `                var elsewhere = arguments[1];
           return '';
         }
         if (res.body && res.body.fields) {
-          // §7.5: typed region_value_invalid (dimension+token) surfaces inline
+${builder ? `          // A box of the panel says it itself, there and at Save (native-host.ts boxRefused).
+          var atBox = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.boxRefused && window.__LG_INSPECTOR__.boxRefused(res.body.fields);
+          if (atBox) { setStatus(''); return atBox; }
+` : ""}          // §7.5: typed region_value_invalid (dimension+token) surfaces inline
           // on the offending region rule row (window.lgRegionErrors).
           if (window.lgRegionErrors) { window.lgRegionErrors(res.body.fields); }
           if (renderErrors(res.body.fields)) { setStatus('Validation failed'); return sentences(res.body.fields); }

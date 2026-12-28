@@ -536,6 +536,8 @@ const leadOfferCard = String.raw`
     if (box) box.setAttribute('aria-label', 'Fixed-price order');
     word('#lg-link-values-label', 'Link values');
     word('[aria-controls="lg-link-reply-values"]', 'From last reply ›');
+    var logo = card.querySelector('#lg-edit-logo');
+    if (logo) logo.placeholder = 'Pick a picture or paste a link';
   }());
 `;
 
@@ -700,10 +702,46 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
       }
     };
   }
-  var leadPrices = [
-    leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/fixed-value-per-click', 'lg-edit-clickout-meta-value', 'lg-insp-click-value-refusal'),
-    leadPrice('scr-lead-offer/card/fixed-price-bid', 'lg-edit-bid-value', 'lg-insp-price-refusal')
-  ].filter(Boolean);
+  var clickValue = leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/fixed-value-per-click', 'lg-edit-clickout-meta-value', 'lg-insp-click-value-refusal');
+  var fixedBid = leadPrice('scr-lead-offer/card/fixed-price-bid', 'lg-edit-bid-value', 'lg-insp-price-refusal');
+  var leadPrices = [clickValue, fixedBid].filter(Boolean);
+  var logoBox = host.querySelector('#lg-edit-logo'), logoNote = null;
+  if (logoBox) {
+    logoNote = boxNote(logoBox, logoBox.closest('[data-insp-control]') || logoBox, logoBox.closest('[data-insp-entry]'), 'lg-insp-logo-refusal',
+      function () { return !/^(\/[^/].*|https:\/\/.+)?$/.test(logoBox.value.trim()); });
+    ['input', 'change'].forEach(function (type) { logoBox.addEventListener(type, logoNote.check); });
+  }
+  // The boxes the server can refuse, in the order of the page, with the page's own words.
+  var serverBoxes = [
+    { key: 'clickout_meta_value', note: clickValue && clickValue.note, words: 'Fixed value: enter a price, or pick Lead.' },
+    { key: 'static_bid_value', note: fixedBid && fixedBid.note, words: 'Fixed price (bid): enter a price like 1299.00.' },
+    { key: 'static_logo_url', note: logoNote, words: 'Logo: pick a picture or paste an https:// link.' }
+  ];
+  // Shows the server's refusal at its boxes. Returns the first one's sentence, or '' when it is about none of them.
+  inspector.boxRefused = function (fields) {
+    var hit = serverBoxes.filter(function (item) { return fields[item.key] && item.note && item.note.shown(); });
+    if (!hit.length) return '';
+    hit.slice(1).forEach(function (item) { item.note.mark(item.words, true); });
+    // A later press was refused meanwhile: its line at Save and the focus stay.
+    if (refusalAtSave) hit[0].note.mark(hit[0].words, true); else hit[0].note.stop(hit[0].words, true);
+    return hit[0].words;
+  };
+  // The panel's own PATCH of the lead offer (as p17.ts sends it), here because a refusal names its boxes.
+  var withPageForm = inspector.saveWithPageForm;
+  inspector.saveWithPageForm = function (owner, body, paths) {
+    var together = withPageForm(owner, body, paths);
+    var id = window.location.pathname.match(/\/offers\/([^/]+)/);
+    if (together || owner !== 'lead-offer' || !id) return together;
+    return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (res.ok) return json;
+        var fields = json && json.fields || {};
+        throw new Error(inspector.boxRefused(fields) || Object.keys(fields).map(function (key) { return fields[key]; }).join(' ') ||
+          (json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').'));
+      });
+    });
+  };
   if (leadPrices.length) {
     var canSavePrice = inspector.canSave;
     inspector.canSave = function () {
@@ -713,6 +751,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     inspector.hostSave = function () {
       leadPrices.forEach(function (price) { price.take(); });
       leadPrices.forEach(function (price) { price.clear(); });
+      if (logoNote) logoNote.clear();
       for (var i = 0; i < leadPrices.length; i++) {
         var stopped = leadPrices[i].refused();
         if (!stopped || !leadPrices[i].shown()) continue;
