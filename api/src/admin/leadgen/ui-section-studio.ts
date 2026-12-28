@@ -6193,15 +6193,30 @@ ${ENGINE_WAY_SCRIPT}
     window.history.replaceState(window.history.state, '', address + window.location.search + window.location.hash);
     emitStudioEvent('created', saved);
   }
+  function completeSectionRead(saved) {
+    return !saved.error && saved.status && saved.section_name &&
+      ['activity', 'vertical', 'headline_text', 'subheadline_text', 'continue_mode',
+        'address_validation_enabled', 'design_overrides_json'].every(function (key) { return key in saved; }) &&
+      Array.isArray(saved.answer_maps) && Array.isArray(saved.available_offers);
+  }
+  // A read-back may add fields, but must not restore a field the press removed.
+  function confirmsContent(before, sent, stored) {
+    if (sent === stored) return true;
+    if (!sent || !stored || typeof sent !== 'object' || typeof stored !== 'object' ||
+        Array.isArray(sent) !== Array.isArray(stored)) return false;
+    if (Array.isArray(sent) && sent.length !== stored.length) return false;
+    return Object.keys(sent).every(function (key) {
+      return confirmsContent(before && before[key], sent[key], stored[key]);
+    }) && Object.keys(stored).every(function (key) {
+      return Object.hasOwn(sent, key) || !before || !Object.hasOwn(before, key);
+    });
+  }
   // The server's record is the baseline, never the editable form. Return
   // through the ordinary Save guard before writing anything to this id.
   function recoverCreation(saved, tag) {
     var content = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
-    if (!tag || !tag.trim() || saved.error || saved.public_id !== state.creation_id ||
-        !saved.status || !saved.section_name || !content || !Array.isArray(content.components) ||
-        !['activity', 'vertical', 'headline_text', 'subheadline_text', 'continue_mode',
-          'address_validation_enabled', 'design_overrides_json'].every(function (key) { return key in saved; }) ||
-        !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
+    if (!tag || !tag.trim() || saved.public_id !== state.creation_id ||
+        !completeSectionRead(saved) || !content || !Array.isArray(content.components)) {
       throw new Error('Save not confirmed. Try again.');
     }
     savedSectionBody = Object.assign(storedColumns(saved), { content_json: JSON.stringify(content) });
@@ -6229,7 +6244,7 @@ ${ENGINE_WAY_SCRIPT}
       var body = JSON.parse(JSON.stringify(collectSection()));
       var pending = uncertainSection;
       if (!pending || pending.url !== url || options.method !== 'PATCH') return write(body);
-      // Replay the original bytes and guard. Only a confirmed replay can start a second write.
+      // Read the lost press back before diffing this press against storage.
       return requestSection(pending, body).then(function (reply) {
         return reply.ok ? write(body, reply) : reply;
       });
@@ -6281,10 +6296,11 @@ ${ENGINE_WAY_SCRIPT}
         throw new Error('Save not confirmed. Try again.');
       }
       function read(reply) {
+        if (draft && reply.status !== 200) return unconfirmed();
         if (reply.status >= 400 && reply.status < 500) {
           if (patch) uncertainSection = null;
           return { ok: false, status: reply.status, json: function () {
-            if (draft || reply.status === 412) return Promise.resolve({});
+            if (reply.status === 412) return Promise.resolve({});
             return reply.json().catch(function () { return {}; });
           } };
         }
@@ -6303,9 +6319,27 @@ ${ENGINE_WAY_SCRIPT}
             return take(stored);
           }
           same = unchangedColumns(attempt, tag);
+          if (draft) {
+            var sent = JSON.parse(attempt.options.body);
+            var actual = Object.assign(storedColumns(saved), { content_json: stored });
+            if (!completeSectionRead(saved)) return unconfirmed();
+            // A read can still show the opening values. Never accept those as
+            // cleanup of the lost press, or erase the edits still on screen.
+            var confirmed = Object.assign({}, attempt.form);
+            for (var key of Object.keys(sent)) {
+              if (key === 'content_json' ?
+                  confirmsContent(JSON.parse(savedSectionBody.content_json), JSON.parse(sent[key]), stored) :
+                  replayColumn(key, actual[key]) === replayColumn(key, sent[key])) continue;
+              if (!same[key] && replayColumn(key, actual[key]) !== replayColumn(key, savedSectionBody[key])) {
+                return conflict();
+              }
+              confirmed[key] = savedSectionBody[key];
+            }
+            return take(stored, confirmed);
+          }
           if ('content_json' in JSON.parse(attempt.options.body)) return take(stored);
           if (same.content_json) return take(JSON.parse(attempt.form.content_json));
-          if (draft || same.content_json !== false) return take(stored);
+          if (same.content_json !== false) return take(stored);
           // Another window stored other parts. This answer brings them raw; the editor needs them as it shows them.
           return sendRequest(attempt.url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store',
             headers: { 'Accept': 'application/json' } }).then(function (view) {
@@ -6317,16 +6351,19 @@ ${ENGINE_WAY_SCRIPT}
               return take(parts);
             });
           });
-          function take(stored) {
+          function conflict() {
+            uncertainSection = null;
+            replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+            return replayConflict;
+          }
+          function take(stored, confirmed) {
             var merged = {};
             if (patch) {
               // A confirmed no-op can return another window's revision. Never lend it to an older draft.
               // Nor write over what another window stored when the same setting was changed here meanwhile.
               if (draft ? replayWouldLoseDraft(attempt, draft, saved, stored, same) :
                 !(merged = mergeElsewhere(attempt, saved, stored, same))) {
-                uncertainSection = null;
-                replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
-                return replayConflict;
+                return conflict();
               }
               state.revision = tag;
             }
@@ -6335,13 +6372,15 @@ ${ENGINE_WAY_SCRIPT}
             // Successful records may carry advisory text. The editor runs its own checks.
             delete saved.problems;
             delete saved.fields;
-            acceptSection(saved, stored, attempt.form, draft, merged);
+            acceptSection(saved, stored, confirmed || attempt.form, draft, merged);
             return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
           }
         });
       }
-      // Ask for the opening view on replay. The read-back header would also reset missing look fields.
-      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), attempt.options).then(read).catch(unconfirmed);
+      return sendRequest(attempt.url, draft ? {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Accept': 'application/json', 'X-Lg-Look-Read-Back': '1' }
+      } : attempt.options).then(read).catch(unconfirmed);
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.
