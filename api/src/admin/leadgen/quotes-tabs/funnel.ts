@@ -18,7 +18,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { COLOUR_NAMES } from "../colour-names";
-import { FOOTER_EXTRAS } from "./element-panels";
+import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK, TEXT_COLOUR_SCRIPT } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
 import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
@@ -2143,7 +2143,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (res1.body !== null) { ${inspectorHost ? "frameSettled();" : "frameDirty = false; frameDirtyPaths.clear();"} }
         if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
           var target = saveTargetFunnelPublicId();
-          acceptPageFrame(target, res1.body);
+          acceptPageFrame(target, res1.body${inspectorHost ? ", true" : ""});
           if (root.refreshPageFrame) root.refreshPageFrame(target, res1.body.frame_config);
         }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
@@ -2290,7 +2290,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     storedOverrides = deepClone(stored);
     workingOverrides = next;
     other.forEach(function (group) { delete overrideMode[group]; });
-    if (other.length && !typedIn) { syncOverrideSwitches(); populateAllControls(); }
+    if (other.length && !typedIn) { syncOverrideSwitches(); redrawControls(true); }
   }
   function readOverrides(read) {
     var url = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId);
@@ -2305,30 +2305,130 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
   // over the Page frame response so a later Save keeps its width and margins.
   var frameDirtyPaths = new Set();
-  function acceptPageFrame(id, saved) {
+  ${inspectorHost ? `// These are stored whole.
+  var FRAME_LISTS = ['trust_strip.logos', 'benefit_bar.items', 'cta_slots', 'disclosure.entries', 'free_text', 'brand_logos', 'footer.blocks', 'images'];
+  // What a list held when the panel was last filled with it, for the lists where the panel is behind the layout taken over.
+  var panelLists = {};
+  var listClash = false; // the same entry was changed here and in another window: nothing is sent over it
+  // Two changed lists as one, entry by entry, against what both began with. Null: both changed the same entry, or it can't be told.
+  function joinLists(base, mine, theirs) {
+    if (sameStored(mine, base) || sameStored(mine, theirs)) return theirs;
+    if (sameStored(theirs, base)) return mine;
+    var lists = [base, mine, theirs].map(function (list) { return list == null ? [] : list; }), clear = true;
+    var by = lists.map(function (list) {
+      var found = new Map();
+      if (!Array.isArray(list)) clear = false;
+      else list.forEach(function (entry) { if (!entry || !entry.id || found.has(entry.id)) clear = false; else found.set(entry.id, entry); });
+      return found;
+    });
+    if (!clear) return null;
+    // The panel shows a missing size or alignment as its first choice: no difference.
+    function same(a, b) { return sameStored(a && Object.assign({}, a, { size: a.size || 'm', align: a.align || 'left' }), b && Object.assign({}, b, { size: b.size || 'm', align: b.align || 'left' })); }
+    var out = new Map();
+    new Set(lists[2].concat(lists[1], lists[0]).map(function (entry) { return entry.id; })).forEach(function (id) {
+      var was = by[0].get(id), here = by[1].get(id), there = by[2].get(id), kept = same(here, was) ? there : here;
+      if (!same(here, was) && !same(there, was) && !same(here, there)) clear = false;
+      if (kept) out.set(id, kept);
+    });
+    function order(list) { return list.map(function (entry) { return entry.id; }).filter(function (id) { return by[0].has(id) && by[1].has(id) && by[2].has(id); }).join(); }
+    var moved = order(lists[1]) !== order(lists[0]);
+    if (!clear || (moved && order(lists[2]) !== order(lists[0]) && order(lists[1]) !== order(lists[2]))) return null;
+    var first = moved ? 1 : 2, ids = lists[first].map(function (entry) { return entry.id; }).filter(function (id) { return out.has(id); }), before = null;
+    lists[3 - first].forEach(function (entry) {
+      if (!out.has(entry.id)) return;
+      if (ids.indexOf(entry.id) === -1) {
+        var at = ids.indexOf(before) + 1;
+        while (at < ids.length && !by[0].has(ids[at])) at++;
+        ids.splice(at, 0, entry.id);
+      }
+      before = entry.id;
+    });
+    return ids.map(function (id) { return deepClone(out.get(id)); });
+  }
+  // A list changed here and not stored yet, put on top of the layout read now.
+  function listOnTop(path, saved, mine) {
+    var theirs = getPath(saved.frame_config, path), base = getPath(frameState.frame_config, path);
+    // What stands there is what this window sent: nothing of anyone else.
+    if (sameStored(theirs, base) || (path in sentFrame && sameStored(theirs, sentFrame[path])) || (unansweredFrame && sameStored(theirs, getPath(unansweredFrame, path)))) return mine;
+    var joined = joinLists(base, mine, theirs);
+    if (!joined) listClash = true;
+    return joined || mine;
+  }
+  // A list read from a panel that is still behind: only what was changed in the panel counts.
+  function listFromPanel(path, value) {
+    var joined = joinLists(panelLists[path], value, getPath(workingFrame, path));
+    panelLists[path] = deepClone(value);
+    if (!joined) listClash = true;
+    return joined || value;
+  }
+  ` : ""}function acceptPageFrame(id, saved${inspectorHost ? ", own" : ""}) {
     if (id !== saveTargetFunnelPublicId() || !saved.effective_frame) return;
     var pending = frameDirtyPaths.has('section_slot.card');
     var card = root.querySelector('[data-panel="templates"] [data-frame-key="section_slot.card"]');
     var next = deepClone(saved.frame_config);
     frameDirtyPaths.forEach(function (path) {
       var value = getPath(workingFrame, path);
-      if (value === undefined) clearPath(next, path);
+      ${inspectorHost ? "if (!own && FRAME_LISTS.indexOf(path) !== -1) value = listOnTop(path, saved, value);\n      " : ""}if (value === undefined) clearPath(next, path);
       else setPath(next, path, value);
     });
-    workingFrame = next;
+    ${inspectorHost ? "var shown = workingFrame;\n    " : ""}workingFrame = next;
     frameState = saved;
     unansweredFrame = null;
-    if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
+    if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);${inspectorHost ? `
+    // The lists are stored whole, as they stand in their panel: what another window added must stand there too.
+    FRAME_LISTS.forEach(function (path) {
+      var was = getPath(shown, path);
+      if (!(path in panelLists) && !sameStored(was, getPath(next, path))) panelLists[path] = was == null ? null : deepClone(was);
+    });
+    if (!sameStored(shown, next)) redrawControls();` : ""}
   }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
   var renewFrame = false, unansweredFrame;
-  function putFrame(funnelBase, put${inspectorHost ? ", again" : ""}) {
+  ${inspectorHost ? `// Compares what is stored with what was sent: the server writes an entry's keys in an order of its own and leaves out
+  // what was emptied.
+  function sameStored(stored, sent) {
+    function plain(value) {
+      if (Array.isArray(value)) return value.map(plain);
+      if (!isRecordVal(value)) return value;
+      var out = {};
+      Object.keys(value).sort().forEach(function (key) { var kept = plain(value[key]); if (kept != null) out[key] = kept; });
+      return out;
+    }
+    function text(value) { return JSON.stringify(value == null ? null : plain(value)); }
+    return text(stored) === text(sent);
+  }
+  // No answer to the frame sent before: read what is stored, and send only what isn't there.
+  function afterUnanswered(url, opened, target, send) {
+    return saveFetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(function (reply) {
+      if (!reply.ok) throw new Error(UNSURE);
+      return reply.json();
+    }).catch(function () { throw new Error(UNSURE); }).then(function (fresh) {
+      if (target !== saveTargetFunnelPublicId() || opened !== frameState) throw new Error('Review your changes and save again.');
+      var left = pressedFrame.paths.filter(function (path) {
+        var current = getPath(fresh.frame_config, path), before = getPath(opened.frame_config, path), draft = getPath(pressedFrame.config, path);
+        if (JSON.stringify(current) === JSON.stringify(before)) return JSON.stringify(current) !== JSON.stringify(draft);
+        if (sameStored(current, draft)) return false;
+        if (sameStored(current, getPath(unansweredFrame, path))) return true;
+        throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+      });
+      acceptPageFrame(target, fresh);
+      unansweredFrame = null;
+      renewFrame = false;
+      var now = frameAtPress();
+      if (left.length || ['template', 'version'].some(function (key) { return now[key] !== getPath(fresh.frame_config, key); })) return send();
+      sentFrame = valuesAt(pressedFrame.paths, now);
+      return { ok: true, body: fresh };
+    });
+  }
+  ` : ""}function putFrame(funnelBase, put${inspectorHost ? ", again" : ""}) {
     var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
     var waiting = root.pendingTheme && root.pendingTheme(target);
     if (waiting) return waiting.then(function () {
       if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
       return putFrame(funnelBase, put);
     });
-    // A theme write advances the pair tag. Never adopt a different frame.
+    ${inspectorHost ? `if (listClash) return Promise.reject(new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.'));
+    if (unansweredFrame) return afterUnanswered(url, opened, target, function () { return putFrame(funnelBase, put); });
+    ` : ""}// A theme write advances the pair tag. Never adopt a different frame.
     if (renewFrame) return ${inspectorHost ? "saveFetch" : "fetch"}(url, { credentials: 'same-origin' }).then(function (reply) {
       if (!reply.ok) throw new Error('Could not confirm the latest settings. Try again.');
       return reply.json();
@@ -2358,14 +2458,16 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
           if (current === before || current === draft) return;
           if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
           else if (draft === before) reverted.push(path);
-          else overlap = true;
+${inspectorHost ? `          // Changed here since the press: it goes on top of theirs and waits for the next Save.
+          else if (FRAME_LISTS.indexOf(path) !== -1 && pressedFrame.paths.indexOf(path) === -1 && joinLists(getPath(opened.frame_config, path), getPath(workingFrame, path), getPath(fresh.frame_config, path))) return;
+` : ""}          else overlap = true;
         });
         if (overlap) {
           throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
         }
         reverted.forEach(function (path) { ${inspectorHost ? "if (takenBack(path)) " : ""}frameDirtyPaths.delete(path); });
         acceptPageFrame(target, fresh);
-        if (reverted.length) populateAllControls();
+        if (reverted.length) ${inspectorHost ? "redrawControls" : "populateAllControls"}();
         if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
         ${inspectorHost ? `// Nothing of this window's was touched there (a theme beside it, another setting): sent once more on the fresh reading.
         if (recovered || !again) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
@@ -2487,7 +2589,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   function writeConfigValue(path, value) {
     var group = path.split('.')[0];
     var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
-    if (path === 'mobile.logo_size' && value === null) {
+${inspectorHost ? "    if (target === workingFrame && path in panelLists) { value = listFromPanel(path, value); }\n" : ""}    if (path === 'mobile.logo_size' && value === null) {
       if (getPath(target, path) == null) { return; }
       // The funnel's size is a look: the save must say it was taken back (null), a missing field is no reset.
       if (target === workingFrame) { setPath(target, path, null); }
@@ -2605,7 +2707,7 @@ ${inspectorHost ? `  // Emptied in Templates > Layout: a look goes back as null,
     if (el.type === 'checkbox') { return el.checked; }
     var v = el.value;
     if (v === '' && NOT_NULLABLE_TEXT_KEYS[key] === 1) { return ''; }
-${inspectorHost ? "    if (el.type === 'number' && v !== '') { return Number(v); }\n" : ""}    return v === '' ? null : v;
+${inspectorHost ? "    if (el.type === 'number' && v !== '') { return Number(v); }\n    " + PAGE_COLOUR_PICK + "\n" : ""}    return v === '' ? null : v;
   }
   root.addEventListener('change', function (ev) {
     var el = ev.target;
@@ -3289,6 +3391,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
       if (el.type === 'checkbox') { el.checked = val === true; }
       else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { ${inspectorHost ? `if (el.hasAttribute('data-el-own')) { val = getPath(workingOverrides, el.getAttribute('data-frame-key')) || getPath(workingFrame, el.getAttribute('data-frame-key')); }
+        if (el.hasAttribute('data-el-colour') && val) { val = String(val).replace(/^phone_/, ''); }
         if (el.type === 'select-one' && val && !selectHasOption(el, String(val))) { keepOption(el, String(val)); }
         ` : ""}el.value = val === null || val === undefined ? '' : String(val); }
     }
@@ -3297,17 +3400,17 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
     var hideFooter = root.querySelector('[data-footer-hide-mobile]');
     if (hideFooter) { hideFooter.checked = getPath(eff, 'footer.hide_on_mobile') === true || getPath(eff, 'mobile.hide_footer') === true; }
     fillList('footer.links', eff.footer ? eff.footer.links : []);
-    fillList('trust_strip.logos', eff.trust_strip ? eff.trust_strip.logos : []);
-    fillList('benefit_bar.items', eff.benefit_bar ? eff.benefit_bar.items : []);
+    ${inspectorHost ? "if (refilled('trust_strip.logos')) " : ""}fillList('trust_strip.logos', eff.trust_strip ? eff.trust_strip.logos : []);
+    ${inspectorHost ? "if (refilled('benefit_bar.items')) " : ""}fillList('benefit_bar.items', eff.benefit_bar ? eff.benefit_bar.items : []);
     // Round-4 P5b — the Templates-tab per-element dynamic lists (CTA slots,
     // disclosure entries, free text, brand logos, footer blocks, images).
-    fillCtaSlots(eff.cta_slots || []);
-    fillDisclosureEntries((eff.disclosure && eff.disclosure.entries) || []);
-    fillFreeText(eff.free_text || []);
-    fillBrandLogos(eff.brand_logos || null);
-    fillFooterBlocks((eff.footer && eff.footer.blocks) || []);
-    fillImages(eff.images || []);
-    // The rail's theme controls: the TARGET funnel's stored theme with this
+    ${inspectorHost ? "if (refilled('cta_slots')) " : ""}fillCtaSlots(eff.cta_slots || []);
+    ${inspectorHost ? "if (refilled('disclosure.entries')) " : ""}fillDisclosureEntries((eff.disclosure && eff.disclosure.entries) || []);
+    ${inspectorHost ? "if (refilled('free_text')) " : ""}fillFreeText(eff.free_text || []);
+    ${inspectorHost ? "if (refilled('brand_logos')) " : ""}fillBrandLogos(eff.brand_logos || null);
+    ${inspectorHost ? "if (refilled('footer.blocks')) " : ""}fillFooterBlocks((eff.footer && eff.footer.blocks) || []);
+    ${inspectorHost ? "if (refilled('images')) " : ""}fillImages(eff.images || []);
+${inspectorHost ? "    panelLists = {};\n" : ""}    // The rail's theme controls: the TARGET funnel's stored theme with this
     // session's own edits on top. Painting from workingTheme ALONE (the
     // pre-F6 code) told the truth only about the editor's funnel: after a
     // target switch F5 deliberately empties it, so all 16 selects read
@@ -3351,7 +3454,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
-    unansweredFrame = null;
+${inspectorHost ? "    listClash = false;\n" : ""}    unansweredFrame = null;
     workingFrame = deepClone(frameState.frame_config || {});
     footerBlocksTouched = false;
     workingTheme = {};
@@ -3855,7 +3958,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var b = ftBloc
     }
     return out;
   }
-  function collectFreeText() {
+${inspectorHost ? TEXT_COLOUR_SCRIPT.slice(1) + "\n" : ""}  function collectFreeText() {
     var list = tplList('free_text');
     if (!list) { return []; }
     var rows = list.querySelectorAll('[data-ft-entry-row]');
@@ -3878,7 +3981,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
       var typo = {};
       var hasTypo = false;
       if (sizeEl && sizeEl.value !== '') { typo.size = sizeEl.value; hasTypo = true; }
-      if (colorEl && colorEl.value !== '') { typo.color = colorEl.value; hasTypo = true; }
+      if (colorEl && colorEl.value !== '') { typo.color = ${inspectorHost ? "textColour(colorEl)" : "colorEl.value"}; hasTypo = true; }
       if (hasTypo) { entry.typography = typo; }
       var pt = collectPageTarget(r);
       if (pt) { entry.pages = pt; }
@@ -3901,7 +4004,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
       var sizeEl = row.querySelector('[data-ft-typo-size]');
       var colorEl = row.querySelector('[data-ft-typo-color]');
       if (sizeEl) { sizeEl.value = (e.typography && e.typography.size) || ''; }
-      if (colorEl) { ${inspectorHost ? "setListFieldValue(colorEl, (e.typography && e.typography.color) || '')" : "colorEl.value = (e.typography && e.typography.color) || ''"}; }
+      if (colorEl) { ${inspectorHost ? "var ink = (e.typography && e.typography.color) || ''; setListFieldValue(colorEl, ink.replace(/^drawn_/, '')); colorEl.elColour = [colorEl.value, ink]" : "colorEl.value = (e.typography && e.typography.color) || ''"}; }
       fillPageTarget(row, e.pages);
       var blocks = Object.prototype.toString.call(e.blocks) === '[object Array]' ? e.blocks : [];
       var b;
@@ -4298,7 +4401,7 @@ ${inspectorHost ? "      fillFooterExtras(row, b);\n" : ""}      list.appendChil
   // REQUIRED (validateImages) and never operator-authored — stamped at
   // collect time, same idiom as ftGenId.
   function imgGenId() { return 'img_' + Date.now() + '_' + Math.floor(Math.random() * 100000); }
-  function collectImages() {
+${inspectorHost ? IMAGE_PLACE_SCRIPT.slice(1) + "\n" : ""}  function collectImages() {
     var list = tplList('images');
     if (!list) { return []; }
     var rows = list.querySelectorAll('[data-img-item-row]');
@@ -4326,7 +4429,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
       item.align = alignEl ? alignEl.value : 'left';
       var tooltipEl = r.querySelector('[data-img-item-tooltip]');
       if (tooltipEl && tooltipEl.value !== '') { item.tooltip = tooltipEl.value; }
-      var pt = collectPageTarget(r);
+${inspectorHost ? "      imagePlace(r, item);\n" : ""}      var pt = collectPageTarget(r);
       if (pt) { item.pages = pt; }
       out.push(item);
     }
@@ -4342,8 +4445,8 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i
     var altEl = row.querySelector('[data-img-item-alt]'); if (altEl) { altEl.value = it.alt || ''; }
     setListFieldValue(row.querySelector('[data-img-item-slot]'), it.slot || 'above_section');
     setListFieldValue(row.querySelector('[data-img-item-size]'), it.size || 'm');
-    setListFieldValue(row.querySelector('[data-img-item-align]'), it.align || 'left');
-    var tooltipEl = row.querySelector('[data-img-item-tooltip]'); if (tooltipEl) { tooltipEl.value = it.tooltip || ''; }
+    setListFieldValue(row.querySelector('[data-img-item-align]'), ${inspectorHost ? "imageShown(it.align)" : "it.align || 'left'"});
+${inspectorHost ? "    row.elImage = { align: it.align, shown: imageShown(it.align), tip: it.tooltip || '', wrap: it.tooltip_wrap === true };\n" : ""}    var tooltipEl = row.querySelector('[data-img-item-tooltip]'); if (tooltipEl) { tooltipEl.value = it.tooltip || ''; }
     fillPageTarget(row, it.pages);
   }
   function fillImages(items) {
@@ -5847,6 +5950,45 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   var allStored = false; // every step of the last Save on top was answered with yes, none left out, whatever its line says
   var showLater = false; // what is stored is shown once the field being typed in is left
   var typedIn = null; // a field with text its own change event has not taken yet
+  var redrawLater = false; // the controls are filled again once that field is left
+  var refill = null; // the lists built anew, null = all of them
+  function refilled(path) { return !refill || refill.indexOf(path) !== -1; }
+  // Fills the controls from the frame just taken over; of the lists only those that changed, unless all are asked for.
+  // There an entry still without content stays, so do open folds, the focus and the scroll.
+  function redrawControls(all) {
+    if (typedIn) { redrawLater = true; return; }
+    redrawLater = false;
+    var hand = document.activeElement, held = [], scrolled = new Map(), only = all === true ? null : Object.keys(panelLists);
+    var collect = { cta_slots: collectCtaSlots, 'disclosure.entries': collectDisclosureEntries, free_text: collectFreeText, 'brand_logos.items': collectBrandLogoItems, 'footer.blocks': collectFooterBlocksRaw, images: collectImages };
+    function idOf(row) { return row.querySelector('[data-img-item-id],[data-ft-entry-id]'); }
+    function parts(row, what) { return [row].concat(Array.prototype.slice.call(row.querySelectorAll(what))); }
+    root.querySelectorAll('[data-tplbox-list]').forEach(function (list) {
+      var key = list.getAttribute('data-tplbox-list');
+      if (only && only.indexOf(key === 'brand_logos.items' ? 'brand_logos' : key) === -1) { return; }
+      for (var box = list; box; box = box.parentElement) { if (box.scrollTop) { scrolled.set(box, box.scrollTop); } }
+      var count = collect[key] ? collect[key]().length : 0;
+      Array.prototype.forEach.call(list.children, function (row, at) {
+        var id = idOf(row), next = list.children[at + 1];
+        // Reading the list passes over an entry without content: the one after it gets the same place.
+        held.push({ list: list, row: row, at: row.elAt === undefined ? at : row.elAt, id: id && id.value, unfinished: row.elAt !== undefined && row.elAt === (next ? next.elAt : count),
+          open: parts(row, 'details').map(function (fold) { return fold.open; }), hand: row.contains(hand) ? parts(row, '*').indexOf(hand) : -1 });
+      });
+    });
+    refill = only;
+    try { populateAllControls(); } finally { refill = null; }
+    held.forEach(function (was) {
+      var row = was.unfinished ? was.list.appendChild(was.row) : was.id
+        ? Array.prototype.filter.call(was.list.children, function (item) { var id = idOf(item); return id && id.value === was.id; })[0] : was.list.children[was.at];
+      if (!row) { return; }
+      if (!was.unfinished) { parts(row, 'details').forEach(function (fold, at) { if (was.open[at] !== undefined) { fold.open = was.open[at]; } }); }
+      var next = was.hand === -1 ? null : was.unfinished ? hand : parts(row, '*')[was.hand];
+      if (next && next.tagName === hand.tagName && next !== document.activeElement) {
+        next.focus({ preventScroll: true });
+        try { next.setSelectionRange(hand.selectionStart, hand.selectionEnd); } catch (error) { /* no text field */ }
+      }
+    });
+    scrolled.forEach(function (top, box) { box.scrollTop = top; });
+  }
   var boxTyped = null; // a window of Connectors with something typed in it
   // What the running save sent, each setting with its value.
   var sentFrame = {}, sentTheme = {}, pressedTheme = {}, sentVariant = {};
@@ -5935,7 +6077,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (other(stored[0].frame_config, frameState.frame_config)) {
           acceptPageFrame(target, stored[0]);
           if (root.refreshPageFrame) { root.refreshPageFrame(target, stored[0].frame_config); }
-          populateAllControls();
+          redrawControls();
         }
         // A change waiting here belongs to the theme it was made on, never to the one another window put in its place.
         var moved = ((stored[1].theme || {}).theme_id || '') !== ((targetThemeState.theme || {}).theme_id || '');
@@ -6103,6 +6245,11 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         throw new Error('The selected funnel changed. Review your changes and save again.');
       }
     }
+    // Templates > Layout has settings the inspector stores (Progress > Width): refused or unsure is said as for all others.
+    function layoutSaid(failure) {
+      if (['frame', 'quote-area:progress'].indexOf(failure.owner) === -1 || !failure.status || failure.status === 412) return failure.message;
+      return failure.status < 500 ? REFUSED : UNSURE;
+    }
     function saveOwners(skip) {
       if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
       return inspector.saveOwners({ except: skip, press: press }).then(function (report) {
@@ -6119,7 +6266,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           }
           return true;
         });
-        if (errors.length) throw new Error(errors.map(function (failure) { return inspector.lookRefused && inspector.lookRefused(failure) ? 'Not saved. Try again.' : failure.message; }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
+        if (errors.length) throw new Error(errors.map(function (failure) { return inspector.lookRefused && inspector.lookRefused(failure) ? 'Not saved. Try again.' : layoutSaid(failure); }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
         if (themeConflict || (report.saved || []).some(function (owner) { return owner === 'theme' || owner === 'funnel-theme'; })) renewFrame = true;
         checkTarget();
       });
@@ -6177,7 +6324,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         // Both panels replace the frame. Retire Templates first, then have the
         // inspector replay just its pending paths over the acknowledged frame.
         frameSettled();
-        root.acceptPageFrame(target, res.body);
+        root.acceptPageFrame(target, res.body, true);
         root.refreshPageFrame(target, res.body.frame_config || frameAtPress());
         return saveOwners(except).then(function () {
           // The host already applied the newer frame. Only pass the notes on.
@@ -6316,6 +6463,7 @@ ${inspectorHost ? `    typedIn = el;
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedOut();" : ""} });
 ${inspectorHost ? `  function typedOut() {
     typedIn = null;
+    if (redrawLater) { window.setTimeout(redrawControls, 0); }
     if (showLater) { showLater = false; showStored(); }
   }
   root.addEventListener('focusout', typedOut);

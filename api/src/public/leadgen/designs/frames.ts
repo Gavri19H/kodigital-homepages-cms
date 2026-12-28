@@ -22,7 +22,7 @@
 //     (shape-checked here; its meaning and KV lookup belong to the theme /
 //     handler layers).
 
-import { isFunnelColour, type FunnelColour } from "./colour";
+import { drawnRole, isFunnelColour, isPhoneColour, pageColour, type DrawnRole, type FunnelColour } from "./colour";
 import { funnelTokenRoleLabelList, THEME_RECORD_FONT_NAMES } from "./theme";
 import type { Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
@@ -169,6 +169,9 @@ export const FRAME_CONTINUE_STYLE_ROLES = ["button_primary"] as const;
 
 // Shared visual vocabulary for the new elements (theme-token driven).
 export const FRAME_ELEMENT_ALIGNS = ["left", "center", "right"] as const;
+// An image's "left" and "right" were always drawn in the centre, and nearly every saved image holds "left".
+// They keep that drawing; a side picked for an image is stored as at_left or at_right.
+export const FRAME_IMAGE_ALIGNS = [...FRAME_ELEMENT_ALIGNS, "at_left", "at_right"] as const;
 export const FRAME_TYPO_SIZES = ["s", "m", "l", "xl"] as const;
 
 // Per-element page targeting (10E/10F/10G). `all` and `first` ride the EXISTING
@@ -508,7 +511,7 @@ export interface FrameBenefitBarConfig {
 }
 
 export interface FrameBackgroundConfig {
-  role: FunnelColour;
+  role: FunnelColour; // or a PhoneColour ("phone_" before it): read it with pageColour()
   image_media_id: string | null;
   style: (typeof FRAME_BACKGROUND_STYLES)[number]; // brand/gradient resolve via roles — no raw CSS
 }
@@ -558,7 +561,7 @@ export interface FramePageTarget {
 // alignment). Every field OPTIONAL; absent = the theme default.
 export interface FrameTypographyOverride {
   size?: (typeof FRAME_TYPO_SIZES)[number];
-  color?: FunnelColour;
+  color?: FunnelColour | DrawnRole;
   align?: (typeof FRAME_ELEMENT_ALIGNS)[number];
 }
 
@@ -664,8 +667,9 @@ export interface FrameImageItem {
   alt: string;
   slot: (typeof FRAME_FREE_TEXT_SLOTS)[number];
   size?: (typeof FRAME_SIZES)[number];
-  align?: (typeof FRAME_ELEMENT_ALIGNS)[number];
+  align?: (typeof FRAME_IMAGE_ALIGNS)[number];
   tooltip?: string | null; // CSS-only hover caption — the disclosure v2 / trust-row pattern
+  tooltip_wrap?: boolean; // the caption was typed since it wraps; one saved before stays on one line
   pages?: FramePageTarget;
 }
 
@@ -1398,7 +1402,12 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
   background: {
     label: "background",
     fields: {
-      role: role,
+      role: {
+        kind: "custom",
+        validate: (value, path, label, push) => {
+          if (!isPhoneColour(value)) validateField(value, role, path, label, push);
+        },
+      },
       image_media_id: { kind: "media_id_or_null" },
       style: oneOf(FRAME_BACKGROUND_STYLES),
     },
@@ -1673,7 +1682,7 @@ function validateFrameTypography(value: unknown, path: string, push: FramePush):
   if (value["size"] !== undefined && !inEnum(value["size"], FRAME_TYPO_SIZES)) {
     push("error", `${path}.size`, `The text size must be one of: ${labelList(FRAME_TYPO_SIZES, FRAME_TYPO_SIZE_LABELS)}.`);
   }
-  if (value["color"] !== undefined && !isFunnelColour(value["color"])) {
+  if (value["color"] !== undefined && !isFunnelColour(value["color"]) && !drawnRole(value["color"])) {
     push("error", `${path}.color`, `The text colour must be a theme colour role: ${funnelTokenRoleLabelList()}.`);
   }
   if (value["align"] !== undefined && !inEnum(value["align"], FRAME_ELEMENT_ALIGNS)) {
@@ -2080,11 +2089,14 @@ function validateImages(value: unknown, push: FramePush): void {
     if (item["size"] !== undefined && !inEnum(item["size"], FRAME_SIZES)) {
       push("error", `${p}.size`, `An image size must be one of: ${labelList(FRAME_SIZES, FRAME_SIZE_LABELS)}.`);
     }
-    if (item["align"] !== undefined && !inEnum(item["align"], FRAME_ELEMENT_ALIGNS)) {
+    if (item["align"] !== undefined && !inEnum(item["align"], FRAME_IMAGE_ALIGNS)) {
       push("error", `${p}.align`, `An image alignment must be one of: ${FRAME_ELEMENT_ALIGNS.join(", ")}.`);
     }
     if (item["tooltip"] !== undefined && item["tooltip"] !== null && typeof item["tooltip"] !== "string") {
       push("error", `${p}.tooltip`, "An image tooltip must be plain text.");
+    }
+    if (item["tooltip_wrap"] !== undefined && typeof item["tooltip_wrap"] !== "boolean") {
+      push("error", `${p}.tooltip_wrap`, "An image tooltip wraps or not: true or false.");
     }
     if (item["pages"] !== undefined) validateFramePageTarget(item["pages"], `${p}.pages`, push);
   });
@@ -3108,7 +3120,7 @@ export function computeTemplateApply(
   const bg = changed.get("background.style");
   if (bg !== undefined) confirmations.push(`The page background changes from ${humanize(String(bg.from))} to ${humanize(String(bg.to))}.`);
   const bgRole = changed.get("background.role");
-  if (bgRole !== undefined) confirmations.push(`The page background colour becomes ${humanize(String(bgRole.to))}.`);
+  if (bgRole !== undefined) confirmations.push(`The page background colour becomes ${humanize(pageColour(String(bgRole.to) as FunnelColour))}.`);
 
   // The honesty line I1 requires: an operator who customised a leaf is TOLD
   // it is being replaced. Counted from the real diff, never a fixed promise.
