@@ -1041,6 +1041,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
       slot.appendChild(backing);
       var source = slot.appendChild(backing.querySelector('#l9-source'));
       source.setAttribute('aria-label', 'Offer from');
+      source.setAttribute('data-entry-list', '');
       source.setAttribute('data-insp-input', '');
       slot.appendChild(backing.querySelector('#l9-source-status'));
       // The canvas can start the same cached GET before this slot opens (inspector.ts:126–151).

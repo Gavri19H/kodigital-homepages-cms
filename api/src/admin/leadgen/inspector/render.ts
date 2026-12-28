@@ -762,7 +762,8 @@ const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Act
   "wait-after-the-button-appears": "Button wait", "count-up-when-shown": "Count up",
   role: "Kind", "shorten-long-text": "More / Less", "values-from-answers": "+ Variable", "parts-inside": "Inside", "show-at-most": "Show up to" };
 const inDrawnWords = (control: CatalogueControl): CatalogueControl => ({ ...control, ...(control.items && { items: control.items.map(inDrawnWords) }),
-  label: DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? partCaptions[control.label] ?? control.label });
+  label: control.label === "Position" && control.options?.some(option => option.label === "Stuck to the bottom")
+    ? "Stick to screen" : DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? partCaptions[control.label] ?? control.label });
 function partTabs(entry: CatalogueEntry, stored: (tab: string) => readonly CatalogueControl[]) {
   const of = (tab: string) => stored(tab).map(inDrawnWords);
   const content = of("Content");

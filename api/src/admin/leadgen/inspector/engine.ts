@@ -1310,6 +1310,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var covering = coveringId(id);
     var binding = session && session === primary && primaryOwner === 'part' && session.bindings[covering];
     if (binding && covering !== id) {
+      if (covering === place[0] + '/animation/how-it-appears' && place[2] === 'keeps-drawing-attention') {
+        return ['props.dyn.motion.loop', 'props.dyn.motion.pulse_s'];
+      }
       return covering === place[0] + '/style/card-colour' && cardColourRows[place[2]] ? [cardColourRows[place[2]]] : [];
     }
     if (!binding || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||

@@ -6,7 +6,7 @@ import type { RoleDef } from "../roles";
 const parts = new Set([...Object.values(PART_LOOK_TYPES), "part-button"]);
 
 export const role: RoleDef = {
-  id: "slot", label: "Part slot", owner: "S2",
+  id: "slot", label: "Place on page", owner: "S2",
   elements: [
     ...Array.from(parts, part => ({ part, selector: ".lg-el" })),
     // Only height reaches the hydration root inside the placement wrapper (r6-m04/height.ts).

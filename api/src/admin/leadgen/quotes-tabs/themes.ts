@@ -62,6 +62,8 @@
 // canvas this file now owns directly is a REAL section through the REAL
 // renderer, chosen from the REAL section library, not a swatch strip.
 
+import { activityName } from "../activity-name";
+import { embedFn } from "../embed-fn";
 import { COLOUR_NAMES } from "../colour-names";
 import { REFUSAL_SNIPPET } from "./refusal";
 import { escapeHtml } from "../../templates/layout";
@@ -1105,6 +1107,7 @@ ${v2 ? "    btn.setAttribute('aria-pressed', String(active));\n" : ""}    btn.ad
     mount.appendChild(btn);
   }
 ${v2 ? `
+  var activityCaption = ${embedFn(activityName)};
   // The filters are drawn anew on every choice: the hand stays on the one it chose.
   function focusFilter(kind) {
     var group = root.querySelector('[data-filter-group="' + kind + '"]');
@@ -1122,7 +1125,7 @@ ${v2 ? `
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', label);
     addPill(bar, kind, '', 'All', chosen === '');
-    values.forEach(function (value) { addPill(bar, kind, value, value, chosen === value.toLowerCase()); });
+    values.forEach(function (value) { addPill(bar, kind, value, kind === 'activity' ? activityCaption(value) : value, chosen === value.toLowerCase()); });
     group.appendChild(name);
     group.appendChild(bar);
     var list = document.createElement('select');
@@ -1220,7 +1223,7 @@ ${v2 ? "        card.setAttribute('aria-pressed', String(chosenSection !== null 
         meta.className = 'lg-lc-meta';
         var chip = document.createElement('span');
         chip.className = 'lg-chip-activity';
-        chip.textContent = (s.activity || '') + ' \\u00b7 ' + (s.vertical || '');
+        chip.textContent = ${v2 ? "activityCaption(s.activity || '')" : "(s.activity || '')"} + ' \\u00b7 ' + (s.vertical || '');
         meta.appendChild(chip);
         card.appendChild(top);
         card.appendChild(meta);
@@ -1808,7 +1811,19 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
       if (!el || !el.getAttribute) { return; }
       var key = el.getAttribute('data-theme-key');
       if (key === null) { return; }
-      // OWNER 2026-08-23 — the px axes are NUMBER inputs, and two things about
+${v2 ? `      // Exact opens the number field without editing either stored key.
+      if (el.parentElement.hasAttribute('data-theme-size')) {
+        var pick = el.parentElement.querySelector('select'), px = el.parentElement.querySelector('input');
+        if (el === pick) {
+          px.hidden = pick.value !== 'exact';
+          if (!px.hidden) { ev.stopPropagation(); px.focus(); return; }
+          if (px.value !== '') {
+            px.value = '';
+            px.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+      }
+` : ""}      // OWNER 2026-08-23 — the px axes are NUMBER inputs, and two things about
       // them differ from every select in this rail:
       //   1. the stored value is a NUMBER. Sending el.value would send the
       //      string "72", which validateTheme refuses by design (it refuses
@@ -2036,10 +2051,18 @@ const COMMON_COLOURS = ["brand_secondary", "accent", "success", "page_background
 function renderThemeSettings(isControl: boolean): string {
   const list = (label: string, key: string, options: string): string =>
     `<label class="lg-set"><span class="form-label">${escapeHtml(label)}</span><select class="form-select" data-theme-key="${escapeHtml(key)}"><option value="">Inherit from base</option>${options}</select></label>`;
-  const size = (label: string, key: string, rangeKey: ThemePxKey): string => {
+  const pixelInput = (label: string, key: string, rangeKey: ThemePxKey, hidden = false): string => {
     const { min, max } = THEME_PX_RANGES[rangeKey];
-    return `<label class="lg-set lg-set-px"><span class="form-label">${escapeHtml(label)}</span><input class="form-input" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" placeholder="Base" data-theme-key="${escapeHtml(key)}" aria-label="${escapeHtml(label)} in pixels" /></label>`;
+    return `<input${hidden ? " hidden" : ""} class="form-input" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" placeholder="Base" data-theme-key="${escapeHtml(key)}" aria-label="${escapeHtml(label)} in pixels" />`;
   };
+  const size = (label: string, key: string, rangeKey: ThemePxKey): string =>
+    `<label class="lg-set lg-set-px"><span class="form-label">${escapeHtml(label)}</span>${pixelInput(label, key, rangeKey)}</label>`;
+  const stepped = (label: string, key: string, options: string, range: ThemePxKey): string =>
+    `<div class="lg-set"><label class="form-label" for="theme-${key}">${escapeHtml(label)}</label>
+      <div data-theme-size style="display:flex;align-items:center;gap:4px;min-width:0">
+        <select id="theme-${key}" class="form-select" style="min-width:0" data-theme-key="${key}"><option value="">Inherit from base</option>${options}<option value="exact">Exact…</option></select>
+        ${pixelInput(label, key + "_px", range, true)}
+      </div></div>`;
   const role = (label: string, key: string): string =>
     `<div class="lg-set"><span class="form-label">${escapeHtml(label)}</span>${renderRoleStrip(key)}</div>`;
   const colour = (r: (typeof ROLE_META)[number]): string => `<div class="lg-set" data-theme-role="${escapeHtml(r.role)}">
@@ -2075,20 +2098,19 @@ function renderThemeSettings(isControl: boolean): string {
     + list("Corners", "scales.radius", enumOptions(THEME_RADIUS_SCALES, { sharp: "Sharp", soft: "Soft", round: "Round" }))
     + list("Shadows", "scales.shadow", enumOptions(THEME_SHADOW_SCALES, { none: "None", low: "Low", mid: "Mid", high: "High" })))}
   ${fold("Buttons", role("Button background", "theme:button_defaults.background_role") + role("Text colour", "theme:button_defaults.text_role")
-    + list("Button corners", "button_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
-    + list("Button height", "button_defaults.min_height", enumOptions(THEME_BUTTON_MIN_HEIGHTS, BUTTON_HEIGHT_LABELS))
+    + stepped("Button corners", "button_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS), "radius_px")
+    + stepped("Button height", "button_defaults.min_height", enumOptions(THEME_BUTTON_MIN_HEIGHTS, BUTTON_HEIGHT_LABELS), "min_height_px")
     + list("Button casing", "button_defaults.casing", enumOptions(["none", "upper"], { none: "As written", upper: "UPPERCASE" }))
-    + pixels + size("Height", "button_defaults.min_height_px", "min_height_px") + size("Padding", "button_defaults.padding_px", "padding_px")
-    + size("Space between", "button_defaults.gap_px", "gap_px") + size("Border thickness", "button_defaults.border_width_px", "border_width_px")
-    + size("Corner radius", "button_defaults.radius_px", "radius_px"))}
+    + pixels + size("Padding", "button_defaults.padding_px", "padding_px")
+    + size("Space between", "button_defaults.gap_px", "gap_px") + size("Border thickness", "button_defaults.border_width_px", "border_width_px"))}
   ${fold("Fields", list("Field height", "field_defaults.min_height", enumOptions(THEME_FIELD_MIN_HEIGHTS, FIELD_HEIGHT_LABELS)))}
   ${fold("Button style", list("Answer layout", "button_defaults.layout", enumOptions(THEME_BUTTON_LAYOUTS, { grid: "Grid (default)", list: "Single-column list", card: "Full-width cards" }))
     + list("Selected style", "button_defaults.selected", enumOptions(THEME_BUTTON_SELECTED_STYLES, { wash: "Soft wash (default)", mark: "Bigger + check badge" })))}
   ${fold("Cards", role("Card background", "theme:card_defaults.background_role") + role("Card border", "theme:card_defaults.border_role")
-    + list("Card corners", "card_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
+    + stepped("Card corners", "card_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS), "radius_px")
     + list("Card shadow", "card_defaults.shadow", enumOptions(THEME_SHADOW_STEPS, THEME_SHADOW_STEP_LABELS))
     + pixels + size("Padding", "card_defaults.padding_px", "padding_px") + size("Margin", "card_defaults.margin_px", "margin_px")
-    + size("Border thickness", "card_defaults.border_width_px", "border_width_px") + size("Corner radius", "card_defaults.radius_px", "radius_px"))}
+    + size("Border thickness", "card_defaults.border_width_px", "border_width_px"))}
   ${fold("Theme presets", `<label class="lg-set"><span class="form-label">Preset</span><select class="form-select" id="lg-theme-preset-select"><option value="" data-lg-preset-ssr="1">Loading presets&#8230;</option></select></label>
     <p class="form-help" id="lg-theme-preset-help"></p>
     <div class="lg-acts"><button type="button" class="btn" id="lg-theme-preset-apply" disabled>Apply</button><button type="button" class="btn" id="lg-theme-ab-this" disabled>Test</button><button type="button" class="btn" id="lg-theme-save-new">Save as new</button></div>

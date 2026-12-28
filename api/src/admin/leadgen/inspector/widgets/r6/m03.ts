@@ -238,6 +238,7 @@ const script = `
     var node = selectedPart();
     var together = inRow(node);
     actionFields(REMOVE).forEach(function (field) {
+      if (field.hidden !== !together) field.hidden = !together;
       var reason = !node ? PLACE.canvas : together ? '' : PLACE.notInRow;
       Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + REMOVE + '"]'), function (button) {
         // As with Adjust position, keep focus when this press disables the action.

@@ -273,20 +273,30 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (node.children) node.children.forEach(visit);
     var dyn = node.props && node.props.dyn;
     var host = hosts.get(node.question_id);
-    if (!dyn || !host) return;
-    var motion = dyn.motion;
-    if (motion) {
+    if (!host) return;
+    var motion = dyn && dyn.motion;
+    var view = doc.defaultView;
+    var look = view && view.getComputedStyle && view.getComputedStyle(host);
+    var loop = look && look.getPropertyValue("--lg-look-motion-loop-effect").trim() || motion && motion.loop;
+    if (motion || loop === "pulse") {
       var animations = [];
-      var delay = Number(motion.delay_s || 0);
-      if (motion.enter === "fade_down") {
+      var delay = Number(motion && motion.delay_s || 0);
+      if (motion && motion.enter === "fade_down") {
         animations.push("studio-layout-down var(--lg-dyn-motion-ms,.4s) ease-out " + delay + "s backwards");
         delay += .4;
       }
-      if (motion.loop === "pulse" && motion.pulse_s) {
-        animations.push("studio-layout-pulse " + Number(motion.pulse_s) + "s ease-in-out " + delay + "s infinite");
+      if (loop === "pulse") {
+        // Scripts are disabled here. Finish pending so the entrance failsafe cannot override the loop.
+        if (host.getAttribute("data-lg-motion") === "pending") {
+          host.setAttribute("data-lg-motion", "done");
+          cleanup.push(function () { host!.setAttribute("data-lg-motion", "pending"); });
+        }
+        var period = motion && motion.pulse_s ? Number(motion.pulse_s) + "s" : "var(--lg-look-motion-loop-duration_ms,1.6s)";
+        animations.push("studio-layout-pulse " + period + " ease-in-out " + delay + "s infinite");
       }
       if (animations.length) style(host, "animation:" + animations.join(","));
     }
+    if (!dyn) return;
     if (dyn.corner) onCorner(host, dyn.corner.at, node.type);
     if (node.type === "Reviews" && dyn.show_as && dyn.show_as.peek && dyn.show_as.start_s) {
       var reviews = Array.from(host.querySelectorAll("[data-lg-review-card]")).filter(function (card) {
