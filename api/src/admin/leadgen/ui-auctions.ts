@@ -80,6 +80,7 @@ import {
   renderRelocatedRulesScript,
   type RelocatedRuleQuote,
 } from "./ui-rules-builder";
+import { confirmCss } from "./studio/messages";
 import type { RuleBuilderField } from "./rule-fields";
 
 // ---------------------------------------------------------------------------
@@ -2149,7 +2150,7 @@ function auctionEditorHtml(
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
-    styles: LG_AUCTIONS_STYLES + (extra.native ? extra.native.styles : ""),
+    styles: LG_AUCTIONS_STYLES + (extra.native ? extra.native.styles + confirmCss + ".studio-confirm>b{overflow-wrap:anywhere}.studio-confirm>p:empty{margin:0 0 12px}" : ""),
     // §13-D5: RULES_BUILDER_SCRIPT (window.lgRulesBuilder, the shared §21.4
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.

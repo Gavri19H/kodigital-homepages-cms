@@ -78,6 +78,8 @@ export const formStyles = `
     & [data-frr-refused] [role=alert]{position:static;width:auto;max-width:none}
   }
 }
+/* T305: the red line above that list keeps its distance to the first card or the table's box, also when it is scrolled into sight. */
+[data-builder][data-builder] #lg-frr-root>#lg-frr-toplevel-error:not([hidden]){margin-bottom:6px!important;scroll-margin-top:8px}
 /* T290: what stands above that list: names 3 above their box, settings 9 apart. Bound to the tab Rules while it is shown: the tab Rule
    beside it has the same fields, and the window #lg-frr-modal lies inside; both keep their look. */
 [data-builder][data-builder] [data-insp-entry="scr-funnel-offer-rules"] [data-insp-tab="Rules"]:not([hidden]){
