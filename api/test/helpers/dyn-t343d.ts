@@ -125,12 +125,28 @@ export function sizes(p: Page): Promise<Sizes> {
     const add = (kind: string, what: string, at: string) => { out[kind]![what] ??= at.replace(/\s+/g, " ").trim().slice(0, 40); };
     const fields = [...root.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=color]):not([type=range]), select, textarea")].filter(drawn) as any[];
     const own = (e: any) => [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").trim();
+    /** The last text line of e's own words before f: the whole line, not its letters and not e's box, which holds f too when e wraps it. */
+    const line = (e: any, f?: any) => { const words = [...e.childNodes].filter((n: any) => n.nodeType === 3 && n.data.trim() && (!f || n.compareDocumentPosition(f) & 4)).pop(); if (!words) return null;
+      const range = root.ownerDocument.createRange(); range.selectNodeContents(words); const r = ([...range.getClientRects()] as any[]).filter(r => r.width > 0).pop(); if (!r) return null;
+      const high = parseFloat(w.getComputedStyle(e).lineHeight) || r.height, mid = r.top + r.height / 2; return { top: mid - high / 2, bottom: mid + high / 2 }; };
     for (const e of [...root.querySelectorAll("label, legend, .form-label")].filter((e: any) => drawn(e) && own(e)) as any[]) { const c = w.getComputedStyle(e); add("names", `${c.fontSize}/${c.fontWeight} ${c.color}`, own(e));
-      const f = fields.find(f => box(f).top >= box(e).bottom - 2 && box(f).top - box(e).bottom < 24 && Math.abs(box(f).left - box(e).left) < 3); const between = f && [...root.querySelectorAll("*")].some((x: any) => drawn(x) && !x.children.length && !e.contains(x) && !x.contains(f) && own(x) && box(x).top >= box(e).bottom - 2 && box(x).bottom <= box(f).top + 2); if (f && !between) add("gap name to box", px(box(f).top - box(e).bottom), own(e)); }
+      // A name that wraps its box is measured to that box, never to the next one; one that wraps a tick or a colour names no box below it.
+      const inside = fields.find(f => e.contains(f)); if (!inside && e.querySelector("input, select, textarea")) continue; const name = line(e, inside); if (!name) continue;
+      const f = [...inside ? [inside] : fields].find(f => box(f).top >= name.bottom - 2 && box(f).top - name.bottom < 24 && Math.abs(box(f).left - box(e).left) < 3); if (!f) continue;
+      const between = [...root.querySelectorAll("*")].some((x: any) => { if (x === e || x === f || !own(x) || !drawn(x)) return false; const l = line(x, f); return !!l && l.top >= name.bottom - 2 && l.bottom <= box(f).top + 2; });
+      if (!between) add("gap name to box", px(box(f).top - name.bottom), own(e)); }
     for (const e of fields) { const c = w.getComputedStyle(e); if (c.borderTopWidth === "0px") continue; add("boxes", `${e.matches("textarea") ? "long" : px(box(e).height)} high, ${c.fontSize}, corner ${c.borderRadius}, line ${c.borderTopColor}`, e.labels?.[0]?.innerText || e.getAttribute("aria-label") || e.placeholder || e.tagName); }
     const folds = [...root.querySelectorAll("details > summary")].filter(drawn) as any[];
     folds.forEach((e, i) => { const c = w.getComputedStyle(e); add("folds", `${px(box(e).height)} high, ${c.fontSize}/${c.fontWeight}`, e.innerText); const n = folds[i + 1]; if (n && !e.parentElement.open && e.parentElement.parentElement === n.parentElement.parentElement && e.parentElement.nextElementSibling === n.parentElement) add("gap fold to fold", px(box(n).top - box(e).bottom), e.innerText); });
     return out; });
+}
+/** Plant: the first name that wraps its box gets a gap of so many px (none there: one is put in). Gives the name. */
+export function wrappedGap(p: Page, gap: number): Promise<string> {
+  return area(p).evaluate((root: any, gap: number) => { const text = (e: any) => [...e.childNodes].find((n: any) => n.nodeType === 3 && n.data.trim()), field = (e: any) => e.querySelector("input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=color]):not([type=range]), select, textarea");
+    let e = [...root.querySelectorAll("label")].find((e: any) => text(e) && field(e) && field(e).checkVisibility() && field(e).getBoundingClientRect().height > 1) as any;
+    if (!e) { e = root.ownerDocument.createElement("label"); e.append("Planted name", root.ownerDocument.createElement("input")); root.prepend(e); }
+    const f = field(e); text(e).after(f); for (const [k, v] of [["display", "block"], ["padding", "0"]]) e.style.setProperty(k, v, "important"); for (const [k, v] of [["display", "block"], ["position", "static"], ["margin", `${gap}px 0 0`]]) f.style.setProperty(k, v, "important");
+    return [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").replace(/\s+/g, " ").trim().slice(0, 40); }, gap);
 }
 /** What stands in none of the finished panels: both numbers. Gaps may differ by 1 px. */
 export function sizeFaults(where: string, saw: Sizes, good: Sizes): string[] {
