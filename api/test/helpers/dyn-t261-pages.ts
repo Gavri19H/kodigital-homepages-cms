@@ -119,7 +119,7 @@ export class Pages extends Spot {
 
 /** What stands open: the page's own tabs, the picked ones, its name, and the kinds that must be found there. */
 export type State = { name: string; own: string[]; picked: string[]; need: string[]; topSave?: boolean; window?: boolean; long?: boolean; apart?: boolean };
-const SPLIT_TABS = ["Offers and shares", "Rules", "Try a visitor", "Used by"], RULE_TABS = ["Auction", "Offer rules", "Rules", "Rule"];
+const SPLIT_TABS = ["Offers and shares", "Rules", "Try a visitor", "Used by"], RULE_TABS = ["Auction", "Offer rules"];
 const split = (tab: string, need: string[], more: Partial<State> = {}): State =>
   ({ name: LONG_AUCTION, own: SPLIT_TABS, picked: ["Auction", tab], need: ["tab", "back", "name", ...need], topSave: true, long: true, ...more });
 const rules = (picked: string[], need: string[], more: Partial<State> = {}): State =>
@@ -131,10 +131,9 @@ export const STATE = {
   "SPLIT RULES": split("Rules", ["card", "box", "condition box", "button", "remove", "label"], { apart: true }),
   "SPLIT TRY": split("Try a visitor", ["card", "box", "button", "label"]),
   "SPLIT USED": split("Used by", ["card"]),
-  "RULES": rules(["Offer rules", "Rules"], TABLE, { topSave: true }),
-  "EDIT": rules(["Offer rules", "Rules"], [...TABLE, "card"], { window: true }),
-  "EDIT CONDITION": rules(["Offer rules", "Rules"], [...TABLE, "card", "condition box"], { window: true, apart: true }),
-  "RULE": rules(["Offer rules", "Rule"], ["card", "box", "button", "label"]),
+  "RULES": rules(["Offer rules"], TABLE, { topSave: true }),
+  "EDIT": rules(["Offer rules"], [...TABLE, "card"], { window: true }),
+  "EDIT CONDITION": rules(["Offer rules"], [...TABLE, "card", "condition box"], { window: true, apart: true }),
   "AUCTION": rules([], ["button", "label"], { own: ["Auction", "Offer rules"], picked: ["Auction", "own Auction"] }),
 };
 export type Miss = { kind: string; who: string; measure: string; saw: string; wanted: string };

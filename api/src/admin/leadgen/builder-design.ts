@@ -949,6 +949,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] .p16 dd{margin:0;overflow-wrap:anywhere;font-size:12px}
 [data-builder] .p16 .p16-destination>div:first-child dd{font-weight:700}
 [data-builder] .p16 :is(a:not(.studio-tab),button){font-size:12px;font-weight:600;color:var(--a-navy)}
+[data-builder] .p16 a:not(.studio-tab,.btn){color:#2A5D93}
+[data-builder] [data-insp-entry="scr-funnel-offer-rules"] .p16{overflow:visible;overflow-wrap:anywhere}
 [data-builder] .p16 button.btn-primary{color:#fff}
 [data-builder] .p16 nav.table-actions a{color:var(--a-muted);padding:4px 8px;border-radius:999px;background:var(--a-tint)}
 [data-builder] .p16 :is(.p16-error,[aria-invalid=true]){color:#A3302A}
