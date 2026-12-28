@@ -57,7 +57,7 @@ function block(selector: string, owns: readonly string[], first: string, ...othe
 // (ui-payload-builder.ts:1927,4884). Only the editable tree belongs to these islands.
 const children = ["schema_json.root.children"];
 
-function offerColumn(path: keyof LeadgenOfferRow, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "seed"> = {}): ScalarBinding {
+function offerColumn(path: keyof LeadgenOfferRow, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "price" | "seed"> = {}): ScalarBinding {
   // FULL-FJ (C-22): the lead offer row is its own record (GET/PATCH /offers/:id, owner "lead-offer").
   return { kind: "scalar", owner: "lead-offer", path, key: "existing:leadgen_offers." + path, ...options };
 }
@@ -97,7 +97,7 @@ const offerFields = {
   [facebook("Fixed value per click")]: offerColumn("clickout_meta_value", { absentOption: "", number: { min: 0.01, step: 0.01 } }),
   [facebook("Facebook test event code")]: offerColumn("clickout_meta_test_event_code"),
   // Static bid value, Static bid currency, Static order, Banner URL template, Static fallback banner URL (db-types.ts:208–212).
-  [card("Fixed price (bid)")]: offerColumn("static_bid_value", { absentOption: "", number: { min: 0.01, step: 0.01 } }),
+  [card("Fixed price (bid)")]: offerColumn("static_bid_value", { absentOption: "", number: { min: 0.01, step: 0.01 }, price: true }),
   // The four currency choices are in a catalogue note. Use the existing BID_CURRENCIES picker.
   ...block("#lg-edit-bid-currency", ["static_bid_currency"], card("Price currency")),
   [card("Order among fixed-price offers")]: offerColumn("static_order", { absentOption: "", number: { step: 1 } }),
