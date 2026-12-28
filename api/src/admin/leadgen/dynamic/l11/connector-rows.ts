@@ -1,3 +1,5 @@
+import { ENGINE_REFUSAL_SCRIPT } from "../../looks-move/engine-way";
+
 // The newer editor's Connections page: one line per connection, opened in its place. connectors-ui.ts puts these
 // pieces where the older editor has its cards and dialogs; the area, keys, discarding and Save around them are shared.
 
@@ -1080,7 +1082,16 @@ export const ROWS_SENDS = String.raw`
 
 // The three ends of a save and the line of every known refusal. No word of the server is shown.
 export const ROWS_WORDS = String.raw`
+${ENGINE_REFUSAL_SCRIPT}
   var notSaved = 'Not saved. Try again.';
+  var planRefusals = {
+    secret_answer: 'This answer is private, so pick another.',
+    ga_ep_prefix: 'Remove the ep. prefix.',
+    ga_tid_missing: 'Set the measurement ID in ‘tid’.',
+    invalid_frequency: 'Check this rule.',
+    invalid_action: 'Check this action.',
+    field_count: 'Keep at most 40 fields.'
+  };
   var unsure = 'Save not confirmed. Try again.';
   var otherWindow = 'Changed in another window. Copy your change, reload, then save again.';
   var refusals = {
@@ -1125,8 +1136,15 @@ export const ROWS_WORDS = String.raw`
     var item = at && (sent[at[1]] || [])[at[2]];
     if (!item) return text;
     if (text !== notSaved) text = lineOf(first.code, item);
-    if (at[1] === 'plan' && !onPlan()) return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': check its fields.';
-    if (at[1] === 'plan') return issuesText(issues.filter(function (issue) { return /^plan/.test(issue.path || ''); }), sent);
+    if (at[1] === 'plan') {
+      if (!Object.prototype.hasOwnProperty.call(planRefusals, first.code)) return plainRefusal(notSaved);
+      if (!onPlan()) return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': check its fields.';
+      var path = /\.cells\[(\d+)\](?:\.fields\[(\d+)\])?/.exec(first.path);
+      var cell = path && item.cells[path[1]];
+      var words = planRefusals[first.code];
+      if (cell && save.refusedCell && save.refusedCell(item.moment, cell, path[2], first.code, words)) return 'Unsaved changes';
+      return plainRefusal(words);
+    }
     if (onPlan()) return item.name + ': ' + text;
     if (openId !== item.id) {
       // Another line was opened meanwhile: it stays, and the words name the refused one.
@@ -1163,10 +1181,10 @@ export const ROWS_WORDS = String.raw`
   }
   function saveEnd(response, submitted) {
     if (ended(response) === 'unsure') throw new Error();
-    if (response.status === 409) return 'Not saved. Move this funnel to the new engine first.';
     if (response.status === 412) return plainRefusal(otherWindow);
     if (response.status === 404) return plainRefusal('Check the funnel.');
     return response.json().catch(function () { return {}; }).then(function (result) {
+      if (response.status === 409) return plainRefusal(engineRefusal(result) || notSaved);
       var issues = result && Array.isArray(result.issues) ? result.issues : [];
       return issues.length ? refusalText(issues, submitted) : plainRefusal(notSaved);
     });

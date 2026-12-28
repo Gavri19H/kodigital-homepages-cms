@@ -624,8 +624,10 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder] #lg-quote-editor [data-preview-stage] iframe{box-sizing:content-box;flex:none;width:390px;margin:14px 0;border:9px solid #141B2B;border-radius:34px;background:#fff}
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-editor-head>#lg-quote-error{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
+[data-builder] #lg-quote-editor #lg-quote-error [data-panel-warning=true],
 [data-builder] #lg-quote-editor>#lg-quote-error[data-panel-warning=true]{color:#8A5A00}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
+[data-builder] .lg-board-inline-err [data-engine-way]{max-width:100%;white-space:normal}
 /* 'Save allocations' says its line with the shares. */
 [data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:-2px 0 0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
 @media (max-width:560px){[data-builder] #lg-quote-editor [data-ab-shares-line]{order:0}}
@@ -1665,6 +1667,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & [data-check-toggle]{flex:none;min-height:0;margin:0 0 0 auto;padding:0;border:0;background:none;color:#2A5D93;font:600 11.5px/31px var(--a-font);white-space:nowrap;cursor:pointer}
   & [data-check-toggle]:hover{text-decoration:underline;box-shadow:none}
   & #lg-publish-status{flex:none;width:auto;margin:0 0 0 auto}
+  & [data-status-line]{flex:0 0 100%;margin:0;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
   & #lg-publish-status>button{flex:none;width:auto;min-height:0;margin:0;padding:4px 12px}
 }
 [data-builder] #lg-quote-editor #lg-preflight-panel[data-check-list]{
@@ -1945,6 +1948,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l11-cell-body] button:not([data-insp-form] button):not([data-l11-add-field]){font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border-radius:7px}
   & [data-l11-variable] [data-dyn-var-target]{margin-top:3px;min-height:31px}
   & [data-l11-cell-field]{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  & [data-l11-cell-field]>[data-l11-cell-status]{grid-column:1/-1}
   & [data-l11-cell-field]+[data-l11-cell-field]{margin-top:8px}
   & [data-l11-cell-field]>details{grid-column:1/3}
   & [data-l11-cell-field]>details[open]{grid-column:1/-1}

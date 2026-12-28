@@ -29,6 +29,9 @@ const newOfferCheck = String.raw`
   }
   // The server's words for a price and for a list's coupon name no box: refusedBox() puts its name before these.
   function namedIssue(target, path, message) {
+    if (/^products\[\d+\]\.interval(?:\.(?:unit|count))?$/.test(path)) {
+      return { target: target, message: 'Choose 4 weeks, 1 week then 4, or 12 weeks then 4.', inlineOnly: true };
+    }
     var says = /_cents$/.test(path) ? 'enter a price like 1299.00' : /^price_lists.*\.provider_ref$/.test(path) ? 'fill this in' : '';
     if (target && says) {
       target.setCustomValidity(says);
@@ -792,7 +795,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
         summary.push(issue.message);
         return;
       }
-      if (issues.length === 1) summary.push(issue.message);
+      if (issues.length === 1${newOffer ? " && !issue.inlineOnly" : ""}) summary.push(issue.message);
       var noteId = target.getAttribute('aria-errormessage');
       var note = noteId && document.getElementById(noteId);
       var isControl = /^(INPUT|SELECT|BUTTON)$/.test(target.tagName);
@@ -874,7 +877,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     }
     fields.disabled = true;
     status.textContent = archive ? 'Archiving...' : duplicate ? 'Duplicating...' : 'Saving...';
-    var retry = 'Could not ' + action + ' the offer. Try again.';
+    var retry = ${newOffer ? "'Save not confirmed. Try again.'" : "'Could not ' + action + ' the offer. Try again.'"};
     return fetch(url, options).then(function (response) {
       return response.json().then(function (saved) {
         if (!response.ok) {
@@ -887,7 +890,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
               return ${newOffer ? "namedIssue(targets[path], path, issue.message)" : "{ target: targets[path], message: issue.message }"};
             }));${newOffer ? "\n            focusRefused();" : ""}
           } else {
-            showIssues([{ message: saved.error || retry }]);
+            showIssues([{ message: ${newOffer ? "response.status >= 500 ? 'Save not confirmed. Try again.' : 'Not saved. Try again.'" : "saved.error || retry"} }]);
           }
           return status.textContent;
         }
