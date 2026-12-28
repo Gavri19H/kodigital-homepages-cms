@@ -469,6 +469,21 @@ const leadOfferReading = String.raw`
   }());
 `;
 
+// The settings of the tab Card before its fold, in short words. The older editor and New lead offer keep their own.
+const leadOfferCard = String.raw`
+  (function () {
+    var card = host.querySelector('[data-insp-tab="Card"]');
+    if (!card) return;
+    function word(selector, text) { var node = card.querySelector(selector); if (node) node.textContent = text; }
+    var order = '[data-insp-control="scr-lead-offer/card/order-among-fixed-price-offers"]';
+    word(order + ' .form-label', 'Fixed-price order');
+    var box = card.querySelector(order + ' [data-insp-input]');
+    if (box) box.setAttribute('aria-label', 'Fixed-price order');
+    word('#lg-link-values-label', 'Link values');
+    word('[aria-controls="lg-link-reply-values"]', 'From last reply ›');
+  }());
+`;
+
 const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
   function leadPrice(control, storedId, noteId) {
     var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
@@ -794,7 +809,7 @@ function nativeAfterHostScript(page: NativePage): string {
   // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
   var ownStatus = document.getElementById('l8-offer-status');
   var hostStatus = document.querySelector('[data-insp-host-status]');
-  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferReading : ""}
+  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferReading + leadOfferCard : ""}
   if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
       // Only Duplicate and Archive still publish through the hidden status.
