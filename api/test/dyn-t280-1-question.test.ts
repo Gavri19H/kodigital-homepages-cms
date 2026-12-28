@@ -5,7 +5,7 @@ import { open, set, shown, tab, words } from "./helpers/dyn-t234-rig";
 import { check, settle, toTop } from "./helpers/dyn-t252-pieces";
 import { browserWords, run } from "./helpers/dyn-t260";
 import {
-  ASK_FAULTS, EMPTY_FAULTS, FAINT, LINE10, LINE9, NEWID, NOID, NOT_HERE, RULES, TWICE, askDesign, askWords, at, east, emptyDesign, emptyWords, findings, plantAll, pressAsk, pressSave, print, startTrial, step, view,
+  ASK_FAULTS, EMPTY_FAULTS, FAINT, LINE9, NEWID, NOID, NOT_HERE, RULES, TWICE, askDesign, askWords, at, east, emptyDesign, emptyWords, findings, plantAll, pressAsk, pressSave, print, startTrial, step, view,
   type Finding, type Trial, type View,
 } from "./helpers/dyn-t280";
 
@@ -42,14 +42,14 @@ async function firstSave(t: Trial) {
 }
 async function row2(t: Trial) {
   const p = t.r.page; await firstSave(t); await set(p, "East", { address: "last", id: "" }); await pressSave(t);
-  await step(t, "second ASK", (v, sent) => [...says(askWords(v, [at("last"), NOID, LINE9, LINE10])), ...nothing(sent), ...isStored(t, "On next G-OLD")]);
+  await step(t, "second ASK", (v, sent) => [...says(askWords(v, [at("last"), NOID, LINE9])), ...nothing(sent), ...isStored(t, "On next G-OLD")]);
   await pressAsk(t, "publish", true);
   await step(t, "Publish anyway twice at once", (v, sent) => [...(v.card ? ["the question still stands"] : []), ...(sent.length === 1 && sent[0]!.method === "PUT" && sent[0]!.status === 200 ? [] : [`not one write: ${N(sent).slice(0, 500)}`]), ...isStored(t, "On last no ID")]);
   await t.r.reload(); await step(t, "after the reload", async (_, sent) => [...await row(t, { on: true, address: "last", id: "" }), ...nothing(sent), ...isStored(t, "On last no ID")]);
 }
 
 // ---- THE DESIGN
-const FULL = [at("last"), NEWID, LINE9, LINE10];
+const FULL = [at("last"), NEWID, LINE9];
 const top = (t: Trial) => toTop(t.r.page.locator('[data-panel="activation"]:visible').first());
 const photo = async (t: Trial, name: string) => { await top(t); await picture(t.r.page, name).catch(e => { t.faults.push(`picture ${name}: ${String(e).slice(0, 300)}`); }); };
 /** The question at its fullest: new address, new ID, the lines of 9 and 10. */
