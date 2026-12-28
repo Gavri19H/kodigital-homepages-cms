@@ -6249,7 +6249,7 @@ function withOwnWidth(node: DynamicComponentNode, html: string): string {
   if (width === undefined || width === "100%") return html;
   // Alignment places the part itself. A Text's Alignment is its lines' (textLookField), and a Picture has its own renderer.
   const align = /^(QuestionHeadline|Subheadline|NumberRangeQuestion)$/.test(leaf.type) ? leaf.layout?.align : undefined;
-  const css = `max-width:${width};margin-inline:${align === "start" ? "0 auto" : align === "end" ? "auto 0" : "auto"}`;
+  const css = `max-width:${width};margin-inline:${align === "start" ? "auto 0" : align === "end" ? "0 auto" : "auto"}`;
   return html.replace(/<[a-z][^<>]* data-component-type="[^"]+"[^<>]*>/, tag => / style="/.test(tag)
     ? tag.replace(/ style="([^"]*)"/, (_all, current: string) => ` style="${mergePartAttr("style", current, css)}"`)
     : tag.slice(0, -1) + ` style="${css}">`);
