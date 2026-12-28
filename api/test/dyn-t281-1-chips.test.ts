@@ -84,8 +84,8 @@ interface Stage { w: World; h: Here; ask: Ask; wr: Wire; before: Version[] }
 /* ---------- the lines ---------- */
 type Step = [what: "pick" | "chip" | "type" | "here" | "reload" | "READ" | "TOP", words?: string];
 type Value = string | string[];
-/** `way` = the price stored at the start; `has` = what the box holds in the store; `stored` and `visitor` = what is wanted, letter for letter from the order. */
-interface Line { id: string; way: "static" | "response"; field: string; has?: Value; steps: Step[]; stored: Value; visitor: unknown[] }
+/** `way` = the price stored at the start; `has` = what the box holds in the store; `stored` and `visitor` = what is wanted, letter for letter from the order; `versions` = how many new versions the whole line brings, said where it saves more than once and that matters. */
+interface Line { id: string; way: "static" | "response"; field: string; has?: Value; steps: Step[]; stored: Value; visitor: unknown[]; versions?: number }
 const click = (id: string, way: Line["way"], has: Value | undefined, steps: Step[], stored: Value, visitor: unknown[]): Line => ({ id, way, field: "click_url", has, steps, stored, visitor });
 const line = (field: string, id: string, has: Value | undefined, steps: Step[], stored: Value, visitor: unknown[]): Line => ({ id, way: "static", field, has, steps, stored, visitor });
 const asks: Step = ["pick", ASKS], fixed: Step = ["pick", FIXED], url: Step = ["chip", URL_], READ: Step = ["READ"], TOP: Step = ["TOP"], TWO = [GO, "url"], TWO2 = [GO2, "url"], BOTH = ["https://a.co", "https://b.co"];
@@ -109,7 +109,9 @@ const ROWS: Record<string, Line[]> = {
     click("B9", "static", GO, [url, asks, TOP], ["url", GO], BOTH),
     click("B10", "static", REPLY, [asks, TOP], "url", BOTH),
     click("A1", "static", undefined, [["type", `${GO}?a=1,2`], READ], `${GO}?a=1,2`, [`${GO}?a=1,2`]),
-    line("headline", "A7", ["Based on your answers", "the best for you is:"], [["type", "Based on your answers now, the best for you is:"], READ], "Based on your answers now, the best for you is:", ["Based on your answers now, the best for you is:"])],
+    line("headline", "A7", ["Based on your answers", "the best for you is:"], [["type", "Based on your answers now, the best for you is:"], READ], "Based on your answers now, the best for you is:", ["Based on your answers now, the best for you is:"]),
+    // Halves found in the store: taken out, saved and typed again, they are text like any other.
+    { ...line("headline", "H1", ["Fast", "easy"], [["type", "Fast"], READ, ["type", "Fast, easy"], READ], "Fast, easy", ["Fast, easy"]), versions: 2 }],
 };
 /** The whole reading of a line, its own box holding `value` (undefined = the box is empty). */
 function whole(l: Line, value: Value | undefined): Obj {
@@ -121,11 +123,13 @@ function visitor(s: Stage, field: string): unknown[] {
   const now = stored(s), all = offer(s.w).bid === "response" ? parseProviderResponse(now, CARDS) : parseStaticBidProviderResponse(now, CARDS, { carrier_key: "k", carrier_key_source: "slug", bid: 9 } as never);
   return all.carriers.map(x => (x as unknown as Obj)[field] ?? null);
 }
-/** The comparison of a line: its own box and the visitor, then the whole reading and that exactly one new version came. */
-function against(s: Stage, before: Version[], l: Line): { got: unknown; seen: unknown[]; bad: string[] } {
+/** The comparison of a line: its own box and the visitor, then the whole reading and that exactly one new version came by the last save; since `begun` (the line's start) as many as the line says. */
+function against(s: Stage, before: Version[], l: Line, begun = before): { got: unknown; seen: unknown[]; bad: string[] } {
   const got = stored(s).fields?.[l.field] ?? null, seen = visitor(s, l.field), bad: string[] = [];
   if (N(got) !== N(l.stored)) bad.push(`stored ${N(l.stored)}`); if (N(seen) !== N(l.visitor)) bad.push(`visitor ${N(l.visitor)}`);
-  const more = judge(s.w, before, whole(l, l.stored)).filter(b => N(got) === N(l.stored) || !b.startsWith("stored ")); return { got, seen, bad: [...bad, ...more] };
+  const more = judge(s.w, before, whole(l, l.stored)).filter(b => N(got) === N(l.stored) || !b.startsWith("stored "));
+  const last = begun.at(-1)?.v ?? 0, came = readings(s.w).filter(v => v.v > last).length; if (l.versions !== undefined && came !== l.versions) more.push(`${came} new versions in the whole line, not ${l.versions}`);
+  return { got, seen, bad: [...bad, ...more] };
 }
 
 /* ---------- the picture: T276's own way ---------- */
@@ -154,9 +158,9 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   const onTop = async (c: Case, s: Stage, what: string): Promise<Version[]> => { const before = readings(s.w), from = s.wr.of("version").length, said = await top(s.h, s.wr);
     c.ok(`${what} TOP stored and the page loaded anew`, /version 201.*; page loaded anew$/.test(said), said); c.is(`${what} POSTs of a version by TOP`, s.wr.of("version").length - from, 1); return before; };
 
-  /** The line's start in the store, its presses in order; gives the versions from before the last save. */
-  async function press(c: Case, s: Stage, l: Line): Promise<Version[]> {
-    const p = s.h.p, field = l.field as Field; let before = readings(s.w);
+  /** The line's start in the store, its presses in order; gives the versions from before the last save and from the line's start. */
+  async function press(c: Case, s: Stage, l: Line): Promise<{ before: Version[]; begun: Version[] }> {
+    const p = s.h.p, field = l.field as Field, begun = readings(s.w); let before = begun;
     writeReading(s.w, whole(l, l.has)); s.w.kit.database.prepare("UPDATE leadgen_offers SET calls_provider_api = 1, bid_source = ?, static_bid_value = 9 WHERE public_id = ?").run(l.way, s.w.id);
     await s.h.reload(); await openAll(p);
     const leaf = l.steps.find(x => x[0] === "chip")?.[1]; if (leaf && !await p.evaluate(chipsJs(leaf, field))) c.note(`${l.id}, sample reply: ${await sample(s, CARDS, leaf)}`);
@@ -169,14 +173,14 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
       else if (what === "reload") { await s.h.reload(); await openAll(p); }
       else before = what === "READ" ? await save(c, s, l.id) : await onTop(c, s, l.id);
     }
-    return before;
+    return { before, begun };
   }
 
   // One wrong or stopped line doesn't stop the others: each prints its own line, the row is red at its end.
   if (width === 1280) for (const [name, lines] of Object.entries(ROWS)) row(name, "static", async (c, s) => {
     for (const l of lines) {
       const from = Date.now(); let bad: string[], got: unknown = null, seen: unknown = null;
-      try { ({ got, seen, bad } = against(s, await press(c, s, l), l)); } catch (e) { bad = [`stopped: ${String((e as Error).message).split("\n")[0]!.slice(0, 600)}`]; }
+      try { const { before, begun } = await press(c, s, l); ({ got, seen, bad } = against(s, before, l, begun)); } catch (e) { bad = [`stopped: ${String((e as Error).message).split("\n")[0]!.slice(0, 600)}`]; }
       console.log(`T281 | ${l.id} | stored ${N(got)} | visitor ${N(seen)} | ${bad.length ? `WRONG: wanted ${bad.join("; ")}` : "ok"}`);
       c.ok(l.id, !bad.length, bad); c.note(`${l.id}: ${Math.round((Date.now() - from) / 1000)} s`);
     }
