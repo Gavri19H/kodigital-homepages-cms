@@ -67,35 +67,35 @@ body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primar
 body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
-/* The section editor's value window. Its own style sheet (var-picker.ts) comes later on the page, so each rule names the body too. */
-body:has([data-builder-studio])>#lg-dyn-var-picker{background:white;border:1px solid #D6DDE8;border-radius:9px}
+/* The section and funnel editors' value window. Its own style sheet (var-picker.ts) comes later on the page, so each rule names the body too. */
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker{background:white;border:1px solid #D6DDE8;border-radius:9px}
 /* Only the list scrolls. Every part has its own row, so a missing note, line or Preview moves nothing. */
-body:has([data-builder-studio])>#lg-dyn-var-picker{grid-template-rows:repeat(4,auto) minmax(0,1fr) auto}
-body:has([data-builder-studio])>#lg-dyn-var-picker>input{grid-row:2}
-body:has([data-builder-studio])>#lg-dyn-var-picker>[data-dyn-var-note]{grid-row:3}
-body:has([data-builder-studio])>#lg-dyn-var-picker>p[role]{grid-row:4}
-body:has([data-builder-studio])>#lg-dyn-var-picker>[data-dyn-var-list]{grid-row:5;overflow-y:auto}
-body:has([data-builder-studio])>#lg-dyn-var-picker>[data-dyn-var-list]:not(:empty){margin-top:6px}
-body:has([data-builder-studio])>#lg-dyn-var-picker>[data-dyn-var-dialog-preview]{grid-row:6}
-body:has([data-builder-studio])>#lg-dyn-var-picker h2{font:700 13px/1.45 var(--a-font)}
-body:has([data-builder-studio])>#lg-dyn-var-picker button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px}
-body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--a-navy)}
-body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-list] button:has(.var-screen){display:flex}
-body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-list] button:hover{background:var(--a-tint)}
-body:has([data-builder-studio])>#lg-dyn-var-picker button>span{min-width:40px;overflow:hidden;text-overflow:ellipsis}
-body:has([data-builder-studio])>#lg-dyn-var-picker .var-screen{flex-shrink:1000;font-size:11.5px;font-weight:400}
-body:has([data-builder-studio])>#lg-dyn-var-picker fieldset{margin-top:10px}
-body:has([data-builder-studio])>#lg-dyn-var-picker fieldset:first-child{margin-top:4px}
-body:has([data-builder-studio])>#lg-dyn-var-picker legend{font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase;color:var(--a-faint)}
-body:has([data-builder-studio])>#lg-dyn-var-picker :is(input,select){font:400 11.5px/1.45 var(--a-font);padding:6px 8px;color:var(--a-ink);background-color:white;border:1px solid #E1E6EE;border-radius:7px;box-shadow:none}
-body:has([data-builder-studio])>#lg-dyn-var-picker select{margin-top:3px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--a-faint) 50%),linear-gradient(135deg,var(--a-faint) 50%,transparent 50%);
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker{grid-template-rows:repeat(4,auto) minmax(0,1fr) auto}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker>input{grid-row:2}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker>[data-dyn-var-note]{grid-row:3}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker>p[role]{grid-row:4}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker>[data-dyn-var-list]{grid-row:5;overflow-y:auto}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker>[data-dyn-var-list]:not(:empty){margin-top:6px}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker>[data-dyn-var-dialog-preview]{grid-row:6}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker h2{font:700 13px/1.45 var(--a-font)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--a-navy)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-list] button:has(.var-screen){display:flex}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-list] button:hover{background:var(--a-tint)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker button>span{min-width:40px;overflow:hidden;text-overflow:ellipsis}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker .var-screen{flex-shrink:1000;font-size:11.5px;font-weight:400}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker fieldset{margin-top:10px}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker fieldset:first-child{margin-top:4px}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker legend{font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase;color:var(--a-faint)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker :is(input,select){font:400 11.5px/1.45 var(--a-font);padding:6px 8px;color:var(--a-ink);background-color:white;border:1px solid #E1E6EE;border-radius:7px;box-shadow:none}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker select{margin-top:3px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--a-faint) 50%),linear-gradient(135deg,var(--a-faint) 50%,transparent 50%);
   background-position:calc(100% - 12px) 50%,calc(100% - 8px) 50%;background-repeat:no-repeat;background-size:4px 4px;padding-right:24px;text-overflow:ellipsis}
-body:has([data-builder-studio])>#lg-dyn-var-picker :focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px}
-body:has([data-builder-studio])>#lg-dyn-var-picker p{font-size:11.5px}
-body:has([data-builder-studio])>#lg-dyn-var-picker :is(p[role=alert],[data-sample-error]:not([hidden])){display:block;margin:4px 0 0;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
-body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview]{margin-top:10px;font:400 11.5px/1.45 var(--a-font)}
-body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview] :is(strong,label,div:has(>output)){margin:4px 0 0;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
-body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker :focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker p{font-size:11.5px}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker :is(p[role=alert],[data-sample-error]:not([hidden])){display:block;margin:4px 0 0;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-preview]{margin-top:10px;font:400 11.5px/1.45 var(--a-font)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-preview] :is(strong,label,div:has(>output)){margin:4px 0 0;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
 [data-builder] [hidden],[data-builder] .lg-hidden{display:none!important}
 /* The ring of the keyboard: the colour of the control's own words, 1px in from its edge. :focus-visible is repeated only for strength. */
 [data-builder] :is(:focus-visible:not(input,select,textarea,[role=switch]),label:has(>input[type=radio]:focus-visible:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid currentColor;outline-offset:-3px!important}
@@ -1292,6 +1292,13 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status][data-l11-refused]{order:0;flex:0 1 auto;margin:0!important;padding:0}
 /* On a phone Save settings keeps its place and its refusal stands under it. */
 @media(max-width:640px){
+  /* Keep the normal 82px header and 12px bottom clearance. Only the
+     scrolling table gives way as either Save grows to fit its message. */
+  [data-builder] #lg-quote-editor .lg-qpanel.active[data-fo-hosting=scr-event-plan]:has([data-l11-refused]){
+    display:flex;flex-direction:column;max-height:calc(100dvh - 94px);
+    & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;min-height:0}
+    & .builder-head{flex-shrink:0}
+  }
   [data-builder] #lg-quote-editor .lg-insp-host-save:has([data-l11-refused]){display:contents}
   [data-builder] #lg-quote-editor .lg-insp-host-save>p:has([data-l11-refused]){order:1;flex:1 0 100%;text-align:right}
 }
@@ -1705,7 +1712,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & .plan-tools .studio-segmented{display:flex;width:min(280px,100%);min-width:0}
   & [data-l11-open-copy]{margin-left:auto;flex:none}
   & [data-insp-form=joined]{border-color:var(--a-line)}
-  & [data-insp-form=joined]>button{font:600 10.5px var(--a-font);padding:5px 4px;border:0;border-radius:0;background:white;color:var(--a-navy)}
+  & [data-insp-form=joined]>button{font:600 10.5px var(--a-font);padding:5px 4px;border:0;border-radius:0;background:white;color:var(--a-muted)}
   & [data-insp-form=joined]>button[aria-pressed=true]{background:var(--a-navy);color:white}
   & p:empty,& .tbl [role=img]:not(:has(+span)){display:none}
   & >.table-wrapper{container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
@@ -1762,7 +1769,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l11-cell-body] details>summary{margin:0}
   & [data-l11-cell-body] details[open]>summary+*{margin-top:9px}
   & [data-l11-cell-body] label>input[type=checkbox]{order:1;margin:0}
-  & [data-l11-cell-body] [data-l11-variable] .badge{display:inline-block;background:#EFEAFF;color:#5B3FD6;margin:4px 4px 0 0}
+  & [data-l11-cell-body] [data-l11-variable] .badge{display:inline-block;font:600 10.5px/1.45 var(--a-font);max-width:calc(100% - 4px);white-space:normal;overflow-wrap:anywhere;background:#EFEAFF;color:#5B3FD6;margin:4px 4px 0 0}
   & [data-l11-variable] [data-dyn-var-clear]{margin-right:-4px}
   & [data-l11-cell-body] [data-l11-add-field]{justify-self:start;color:#2A5D93;border:0;padding:3px 0;background:none}
   & [data-l11-cell-body]>.table-actions{justify-content:flex-end}

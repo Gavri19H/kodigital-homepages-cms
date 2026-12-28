@@ -59,8 +59,8 @@ export const ROWS_LIST = String.raw`
   var openNew;
   var keyNames = new Map();
   var checkKeys = false;
-  var unconfirmed = false;
-  var lostFields = new Set(); // field Saves without a proven answer
+  var unconfirmed; // Exact body and version of the unanswered area PUT
+  var lostFields = new Map(); // field Saves without a proven answer: what each may have stored
   var saving; // the page's Save, while it runs
   var offerState;
   function onPlan() {
@@ -572,6 +572,28 @@ export const ROWS_EDIT = String.raw`
     load();
   }
 
+  function matchTag(value) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value))).then(function (hash) {
+      return '"' + Array.from(new Uint8Array(hash), function (byte) { return ('0' + byte.toString(16)).slice(-2); }).join('') + '"';
+    });
+  }
+  // Every version that may stand on the server: each unanswered field as it was, or as one of its Saves left it.
+  function possibleTags() {
+    var versions = [JSON.stringify(savedArea)];
+    lostFields.forEach(function (stores) {
+      var before = versions;
+      stores.forEach(function (store) {
+        versions = versions.concat(before.map(function (text) {
+          var version = JSON.parse(text);
+          store(version);
+          return JSON.stringify(version);
+        }));
+      });
+      // At most 64. One left out is refused like another window's change, never overwritten.
+      versions = Array.from(new Set(versions)).slice(0, 64);
+    });
+    return Promise.all(versions.map(function (text) { return matchTag(JSON.parse(text)); })).then(function (tags) { return tags.join(', '); });
+  }
   // Test email endings and the API version of a stored connection can be saved alone.
   function fieldSave(control, connector, part, key) {
     var row = control.parentNode;
@@ -601,12 +623,12 @@ export const ROWS_EDIT = String.raw`
       var held = listed && listed[part][key];
       var value = control.value.trim();
       if (!lostFields.has(mark) && value === (before || '')) { said('Saved.'); return Promise.resolve(); }
-      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(before === undefined ? null : before))).then(function (hash) {
+      return matchTag(before === undefined ? null : before).then(function (tag) {
         var body = {};
         body[key] = value || null;
         return saveFetch('/api/admin/leadgen/dyn/r6-p16/quotes/' + encodeURIComponent(panel.getAttribute('data-quote-public-id')) + '/connectors/' + encodeURIComponent(connector.id), {
           method: 'PATCH', credentials: 'same-origin', body: JSON.stringify(body),
-          headers: { 'Content-Type': 'application/json', 'If-Match': '"' + Array.from(new Uint8Array(hash), function (byte) { return ('0' + byte.toString(16)).slice(-2); }).join('') + '"' }
+          headers: { 'Content-Type': 'application/json', 'If-Match': tag }
         });
       }).then(proven).then(function (reply) {
         if (reply.ok) {
@@ -625,7 +647,9 @@ export const ROWS_EDIT = String.raw`
         said(reply.status === 412 ? otherWindow : reply.status === 404 ? 'Check the connection.'
           : reply.status === 400 ? key === 'api_version' ? 'Choose a listed option.' : 'Enter endings like @test.com.' : notSaved);
       }).catch(function () {
-        lostFields.add(mark);
+        lostFields.set(mark, (lostFields.get(mark) || []).concat(function (version) {
+          version.connectors.forEach(function (item) { if (item.id === connector.id) put(item); });
+        }));
         // It may be stored: it stands in the list as not saved, so the page's Save sends it once more.
         area.connectors.forEach(function (item) { if (item.id === connector.id && item[part][key] === held) put(item); });
         said(unsure);
@@ -1129,7 +1153,7 @@ export const ROWS_WORDS = String.raw`
   function saveEnd(response, submitted) {
     if (ended(response) === 'unsure') throw new Error();
     if (response.status === 409) return 'Not saved. Move this funnel to the new engine first.';
-    if (response.status === 412) return otherWindow;
+    if (response.status === 412) return plainRefusal(otherWindow);
     if (response.status === 404) return plainRefusal('Check the funnel.');
     return response.json().catch(function () { return {}; }).then(function (result) {
       var issues = result && Array.isArray(result.issues) ? result.issues : [];

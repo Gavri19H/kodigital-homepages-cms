@@ -1,4 +1,5 @@
 import { confirmEs5 } from "../../studio/messages";
+import { VALUE_NAME_SCRIPT } from "../value-names";
 import { INLINE_PLAN } from "./inline-plan";
 import { embedFn } from "../../embed-fn";
 import { PIXEL_FIELDS, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
@@ -155,7 +156,7 @@ ${inline ? String.raw`${INLINE_PLAN}
       if (!count) input.setAttribute('title', 'No cells to restore. Use + to add a cell.');
       input.addEventListener('click', function () {
         if (!count) {
-          gridStatus.textContent = 'There are no cells to restore for ' + name + '. Use + to add a cell.';
+          gridStatus.textContent = ${inline ? "name + ' has no cells to restore. Use + to add one.'" : "'There are no cells to restore for ' + name + '. Use + to add a cell.'"};
           return;
         }
         ${inline ? `if (opened && save.cellUnsaved()) { gridStatus.textContent = 'Save or cancel the open event first.'; return; }
@@ -373,11 +374,11 @@ ${inline ? String.raw`    if (opened) {
     });
   }
 
-  function variableLabels(quoteId) {
+${inline ? VALUE_NAME_SCRIPT : ""}  function variableLabels(quoteId) {
     return readJson('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId || quote)).then(function (data) {
       var names = new Map();
       data.groups.forEach(function (group) {
-        group.items.forEach(function (item) { names.set(item.id, item.label); });
+        group.items.forEach(function (item) { names.set(item.id, ${inline ? "nameOf(item)" : "item.label"}); });
       });
       return names;
     });
@@ -424,7 +425,7 @@ ${inline ? String.raw`    if (opened) {
     preview.setAttribute('role', 'group');
     preview.setAttribute('aria-label', 'Inserted variables');
     function clear() { preview.hidden = true; }
-    button.addEventListener('click', clear);
+    ${inline ? "input.lgDynRestoredChips = preview;" : "button.addEventListener('click', clear);"}
     input.addEventListener('input', clear);
     if (!catalog) {
       catalog = variableLabels().catch(function () { catalog = undefined; return new Map(); });
@@ -785,7 +786,7 @@ ${inline ? String.raw`    if (opened) {
     fillFilter(screen, screens, kept, true);
     var initialScreens = selected(screen);
     if (rules.screens && kept.length < rules.screens.length) {
-      append(screen.parentNode, 'span', 'Custom (kept) \u00b7 Change the screen selection to replace the saved pop-up reference.').className = 'form-help';
+      append(screen.parentNode, 'span', 'Custom (kept) \u00b7 ${inline ? 'Choose a screen to replace it.' : 'Change the screen selection to replace the saved pop-up reference.'}').className = 'form-help';
     }
     var part = named(form, 'parts');
     var readPopups;

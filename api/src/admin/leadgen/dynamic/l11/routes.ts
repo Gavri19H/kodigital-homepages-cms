@@ -183,7 +183,14 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
     const etag = connectorsEtag(snapshot.area);
     // The edge can weaken a GET tag. Use the progress route's comparison (l6/progress-handlers.ts:105–109).
     const matches = (tag: string) => tag.trim().replace(/^W\//, "") === etag;
-    if (!ifMatch.split(",").some(matches)) return staleSettings(c);
+    if (!ifMatch.split(",").some(matches)) {
+      // The previous PUT may have committed before its reply was lost.
+      const { v, connectors, plan } = await readJsonBody(c) ?? {};
+      if (JSON.stringify({ v, connectors, plan }) === JSON.stringify(snapshot.area)) {
+        return c.json(snapshot.area);
+      }
+      return staleSettings(c);
+    }
     // Both writes must still see the exact row used for this tag, including its server-only fields.
     if (snapshot.json === null) {
       guard = `NOT EXISTS (${selectConnectors})`;

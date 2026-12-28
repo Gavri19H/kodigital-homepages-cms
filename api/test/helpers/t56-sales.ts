@@ -390,7 +390,7 @@ function store(browser: Browser) {
         await row.locator("[data-dyn-var-target]").click();
         const picker = p.locator("#lg-dyn-var-picker");
         await picker.locator('input[type="search"]').fill(variable);
-        await picker.getByRole("button", { name: new RegExp("^This moment: " + variable + "\\b", "i") }).first().click();
+        await picker.getByRole("button", { name: new RegExp("^Event " + variable + "\\b", "i") }).first().click();
         await picker.waitFor({ state: "hidden" });
       }
       await dialog.locator("[data-l11-apply-cell]").click();
