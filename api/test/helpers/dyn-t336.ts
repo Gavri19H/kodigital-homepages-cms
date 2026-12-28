@@ -119,6 +119,8 @@ function sample(c: Colour, body: Obj, old?: string) {
   const part = node(body), p = part.props;
   c.sample(p);
   if (c.part === "picture-answers") {
+    // Auto height leaves room for the title below the 120px picture.
+    delete p.dyn.choice_look?.card_height;
     // The fixture's wash clears the selected title background and conflicts with Outline.
     delete p.selected_marker;
     delete p.dyn.answer_motion;
@@ -155,10 +157,56 @@ const probe = (c: Colour, q: string, visitor: boolean) => `(()=>{
   const hit = [], other = [], problems = [];
   const [prop, stop] = property.split(':');
   const css = e => getComputedStyle(e);
-  const visible = e => {
+  const visible = (e, paint = prop) => {
     if (!e.checkVisibility({opacityProperty:true,visibilityProperty:true})) return false;
+    // Scrolling a hidden overflow box programmatically can reveal a title a visitor cannot reach.
+    const locked = [];
+    for (let item=e; item; item=item.ownerDocument.defaultView.frameElement) {
+      const win = item.ownerDocument.defaultView;
+      for (let a=item.parentElement; a; a=a.parentElement) {
+        const s = win.getComputedStyle(a);
+        if (s.overflowX==='hidden') locked.push([a,'scrollLeft',a.scrollLeft]);
+        if (s.overflowY==='hidden') locked.push([a,'scrollTop',a.scrollTop]);
+      }
+    }
+    e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+    for (const [a,key,value] of locked) a[key] = value;
     const b = e.getBoundingClientRect();
-    return (b.width > 0 && b.height > 0) || (prop === 'stroke' && (b.width || b.height));
+    if (!(b.width && b.height) && !(paint==='stroke' && (b.width || b.height))) return false;
+    let {left,top,right,bottom} = b;
+    // A straight SVG stroke can have a zero-width or zero-height geometry box.
+    if (paint==='stroke') {
+      const half = parseFloat(css(e).strokeWidth)/2;
+      if (!b.width) { left-=half; right+=half; }
+      if (!b.height) { top-=half; bottom+=half; }
+    }
+    const clips = v => ['hidden','clip','scroll','auto'].includes(v);
+    for (let item=e; item;) {
+      const win = item.ownerDocument.defaultView;
+      for (let a=item.parentElement; a && a!==item.ownerDocument.documentElement; a=a.parentElement) {
+        const s = win.getComputedStyle(a);
+        if (!clips(s.overflowX) && !clips(s.overflowY)) continue;
+        const box = a.getBoundingClientRect();
+        const sx = a.offsetWidth ? box.width/a.offsetWidth : 1, sy = a.offsetHeight ? box.height/a.offsetHeight : 1;
+        const x = box.left + a.clientLeft*sx, y = box.top + a.clientTop*sy;
+        if (clips(s.overflowX)) { left=Math.max(left,x); right=Math.min(right,x+a.clientWidth*sx); }
+        if (clips(s.overflowY)) { top=Math.max(top,y); bottom=Math.min(bottom,y+a.clientHeight*sy); }
+      }
+      left=Math.max(left,0); right=Math.min(right,win.innerWidth);
+      top=Math.max(top,0); bottom=Math.min(bottom,win.innerHeight);
+      item = win.frameElement;
+      if (!item) break;
+      // Map the clipped canvas box into the editor, including preview scaling.
+      const frame = item.getBoundingClientRect();
+      const sx = frame.width/item.offsetWidth, sy = frame.height/item.offsetHeight;
+      const x = frame.left + item.clientLeft*sx, y = frame.top + item.clientTop*sy;
+      left=x+left*sx; right=x+right*sx; top=y+top*sy; bottom=y+bottom*sy;
+    }
+    const w = right-left, h = bottom-top;
+    const thin = paint==='stroke' || paint.startsWith('border-') || part==='loading-steps';
+    if (w>0 && h>0 && (thin ? Math.max(w,h) : Math.min(w,h))>=4) return true;
+    problems.push('drawn, but cut off: nobody sees it');
+    return false;
   };
   const owner = document.querySelector('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]');
   if (!owner) problems.push('missing part '+q);
@@ -194,6 +242,10 @@ const probe = (c: Colour, q: string, visitor: boolean) => `(()=>{
   for (const e of nodes) {
     const card = press && e.closest('button[data-lg-choice]');
     if (press && !card) problems.push('no answer button');
+    if (part==='picture-answers' && e===card) {
+      const title = card.querySelector('.lg-card-title');
+      if (!title || !visible(title,'background-color')) problems.push('missing visible label band');
+    }
     if (card && card.matches(selected) && card.dataset.lgChoice !== (visitor?'option_2':'option_1'))
       problems.push('wrong answer selected '+card.dataset.lgChoice);
     (card && !card.matches(selected) ? other : hit).push(paint(e));
@@ -552,27 +604,24 @@ class ColourRow extends IconRow {
   async checkThemeReturn(value: string) {
     await this.choose("pick before local reset", value, 1280);
     // Make a separate part edit after checking history. Leave it unsaved throughout.
-    const textColour = new class extends IconRow {
-      override get controlId() { return "part-picture-answers/style/more-style/answer-text-colour"; }
+    const labelBand = new class extends IconRow {
+      override get controlId() { return "part-picture-answers/style/label-band-colour"; }
     }(this.w, this.part, this.setting, this.f, this.p);
-    await textColour.open();
-    const list = textColour.control.locator("select").first();
-    const stored = () => get(component(this.storedBody()), "props.choice_text.text_color_role");
+    const list = labelBand.control.locator("select").first();
+    const stored = () => get(component(this.storedBody()), answer + "band_colour");
     const before = stored();
-    const initial = await picked(textColour);
+    const initial = await picked(labelBand);
     const offered: string[] = await list.locator("option:enabled:not([data-insp-absent])")
       .evaluateAll((options: any[]) => options.map(option => String(option.value)));
     const change = offered.find(role => Object.hasOwn(themeRGB, role) &&
       role !== initial && role !== before && role !== value);
-    if (!change) throw new Error("no alternate answer text colour in " + show(offered));
-    await pick(textColour, change);
-    if (await picked(textColour) !== change || stored() !== before) throw new Error("need an unsaved answer text colour");
-    await this.open();
+    if (!change) throw new Error("no alternate label band colour in " + show(offered));
+    await pick(labelBand, change);
+    if (await picked(labelBand) !== change || stored() !== before) throw new Error("need an unsaved label band colour");
     await this.checkPanel("before local reset", value);
     await this.choose("local reset", clean, 1280);
-    await textColour.open();
-    const actual = { panel: await picked(textColour), stored: stored() };
-    this.report.log("local reset", "part answer text colour", { panel: change, stored: before }, actual,
+    const actual = { panel: await picked(labelBand), stored: stored() };
+    this.report.log("local reset", "part label band colour", { panel: change, stored: before }, actual,
       actual.panel === change && actual.stored === before ? "" : "unsaved part change lost or saved");
   }
 

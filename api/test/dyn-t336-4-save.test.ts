@@ -1,5 +1,6 @@
 import { it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
+import { API } from "./helpers/t39-stage";
 import { editor, visitor, type Frame, type Page } from "./helpers/t41-stage";
 import { phone, type Obj } from "./helpers/dyn-t226-page";
 import { answers, gone, line, pressAndHear, settle, stands } from "./helpers/dyn-t247-pieces";
@@ -25,9 +26,9 @@ function unchanged(r: ColourRow, log: Report, before: Obj) {
   log.check("section unchanged", "store", "unchanged", same ? "unchanged" : { before, after }, same, "stored document changed");
 }
 
-function saved(r: ColourRow, log: Report, writes: () => number, step: string) {
+function saved(r: ColourRow, log: Report, writes: () => number, step: string, total = 1) {
   const part = original(r);
-  log.check(step + " writes", "store", 1, writes());
+  log.check(step + " writes", "store", total, writes());
   log.check(step + " " + r.key, "store", OWN.own, r.ink(part));
   log.check(step + " copies of colour on part", "store", 1, JSON.stringify(part).split(JSON.stringify(OWN.own)).length - 1);
 }
@@ -82,7 +83,7 @@ async function visit(r: ColourRow, log: Report, step: string, count = 1, arm?: s
   });
 }
 
-async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused") {
+async function firstSave(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused") {
   const before = r.record(), words = way === "lost" ? lost : refused;
   const { p, replies } = r;
   replies.way = way;
@@ -100,13 +101,35 @@ async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost
   } else saved(r, log, writes, "before retry");
   const still = await stands(line(p, words), 100);
   log.check("before retry", "panel", words, still || words, !still, "message disappeared");
-  // A lost response can be confirmed by a read. Do not require a second PATCH to proceed.
+}
+
+const nextLabel = "Continue from another window";
+const buttonLabel = (r: ColourRow) => sections(r).find(c => c.type === "ContinueButton")?.props.label;
+async function changeButton(r: ColourRow, log: Report, writes: () => number) {
+  const other = await editor(r.w.s, log.width);
+  try {
+    await other.goto(r.f.edit);
+    const status = await other.evaluate(async ({ path, label }) => {
+      const response = await fetch(path);
+      const { content_json } = await response.json() as Obj;
+      const button = content_json.components.find((c: Obj) => c.type === "ContinueButton");
+      button.props.label = label;
+      return (await fetch(path, { method: "PATCH", headers: { "Content-Type": "application/json",
+        "If-Match": response.headers.get("etag")! }, body: JSON.stringify({ content_json }) })).status;
+    }, { path: API + r.section, label: nextLabel });
+    log.check("other window Save", "store", 200, status);
+    log.check("other window button", "store", nextLabel, buttonLabel(r));
+    saved(r, log, writes, "other window keeps colour", 2);
+  } finally { await other.context().close(); }
+}
+
+async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused", total = 1) {
   await log.tryStep("retry", "panel", () => press(r));
-  const goneNow = await gone(line(p, words));
+  const goneNow = await gone(line(r.p, way === "lost" ? lost : refused));
   log.check("retry clears message", "panel", "gone", goneNow || "gone");
   log.check("all Save requests", "store", way === "lost" ? [200] : [422, 200],
-    replies.asked.map(a => a.status), undefined, "missing or repeated Save");
-  saved(r, log, writes, "after retry");
+    r.replies.asked.map(a => a.status), undefined, "missing or repeated Save");
+  saved(r, log, writes, "after retry", total);
 }
 
 // A shared screen may ask for Save for all before sending the section PATCH.
@@ -115,13 +138,14 @@ async function press(r: ColourRow, twice = false) {
   const start = replies.asked.length;
   const all = p.locator("[data-insp-save-all]").filter({ visible: true });
   const result = p.locator("#lg-section-error:visible").or(line(p, "Saved.")).first();
+  const previousError = await p.locator("#lg-section-error:visible").isVisible();
   if (twice) replies.way = "late";
   try {
     if (twice) await r.saveButton.dblclick({ delay: 25 });
     else await r.saveButton.click();
     for (let i = 0; i < 120 && replies.asked.length === start; i++) {
       if (await all.isVisible()) { await all.click(); break; }
-      if (await result.isVisible()) break;
+      if (await (previousError ? line(p, "Saved.").first() : result).isVisible()) break;
       await p.waitForTimeout(50);
     }
     if (twice) {
@@ -241,8 +265,13 @@ for (const screen of screens) for (const [i, title] of cases.entries()) {
     await choice(r, log, "pick colour");
     if (title === "another window") return concurrent(r, log);
     if (title === "leave and stay") return leave(r, log, writes);
-    if (title === "refused" || title === "lost") await retry(r, log, writes, title);
-    else {
+    const other = title === "lost" && r.isNumber;
+    if (title === "refused" || title === "lost") {
+      await firstSave(r, log, writes, title);
+      if (other) await changeButton(r, log, writes);
+      await retry(r, log, writes, title, other ? 2 : 1);
+      if (other) log.check("retry keeps other window button", "store", nextLabel, buttonLabel(r));
+    } else {
       const twice = title === "pressed twice";
       await log.tryStep(title, "panel", () => press(r, twice));
       log.check(twice ? "two rapid presses" : "Save before Duplicate", "store", [200], r.replies.asked.map(a => a.status));
@@ -251,9 +280,128 @@ for (const screen of screens) for (const [i, title] of cases.entries()) {
     await log.tryStep("reload saved choice", "panel", async () => {
       await r.reload();
       await choice(r, log, "after reload");
+      if (other) log.check("reload keeps other window button", "store", nextLabel, buttonLabel(r));
     });
     await canvas(r, log, "after Save");
     await visit(r, log, "after Save");
     if (title === "Duplicate and A/B") await copies(r, log);
   }), 300_000);
 }
+
+const confirmation = (p: Page) => p.locator("[data-insp-save-status]:visible").filter({ hasText: /^Saved\.$/ });
+const unsaved = (p: Page) => p.locator("[data-studio-topbar] .studio-unsaved:visible").filter({ hasText: "Unsaved changes" });
+
+async function checkHead(r: ColourRow, log: Report, step: string) {
+  const { p } = r;
+  const fault = await stands(confirmation(p));
+  const errors = [...await messages(p), ...p.asked].filter(s => /changed in another window|try again/i.test(s));
+  log.check(step, "panel", { status: "Saved.", errors: [], dirty: false },
+    { status: fault || "Saved.", errors, dirty: !!await unsaved(p).count() });
+}
+
+function storedMedium(r: ColourRow, log: Report, step: string) {
+  const part = original(r);
+  const pairs = Object.values<Obj>(part.look ?? {}).filter(role => "place.above" in role || "place.below" in role)
+    .map(role => [role["place.above"], role["place.below"]]);
+  log.check(step + " Medium under look", "store", [["md", "md"]], pairs);
+  log.check(step + " no raw spacing", "store", undefined, part.props.dyn.spacing?.space_above_below);
+}
+
+const scaleId = "T336-save-panel-7";
+it(scaleId + " lost with a setting the server writes in its own form", () => both(scaleId, "panel", async (r, log) => {
+  const writes = r.countWrites();
+  log.check("no starting colour", "store", undefined, r.ink(original(r)));
+  const start = await r.spacing();
+  log.check("starting spacing", "panel", "different from Medium", start, !start.includes("Medium"));
+  log.check("pick Medium", "panel", ["Medium"], await r.spacing(true));
+  await r.open();
+  await pick(r, OWN.own);
+  await choice(r, log, "pick colour");
+  await firstSave(r, log, writes, "lost");
+  storedMedium(r, log, "before retry");
+  const view = await r.w.s.send("GET", r.section + "?look_view=1");
+  const shown = view.content_json.components.find((c: Obj) => c.question_id === r.f.q);
+  log.check("Medium rebuilt from look", "store", "m", shown.props.dyn.spacing?.space_above_below);
+  // A successful Save navigates. Keep evidence of even a brief conflict on the old page.
+  await r.p.evaluate(`(()=>{
+    const observer = new MutationObserver(() => {
+      for (const el of document.querySelectorAll('#lg-section-error,[data-insp-save-status],[role=alert]')) {
+        if (el.checkVisibility() && /Changed in another window/i.test(el.innerText))
+          sessionStorage.setItem('t336-conflict',el.innerText);
+      }
+    });
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
+  })()`);
+  await retry(r, log, writes, "lost");
+  await checkHead(r, log, "after retry");
+  log.check("no conflict during retry", "panel", null, await r.p.evaluate("sessionStorage.getItem('t336-conflict')"));
+  for (const step of ["after retry", "after reload"]) {
+    if (step === "after reload") await r.reload();
+    else await r.open();
+    await choice(r, log, step);
+    log.check(step + " Medium", "panel", ["Medium"], await r.spacing());
+    storedMedium(r, log, step);
+    if (step === "after reload") saved(r, log, writes, step);
+  }
+  await canvas(r, log, "after reload");
+  await visit(r, log, "after reload");
+  await r.open();
+  await pick(r, "success");
+  log.check("another colour", "panel", "success", await picked(r));
+  await press(r);
+  await checkHead(r, log, "another Save");
+  log.check("another Save requests", "store", [200, 200], r.replies.asked.map(a => a.status));
+  log.check("another Save writes", "store", 2, writes());
+  log.check("another Save colour", "store", "success", r.ink(original(r)));
+  storedMedium(r, log, "another Save");
+  await r.open();
+  log.check("another Save colour", "panel", "success", await picked(r));
+}), 300_000);
+
+const backId = "T336-save-panel-8";
+it(backId + " lost, then taken back", () => both(backId, "panel", async (r, log) => {
+  const { p } = r, writes = r.countWrites(), path = API + r.section;
+  const old = await r.w.s.ask(path + "?look_view=1", { method: "GET" });
+  const body = await old.text();
+  log.check("opening read", "store", 200, old.status);
+  log.check("no starting colour", "store", undefined, r.ink(original(r)));
+  const list = r.control.locator("select").first();
+  const opening = await list.inputValue();
+  const checkDraft = async (step: string) => {
+    if (!await r.control.isVisible()) await r.open();
+    log.check(step, "panel", [opening, 1], [await list.inputValue(), await list.locator("option:checked[data-insp-absent]").count()]);
+  };
+  await checkDraft("opening colour");
+  await pick(r, OWN.own);
+  await choice(r, log, "pick colour");
+  await firstSave(r, log, writes, "lost");
+  await list.selectOption({ value: opening });
+  await settle(p);
+  await checkDraft("taken back");
+
+  // Only the first confirmation read is stale. Later reads and the reload reach the real store.
+  let stale = 0;
+  await p.route(url => url.pathname === path && url.searchParams.get("look_view") === "1", async route => {
+    if (route.request().method() !== "GET" || stale) return route.fallback();
+    stale++;
+    await route.fulfill({ status: old.status, headers: Object.fromEntries(old.headers), body });
+  });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const step = "retry " + attempt;
+    await press(r);
+    log.check(step + " old copy served", "store", 1, stale);
+    if (await confirmation(p).count()) {
+      await checkHead(r, log, step);
+      log.check(step + " opening colour", "store", undefined, r.ink(original(r)));
+      await r.reload();
+      await checkDraft("after reload");
+      log.check("after reload opening colour", "store", undefined, r.ink(original(r)));
+      return;
+    }
+    await checkDraft(step + " keeps draft");
+    log.check(step + " dirty", "panel", 1, await unsaved(p).count());
+    const words = await messages(p);
+    log.check(step, "panel", "Try again", words, words.some(s => /try again/i.test(s)) &&
+      !words.some(s => /changed in another window|^Saved\.$/i.test(s)), "missing retry or misleading answer");
+  }
+}), 300_000);

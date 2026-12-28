@@ -5,6 +5,7 @@ import { world, type Obj } from "./dyn-t226-page";
 import { settle } from "./dyn-t247-pieces";
 import { carrier, setup } from "./dyn-t309-table";
 import { IconRow, node } from "./dyn-t333";
+import { studioControl } from "./part-style";
 
 export const screens = ["panel", "checkout"] as const;
 
@@ -73,6 +74,16 @@ export async function both(id: string, screen: typeof screens[number], run: (r: 
 export class ColourRow extends IconRow {
   override get controlId() { return `part-${this.part}/style/${this.setting.slug}`; }
   get isNumber() { return this.part === "number"; }
+  async spacing(change = false) {
+    const id = "part-number/style/more-style/space-above-and-below-overrides-the-section-gap";
+    const preset = this.entryBox.locator(`[data-look-preset="${id}"]`);
+    const space = studioControl(await preset.count() ? preset.first() : this.entryBox.locator(`[data-insp-control="${id}"]`));
+    if (change) {
+      await space.pick("Medium");
+      await settle(this.p);
+    }
+    return space.selected();
+  }
   async outlineRow() {
     const row = this.p.locator(`[data-outline-qid="${this.f.q}"] [data-outline-row="part"]`);
     await row.waitFor({ state: "attached" });
