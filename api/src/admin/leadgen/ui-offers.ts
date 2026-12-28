@@ -3376,7 +3376,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     saveBtn.lgTook = function (answer, sent) {
       if (answer && answer.status) { statusRead = answer.status; }
       if (answer && answer.status === 'archived' && fieldValue('status') === archivedOver) { saveBtn.lgArchived(); }
-      if (answer && answer.etag && answer.etag_before && answer.etag_before.split('.')[0] === offerTag.split('.')[0]) {
+      if (answer && answer.etag) {
         offerTag = answer.etag;
         lostOffers = lostOffers.filter(function (was) { return !was.read; });
       } else if (sent) { saveBtn.lgAlone(sent); }
