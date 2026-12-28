@@ -5281,7 +5281,6 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   if (changedElsewhere(read, [
     ["lander_enabled", asToggle(read["lander_enabled"]) ? 1 : 0, variant.lander_enabled, landerEnabled],
     ["lander_popup", read["lander_popup"] === true, popupOf(variant.lander_cta_json), popupOf(landerCta)],
-    ["lander_headline", trimmedString(read["lander_headline"]), variant.lander_headline, landerHeadline],
     ["lander_subheadline", trimmedString(read["lander_subheadline"]), variant.lander_subheadline, landerSub],
     ["lander_hero_media_url", trimmedString(read["lander_hero_media_url"]), variant.lander_hero_media_url, landerHeroUrl],
     ["funnel_design_id", getFunnelDesign(trimmedString(read["funnel_design_id"]) ?? "default").id,
