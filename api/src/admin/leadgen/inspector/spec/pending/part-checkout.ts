@@ -38,7 +38,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-checkout/style/pay-button": offerParts,
   "part-checkout/style/messages-show": offerParts,
   "part-checkout/style/more-placement/width-in-its-row": offerParts,
-  "part-checkout/style/more-placement/height": offerParts,
   "part-checkout/style/more-placement/side-by-side-with-the-next-part": offerParts,
   "part-checkout/style/more-placement/fine-tune-position-up-to-48-px-each-way": offerParts,
   "part-checkout/style/more-placement/pull-up-over-the-part-above": offerParts,

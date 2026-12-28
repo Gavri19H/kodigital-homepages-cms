@@ -531,6 +531,7 @@ registerInspectorWidget({
       if (stored === null) delete toast[toastChips[id].field]; else toast[toastChips[id].field] = stored;
     });
     if (toast.height !== 'custom') delete toast.height_px;
+    else if (!toast.height_px) toast.height_px = 56; // collect can run before drawHeight
     var stays = view.rows[T + 'animation/stays-for'];
     var seconds = stays ? stays.querySelector('input').value.trim() : '';
     if (seconds === '') delete toast.stays_s;

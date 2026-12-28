@@ -92,6 +92,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const [alias, primary] of [
       ["part-scale/content/accessibility/described-for-screen-readers-as", "part-scale/content/title"],
       ["part-legal/style/links", "part-legal/style/link-colour"],
+      ["part-button/style/size", "part-button/style/more-style/height"],
       ["part-highlight/style/width", "part-highlight/style/more-placement/width-in-its-row"],
     ]) {
       const row = panel.querySelector('[data-insp-control="' + alias + '"]');
@@ -773,7 +774,16 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           refresh();
           preset.querySelector("[data-look-desktop]")?.addEventListener("click", refresh);
           extra.partSync = refresh;
-          extra.addEventListener("click", () => option.click());
+          extra.addEventListener("click", () => {
+            // The visible preset owns the minimum and its companion padding.
+            // Clearing just the hidden widget would leave those values in the draft.
+            const reset = label === "Auto" && field.querySelector('[data-insp-widget-slot="r6-m04"]') &&
+              preset.querySelector('[data-look-chip][aria-pressed=true]') && preset.querySelector("[data-look-reset]");
+            if (!reset) { option.click(); return; }
+            reset.click();
+            // The hidden field is repopulated only when the plan returns.
+            extra.setAttribute("aria-pressed", "true");
+          });
           bar.appendChild(extra);
         }
       }

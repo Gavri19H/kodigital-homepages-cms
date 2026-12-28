@@ -1,13 +1,16 @@
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
+import { listOpenCss } from "../../../public/leadgen/dynamic/l2/shared/choice-look-css";
 import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
 // bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
-const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
+// Opening motion switches the visitor's dropdown to base-select, which also
+// changes its intrinsic height at rest. The script-free canvas needs that CSS.
+const canvasContentCss = listOpenCss() + "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
   // The name on a Card, Group or Columns lies over the page and takes no room (ui-section-studio.ts, decorateContainerChips).
   ".studio-canvas-render .studio-container-chip{margin:0!important}.studio-canvas-render .studio-container-chip::after{content:attr(aria-label)}";
 
@@ -204,8 +207,14 @@ export const module = {
       (function walk(nodes) {
         (nodes || []).forEach(function (node) {
           var dyn = node.props && node.props.dyn, stick = dyn && dyn.stick;
-          var host = stick && /^bottom/.test(stick.to) && doc.querySelector('[data-question-id="' + node.question_id + '"],[data-lg-dyn-id="' + node.question_id + '"]');
-          if (host && !host.hasAttribute('data-lg-pin')) {
+          // The visitor's scratch pack centres the card inside its row slot.
+          var scratch = dyn && dyn.scratch;
+          var width = scratch && (scratch.size === 'small' ? '60%' : scratch.size === 'medium' ? '80%' : '');
+          var host = (width || stick && /^bottom/.test(stick.to)) && doc.querySelector('[data-question-id="' + node.question_id + '"],[data-lg-dyn-id="' + node.question_id + '"]');
+          if (host && width && host.style.width !== width) {
+            Object.assign(host.style, { width: width, marginLeft: 'auto', marginRight: 'auto' });
+          }
+          if (host && stick && /^bottom/.test(stick.to) && !host.hasAttribute('data-lg-pin')) {
             if (!hooks) (function (window, document, getComputedStyle, requestAnimationFrame, cancelAnimationFrame, ResizeObserver, MutationObserver) {
               ${packSource("l3-stick")}
             })(page, doc, view.getComputedStyle.bind(view), none, none, Watch, Watch);
@@ -282,7 +291,10 @@ export const module = {
         frame.style.transform = 'translateX(-50%) scale(' + editorScale + ')';
         // The editor scrolls inside the device bezel. Convert its inner height
         // back to page pixels, keeping the visitor viewport as a lower bound.
-        minimum = Math.max(viewport === 'mobile' ? 844 : 900,
+        var deviceHeight = viewport === 'mobile' ? 844 : 900;
+        // The frame grows with its contents. A dialog is capped by the device instead.
+        doc.documentElement.style.setProperty('--lg-studio-device-height', deviceHeight + 'px');
+        minimum = Math.max(deviceHeight,
           Math.ceil((editor.parentNode.clientHeight || 0) / editorScale));
         doc.body.style.paddingTop = '';
         doc.body.style.minHeight = minimum + 'px';

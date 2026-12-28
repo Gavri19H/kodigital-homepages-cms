@@ -41,7 +41,6 @@ export const bindings: Record<string, Binding> = {
     kind: "scalar", owner: "part", path: "props.arrange", key: "KR6-P09-02", absentOption: "Side by side", forTypes: ["GetApp"],
     valueMap: [{ option: "One under another", stored: "stacked" }],
   },
-  [appStyle + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [appStyle + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
 };
 

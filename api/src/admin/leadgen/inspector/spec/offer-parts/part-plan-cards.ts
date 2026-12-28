@@ -78,7 +78,6 @@ export const bindings: Record<string, Binding> = {
       { option: "Square", stored: "sharp" }, { option: "Rounded", stored: "rounded" }, { option: "Pill", stored: "pill" },
     ],
   },
-  [style + "more-placement/height"]: { kind: "action", action: "plan-height" },
   [style + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
   [style + "look-for-the-whole-funnel"]: { kind: "action", action: "look-funnel-default" },
   // P13 (R6): this part's own override of the theme's checkout look (l9/model.ts plan_cards_look; drawn by

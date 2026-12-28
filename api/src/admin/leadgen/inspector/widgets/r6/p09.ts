@@ -1015,10 +1015,11 @@ const script = String.raw`
     Object.keys(fragments).forEach(function (field) {
       if (part[field] === undefined) return;
       var frag = fragments[field][String(part[field])];
-      if (frag) css.push(frag);
+      // The visitor's dialog host spans the viewport, not the page column.
+      if (frag) css.push(field === 'width' ? frag.replace(/100%/g, '100vw') : frag);
     });
     var box = [];
-    if (typeof part.height === 'number') box.push('height:' + part.height + 'px;min-height:0;overflow:auto');
+    if (typeof part.height === 'number') box.push('height:' + part.height + 'px;min-height:0;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);overflow:auto');
     var pulls = { sm: 8, md: 16, lg: 32 };
     var x = (part.nudge && part.nudge.x) || 0, y = ((part.nudge && part.nudge.y) || 0) - (pulls[part.pull_up] || 0);
     if (x || y) box.push('translate:' + x + 'px ' + y + 'px');
@@ -1035,10 +1036,14 @@ const script = String.raw`
   function p09PaintCanvas() {
     var open = p09PopupPanel();
     if (!open && !p09Painted) return;
-    var part;
+    var part, pickedWidth = false;
     try {
       var session = open && sessions.section;
       part = session ? p09Part(draftRecord(session)) : undefined;
+      // Auto has no stored key. Only an explicit pick previews the default dialog.
+      if (session) session.state.touched.forEach(function (id) {
+        if (data.bindings[id] && data.bindings[id].path === 'dyn.popup_part.width') pickedWidth = true;
+      });
     } catch (_) { return; }
     // Opened from a funnel, the canvas draws that funnel's pop-up look (part_looks) under the pop-up's own look.
     if (open && quote && p09FunnelLook === undefined) {
@@ -1057,6 +1062,7 @@ const script = String.raw`
       Object.keys(part || {}).forEach(function (field) { merged[field] = part[field]; });
       part = merged;
     }
+    if (pickedWidth && !part) part = {};
     p09Painted = !!part;
     var section = p09Section();
     var pid = section && section.public_id;
@@ -1076,7 +1082,23 @@ const script = String.raw`
         style.setAttribute('id', 'lg-r6-p09-canvas');
         (doc.head || doc.documentElement).appendChild(style);
       }
-      style.textContent = p09CanvasCss(part, scope);
+      // The render root fills the device (min-height:inherit!important).
+      // Size the dialog section inside it, or the unit's content without a frame.
+      // Both selectors survive the canvas replacing its markup on edits.
+      var sizeDialog = part.width || pickedWidth;
+      if (scope === '#lg-studio-canvas-render' && (sizeDialog || part.height)) {
+        scope += ' :is([data-lg-section],.lg-preview > .lg-content)';
+      }
+      var panelCss = sizeDialog || part.height
+        ? scope + '{box-sizing:border-box;margin-inline:auto;overflow:auto;}' : '';
+      if (sizeDialog) {
+        var rootStyle = doc.defaultView.getComputedStyle(doc.documentElement);
+        var desktop = rootStyle.getPropertyValue('--lg-bp-desktop-min').trim() || '640px';
+        panelCss += scope + '{position:relative;left:50%;transform:translateX(-50%);margin-inline:0;flex-shrink:0;' +
+          'width:100vw;max-width:100vw}' +
+          '@media(min-width:' + desktop + '){' + scope + '{width:min(100vw,var(--lg-dyn-popups-width-desktop,480px))}}';
+      }
+      style.textContent = panelCss + p09CanvasCss(part, scope);
     });
   }
   // No 'changes' subscriber: a subscriber makes every widget edit publish synchronously (engine onInput), which

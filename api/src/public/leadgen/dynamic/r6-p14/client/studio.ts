@@ -301,7 +301,8 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
 type FormSetting = { key: string; label: string; initial?: unknown; choices?: [string, string | null][] };
 type SettingSlot = HTMLElement & { editAccount?: (draft: { dyn?: Record<string, any> }) => void };
 
-export function installCanvas(api: Inspector, resolve: typeof registrationParts, draw: typeof drawAccount, css: string) {
+export function installCanvas(api: Inspector, resolve: typeof registrationParts, draw: typeof drawAccount, css: string,
+  widthCss?: typeof import("../settings").accountWidthCss) {
   const frame = document.getElementById("lg-studio-canvas-frame") as HTMLIFrameElement | null;
   if (!frame || !api.studio || !resolve(api.studio.state().content.components)) return;
   let observer: MutationObserver | undefined, cleanup: (() => void) | undefined, token = "";
@@ -331,7 +332,13 @@ export function installCanvas(api: Inspector, resolve: typeof registrationParts,
     cleanup?.();
     cleanup = undefined;
     const parts = settings && resolve(draft.content.components);
-    if (settings && parts) cleanup = draw(region, parts, settings, css, true);
+    if (settings && parts) {
+      const restore = draw(region, parts, settings, css, true);
+      const rules = widthCss?.("#lg-studio-canvas-render", settings, parts);
+      const style = rules ? region.ownerDocument.createElement("style") : undefined;
+      if (style && rules) { style.textContent = rules; region.ownerDocument.head.appendChild(style); }
+      cleanup = () => { style?.remove(); restore(); };
+    }
   }
   function attach() {
     observer?.disconnect();
@@ -710,6 +717,8 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
       };
       const stored = settings?.[key];
       const initial = stored ?? legacy();
+      const shown = key === "width_in_row" && typeof initial === "string" ?
+        ({ small: "s", medium: "m", large: "l" } as Record<string, string>)[initial] ?? initial : initial;
       let value = initial;
       slot.textContent = "";
       slot.editAccount = draft => {
@@ -763,10 +772,11 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         const buttons = config.choices.map(([label, choice]) => {
           const el = button(label);
           el.setAttribute("data-stored", choice ?? "");
-          el.setAttribute("aria-pressed", String(value === choice));
+          el.setAttribute("aria-pressed", String(shown === choice));
           el.addEventListener("click", () => {
             for (const b of buttons) b.setAttribute("aria-pressed", String(b === el));
-            touch(choice);
+            touch(key === "width_in_row" && choice ?
+              ({ s: "small", m: "medium", l: "large" } as Record<string, string>)[choice] ?? choice : choice);
           });
           return el;
         });
