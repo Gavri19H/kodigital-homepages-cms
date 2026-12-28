@@ -38,7 +38,8 @@ export function panelNote(el: any, note: PanelNote): any {
   if (!el.closest("[role=status]")) el.setAttribute("role", "status");
   el.textContent = note.text;
   const actions = note.actions || [];
-  let row = el;
+  // Not let: the pages carry this function as it stands, and older browsers don't know the word.
+  var row = el;
   actions.forEach(function (action) {
     if (action.text !== undefined || (actions.length > 1 && row === el)) {
       row = document.createElement("div");
