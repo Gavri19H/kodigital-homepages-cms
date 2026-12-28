@@ -16,7 +16,8 @@ interface Place { left: number; top: number; right: number; bottom: number }
 interface Words extends Place { words: string; link: string; size: string; weight: string; colour: string; cut: string }
 interface Look { names: Words[]; addresses: Words[]; lines: string[]; red: string[]; sideways: number }
 
-/** What a person sees of one open row. data-t291 marks what was found, for the tab key and the planted faults. */
+/** What a person sees of one open row. The line Site name says ‘east.example’ alone: that is a name, no address. */
+/** data-t291 marks what was found, for the tab key and the planted faults. */
 const LOOK = (site: Site) => String.raw`
   const T = window.T234, px = n => Math.round(n * 10) / 10; document.querySelectorAll("[data-t291]").forEach(e => e.removeAttribute("data-t291"));
   const flat = e => (e.textContent || "").replace(/\s+/g, " ").trim(), row = [...T.root().querySelectorAll("*")].filter(e => T.seen(e) && !e.closest("script, style, option, svg, button, input, textarea, select") && T.inside(e, "${site}"));
@@ -28,7 +29,7 @@ const LOOK = (site: Site) => String.raw`
   const hex = c => "#" + (c.match(/[0-9.]+/g) || []).slice(0, 3).map(n => Math.round(n).toString(16).padStart(2, "0")).join("");
   const read = (e, mark) => { e.setAttribute("data-t291", mark); const b = T.box(e), s = getComputedStyle(e), a = e.closest("a, [role=link], button, [role=button]") || e.querySelector("a, [role=link], button, [role=button]");
     return { words: flat(e), link: a ? a.href || a.tagName.toLowerCase() + " without an address" : "", size: s.fontSize, weight: s.fontWeight, colour: hex(s.color), cut: cut(e), left: px(b.left), top: px(b.top), right: px(b.right), bottom: px(b.bottom) }; };
-  const names = deepest(row.filter(e => /visitors open|address when on/i.test(flat(e)) && flat(e).length < 60)), addresses = deepest(row.filter(e => /^(https?:\/\/)?[a-z]+\.example\b/i.test(flat(e)) && flat(e).length < 200));
+  const names = deepest(row.filter(e => /visitors open|address when on/i.test(flat(e)) && flat(e).length < 60)), addresses = deepest(row.filter(e => /^(https?:\/\/)?[a-z]+\.example\//i.test(flat(e)) && flat(e).length < 200));
   return { names: names.map(e => read(e, "name")), addresses: addresses.map(e => read(e, "address")), lines: T.lines("${site}"), red: T.red(), sideways: document.documentElement.scrollWidth - innerWidth };`;
 const look = (t: T, site: Site) => see(t.r.page, LOOK(site)) as Promise<Look>;
 
