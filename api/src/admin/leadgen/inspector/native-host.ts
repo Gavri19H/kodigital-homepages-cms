@@ -603,6 +603,11 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
       say(refusalAtSave);
     }).observe(hostStatus, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   }
+  // While it stands, no green corner message of an earlier Save says the opposite.
+  var pageToast = window.showToast;
+  if (pageToast) window.showToast = function (message, type) {
+    if (type !== 'success' || !refusalAtSave) return pageToast.apply(window, arguments);
+  };
   // A refused box: the line under it and at Save, the mark, and the box in sight with the focus. "wrong" says whether
   // the text as it stands is one the page refuses by itself.
   function boxNote(box, field, view, noteId, wrong) {
@@ -665,6 +670,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     function priceWrong() {
       var says = '';
       if (priceEdited()) readPrice({ value: priceBox.value, hasAttribute: function (name) { return priceBox.hasAttribute(name); },
+        getAttribute: function (name) { return priceBox.getAttribute(name); },
         setCustomValidity: function (text) { says = text; } });
       return !!says && boxShown(priceView, priceBox);
     }
