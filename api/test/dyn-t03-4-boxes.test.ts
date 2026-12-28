@@ -13,7 +13,7 @@ import { click, run, texts, typeOver, until, type Case } from "./helpers/dyn-t03
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 120_000, NUMBER = /whole number|integer|0 or (higher|more)|1 or (higher|more)/i;
 const INNER = /[a-z]_[a-z]/i; // cap_amount or static_order is the code's name of a box, not a person's
-const HOST_SAVE = "[data-insp-host-save]", ORDER_CARD = 'input[aria-label="Order among fixed-price offers"]';
+const HOST_SAVE = "[data-insp-host-save]", ORDER_CARD = 'input[aria-label="Fixed-price order"]';
 
 /* ---------- a lead offer with a region rule at 7, alone in an auction at Order 2 ---------- */
 
