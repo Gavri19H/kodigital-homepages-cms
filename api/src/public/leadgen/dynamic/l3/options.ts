@@ -1190,7 +1190,7 @@ export const iconListOption: DynOptionGroupDef = {
     return {
       "data-l3-icons": "",
       ...(options.colour && { "data-l3-icon-colour": options.colour }),
-      ...(ownColourHex(options.colour) && { style: `--lg-list-icon-colour:${ownColourHex(options.colour)}` }),
+      ...(false && { style: `--lg-list-icon-colour:${ownColourHex(options.colour)}` }),
       ...(options.icon_size && { "data-l3-icon-size": options.icon_size }),
       ...(options.columns_phones && { "data-l3-icon-columns-phones": String(options.columns_phones) }),
       ...(options.ticks && { "data-l3-icon-ticks": options.ticks }),
