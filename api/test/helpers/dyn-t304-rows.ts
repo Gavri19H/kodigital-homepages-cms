@@ -35,7 +35,7 @@ const EYES = String.raw`window.T304 = (() => {
   const named = name => names().filter(e => own(e) === name);
   const spoken = e => { const by = (e.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => id && document.getElementById(id)).filter(Boolean).map(text).join(" ");
     return by || e.getAttribute("aria-label") || (e.labels && [...e.labels].map(text).join(" ")) || e.getAttribute("title") || ""; };
-  let count = 0; const tag = e => { if (!e.hasAttribute("data-t304-at")) e.setAttribute("data-t304-at", String(++count)); return e.getAttribute("data-t304-at"); };
+  let count = Math.max(0, ...[...document.querySelectorAll("[data-t304-at]")].map(e => Number(e.getAttribute("data-t304-at")))); const tag = e => { if (!e.hasAttribute("data-t304-at")) e.setAttribute("data-t304-at", String(++count)); return e.getAttribute("data-t304-at"); };
   const area = at => { const b = box(at), later = [...names(), ...heads()].filter(e => e !== at && !e.contains(at) && !at.contains(e)).map(e => box(e)).filter(r => r.top >= b.bottom - 1).map(r => r.top);
     return { top: b.top - 6, line: b.bottom + 3, bottom: Math.min(box(side()).bottom, ...later), left: b.left }; };
   const row = name => { const all = named(name), at = all[0]; if (!at) return { times: 0, controls: 0, boxes: 0, picked: "", box: null, choices: [], words: "", spoken: [], tools: [], grey: false, refused: "", computer: null, all: [], top: 0, bottom: 0, left: 0 };
@@ -120,10 +120,12 @@ export async function world(width: number, given: Given, more: Obj[] = []): Prom
   const stage = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
   try {
     const mineText = text("p_text", WORDS, given), id = await stage.section("Pond", [mineText, ...more, NEXT]);
+    // the panel shows the look beside the older fields only for a section opened from a funnel of today's engine
+    const start = await stage.section("Start", [{ type: "TextBlock", question_id: "p_start", props: { role: "body", text: "Start here" } }, { ...NEXT, question_id: "p_start_go" }]), quote = (await stage.funnel("Winter", start, [id])).id;
     const part = (qid = "p_text") => JSON.parse(String((stage.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).content_json)).components.find((c: Obj) => c.question_id === qid);
     const kept = part(), lost = (["look", "design_overrides"] as const).filter(k => mineText[k] && N(kept[k]) !== N(mineText[k])); if (lost.length || given.old && N(kept.props?.dyn?.text_look) !== N(given.old)) throw new Error("the server doesn't keep the set-up: " + N(kept));
     const mine = (m: string, path: string) => m === "PATCH" && path === API + "/sections/" + id; let wire!: World["wire"];
-    const page = await openAt(stage, editSection(id), width, "[data-outline-current-section]", async p => { wire = await answers(stage, p, mine); });
+    const page = await openAt(stage, editSection(id, quote), width, "[data-outline-current-section]", async p => { wire = await answers(stage, p, mine); });
     const w = { stage, page, id, wire, mine, part, close: () => stage.close() }; await openText(w); return w;
   } catch (e) { await stage.close(); throw e; }
 }
@@ -132,7 +134,9 @@ export async function openText(w: World, qid = "p_text", tab = "Style") {
 export async function reload(w: World, qid = "p_text") { await w.page.reload(); await w.page.locator("[data-outline-current-section]").filter({ visible: true }).first().waitFor(); await settle(w.page); await openText(w, qid); }
 /** Presses Save and waits for its answer and for the dot to go. */
 export async function save(w: World): Promise<number> {
-  const heard = w.page.waitForResponse(r => w.mine(r.request().method(), new URL(r.url()).pathname), { timeout: 10_000 }); await Promise.all([heard, w.page.locator("#lg-section-save").click()]);
+  const heard = w.page.waitForResponse(r => w.mine(r.request().method(), new URL(r.url()).pathname), { timeout: 10_000 }); await w.page.locator("#lg-section-save").click();
+  const all = w.page.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true }); // a section of a live funnel asks first
+  let done = false; void heard.catch(() => {}).then(() => { done = true; }); while (!done) { if (await all.count()) { await all.click(); break; } await w.page.waitForTimeout(50); }
   const status = (await heard).status(); if (status === 200) { const seen = await dot(w.page, false, 5000); if (seen) throw new Error("after Save: " + seen); } return status; }
 /** Where a row is stored: [older field, look], for the phone and for the computer. */
 const OLD: Record<string, (c: any) => unknown> = { Size: c => c.props?.dyn?.text_look?.size ?? c.props?.dyn?.text_look?.size_px, Weight: c => c.props?.dyn?.text_look?.weight, Font: c => c.props?.dyn?.text_look?.font, "Line height": c => c.props?.dyn?.text_look?.line_height_pct, "Minimum height": c => c.design_overrides?.size?.height, "Maximum width": c => c.design_overrides?.size?.width };

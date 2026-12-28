@@ -6,7 +6,7 @@ import { drawn, inWorld, one, pick, reload, row, save, says, SLOW, stored, text,
 const THREE = ["Line height", "Minimum height", "Maximum width"] as const;
 // the neighbours have the same words and one full stop more, so that they break into the same lines
 const PLAIN = WORDS + ".", MEDIUM = WORDS + "..", near = (a: number, b: number) => Math.abs(a - b) <= 1.5;
-const NEIGHBOURS = [text("p_plain", PLAIN), text("p_medium", MEDIUM, { size: { height: "large", width: "small" } })];
+const NEIGHBOURS = [text("p_plain", PLAIN), text("p_medium", MEDIUM, { size: { height: "large", width: "s" } })];
 
 for (const width of WIDTHS) {
   it(`T304.3 line 1 at ${width}: nothing set, one control each with every choice of today once`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
@@ -17,9 +17,9 @@ for (const width of WIDTHS) {
     expect(wide.filter(c => !["Full", "Small", "Medium", "Large", "Content", "None", "px", "%"].includes(c)), "no other word").toEqual([]); expect(new Set(wide).size).toBe(wide.length);
   }));
   for (const [what, given, line, wide] of [
-    ["older fields only", { old: { line_height_pct: 180 }, size: { width: "medium" } }, "× 1.8", "Medium"],
+    ["older fields only", { old: { line_height_pct: 180 }, size: { width: "m" } }, "× 1.8", "Medium"],
     ["look only", { look: { "text.line_height": "1.8x", "size.max_width": 200 } }, "× 1.8", "px 200"],
-    ["both stores", { old: { line_height_pct: 120 }, size: { width: "medium" }, look: { "text.line_height": "1.8x", "size.max_width": "50%" } }, "× 1.8", "% 50"],
+    ["both stores", { old: { line_height_pct: 120 }, size: { width: "m" }, look: { "text.line_height": "1.8x", "size.max_width": "50%" } }, "× 1.8", "% 50"],
   ] as [string, Given, string, string][]) it(`T304.3 line 2 at ${width}: ${what}`, SLOW, () => inWorld(width, given, [], async (w, p) => {
     const a = await row(p, "Line height"), b = await row(p, "Maximum width"); expect([one(a), says(a), one(b), says(b)]).toEqual(["", line, "", wide]);
     const d = await drawn(p); expect(near(d.line, d.size * 1.8), `drawn line ${d.line} at ${d.size} px`).toBe(true); for (const r of [a, b]) expect(r.grey && r.tools.includes("Reset"), "dot and Reset").toBe(true);
@@ -33,7 +33,7 @@ for (const width of WIDTHS) {
     await step("Maximum width", "%", "50", d => d.width < plain.width * .56 && d.width > plain.width * .44); await step("Maximum width", "Full", null, d => near(d.width, plain.width));
     await step("Line height", "px", "40", d => near(d.line, 40)); await step("Line height", "×", "2", d => near(d.line, d.size * 2)); await step("Line height", "Not set", null, d => near(d.line, plain.line));
   }));
-  it(`T304.3 line 4 at ${width}: 1.5, 70 and 200 come back after Save and reload`, SLOW, () => inWorld(width, { old: { line_height_pct: 120 }, size: { height: "medium", width: "medium" } }, [], async (w, p) => {
+  it(`T304.3 line 4 at ${width}: 1.5, 70 and 200 come back after Save and reload`, SLOW, () => inWorld(width, { old: { line_height_pct: 120 }, size: { height: "medium", width: "m" } }, [], async (w, p) => {
     await pick(p, "Line height", "×"); await type(p, "Line height", "1.5"); await pick(p, "Minimum height", "px"); await type(p, "Minimum height", "70"); await pick(p, "Maximum width", "px"); await type(p, "Maximum width", "200");
     expect(await save(w)).toBe(200); expect(THREE.map(n => stored(w.part(), n)), "each in one place").toEqual([{ old: null, look: "1.5x", computer: null }, { old: null, look: 70, computer: null }, { old: null, look: 200, computer: null }]);
     await reload(w); const now = []; for (const n of THREE) { const r = await row(p, n); now.push([one(r), says(r)]); } expect(now).toEqual([["", "× 1.5"], ["", "px 70"], ["", "px 200"]]);
