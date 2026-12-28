@@ -125,12 +125,12 @@ ${inline ? String.raw`${INLINE_PLAN}
     }
     function sentence(names, why) {
       var needed = names.filter(function (name) { return (cell.rules.require || []).includes(name); });
-      if (needed.length) return 'Never sent: ' + needed.join(', ') + ' must be filled, and ' + why + '.';
-      return names.length ? 'Sends no value for ' + names.join(', ') + ': ' + why + '.' : '';
+      if (needed.length) return 'Never sent. ' + needed.join(', ') + ': ' + why + '.';
+      return names.length ? names.join(', ') + ': ' + why + '.' : '';
     }
-    var missing = sentence(fieldsReading(function (name) { return !answerNames.has(name); }), 'this funnel has no such question');
+    var missing = sentence(fieldsReading(function (name) { return !answerNames.has(name); }), 'no such question here');
     var hidden = cell.op === 'set_password' ? '' :
-      sentence(fieldsReading(function (name) { return hiddenAnswers.has(name); }), 'a hidden-typing answer never leaves the funnel');
+      sentence(fieldsReading(function (name) { return hiddenAnswers.has(name); }), 'hidden answers are never sent');
     return { missing: !!missing, text: [missing, hidden].filter(Boolean).join(' ') };
   }
 

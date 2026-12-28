@@ -128,7 +128,7 @@ describe("R6B-28 a cell that reads an answer this funnel does not have says so",
     const own = cell(partner, "signup", [answer("firstName", "your_name"), answer("byId", "q_part_your_goal"), answer("byField", "stored_goal")]);
     store({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [lead] }, { moment: "purchase", cells: [own] }] });
     const ui = await mount();
-    expect(ui.square("email_given", partner).textContent).toContain("Sends no value for firstName, goal: this funnel has no such question.");
+    expect(ui.square("email_given", partner).textContent).toContain("firstName, goal: no such question here.");
     expect(ui.square("purchase", partner).textContent).not.toContain("no such question");
     expect(ui.summary()).toBe("1 event uses answers this funnel does not have. Open the marked cell and choose a question of this funnel.");
 
@@ -151,7 +151,7 @@ describe("R6B-28 a cell that reads an answer this funnel does not have says so",
     const filled = cell(partner, "signup", [answer("firstName", "first_name", { transforms: [{ default: "Friend" }] })], { require: ["firstName"] });
     store({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [skipped] }, { moment: "purchase", cells: [filled] }] });
     const ui = await mount();
-    expect(ui.square("email_given", partner).textContent).toContain("Never sent: firstName must be filled, and this funnel has no such question.");
+    expect(ui.square("email_given", partner).textContent).toContain("Never sent. firstName: no such question here.");
     expect(ui.square("purchase", partner).textContent).not.toContain("no such question");
   });
 
@@ -369,7 +369,7 @@ describe("OL-07 and R7-246 on data that is already stored", () => {
     const partner = hook();
     store({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [cell(partner, "lead", [answer("pin", "stored_pin"), answer("name", "your_name")])] }] });
     const ui = await mount();
-    expect(ui.square("email_given", partner).textContent).toContain("Sends no value for pin: a hidden-typing answer never leaves the funnel.");
+    expect(ui.square("email_given", partner).textContent).toContain("pin: hidden answers are never sent.");
     ui.open("email_given", partner, "lead");
     const rows = ui.editor.querySelectorAll("[data-l11-cell-field]");
     const note = (row: MiniNode) => { const n = row.querySelector("[data-l11-hidden-answer]"); return n && !n.hidden ? n.textContent : ""; };
