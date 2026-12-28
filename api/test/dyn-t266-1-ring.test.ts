@@ -47,7 +47,7 @@ const install = (p: Tab) => p.evaluate("globalThis.__name ??= f => f").then(() =
         for (let n = 0; n < 2; n++) { if (n || D.activeElement === e) { sink?.focus({ preventScroll: true }); await two(); }
           const set = around(e), was = set.map(box); e.focus({ preventScroll: true }); await two();
           moved = set.flatMap((x, i) => { const a = was[i]!, b = box(x); return a[2]! * a[3]! && b[2]! * b[3]! && a.some((v, k) => Math.abs(v - b[k]!) > .5) ? [`${x.tagName.toLowerCase()} ${clean(x.textContent).slice(0, 16)} ${a.map(v => v.toFixed(1))} to ${b.map(v => v.toFixed(1))}`] : []; }); if (!moved.length) break; }
-        e.scrollIntoViewIfNeeded(true); await two(); // the browser brings into view what the focus made larger
+        
         const m: any = look(e), h = m.h, bad = [...m.bad], r = e.getBoundingClientRect(), row = line(e), c = rgb(m.color), a = G.getComputedStyle(e, "::after"), aw = parseFloat(a.width), ah = parseFloat(a.height), drawn = e.matches("button") && a.content !== "none" && aw > 12;
         if (m.w && Math.abs(m.w - 2) > .1) bad.push(`${m.w} px wide, not 2`);
         if (m.w && c.length > 3 && con(c.slice(0, 3).map((v, i) => v * c[3]! + m.at[i] * (1 - c[3]!)), m.at) < 3) bad.push("faint, half seen through");
