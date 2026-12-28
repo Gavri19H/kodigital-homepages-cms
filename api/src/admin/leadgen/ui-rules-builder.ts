@@ -4830,7 +4830,7 @@ ${allowFallback ? `  // The bars show what the lists and round buttons behind th
   }
   if (timingNowEl) { timingNowEl.addEventListener('change', applyTiming); }
   if (timingAfterEl) { timingAfterEl.addEventListener('change', applyTiming); }
-${allowFallback ? `  redirectUrlEl.addEventListener('input', function () { populateOfferSelect(); clearAddressOff(); });
+${allowFallback ? `  redirectUrlEl.addEventListener('input', function () { populateOfferSelect(); });
   allowlistedEl.addEventListener('change', populateOfferSelect);
 ` : ""}  function setTypePanel(ruleType) {
     var panels = qsa(modal, '[data-lg-frr-type-panel]');
