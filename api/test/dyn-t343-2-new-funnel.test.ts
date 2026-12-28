@@ -88,8 +88,9 @@ describe("T343.2 New funnel", () => {
     const { p, a } = await open(width, c), NAME = "Enter a name.", ACT = "Pick an activity.", VERT = "Pick at least one vertical.";
     const press = async () => { await create(p).click(); await p.waitForTimeout(700); await settle(p); };
     const vertBox = () => newVertical(p);
+    const FOUR = [2, 6], lowest = async () => await newActivity(p).count() ? newActivity(p) : activity(p); // 4 px under the box of the new word when it is open, else under the list
     const focus = (l: any) => l.evaluate((e: any) => e === e.ownerDocument.activeElement);
-    await press(); for (const b of [...await under(p, NAME, nameBox(p), "Funnel name"), ...await under(p, ACT, activity(p), "Activity"), ...await under(p, VERT, vertBox(), "Verticals").then(async x => x.length && await line(p, VERT).count() === 1 && (await look(line(p, VERT))).y > (await look(activity(p))).bottom ? [] : x)]) c.ok(b, false);
+    await press(); for (const b of [...await under(p, NAME, nameBox(p), "Funnel name"), ...await under(p, ACT, await lowest(), "Activity", FOUR), ...await under(p, VERT, vertBox(), "Verticals").then(async x => x.length && await line(p, VERT).count() === 1 && (await look(line(p, VERT))).y > (await look(activity(p))).bottom ? [] : x)]) c.ok(b, false);
     c.ok("all missing: the focus isn't on Funnel name", await focus(nameBox(p))); c.is("all missing: sent", a.asked.length, 0);
     await fill(p, "", "Hikers", ["finance", "Garden"]); a.asked.length = 0; await press();
     for (const b of await under(p, NAME, nameBox(p), "Funnel name")) c.ok("no name: " + b, false);
@@ -98,10 +99,10 @@ describe("T343.2 New funnel", () => {
     for (const b of await kept("")) c.ok("no name: " + b, false);
     // the server's own refusals for a box of this page
     const full = `Refused ${width}`; await nameBox(p).fill(full);
-    for (const [body, words, box, n] of [[{ quote_name: "", activity: "Hikers", verticals: ["finance"] }, NAME, () => nameBox(p), "Funnel name"], [{ quote_name: full, activity: "", verticals: ["finance"] }, ACT, () => activity(p), "Activity"], [{ quote_name: full, activity: "Hikers", verticals: [] }, VERT, vertBox, "Verticals"]] as [Obj, string, () => any, string][]) {
+    for (const [body, words, box, n] of [[{ quote_name: "", activity: "Hikers", verticals: ["finance"] }, NAME, () => nameBox(p), "Funnel name"], [{ quote_name: full, activity: "", verticals: ["finance"] }, ACT, lowest, "Activity"], [{ quote_name: full, activity: "Hikers", verticals: [] }, VERT, vertBox, "Verticals"]] as [Obj, string, () => any, string][]) {
       const no = await s.ask(API + "/quotes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), text = await no.text(); log(`REFUSAL ${n} ${no.status} ${text.slice(0, 300)}`);
       now = () => new Response(text, { status: no.status, headers: { "content-type": "application/json" } }); a.way = "refused"; await press();
-      const n1 = await line(p, words).count(); c.ok(`the server refuses ${n}: ‘${words}’ stands ${n1} times`, n1 === 1); if (n1 === 1 && n !== "Verticals") for (const b of await under(p, words, box(), n)) c.ok("the server refuses: " + b, false); for (const b of await kept(full)) c.ok(`the server refuses ${n}: ${b}`, false); }
+      const n1 = await line(p, words).count(); c.ok(`the server refuses ${n}: ‘${words}’ stands ${n1} times`, n1 === 1); if (n1 === 1 && n !== "Verticals") for (const b of await under(p, words, await box(), n, n === "Activity" ? FOUR : undefined)) c.ok("the server refuses: " + b, false); for (const b of await kept(full)) c.ok(`the server refuses ${n}: ${b}`, false); }
     // any other refusal
     now = () => Response.json({ error: "sqlite says no" }, { status: 422 }); a.way = "refused"; await press(); const said = await stands(line(p, NOT_SAVED), 2500); c.ok("refused: " + said.slice(0, 60), !said);
     c.ok("refused: a word of the server or an old one stands there", !/sqlite|Create failed|Network error/.test(await seen(p)));
@@ -127,13 +128,15 @@ describe("T343.2 New funnel", () => {
   });
 
   both("After 4, stored", async (width, c) => {
+    await s.send("POST", "/quotes", { quote_name: `Garden there ${width}`, activity: "Swimmers", verticals: ["Garden"] }); // so that Garden stands in the list whichever case runs before
     const { p, a } = await open(width, c), full = `Meadow ${width}`; await fill(p, full, "Gardeners", ["finance", "Garden"]);
     a.way = "late"; await create(p).click(); await reached(p, a); await create(p).click({ timeout: 700, force: true }).catch(() => {}); await p.waitForTimeout(200); a.release();
     const id = await opened(p); const twice = () => { const n = rows(full).length; return n === 1 ? [] : [`pressed twice: ${n} funnels`]; }; const t0 = twice(); for (const b of t0) c.ok(b, false); c.is("pressed twice: sent", a.asked.length, 1);
-    const body = (raw: string) => { const b = JSON.parse(raw || "{}"), w = JSON.stringify({ quote_name: full, activity: "Gardeners", verticals: ["finance", "Garden"] }); return JSON.stringify(b) === w ? [] : [`the request carries ${raw}, not ${w}`]; };
+    // the start version's browser list holds and sends them in its own order, capital letters first (run b2: Garden, finance), whatever was pressed first
+    const body = (raw: string) => { const b = JSON.parse(raw || "{}"), w = JSON.stringify({ quote_name: full, activity: "Gardeners", verticals: ["Garden", "finance"] }); return JSON.stringify(b) === w ? [] : [`the request carries ${raw}, not ${w}`]; };
     const b0 = body(a.asked[0]?.body ?? ""); for (const b of b0) c.ok(b, false); c.is("plant", planted("343.2 After 4 Save", "PLANTED a vertical left out", width, b0, body(JSON.stringify({ quote_name: full, activity: "Gardeners", verticals: ["finance"] }))), "");
     c.is("the new funnel opens", id, rows(full)[0]?.public_id); await p.waitForLoadState("load"); await p.reload(); await p.waitForTimeout(900);
-    const stored = async () => { const out: string[] = [], r = (await s.send("GET", `/quotes/${id}`)) as Obj, q = (r.quote ?? r) as Obj, v = JSON.stringify(q.verticals_json ?? q.verticals); if (q.quote_name !== full) out.push("stored name " + q.quote_name); if (q.activity !== "Gardeners") out.push("stored activity " + q.activity); if (v.replace(/\\/g, "") !== '["finance","Garden"]') out.push("stored verticals " + v); return out; };
+    const stored = async () => { const out: string[] = [], r = (await s.send("GET", `/quotes/${id}`)) as Obj, q = (r.quote ?? r) as Obj, v = JSON.stringify(q.verticals_json ?? q.verticals); if (q.quote_name !== full) out.push("stored name " + q.quote_name); if (q.activity !== "Gardeners") out.push("stored activity " + q.activity); if (v.replace(/\\/g, "") !== '["Garden","finance"]') out.push("stored verticals " + v); return out; };
     const r0 = await stored(); for (const b of r0) c.ok(b, false); c.ok("after the reload the name stands on the page", (await p.locator("body").evaluate((e: any) => e.innerText + [...e.querySelectorAll("input")].map((i: any) => i.value).join("\n"))).includes(full));
     c.is("after the reload the activity on the page", (await (await activityOfMore(p)).locator("option:checked").innerText()).trim(), "Gardeners");
     s.db.prepare("UPDATE leadgen_quotes SET activity = 'Runners' WHERE public_id = ?").run(id); c.is("plant", planted("343.2 After 4 reload", "PLANTED another activity in the store", width, r0, await stored()), "");
