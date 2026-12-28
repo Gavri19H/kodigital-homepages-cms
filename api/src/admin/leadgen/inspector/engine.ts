@@ -1303,10 +1303,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function markedPaths(id, session) {
     var place = id.split('/');
     var binding = session && session === primary && primaryOwner === 'part' && session.bindings[id];
-    if (!binding || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||
+    if (!binding || (fields[id] && fields[id].getAttribute('data-insp-covered-by')) || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||
         (binding.owner || 'part') !== 'part') return [];
     // These share the limit group with other rows; only the reveal is theirs.
     if (['tiles-appear', 'columns-appear', 'parts-inside-appear'].indexOf(place[2]) !== -1) return ['props.dyn.limit.reveal'];
+    // Its strength and its text colour stand in the same group and go with it.
+    if (place[2] === 'card-colour') return ['props.dyn.card_colour'];
+    // The exact gap of a Group rules over the named one: one setting, so one Reset takes both.
+    if (id === 'part-group/style/space-between-parts') return ['props.gap', 'props.gap_px'];
     if (binding.kind === 'scalar') {
       return [binding.path].concat((binding.valueMap || []).map(function (option) { return option.path; }))
         .filter(function (path, at, all) { return path && all.indexOf(path) === at; });
