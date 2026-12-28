@@ -5843,11 +5843,15 @@ ${ENGINE_WAY_SCRIPT}
   }
   // Three-way: as opened, as it stands here now, as another window stored it. Changed on both sides, and different: clash.
   // The keys stand in the stored order: what is unsaved is told by the text.
-  function mergeSetting(base, here, there, clash) {
+  function mergeSetting(base, here, there, clash, history, field) {
     function same(a, b) { return replayJson(a) === replayJson(b); }
     function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
     if (same(base, here) || same(here, there)) return there;
     if (same(base, there)) return here;
+    // Only history can undo an already stored answer field. Concurrent Saves still guard the whole list.
+    if (history === true && field === 'choices' && [base, here, there].every(Array.isArray)) {
+      return undoChoices(base, here, there, clash);
+    }
     if (![base, here, there].every(function (v) { return v == null || plain(v); }) ||
         ![base, here, there].some(plain)) {
       clash.push(here);
@@ -5858,10 +5862,31 @@ ${ENGINE_WAY_SCRIPT}
     here = here || {};
     there = there || {};
     Object.keys(Object.assign(Object.create(null), there, here)).forEach(function (key) {
-      var value = mergeSetting(base[key], here[key], there[key], clash);
+      var value = mergeSetting(base[key], here[key], there[key], clash, history, key);
       if (value !== undefined) out[key] = value;
     });
     return out;
+  }
+  function undoChoices(base, here, there, clash) {
+    if (here.length !== base.length) { clash.push('choices'); return there; }
+    // A value or an analytics ID can itself be the edit. Match by what stayed unique on both sides.
+    function match(choice, list) {
+      for (var key of ['analytics_id', 'value', 'label']) {
+        if (choice[key] == null || choice[key] === '') continue;
+        var agrees = function (row) { return row[key] === choice[key]; };
+        var found = list.filter(agrees);
+        if (found.length === 1 && base.filter(agrees).length === 1) return found[0];
+      }
+    }
+    var result = there.slice(), used = new Set();
+    base.forEach(function (choice, i) {
+      if (replayJson(choice) === replayJson(here[i])) return;
+      var stored = match(choice, there);
+      if (!stored || used.has(stored) || match(choice, here) !== here[i]) { clash.push('choices'); return; }
+      used.add(stored);
+      result[there.indexOf(stored)] = mergeSetting(choice, here[i], stored, clash);
+    });
+    return result;
   }
   // An empty list keeps the place of the children among the keys.
   function partWithoutChildren(node) { return Object.assign({}, node, node.children && { children: [] }); }
@@ -5887,7 +5912,7 @@ ${ENGINE_WAY_SCRIPT}
       var old = was.parts.get(id), mine = now.parts.get(id), other = is.parts.get(id);
       if (mine && other) {
         if (!old && replayJson(mine) !== replayJson(other)) clash.push(id);
-        merged.set(id, mergeSetting(old && old.own, mine.own, other.own, clash));
+        merged.set(id, mergeSetting(old && old.own, mine.own, other.own, clash, history));
       }
       else if (!old) merged.set(id, (mine || other).own);
       // Removed on one side: only where the other side left the part, its place and its parts alone.
@@ -5966,12 +5991,17 @@ ${ENGINE_WAY_SCRIPT}
     if (replayJson(base) === replayJson(sent) || replayJson(sent) === replayJson(stored)) return true;
     if (!sent || !stored || typeof sent !== 'object' || typeof stored !== 'object') return false;
     if (Array.isArray(sent)) {
-      return Array.isArray(base) && Array.isArray(stored) && base.length === sent.length && sent.length === stored.length &&
+      if (!Array.isArray(base) || !Array.isArray(stored) || base.length !== sent.length) return false;
+      // Another window can add a sibling after our press. Check the changed parts by ID,
+      // provided the press itself didn't change the order.
+      if (sent.every(function (part, i) { return part && part.question_id && base[i] && base[i].question_id === part.question_id; })) {
+        var byId = new Map(stored.map(function (part) { return [part.question_id, part]; }));
+        return sent.every(function (part, i) { return includesPress(base[i], part, byId.get(part.question_id)); });
+      }
+      return sent.length === stored.length &&
         sent.every(function (item, i) {
           var old = base[i], other = stored[i];
           if (!old || !item || !other) return false;
-          if (item.question_id) return old.question_id === item.question_id && item.question_id === other.question_id &&
-            includesPress(old, item, other);
           // A second label may have changed since our label was stored. A move or a new value/ID is ambiguous.
           return item.value !== undefined && ['value', 'analytics_id'].every(function (key) {
             return old[key] === item[key] && item[key] === other[key];
@@ -6331,7 +6361,7 @@ ${ENGINE_WAY_SCRIPT}
       }
       acceptSection(saved, content, form, null, merged);
     } else {
-      // A POST after a 404 found a competing insert. Our form is still a draft.
+      // An existing section without a previous POST to compare. Our form is still a draft.
       savedSectionBody = Object.assign(storedColumns(saved), { content_json: JSON.stringify(content) });
       if (typeof rememberDynSection === 'function') rememberDynSection(saved);
     }
@@ -6339,14 +6369,16 @@ ${ENGINE_WAY_SCRIPT}
     openCreatedSection(saved, tag);
     return { resumeSave: true };
   }
-  function submitInspectorSectionNow(url, options, sendRequest) {
+  function submitInspectorSectionNow(url, options, sendRequest, firstPost) {
     if (replayConflict) return Promise.resolve(replayConflict);
     if (uncertainCreation && options.method === 'POST') {
       return saveFetch(url + '/' + encodeURIComponent(state.creation_id) + '?look_view=1',
         { credentials: 'same-origin', cache: 'no-store' }).then(function (reply) {
         if (reply.status === 404) {
+          // The first insert can still land before our retry. Keep its body as the merge base.
+          firstPost = uncertainCreation;
           uncertainCreation = false;
-          return submitInspectorSectionNow(url, options, sendRequest);
+          return submitInspectorSectionNow(url, options, sendRequest, firstPost);
         }
         if (reply.status !== 200) throw new Error('Save not confirmed. Try again.');
         return reply.json().then(function (saved) { return recoverCreation(saved, reply.headers.get('ETag'), uncertainCreation); });
@@ -6444,7 +6476,7 @@ ${ENGINE_WAY_SCRIPT}
           if (!patch) {
             if (saved.error || !saved.status) return unconfirmed();
             // A 200 can be the first insert winning a race with our retry.
-            if (reply.status === 200) return recoverCreation(saved, tag);
+            if (reply.status === 200) return recoverCreation(saved, tag, firstPost);
             openCreatedSection(saved, tag);
             return take(stored);
           }
@@ -9365,7 +9397,10 @@ ${inspector ? `    if (winnerText !== null && strip) {
       showRefusal('This Section already shows its ' + bindNoun(ref.node.bind) + ' — the shared ' + bindNoun(ref.node.bind) + ' cannot be duplicated.');
       return null;
     }
-    var clone = cloneJson(ref.node);
+${inspector ? `    // Like a type change, collect the selected panel before reading the part to copy.
+    if (typeof inspectorApi !== 'undefined' && inspectorApi.collect && qid === selectedQuestionId &&
+        inspectorApi.collect(ref.node).changed) { inspectorApi.select(ref.node); }
+` : ""}    var clone = cloneJson(ref.node);
     regenerateIds(clone);
     // CONDUCTOR FIX (P3 review MINOR-1): duplicateNode used to preserve
     // layout.row on the clone AND insert it immediately after the original
