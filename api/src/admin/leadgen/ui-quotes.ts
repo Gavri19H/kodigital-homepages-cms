@@ -903,7 +903,9 @@ const NEW_FUNNEL_SCRIPT = String.raw`
     })).then(function (id) {
       if (!id) return create(sent);
       before.id = id;
-      return JSON.stringify(sent) === JSON.stringify(before.sent) ? { public_id: id } : call(api + '/' + encodeURIComponent(id), 'PATCH', sent).then(function () { return { public_id: id }; });
+      if (JSON.stringify(sent) === JSON.stringify(before.sent)) return { public_id: id };
+      before.sent = null; // Its answer can be lost too: from here on every press sends what stands there.
+      return call(api + '/' + encodeURIComponent(id), 'PATCH', sent).then(function () { return { public_id: id }; });
     });
   }
   chips.addEventListener('click', function (event) {
