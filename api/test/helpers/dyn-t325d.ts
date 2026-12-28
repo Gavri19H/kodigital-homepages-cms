@@ -20,9 +20,10 @@ const EYES = `const flat=t=>(t||'').replace(/\\s+/g,' ').trim(), rect=e=>e.getBo
   const rows=e=>{ const g=document.createRange(), out=[]; g.selectNodeContents(e); for (const b of g.getClientRects()) if (b.width>0 && !out.some(o=>Math.min(o.bottom,b.bottom)-Math.max(o.top,b.top)>=1)) out.push(b); return out; };
   const ink=e=>{ const g=document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
   const saves=()=>named('Save').sort((a,b)=>rect(a).top-rect(b).top);
+  const menu=e=>{ for (let m=e; m && m!==document.body; m=m.parentElement) { const r=rect(m); if (r.left<=0 && r.width>=40 && r.width<=320 && r.width<innerWidth/2 && r.height>=innerHeight*.8) return true; } return false; };
   const whole=e=>{ const r=rect(e), by=[]; if (r.left<-1 || r.right>innerWidth+1) by.push('runs out of the window at the side'); if (r.top<-1 || r.bottom>innerHeight+1) by.push('is not whole in the window ('+px(r.top)+' to '+px(r.bottom)+' of '+innerHeight+')');
     if (e.clientWidth && e.scrollWidth>e.clientWidth+1) by.push('is cut');
-    if (!by.length) for (const x of [r.left+4,(r.left+r.right)/2,r.right-4]) for (const y of [r.top+3,(r.top+r.bottom)/2,r.bottom-3]) { const hit=document.elementFromPoint(x,y); if (!hit || !e.contains(hit) && !hit.contains(e)) by.push('is covered by '+(hit ? (text(hit)||hit.tagName).slice(0,30) : 'nothing')); }
+    if (!by.length) for (const x of [r.left+4,(r.left+r.right)/2,r.right-4]) for (const y of [r.top+3,(r.top+r.bottom)/2,r.bottom-3]) { const hit=document.elementFromPoint(x,y); if (!hit || !e.contains(hit) && !hit.contains(e)) by.push('is covered by '+(hit ? (menu(hit) ? 'the side menu, ' : '')+(text(hit)||hit.tagName).slice(0,30) : 'nothing')); }
     return [...new Set(by)]; };`;
 const inPage = <T>(p: Page, code: string) => p.evaluate(`(() => { ${EYES} ${code} })()`) as Promise<T>;
 
@@ -35,6 +36,8 @@ export interface Want {
   /** The word the line has to hold, and one it may not. */ names?: string; never?: string[];
   question?: boolean; funnel?: boolean;
   /** The line has the look of an older task: only its words, whole, once and in sight are asked; the rest is told in old.txt, under this name. */ older?: string;
+  /** The line has to be red and 4 px over what stands under it, also where its look is older. */ over?: boolean;
+  /** Decision 23: at 900 and 1024 the CMS's side menu over the line is told, not red. */ menuKnown?: boolean;
 }
 
 /** All rules on what this task draws. Each finding: "Rule: what was seen". */
@@ -58,14 +61,21 @@ const rules = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q(want)}, 
     if (W.at) {
       const b=named(W.at).sort((a,c)=>Math.abs(rect(a).top-r.top)-Math.abs(rect(c).top-r.top))[0];
       if (!b) say('Layout','no press '+W.at); else {
-        const o=rect(b), off=px((k.top+k.bottom-o.top-o.bottom)/2), beside=Math.min(k.bottom,o.bottom)-Math.max(k.top,o.top)>4, gap=beside ? Math.max(o.left-k.right,k.left-o.right) : Math.max(o.top-k.bottom,k.top-o.bottom);
-        if (gap<3 || gap>16.5) say('Layout','the line stands '+px(gap)+' px '+(beside?'beside ':'over or under ')+W.at+', right is 3 to 16');
-        if (beside && Math.abs(off)>3) say('Layout','the line is '+off+' px off the middle of '+W.at);
+        // Decision 17: 4 px under the button itself at 390, under the row of buttons at 1280, one of the two between.
+        const o=rect(b), room=b.closest('.lg-qpanel')||document.body, others=press.filter(e=>e!==b && !e.contains(b) && !b.contains(e) && room.contains(e)), row=others.map(rect).filter(c=>Math.min(c.bottom,o.bottom)-Math.max(c.top,o.top)>4 && c.height<=o.height*1.5);
+        const under=Math.max(o.bottom,...row.map(c=>c.bottom)), floors=innerWidth<=390 ? [o.bottom] : innerWidth>=1280 ? [under] : [o.bottom,under], right=f=>Math.abs(r.top-f-4)<=1 || Math.abs(k.top-f-4)<=1;
+        if (!floors.some(right)) say('Layout','the line stands '+px(r.top-floors[0])+' px under '+(innerWidth>=1280 ? 'the row of ' : '')+W.at+', right is 4');
+        const next=others.filter(e=>rect(e).top>=o.bottom-1).sort((a,c)=>rect(a).top-rect(c).top)[0];
+        if (next && rect(next).top<r.bottom-1) say('Layout','the line is not before the next button '+text(next).slice(0,30));
         const near=plain.filter(e=>!l.contains(e) && !e.contains(l) && Math.abs(rect(e).top-r.top)<260).map(e=>ink(e).left).concat([o.left]);
-        if (!beside && !near.some(x=>Math.abs(x-k.left)<=1.5)) say('Layout','the line starts at '+px(k.left)+', nothing near it does');
+        if (!near.some(x=>Math.abs(x-k.left)<=1.5)) say('Layout','the line starts at '+px(k.left)+', nothing near it does');
         for (const t of whole(b).filter(seen)) say('Phone and computer',W.at+' '+t);
       }
     }
+  }
+  if (l && W.over) {
+    const r=rect(l), k=ink(l), n=every.filter(e=>!l.contains(e) && !e.contains(l) && !menu(e) && (own(e) || e.matches('input,select,textarea,button'))).map(e=>[e,rect(e)]).filter(([,b])=>b.top>r.top+2 && b.bottom>r.bottom && b.left<r.right && b.right>r.left).sort((a,b)=>a[1].top-b[1].top)[0];
+    if (!n) say('Layout','nothing stands under the line'); else if (![r,k].some(o=>Math.abs(n[1].top-o.bottom-4)<=1)) say('Layout','the line stands '+px(n[1].top-r.bottom)+' px over '+(text(n[0])||n[0].name||n[0].tagName).slice(0,30)+', right is 4');
   }
   if (W.saves) {
     const S=saves(), low=S.length>1 ? S[S.length-1] : undefined;
@@ -98,8 +108,9 @@ const rules = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q(want)}, 
 const ASKED = /^(Words: the line|One place: |Phone and computer: |SET-UP)/;
 export async function measure(p: Page, want: Want): Promise<string[]> {
   const all = await rules(p, want); if (!want.older) return all;
-  for (const f of all.filter(f => !ASKED.test(f))) old(want.older, wide(p), f);
-  return all.filter(f => ASKED.test(f));
+  const asked = (f: string) => ASKED.test(f) || !!want.over && /^(Look: the line is |Layout: (the line stands .* px over |nothing stands under the line))/.test(f);
+  for (const f of all.filter(f => !asked(f))) old(want.older, wide(p), f);
+  return all.filter(asked);
 }
 
 export const boxes = (p: Page) => inPage<Box[]>(p, "return saves().map(rect).map(r=>({x:r.left,y:r.top,w:r.width,h:r.height}));");
@@ -109,7 +120,19 @@ export const said = (p: Page) => inPage<string[]>(p, `return [...new Set(every.f
 const dir = () => { const d = process.env.DESIGN_PICS; if (d) mkdirSync(d, { recursive: true }); return d; };
 const wide = (p: Page) => p.viewportSize()!.width;
 export async function calm(p: Page) { await p.evaluate("document.fonts.ready.then(() => 1)"); await p.waitForTimeout(450); }
-export async function shoot(p: Page, screen: string) { await calm(p); await picture(p, screen); print(`T325 | picture | ${screen}-${wide(p)} | the page says ${q(await said(p))}`); }
+const kept: string[] = [];
+/** What the picture's own check found since the last asking: told after every other rule, never before the picture is there. */
+export const late = () => kept.splice(0);
+export async function shoot(p: Page, screen: string) {
+  await calm(p);
+  try { await picture(p, screen); } catch (e) { const d = dir(); if (d) await p.screenshot({ path: join(d, `${screen}-${wide(p)}.png`) }); kept.push(`Look: ${screen}, the picture's own check: ${String((e as Error).message ?? e).slice(0, 300)}`); }
+  print(`T325 | picture | ${screen}-${wide(p)} | the page says ${q(await said(p))}`);
+}
+/** The numbers of the line and of the presses round it, for the one who reads the last run. */
+export async function places(p: Page, screen: string, line: string) {
+  print(`T325 | places | ${screen} ${wide(p)} | ` + await inPage<string>(p, `const l=lines(${q(line)})[0]; if (!l) return 'no line'; const r=rect(l), w=b=>[b.left,b.top,b.right,b.bottom].map(px).join(','), s=css(l);
+    return 'line '+w(r)+' words '+w(ink(l))+' '+s.color+' '+s.fontSize+'/'+s.fontWeight+' | '+press.concat(every.filter(e=>e.matches('input,select'))).filter(e=>!menu(e) && Math.abs(rect(e).top-r.top)<70).map(e=>(text(e)||e.name||e.tagName).slice(0,24)+' '+w(rect(e))).slice(0,10).join(' | ');`));
+}
 const told = new Set<string>();
 export function old(screen: string, width: number, what: string) { const line = `T325 OLD ${what} | ${screen} ${width}`, d = dir(); if (told.has(line)) return; told.add(line); print(line); if (d) appendFileSync(join(d, "old.txt"), line + "\n"); }
 
@@ -144,10 +167,12 @@ export const LINE_FAULTS: Fault[] = [
   ["Layout", "the line 40 px lower", /^the line (stands|is) /, l => `hard(L(${q(l)}),{position:'relative',top:'40px'})`],
   ["One place", "the line a second time", /^the line stands 2 times/, l => `twin(L(${q(l)}))`],
   ["Words", "other words in the line", /^the line is not there/, l => `reword(L(${q(l)}),'Conflict 412.')`],
+  ["Look", "the line at 10.5px/400", /^the line in 10\.5px\/400/, l => `hard(L(${q(l)}),{'font-size':'10.5px','font-weight':'400'})`],
   ["Look", "the line in magenta", /^the line is rgb\(255, 0, 255\)/, l => `hard(L(${q(l)}),{color:'#ff00ff'})`],
   ["Minimal", "the line in a narrow column", /^the line takes \d+ rows/, l => `hard(L(${q(l)}),{display:'inline-block','box-sizing':'border-box',width:'90px','min-width':'0','max-width':'90px','white-space':'normal'})`],
   ["Phone and computer", "a strip wider than the window", /^the page scrolls sideways/, () => "const n=document.createElement('div'); n.style.cssText='position:absolute;left:0;top:0;height:2px;width:'+(innerWidth+60)+'px'; document.body.append(n); for (const e of [document.documentElement,document.body]) hard(e,{'overflow-x':'visible'}); undo.push(()=>n.remove())"],
 ];
+export const OVER_FAULTS: Fault[] = [["Layout", "the line 6 px higher", /^the line stands [\d.]+ px over /, l => `hard(L(${q(l)}),{position:'relative',top:'-6px'})`]];
 export const SAVE_FAULTS: Fault[] = [
   ["Funnel editor", "the tab Logic is gone", /^the tabs are Screens, Look, Data, Launch/, () => "hard(need(named('Logic')[0],'Logic'),{display:'none'})"],
   ["Minimal", "the lower Save pushed out of the window", /^the lower Save is not whole in the window/, () => "hard(need(saves()[1] && saves().pop(),'the lower Save'),{position:'relative',top:innerHeight+'px'})"],
@@ -158,13 +183,14 @@ export const QUESTION_FAULTS: Fault[] = [
   ["Controls", "a second Leave", /^Leave stands 2 times/, () => "twin(need(named('Leave')[0],'Leave'))"],
   ["Clear", "the focus on Leave", /^the focus is on Leave/, () => "const was=document.activeElement; undo.push(()=>was.focus()); need(named('Leave')[0],'Leave').focus()"],
 ];
+function noted(rule: string, on: string, heard: string) { const line = `${rule} | ${on} | red: ${heard}`, d = dir(), file = d ? join(d, "BROKEN.md") : ""; noteBreak(rule, on, heard); if (file && !(existsSync(file) && readFileSync(file, "utf8").includes(line))) appendFileSync(file, line + "\n"); }
 export async function planted(p: Page, want: Want, screen: string, faults: Fault[]): Promise<string[]> {
   const bad: string[] = [], width = wide(p), was = await measure(p, want);
   if (was.some(f => /^Words: the line is not there/.test(f))) { print(`T325 | planted | ${screen} ${width} | none: the line this task draws isn't there`); return bad; }
   for (const [rule, what, says, put] of faults) {
     const no = await p.evaluate(`(() => { ${EYES} ${HANDS} try { ${put(want.line ?? "")}; return ''; } catch (e) { return String(e); } })()`) as string;
     const news = no ? [] : (await measure(p, want)).filter(o => !was.includes(o)), heard = news.find(o => o.startsWith(rule + ": ") && says.test(o.slice(rule.length + 2)))?.slice(rule.length + 2);
-    if (heard) { const on = `PLANTED on ${screen} ${width}`, line = `${rule} | ${on} | red: ${heard}`, d = dir(), file = d ? join(d, "BROKEN.md") : ""; noteBreak(rule, on, heard); if (file && !(existsSync(file) && readFileSync(file, "utf8").includes(line))) appendFileSync(file, line + "\n"); }
+    if (heard) noted(rule, `PLANTED on ${screen} ${width}`, heard);
     else bad.push(`SET-UP: ${no ? "could not be put in" : "not noticed"}: ${rule}, ${what}: ${no || q(news.slice(0, 5))}`);
     print(`T325 | planted | ${screen} ${width} | ${rule}: ${what} | ${heard ? "red: " + heard : no || "NOT NOTICED " + q(news.slice(0, 5))}`);
     await p.evaluate("for (const back of (window.__t325||[]).reverse()) back(); window.__t325=[]");
@@ -178,10 +204,47 @@ export async function between(p: Page, want: Want, screen: string): Promise<stri
   const size = p.viewportSize()!, out: string[] = [], { saves: _saves, ...rest } = want;
   for (const width of [641, 768, 900, 1024]) {
     await p.setViewportSize({ width, height: 900 }); await calm(p);
-    const found = (await measure(p, rest)).filter(f => !(width < 900 && f.startsWith("Minimal: the line takes 2 rows")));
+    let found = (await measure(p, rest)).filter(f => !(width < 900 && f.startsWith("Minimal: the line takes 2 rows")));
+    if (want.menuKnown && width >= 900) { const known = (f: string) => f.startsWith("Phone and computer: the line is covered by the side menu"); for (const f of found.filter(known)) old(screen, width, f); found = found.filter(f => !known(f)); }
     print(`T325 | ${screen} ${width} | ${found.join("; ") || "ok"}`); out.push(...found.map(f => `${f} (at ${width})`));
   }
   await p.setViewportSize(size); await calm(p); return out;
+}
+
+// ---- the lower edge of the event plan's table (decision 22), read from the drawn dots
+interface Edge { left: number; right: number; edge: number; inner: number; tall: number; goesOn: boolean; at: number; cut: [string, number][]; last: number }
+const LINE = [225, 230, 238]; // #E1E6EE
+const edgeAt = (p: Page, end: boolean) => inPage<Edge | null>(p, `const m=every.find(e=>e.matches('[data-l11-moment]')); if (!m) return null;
+  let box; for (let e=m.parentElement; e && e!==document.body && !box; e=e.parentElement) if (/auto|scroll/.test(css(e).overflowY) && e.scrollHeight>e.clientHeight+1) box=e;
+  box=box||m.closest('.table-wrapper')||m.closest('table')||m.parentElement; box.scrollTop=${end ? "box.scrollHeight" : "0"};
+  const r=rect(box), inner=r.top+box.clientTop+box.clientHeight, all=[...box.querySelectorAll('tr,[role=row]')].filter(drawn), R=all.length ? all : every.filter(e=>e.matches('[data-l11-moment]'));
+  return { left:Math.max(0,r.left), right:Math.min(innerWidth,r.right), edge:r.bottom, inner, tall:innerHeight, goesOn:box.scrollHeight>box.clientHeight+1, at:box.scrollTop, cut:R.filter(e=>rect(e).top<inner-1 && rect(e).bottom>inner+1).map(e=>[text(e).slice(0,30),(inner-rect(e).top)/rect(e).height]), last:Math.max(...R.map(e=>rect(e).bottom)) };`);
+async function edgeOnce(p: Page, screen: string, end: boolean): Promise<string[]> {
+  await edgeAt(p, end); await p.waitForTimeout(300); const e = await edgeAt(p, end), out: string[] = [], how = end ? "scrolled to its end" : "at its start";
+  if (!e) return ["SET-UP: no table of the event plan in sight"];
+  if (e.edge > e.tall) return [`Layout: the table's lower edge is out of the window, ${how} (${Math.round(e.edge)} of ${e.tall})`];
+  const x = Math.ceil(e.left + 12), y = Math.floor(e.edge) - 5, w = Math.floor(e.right - 12 - x), h = Math.min(10, e.tall - y);
+  const png = (await p.screenshot({ clip: { x, y, width: w, height: h } })).toString("base64");
+  const seen = await p.evaluate(`(async () => { const im=await createImageBitmap(new Blob([Uint8Array.from(atob(${q(png)}),c=>c.charCodeAt(0))],{type:'image/png'})), c=document.createElement('canvas'); c.width=im.width; c.height=im.height; const g=c.getContext('2d'); g.drawImage(im,0,0);
+    const d=g.getImageData(0,0,im.width,im.height).data, rows=[]; for (let y=0;y<im.height;y++) { let n=0; const all={}; for (let x=0;x<im.width;x++) { const i=(y*im.width+x)*4, v=[d[i],d[i+1],d[i+2]]; if (v.every((a,j)=>Math.abs(a-${q(LINE)}[j])<=2)) n++; all[v]=(all[v]||0)+1; } rows.push([n/im.width,Object.entries(all).sort((a,b)=>b[1]-a[1])[0][0]]); } return { k:im.height/${h}, rows }; })()`) as { k: number; rows: [number, string][] };
+  const hit = seen.rows.map(([part], i) => part >= 0.9 ? i : -1).filter(i => i >= 0 && Math.abs(y + (i + 0.5) / seen.k - e.edge) <= 2.5), px = hit.length / seen.k;
+  print(`T325 | table edge | ${screen} ${wide(p)} ${how} | edge ${e.edge.toFixed(1)}, goes on ${e.goesOn}, scrolled ${Math.round(e.at)}, line ${px} px, cut ${q(e.cut.map(([t, f]) => `${t} ${Math.round(f * 100)}%`))}, last row ends ${e.last.toFixed(1)}, dots from ${y}: ${seen.rows.map(r => r[1]).join(" ")}`);
+  if (!hit.length) out.push(`Layout: no line #E1E6EE along the table's lower edge, ${how}${e.cut.length ? `; a row is cut there: ${e.cut[0]![0]}` : ""}`);
+  else if (Math.abs(px - 1) > 0.5) out.push(`Layout: the line along the table's lower edge is ${px} px thick, ${how}, right is 1`);
+  if (!end && wide(p) <= 390 && e.goesOn && !e.cut.some(([, f]) => f >= 0.3 && f <= 0.7)) out.push(`Layout: no half row in sight at the table's lower edge: ${q(e.cut.map(([t, f]) => `${t} ${Math.round(f * 100)}%`))}`);
+  if (end && e.last > e.inner + 1) out.push(`Layout: the last row is not whole with the table ${how}`);
+  return out;
+}
+/** Decision 22 at the start and at the end of the table, each with its picture, and a covered edge that has to be heard. */
+export async function tableEdge(p: Page, screen: string): Promise<string[]> {
+  const out = await edgeOnce(p, screen, false);
+  await edgeAt(p, true); await shoot(p, screen + "-end"); out.push(...await edgeOnce(p, screen, true));
+  const e = await edgeAt(p, false); if (!e || out.some(f => /no line #E1E6EE|out of the window|SET-UP/.test(f))) return out;
+  await p.evaluate(`(() => { const n=document.createElement('div'); n.id='t325-strip'; n.style.cssText='position:fixed;z-index:2147483647;background:#fff;left:0;width:100%;height:10px;top:${e.edge - 5}px'; document.body.append(n); })()`);
+  const heard = (await edgeOnce(p, screen, false)).find(f => f.startsWith("Layout: no line #E1E6EE")); await p.evaluate("document.getElementById('t325-strip').remove()");
+  print(`T325 | planted | ${screen} ${wide(p)} | Layout: the table's lower edge covered | ${heard ? "red: " + heard.slice(8) : "NOT NOTICED"}`);
+  if (heard) noted("Layout", `PLANTED on ${screen} ${wide(p)}`, heard.slice(8)); else out.push("SET-UP: not noticed: the table's lower edge covered");
+  return out;
 }
 
 // ---- steps
