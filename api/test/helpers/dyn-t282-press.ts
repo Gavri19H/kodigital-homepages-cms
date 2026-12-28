@@ -139,7 +139,8 @@ export async function sayOutline(w: World, row: string) { for (const one of awai
 export async function model(w: World, name: string, words: string) {
   const { page } = w, at = await box(page, name);
   const look = "color:#C0392B;font-size:11.5px;font-weight:600;line-height:14px;text-transform:none;letter-spacing:0";
-  await ask(at, `const l=document.createElement('span'); l.setAttribute('role','alert'); l.setAttribute('data-t282-model','under'); l.textContent=${q(words)}; l.style.cssText='display:block;white-space:normal;${look}'; e.after(l);`);
+  await ask(at, `const l=document.createElement('span'); l.setAttribute('role','alert'); l.setAttribute('data-t282-model','under'); l.textContent=${q(words)}; l.style.cssText='display:block;white-space:normal;${look}';
+    const b=e.getBoundingClientRect(), w=Math.max(b.width, Math.min(280, innerWidth-b.left-24)); l.dataset.wide=w+'px'; l.style.width=w+'px'; l.style.flex='none'; l.style.marginRight=(b.width-w)+'px'; e.after(l);`);
   const offer = await box(page, "Offer name");
   await offer.evaluate((e: any) => e.scrollIntoView({ block: "center" }));
   await settle(page);
@@ -151,9 +152,9 @@ export async function model(w: World, name: string, words: string) {
 const FAULTS: [what: string, sees: RegExp, put: string, back: string][] = [
   ["the fold or More of the box stays closed", /around the box stays closed/, "e.closest('details').open=false", "e.closest('details').open=true; e.focus()"],
   ["no focus", /the box has no focus/, "e.blur()", "e.focus()"],
-  ["the red line on three lines", /the line under the box stands on [3-9]/, "by('under').style.width='70px'", "by('under').style.width=''"],
+  ["the red line on three lines", /the line under the box stands on [3-9]/, "by('under').style.width='70px'", "by('under').style.width=by('under').dataset.wide"],
   ["other words under the head", /under the head stand other words/, "window.__was=by('head').textContent; by('head').textContent='Please check the form.'", "by('head').textContent=window.__was"],
-  ["the red line in black", /the line under the box is rgb\(0, 0, 0\)/, "by('under').style.color='#000'", "by('under').style.color='#C0392B'"],
+  ["the red line in black", /the line under the box is rgb\(0, 0, 0\)/, "by('under').style.setProperty('color','#000','important')", "by('under').style.setProperty('color','#C0392B','important')"],
 ];
 /** One fault after the other; [] = the judge of row 4 saw every one with its own words, and called the right lines right. */
 export async function planted(w: World, name: string, typed: string): Promise<string[]> {
