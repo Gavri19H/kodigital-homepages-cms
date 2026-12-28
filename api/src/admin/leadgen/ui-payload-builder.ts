@@ -5109,7 +5109,7 @@ ${builder ? "        if (reading) { rememberReading(reading.config, reading.show
         return;
       }
 ${builder ? "      if (res.lost) { finish(false, onTop && res.lost === UNSURE ? UNSURE_ON_TOP : res.lost); return; }\n      if (res.status === 412) { finish(false, ELSEWHERE); return; }\n" : ""}      renderServerOutcome(res.body);
-${builder ? "      if (serverErrors.length === 0) { finish(false, onTop ? REFUSED_ON_TOP : REFUSED); return; }\n" : ""}      if (serverErrors.length === 0 && res.body && res.body.error) {
+${builder ? "      \n" : ""}      if (serverErrors.length === 0 && res.body && res.body.error) {
         serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
         refreshValidation();
       }
