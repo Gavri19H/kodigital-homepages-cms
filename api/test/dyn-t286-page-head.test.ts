@@ -57,7 +57,7 @@ const FRAME = `(() => { const TABS = ${N(TABS)};
   if (tabs.length < 5) return { why: 'row of tabs not found: ' + JSON.stringify(tabs.map(words)) };
   let group = tabs[0].parentElement; while (!tabs.every(t => group.contains(t))) group = group.parentElement;
   let row = group; while (row.parentElement && row.parentElement.getBoundingClientRect().height <= 48 && !side?.contains(row.parentElement)) row = row.parentElement;
-  document.querySelectorAll('[data-t286-row]').forEach(e => e.removeAttribute('data-t286-row')); row.setAttribute('data-t286-row', '');
+  document.querySelectorAll('[data-t286-row]').forEach(e => e.removeAttribute('data-t286-row')); row.setAttribute('data-t286-row', ''); side?.setAttribute('data-t286-side', '');
   let n = row, head = null; while (n && !head) { for (let s = n.nextElementSibling; s && !head; s = s.nextElementSibling) if (drawn(s) && !/^(SCRIPT|STYLE)$/.test(s.tagName)) head = s; n = n.parentElement; }
   const r = e => e.getBoundingClientRect(), top = r(row).top;
   if (head) { const first = [head, ...head.querySelectorAll('*')].find(e => !e.closest('svg') && drawn(e) && (own(e) || e.matches('button,input,select')));
@@ -65,12 +65,12 @@ const FRAME = `(() => { const TABS = ${N(TABS)};
   const above = [...document.querySelectorAll('body *')].filter(e => !side?.contains(e) && !row.contains(e) && !/^(SCRIPT|STYLE|OPTION)$/.test(e.tagName) && !e.closest('svg') && drawn(e) && (own(e) || e.matches('button,input,select')) && r(e).bottom <= top + 1 && r(e).right > 0)
     .map(e => (own(e) || e.getAttribute('aria-label') || e.tagName) + ' <' + e.tagName.toLowerCase() + '.' + e.className + '> @' + Math.round(r(e).left) + ',' + Math.round(r(e).top));
   const boxes = tabs.map(t => ({ name: words(t), left: r(t).left, right: r(t).right, top: r(t).top, bottom: r(t).bottom }));
-  return { why: '', top, left: r(row).left, height: r(row).height, head: head ? r(head).top : null, headIs: head ? head.tagName + '.' + head.className + ' ' + words(head).slice(0, 50) : '',
+  return { why: '', top, wideRow: r(row).width, left: r(row).left, height: r(row).height, head: head ? r(head).top : null, headIs: head ? head.tagName + '.' + head.className + ' ' + words(head).slice(0, 50) : '',
     above, tabs: boxes, sideRight: side ? r(side).right : null, sideLeft: side ? r(side).left : null,
     wide: document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('main, [data-builder]')].some(e => e.scrollWidth > e.clientWidth + 1) ? document.documentElement.scrollWidth : 0 };
 })()`;
 interface Box { name: string; left: number; right: number; top: number; bottom: number }
-interface Frame { why: string; top: number; left: number; height: number; head: number | null; headIs: string; above: string[]; tabs: Box[]; sideRight: number | null; sideLeft: number | null; wide: number }
+interface Frame { why: string; top: number; left: number; wideRow: number; height: number; head: number | null; headIs: string; above: string[]; tabs: Box[]; sideRight: number | null; sideLeft: number | null; wide: number }
 async function frame(page: Page): Promise<Frame> {
   await toTop(page.getByRole("link", { name: "Product offers", exact: true }).filter({ visible: true }).first());
   return page.evaluate(FRAME) as Promise<Frame>;
@@ -89,15 +89,15 @@ async function head(page: Page, name: Name): Promise<string[]> {
   const width = page.viewportSize()!.width, f = await frame(page), bad: string[] = [];
   if (f.why) return [f.why];
   if (f.above.length) bad.push(`above the row of tabs stands ${N(f.above)} (a bar above the page)`);
-  const top = width === 390 ? 16 : 24, under = name === "lead-offer" ? (width === 390 ? 83 : 91) : (width === 390 ? 57 : 65);
+  const top = width === 390 ? 16 : 24, [least, most] = name === "lead-offer" ? [24, 28] : [0, 2], gap = f.head === null ? null : f.head - (f.top + f.height);
   if (!near(f.top, top)) bad.push(`the upper edge of the row of tabs is at ${f.top} px instead of ${top}`);
-  if (!near(f.head, under)) bad.push(`the page's own head begins at ${f.head} px instead of ${under} (${f.headIs})`);
+  if (gap === null || gap < least - 0.5 || gap > most + 0.5) bad.push(`the page's own head begins ${gap} px under the row of tabs instead of ${least} to ${most} (${f.headIs})`);
   if (f.wide) bad.push(`the page scrolls sideways: ${f.wide} px in ${width}`);
   return bad;
 }
 const toggle = (page: Page) => page.getByRole("button", { name: "Toggle navigation", exact: true }).filter({ visible: true });
 
-/** Row 2, the place: at 390 first in the row of tabs, 32 x 28, one row with the five tabs; at 1280 none and the side menu at the left. */
+/** Row 2, the place: at 390 first in the row of tabs, 28 x 28, one row with the five tabs; at 1280 none and the side menu at the left. */
 async function place(page: Page): Promise<string[]> {
   const width = page.viewportSize()!.width, f = await frame(page), bad: string[] = [], seen = await toggle(page).count();
   if (f.why) return [f.why];
@@ -108,12 +108,12 @@ async function place(page: Page): Promise<string[]> {
   }
   if (seen !== 1) return [`${seen} menu buttons in sight at 390 instead of one`];
   const b = (await toggle(page).boundingBox())!, row = f.top + f.height;
-  if (Math.abs(b.width - 32) > 1 || Math.abs(b.height - 28) > 1) bad.push(`the menu button is ${b.width} x ${b.height} instead of 32 x 28`);
+  if (Math.abs(b.width - 28) > 1 || Math.abs(b.height - 28) > 1) bad.push(`the menu button is ${b.width} x ${b.height} instead of 28 x 28`);
   if (b.y < f.top - 1 || b.y + b.height > row + 1) bad.push(`the menu button (top ${b.y} px) is not in the row of tabs (${f.top} to ${row} px)`);
   if (f.tabs.some(t => t.left < b.x + b.width - 0.5)) bad.push(`the menu button (left ${b.x} px) is not first: tabs begin at ${Math.min(...f.tabs.map(t => t.left))} px`);
   const middles = [b.y + b.height / 2, ...f.tabs.map(t => (t.top + t.bottom) / 2)];
   if (Math.max(...middles) - Math.min(...middles) > 4) bad.push(`the button and the tabs don't fill one row: middles at ${N(middles.map(Math.round))} px`);
-  if (f.tabs.some(t => t.right > width + 0.5) || f.wide) bad.push(`cut at the right edge: ${N(f.tabs.map(t => Math.round(t.right)))}`);
+  if (f.tabs.some(t => t.right > Math.min(width, f.left + f.wideRow) + 0.5) || f.wide) bad.push(`the last tab does not end inside the row, or the page scrolls sideways: tabs end at ${N(f.tabs.map(t => Math.round(t.right)))}, the row at ${Math.round(f.left + f.wideRow)}`);
   return bad;
 }
 /** Is the side menu open: Dashboard and Settings inside the window and on top. */
@@ -173,6 +173,31 @@ async function sides(page: Page): Promise<string[]> {
   return bad;
 }
 
+/** The row as it is asked: at 390 the button, then the five tabs, each once, all in the first window, nothing else in the row. */
+const ROW = `(() => { const TABS = ${N(TABS)};
+  const drawn = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1;
+  const words = e => (e.textContent || '').replace(/\\s+/g, ' ').trim();
+  const row = document.querySelector('[data-t286-row]'), CONTROL = 'a,button,input,select,textarea,summary';
+  const items = [...row.querySelectorAll('*')].filter(e => !e.closest('svg') && !e.parentElement.closest('a,button,select,summary') && drawn(e) && (e.matches(CONTROL) || [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())))
+    .map(e => { const r = e.getBoundingClientRect(); return { kind: e.tagName.toLowerCase(), name: e.matches('select') ? 'list' : e.getAttribute('aria-label') || words(e), mid: r.top + r.height / 2, left: r.left, top: r.top, bottom: r.bottom }; })
+    .sort((a, b) => Math.abs(a.mid - b.mid) > 4 ? a.mid - b.mid : a.left - b.left);
+  const outside = [...document.querySelectorAll('a, button, summary, [role=tab]')].filter(e => !e.closest('[data-t286-side]') && drawn(e)).map(words);
+  return { items, counts: TABS.map(t => outside.filter(w => w === t).length), window: innerHeight };
+})()`;
+interface Row { items: { kind: string; name: string; top: number; bottom: number }[]; counts: number[]; window: number }
+/** Every design finding of the row of tabs, each as "Rule: what was seen". */
+async function design(page: Page): Promise<string[]> {
+  const bad = (await judge(page, { root: "[data-t286-row]", fits: true })).map(x => `${x.rule}: ${x.says}`);
+  const r = await page.evaluate(ROW) as Row;
+  const want = [...(page.viewportSize()!.width === 390 ? ["button Toggle navigation"] : []), ...TABS.map(t => "a " + t)], got = r.items.map(i => `${i.kind} ${i.name}`);
+  if (N(got) !== N(want)) bad.push(`Controls: the row of tabs holds ${N(got)} instead of ${N(want)}`);
+  TABS.forEach((t, i) => { if (r.counts[i] !== 1) bad.push(`One place: ${t} stands there ${r.counts[i]} times outside the side menu`); });
+  for (const i of r.items) if (i.name.split(" ").length > 3) bad.push(`Words: a tab of ${i.name.split(" ").length} words: ${i.name}`);
+  const out = r.items.filter(i => i.top < -0.5 || i.bottom > r.window + 0.5);
+  if (!r.items.length || out.length) bad.push(`Minimal: outside the first window of ${r.window} px: ${N(out.map(i => `${i.name} @${Math.round(i.top)}`))}`);
+  return bad;
+}
+
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   for (const name of PAGES) {
     it(`T286.1 row 1 ${name} ${width}: no bar, the row of tabs first, the head right under it [S0:FRAME-BAR-ABOVE]`, () => on(name, width, async page => {
@@ -188,18 +213,17 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       const bad = [...(await head(page, name)).map(s => "Layout: " + s), ...(await place(page)).map(s => "Layout, One place, Phone and computer: " + s)];
       await shot(page, name);
       const f = await frame(page);
-      if (!f.why) {
-        // Inter not loaded is older on these pages (S0:OTHER-LISTS-DESIGN): written down by the reviewer, never red here.
-        bad.push(...(await judge(page, { root: "[data-t286-row]", fits: true })).filter(x => !x.says.startsWith("Inter is named and not loaded")).map(x => `${x.rule}: ${x.says}`));
-        const rows = await page.getByRole("link", { name: "Product offers", exact: true }).filter({ visible: true }).count();
-        if (rows < 1) bad.push("One place: no row of tabs");
-      }
+      if (!f.why) bad.push(...await design(page)); // design() waits for nothing more: frame() has settled, so the letters are there
       if (width === 390) bad.push(...await sides(page));
       none(`Design ${name} ${width}`, bad);
     }), T);
   }
 });
 
+/** Back to the top and the planted change drawn, without marking the row anew. */
+async function frameless(page: Page) {
+  await toTop(page.getByRole("link", { name: "Product offers", exact: true }).filter({ visible: true }).first());
+}
 /** The planted fault must bring a finding that was not there before. */
 function seen(missed: string[], what: string, rule: string, old: string[], now: string[]) {
   const red = now.filter(s => !old.includes(s))[0];
@@ -227,11 +251,27 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       seen(missed, "offer-payment 390, the menu button hidden", "Layout", old, await place(page));
       await anew(); await page.evaluate(INTO_ROW); old = await place(page);
       await page.evaluate(`(() => { const [box, b] = ${INTO_ROW}; box.style.setProperty('flex-wrap', 'wrap', 'important'); b.style.setProperty('width', '120px', 'important'); })()`);
-      seen(missed, "offer-payment 390, the menu button so wide that a tab falls into a second row", "Phone and computer", old, await place(page));
+      const oneRow = (all: string[]) => all.filter(s => s.includes("don't fill one row"));
+      seen(missed, "offer-payment 390, the menu button so wide that a tab falls into a second row", "Phone and computer", oneRow(old), oneRow(await place(page)));
       await anew(); await page.evaluate(INTO_ROW); old = await sides(page);
       await page.evaluate(`(() => { const [, b] = ${INTO_ROW}; b.style.setProperty('transition', 'none', 'important'); b.style.setProperty('background-color', '#ff00ff', 'important'); })()`);
       seen(missed, "offer-payment 390, the menu button on a magenta ground", "Look", old, await sides(page));
     }
+    const plant = async (rule: string, what: string, put: string) => {
+      await anew(); if (width === 390) await page.evaluate(INTO_ROW);
+      await settle(page);
+      const of = async () => (await design(page)).filter(s => s.startsWith(rule + ": "));
+      const before = await of();
+      await page.evaluate(put); await frameless(page);
+      seen(missed, `offer-payment ${width}, ${what}`, rule, before, await of());
+    };
+    const TAB = (name: string) => `[...document.querySelectorAll('[data-t286-row] a')].find(a => a.textContent.trim() === '${name}')`;
+    if (width === 390) {
+      await plant("One place", "the row of tabs a second time under the first", `(() => { const row = document.querySelector('[data-t286-row]'), two = row.cloneNode(true); two.removeAttribute('data-t286-row'); row.after(two); })()`);
+      await plant("Words", "one tab with a name far too long", `${TAB("Sections")}.textContent = 'All the sections of every funnel'`);
+    }
+    await plant("Controls", "an open list in place of the tab Auction", `(() => { const list = document.createElement('select'); list.size = 3; list.add(new Option('Auction')); ${TAB("Auction")}.replaceWith(list); })()`);
+    await plant("Minimal", "the row of tabs 900 px further down", `(() => { const row = document.querySelector('[data-t286-row]'); row.style.setProperty('position', 'relative', 'important'); row.style.setProperty('top', '900px', 'important'); })()`);
     expect(N(missed)).toBe("[]");
   }), T);
 });
