@@ -138,6 +138,38 @@ export const SEND_TAGGED = `
     if (button.disabled && tries) { setTimeout(function () { focusBack(button, tries - 1); }, 50); return; }
     if (document.activeElement === document.body) { button.focus({ preventScroll: true }); }
   }
+  // A stored press reads the page again: there the same button has the focus; for a deleted record the next one's, else the add button.
+  function keepFocus(button) {
+    function own(name) { return '[' + name + '="' + button.getAttribute(name) + '"]'; }
+    var names = ['data-bucket-toggle', 'data-bucket-edit', 'data-toggle-rule'].filter(function (name) { return button.hasAttribute(name); });
+    var to = button.id ? ['#' + button.id] : names.map(own);
+    if (button.hasAttribute('data-bucket-move')) { to = [own('data-bucket-move') + own('data-bucket-id'), '[data-bucket-move]' + own('data-bucket-id')]; }
+    ['data-bucket-delete', 'data-delete-rule'].forEach(function (name) {
+      if (!button.hasAttribute(name)) { return; }
+      var all = [].slice.call(document.querySelectorAll('[' + name + ']'));
+      to = all.slice(all.indexOf(button) + 1).map(function (next) { return '[' + name + '="' + next.getAttribute(name) + '"]'; });
+      to.push(name === 'data-bucket-delete' ? '[data-bucket-add]' : '#lg-a-rule-add');
+    });
+    keepFocusOn(to);
+  }
+  function keepFocusOn(to) {
+    try { sessionStorage.setItem('lg-auction-focus', JSON.stringify({ url: apiBase, to: to })); } catch (e) { /* no store: no focus */ }
+  }
+  (function () {
+    var kept = null;
+    try { kept = JSON.parse(sessionStorage.getItem('lg-auction-focus')); sessionStorage.removeItem('lg-auction-focus'); } catch (e) { kept = null; }
+    if (!kept || kept.url !== apiBase) { return; }
+    function find(tries) {
+      if (document.activeElement && document.activeElement !== document.body) { return; }
+      var i, node;
+      for (i = 0; i < kept.to.length; i++) {
+        node = document.querySelector(kept.to[i] + ':not([disabled])');
+        if (node && node.getClientRects().length) { node.focus({ preventScroll: true }); return; }
+      }
+      if (tries) { setTimeout(function () { find(tries - 1); }, 50); }
+    }
+    setTimeout(function () { find(30); }, 0);
+  }());
   function sendTagged(key, url, init) {
     var pressed = typeof document === 'undefined' ? null : document.activeElement;
     function send(one, asks) {
