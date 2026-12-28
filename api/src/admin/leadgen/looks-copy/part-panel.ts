@@ -22,7 +22,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (lost) {
         // The bar is drawn from the list a moment later; a row without one keeps the list itself.
         const next = pick.nextElementSibling, bar = next?.hasAttribute("data-choice-bar") ? next : null;
-        const target = bar ? bar.querySelector('[aria-pressed="true"],[aria-checked="true"]') : left < 4 ? pick : null;
+        const target = typeof pick === "function" ? pick()
+          : bar ? bar.querySelector('[aria-pressed="true"],[aria-checked="true"]') : left < 4 ? pick : null;
         if (target) {
           target.focus({ preventScroll: true });
           if (doc.activeElement === target) return;
@@ -868,6 +869,20 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const row of moved) {
       const chips = row.querySelector('[data-look-control="chips"]');
       if (chips) chips.setAttribute("aria-label", row.querySelector("[data-part-caption]")?.textContent || "Choose");
+      const key = row.dataset.lookKey;
+      if (panel.isAnswerHeight?.(data.role, key)) {
+        const picked = () => {
+          const fields = Array.from<any>(row.querySelectorAll("button, select, input"))
+            .filter(el => !el.disabled && !el.matches("[data-look-reset],[data-look-desktop]") && el.getClientRects().length);
+          return fields.find(el => el.getAttribute("aria-pressed") === "true") || fields[0];
+        };
+        row.addEventListener("click", (event: any) => {
+          if (!event.target.closest("button") || !row.contains(doc.activeElement)) return;
+          press = { key, at: Date.now(), row };
+          keepFocus(key, row, picked);
+        }, true);
+        keepFocus(key, row, picked);
+      }
       row.onpointerdown = host.parentElement.onpointerdown;
       row.onkeydown = host.onkeydown;
     }

@@ -58,8 +58,9 @@ registerInspectorWidget({
   }
   function m04Paint(slot) {
     var caption = m04Caption(slot.m04Value);
+    var picked = slot.hasAnswerPixels && slot.hasAnswerPixels() ? M04_CUSTOM : caption;
     Array.prototype.forEach.call(slot.querySelectorAll('[data-insp-option]'), function (button) {
-      button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === caption));
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === picked));
     });
     var note = slot.querySelector('[data-m04-height-note]');
     if (!note) return;
@@ -73,6 +74,11 @@ registerInspectorWidget({
     note.hidden = !text;
   }
   function m04Edit(slot, value) {
+    // A repeated step can still replace a separate answer height.
+    if (slot.writeAnswerHeight) return slot.writeAnswerHeight(function () { return m04Write(slot, value); });
+    return m04Write(slot, value);
+  }
+  function m04Write(slot, value) {
     if (JSON.stringify(value) === JSON.stringify(slot.m04Value)) return false;
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);
     slot.m04Hint = false;
@@ -299,6 +305,7 @@ registerInspectorWidget({
   window.__LG_INSPECTOR__.widget(M04_ID, {
     mount: function (slot, ctx) {
       slot.m04ControlId = ctx.controlId;
+      slot.paintHeight = function () { m04Paint(slot); };
       slot.setPicturePixels = function (value) { m04Edit(slot, value); };
       slot.addEventListener('click', function (event) {
         var button = event.target.closest('[data-insp-option]');

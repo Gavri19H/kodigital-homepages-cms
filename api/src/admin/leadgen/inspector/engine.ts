@@ -2630,6 +2630,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (event.type === 'change' && event.target.tagName === 'SELECT') pickSwap(id, event.target.value);
       return;
     }
+    if (field.writeAnswerHeight && !unfinished(event.target)) {
+      field.writeAnswerHeight(function () { onInput(id); });
+      return;
+    }
     onInput(id);
   }
   // A number box left half typed ("1e", "-") goes back to the value it had when the person came into it,

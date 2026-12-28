@@ -1273,6 +1273,7 @@ export function dynamicPageCss(
   markup?: readonly PageMarkup[],
   marker?: boolean,
   draftAccountSection?: string,
+  draftAnswerSection?: string,
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel);
   const visible = withHeaderParts(config);
@@ -1304,7 +1305,9 @@ export function dynamicPageCss(
         ? accountWidthCss('[data-lg-section-id="' + section.section_public_id + '"]', settings, registrationParts(section.components)) : "";
     }).join("") +
     sheetFontCss(config.sections, dyn?.popups?.font) +
+    // The framed editor supplies the draft's answer styles separately, even when the last size was cleared.
     photoCardCss(dyn?.card_look, tick) + config.sections.map((section, i) =>
+      draftAnswerSection && section.section_public_id === draftAnswerSection ? "" :
       answerCardCss(markup?.[i]?.answers ?? section.components, design, section.section_public_id, dyn, tick)).join("") +
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
