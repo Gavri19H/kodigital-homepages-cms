@@ -1293,6 +1293,102 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     draw(fields[id], record);
     return true;
   }
+  // Beside a setting that this part itself stores: the dot and Reset, as beside the look's settings.
+  var storedMarkEntries = ['part-card', 'part-group', 'part-columns', 'part-grid'];
+  // What stands only with another setting goes with it: a gap without One by one is refused at save.
+  var standsWith = { 'props.dyn.limit.reveal': ['props.dyn.limit.gap_s'] };
+  function samePlace(one, other) {
+    return one === other || one.indexOf(other + '.') === 0 || other.indexOf(one + '.') === 0;
+  }
+  function markedPaths(id, session) {
+    var place = id.split('/');
+    var binding = session && session === primary && primaryOwner === 'part' && session.bindings[id];
+    if (!binding || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||
+        (binding.owner || 'part') !== 'part') return [];
+    if (binding.kind === 'scalar') {
+      return [binding.path].concat((binding.valueMap || []).map(function (option) { return option.path; }))
+        .filter(function (path, at, all) { return path && all.indexOf(path) === at; });
+    }
+    if (binding.kind !== 'widget' || !binding.owns || !binding.owns.length) return [];
+    // Tiles appear and Columns appear share the limit group with other rows; only the reveal is theirs.
+    if (binding.config && binding.config.setting === 'reveal') return ['props.dyn.limit.reveal'];
+    var shared = Object.keys(session.bindings).some(function (control) {
+      var other = session.bindings[control];
+      return other !== binding && (other.kind === 'scalar' && other.path ? [other.path] : other.owns || []).some(function (path) {
+        return binding.owns.some(function (mine) { return samePlace(path, mine); });
+      });
+    });
+    return shared ? [] : binding.owns.slice();
+  }
+  function markStored(id, session, shown) {
+    var field = fields[id];
+    if (!field) return;
+    var paths = markedPaths(id, session);
+    var dot = field.querySelector(':scope > [data-here-dot]');
+    var reset = field.querySelector(':scope > [data-look-reset]');
+    var name = field.querySelector(':scope > .form-label') ||
+      (field.getAttribute('data-insp-type') === 'toggle' ? field.querySelector(':scope > label') : null);
+    // A name whose exact number is stored shows that number's name, so its Reset takes the number too.
+    var pair = paths.length && (data.pairs || []).find(function (one) { return one.name === id; });
+    if (pair && pairStored(pair, shown)) paths.push(data.bindings[pair.exact].path);
+    var on = paths.some(function (path) { return readPath(shown, path) !== undefined; }) && !field.hidden &&
+      !field.closest('[data-look-key]') && !field.querySelector('[data-look-key]') &&
+      Array.prototype.some.call(field.querySelectorAll('input, select, textarea, button'), function (el) {
+        return el !== reset && !el.disabled;
+      });
+    if (!on) {
+      if (dot) dot.remove();
+      if (reset) reset.remove();
+      if (name && name.hasAttribute('data-here-name')) {
+        if (name.getAttribute('data-here-name') === 'title') name.removeAttribute('title');
+        name.removeAttribute('data-here-name');
+      }
+      field.removeAttribute('data-here-set');
+      return;
+    }
+    field.setAttribute('data-here-set', '');
+    if (name && !name.hasAttribute('data-here-name')) {
+      name.setAttribute('data-here-name', name.title ? '' : 'title');
+      if (!name.title) name.title = name.textContent.trim();
+    }
+    if (!dot) {
+      dot = document.createElement('span');
+      dot.setAttribute('data-here-dot', '');
+      dot.title = 'Different here';
+      dot.textContent = '●';
+      field.insertBefore(dot, name || field.firstChild);
+    }
+    // The button stays the same one while a value is typed, so a press that also ends the typing still counts.
+    if (!reset) {
+      reset = document.createElement('button');
+      reset.type = 'button';
+      reset.setAttribute('data-look-reset', '');
+      reset.textContent = 'Reset';
+      field.insertBefore(reset, (name || dot).nextSibling);
+    }
+    if (name) reset.setAttribute('aria-label', 'Reset ' + name.textContent.trim());
+    reset.onclick = function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      var all = paths.slice();
+      paths.forEach(function (path) { all = all.concat(standsWith[path] || []); });
+      clearPaths(all, undefined, id);
+      var own = Array.prototype.filter.call(field.querySelectorAll('button, select, textarea, input:not([type=hidden])'), function (el) {
+        return !el.disabled && !el.hasAttribute('data-look-reset') && el.getClientRects().length;
+      });
+      var next = own.find(function (el) {
+        return el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true';
+      }) || own[0];
+      if (next) next.focus({ preventScroll: true });
+    };
+  }
+  function markStoredRows(session) {
+    if (session !== primary || sessions[session.owner.name] !== session) return;
+    var ids = Object.keys(session.bindings).filter(function (id) { return fields[id] && markedPaths(id, session).length; });
+    if (!ids.length) return;
+    var shown = draftRecord(session);
+    ids.forEach(function (id) { markStored(id, session, shown); });
+  }
   function showField(id, session, shown) {
     if (drawPartRows(id)) return;
     var field = fields[id];
@@ -1315,6 +1411,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     });
     if (!session) {
       clearSource(id);
+      markStored(id, null);
       if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
       return;
     }
@@ -1346,6 +1443,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (binding.kind === 'readonly') {
       populateReadOnly(id, field, binding, shown);
     }
+    markStored(id, session, shown);
   }
   // A provider may resolve after a new selection. Bind only its fields in the
   // panel that is visible now, leaving every other input and widget in place.
@@ -1734,6 +1832,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (sessions[session.owner.name] !== session) return;
         afterTouch(session);
         repaintSharedRows(id, session);
+        markStoredRows(session);
       });
     } else {
       afterTouch(session);
@@ -1744,6 +1843,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         updateScalarSource(id, binding, scalarValue(binding, session.draft.record, binding.path),
           fields[id].querySelector('[data-insp-input]'));
       }
+      markStoredRows(session);
     }
   }
   // Brief step 26 (C-15): two catalogue rows that edit the same stored field draw it in two widgets (an Exit offer's
@@ -2355,7 +2455,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     historyWrites.forEach(function (_, key) { if (!retained.has(key)) historyWrites.delete(key); });
   }
   // FULL-U1: keeps — paths the clear never removes as an emptied parent (what makes the part its kind).
-  function clearPaths(paths, keeps) {
+  function clearPaths(paths, keeps, redraw) {
     if (!primary || primaryOwner !== 'part' || !paths.length) return;
     if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
     var current = draftRecord(primary);
@@ -2378,7 +2478,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var binding = primary.bindings[control];
       // A widget reads its value when it is drawn. One that holds nothing but what was taken away is drawn again; one that
       // holds more keeps what is typed in it.
-      if (binding.kind === 'scalar' && (cleared(binding.path) ||
+      if (control === redraw || binding.kind === 'scalar' && (cleared(binding.path) ||
           (binding.valueMap || []).some(function (option) { return cleared(option.path); })) ||
           binding.kind === 'widget' && binding.owns && binding.owns.length && binding.owns.every(cleared)) {
         showField(control, primary, shown);
@@ -2389,6 +2489,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       return readPath(current, path) !== undefined && primary.owner.paths.has(path);
     });
     afterTouch(primary);
+    markStoredRows(primary);
     if (clearedStoredValue && typeof markDirty === 'function') markDirty();
     else if (typeof emitStudioEvent === 'function') emitStudioEvent('change');
   }
