@@ -257,9 +257,10 @@ class PictureRow extends TimedRow {
   judge(cards: Cards, where: string, viewport: number) {
     const { tile, axis } = this.c, value = this.value;
     const before = this.before.get(where);
+    const emptied = ["empty", "empty saved", "empty reload"].includes(this.step);
     // Undo and Redo revisit different numbers. Only a fresh edit sets a reference.
     const compare = this.phase === "history" || this.phase === "saved" || this.phase === "reload";
-    const typed = compare ? this.typed.get(value + " " + viewport) : undefined;
+    const typed = compare && !emptied ? this.typed.get(value + " " + viewport) : undefined;
     const ids = this.body.content_json.components[1].choices.map((a: Obj) => String(a.value)) as string[];
     const problems: string[] = [], sizes: string[] = [];
     if (!where.endsWith(" " + viewport)) problems.push("actual viewport " + viewport);
@@ -287,14 +288,16 @@ class PictureRow extends TimedRow {
       } else if (prior && (Math.abs(prior.width - img.width) > 1 || Math.abs(prior.height - img.height) > 1 ||
         Math.abs(prior.box.width - img.box.width) > 1 || Math.abs(prior.box.height - img.box.height) > 1))
         sizes.push(id + " did not return to before");
-      const reference = typed?.find(x => x.id === id)?.images[0];
+      const reference = emptied ? prior : typed?.find(x => x.id === id)?.images[0];
+      if (emptied && before && !prior) problems.push(id + " missing before picture");
       if (compare && value !== undefined && !reference) problems.push(id + " missing typed picture");
       if (reference) {
+        const change = emptied ? " differs from before" : " changed since typing";
         if (reference.fit !== img.fit || String(reference.radius) !== String(img.radius))
-          problems.push(id + " fit or shape changed since typing");
+          problems.push(id + " fit or shape" + change);
         const edge = tile ? "top" : this.report.layout === "Left" ? "left" : "right";
         if (Math.abs(reference[edge] - img[edge]) > 1)
-          problems.push(id + " edge changed since typing");
+          problems.push(id + " edge" + change);
       }
     }
     const want = value === undefined ? before ?? ids : { [axis]: targets, typed: value };
