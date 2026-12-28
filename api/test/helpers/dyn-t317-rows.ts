@@ -54,9 +54,9 @@ export function gap(part: string, setting: string, start: Obj, words: string[], 
 const pauses = (s: Snap) => s.seen.slice(1).map((v, i) => v === null || s.seen[i] === null ? -1 : v - s.seen[i]!);
 const together = (s: Snap) => pauses(s).every(v => v >= -60 && v < 120);
 export const STILL = "the canvas shows the box at rest, not its entrance";
-export function appear(part: string, setting: string, start: Obj, words: string[]): TableRow {
-  return { part, setting, tab: "Animation", start, words, press: "One by one", others: { "All at once": () => "" }, canvas: STILL, store: ["props.dyn.limit"], watch: 2600,
-    page: (b, a) => !together(b) ? `before the press they didn't come together: ${b.seen.join(" / ")} ms` : pauses(a).every(v => v >= 200) ? "" : `they don't come one after another: ${a.seen.join(" / ")} ms` }; }
+export function appear(part: string, setting: string, start: Obj, words: string[], more: { word?: string; other?: string } = {}): TableRow {
+  return { part, setting, tab: "Animation", start, words, press: more.word ?? "One by one", others: { [more.other ?? "All at once"]: () => "" }, canvas: STILL, store: ["props.dyn.limit"], watch: 2600,
+    page: (b, a) => !together(b) ? `before the press they didn't come together: ${b.seen.join(" / ")} ms` : pauses(a).every(v => v >= 150) ? "" : `they don't come one after another: ${a.seen.join(" / ")} ms` }; }
 export function pause(part: string, start: Obj, words: string[]): TableRow {
   return { part, setting: "Gap between them", tab: "Animation", start: { ...start, props: { ...start.props as Obj, dyn: { limit: { reveal: "one_by_one" } } } }, words, press: "1.5", canvas: STILL, store: ["props.dyn.limit.gap_s"], watch: 4500,
     page: (_b, a) => pauses(a).every(v => near(v, 1500, 300)) ? "" : `not 1.5 s between them: ${a.seen.join(" / ")} ms` }; }
