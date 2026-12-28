@@ -1,8 +1,9 @@
 // T37.1: a jump past a routing rule or to a hidden screen. Written from tasks/T37-tester.md and its writer's corrections alone.
 // The rows follow one another on one funnel, as the page tells them. Reading: 'one warning' = one line of the list that says
 // this; other findings of the list are not judged here.
+import { setUp, reveal } from "./helpers/t37-controls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { next, setUp, tell, type Made, type SetUp } from "./helpers/t37-set-up";
+import { next, tell, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -23,7 +24,9 @@ describe.skipIf(!hasSqlite)("T37.1 a jump past a routing rule or to a hidden scr
     id = { goal: g.public_id, last: last.public_id };
     await t.op.screen(g.public_id, q.id); await t.op.part("b_jump");
     await t.page.locator("#l4-action:visible").selectOption({ label: "Go to a chosen screen" });
-    await t.page.locator("#l4-screen:visible").selectOption({ label: "Last" });
+    const destination = t.page.locator('[data-insp-entry="part-button"]:visible select[data-l4="screen"]');
+    await reveal(destination);
+    await destination.filter({ visible: true }).selectOption({ label: "Last" });
     await t.op.saveScreen();
     await t.op.board(q.id, q.funnel); await t.op.newRule("Gain", "gain", "Gain"); 
     await t.op.board(q.id, q.funnel); await t.op.rule("Gain", false);

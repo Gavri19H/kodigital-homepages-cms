@@ -1,6 +1,6 @@
 // T325.1 After 3: two windows on one auction. Written from the page of the order alone.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { both, EDITOR, hit, lost, lostThen, onPressed, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type Then, type World } from "./helpers/dyn-t325";
+import { both, EDITOR, hit, lost, lostThen, onPressed, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type Then, type World, PRESS } from "./helpers/dyn-t325";
 
 let w: World;
 beforeAll(async () => { w = await world(); }, 120_000);
@@ -31,7 +31,7 @@ const shareSettings: Row = { ...A, exact: false, name: "a share's settings", url
 const inBuckets = (name: string, what: RegExp, there: Record<string, unknown>, nth = 0): Row => ({ ...A, exact: true, name, tables: BUCKETS, once: true, reset: three, ready: tab("Who goes where"), press: async p => { await hit(p, what, nth); await yes(p, /^(Delete|Yes|Turn off|Disable|Switch off)/); },
   there: async w => { const b = list(w); if (there.order) return w.s.send("PUT", `/auctions/${w.auction}/buckets/order`, { order: [b[2], b[0], b[1], ...b.slice(3)].map(x => x!.public_id) }); return w.s.send("PATCH", `/auctions/${w.auction}/buckets/${b[0]!.public_id}`, { name: "Elsewhere " + Math.floor(Math.random() * 1000) }); } });
 const look: Row = { ...A, name: "card look", tables: ["leadgen_auctions", "leadgen_auction_banners"], place: SAVE, last: /^Save$/, reset: fresh, ready: tab("Card look"), press: saveTop, type: async (p, n) => { const f = inPanel(p).locator('input[type=text], input:not([type]), textarea').filter({ visible: true }).first(); await f.fill("Look " + (salt + n)); return f; } };
-const inRules = (name: string, button: RegExp, change: boolean): Row => ({ name, auction: true, once: !change, reset: allRules, ...(change ? { place: "#lg-frr-modal", last: /^Save/ } : {}), tables: ["leadgen_funnel_rules"], url: w => edit(w) + "?tab=rules&screen=scr-funnel-offer-rules",
+const inRules = (name: string, button: RegExp, change: boolean): Row => ({ name, auction: true, once: !change, reset: allRules, ...(change ? { place: "#lg-frr-modal", last: /^Save/ } : { says: PRESS }), tables: ["leadgen_funnel_rules"], url: w => edit(w) + "?tab=rules&screen=scr-funnel-offer-rules",
   ready: async p => { await p.locator("#lg-frr-quote").waitFor(); await p.locator("#lg-frr-quote").selectOption(w.q.id); await rest(p); await p.locator("#lg-frr-funnel").selectOption({ label: "East" }); await rest(p); await p.locator("#lg-frr-variant").selectOption({ label: "A" }); await rest(p); await p.locator("[data-frr-row]").filter({ visible: true }).first().waitFor(); },
   type: change ? async (p, n) => { if (!await p.locator("#lg-frr-name").isVisible()) { await hit(p.locator("[data-frr-row]").filter({ visible: true }).first(), /^Edit$/); await p.locator("#lg-frr-name").waitFor(); await rest(p); } await p.locator("#lg-frr-name").fill("Winter " + (salt + n)); return p.locator("#lg-frr-name"); } : undefined,
   press: async p => { if (change) return hit(p.locator("#lg-frr-modal"), button); await hit(p.locator("[data-frr-row]").filter({ visible: true }).first(), button); await yes(p, /^(Delete|Yes)/); },

@@ -1,9 +1,10 @@
 // T37.3: a Checkout before an offer and payment are connected. Written from tasks/T37-tester.md and its writer's corrections
 // alone: rows 4 and 7 are right when the finding is there and names the split or says to pick one under Offer from; that it
 // is a warning and not a block is known and only written down. The card company is a stand-in that writes every request down.
+import { setUp } from "./helpers/t37-controls";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
-import { next, setUp, tell, type Made, type SetUp } from "./helpers/t37-set-up";
+import { next, tell, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -39,11 +40,19 @@ describe.skipIf(!hasSqlite)("T37.3 a Checkout before an offer and payment are co
   }, 180_000);
   afterAll(() => t?.close());
 
+  async function addCheckout() {
+    await t.op.screen(plans, q.id);
+    await t.page.locator('[data-rail-tab="add"]').click();
+    await t.page.locator("[data-part-search]:visible").fill("Checkout");
+    await t.page.locator('[data-part-results] [data-part-id="part-checkout"]:visible').click();
+    await source().waitFor();
+  }
+
   const source = () => t.page.locator("#l9-source:visible");
   const checkout = () => t.kit.stored(plans).find(c => c.type === "Checkout");
 
   it("row 1: a new Checkout: 'Choose an offer or auction'; Plans and Payment on, Order summary and Guarantee line off", async () => {
-    await t.op.screen(plans, q.id); await t.op.add("part-checkout");
+    await addCheckout();
     expect((await source().locator("option:checked").innerText()).trim()).toBe("Choose an offer or auction");
     const shown = (id: string) => t.page.locator(`#l9-show-${id}:visible`).isChecked();
     expect({ plans: await shown("plans"), summary: await shown("summary"), payment: await shown("payment"), guarantee: await shown("guarantee") })
@@ -63,7 +72,7 @@ describe.skipIf(!hasSqlite)("T37.3 a Checkout before an offer and payment are co
   }, 90_000);
 
   it("row 3: Offer from Offer · Club: publishing blocked for missing payment keys, Club named", async () => {
-    await t.op.screen(plans, q.id); await t.op.add("part-checkout");
+    await addCheckout();
     await source().selectOption({ label: "Offer · Club" });
     await t.op.more("After"); await t.page.getByLabel("After payment go to").filter({ visible: true }).first().selectOption({ label: "Thanks" });
     await t.op.saveScreen();

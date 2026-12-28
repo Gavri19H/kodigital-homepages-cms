@@ -22,7 +22,18 @@ const blue = async () => (await t.stored(q)).connectors.find((c: Obj) => c.name 
 const usual = () => page.locator('input[aria-label^="Add the usual events"]:visible, button:visible:has-text("Add the usual events")');
 async function haveBlue() { if (await blue()) return; await t.connectors(page, q); await add(page, "ga4_server"); await fill(page, "name", "Blue"); await fill(page, "url", "https://post.example/g/collect"); await done(page); await save(page); expect(await blue(), "SET-UP: Blue is stored").toBeTruthy(); }
 const refs = (c: Obj) => JSON.stringify(c.fields).match(/"var":"[^"]+"/g)?.map((x) => x.slice(7, -1)) ?? [];
-const section = async () => { await page.goto(`https://editor.test/admin/leadgen/sections/${q.screens.End}/edit?quote_id=${q.id}`); await page.waitForTimeout(1200); await page.locator('[data-outline-qid="q_pay"] [data-outline-row]').first().click(); await page.waitForTimeout(700); };
+const section = async () => {
+  await page.goto(`https://editor.test/admin/leadgen/sections/${q.screens.End}/edit?quote_id=${q.id}`); await page.waitForTimeout(1200);
+  await page.locator('[data-outline-qid="q_pay"] [data-outline-row]').first().click(); await page.waitForTimeout(700);
+  // Plan cards puts Timed sale price under More. Open its disclosures outside in.
+  const plans = page.locator('[data-insp-entry="part-plan-cards"]:visible');
+  const list = plans.locator('select[id$="l9-timed-list"]');
+  const closed = list.locator("xpath=ancestor::details[not(@open)]");
+  const count = await closed.count();
+  for (let i = 0; i < count; i++) {
+    await closed.first().locator(":scope > summary").click();
+  }
+};
 const field = (label: string) => page.getByLabel(label, { exact: true }).filter({ visible: true }).first();
 const picked = (label: string) => field(label).evaluate((e: any) => ({ picked: e.selectedOptions[0]?.text.trim() as string, options: [...e.options].map((o: any) => o.text.trim() as string) }));
 const checkout = () => t.send("PATCH", "/sections/" + q.screens.End, { content_json: { components: [{ type: "QuestionHeadline", question_id: "t_end", bind: "section_headline" }, { type: "TextBlock", question_id: "e1", props: { role: "body", text: "That is all." } },

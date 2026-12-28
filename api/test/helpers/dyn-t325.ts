@@ -14,6 +14,7 @@ const N = JSON.stringify, DIR = process.env.DESIGN_PICS ?? "/tmp/t325-pics";
 export const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
 export const note = (file: string, text: string) => { mkdirSync(DIR, { recursive: true }); appendFileSync(`${DIR}/${file}`, text + "\n"); };
 export const LINE = "Changed in another window. Copy your change, reload, then save again.";
+/** T342.1: a refused press at a rule, nothing typed, says this instead. */ export const PRESS = "Changed in another window. Reload, then try again.";
 export const LOST = "Save not confirmed. Try again.";
 export const REFUSED = "Not saved. Try again.";
 export const AUCTION = "Leads split";
@@ -88,7 +89,7 @@ type Say = (what: string, bad: unknown) => void;
 type Step = (what: string, go: () => Promise<unknown>) => Promise<void>;
 export type Win = Awaited<ReturnType<typeof open>>;
 export interface Row {
-  name: string; url: (w: World) => string; tables: string[];
+  name: string; url: (w: World) => string; tables: string[]; /** The sentence of a refusal, LINE without it. */ says?: string;
   /** Brings the control in sight. */ ready: (p: Page, w: World) => Promise<unknown>;
   /** What this window wants; `n` tells one wish from another. Returns the boxes that must keep it. */ type?: (p: Page, n: number, w: World) => Promise<Locator | void>;
   press: (p: Page, n: number, w: World) => Promise<unknown>;
@@ -143,10 +144,10 @@ export async function older(w: World, width: number, r: Row, add: Say, step: Ste
       const sent = await act(r, w, here, 1, true), now = stored(w, r);
       if (now !== first) add(nth + " wrote over the other's choice", differs(first, now));
       if (sent.some(q => q.status !== 412)) add(nth + ", its answers", wire(here.a).slice(-3));
-      await line(here.p, r, LINE, add, nth); const still = await typed(here.p); if (r.type && now === first && still !== mine) add(nth + ", what was typed", differs(mine, still)); await focus(here.p, add, `${r.name}, ${nth}`, false, r.exact);
+      await line(here.p, r, r.says ?? LINE, add, nth); const still = await typed(here.p); if (r.type && now === first && still !== mine) add(nth + ", what was typed", differs(mine, still)); await focus(here.p, add, `${r.name}, ${nth}`, false, r.exact);
       if (r.type && nth === "the older window") await picture(here.p, `refused-${r.name.replace(/\W+/g, "-")}-${width}`).catch(() => {}); });
     if (r.once) return;
-    await step("after a reload", async () => { const kept = stored(w, r); await reload(here, r, w); if (await heard(here.p, LINE, 300)) add("after a reload", "the line still stands");
+    await step("after a reload", async () => { const kept = stored(w, r); await reload(here, r, w); if (await heard(here.p, r.says ?? LINE, 300)) add("after a reload", "the line still stands");
       const own = await act(r, w, here, 3); if (stored(w, r) === kept || own.some(q => q.status >= 300)) add("its own Save after the reload is not stored", wire(here.a).slice(-3));
       const two = stored(w, r), again = await act(r, w, here, 4); if (stored(w, r) === two || again.some(q => q.status >= 300) || await heard(here.p, LINE, 300)) add("the own second press", wire(here.a).slice(-3)); await focus(here.p, add, r.name + ", the own second press", r.auction, r.exact && !r.auction);
       await r.type?.(here.p, 5, w); const from = here.a.asked.length, was = stored(w, r); doubled = r.last ?? null; try { await r.press(here.p, 5, w); } finally { doubled = null; } await answered(here, from);
@@ -194,7 +195,7 @@ export async function together(w: World, width: number, r: Row, add: Say) {
   await r.reset?.(w); const a = await window(w, width, r), b = await window(w, width, r);
   try { await r.type?.(a.p, 1, w); await r.type?.(b.p, 2, w); a.a.way = "late"; const go = a.a.asked.length; await r.press(a.p, 1, w); for (let i = 0; i < 100 && a.a.asked.length === go; i++) await nap(50); await nap(300);
     await act(r, w, b, 2, true); a.a.release(); await answered(a, go); const all = [...a.a.asked, ...b.a.asked].map(q => q.status);
-    if (all.filter(x => x < 300).length !== 1 || all.filter(x => x === 412).length !== 1) add("a press at the same moment, both answers", all); await line(b.p, r, LINE, add, "the one that came second");
+    if (all.filter(x => x < 300).length !== 1 || all.filter(x => x === 412).length !== 1) add("a press at the same moment, both answers", all); await line(b.p, r, r.says ?? LINE, add, "the one that came second");
   } finally { a.a.release(); await a.p.close(); await b.p.close(); }
 }
 /** Ruling 17 for the shares: 4 px under ‘Save allocations’ at 390, before the next button; 4 px under the whole row of buttons at 1280; 11.5/600 #C0392B. */
