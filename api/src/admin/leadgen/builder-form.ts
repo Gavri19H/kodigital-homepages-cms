@@ -35,6 +35,7 @@ export const formStyles = `
   & [data-lg-frr-rows]{
     & :is(.lg-rb-sentence,.lg-rb-advanced:not(.lg-frr-fold)){display:none}
     & .lg-rb-empty{margin:0;color:var(--a-faint);opacity:1}
+    & .lg-rb-warning{padding:0;background:none;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
     & .lg-rb-row :is(select,input:not([type=checkbox])){height:30px;margin:0;border-color:#E1E6EE;line-height:16px;text-overflow:ellipsis}
     & .lg-rb-row select{padding-right:22px}
     & .lg-rb-joiner{flex:none;color:var(--a-faint);font:400 10.5px/30px var(--a-font)}
