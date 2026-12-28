@@ -179,8 +179,9 @@ async function editorHtml(env: Env, offer: Offer): Promise<string> {
   return res.text();
 }
 
-// mini-dom has no ":checked" and no `name` property; the editor scripts read
-// radio groups with the first and route change events by the second.
+// mini-dom has no ":checked", no `name` and no `lastChild`; the editor scripts read
+// radio groups with the first, route change events by the second and title a
+// tree row's newest part through the third.
 function withCheckedSelectors(): void {
   const proto = MiniNode.prototype as unknown as {
     querySelector(sel: string): MiniNode | null;
@@ -190,6 +191,10 @@ function withCheckedSelectors(): void {
   Object.defineProperty(MiniNode.prototype, "name", {
     configurable: true,
     get(this: MiniNode): string { return this.getAttribute("name") ?? ""; },
+  });
+  Object.defineProperty(MiniNode.prototype, "lastChild", {
+    configurable: true,
+    get(this: MiniNode): MiniNode | null { return this.childNodes.at(-1) ?? null; },
   });
   const original = proto.querySelector;
   proto.querySelector = function patched(this: MiniNode, sel: string): MiniNode | null {
@@ -245,8 +250,11 @@ async function bootEditor(env: Env, offer: Offer): Promise<Editor> {
     setTimeout: () => 0,
     confirm: () => true,
   };
-  const fetchStub = (): Promise<unknown> => {
-    const p = Promise.resolve({ ok: true, json: async () => ({ document: "", shown: true }) });
+  // The form's Save goes through fetch, as the card's preview does.
+  const fetchStub = (_url: string, init: { method?: string; body?: string } = {}): Promise<unknown> => {
+    const save = init.method === "PATCH";
+    if (save) patches.push(JSON.parse(init.body ?? "null") as Record<string, unknown>);
+    const p = Promise.resolve({ ok: true, status: 200, json: async () => (save ? {} : { document: "", shown: true }) });
     pending.push(p);
     return p;
   };
@@ -462,12 +470,13 @@ describeDb("Send-only Offers — the Offer editor", () => {
     async function saveWith(fields: Record<string, string>): Promise<MiniDocument> {
       const doc = miniDocument(html);
       withCheckedSelectors();
+      const refused = { error: "Validation failed", fields };
       const windowObj: Record<string, unknown> = {
-        lgUi: { getJson: () => Promise.resolve({ ok: false, status: 400, body: { error: "Validation failed", fields } }) },
+        lgUi: { getJson: () => Promise.resolve({ ok: false, status: 400, body: refused }) },
         showToast: () => undefined,
         addEventListener: () => undefined,
       };
-      runInNewContext(island(html, EDITOR_START), { window: windowObj, document: doc, setTimeout: () => 0, console, Promise, JSON });
+      runInNewContext(island(html, EDITOR_START), { window: windowObj, document: doc, fetch: () => Promise.resolve({ ok: false, status: 400, json: async () => refused }), setTimeout: () => 0, console, Promise, JSON });
       (doc.getElementById("lg-editor-save") as MiniNode).click();
       for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
       return doc;

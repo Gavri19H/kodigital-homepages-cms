@@ -103,10 +103,14 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const first = JSON.stringify({ one: brief(one), cut: await r.wasCut(), stored: plain(mid), unsure, questions: asked, page: said }); print("row 2, cut off", first); await photo(r.page, "cut-off");
     expect(plain(mid), `set-up: next was stored although its answer was lost. ${first}`).toEqual({ on: true, address: "next", id: "G-OLD" });
     expect.soft(unsure, `'${UNSURE}' once, in East's row. ${first}`).toEqual([1, 1]);
+    // The next SAVE (order T327): it reads first and finds next stored, so it sends last alone, nothing twice.
+    const went: string[] = [], about = (q: { url(): string }) => /\/activation(\/|$)/.test(new URL(q.url()).pathname);
+    r.page.on("response", a => { if (a.request().method() === "GET" && about(a.request()) && a.ok()) went.push("read"); }); r.page.on("request", q => { if (q.method() !== "GET" && about(q)) went.push("write"); });
     await set(r.page, "East", { address: "last" }); const two = await save(r, "East"), now = r.stored("East"), bad = await red(), questions = r.questions.splice(0);
     const saw = JSON.stringify({ first: brief(one), then: brief(two), now: plain(now), red: bad, questions, page: await words(r.page) }); print("row 2, after the cut-off", saw);
-    expect.soft(two.length, `sent: next, the identical next, last. ${saw}`).toBe(2);
-    expect.soft([two[0]?.method, two[0]?.path, two[0]?.body], `the first of the next SAVE is the identical next. ${saw}`).toEqual([one[0]!.method, one[0]!.path, one[0]!.body]);
+    expect.soft([two.length, two.filter(s => s.body === one[0]!.body).length], `sent: next, last; next never twice. ${saw}`).toEqual([1, 0]);
+    expect.soft(went.indexOf("read") >= 0 && went.indexOf("read") < went.indexOf("write"), `a reading is answered before last goes out. ${JSON.stringify(went)} ${saw}`).toBe(true);
+    expect.soft([two[0]?.method, two[0]?.path, (two[0]?.status ?? 0) >= 200 && two[0]!.status < 300], `last goes the way next went, and is taken. ${saw}`).toEqual([one[0]!.method, one[0]!.path, true]);
     expect.soft(/"last"/.test(two.at(-1)?.body ?? ""), `the last one sends last. ${saw}`).toBe(true);
     expect.soft([questions.length <= 1, questions.every(q => /\blast\b/.test(q) && !/(→|->|\bto\b) *["“‘']?\/?(lg\/)?next\b/.test(q))], `the next SAVE asks only about last. ${saw}`).toEqual([true, true]);
     expect.soft(plain(now), `after last: ${saw}`).toEqual({ on: true, address: "last", id: "G-OLD" });

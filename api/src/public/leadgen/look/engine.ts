@@ -60,7 +60,7 @@ export async function writeEngineMarker(db: D1Database, funnelId: string): Promi
     }
   }
   if (!isRecord(theme)) throw new Error(`writeEngineMarker: funnel ${funnelId} theme_json is not a JSON object`);
-  await db.prepare("UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?")
+  await db.prepare("UPDATE leadgen_funnels SET theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?")
     .bind(JSON.stringify({ ...theme, engine: "dyn" }), funnelId).run();
 }
 

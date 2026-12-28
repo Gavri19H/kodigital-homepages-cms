@@ -20,6 +20,8 @@ const EMPTY: Record<string, { is: unknown } | { says: string }> = {
   carrier_normalization_version: { says: "The card matching version must be a whole number, 1 or more." },
 };
 const SEND_ONLY = { offer_type: "cpa", send_only_json: '{"display":"send_only","accept":{"kind":"any_ok"}}', static_logo_url: "https://studio.test/logo.png", static_headline: "Local" };
+/** Stored alone, these take along what the page had read (T327). */
+const READ_ALONG = new Set(["cap_amount", "clickout_meta_value", "clickout_meta_value_multiplier", "static_order"]);
 /** Lists to pick from, stored as a number. */
 const LISTS = new Set(["quote_id"]);
 const BOXES = SPEC_FILES.flatMap(file => Object.entries(file.bindings)).flatMap(([id, b]) =>
@@ -89,16 +91,17 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
 
   it.each(BOXES)("%s", { timeout: TIMEOUT }, async (path, id) => {
     const { table, record } = of(id), before = row(table, record), want = EMPTY[path]!;
+    const alone = (value: unknown, was: unknown) => [{ [path]: value, ...READ_ALONG.has(path) ? { read: { [path]: was, updated_at: expect.any(Number) }, lost: [] } : {} }];
     const old = await shows(id);
     expect(Number(old)).toBe(before[path]);
     // The same number again is no change; another number is sent alone, as before.
     expect(await type(id, old), "nothing to save").toBe(false);
-    expect((await put(id, String(before[path] + 1))).sent).toEqual([{ [path]: before[path] + 1 }]);
+    expect((await put(id, String(before[path] + 1))).sent).toEqual(alone(before[path] + 1, before[path]));
     expect(row(table, record)).toEqual({ ...before, [path]: before[path] + 1 });
     await put(id, old);
     expect(row(table, record)).toEqual(before);
     const { said, sent } = await put(id, "");
-    expect(sent).toEqual([{ [path]: null }]);
+    expect(sent).toEqual(alone(null, before[path]));
     if ("says" in want) {
       expect(said).toBe("Could not save: " + want.says);
       expect(row(table, record)).toEqual(before);
@@ -126,11 +129,11 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       await editor.page.locator(`#lg-edit-mode-${which}`).evaluate(el => (el as any).click());
       await editor.page.waitForTimeout(50);
     };
-    const press = async () => {
+    const press = async (answer = /^(Saved\.|Could not save)/) => {
       const { page } = editor;
       await page.locator("[data-insp-host-save]:visible").first().click();
       const said = page.locator("[data-insp-host-status]:visible").first();
-      await expect.poll(() => said.innerText().catch(() => ""), { timeout: 20_000 }).toMatch(/^(Saved\.|Could not save)/);
+      await expect.poll(() => said.innerText().catch(() => ""), { timeout: 20_000 }).toMatch(answer);
       return (await said.innerText()).trim();
     };
     const open = async () => {
@@ -213,7 +216,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       const no = (route: any) => route.request().method() === "POST" ? route.fulfill({ status: 400, json: { error: "Not like this." } }) : route.fallback();
       await page.route("**/payload-schemas", no);
       try {
-        expect(await press()).toBe("Could not save: What it sends. The offer itself is saved; the reason is in the What it sends tab.");
+        expect(await press(/^(Saved\.|Could not save|Offer saved\.)/)).toBe("Offer saved. What it sends: Not saved. Try again.");
         expect(await save.isEnabled(), "still to be saved").toBe(true);
       } finally { await page.unroute("**/payload-schemas", no); }
       const sent = page.waitForResponse(reply => /payload-schemas$/.test(reply.url()) && reply.request().method() === "POST");

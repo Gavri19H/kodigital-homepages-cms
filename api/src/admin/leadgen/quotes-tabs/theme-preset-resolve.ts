@@ -31,6 +31,7 @@
 // inlineThemeFromPreset(rec), presetCopyDrops(rec), PRESET_LOAD_FAILED_MESSAGE,
 // presetInlineOrAbort(themeId).
 import { COLOUR_NAMES } from "../colour-names";
+import { CHANGED_ELSEWHERE } from "../save-fetch";
 import {
   THEME_FONT_IDS,
   THEME_FONT_STACKS,
@@ -332,7 +333,7 @@ export function themePresetResolveSnippet(newerNames = false): string {
  *  before a value of the funnel goes: its values beside a saved theme by name (keep them, or not), a whole theme of its
  *  own as one. null = closed. `chosen` = the theme when the caller picked it itself;
  *  without a saved theme in it (Base design) there is nothing the values could stand beside, so they go or nothing does.
- *  themeOnVersion gives the save that puts one version on a theme: read again, everything else the version holds stays.
+ *  themeOnVersion puts one version on a theme and gives the server's answer: read again, everything else the version holds stays.
  *  Both leave the way back in themeStep; offerUndo puts it as a button into the message that says it is applied. */
 /** The quote page's theme saves go one after the other, in the page's one queue: each reads the theme the one before it stored. */
 export function themeTurnSnippet(): string {
@@ -369,6 +370,8 @@ export function themeTurnSnippet(): string {
 
 /** `quoteEditor`: the newer funnel editor, with its own look (builder-design.ts) and short words. */
 export function themeToApplySnippet(quoteEditor = false): string {
+  // The guard against another window's Save. ?inspector=1 stays as it was, so its text goes without.
+  const guard = (text: string): string => quoteEditor ? text : "";
   return `
   var themeStep = null;
   function readToApply(url, what) {
@@ -380,11 +383,12 @@ export function themeToApplySnippet(quoteEditor = false): string {
     });
   }
   function notApplied(message) { var refusal = new Error(message); refusal.refused = true; return refusal; }
-  function versionIn(quote, versionId) {
+  function versionIn(quote, versionId${guard(", read")}) {
     var found = null;
     (quote.funnels || []).forEach(function (f) { (f.variants || []).forEach(function (v) { if (v.public_id === versionId) found = v; }); });
     if (!found) throw notApplied('This version is no longer available. Nothing was changed.');
-    return found.frame_overrides_json || null;
+    ${guard(`if (read) read.content_version = found.content_version; // for its save
+    `)}return found.frame_overrides_json || null;
   }
   function versionSave(overrides) { return { frame_overrides_json: overrides }; }
   function versionStep(quoteUrl, versionId, before) {
@@ -392,17 +396,31 @@ export function themeToApplySnippet(quoteEditor = false): string {
     themeStep = { read: quoteUrl, version: versionId, url: '/api/admin/leadgen/variants/' + encodeURIComponent(versionId),
       body: versionSave(before), note: keeps ? ' This version keeps its own header and colours.' : '' };
   }
-  function themeOnVersion(quoteUrl, versionId, themeId) {
-    themeStep = null;
+  ${guard(`// shown = the theme this window shows the version on. Changed since then: refused, unless this window sent it itself and
+  // got no sure answer. Anything else stored between the reading and the saving: read again.
+  var themesSent = [];
+  `)}function themeOnVersion(quoteUrl, versionId, themeId${guard(", shown, again")}) {
+    themeStep = null;${guard(" var read = {};")}
     return readToApply(quoteUrl, 'this version').then(function (quote) {
-      var before = versionIn(quote, versionId);
-      versionStep(quoteUrl, versionId, before);
+      var before = versionIn(quote, versionId${guard(", read")});
+      ${guard(`var stands = (before && before.theme_id) || '';
+      if (stands !== shown && stands !== themeId && themesSent.indexOf(stands) === -1) throw notApplied('${CHANGED_ELSEWHERE}');
+      `)}versionStep(quoteUrl, versionId, before);
       return versionSave(Object.assign({}, before, { theme_id: themeId }));
-    });
+    })${guard(`.then(function (save) {
+      themesSent.push(themeId);
+      return fetch(themeStep.url, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(Object.assign(save, { read: Object.assign(read, themeStep.body) })) });
+    }).then(function (reply) {
+      if (reply.status >= 400 && reply.status < 500) themesSent.pop();
+      if (reply.status !== 412) return reply;
+      if ((again || 0) < 4) return themeOnVersion(quoteUrl, versionId, themeId, shown, (again || 0) + 1);
+      throw notApplied('${CHANGED_ELSEWHERE}');
+    })`)};
   }
-  function storedNow(step) {
+  function storedNow(step${guard(", read")}) {
     return readToApply(step.read, 'the theme').then(function (data) {
-      return JSON.stringify(step.version ? versionIn(data, step.version) : [data.theme, data.own || null]);
+      return JSON.stringify(step.version ? versionIn(data, step.version${guard(", read")}) : [data.theme, data.own || null]);
     });
   }
   function offerUndo(place, step, done) {
@@ -412,11 +430,17 @@ export function themeToApplySnippet(quoteEditor = false): string {
     el.setAttribute('data-lg-theme-undo', ''); el.setAttribute('style', 'margin-left:.75rem');
     el.addEventListener('click', function () {
       el.disabled = true;
-      return Promise.all([seen, storedNow(step)]).then(function (both) {
+      ${guard(`var tries = 0;
+      function write() { var read = {}; `)}return Promise.all([seen, storedNow(step${guard(", read")})]).then(function (both) {
         if (both[0] !== both[1]) throw notApplied('The theme was changed since then. Nothing was undone.');
         return fetch(step.url, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(step.body) });
-      }).then(function (reply) {
+          body: JSON.stringify(${guard("step.version ? Object.assign({ read: Object.assign(read, versionSave(JSON.parse(both[1]))) }, step.body) : ")}step.body) });
+      })${guard(`.then(function (reply) {
+        if (!step.version || reply.status !== 412) return reply;
+        if (++tries < 5) return write(); // something else of this version was stored since the reading
+        throw notApplied('The theme was changed since then. Nothing was undone.');
+      }); }
+      return write()`)}.then(function (reply) {
         return reply.json().then(function (data) { if (!reply.ok) throw notApplied(data.error || 'Could not undo.'); });
       }).then(done).catch(function (error) {
         place.textContent = error && error.refused ? error.message : 'Network error while undoing. Reload to see the theme as it is stored.';

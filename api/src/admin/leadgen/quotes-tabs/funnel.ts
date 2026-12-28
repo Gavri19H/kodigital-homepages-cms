@@ -770,6 +770,8 @@ function funnelSettingsForBlob(f: FunnelNode, builder: boolean, arm?: VariantNod
     meta_pixel_id: funnelMetaPixelOf(f),
     bot_check: funnelBotCheckOf(f),
     show_prior_answers: funnelShowPriorOf(f),
+    // The rows' own numbers: each Save sends the one it read, so a late one doesn't fit again.
+    ...(builder && { content_version: (av as { content_version?: number }).content_version, updated_at: (f as { updated_at?: number }).updated_at }),
   };
 }
 
@@ -2267,6 +2269,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   var workingTheme = deepClone(themeState.theme || {});
   var workingOverrides = deepClone(lgData.overrides || {});${inspectorHost ? `
   var storedOverrides = deepClone(workingOverrides); // as this window last read them
+  var unsureOverrides = []; // what this window sent without a sure answer, each with what it had read then
   // Puts on target what changed from before to after, setting by setting; all else in it stays.
   function putChanges(target, before, after) {
     Object.keys(Object.assign({}, before, after)).forEach(function (key) {
@@ -2289,12 +2292,14 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     other.forEach(function (group) { delete overrideMode[group]; });
     if (other.length && !typedIn) { syncOverrideSwitches(); populateAllControls(); }
   }
-  function readOverrides() {
+  function readOverrides(read) {
     var url = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId);
     return saveFetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(function (reply) {
       if (!reply.ok) { throw new Error('Could not read this version. Try again.'); }
       return reply.json();
-    }).then(function (quote) { return versionIn(quote, variantPublicId) || {}; });
+    }).then(function (quote) {
+      return versionIn(quote, variantPublicId, read) || {};
+    });
   }` : ""}
   var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
@@ -4980,13 +4985,13 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         var useOverride = themeOverrideActive();
         var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
-          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId).then(function (save) {
+          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId${inspectorHost ? ", storedOverrides.theme_id || '')" : `).then(function (save) {
               return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
                 method: 'PUT', credentials: 'same-origin',
                 headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
                 body: JSON.stringify(save)
               });
-            })
+            })`}
           : themeToApply(themeUrl, themeId).then(function (theme) {
               return theme && fetch(themeUrl, {
                 method: 'PUT', credentials: 'same-origin',
@@ -5517,7 +5522,7 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
           return;
         }
         if (site.unsure) {
-          // The same request again, unasked. Only a sure 200 lets the newer draft follow, with its usual question.
+          // Read first; not stored: the same request again, unasked. Only a sure answer lets the newer draft follow, with its usual question.
           closePublishReview();
           publishWrite(site.unsure).then(function () { if (site.confirmed) { el.click(); } });
           return;
@@ -5549,10 +5554,11 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
         ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}${publish && inspectorHost ? `request = { body: JSON.stringify(payload), tag: site.etag };
         return send();
         });
-        function send() {
+        // "stored": the answer that got lost, as the reading before a repeat found it.
+        function send(stored) {
         site.confirmed = false;
         ` : ""}el.disabled = true;
-        ${publish ? "return " : ""}${publish && inspectorHost ? "saveFetch" : "fetch"}('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
+        ${publish ? "return " : ""}${publish && inspectorHost ? "(stored ? Promise.resolve(stored) : saveFetch" : "fetch"}('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json'${publish && inspectorHost ? ", 'If-Match': request.tag" : ""} },
           body: ${publish && inspectorHost ? "request.body" : "JSON.stringify(payload)"}
@@ -5564,13 +5570,15 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
             return { ok: false, status: r.status, body: null };
           });` : `
           return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });`}
-        }).then(function (res) {
+        })${publish && inspectorHost ? ")" : ""}.then(function (res) {
           el.disabled = false;${publish && inspectorHost ? `
+          // A reason the page can name keeps its words: what blocks going On, or the address.
+          var named = res.status === 409 || (res.body && res.body.fields) || (payload.slug || '').trim().toLowerCase() === 'dyn';
           // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
           site.unsure = site.sentOff = null;
           site.refused = res.status === 412 || (site.refused && !res.ok);
           if (res.status === 412) { site.elsewhere = true; }
-          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : '');
+          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : (res.ok || named) ? '' : 'Not saved. Try again.');
           if (res.status === 412) { site.sentOn = null; return; }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;
@@ -5603,15 +5611,29 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
             ${inspectorHost ? "checkRefused = true;\n            showMsg('lg-quote-error', NOT_PUBLISHED);" : `showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');`}
             return;
           }
-          showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
+          ${publish && inspectorHost ? "if (!named) { return; }\n          " : ""}showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
         }).catch(function () {
           el.disabled = false;
-          ${publish && inspectorHost ? `site.unsure = send;
+          ${publish && inspectorHost ? `site.unsure = again;
           // It may be stored: Deactivate must send, and a switch taken back must turn the site off.
           site.stored = true;
           if (payload.enabled) { site.sentOn = payload; }
           siteLine(site, 'Save not confirmed. Try again.');` : `showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');`}
-        });${publish && inspectorHost ? "\n        }" : publish ? "\n        });" : ""}
+        });${publish && inspectorHost ? `
+        }
+        function again() {
+          site.confirmed = false;
+          el.disabled = true;
+          return readSite(siteId).then(function (seen) {
+            var is = seen.row;
+            return send(is.enabled === payload.enabled && (is.slug || '') === (payload.slug || '').trim() &&
+              sameSettings(is.settings_overrides_json, payload.settings_overrides) && { ok: true, status: 200, tag: is.etag,
+              body: { enabled: is.enabled, slug: is.slug, preview_url: is.preview_url, activation_preflight: seen.preflight } });
+          }, function () {
+            el.disabled = false;
+            siteLine(site, 'Save not confirmed. Try again.');
+          });
+        }` : publish ? "\n        });" : ""}
         return;
       }
       if (el.hasAttribute('data-deactivate')) {${publish ? `\n        ${publish && inspectorHost ? "if (!(site.enabled || site.stored || site.refused || site.unsure)) return;" : "if (publishBusy || !publishSites[siteId].enabled) return;"}\n        closePublishReview();` : ""}
@@ -5636,16 +5658,24 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         // refused deactivation looked exactly like a successful one - on the
         // money path (the site keeps serving the Quote).
         el.disabled = true;
-        fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
-          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json'${publish && inspectorHost ? ", 'If-Match': site.etag" : ""} },
+        ${publish && inspectorHost ? `switchOff(siteId, site.etag).then(function (done) {
+          var r = done.reply, seen = done.row;
+` : `fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' },
           signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
-          // a 204/empty body is a SUCCESS, not a parse failure.${publish && inspectorHost ? "\n          if (r.ok) { site.etag = r.headers.get('ETag') || site.etag; }\n          if (r.status < 500) { site.sentOff = null; }" : ""}
+`}          // a 204/empty body is a SUCCESS, not a parse failure.${publish && inspectorHost ? `
+          // Another address or other settings than this page knew: the old tag stays, so its next Save is refused.
+          if (r.ok && (!seen || ((seen.slug || '') === site.slug && sameSettings(seen.settings_overrides_json, siteOverrides[siteId])))) {
+            site.etag = r.headers.get('ETag') || site.etag;
+          }
+          if (r.status < 500) { site.sentOff = null; }
+          if (r.status === 412) { siteLine(site, '${CHANGED_ELSEWHERE}'); }` : ""}
           return r.json().then(function (j) { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: j }; }, function () { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: null }; });
         }).then(function (res) {
           if (!res.ok) {
             el.disabled = false;
-            ${publish ? "publishBusy = false;\n            " : ""}showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
+            ${publish ? "publishBusy = false;\n            " : ""}showMsg('lg-quote-error', ${publish && inspectorHost ? "" : "(res.body && res.body.error) ? res.body.error : "}'Could not deactivate ' + siteName + '.');
             return;
           }
           // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
@@ -6211,16 +6241,49 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     function version() {
       var url = '/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId);
       if (!('frame_overrides_json' in sentVariant)) return put(url, sentVariant);
-      var from = deepClone(storedOverrides);
+      var from = deepClone(storedOverrides), tries = 0;
+      function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+      // The same setting changed here and in another window, each to its own value.
+      function crossed(was, mine, now) {
+        if (same(was, mine) || same(was, now) || same(mine, now)) return false;
+        if (!isRecordVal(mine) || !isRecordVal(now) || !(was === undefined || isRecordVal(was))) return true;
+        return Object.keys(Object.assign({}, was, mine, now)).some(function (key) { return crossed((was || {})[key], mine[key], now[key]); });
+      }
+      // A setting that stands stored as this window sent it counts as read, also when the answer to that Save was lost.
+      function takeSent(base, was, sent, now) {
+        Object.keys(Object.assign({}, was, sent)).forEach(function (key) {
+          if (same(was[key], sent[key])) return;
+          if (same(sent[key], now[key])) { if (key in now) base[key] = deepClone(now[key]); else delete base[key]; }
+          else if (isRecordVal(now[key]) && [was[key], sent[key]].every(function (part) { return part === undefined || isRecordVal(part); })) {
+            if (!isRecordVal(base[key])) base[key] = {};
+            takeSent(base[key], was[key] || {}, sent[key] || {}, now[key]);
+          }
+        });
+      }
       function write() {
-        return readOverrides().then(function (stored) {
-          overridesNow = putChanges(deepClone(stored), from, sentVariant.frame_overrides_json || {});
-          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow }));
+        var read = {}, mine = sentVariant.frame_overrides_json || {};
+        return readOverrides(read).then(function (stored) {
+          var base = deepClone(from);
+          unsureOverrides.forEach(function (late) { takeSent(base, late.from, late.mine, stored); });
+          if (crossed(base, mine, stored)) throw new Error('${CHANGED_ELSEWHERE}');
+          overridesNow = putChanges(deepClone(stored), base, mine);
+          unsureOverrides.push({ from: base, mine: mine });
+          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow, read: Object.assign(read, { frame_overrides_json: stored }) }),
+            { 'content-type': 'application/json', Accept: 'application/json' }).catch(function (error) {
+            if (error.status < 500) unsureOverrides.pop(); // refused: surely not stored
+            throw error;
+          });
+        }).then(function (res) {
+          // Stored by another window since the reading: read again, and only what was changed here goes on top.
+          if (res.status !== 412) return res;
+          unsureOverrides.pop();
+          if (++tries < 5) return write();
+          throw new Error('${CHANGED_ELSEWHERE}');
         });
       }
       return inspector && inspector.enqueue ? inspector.enqueue(write) : write();
     }
-    function versionStored() { if (overridesNow) takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
+    function versionStored() { if (!overridesNow) return; unsureOverrides = []; takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
     // The theme step is left out when another window put the funnel on another theme.
     function allTaken() { return !themeConflict; }
     return { allTaken: allTaken, settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
@@ -7369,7 +7432,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
     var dialog = fsettingsEl;
     var btn = dialog.querySelector('[data-funnel-settings-save]');
-    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }
+    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(saveFunnelSettings, true); return; }" : ""}
     var px = fsById('lg-funnel-meta-pixel');
     var draft = px && px.value;
     var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
@@ -7407,18 +7470,20 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
         if (fields[key] !== opened.fields[key]${inspectorHost ? " || unsure[key]" : ""}) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
-      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(${inspectorHost ? "true" : ""}); return; }
+      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { ${inspectorHost ? "if (opened.late) { hide(dialog); reloadPage(); return; } " : ""}closeFunnelSettings(${inspectorHost ? "true" : ""}); return; }
       opened.writing = true;
-      body.setAttribute('inert', '');
-      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes, unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
+      body.setAttribute('inert', '');${inspectorHost ? `
+      // With each changed field goes what this window had read: the server refuses it when another window stored that field since.
+      function readOf(sent) { var read = { content_version: opened.saved.content_version }; Object.keys(sent).forEach(function (key) { read[key] = opened.fields[key]; }); return read; }` : ""}
+      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), Object.assign({ read: readOf(changes) }, changes), opened)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
         if (!res.ok) { throw new Error(firstFieldError(res.body)); }
         Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
-        opened.fields = fields;
+        opened.fields = fields;${inspectorHost ? "\n        if (res.body.content_version) { opened.saved.content_version = res.body.content_version; }" : ""}
       }) : Promise.resolve();
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }
         // Only what changed is sent (JSON drops the undefined ones).
-        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }${inspectorHost ? ", unsure, variantChanged" : ""}).then(function (res) {
+        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined${inspectorHost ? ", read: { meta_pixel_id: opened.pixel, bot_check: opened.bot, show_prior_answers: opened.prior, updated_at: opened.saved.updated_at }" : ""} }${inspectorHost ? ", opened, variantChanged" : ""}).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
           if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
@@ -9081,7 +9146,7 @@ ${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
     }
   }
 
-${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer our own sentence. A refusal (4xx) keeps its words.
+${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer our own sentence. A refusal (4xx) is the caller's.
   function sureFetch(url, options) {
     return saveFetch(url, options).then(function (reply) {
       if (reply.status >= 400 && reply.status < 500) return reply;
@@ -9101,9 +9166,11 @@ ${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer o
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ status: status })
     }).then(function (response) {
-      return response.json().then(function (body) {
-        if (!response.ok) throw new Error(body.error || 'Could not change the funnel status.');
-        showPublishStatus(body.status);
+      return response.json()${inspectorHost ? ".catch(function () { return {}; })" : ""}.then(function (body) {
+${inspectorHost ? `        // 409 names its reason: the sites it is live on.
+        if (!response.ok) throw new Error((response.status === 409 && body.error) || (response.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.'));
+` : `        if (!response.ok) throw new Error(body.error || 'Could not change the funnel status.');
+`}        showPublishStatus(body.status);
       });
     });
   }
@@ -9113,22 +9180,58 @@ ${inspectorHost ? `  function sameSettings(a, b) {
     catch (error) { return a === b; }
   }
 
+  // One site as it is stored now.
+  function readSite(id) {
+    return saveFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation', { credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) throw new Error();
+      return reply.json();
+    }).then(function (body) {
+      var row = body.sites.filter(function (row) { return row.site_id === id; })[0];
+      if (!row) throw new Error();
+      return { row: row, preflight: body.activation_preflight };
+    });
+  }
+
+  // Turns a site off. Refused as older (another window changed its address): it is read and sent once more, as this
+  // press is of now. One that arrives late has no page behind it and stays refused. "row": what that reading found.
+  function switchOff(id, tag, row) {
+    return saveFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(id), {
+      method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'If-Match': tag }
+    }).then(function (reply) {
+      if (reply.status !== 412 || row) return { reply: reply, row: row };
+      return readSite(id).then(function (seen) { return switchOff(id, seen.row.etag, seen.row); });
+    });
+  }
+
+  // Draft also reaches the sites that are off: each gets a new date, so a switch-on still on its way no longer fits.
+  function settleOffSites(rows) {
+    return rows.reduce(function (previous, row) {
+      return previous.then(function () {
+        return sureFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(row.site_id), {
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'If-Match': row.etag }
+        });
+      }).then(function (reply) {
+        if (reply.status === 412) throw new Error('${CHANGED_ELSEWHERE}');
+        if (!reply.ok && reply.status !== 404) throw new Error('Not saved. Try again.');
+        var site = publishSites[row.site_id];
+        if (!site || site.etag !== row.etag) return;
+        // As this page knew it: a Save without an answer was not stored, and can't be any more.
+        site.etag = reply.headers.get('ETag') || site.etag;
+        if (site.unsure) { site.unsure = null; siteLine(site, ''); }
+      });
+    }, Promise.resolve());
+  }
+
   // Deactivate's request for a site whose On was never confirmed. site.confirmed = sure that it is off.
   function takeBackOn(site, id) {
-    var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
     var sent = site.sentOn;
-    return saveFetch(path + '/' + encodeURIComponent(id), {
-      method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'If-Match': site.etag }
-    }).then(function (r) {
+    return switchOff(id, site.etag).then(function (done) {
+      var r = done.reply, tag = r.headers.get('ETag');
       // 404: there is no row, so it is off too.
       if (!r.ok && r.status !== 404) throw new Error();
-      site.etag = r.headers.get('ETag') || site.etag;
-      if (r.status === 404 || r.headers.get('ETag')) return null;
-      // No tag: the row is not the one this page knew. Read whether only the lost Save or a lost switch-off is stored.
-      return saveFetch(path, { credentials: 'same-origin' }).then(function (reply) {
-        if (!reply.ok) throw new Error();
-        return reply.json();
-      }).then(function (body) { return body.sites.filter(function (row) { return row.site_id === id; })[0]; });
+      if (done.row) return Object.assign({}, done.row, { enabled: false, etag: tag || done.row.etag });
+      site.etag = tag || site.etag;
+      return null;
     }).then(function (row) {
       // Off, else as this page last knew it: nothing of the lost Save is stored.
       var known = !row || (!row.enabled && (row.slug || '') === site.slug && sameSettings(row.settings_overrides_json, siteOverrides[id]));
@@ -9310,12 +9413,12 @@ ${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = fals
 
   function makePublishDraft(liveSites) {
     var names = liveSites.map(function (site) { return site.name; });
-    if (!window.confirm('Make this funnel a draft? It will turn off on ' + names.join(', ') + '.')) return;
+    if (${inspectorHost ? "liveSites.length && " : ""}!window.confirm('Make this funnel a draft? It will turn off on ' + names.join(', ') + '.')) return;
     publishWrite(function () {
       var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
       // PUT replaces the whole activation. Read its saved slug and overrides,
       // and never include unsaved edits from a Sites or Per site control.
-      return ${inspectorHost ? `liveSites.reduce(function (previous, site) {
+      ${inspectorHost ? "var pressed = liveSites;\n      " : ""}return ${inspectorHost ? `liveSites.reduce(function (previous, site) {
         return previous.then(function () {
           // A switch-off nobody confirmed: the same request again, before the sites are read.
           if (!site.sentOn) return site.sentOff && site.sentOff();
@@ -9342,7 +9445,7 @@ ${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = fals
       })`}.then(function (body) {
         var live = body.sites.filter(function (site) { return site.enabled; });
         if (live.length !== liveSites.length || live.some(function (s) { return liveSites.indexOf(publishSites[s.site_id]) < 0; })) {
-          throw new Error('The live sites changed. Reload to review them.');
+          throw new Error('${inspectorHost ? CHANGED_ELSEWHERE : "The live sites changed. Reload to review them."}');
         }
         return live.reduce(function (previous, saved) {
           return previous.then(function () {
@@ -9360,7 +9463,7 @@ ${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = fals
               publishSites[saved.site_id].sentOff = null;
               return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j, etag: r.headers.get('ETag') }; });
             })` : "return putJson(path + '/' + encodeURIComponent(saved.site_id), payload)"}.then(function (result) {
-${inspectorHost ? "              if (result.status === 412) throw new Error('" + CHANGED_ELSEWHERE + "');\n" : ""}              if (!result.ok) throw new Error(result.body.error || 'Could not turn off ' + saved.site_name + '.');
+${inspectorHost ? "              if (result.status === 412) throw new Error('" + CHANGED_ELSEWHERE + "');\n" : ""}              if (!result.ok) throw new Error(${inspectorHost ? "'Not saved. Try again.'" : "result.body.error || 'Could not turn off ' + saved.site_name + '.'"});
               var site = publishSites[saved.site_id];
 ${inspectorHost ? `              // Another address or other settings than this page knew: the old tag stays, so its next Save is refused.
               var known = (saved.slug || '') === site.slug && sameSettings(overrides, siteOverrides[saved.site_id]);
@@ -9384,7 +9487,9 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
               if (result.body.activation_preflight) renderPreflight(result.body.activation_preflight);
             });${inspectorHost ? " };\n            return sendOff();" : ""}
           });
-        }, Promise.resolve());
+        }, Promise.resolve())${inspectorHost ? `.then(function () {
+          return settleOffSites(body.sites.filter(function (row) { return !row.enabled && pressed.indexOf(publishSites[row.site_id]) < 0; }));
+        })` : ""};
       });
     }${inspectorHost ? ", 'draft'" : ""});
   }
@@ -9397,8 +9502,7 @@ ${inspectorHost ? `    // Only a person's press speaks, not the check that calls
     }
     // Only the busy message expires on the next accepted press.
     if (!publishBusy && pressed && byId('lg-quote-error').textContent.indexOf(busyWords) === 0) hideMsg('lg-quote-error');
-` : ""}    if (publishBusy || ${inspectorHost ? `(target === publishStatus() && !(target === 'draft' &&
-        Object.keys(publishSites).some(function (id) { return publishSites[id].sentOn; })))` : "target === publishStatus()"}) return;
+` : ""}    if (publishBusy || ${inspectorHost ? `(target === publishStatus() && target !== 'draft')` : "target === publishStatus()"}) return;
     closePublishReview();
     var sites = Object.keys(publishSites).map(function (id) { return publishSites[id]; });
     if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
@@ -9417,7 +9521,7 @@ ${inspectorHost ? `      var before = publishStatus();
     }
     if (target === 'draft') {
       var live = sites.filter(function (site) { return site.enabled${inspectorHost ? " || site.sentOn" : ""}; });
-      if (!live.length) { showMsg('lg-quote-error', 'Reload to see which sites are live.'); return; }
+      if (!live.length${inspectorHost ? " && publishStatus() !== 'draft'" : ""}) { showMsg('lg-quote-error', 'Reload to see which sites are live.'); return; }
       makePublishDraft(live);
       return;
     }

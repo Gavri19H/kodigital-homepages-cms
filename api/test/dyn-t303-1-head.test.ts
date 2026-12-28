@@ -87,7 +87,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   });
 
   row("T303.1 a broken request", async bad => {
-    const { p, id } = await open(s, width), words = "Could not save: Failed to fetch"; await change(p); const wire = await broken(p, mine(id));
+    const { p, id } = await open(s, width), words = "Save not confirmed. Try again."; await change(p); const wire = await broken(p, mine(id));
     await step(bad, "after the broken request", async () => { await saveAt(p).click(); const r = await until(p, r => r.said.length > 0, 9000); say("SAID.md", `broken ${width} | ${q(r.said)}`);
       return [...same(wire.cut, 1, "broken writes"), ...same(r.said, [words], "the page says"), ...same(await nameBox(p).inputValue(), LONG, "the box Offer name"), ...heard(await dot(p, true)), ...headFaults(await read(p), changed), ...same(await stored(s, id), { name: SHORT, status: "active" }, "stored")]; });
     await step(bad, "saved again", async () => [...heard(await pressAndHear(p, saveAt(p), mine(id), line(p, "Saved."))), ...heard(await dot(p, false)), ...headFaults(await read(p), { name: LONG, dot: false, state: "Paused" }), ...heard(await gone(line(p, words))), ...same(await stored(s, id), { name: LONG, status: "paused" }, "stored")]);

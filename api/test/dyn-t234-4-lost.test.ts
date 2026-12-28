@@ -31,6 +31,15 @@ async function deactivate(site: Site) {
   const sent = await quiet(from);
   return { grey, asked, sent: brief(sent), methods: sent.map(s => s.method), stored: plain(r.stored(site)), red: await red(), head: (await heads(page))[site], dialogs: r.w.asked.slice(-2), page: await words(page) };
 }
+/** What goes between the page and the store about the sites from now on, in order: "read" once a reading is answered, "write" as it goes out. */
+function follow() {
+  const L: string[] = [], about = (q: { url(): string }) => /\/activation(\/|$)/.test(new URL(q.url()).pathname);
+  r.page.on("response", a => { if (a.request().method() === "GET" && about(a.request()) && a.ok()) L.push("read"); });
+  r.page.on("request", q => { if (q.method() !== "GET" && about(q)) L.push("write"); });
+  return L;
+}
+/** The press after a lost answer (order T327: read first, then send, nothing twice): exactly one write, and a reading was answered before it. */
+const readThenSent = (went: string[], saw: string) => expect.soft([went.filter(x => x === "write").length, went.indexOf("read") >= 0 && went.indexOf("read") < went.indexOf("write")], `it reads first, then sends once. ${JSON.stringify(went)} ${saw}`).toEqual([1, true]);
 /** West, never on: switched on at west1, stored, but here never learns it. */
 async function liveUnknown() {
   await set(r.page, "West", { on: true, address: "west1" }); await r.cutNext(); const sent = await save(r, "West", { cut: true, once: true }), now = plain(r.stored("West"));
@@ -45,10 +54,10 @@ const cameOff = (d: Off, saw: string) => {
   expect.soft(d.head?.state, `West's head line says Off. ${saw}`).toBe("Off");
 };
 
-/** 'Save not confirmed. Try again.': how often in the page, how often in West's open row, px above or below West's Save (0: beside). */
-async function unsure() {
-  await open(r.page, "West");
-  return await see(r.page, `const L = T234.says(/^${UNSURE.replace(/\./g, "\\.")}$/), W = L.filter(e => T234.inside(e, "West")), b = T234.button("West", "Save")?.getBoundingClientRect(), a = W[0] && T234.box(W[0]); return { all: L.length, west: W.length, off: a && b ? Math.round(Math.max(0, a.top - b.bottom, b.top - a.bottom)) : 999 }`) as { all: number; west: number; off: number };
+/** 'Save not confirmed. Try again.': how often in the page, how often in the site's open row, px above or below its Save (0: beside). */
+async function unsure(site: Site = "West") {
+  await open(r.page, site);
+  return await see(r.page, `const L = T234.says(/^${UNSURE.replace(/\./g, "\\.")}$/), W = L.filter(e => T234.inside(e, "${site}")), b = T234.button("${site}", "Save")?.getBoundingClientRect(), a = W[0] && T234.box(W[0]); return { all: L.length, west: W.length, off: a && b ? Math.round(Math.max(0, a.top - b.bottom, b.top - a.bottom)) : 999 }`) as { all: number; west: number; off: number };
 }
 const texts = () => see(r.page, `return [...new Set(T234.says(/./).map(T234.own))]`) as Promise<string[]>;
 const no500 = () => new Response(JSON.stringify({ ok: false, error: "Refused with 500." }), { status: 500, headers: { "content-type": "application/json" } });
@@ -58,10 +67,18 @@ async function sureRefusal(site: Site, status: number) {
   const sent = await save(r, site, { once: true }), fresh = (await texts()).filter(t => !was.includes(t)), page = await words(r.page);
   return { statuses: sent.map(s => s.status), fresh, same: r.stored(site).raw === before, page, line: await unsure() };
 }
-/** S1: the stored first Save whose answer was lost, repeated and refused: West is live, the page can't know it. */
+/** S1: the stored first Save whose answer was lost, one more thing typed, Save again: the page reads (West is live at west1), sends what is new, and THAT is refused.
+ *  Until T327 the page sent the stored Save once more and that repeat was refused; now it sends nothing twice (the A9 rows below). */
+async function newerRefused(status = 409, more: Change = { address: "west2" }) {
+  await liveUnknown(); const before = await unsure(); expect.soft([before.all, before.west], `'${UNSURE}' once, in West's row, until the next press`).toEqual([1, 1]); expect.soft(before.off, "beside West's buttons (px)").toBeLessThan(40);
+  await set(r.page, "West", more); await r.refuse(true, status); const went = follow(), sent = await save(r, "West", { once: true }), page = await words(r.page), saw = JSON.stringify({ sent: brief(sent), page });
+  readThenSent(went, saw); expect(sent.map(s => s.status), `set-up: the newer change got ${status}. ${saw}`).toEqual([status]);
+  expect.soft(sent[0]!.body, `what is sent is the newer change, not the stored Save. ${saw}`).toContain(more.address ?? more.id);
+  expect(plain(r.stored("West")), "set-up: West is live, as the lost Save left it").toEqual({ on: true, address: "west1", id: "" });
+  return sent;
+}
 async function lostThenRefused(status = 409) {
-  await liveUnknown(); await r.refuse(true, status); const sent = await save(r, "West", { once: true }), now = await texts(), page = await words(r.page);
-  expect(sent.map(s => s.status), `set-up: the repeat got ${status}. ${page}`).toEqual([status]); expect(r.stored("West").on, "set-up: West is live").toBe(true);
+  await newerRefused(status); const now = await texts(), page = await words(r.page);
   return { now, page, line: await unsure() };
 }
 /** Leaves the page; the browser's question is noted, then answered with "stay". Without a question the page is gone. */
@@ -115,9 +132,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const two = await deactivate("West"); print("R1 Deactivate again", two); cameOff(two, `second Deactivate: ${JSON.stringify(two)}`);
   });
   it("T234 lost R1 the repeat of the stored Save is refused by the check, then Deactivate", async () => {
-    r = await startRig(width); await liveUnknown();
-    await r.refuse(true); const again = await save(r, "West", { once: true }); print("R1 the repeat, 409", { again: brief(again), page: await words(r.page) });
-    expect.soft(again.map(s => s.status), `set-up: the repeat got 409. ${JSON.stringify(brief(again))}`).toContain(409); expect(r.stored("West").on, "set-up: West is still live").toBe(true);
+    r = await startRig(width); const again = await newerRefused(409, { id: "G-NEW" }); print("R1 the newer change, 409", { again: brief(again), page: await words(r.page) });
     const off = await deactivate("West"); print("R1 Deactivate after 409", off); cameOff(off, JSON.stringify(off));
   });
   it("T234 lost R1 whatever Deactivate repeats of the Save is refused by the check", async () => {
@@ -132,8 +147,20 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     r = await startRig(width); const alone = await sureRefusal("West", status); print(`S1 ${status}, the refusal alone`, alone); await r.close();
     expect(alone.statuses, "set-up: refused at once").toEqual([status]); expect.soft(alone.fresh.length, "set-up: that refusal has words").toBeGreaterThan(0); expect.soft(alone.line.all, `S5: a sure refusal stands alone. ${alone.page}`).toBe(0);
     r = await startRig(width); const x = await lostThenRefused(status), saw = JSON.stringify({ page: x.page, line: x.line, then: await words(r.page) }); print(`S1 ${status}`, saw); await photo(r.page, "s1-" + status);
-    expect.soft([x.line.all, x.line.west], `'${UNSURE}' once, in West's row. ${saw}`).toEqual([1, 1]); expect.soft(x.line.off, `beside West's buttons (px). ${saw}`).toBeLessThan(40);
+    expect.soft(x.line.all, `the reading found the lost Save stored, so '${UNSURE}' is gone and the sure refusal stands alone. ${saw}`).toBe(0);
+    expect.soft([(await heads(r.page)).West?.state, await shown(r.page, "West")], `the page knows now that West is live, and what was typed stays. ${saw}`).toEqual(["On", { on: true, address: "west2", id: "" }]);
     expect.soft(alone.fresh.filter(t => !x.now.includes(t)), `the refusal's own words stand as without a loss. ${saw}`).toEqual([]);
+  });
+  for (const { site, typed, want } of [{ site: "West", typed: { on: true, address: "west1" }, want: { on: true, address: "west1", id: "" } }, { site: "East", typed: { address: "next" }, want: { on: true, address: "next", id: "G-OLD" } }] as { site: Site; typed: Change; want: Required<Change> }[]) it(`T234 lost A9 ${site}, the answer to its Save is lost, then the same press again`, async () => {
+    r = await startRig(width); const { page } = r; await set(page, site, typed); await r.cutNext(); await save(r, site, { cut: true, once: true }); const mid = r.stored(site), before = await unsure(site);
+    expect(plain(mid), "set-up: stored, the answer is lost").toEqual(want); expect.soft([before.all, before.west], `'${UNSURE}' once, in ${site}'s row`).toEqual([1, 1]);
+    const went = follow(), from = r.sent.length; if (!await see(page, `T234.mark(T234.button("${site}", "Save"), "save")`)) throw new Error(`no Save in ${site}'s row; ${await words(page)}`);
+    await page.locator("[data-t234-save]").click(); for (let i = 0; i < 80 && !went.length; i++) await page.waitForTimeout(100);
+    await page.waitForTimeout(1500); const sent = await quiet(from), asked = await page.getByRole("button", { name: /^(Publish anyway|Turn off)$/ }).filter({ visible: true }).count(), line = (await unsure(site)).all;
+    const saved = await see(page, `T234.says(/\\bSaved\\b/).filter(e => T234.inside(e, "${site}")).length`) as number, saw = JSON.stringify({ went, sent: brief(sent), asked, line, saved, stored: plain(r.stored(site)), page: await words(page) }); print(`A9 ${site}`, saw);
+    expect.soft([went.includes("read"), went.includes("write"), sent.length, asked], `a reading, no write, no question. ${saw}`).toEqual([true, false, 0, 0]); expect.soft(r.stored(site).raw, `stored as the lost Save left it. ${saw}`).toBe(mid.raw);
+    expect.soft([(await heads(page))[site]?.state, await shown(page, site), line, saved, await red()], `shown as stored: On, the boxes, no '${UNSURE}', 'Saved', no red words. ${saw}`).toEqual(["On", want, 0, 1, []]);
+    lets(await leave("reload"), "the lost Save is known as stored; " + saw);
   });
   for (const way of ["reload", "Back"] as Way[]) {
     it(`T234 lost S2 set-up: an ordinary change asks before ${way}, taken back it doesn't`, async () => {
@@ -158,10 +185,16 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const x = await sureRefusal(site, 409); print("S5", x); expect.soft([x.statuses, x.same, x.line.all], `the refusal alone. ${x.page}`).toEqual([[409], true, 0]); expect.soft(x.fresh, x.page).toContain("Cannot activate this funnel.");
   });
   for (const how of ["500", "lost"] as const) it(`T234 lost S6 lost, refused, then the Turn off gets ${how}`, async () => {
-    r = await startRig(width); await lostThenRefused(); const { rule } = r.w.kit; rule.refuse = q => { if (q.method !== "DELETE") return null; rule.refuse = null; return how === "lost" ? "lost" : no500(); };
-    const one = await deactivate("West"), line = await unsure(), saw = JSON.stringify({ one, line }); print(`S6 ${how}`, saw); await photo(r.page, "s6-" + how);
+    r = await startRig(width); await lostThenRefused(); const { rule } = r.w.kit, was = await red(); rule.refuse = q => { if (q.method !== "DELETE") return null; rule.refuse = null; return how === "lost" ? "lost" : no500(); };
+    const one = await deactivate("West"), line = await unsure();
+    // The page's older way: what a Turn off can't do stands in the message line of the whole editor, right under its head and above the panel, not in West's row. Exactly there.
+    const place = await see(r.page, `const was = ${JSON.stringify(was)}, R = T234.red().filter(t => !was.includes(t) && !/^(Off|Archived)$/.test(t)), h = document.querySelector(".lg-editor-head").getBoundingClientRect(), p = T234.root().getBoundingClientRect(), b = T234.button("West", "Save")?.getBoundingClientRect();
+      return T234.says(/./).filter(e => !e.closest("button") && R.includes(T234.own(e))).map(e => { const a = e.getBoundingClientRect(); return { text: T234.own(e), id: e.id, inWest: T234.inside(e, "West"), underHead: Math.round(a.top - h.bottom), abovePanel: a.bottom <= p.top + 1, fromSave: b ? Math.round(Math.max(0, a.top - b.bottom, b.top - a.bottom)) : null, inView: a.top >= 0 && a.bottom <= innerHeight }; })`) as { text: string; id: string; inWest: boolean; underHead: number; abovePanel: boolean; fromSave: number | null; inView: boolean }[];
+    const saw = JSON.stringify({ one, line, place }); print(`S6 ${how}, the place`, place); print(`S6 ${how}`, saw); await photo(r.page, "s6-" + how);
     expect([one.sent.length, one.sent[0]?.split(" -> ")[1], one.stored.on], `set-up: one Turn off, ${how}, West still live. ${saw}`).toEqual([1, how === "lost" ? "-1" : "500", true]);
-    expect.soft([line.all, line.west], `'${UNSURE}' stays. ${saw}`).toEqual([1, 1]); expect.soft(line.off, `beside West's buttons (px). ${saw}`).toBeLessThan(40);
+    expect.soft(one.head?.state, `West's head still says On. ${saw}`).toBe("On"); expect.soft(one.red.filter(t => !was.includes(t)).length, `the failed Turn off has red words of its own, beside the refusal's ${JSON.stringify(was)}. ${saw}`).toBeGreaterThan(0);
+    expect.soft(place.map(x => [/\bWest\b/.test(x.text), x.id, x.inWest, x.underHead >= -1 && x.underHead < 40, x.abovePanel]), `once, naming West, in the editor's message line right under the head. ${saw}`).toEqual([[true, "lg-quote-error", false, true, true]]);
+    expect.soft(line.all, `the settled Save's '${UNSURE}' doesn't come back. ${saw}`).toBe(0);
     const x = await leave("reload"); asks(x, saw); if (!x.here) return;
     const two = await deactivate("West"); print(`S6 ${how}, second`, two); cameOff(two, JSON.stringify(two)); await standsAnew("reload", JSON.stringify(two));
   });

@@ -193,6 +193,7 @@ import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { withPreviewProgress } from "./dynamic/l6/preview-progress";
 import { guardRecord, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
+import { SITE_LINK_IS_HISTORY } from "../../leadgen/site-link";
 import {
   invalidateOnQuoteActivation,
   evictVariantPublishKv,
@@ -2012,6 +2013,7 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
 // analytics mirror (leadgen_analytics_quote, 0037 — keyed by quote_public_id).
 // ONE check feeds both the DELETE guard below and quoteUsageHandler's
 // delete_eligibility, so the two can never disagree about "in use."
+// An off row that only Draft made does not count: SITE_LINK_IS_HISTORY, read by the guard and the usage list.
 interface QuoteLiveHistory {
   site_activations: number;
   analytics_rows: number;
@@ -2021,7 +2023,7 @@ async function quoteLiveHistory(db: D1Database, quote: LeadgenQuoteRow): Promise
   const row = await db
     .prepare(
       `SELECT
-         (SELECT COUNT(*) FROM leadgen_site_quotes WHERE quote_id = ?) AS site_activations,
+         (SELECT COUNT(*) FROM leadgen_site_quotes sq WHERE sq.quote_id = ? AND ${SITE_LINK_IS_HISTORY}) AS site_activations,
          (SELECT COUNT(*) FROM leadgen_analytics_quote WHERE quote_public_id = ?) AS analytics_rows`,
     )
     .bind(quote.id, quote.public_id)
@@ -2084,7 +2086,7 @@ export async function quoteUsageHandler(c: AdminContext): Promise<Response> {
     `SELECT s.id AS id, s.id AS public_id, s.name AS name,
             '/admin/leadgen/quotes/' || ? || '/edit#activation' AS link
      FROM leadgen_site_quotes sq JOIN sites s ON s.id = sq.site_id
-     WHERE sq.quote_id = ? ORDER BY s.name`,
+     WHERE sq.quote_id = ? AND ${SITE_LINK_IS_HISTORY} ORDER BY s.name`,
   )
     .bind(row.public_id, row.id)
     .all<QuoteUsageItem>();
@@ -2566,6 +2568,18 @@ export async function getFunnelHandler(c: AdminContext): Promise<Response> {
     ...(liveSites !== undefined && { live_sites: liveSites }) });
 }
 
+// `read` = per field sent, what the window had read. The same field stored anew by another window (and not as this save
+// wants it) refuses the save; a change of another field never does. Each side is compared as it is stored.
+function changedElsewhere(read: Record<string, unknown>, fields: readonly (readonly [field: string, was: unknown, stored: unknown, next: unknown])[]): boolean {
+  return fields.some(([field, was, stored, next]) => read[field] !== undefined && was !== stored && next !== stored);
+}
+
+// The row's own number, as the window had read it in `read`. It moves up at every write, so a late save doesn't fit again
+// when a field was changed and set back. `moved` tells the page: none of its own fields, read again and send once more.
+function numberMoved(read: Record<string, unknown>, field: "content_version" | "updated_at", stored: number): boolean {
+  return typeof read[field] === "number" && read[field] !== stored;
+}
+
 export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   const existing = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
@@ -2619,6 +2633,13 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
+  const read = isRecord(body["read"]) ? body["read"] : {};
+  if (changedElsewhere(read, [
+    ["meta_pixel_id", trimmedString(read["meta_pixel_id"]), priorPixel, metaPixelId],
+    ["bot_check", asToggle(read["bot_check"]) ? 1 : 0, priorBotCheck, botCheck],
+    ["show_prior_answers", asToggle(read["show_prior_answers"]) ? 1 : 0, priorShow, showPrior],
+  ])) return staleRecord(c);
+  if (numberMoved(read, "updated_at", existing.updated_at)) return staleRecord(c, { moved: true });
   // INT-F12a (owner: "saving without a change never changes a live page"): a
   // save that repeats the stored values writes nothing and purges nothing.
   if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel && botCheck === priorBotCheck && showPrior === priorShow) {
@@ -2637,13 +2658,20 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   const nameRead = guarded ? [existing.funnel_name] : [];
   const where = `WHERE id = ?${guarded ? " AND funnel_name = ?" : ""}`;
   const funnelWrite = c.env.DB.prepare(
-    `UPDATE leadgen_funnels SET ${renames ? "funnel_name = ?, " : ""}${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch() ${where}`,
+    `UPDATE leadgen_funnels SET ${renames ? "funnel_name = ?, " : ""}${body["status"] === undefined ? "" : "status = ?, "}updated_at = MAX(updated_at + 1, unixepoch()) ${where}`,
   ).bind(...(renames ? [funnelName] : []), ...(body["status"] === undefined ? [] : [status]), existing.id, ...nameRead); // a rename never writes back a status read earlier
   let written: D1Result | undefined;
   if (metaPixelId !== priorPixel || botCheck !== priorBotCheck || showPrior !== priorShow) {
     // Publish the shell's pixel / bot check / the setting and its legacy cache version together.
     // The name goes last: until then every write still finds the name it asks for.
-    written = (await c.env.DB.batch([
+    // First of all: a field stored anew since the read above fails the whole batch (no value = NOT NULL), then it is read again.
+    const held: (readonly [field: string, stored: string | number | null])[] = ([["meta_pixel_id", existing.meta_pixel_id ?? null], ["bot_check", existing.bot_check ?? null],
+      ["show_prior_answers", existing.show_prior_answers ?? null]] as const).filter(([field]) => body[field] !== undefined && read[field] !== undefined);
+    if (typeof read["updated_at"] === "number") held.push(["updated_at", existing.updated_at]);
+    const batch = [
+      ...(held.length > 0
+        ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET status = CASE WHEN ${held.map(([field]) => `${field} IS ?`).join(" AND ")} THEN status END WHERE id = ?`)
+          .bind(...held.map(([, value]) => value), existing.id)] : []),
       ...(metaPixelId !== priorPixel
         ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET meta_pixel_id = ? ${where}`).bind(metaPixelId, existing.id, ...nameRead)] : []),
       ...(botCheck !== priorBotCheck
@@ -2652,7 +2680,13 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
         ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET show_prior_answers = ? ${where}`).bind(showPrior, existing.id, ...nameRead)] : []),
       activeVariantVersionBump(c.env.DB, [existing.id], guarded ? existing.funnel_name : undefined),
       funnelWrite,
-    ])).at(-1);
+    ];
+    try {
+      written = (await c.env.DB.batch(batch)).at(-1);
+    } catch (error) {
+      if (held.length === 0 || !/NOT NULL constraint failed: leadgen_funnels\.status\b/.test(String(error))) throw error;
+      return patchFunnelHandler(c);
+    }
   } else {
     written = await funnelWrite.run();
   }
@@ -2877,13 +2911,13 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
   }
   if (guarded) {
     const written = await c.env.DB.prepare(
-      `UPDATE leadgen_funnels SET display_order = (SELECT key + 1 FROM json_each(?2) WHERE value = leadgen_funnels.id), updated_at = unixepoch()
+      `UPDATE leadgen_funnels SET display_order = (SELECT key + 1 FROM json_each(?2) WHERE value = leadgen_funnels.id), updated_at = MAX(updated_at + 1, unixepoch())
        WHERE quote_id = ?1 AND ${STORED_ORDER} = ?3`,
     ).bind(quote.id, JSON.stringify(orderedIds), before).run();
     if (!written.meta.changes) return staleRecord(c);
   } else await c.env.DB.batch(
     orderedIds.map((id, idx) =>
-      c.env.DB.prepare("UPDATE leadgen_funnels SET display_order = ?, updated_at = unixepoch() WHERE id = ?").bind(idx + 1, id),
+      c.env.DB.prepare("UPDATE leadgen_funnels SET display_order = ?, updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?").bind(idx + 1, id),
     ),
   );
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.funnel.reorder" });
@@ -5241,6 +5275,23 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     }
   }
 
+  const read = isRecord(body["read"]) ? body["read"] : {};
+  const popupOf = (cta: string | null): boolean => { const value = parseJsonColumn(cta); return isRecord(value) && value["dynamic_popup"] === true; };
+  const overridesOf = (value: unknown): string => isRecord(value) && Object.keys(value).length > 0 ? JSON.stringify(value) : ""; // null and {}: none
+  if (changedElsewhere(read, [
+    ["lander_enabled", asToggle(read["lander_enabled"]) ? 1 : 0, variant.lander_enabled, landerEnabled],
+    ["lander_popup", read["lander_popup"] === true, popupOf(variant.lander_cta_json), popupOf(landerCta)],
+    ["lander_headline", trimmedString(read["lander_headline"]), variant.lander_headline, landerHeadline],
+    ["lander_subheadline", trimmedString(read["lander_subheadline"]), variant.lander_subheadline, landerSub],
+    ["lander_hero_media_url", trimmedString(read["lander_hero_media_url"]), variant.lander_hero_media_url, landerHeroUrl],
+    ["funnel_design_id", getFunnelDesign(trimmedString(read["funnel_design_id"]) ?? "default").id,
+      getFunnelDesign(variant.funnel_design_id).id, getFunnelDesign(designId).id],
+    ["auction_id", asIntOrNull(read["auction_id"]), variant.auction_id, auctionId],
+    ...(overridesProvided ? [["frame_overrides_json", overridesOf(read["frame_overrides_json"]),
+      overridesOf(parseJsonColumn(variant.frame_overrides_json ?? null)), overridesOf(parseJsonColumn(overridesJson))] as const] : []),
+  ])) return staleRecord(c);
+  if (numberMoved(read, "content_version", variant.content_version)) return staleRecord(c, { moved: true });
+
   // INT-F12a (owner: "saving without a change never changes a live page"): a
   // settings save that repeats every stored value writes nothing, bumps no
   // content_version and purges nothing.
@@ -5292,15 +5343,27 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   const armFields = ([["variant_label", variantLabel], ["traffic_allocation_bp", trafficBp]] as const).filter(([field]) => body[field] !== undefined);
   const armUpdate = armFields.map(([field]) => `${field} = CASE WHEN ${field} = ? OR status <> 'active'
          OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, `).join("");
-  const scalarUpdate = placement ? "" : `${armUpdate}funnel_design_id = ?, auction_id = ?,
-         lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
-         lander_hero_media_url = ?, lander_cta_json = ?, `;
-  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), designId, auctionId,
-    landerEnabled, landerHeadline, landerSub, landerBody, landerHeroUrl, landerCta];
+  // So too every other setting: [column, the value to store, as read above], only what this save sent.
+  const sentFields = ([["funnel_design_id", designId, variant.funnel_design_id], ["auction_id", auctionId, variant.auction_id],
+    ["lander_enabled", landerEnabled, variant.lander_enabled], ["lander_headline", landerHeadline, variant.lander_headline],
+    ["lander_subheadline", landerSub, variant.lander_subheadline], ["lander_body_json", landerBody, variant.lander_body_json],
+    ["lander_hero_media_url", landerHeroUrl, variant.lander_hero_media_url], ["lander_cta_json", landerCta, variant.lander_cta_json],
+  ] as const).filter(([field]) => body[field] !== undefined || (field === "lander_cta_json" && body["lander_popup"] !== undefined));
+  const scalarUpdate = placement ? "" : armUpdate + sentFields.map(([field]) => `${field} = ?, `).join("");
+  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), ...sentFields.map(([, value]) => value)];
+  // A field the window had read, and the button settings the pop-up switch is put into, must still stand as read above:
+  // else the save fails as a whole (no value = NOT NULL) and retryChangedPagePlan reads and compares again.
+  const heldFields: (readonly [field: string, stored: string | number | null])[] = sentFields
+    .filter(([field]) => read[field] !== undefined || (field === "lander_cta_json" && body["lander_popup"] !== undefined))
+    .map(([field, , stored]) => [field, stored] as const);
+  if (overridesProvided && read["frame_overrides_json"] !== undefined) heldFields.push(["frame_overrides_json", variant.frame_overrides_json ?? null]);
+  if (typeof read["content_version"] === "number") heldFields.push(["content_version", variant.content_version]);
+  const writeGuard = [...(checkedVersion === null ? [] : [versionGuard]), ...heldFields.map(([field]) => `${field} IS ?`)].join(" AND ");
+  versionArgs.push(...heldFields.map(([, stored]) => stored));
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      `UPDATE leadgen_funnel_variants SET ${scalarUpdate}content_version = ${checkedVersion === null
-           ? "content_version + 1" : `CASE WHEN ${versionGuard} THEN content_version + 1 END`}
+      `UPDATE leadgen_funnel_variants SET ${scalarUpdate}content_version = ${writeGuard === ""
+           ? "content_version + 1" : `CASE WHEN ${writeGuard} THEN content_version + 1 END`}
        WHERE id = ?`,
     ).bind(...scalarArgs, ...versionArgs, variant.id),
   ];
@@ -7584,8 +7647,8 @@ async function readSiteQuotesForSite(db: D1Database, siteId: string): Promise<Le
 }
 
 // One site's switch, address and raw overrides: what a Save replaces together. A site without a row is null.
-// A Save begun before a switch-off never fits again, also when the site is on again: every switch-off moves both dates.
-// Off, updated_at counts. On, created_at does: a new logo moves updated_at, and refuses no Save.
+// A tag never comes back, also when the same address or switch does: every stored change moves both dates.
+// Off, updated_at counts. On, created_at does: a new logo moves updated_at alone, and refuses no Save.
 function activationRecord(row: Pick<LeadgenSiteQuoteRow, "enabled" | "slug" | "settings_overrides_json" | "created_at" | "updated_at"> | null): string | null {
   return row && JSON.stringify([row.enabled, row.slug, row.settings_overrides_json, row.enabled ? row.created_at : row.updated_at]);
 }
@@ -7604,7 +7667,8 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
   // tenant-host preview URL.
   const result = await c.env.DB.prepare(
     `SELECT s.id AS site_id, s.name AS site_name, s.domain AS domain,
-            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json, sq.created_at AS created_at, sq.updated_at AS updated_at
+            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json, sq.created_at AS created_at, sq.updated_at AS updated_at,
+            ${SITE_LINK_IS_HISTORY} AS activated
      FROM sites s
      LEFT JOIN leadgen_site_quotes sq ON sq.site_id = s.id AND sq.quote_id = ?
      ORDER BY s.id ASC`,
@@ -7613,13 +7677,15 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     .all<{
       site_id: string; site_name: string; domain: string | null;
       sq_id: number | null; enabled: number | null; slug: string | null; settings_overrides_json: string | null; created_at: number | null; updated_at: number | null;
+      activated: number | null;
     }>();
 
   const sites = await Promise.all((result.results ?? []).map(async (r) => ({
     site_id: r.site_id,
     site_name: r.site_name,
     domain: r.domain,
-    activated: r.sq_id !== null,
+    activated: r.activated === 1,
+    stored: r.sq_id !== null,
     enabled: r.enabled === 1,
     slug: r.slug,
     settings_overrides_json: parseJsonColumn(r.settings_overrides_json),
@@ -9629,12 +9695,12 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       .bind(siteId, quote.id, enabled ? 1 : 0, slug, overrides)
       .first<LeadgenSiteQuoteRow>()
     : await c.env.DB.prepare(
-      // updated_at moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
-      // Switched off, created_at moves too and stays one less: activationRecord's tag from before never comes back.
+      // Both dates move with every change: activationRecord's tag from before never comes back. created_at stays one
+      // less, but equal for a link that was never on: publishStateOf reads "was on once" from the two.
       `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
-         updated_at = CASE WHEN enabled = 1 AND ?1 = 0 THEN MAX(updated_at + 2, unixepoch())
-           WHEN enabled = 1 OR ?1 = 1 THEN MAX(updated_at + 1, unixepoch()) ELSE updated_at END,
-         created_at = CASE WHEN enabled = 1 AND ?1 = 0 THEN MAX(updated_at + 2, unixepoch()) - 1 ELSE created_at END
+         updated_at = MAX(updated_at + CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN 2 ELSE 1 END, unixepoch()),
+         created_at = CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN MAX(updated_at + 2, unixepoch()) - 1
+           ELSE MAX(updated_at + 1, unixepoch()) END
        WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8) AND created_at = ?9" : ""} RETURNING *`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id, ...(guarded
@@ -9670,30 +9736,35 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
   )
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
+  // One sent before the row last changed is refused, here and in the write itself. Without If-Match: as before.
+  const guarded = await guardRecord(c, activationRecord(existing));
+  if (guarded instanceof Response) return guarded;
   // The date moves even for a link that is off already, and a site without a row gets one: a Save still on its way no
   // longer fits. Switched off, created_at moves too and stays one less: activationRecord's tag from before never comes
   // back. A link that was never on moves both alike: publishStateOf reads "was on once" from the two.
   const off = `enabled = 0, updated_at = MAX(updated_at + CASE WHEN enabled = 1 THEN 2 ELSE 1 END, unixepoch()),
     created_at = CASE WHEN enabled = 1 THEN MAX(updated_at + 2, unixepoch()) - 1
       WHEN updated_at <= created_at THEN MAX(updated_at + 1, unixepoch()) ELSE created_at END`;
-  const switched = await c.env.DB.prepare(`UPDATE leadgen_site_quotes SET ${off} WHERE site_id = ? AND quote_id = ? RETURNING *`)
-    .bind(siteId, quote.id)
-    .first<LeadgenSiteQuoteRow>() ??
-    await c.env.DB.prepare(
-      `INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) SELECT id, ?, 0 FROM sites WHERE id = ?
-       ON CONFLICT(site_id, quote_id) DO UPDATE SET ${off} RETURNING *`,
-    )
-      .bind(quote.id, siteId)
-      .first<LeadgenSiteQuoteRow>();
-  if (!switched) return c.json({ error: "Not Found" }, 404);
+  const update = () => c.env.DB.prepare(`UPDATE leadgen_site_quotes SET ${off} WHERE site_id = ? AND quote_id = ?${guarded
+    ? " AND enabled = ? AND slug IS ? AND settings_overrides_json IS ? AND (enabled = 1 OR updated_at = ?) AND created_at = ?" : ""} RETURNING *`)
+    .bind(siteId, quote.id, ...(guarded && existing
+      ? [existing.enabled, existing.slug, existing.settings_overrides_json, existing.updated_at, existing.created_at] : []))
+    .first<LeadgenSiteQuoteRow>();
+  const insert = () => c.env.DB.prepare(
+    `INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) SELECT id, ?, 0 FROM sites WHERE id = ?
+     ON CONFLICT(site_id, quote_id) DO ${guarded ? "NOTHING" : `UPDATE SET ${off}`} RETURNING *`,
+  )
+    .bind(quote.id, siteId)
+    .first<LeadgenSiteQuoteRow>();
+  const switched = guarded ? await (existing ? update() : insert()) : await update() ?? await insert();
+  if (!switched) {
+    return guarded && (existing || await c.env.DB.prepare("SELECT 1 FROM sites WHERE id = ?").bind(siteId).first())
+      ? staleRecord(c) : c.json({ error: "Not Found" }, 404);
+  }
   // §28: deactivation changes whether the slug serves — the cached shell would
   // otherwise linger until TTL. Purge the previously live quote on this site.
   await invalidateOnQuoteActivation(c.env, siteId, quote.public_id, executionContext(c));
-  // Always turned off. A new tag only for a window that knew the rest of the row: an older one stays refused at Save.
-  if (await guardRecord(c, activationRecord(existing)) === true && switched.slug === (existing?.slug ?? null) &&
-    switched.settings_overrides_json === (existing?.settings_overrides_json ?? null)) {
-    c.header("ETag", await recordTag(activationRecord(switched)));
-  }
+  if (guarded) c.header("ETag", await recordTag(activationRecord(switched)));
   return c.json({ ok: true, site_id: siteId, quote_id: quote.public_id, enabled: false });
 }
 

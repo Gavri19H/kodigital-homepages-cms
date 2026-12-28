@@ -733,21 +733,101 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     if (refusalAtSave) hit[0].note.mark(hit[0].words, true); else hit[0].note.stop(hit[0].words, true);
     return hit[0].words;
   };
+  // What this page has read of each setting, with the row's number: a setting saved alone sends it along, and the server
+  // refuses when someone else stored that setting since. "unsure": what was sent without a sure answer.
+  var offerRead = null, unsure = {};
+  var addOffer = inspector.records;
+  inspector.records = function (owner, provider) {
+    var read = owner === 'lead-offer' && provider && provider.read;
+    if (read) provider.read = function () {
+      return read().then(function (record) {
+        if (record && !offerRead) offerRead = JSON.parse(JSON.stringify(record));
+        return record;
+      });
+    };
+    return addOffer.apply(this, arguments);
+  };
+  // This page stored these settings, alone or with its form (ui-offers.ts).
+  inspector.tookOffer = function (body, stored) {
+    Object.keys(body).forEach(function (key) {
+      delete unsure[key];
+      if (offerRead && stored[key] !== undefined) offerRead[key] = stored[key];
+    });
+    if (!offerRead) return;
+    if (stored.updated_at) offerRead.updated_at = stored.updated_at;
+    // Another way to get the price ends "send the lead only" in the same write.
+    if (stored.send_only_json === null && ('bid_source' in body || 'calls_provider_api' in body)) offerRead.send_only_json = null;
+  };
+  inspector.unsureOffer = function (body) {
+    Object.keys(body).forEach(function (key) { (unsure[key] = unsure[key] || []).push(body[key]); });
+  };
+  // A setting that may be stored was set back since: the server may hold what this page no longer shows. The page form
+  // brings what is shown (below, formUnsure). Not the Status when all that is open of it is an Archive without an answer:
+  // only the operator makes the offer active again.
+  var underway = []; // on their way now: no change of the panel, and not set back either
+  inspector.setBack = function () {
+    var form = document.getElementById('lg-editor-save'), archive = !!(form && form.lgArchiveOpen && form.lgArchiveOpen()) &&
+      (unsure.status || []).every(function (value) { return value === 'archived'; });
+    var open = Object.keys(unsure).filter(function (key) { return !(archive && key === 'status') && underway.indexOf(key) === -1; });
+    if (!open.length) return false;
+    var changed = [];
+    inspector.collectOwners().forEach(function (item) {
+      if (item.owner === 'lead-offer') changed = item.paths.map(function (path) { return path.split('.')[0]; });
+    });
+    return open.some(function (key) { return changed.indexOf(key) === -1; });
+  };
   // The panel's own PATCH of the lead offer (as p17.ts sends it), here because a refusal names its boxes.
   var withPageForm = inspector.saveWithPageForm;
   inspector.saveWithPageForm = function (owner, body, paths) {
     var together = withPageForm(owner, body, paths);
     var id = window.location.pathname.match(/\/offers\/([^/]+)/);
     if (together || owner !== 'lead-offer' || !id) return together;
-    return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
-      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (json) {
-        if (res.ok) return json;
+    var form = document.getElementById('lg-editor-save'), keys = Object.keys(body);
+    // For the page's form, which goes on from what this stored (ui-offers.ts).
+    function alone() {
+      var sent = Object.assign({}, body, { read: {} });
+      // Another way to get the price can end "send the lead only" in the same write.
+      var written = 'bid_source' in body || 'calls_provider_api' in body ? keys.concat('send_only_json') : keys;
+      written.forEach(function (key) { sent.read[key] = offerRead && offerRead[key] !== undefined ? offerRead[key] : null; });
+      return sent;
+    }
+    function send(again) {
+      var sent = alone(), lost = [];
+      keys.forEach(function (key) {
+        (unsure[key] || []).forEach(function (value) { var one = {}; one[key] = value; lost.push(one); });
+      });
+      return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' },
+        body: JSON.stringify(offerRead ? Object.assign({}, body, { read: Object.assign({ updated_at: offerRead.updated_at }, sent.read), lost: lost }) : body)
+      }).then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (json) {
+          if (res.status >= 500 || (res.ok && !json)) throw new Error();
+          return { ok: res.ok, status: res.status, json: json || {} };
+        });
+      }).catch(function () {
+        inspector.unsureOffer(body);
+        if (form && form.lgAlone) form.lgAlone(sent);
+        throw new Error('Save not confirmed. Try again.');
+      }).then(function (res) {
+        // Other settings were stored since, or this page's own Save without an answer: once more, from what is stored now.
+        if (res.status !== 412 || !res.json.moved || !offerRead || again > 3) return res;
+        offerRead.updated_at = res.json.updated_at;
+        Object.assign(offerRead, res.json.stored);
+        return send(again + 1);
+      });
+    }
+    underway = keys;
+    return send(0).then(function (res) {
+      underway = [];
+      return Promise.resolve(res.json).then(function (json) {
+        if (res.ok && form && form.lgTook) form.lgTook(json, alone());
+        if (res.ok) { inspector.tookOffer(body, json); return json; }
+        if (res.status === 412) throw new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
         var fields = json && json.fields || {};
         throw new Error(inspector.boxRefused(fields) || Object.keys(fields).map(function (key) { return fields[key]; }).join(' ') ||
           (json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').'));
       });
-    });
+    }, function (error) { underway = []; throw error; });
   };
   if (leadPrices.length) {
     var canSavePrice = inspector.canSave;
@@ -839,10 +919,15 @@ function nativeAfterHostScript(page: NativePage): string {
     var sends = window.lgPayloadBuilder;
     return !!sends && (halfSaved && sends.unsaved ? sends.unsaved() : sends.dirty());
   }
+  // The older form still has to be sent: it went out without an answer (ui-offers.ts), or a setting was set back after one.
+  function formUnsure() {
+    var button = legacySave();
+    return !!(button && button.lgUnsure && button.lgUnsure()) || !!(inspector.setBack && inspector.setBack());
+  }
   var legacyOpened = null, legacyOpenedFields = [];
   function legacyCheck() {
     if (legacyOpened === null) return;
-    var dirty = legacyState() !== legacyOpened || treeChanged();
+    var dirty = legacyState() !== legacyOpened || treeChanged() || formUnsure();
     if (dirty === legacyDirty && !dirty) return;
     legacyDirty = dirty;
     if (inspector.refreshChanges) inspector.refreshChanges(true);
@@ -899,7 +984,8 @@ function nativeAfterHostScript(page: NativePage): string {
     document.addEventListener(type, function () { window.setTimeout(legacyCheck, 0); }, true);
   });
   var canSave = inspector.canSave;
-  inspector.canSave = function () { return offersChanged() || legacyDirty || (canSave ? canSave() : false); };
+  // A setting typed back after a lost answer counts in the same turn, as every typed change of the panel does.
+  inspector.canSave = function () { return offersChanged() || legacyDirty || formUnsure() || (canSave ? canSave() : false); };
   // Typing is compared one turn later, so it is compared here first.
   if (formSelector === '#lg-editor-form') window.addEventListener('beforeunload', function (event) {
     legacyCheck();
@@ -986,6 +1072,7 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
   inspector.hostSave = function () {
     var sends = window.lgPayloadBuilder;
     if (sends && sends.clearElsewhere) sends.clearElsewhere();
+    legacyCheck(); // typing is compared one turn later: a press right after it sends the form too
     return hostSave().then(function (report) {
       var sent = report.failed.length ? null : sendForm();
       if (!sent) return report;
@@ -1011,6 +1098,7 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
         return report;
       });
     }).then(function (report) {
+      legacyCheck(); // set back while this Save ran, and its answer lost: nothing else asks again
       // What it sends was changed in another window or is not confirmed: that sentence alone, in place of any other.
       var own = hostStatus && sends && sends.ownLines && report.failed.filter(function (failure) { return sends.ownLines.indexOf(failure.message) !== -1; })[0];
       if (own) sends.showElsewhere(hostStatus, own.message);

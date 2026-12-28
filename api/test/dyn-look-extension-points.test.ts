@@ -78,7 +78,7 @@ describe("CR-S9-1 lanes", () => {
 });
 
 describe("CR-S9-10(5) writeEngineMarker", () => {
-  const UPDATE = "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ?";
+  const UPDATE = "UPDATE leadgen_funnels SET theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?";
 
   function seeded() {
     const db = createDb();
