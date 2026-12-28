@@ -829,7 +829,7 @@ export const inspectorLayoutScript = `(function () {
       if (studio) studioRows(entry);
       if (id === 'scr-event-plan') entry.querySelectorAll('[data-l11-cell] select:not([multiple])').forEach(listBar);
       if (entry.closest('[data-insp-native="product-offer"]')) {
-        entry.querySelectorAll('[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select[name=payment_forecast]').forEach(listBar);
+        entry.querySelectorAll('[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select:is([name=payment_forecast],[name=paypro_delivery],[name=list_kind])').forEach(listBar);
       }
       var toggle = entry.querySelector('[data-insp-control="' + id + countUp + '"] input[type="checkbox"]');
       if (toggle) itsRows.forEach(function (key) {

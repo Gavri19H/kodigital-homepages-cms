@@ -75,6 +75,7 @@ import type {
   LeadgenOfferPlacementApi,
   LeadgenOfferRegionRuleApi,
 } from "./db-types";
+import { PRICE_ABOVE_ZERO, PRICE_BOX, PRICE_BOX_ATTRS, REFUSED_BOX } from "./box-limits";
 import { buildPaging, type OfferUsageReport } from "./offers-handlers";
 import { reportCells } from "./builder-list";
 import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
@@ -355,8 +356,8 @@ function options(
   return blank + opts;
 }
 
-function fieldError(name: string): string {
-  return `<span class="form-error" data-error-for="${name}" hidden></span>`;
+function fieldError(name: string, alert = false): string {
+  return `<span class="form-error" data-error-for="${name}"${alert ? ' role="alert"' : ""} hidden></span>`;
 }
 
 function queryParam(c: UiContext, name: string): string {
@@ -655,7 +656,8 @@ function renderModeRadios(idPrefix: string): string {
 // conversion_tracking_method, offer_type, ≥1 placement, the §10.2 mode
 // picker, cap_enabled toggle. Optional: tag, provider, static-bid fields.
 // The heavy config never rides the modal (draft-then-configure).
-function renderCreateOfferModal(): string {
+// `native`: the newer editor's list page, where the price is a price box (box-limits.ts).
+function renderCreateOfferModal(native = false): string {
   return `<div id="lg-offer-modal" class="modal hidden" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="lg-offer-modal-title" aria-hidden="true">
   <div class="modal-content">
     <h2 id="lg-offer-modal-title" class="modal-title">Create an Offer</h2>
@@ -708,8 +710,8 @@ function renderCreateOfferModal(): string {
       <div id="lg-offer-static-conditional" hidden>
         <div class="form-group">
           <label data-old-label="Static bid value" for="lg-offer-static-bid-value" class="form-label">Fixed price (bid)</label>
-          <input id="lg-offer-static-bid-value" name="static_bid_value" type="number" step="0.01" min="0" class="form-input" />
-          ${fieldError("static_bid_value")}
+          <input id="lg-offer-static-bid-value" name="static_bid_value" ${native ? `${PRICE_BOX_ATTRS} ${PRICE_ABOVE_ZERO}` : 'type="number" step="0.01" min="0"'} class="form-input" />
+          ${fieldError("static_bid_value", native)}
         </div>
         <div class="form-group">
           <label data-old-label="Static bid currency" for="lg-offer-static-bid-currency" class="form-label">Price currency</label>
@@ -1120,7 +1122,26 @@ function renderLgDialogShell(): string {
 // (draft-then-configure, §10.1). Auto-opens when the page root carries
 // data-autopen-create (the /offers/new route, 01 §5.2).
 
-const LG_OFFER_MODAL_SCRIPT = `
+// Only in the newer editor's list page: a price that can't be read stops the press before the other checks.
+const OFFER_MODAL_PRICE = `${REFUSED_BOX}${PRICE_BOX}
+  var priceBox = fieldByName('static_bid_value');
+  // Returns true when the price stops the press.
+  function stopAtPrice() {
+    clearFieldErrors();
+    readPrice(priceBox);
+    var group = priceBox.closest('.form-group');
+    var stopped = staticConditional.hidden ? null : refusedBox(group, {});
+    if (!stopped) { return false; }
+    setFieldError('static_bid_value', stopped.message);
+    setTopError(stopped.message);
+    priceBox.focus({ preventScroll: true });
+    group.scrollIntoView({ block: 'center' });
+    return true;
+  }
+`;
+
+function offerModalScript(native = false): string {
+  return `
 (function () {
   var modal = document.getElementById('lg-offer-modal');
   var form = document.getElementById('lg-offer-form');
@@ -1242,7 +1263,7 @@ const LG_OFFER_MODAL_SCRIPT = `
         if (rows[i].parentNode) { rows[i].parentNode.removeChild(rows[i]); }
       }
     }
-    applyModeState();
+    applyModeState();${native ? "\n    readPrice(priceBox);" : ""}
     dirty = false;
   }
   function openCreate() {
@@ -1272,7 +1293,7 @@ const LG_OFFER_MODAL_SCRIPT = `
     return undefined;
   });
 
-${TYPED_NUMBER_SOURCE}  // --- collect + client validation (§10.1 mirror; server authoritative) ---------
+${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + client validation (§10.1 mirror; server authoritative) ---------
   function collectBody() {
     var fd = new FormData(form);
     var mode = selectedMode();
@@ -1341,7 +1362,7 @@ ${TYPED_NUMBER_SOURCE}  // --- collect + client validation (§10.1 mirror; serve
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     setTopError('');
-    setStatus('');
+    setStatus('');${native ? "\n    if (stopAtPrice()) { return; }" : ""}
     var body = collectBody();
     if (renderErrors(validateClient(body))) { return; }
     if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
@@ -1381,6 +1402,8 @@ ${TYPED_NUMBER_SOURCE}  // --- collect + client validation (§10.1 mirror; serve
   if (pageRoot && pageRoot.getAttribute('data-autopen-create') === '1') { openCreate(); }
 }());
 `;
+}
+const LG_OFFER_MODAL_SCRIPT = offerModalScript();
 
 // ---------------------------------------------------------------------------
 // List row actions script (strict ES5) — archive + usage dialog
@@ -1787,7 +1810,7 @@ ${loadErrorHtml}
 ${native ? native.host + "\n" : ""}${renderOffersToolbar(props, !!native)}
 ${renderOffersTable(props, !!native)}
 ${pager}
-${renderCreateOfferModal()}
+${renderCreateOfferModal(!!native)}
 ${renderDuplicateModal(!!native)}
 ${renderDeleteModal(!!native)}
 ${renderLgDialogShell()}
@@ -1800,7 +1823,7 @@ ${renderLgDialogShell()}
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
     styles: LG_OFFERS_STYLES + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES,
-    scripts: kebabMenuScript + LG_SHARED_SCRIPT + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT
+    scripts: kebabMenuScript + LG_SHARED_SCRIPT + offerModalScript(!!native) + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT
       + (native ? native.scripts : ""),
   });
 }

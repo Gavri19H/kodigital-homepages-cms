@@ -4,6 +4,7 @@ import {
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers } from "../../../../public/leadgen/dynamic/l8/store";
 import { apiJsonAll, useInspectorV2, type UiContext } from "../../ui";
+import { NUMBER_BOX_ATTRS, PRICE_ABOVE_ZERO } from "../../box-limits";
 import { renderVarPickerButton } from "../var-picker";
 import type { Choice, OfferControls } from "./ui-offers";
 
@@ -94,13 +95,14 @@ function ownDecimals(code = ""): string {
   return /^[A-Z]{3}$/.test(code) ? String(currencyDecimals(code)) : "";
 }
 
-function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][number], charged?: string): string {
+// `comma`: the newer editor, where the rate takes a typed comma (box-limits.ts).
+function rateRow(ui: OfferControls, comma: boolean, row?: OfferSettings["currency"]["rates"][number], charged?: string): string {
   // The price shown in the offer's own currency is the amount charged, so its decimals are not a choice.
   const own = row !== undefined && row.currency === charged;
   return `<div class="l8-entry l8-grid" data-l8-rate>
     ${ui.input("Country", "country", row?.country, 'type="text" maxlength="2"')}
     ${ui.input("Currency", "currency", row?.currency, 'type="text" maxlength="3"')}
-    ${ui.input("Rate", "rate", row?.rate, 'type="number" step="any" min="0"')}
+    ${ui.input("Rate", "rate", row?.rate, comma ? `${NUMBER_BOX_ATTRS} ${PRICE_ABOVE_ZERO}` : 'type="number" step="any" min="0"')}
     ${ui.input("Decimals", "decimals", row?.decimals, `type="number" step="1" min="0" max="4" placeholder="${ownDecimals(row?.currency)}"${own ? " disabled" : ""}`)}
     ${ui.button("Remove rate", "remove-rate")}
     <p class="form-help" style="grid-column:1/-1" data-l8-own-currency${own ? "" : " hidden"}>This is the currency you charge in, so the price always shows its real cents.</p>
@@ -207,7 +209,7 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
 }
 
 // PayPal and the method layout act only through Stripe. A PayPro offer hides them and keeps their values.
-export function renderOfferSettings(ui: OfferControls, { wallets, currency, labels, ltv }: OfferSettings, provider?: string): string {
+export function renderOfferSettings(ui: OfferControls, { wallets, currency, labels, ltv }: OfferSettings, provider?: string, comma = false): string {
   return `<div data-l8-settings data-l8-issue-path="settings">
     <section class="card" data-l8-issue-path="settings.wallets">
       <h2 class="card-title">Wallets</h2>
@@ -227,7 +229,7 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
         ${ui.input("Offer currency", "offer_currency", currency.code, 'type="text" maxlength="3"')}
         ${ui.radios("Show prices in", "show_prices", { offer: "Offer currency only", visitor: "Visitor's currency" }, currency.show)}
       </div>
-      <div id="l8-rates">${currency.rates.map(row => rateRow(ui, row, currency.code)).join("")}</div>
+      <div id="l8-rates">${currency.rates.map(row => rateRow(ui, comma, row, currency.code)).join("")}</div>
     </section>
     <section class="card">
       <div class="l8-header"><h2 class="card-title" id="l8-labels-title">Purchase labels</h2>${ui.button("Add label", "add-label")}</div>
@@ -249,8 +251,8 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
   </div>`;
 }
 
-export function offerSettingsTemplates(ui: OfferControls): string {
-  return `<template id="l8-rate-template">${rateRow(ui)}</template>
+export function offerSettingsTemplates(ui: OfferControls, comma = false): string {
+  return `<template id="l8-rate-template">${rateRow(ui, comma)}</template>
     <template id="l8-label-template">${purchaseLabelRow(ui)}</template>
     <template id="l8-static-label-template">${staticLabelRow(ui)}</template>
     <template id="l8-product-label-template">${productLabelRow(ui)}</template>`;

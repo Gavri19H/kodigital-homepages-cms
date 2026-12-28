@@ -17,6 +17,8 @@ export interface AdminLayoutOptions {
   stylesheets?: ReadonlyArray<string>;
   moduleScripts?: ReadonlyArray<string>;
   conversionsUiEnabled?: boolean;
+  /** The page brings its own top row and puts the menu button in it: no title bar above it. */
+  ownTopRow?: boolean;
 }
 
 interface NavEntry {
@@ -353,6 +355,10 @@ function renderSidebar(activePath: string | undefined, conversionsUiEnabled = fa
 const MOBILE_MENU_BTN = `<button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Toggle navigation"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg></button>`;
 const CONVERSIONS_MOBILE_MENU_BTN = `<button class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg></button>`;
 
+export function mobileMenuButton(conversionsUiEnabled = false): string {
+  return conversionsUiEnabled ? CONVERSIONS_MOBILE_MENU_BTN : MOBILE_MENU_BTN;
+}
+
 export function adminLayout(options: AdminLayoutOptions): string {
   const {
     title,
@@ -364,6 +370,7 @@ export function adminLayout(options: AdminLayoutOptions): string {
     stylesheets = [],
     moduleScripts = [],
     conversionsUiEnabled = false,
+    ownTopRow = false,
   } = options;
   const safeTitle = escapeHtml(title);
   const userBlock = userEmail
@@ -389,12 +396,12 @@ export function adminLayout(options: AdminLayoutOptions): string {
   <p data-marker="kodigital-admin-shell" hidden>shell</p>
   <div class="admin-layout">
     ${renderSidebar(activePath, conversionsUiEnabled)}
-    <main class="admin-main">
+    <main class="admin-main">${ownTopRow ? "" : `
       <header class="admin-header">
-        ${conversionsUiEnabled ? CONVERSIONS_MOBILE_MENU_BTN : MOBILE_MENU_BTN}
+        ${mobileMenuButton(conversionsUiEnabled)}
         <h1 class="page-title">${safeTitle}</h1>
         <div class="header-actions">${userBlock}</div>
-      </header>
+      </header>`}
       <div class="admin-content">${content}</div>
     </main>
   </div>
