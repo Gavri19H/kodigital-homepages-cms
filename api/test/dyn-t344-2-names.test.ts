@@ -22,7 +22,7 @@ for (const [width, was] of [[1280, false], [390, false], [1280, null], [390, tru
 
 for (const width of [1280, 390]) {
   it(`T344.2 line 2 ${width}: off: the names are gone from the canvas before Save and from every screen of the visitor after it; bars and spoken words stay`, T, () => world(width, async (w, page) => {
-    await namedSteps(w, true); await again(w); const canvasWas = await steps(page), was = await everyScreen(w, width); await flip(w, 1); await flip(w, 0);
+    await namedSteps(w, true); await again(w); const canvasWas = await until(page, () => steps(page), s => s.bars.length > 1 && s.bars.every(b => !b.endsWith(" 0x0")), 8000), was = await everyScreen(w, width); await flip(w, 1); await flip(w, 0);
     const now = await drawn(page, false), canvas = await steps(page), unsaved = namesOf(await everyScreen(w, width)); if (width === 390) await js(page, `[...document.querySelectorAll("iframe")].find(f => f.checkVisibility() && f.contentDocument?.querySelector("[data-lg-dyn-seg]"))?.scrollIntoView({ block: "start" })`); await picture(page, "tpl-steps-off").catch(() => {});
     await save(w); const all = await everyScreen(w, width, "visitor-steps-off");
     expect.soft(now, "names on the canvas before Save").toEqual([]); expect.soft(canvas.bars, "bars on the canvas").toEqual(canvasWas.bars); expect.soft(canvas.told, "told on the canvas").toEqual(canvasWas.told);
