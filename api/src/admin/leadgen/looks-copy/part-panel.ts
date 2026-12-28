@@ -714,10 +714,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
     // T335.3: Yes / No, Tick box and Car: the last height chosen stands. One picked or dragged takes the exact height away,
     // an exact one typed takes the picked one and its mark away; both in the same Undo step.
-    const heightSlot: any = Array.from<any>(panel.querySelectorAll('[data-insp-widget-slot="r6-m04"]')).find(slot => slot.m04Marks);
+    const heightSlot: any = Array.from<any>(panel.querySelectorAll('[data-insp-widget-slot="r6-m04"]')).find(slot => slot.m04Stands);
+    // Only while the exact row is of the element that Height sizes: a tick, an icon or a picture has a height of its own.
     const exactRow = keys.get("size.height");
     if (heightSlot) {
+      const sized = data.role === (entry === "part-car" ? "input" : "answer_card");
       const takeExact = () => {
+        if (!sized) return;
         data.join?.();
         data.takeHeight?.("size.height");
         // The row shows it at once.
@@ -730,7 +733,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         heightSlot.addEventListener("m04-picked", () => heightSlot.takeExact());
       }
       exactRow?.addEventListener("change", (event: any) => {
-        if (event.target.tagName !== "INPUT" || !event.target.value || !heightSlot.m04Marks) return;
+        if (event.target.tagName !== "INPUT" || !event.target.value || !sized || !heightSlot.m04Stands) return;
         if (heightSlot.m04Shown) { heightSlot.setPicturePixels(undefined); data.join?.(); }
         else if (heightSlot.m04Value !== undefined) return;
         data.takeHeight?.("size.min_height");
@@ -793,7 +796,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           // These sizes are written into the look, past the older field.
           bar.addEventListener("click", (event: any) => {
             const chip = event.target.closest("[data-look-chip]");
-            if (chip && !chip.disabled && height.m04Marks && !preset.dataset.lookEditing?.includes("@desktop")) height.takeExact?.();
+            if (chip && !chip.disabled && height.m04Stands && !preset.dataset.lookEditing?.includes("@desktop")) height.takeExact?.();
           });
           height.addEventListener("m04-dragged", () => {
             for (const chip of Array.from<any>(bar.children)) chip.partSync?.();

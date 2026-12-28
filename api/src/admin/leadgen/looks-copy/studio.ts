@@ -726,9 +726,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           join() { step = true; win.setTimeout(() => { step = false; }, 0); },
           // T335.3: takes the answers' exact (or lowest) height away at every screen size, whichever element is picked above.
           takeHeight(key: "size.height" | "size.min_height") {
-            const node: any = partOf(qid).node, card = { ...at, role: "answer_card" };
-            const own: any = { ...node.look?.answer_card, ...all().find(same({ ...card, edits: {} }))?.edits };
-            if (key === "size.height" && own[key] === undefined) own[key] = node.props?.dyn?.choice_look?.card_height;
+            // A car's box has its exact height on the box itself; a size picked is always the answer card's.
+            const box = entry === "part-car" && key === "size.height" ? "input" : "answer_card";
+            const node: any = partOf(qid).node, card = { ...at, role: box };
+            const own: any = { ...node.look?.[box], ...all().find(same({ ...card, edits: {} }))?.edits };
+            if (key === "size.height" && box === "answer_card" && own[key] === undefined) own[key] = node.props?.dyn?.choice_look?.card_height;
             const taken = Object.keys(own).filter(name => name.split("@")[0] === key && own[name] != null && own[name] !== 0);
             // An exact height also took the room above and below the words; that goes with it.
             if (key === "size.height" && taken.length) for (const pad of ["box.pad.top", "box.pad.bottom"])

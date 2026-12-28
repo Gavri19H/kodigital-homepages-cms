@@ -82,7 +82,7 @@ registerInspectorWidget({
     // drag goes from the others too. They are written first, so the edit below records them in its own Undo step.
     var others = slot.m04Account && (value && typeof value === 'object' || slot.m04Shown) &&
       window.__LG_INSPECTOR__.accountHeight(value && typeof value === 'object' ? value : undefined, slot.m04Id);
-    if (!others && JSON.stringify(value) === JSON.stringify(slot.m04Value) && (value === undefined && slot.m04Marks ? !slot.m04Shown : !m04Marked(slot, value) || slot.m04Shown)) return false;
+    if (!others && JSON.stringify(value) === JSON.stringify(slot.m04Value) && (value === undefined && slot.m04Stands ? !slot.m04Shown : !m04Marked(slot, value) || slot.m04Shown)) return false;
     slot.m04Shown = m04Marked(slot, value);
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);
     slot.m04Hint = false;
@@ -95,7 +95,7 @@ registerInspectorWidget({
       m04Paint(other);
     });
     // The last height chosen stands: the panel takes an exact height away in the same Undo step (looks-copy/part-panel.ts).
-    if (slot.m04Marks && value !== undefined) slot.dispatchEvent(new Event('m04-picked'));
+    if (slot.m04Stands && value !== undefined) slot.dispatchEvent(new Event('m04-picked'));
     return true;
   }
   function m04Siblings(slot) {
@@ -277,7 +277,7 @@ registerInspectorWidget({
         box.style.boxSizing = 'border-box';
         box.style.setProperty('min-height', px + 'px', 'important');
         // An exact height goes with this drag: it must not hold the box meanwhile.
-        if (active.slot.m04Marks) box.style.setProperty('height', 'auto', 'important');
+        if (active.slot.m04Stands) box.style.setProperty('height', 'auto', 'important');
       });
     }
     function move(ev, viaParent) {
@@ -361,6 +361,8 @@ registerInspectorWidget({
       slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
       // These parts left a stored height undrawn before; one picked now is marked, and only that one is drawn.
       slot.m04Marks = record.type === 'TwoButtonYesNo' || !!record.props && record.props.choice_source === 'vehicle';
+      // Where the last height chosen stands. Cards drawn from the look have one height for both rows: theirs is written there.
+      slot.m04Stands = slot.m04Marks && record.type !== 'ButtonAnswerGroup';
       // A box of Create account: dragged pixels belong to all the form's boxes.
       slot.m04Id = record.question_id;
       slot.m04Account = !!window.__LG_INSPECTOR__.accountMembers && window.__LG_INSPECTOR__.accountMembers().some(function (part) {
