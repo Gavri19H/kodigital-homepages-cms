@@ -230,7 +230,7 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
     if (view.kind==="tools" && shown(root) && intersects(box(root),frame))
       fail("Canvas","toolbar on phone",[box(root),frame]);
     if (view.kind==="menu") {
-      for (const action of all(menuAction)) {
+      for (const action of all(menuAction+":not([data-studio-usage])")) {
         const s=css(action);
         if (s.paddingTop!=="4px" || s.paddingBottom!=="4px" || s.paddingLeft!=="7px" || s.paddingRight!=="7px")
           fail("Look","menu action padding",[action.innerText,s.padding,action.outerHTML]);
@@ -262,7 +262,8 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
     }
     return {issues,names,choiceTools};
   },{view,groups,head,switchInput,liveNotice,menuAction});
-  const shared=await (view.kind==="menu" ? menuJudge : judge)(page,{root:view.root,fits:view.kind==="live"});
+  const shared=view.kind==="menu" ? await menuJudge(page,{root:view.root},1) :
+    await judge(page,{root:view.root,fits:view.kind==="live"});
   // The measurements above use the canvas edge and tool typography. Only
   // replace the two generic classifications superseded by those rules.
   const common=shared.filter(f=>view.kind!=="tools" || !(
@@ -544,7 +545,7 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors, move?:
     if (line.length) nameFaults.push("name over neighbouring line "+JSON.stringify({tag,line}));
   }
   faults.push(...nameFaults,...pickedClearance(part,phone,frames,marks.filter(m=>!m.name.startsWith("name tag")),letters,id==="inside"));
-  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles,tagLines:state.tagLines,viewport:state.viewport};
+  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles,tagLines:state.tagLines,viewport:state.viewport,obstacles:state.obstacles};
 }
 
 // Test hit targets in BOTH documents. Scrolling is necessary for Lake's tall
@@ -986,13 +987,47 @@ export async function plant(page:Page, target:Locator, rule:string, what:string,
 const actionsInMenu=menuAction+":not([data-studio-usage],[data-insp-screen],[data-studio-tools] *)";
 // A pressed menu action (Disable) is a menu row even though the generic
 // design judge classifies aria-pressed buttons as joined choices.
-export async function menuJudge(page:Page,region:Parameters<typeof judge>[1]) {
-  const findings=await judge(page,region);
+export async function menuJudge(page:Page,region:Parameters<typeof judge>[1],usageCount?:number) {
+  // T263 keeps this count a label even inside More. Measure the label
+  // separately from the actions and require the fixture's exact count.
+  const usage=usageCount!==undefined && page.viewportSize()?.width===390;
+  const chip="button.studio-usage[data-studio-usage]";
+  const findings=await judge(page,usage ? {...region,content:[region.content,chip].filter(Boolean).join(",")} : region);
+  if (usage) {
+    const expected="Used in "+usageCount+(usageCount===1 ? " funnel" : " funnels");
+    const labels=await page.locator(region.root).locator(chip+":visible").evaluateAll(els=>
+      els.map((el:any)=>{
+        const s=el.ownerDocument.defaultView.getComputedStyle(el);
+        return {text:el.innerText.trim(),size:s.fontSize,weight:s.fontWeight,
+          font:s.fontFamily,ink:s.color,background:s.backgroundColor,image:s.backgroundImage,opacity:s.opacity,
+          border:s.borderWidth,clipped:el.scrollWidth>el.clientWidth || el.scrollHeight>el.clientHeight,
+          padding:s.padding,radius:s.borderRadius,caps:s.textTransform,spacing:s.letterSpacing};
+      }));
+    const label=labels[0];
+    if (labels.length!==1 || label?.text!==expected) findings.push({rule:"Words",says:"Expected "+expected+" "+JSON.stringify(labels)});
+    if (label?.size!=="10.5px" || label.weight!=="600" || label.padding!=="2px 8px" ||
+        !/^["']?Inter\b/.test(label.font) || label.ink!=="rgb(27, 58, 92)" || label.background!=="rgb(234, 240, 246)" ||
+        label.image!=="none" || label.opacity!=="1" || label.border!=="0px" || label.clipped ||
+        label.radius!=="999px" || label.caps!=="none" || label.spacing!=="normal")
+      findings.push({rule:"Look",says:"Usage label "+JSON.stringify(labels)});
+  }
   const rows=await page.locator(region.root).locator("button[aria-pressed]:visible").evaluateAll((buttons:any[])=>
     buttons.filter(b=>b.closest(".builder-pop,[data-lake-picture-menu],[data-lake-tool-pop]") &&
       !b.closest("[data-studio-tools]") && b.ownerDocument.defaultView.getComputedStyle(b).fontSize==="11.5px")
       .map(b=>b.innerText.trim().slice(0,40)));
-  return findings.filter(f=>!(f.rule==="Look" && rows.some(name=>f.says==="choice in 11.5 px instead of 10.5: "+name)));
+  // The three screen choices are still a joined bar inside the menu.
+  // Keep the shared word, padding and colour checks on every button.
+  const choices=await page.locator(region.root).locator("[data-studio-tools] button[data-insp-screen]:visible")
+    .evaluateAll((buttons:any[])=>buttons.map(b=>{
+      const s=b.ownerDocument.defaultView.getComputedStyle(b);
+      return {name:b.innerText.trim(),size:s.fontSize,weight:s.fontWeight};
+    }));
+  if (choices.length && (choices.map(b=>b.name).join()!=="Part settings,Library,Preview settings" ||
+      choices.some(b=>b.size!=="10.5px" || b.weight!=="600")))
+    findings.push({rule:"Look",says:"Screen choices "+JSON.stringify(choices)});
+  return findings.filter(f=>!(f.rule==="Look" && (
+    rows.some(name=>f.says==="choice in 11.5 px instead of 10.5: "+name) ||
+    choices.some(b=>f.says==="menu entry in 10.5px/600 instead of 11.5px/600: "+b.name))));
 }
 
 // Measure in the pane's coordinates. The canvas iframe can be much taller
@@ -1535,14 +1570,32 @@ export async function customBadge(page:Page,selectors:CanvasSelectors) {
         Math.abs(width-140)>.5)
       errors.push("Canvas expected one name on a 140 px field "+JSON.stringify({width,tags:state.tags,edge}));
     if (name && edge) {
-      const order=firstCorner(edge,name,port,state.tagLines);
-      errors.push(...order.errors);
-      if (order.index<0 || order.options.slice(2).some(option=>option.free))
-        errors.push("Canvas expected free upper corner and both lower corners taken "+JSON.stringify(order));
+      // The outline extends 1 px beyond the wrap. The top centre handle
+      // can block both 6 px inset corners when the phone scales the name.
+      const handles=state.marks.filter(m=>/^(?:side )?handle |^height bar$/.test(m.name));
+      const blocked=[...state.tagLines,...state.obstacles,...handles];
+      const w=name.right-name.left, h=name.bottom-name.top;
+      const corners=[edge.left+7,edge.right-7-w].map(left=>
+        ({left,right:left+w,top:edge.top+1-h,bottom:edge.top+1}));
+      const lower=corners.map(c=>({...c,top:edge.bottom-1,bottom:edge.bottom-1+h}));
+      if (lower.some(c=>!state.tagLines.some(line=>coversInk(c,line))) ||
+          corners.every(c=>state.tagLines.some(line=>coversInk(c,line))))
+        errors.push("Canvas expected clear upper text space and both lower corners taken "+JSON.stringify({corners,lower}));
+      const corner=corners.find(c=>!blocked.some(b=>coversInk(c,b)));
+      if (corner) {
+        if (Math.abs(name.left-corner.left)>=.1 || Math.abs(name.top-corner.top)>=.1)
+          errors.push("Canvas expected first clear upper corner "+JSON.stringify({corner,name}));
+      } else {
+        // T200 scans the nearest gaps above the field. In this fixture the
+        // nearest gap ends one pixel before the top left resize handle.
+        const left=handles.find(m=>m.left<edge.left && m.right>edge.left && m.top<edge.top && m.bottom>edge.top);
+        if (!left || Math.abs(name.right-(left.left-1))>=.1 || Math.abs(name.bottom-(edge.top-1))>=.1)
+          errors.push("Canvas expected name beside the upper left handle "+JSON.stringify({edge,name,handles}));
+      }
       for (const badge of badges) if (coversInk(name,badge))
         errors.push("Canvas size badge covers name "+JSON.stringify({name,badge}));
       for (const tag of state.tags) {
-        const words=state.tagLines.filter(word=>coversInk(tag,word));
+        const words=blocked.filter(word=>coversInk(tag,word));
         if (words.length || tag.top<port.top || tag.bottom>port.bottom || tag.left<port.left || tag.right>port.right)
           errors.push("Canvas clipped or obstructing label "+JSON.stringify({tag,port,words}));
       }
