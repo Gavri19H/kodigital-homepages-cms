@@ -1388,6 +1388,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var all = paths.slice();
       paths.forEach(function (path) { all = all.concat(standsWith[path] || []); });
       clearPaths(all, undefined, coveringId(id));
+      // This press goes no further, so tell the rows that stand only with another one: without One by one there is no gap.
+      if (panel) panel.dispatchEvent(new Event('input', { bubbles: true }));
       var own = Array.prototype.filter.call(field.querySelectorAll('button, select, textarea, input:not([type=hidden])'), function (el) {
         return !el.disabled && !el.hasAttribute('data-look-reset') && el.getClientRects().length;
       });
