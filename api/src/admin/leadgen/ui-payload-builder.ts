@@ -4869,7 +4869,9 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
 `}${builder ? `  // The version this page has read. A Save sends it back; every answer that makes a version brings the next.
   // After a lost, cut or unreadable answer the newest version is read: only one that holds what was sent is this Save's.
   // Else the page keeps the version it has read, so the next Save writes over nobody.
-  var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', UNSURE_ON_TOP = 'Offer saved. What it sends: ' + UNSURE;
+  var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', UNSURE_ON_TOP = 'Offer saved. What it sends: ' + UNSURE,
+    REFUSED = 'Not saved. Try again.', REFUSED_ON_TOP = 'Offer saved. What it sends: ' + REFUSED;
+  var foundStored = false; // the last Save's answer was lost and the reading after it found its version
   var versionTag = root.getAttribute('data-version-tag') || '';
   var versionBusy = null; // open until the request before is answered or, unanswered, checked
   var lostSends = []; // may still turn out to be stored
@@ -4913,13 +4915,13 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     return JSON.stringify(plainObject(now.item.schema_json).root) === sent.root &&
       JSON.stringify(plainObject(now.item.carrier_parse_json)) === sent.reading;
   }
-  // An example goes without the version read, so one on its way can still land on top; a Save can't.
+  // Each request names the version read before it, so an earlier one still on its way can't land on top.
   var versionAt = 0;
   function took(version, tag) {
     if (version < versionAt) { return; }
     versionAt = version;
     versionTag = tag;
-    lostSends = lostSends.filter(function (before) { return before.example !== undefined; });
+    lostSends = [];
   }
   function copyRenames() { return renameLog.map(function (entry) { return { from: entry.from, to: entry.to }; }); }
   // The server's mapping rows stand where these renames led; what was renamed again since goes on from there.
@@ -4961,7 +4963,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     }
     function lost() {
       return readNewest().then(function (now) {
-        if (now.tag !== versionTag && holds(now, sent)) { renamesDone(); return stored(now); }
+        if (now.tag !== versionTag && holds(now, sent)) { renamesDone(); foundStored = true; return stored(now); }
         if (now.tag !== versionTag) { ownStored(now); }
         lostSends.push(sent);
         return { lost: now.tag === versionTag ? UNSURE : ELSEWHERE };
@@ -4972,7 +4974,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     }
     function send() {
       var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
-      if (guarded && versionTag) { headers['If-Match'] = versionTag; }
+      if (versionTag) { headers['If-Match'] = versionTag; }
       if (sent.renames) { body.renamed_paths = sent.renames.filter(function (entry) { return entry.from !== entry.to; }); }
       var request = fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify(body) }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
@@ -4994,8 +4996,16 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
         return res.status === 412 || (res.body && res.status < 500) ? res : lost();
       }, lost);
     }
+    // After a lost answer the next press reads first: what is stored already isn't sent again.
+    function readFirst() {
+      foundStored = false;
+      return readNewest().then(function (now) {
+        if (holds(now, sent)) { renamesDone(); return stored(now); }
+        return now.tag === versionTag || ownStored(now) ? send() : { status: 412 };
+      }, function () { return { lost: UNSURE }; });
+    }
     if (path === '/payload-schemas') { setStoring(true); }
-    var answer = send();
+    var answer = lostSends.length || (guarded && foundStored) ? readFirst() : send();
     answer.then(over, over);
     // An example may take as long as it needs, but Save doesn't wait longer for it.
     if (!guarded) { window.setTimeout(function () { if (free) { lostSends.push(sent); over(); } }, SAVE_TIMEOUT_MS); }
@@ -5089,7 +5099,7 @@ ${builder ? "        if (reading) { rememberReading(reading.config, reading.show
         return;
       }
 ${builder ? "      if (res.lost) { finish(false, onTop && res.lost === UNSURE ? UNSURE_ON_TOP : res.lost); return; }\n      if (res.status === 412) { finish(false, ELSEWHERE); return; }\n" : ""}      renderServerOutcome(res.body);
-      if (serverErrors.length === 0 && res.body && res.body.error) {
+${builder ? "      if (serverErrors.length === 0) { finish(false, onTop ? REFUSED_ON_TOP : REFUSED); return; }\n" : ""}      if (serverErrors.length === 0 && res.body && res.body.error) {
         serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
         refreshValidation();
       }
@@ -5116,7 +5126,7 @@ ${builder ? "" : `      if (settled) { return; }
         if (savedSchemaJson === null) { return false; }
         return JSON.stringify(buildSchemaJson()) !== savedSchemaJson;
       },
-      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      ownLines: [ELSEWHERE, UNSURE_ON_TOP], showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
+      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      ownLines: [ELSEWHERE, UNSURE, UNSURE_ON_TOP, REFUSED_ON_TOP], showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
     };
   }
   var copyBtn = document.getElementById('lg-schema-copy');
@@ -5174,7 +5184,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
           if (window.showToast) { window.showToast('Schema generated from example', 'success'); }
           return;
         }
-        var msg = ${builder ? "res.lost || " : ""}(res.body && res.body.fields && res.body.fields.example) || (res.body && res.body.error) || 'Failed to generate schema';
+        var msg = ${builder ? "res.lost || (res.status === 412 && ELSEWHERE) || " : ""}(res.body && res.body.fields && res.body.fields.example) || ${builder ? "REFUSED" : "(res.body && res.body.error) || 'Failed to generate schema'"};
         if (errEl) { errEl.hidden = false; errEl.textContent = msg; }
       }).catch(function () {
         exampleBtn.disabled = false;
