@@ -120,9 +120,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       }
       const row=outline(r,parts[2]!.question_id);
       await row.locator("[data-outline-row]:visible").first().click();
-      await row.hover();
-      await row.locator(".studio-outline-tools > details > summary:visible").click();
-      await row.locator('[data-outline-act="down"]:visible,[data-outline-act]:visible:has-text("Move down")').click();
+      await p.locator('[data-studio-act="move-down"]:visible').first().click();
       await p.waitForFunction(([a,b])=>{
         const ids=[...(globalThis as any).document.querySelectorAll("[data-outline-qid]")]
           .filter(e=>e.checkVisibility()).map(e=>e.dataset.outlineQid);

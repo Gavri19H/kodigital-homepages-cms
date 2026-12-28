@@ -157,7 +157,16 @@ for(const width of [390,1280]) describe(width+"px",()=>{
         check(bytes()===stored,"refusal preserves exact stored content",theirs);
         return;
       }
-      const saved=await saveRow(r,"new pair after lost answer");
+      const {p}=r, success=line(p,"Saved."), error=line(p,changed);
+      await r.saveButton.click();
+      const confirm=p.getByRole("button",{name:"Save for all",exact:true}).filter({visible:true});
+      await confirm.or(success).or(error).first().waitFor();
+      if(await confirm.count()) await confirm.click();
+      const heard=await stands(success.or(error),20000);
+      const saved=await r.f.read(), requests=r.replies.asked.slice(attempts);
+      check(!heard && await success.count()===1 && !await error.count() &&
+        requests.length<=2 && requests.every(a=>a.status===200),
+        "new pair after lost answer",{heard,status:requests.map(a=>a.status)});
       const cs:Obj[]=saved.content_json.components;
       check(!await conflict() && isDeepStrictEqual(ids(saved),ids(first)) && cs.slice(1,3).every(alone),
         "first Text and Email alone, no conflict",saved);
