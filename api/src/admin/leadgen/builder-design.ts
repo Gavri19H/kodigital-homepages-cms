@@ -1858,18 +1858,49 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn{width:28px;margin-right:2px;padding:6px 8px}
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn svg{width:10px}
 }
-/* T148 — saved product offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
-  font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
+/* T148, T303 — the head and the tabs of a saved offer: the product offer and the lead offer */
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor [data-insp-native=lead-offer]){
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
   & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
   & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
   & .offer-state{position:relative;flex:none;font:600 10.5px/1.4 var(--a-font);border-radius:999px;background:#E3F4EC;color:#1F8A5B;padding:2px 8px}
-  & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font:600 11px/1.45 var(--a-font)}
   & .studio-tabs{flex-wrap:nowrap;gap:4px;margin:0;padding:0 0 8px}
+}
+/* T303 — lead offer: the head's row, its menu, the tabs that stand in the menu on a phone */
+[data-builder] #lg-editor-status{display:none}
+[data-builder] #lg-offer-editor [data-insp-native=lead-offer]{
+  /* Only a refusal may take a row of its own; the name gives way before that. */
+  & .builder-head{flex-wrap:wrap}
+  & .builder-head>.builder-spacer{display:none}
+  & .offer-head{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0}
+  & .builder-head .lg-insp-host-save{flex:0 1 auto;max-width:100%;white-space:normal}
+  & .builder-head [data-insp-host-save]{padding:5px 12px;min-height:0;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  & .offer-state:not([data-state=active]){background:var(--a-tint);color:var(--a-muted)}
+  & .builder-context>summary{padding:4px 8px;border:1px solid #E1E6EE;border-radius:7px;background:white;color:var(--a-navy);font:600 11.5px/1.4 var(--a-font);white-space:nowrap}
+  & .builder-context[open]>summary{background:var(--a-tint)}
+  & .builder-context .builder-pop{position:absolute;top:calc(100% + 5px);right:auto;bottom:auto;display:block;
+    width:max-content;max-width:min(280px,calc(100vw - 16px));padding:4px;border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 6px 18px rgba(20,32,54,.12)}
+  & .builder-context .builder-pop button{display:block;width:100%;min-height:0;margin:0;padding:4px 7px;border:0;border-radius:6px;background:white;color:var(--a-ink);font:600 11.5px/17px var(--a-font);text-align:left;white-space:nowrap;box-shadow:none}
+  & .builder-context .builder-pop button:is(:hover,:focus){background:var(--a-tint)}
+  & .builder-context .builder-pop button.danger{color:#C0392B}
+  & .builder-context .builder-pop button[hidden],& .offer-menu-tabs{display:none}
+}
+@media(max-width:900px){
+  [data-builder] #lg-offer-editor [data-insp-native=lead-offer]{
+    & .offer-head{flex-basis:0}
+    & [data-tab-more][aria-selected=false]{display:none}
+    & [data-tab-more]{order:1;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+    & .offer-menu-tabs{display:block;margin-bottom:3px;padding-bottom:3px;border-bottom:1px solid #EEF1F6}
+    & .offer-menu-tabs>p{margin:0;padding:4px 7px;color:var(--a-muted);font:400 11.5px/17px var(--a-font);overflow-wrap:anywhere}
+  }
+}
+/* T148 — saved product offer */
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
+  font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
+  & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab]{max-width:540px}
   & .lg-insp-control{margin:9px 0 0}
   & :is(.form-label,legend){margin:0 0 3px;padding:0;letter-spacing:normal;text-transform:none;font:600 10.5px/1.45 var(--a-font)}
