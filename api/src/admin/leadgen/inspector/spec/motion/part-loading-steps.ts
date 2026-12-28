@@ -49,7 +49,7 @@ export const part: EntrySpecPart = {
       clears: { "Above the bar": ["props.bars.words"] }, showIf: { control: entry + "/style/look", equals: ["Bar under label"] } }),
     [entry + "/style/percent"]: loading("props.bars.percent", { ...choices("Like the words", { "Bold and dark": "bold_dark" }),
       clears: { "Like the words": ["props.bars.percent"] } }),
-    [entry + "/style/bar-colour"]: loading("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Success" }),
+    [entry + "/style/bar-colour"]: loading("design_overrides.featureColor", { pruneEmpty: true, colour: "theme-role", absentOption: "Theme: Success" }),
     [more + "label-size"]: loading("props.label_size", choices("Medium", { Small: "small", Medium: "medium" })),
     [more + "pull-up-over-the-part-above"]: loading("props.dyn.pull_up.step", {
       ...choices("None", { Small: "sm", Medium: "md", Large: "lg" }), clears: { None: ["props.dyn.pull_up"] },
