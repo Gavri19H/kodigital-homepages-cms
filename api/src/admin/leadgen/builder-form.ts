@@ -88,10 +88,13 @@ export const formStyles = `
   & .lg-frr-picker:empty:not(#lg-frr-modal *){margin:0}
 }
 /* T297: the head of an auction stands in one row: its two tabs never break. On the phone only ‹ of the way back is seen (the word keeps
-   its place for a screen reader), the name takes the free room, and what Save says gets a line of its own under the row. */
+   its place for a screen reader), the name takes the free room, and what Save says gets a line of its own under the row;
+   on wider windows a long refusal breaks into lines beside Save. */
 [data-builder][data-builder] [data-insp-native="traffic-split"] .builder-head{
   &>.lg-insp-screens{flex:none;flex-wrap:nowrap}
   & [data-insp-screen]{white-space:nowrap}
+  &>.lg-insp-host-save{flex:0 1 auto;min-width:0}
+  & [data-insp-host-status]{min-width:0;white-space:normal}
 }
 @media(max-width:640px){
   [data-builder][data-builder] [data-insp-native="traffic-split"] .builder-head{
