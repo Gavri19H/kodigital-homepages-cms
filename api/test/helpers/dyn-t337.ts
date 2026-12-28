@@ -133,6 +133,7 @@ type Sizes = Record<string, number>;
 type Place = "canvas" | "visitor";
 /** Nothing stored, on the start version d02eb0e4e: [390, 1280]. A place that is missing here is printed as `not written down yet`. */
 const two = (a: Sizes, b: Sizes = a): [Sizes, Sizes] => [a, b];
+const tiles = (tile: number, picture: number): Sizes => ({ "tile 1": tile, "picture 1": picture, "tile 2": tile, "picture 2": picture });
 const yesNo = { "Yes font": 15, "Yes height": 120, "No font": 15, "No height": 120 };
 const everywhere = (a: Sizes) => ({ canvas: two(a), visitor: two(a) });
 const three = (font: number, w390 = 348, w1280 = 326) => { const f = { "Start font": font, "Continue font": font, "Finish font": font }; return two({ ...f, ring: w390 }, { ...f, ring: w1280 }); };
@@ -148,7 +149,7 @@ export const BEFORE: Record<string, Partial<Record<Place, [Sizes, Sizes]>>> = {
   7: { canvas: marks(26), visitor: marks(26) },
   8: everywhere({ "circle 1": 13.33, "circle 2": 13.33 }),
   9: everywhere(number), 10: everywhere(number), 11: everywhere(number),
-  // 12 with one tile in a row was never measured yet: printed. With two in a row it stands in SAMPLE.
+  12: { canvas: two(tiles(348, 133), tiles(326, 133)), visitor: two(tiles(348, 133), tiles(326, 133)) }, // one tile in a row, as here and in WORDS measured on the build (LINES-c2), not on the start version; two in a row: SAMPLE
   13: everywhere({ "name font": 16, "price font": 16 }),
   14: everywhere({ "stars height": 24, "star": 12 }),
   15: everywhere({ "number font": 16, ring: 220 }),
@@ -164,6 +165,7 @@ export const WORDS: Record<string, Record<string, [Sizes, Sizes]>> = {
   2: { Small: answers(13.5), Medium: answers(15), Large: answers(16.5) },
   5: { Small: three(11.2), Medium: three(14), Large: three(15.4) },
   7: { Small: marks(20), Medium: marks(26) },
+  12: { Small: two(tiles(167, 96)), Medium: two(tiles(167, 160)), Large: two(tiles(242, 240)), "Fill the row": two(tiles(348, 346), tiles(326, 324)) },
   13: { Compact: names(14), Regular: names(16), Large: names(18) },
   14: { Small: stars(18), Medium: stars(24), Large: stars(30) },
   15: { Medium: two({ "number font": 12.8 }), Large: two({ "number font": 16 }), "Extra large": two({ "number font": 24 }) },
@@ -172,7 +174,7 @@ export const WORDS: Record<string, Record<string, [Sizes, Sizes]>> = {
   19: { Small: yes(49), Medium: yes(52), Large: yes(60) }, 20: { Small: no(49), Medium: no(52), Large: no(60) },
 };
 /** The same with the sample's own setting in place, both widths; for case 12 also each word with two tiles in a row. */
-const pictures = (x: number) => ({ "tile 1": 160, "picture 1": x, "tile 2": 160, "picture 2": x });
+const pictures = (x: number) => tiles(160, x);
 const SAMPLE: Record<string, Record<Place, Sizes>> = {
   2: { canvas: answers(22)[0], visitor: answers(22)[0] }, 12: { canvas: pictures(79), visitor: pictures(79) },
   18: { canvas: { "number font": 50.4 }, visitor: { "number font": 13 } }, 19: { canvas: yesNo, visitor: yesNo }, 20: { canvas: yesNo, visitor: yesNo },
@@ -552,30 +554,4 @@ export async function overExact(r: Sized) {
   const again = (await readPanel(r)).picked;
   r.tell(`${v} over 22 px, reloaded`, "panel 1280", v, "-", again, await r.value(), again === v ? "" : "after the reload the panel shows another choice");
   r.done();
-}
-
-/** Case 12, printed only: how much room the row has and what holds the tile, for each word; with the sample's stored tile width, or without. */
-export async function room(r: Sized, held: boolean) {
-  const usual = r.look; let what = "";
-  r.look = async (page, where) => {
-    const now = await usual(page, where), line = await page.evaluate((q: string) => {
-      const w = globalThis as any, d = w.document, px = (e: any) => Math.round(e.getBoundingClientRect().width * 10) / 10;
-      const tile = [...d.querySelectorAll(`[data-question-id="${q}"],[data-lg-dyn-id="${q}"]`)].flatMap((e: any) => [...e.querySelectorAll("[data-lg-choice]")]).find((e: any) => e.getBoundingClientRect().height > 0) as any;
-      const img = tile?.querySelector("img"); if (!img) return "no tile with a picture";
-      const one = (name: string, e: any) => { const c = w.getComputedStyle(e); return `${name} ${px(e)} (width ${c.width}, max ${c.maxWidth}, style "${(e.getAttribute("style") ?? "").replace(/url\([^)]*\)/g, "").slice(0, 120)}")`; };
-      const between: string[] = []; for (let e = img.parentElement; e && e !== tile && between.length < 3; e = e.parentElement) between.push(one("in between", e));
-      const grid = tile.parentElement;
-      return [one("grid", grid) + " columns " + w.getComputedStyle(grid).gridTemplateColumns, one("tile", tile), ...between, one("picture", img)].join("; ");
-    }, r.f.q);
-    say("T337.1-12", "ROOM", held ? "tile width 160 stored" : "no tile width stored", what, where, `${now.by} in the row`, line);
-    return now;
-  };
-  for (const form of FORMS[12]!) {
-    const body = structuredClone(r.body), part = body.content_json.components[1];
-    if (held) put(part, tileWidth, 160);
-    put(part, r.c.path, form); await r.seed(body); await r.reload();
-    if (!what) say("T337.1-12", "ROOM", "stored of the part", flat(await r.stored()).filter(([k]) => /col|width/i.test(k)).map(x => x.join(" ")).join(" ; "));
-    what = form; r.last.clear(); r.ready = m => !!Object.keys(m).length;
-    await r.both("canvas"); await r.both("visitor");
-  }
 }

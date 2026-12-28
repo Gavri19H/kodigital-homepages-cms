@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import { editor } from "./helpers/t41-stage";
 import { world, type World } from "./helpers/dyn-t226-page";
 import { setup } from "./helpers/dyn-t309-table";
-import { CASES, FORMS, Sized, back, choices, onSample, outside, overExact, put, room, savedBefore, say, valuesOf } from "./helpers/dyn-t337";
+import { CASES, FORMS, Sized, back, choices, onSample, outside, overExact, put, savedBefore, say, valuesOf } from "./helpers/dyn-t337";
 
 for (const c of CASES) describe(`${c.part}, ${c.label}`, () => {
   let w: World, f: Awaited<ReturnType<typeof setup>>;
@@ -24,6 +24,5 @@ for (const c of CASES) describe(`${c.part}, ${c.label}`, () => {
   if (c.words && FORMS[c.n]!.filter(Boolean).length > 2) test("saved before, the other words", r => savedBefore(r, 1));
   if (c.sample) test("on the sample", onSample);
   if (c.exact) test("a word over the exact size", overExact, "T337.1-2");
-  if (c.n === "12") { test("the room in the row", r => room(r, false)); test("the room in the row, tile width stored", r => room(r, true)); }
   if (!c.words) { test("above the range", r => outside(r, false)); test("below the range", r => outside(r, true)); }
 });
