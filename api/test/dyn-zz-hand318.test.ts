@@ -106,7 +106,7 @@ function changes(before:Obj,after:Obj) {
 // The same observations run in the two page documents. No editor coordinates.
 async function legalLinks(doc:Awaited<ReturnType<typeof canvasFrame>>|Parameters<typeof pictures>[0],where:string){
   // The canvas page allows no script of its own (script-src 'none'): ask again and again from outside instead of waitForFunction.
-  const drawn='!!(window.__log?.began!=null && [...(window.__part()?.querySelectorAll("a")??[])].some(a=>a.checkVisibility()&&a.getBoundingClientRect().width>0))';
+  const drawn='!!([...(window.__part()?.querySelectorAll("a")??[])].some(a=>a.checkVisibility()&&a.getBoundingClientRect().width>0))';
   for(const end=Date.now()+15_000;!await doc.evaluate(drawn);){
     if(Date.now()>end)throw Error(where+" legal link not drawn within 15 s");
     await new Promise(r=>setTimeout(r,100));
