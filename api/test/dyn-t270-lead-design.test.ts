@@ -1,0 +1,75 @@
+import { afterEach, describe, it } from "vitest";
+import { check, judgeAll, keepBreaks, like, LONG, most, print, typeIn, WAIT } from "./helpers/dyn-t244-offer";
+import { BOX, box, create, fresh, look, measure, openWorld, plantedRules, press, stand, stopFaults, tell, win, type World } from "./helpers/dyn-t265-lead";
+import { openLead, type Lead } from "./helpers/dyn-t270";
+import { cardOf, cuts, fresher, pictureOf, otherRefusal, refusedCard, rename, tellOld } from "./helpers/dyn-t270d";
+
+// T270, the design of a refused Fixed price (bid): the window Create an Offer and the page of a stored lead offer (DESIGN.md).
+const LIKE = like(BOX), MOST = most(BOX);
+
+for (const width of [390, 1280] as const) describe(`${width}px`, () => {
+  let w: World | Lead | undefined;
+  const open = async () => { const world = await openWorld(width); w = world; return world; };
+  const lead = async () => { const l = await openLead(width); w = l; return l; };
+  afterEach(async () => {
+    const old = w;
+    w = undefined;
+    if (old) check(await old.close(), [], "unexpected requests");
+  }, WAIT);
+  const end = (name: string, findings: string[]) => {
+    print(`T270 | design ${name} | ${width} | ${findings.filter(Boolean).length ? "WRONG: " + findings.filter(Boolean).join("; ") : "ok"}`);
+    judgeAll(findings);
+  };
+
+  it(`T270 design lead-offer-new ${width}`, async () => {
+    const world = await open(), { page } = world, typed = "0.299,00", findings: string[] = [], what = `lead-offer-new ${width}`;
+    await fresh(world, true);
+    await typeIn(page, box(page), typed);
+    const name = () => page.locator("[data-t270d=caption]").first();
+    const parts = async (): Promise<[string, ReturnType<typeof box>][]> => {
+      await box(page).evaluate((e: any) => { const l = e.labels[0]; (l.contains(e) ? l.firstElementChild ?? l : l).setAttribute("data-t270d", "caption"); });
+      return [["the box", box(page)], ["the box's name", name()], ["Create Offer", create(page)]];
+    };
+    // Before the refusal its two lines can't stand there yet; every other fault is an old one.
+    const before = [...(await measure(box(page), LIKE)).filter(f => !/^no line /.test(f.says)), ...await cuts(await parts())];
+    tellOld(what, before);
+    const t = await press(world, box(page), typed, LIKE);
+    findings.push(tell(world, "design lead-offer-new", t, LIKE, stopFaults(t, LIKE)));
+    const after = await measure(box(page), LIKE);
+    await look(box(page), LIKE);
+    const under = page.locator("[data-t265=under]").first(), top = page.locator("[data-t265=top]").first();
+    findings.push(...await pictureOf(await under.count() ? under : box(page), "lead-offer-new"), ...await pictureOf(await top.count() ? top : win(page).getByText("Create an Offer", { exact: true }).first(), "lead-offer-new-top"));
+    after.push(...await cuts([...await parts(), ["the line under the box", under], ["the line at the top", top]]));
+    if (await box(page).evaluate((e: any) => e.scrollWidth > e.clientWidth + 1)) after.push({ rule: "Look", says: "the amount is cut in its box" });
+    findings.push(...fresher(before, after));
+    // A version that doesn't stop is red by the lines above; the measures are still proven, on right lines of the test's own.
+    const put = await stand(world, t, LIKE, true);
+    findings.push(...await keepBreaks(() => plantedRules(box(page), LIKE, put)));
+    end("lead-offer-new", findings);
+  }, LONG);
+
+  it(`T270 design new-untouched ${width}`, async () => {
+    const world = await open();
+    await fresh(world);
+    end("new-untouched", await pictureOf(box(world.page), "new-untouched"));
+  }, LONG);
+
+  it(`T270 design lead-offer-price ${width}`, async () => {
+    const l = await lead(), findings = await keepBreaks(() => refusedCard(l, cardOf(l), "0.299,00", LIKE, "lead-offer-price", true));
+    end("lead-offer-price", findings);
+  }, LONG);
+
+  it(`T270 design fullest ${width}`, async () => {
+    const l = await lead(), name = "Life insurance leads for the long autumn campaign, second partner, evening hours and weekends, all states";
+    await rename(l, name);
+    end("fullest", await refusedCard(l, cardOf(l, name), "90071992547410", MOST, "fullest", false));
+  }, LONG);
+
+  it(`T270 design price-untouched ${width}`, async () => {
+    const l = await lead();
+    end("price-untouched", await pictureOf(cardOf(l).box, "price-untouched"));
+  }, LONG);
+
+  // Only told and pictured: how another refusal than the price's stands at SAVE.
+  it(`T270 design price-empty ${width}`, async () => { await otherRefusal(await lead()); }, LONG);
+});
