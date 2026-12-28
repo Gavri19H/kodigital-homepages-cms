@@ -14,7 +14,7 @@ const widthOf = (page: Page) => page.viewportSize()!.width;
 
 /** Own tools in the page: only what is drawn counts, a text is found by its whole words. */
 const T = String.raw`
-const clean=t=>t.replace(/[▸▾▴▼▲›‹+]/g,'').replace(/\s+/g,' ').trim();
+const clean=t=>t.replace(/[▸▾▴▼▲›‹+]|[*:]\s*$/g,'').replace(/\s+/g,' ').trim();
 const rect=e=>e.getBoundingClientRect(), R=Math.round;
 const drawn=e=>!!e&&e.isConnected&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&rect(e).width>1&&rect(e).height>1;
 const nodes=e=>[...e.childNodes].filter(n=>n.nodeType===3&&clean(n.data)), own=e=>clean(nodes(e).map(n=>n.data).join(' '));
@@ -23,7 +23,7 @@ const tr=e=>range(e).getBoundingClientRect();
 const rows=e=>{const r=document.createRange();r.selectNodeContents(e);const mids=[];for(const q of r.getClientRects()){if(q.width<1||q.height<1)continue;const m=(q.top+q.bottom)/2;if(!mids.some(x=>Math.abs(x-m)<5))mids.push(m)}return mids.length};
 const texts=root=>[...root.querySelectorAll('*')].filter(e=>!e.matches('option,optgroup,select,input,textarea,script,style')&&own(e)&&drawn(e));
 const leaf=(t,root)=>texts(root).filter(e=>own(e)===t).sort((a,b)=>tr(a).top-tr(b).top)[0]||null;
-const by=k=>document.querySelector('[data-t289-'+k+']'), put=(k,e)=>{if(e)e.setAttribute('data-t289-'+k,'')};
+const by=k=>document.querySelector('[data-t289d-'+k+']'), put=(k,e)=>{if(e)e.setAttribute('data-t289d-'+k,'')};
 const choice=e=>e.closest('button,label,[role=radio],[role=button],[role=tab]')||e;
 const FIELD='input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not([role=switch]),select,textarea';
 const bg=e=>{for(let x=e;x;x=x.parentElement){const c=getComputedStyle(x).backgroundColor;if(c!=='rgba(0, 0, 0, 0)'&&c!=='transparent')return c}return 'rgb(255, 255, 255)'};
@@ -34,8 +34,8 @@ const BUTTONS={save:'Save rule',cancel:'Cancel',delete:'Delete'};
 
 /** Marks window, names, boxes, bars, buttons, the older place of the conditions and the page behind. The marks stay while a fault is planted. */
 export async function mark(page: Page) {
-  const bad = await page.evaluate(`(() => { ${T}
-    for (const e of document.querySelectorAll('*')) for (const a of [...e.attributes]) if (a.name.startsWith('data-t289-')) e.removeAttribute(a.name);
+  const bad = await page.evaluate(String.raw`(() => { ${T}
+    for (const e of document.querySelectorAll('*')) for (const a of [...e.attributes]) if (a.name.startsWith('data-t289d-')) e.removeAttribute(a.name);
     const inside=document.querySelector('#lg-frr-modal'), from=inside&&leaf('Save rule',inside)||leaf('Save rule',document.body);
     if (!from) return 'no Save rule is drawn'; let win=null;
     for (let x=from; x&&x!==document.body; x=x.parentElement) { const c=getComputedStyle(x).backgroundColor; if (leaf('Rule name',x)&&c!=='rgba(0, 0, 0, 0)'&&c!=='transparent') { win=x; break; } }
@@ -54,7 +54,7 @@ export async function mark(page: Page) {
     const type=by('box-type'); if (type) { const low=rect(type).bottom, line=texts(win).filter(e=>tr(e).top>=low-1&&!e.closest('button,summary')).sort((a,b)=>tr(a).top-tr(b).top)[0]; if (line&&tr(line).top-low<=16&&!Object.values(CAPS).includes(own(line))) put('typeline',line); }
     const save=by('btn-save'); if (save) { const low=rect(save).bottom, line=texts(win).filter(e=>tr(e).top>=low-1&&!e.closest('button')).sort((a,b)=>tr(a).top-tr(b).top)[0]||leaf(${N(CHANGED)},document.body); put('refusal',line); }
     const bar=by('bar-match'), more=by('fold');
-    if (bar&&more) { const mine=[...win.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>a.name.startsWith('data-t289-')));
+    if (bar&&more) { const mine=[...win.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>a.name.startsWith('data-t289d-')));
       for (const e of win.querySelectorAll('*')) { const r=rect(e); if (r.height&&r.top>=rect(bar).bottom-1&&r.bottom<=rect(more).top+1&&!mine.some(m=>m.contains(e)||e.contains(m))) put('old',e); } }
     for (let x=win; x.parentElement; x=x.parentElement) for (const s of x.parentElement.children) if (s!==x&&!s.matches('head,script,style')) put('behind',s);
     return ''; })()`) as string;
@@ -63,7 +63,7 @@ export async function mark(page: Page) {
 
 /** What the rows and the rulings say of this view: every finding, none ends the measuring. */
 export async function rowFindings(page: Page, view: View): Promise<Told[]> {
-  return await page.evaluate(`(() => { ${T}
+  return await page.evaluate(String.raw`(() => { ${T}
     const view=${N(view)}, out=[], say=(rule,says)=>out.push({rule,says}), win=by('window'), w=rect(win), phone=innerWidth<900;
     const redirect=view.startsWith('redirect'), after=view==='redirect after', open=view==='edit'||view.includes('opened'), edit=view==='edit';
     const has=k=>drawn(by(k)), r=k=>k.startsWith('cap-')?tr(by(k)):rect(by(k));
@@ -117,9 +117,9 @@ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
     for (const k of boxes) { if (!has('box-'+k)) continue; const e=by('box-'+k), s=getComputedStyle(e), list=k==='type'||k==='offer', q=rect(e);
       if (list?e.tagName!=='SELECT':!e.matches('input:not([type]),input[type=text],input[type=number]')) say('Controls',CAPS[k]+' is '+e.tagName+' '+(e.type||'')+' instead of '+(list?'a list':'a text box'));
       if (q.height>44||bg(e)!=='rgb(255, 255, 255)') say('Controls',CAPS[k]+' is '+R(q.height)+' px high on '+bg(e)+' instead of a white box on one line'); }
-    const strange=[...win.querySelectorAll('input[type=radio],input[type=checkbox]:not([role=switch]),input[type=range]')].filter(e=>drawn(e)&&!e.closest('[data-t289-old]')&&getComputedStyle(e).appearance!=='none'); if (strange.length) say('Controls',strange.length+' of the browser\'s own round, square or sliding controls: '+strange.map(e=>e.type+' '+(e.name||'')).join(', '));
+    const strange=[...win.querySelectorAll('input[type=radio],input[type=checkbox]:not([role=switch]),input[type=range]')].filter(e=>drawn(e)&&!e.closest('[data-t289d-old]')&&getComputedStyle(e).appearance!=='none'); if (strange.length) say('Controls',strange.length+' of the browser\'s own round, square or sliding controls: '+strange.map(e=>e.type+' '+(e.name||'')).join(', '));
     // one place, words
-    const count={}; for (const e of texts(win)) if (!e.closest('[data-t289-old]')) { const t=own(e); if (Object.values(CAPS).includes(t)||Object.values(BUTTONS).includes(t)) count[t]=(count[t]||0)+1; const l=e.closest('[data-t289-refusal]'); if (!l&&!e.closest('[data-t289-typeline]')&&!e.closest('button')&&rows(e)>1&&nodes(e).length===e.childNodes.length) say('Words','a paragraph of '+rows(e)+' rows: '+t.slice(0,60)); }
+    const count={}; for (const e of texts(win)) if (!e.closest('[data-t289d-old]')) { const t=own(e); if (Object.values(CAPS).includes(t)||Object.values(BUTTONS).includes(t)) count[t]=(count[t]||0)+1; const l=e.closest('[data-t289d-refusal]'); if (!l&&!e.closest('[data-t289d-typeline]')&&!e.closest('button')&&rows(e)>1&&nodes(e).length===e.childNodes.length) say('Words','a paragraph of '+rows(e)+' rows: '+t.slice(0,60)); }
     for (const [t,n] of Object.entries(count)) if (n>1) say('One place',t+' stands '+n+' times');
     // a cut name of an offer
     if (redirect&&has('box-offer')&&by('box-offer').tagName==='SELECT') { const e=by('box-offer'), o=e.selectedOptions[0], t=o?clean(o.text):'', s=getComputedStyle(e), c=document.createElement('canvas').getContext('2d'); c.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;
@@ -136,21 +136,21 @@ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
 
 /** The places as they are drawn, for old.txt: a measure, never a verdict. */
 export async function places(page: Page, screen: string) {
-  const all = await page.evaluate(`(() => { ${T} return ['window','box-name','box-priority','cap-hint','box-type','typeline','bar-when','bar-sees','box-seconds','box-offer','box-percent','cap-allowed','cap-conditions','bar-match','fold','bar-status','btn-save','btn-cancel','btn-delete','refusal'].filter(k=>drawn(by(k))).map(k=>{const q=/^(cap|typeline|refusal)/.test(k)?tr(by(k)):rect(by(k));return k+' '+R(q.left)+','+R(q.top)+' '+R(q.width)+'x'+R(q.height)}).join('; '); })()`);
+  const all = await page.evaluate(String.raw`(() => { ${T} return ['window','box-name','box-priority','cap-hint','box-type','typeline','bar-when','bar-sees','box-seconds','box-offer','box-percent','cap-allowed','cap-conditions','bar-match','fold','bar-status','btn-save','btn-cancel','btn-delete','refusal'].filter(k=>drawn(by(k))).map(k=>{const q=/^(cap|typeline|refusal)/.test(k)?tr(by(k)):rect(by(k));return k+' '+R(q.left)+','+R(q.top)+' '+R(q.width)+'x'+R(q.height)}).join('; '); })()`);
   write("old.txt", `T289 MEASURE | ${screen} ${widthOf(page)} | ${all}`);
 }
-export const placeOf = (page: Page, screen: Screen, extra: string[] = []): Place => ({ screen, name: "Rule name", said: CHANGED, typed: "", root: "[data-t289-window]", saver: page.locator("[data-t289-btn-save]"),
-  common: ["box-name", "box-priority", "box-type", "bar-match", ...extra, "btn-save"].map(k => page.locator(`[data-t289-${k}]`)) });
+export const placeOf = (page: Page, screen: Screen, extra: string[] = []): Place => ({ screen, name: "Rule name", said: CHANGED, typed: "", root: "[data-t289d-window]", saver: page.locator("[data-t289d-btn-save]"),
+  common: ["box-name", "box-priority", "box-type", "bar-match", ...extra, "btn-save"].map(k => page.locator(`[data-t289d-${k}]`)) });
 
 async function without<X>(page: Page, what: "old" | "behind", run: () => Promise<X>): Promise<X> {
-  await page.evaluate(`(() => { const s=document.createElement('style'); s.id='t289-hide'; s.textContent='[data-t289-${what}],[data-t289-${what}] *{visibility:hidden!important;transition:none!important}'; document.head.append(s); })()`); await settle(page);
-  try { return await run(); } finally { await page.evaluate("document.getElementById('t289-hide')?.remove()"); await settle(page); }
+  await page.evaluate(String.raw`(() => { const s=document.createElement('style'); s.id='t289d-hide'; s.textContent='[data-t289d-${what}],[data-t289d-${what}] *{visibility:hidden!important;transition:none!important}'; document.head.append(s); })()`); await settle(page);
+  try { return await run(); } finally { await page.evaluate("document.getElementById('t289d-hide')?.remove()"); await settle(page); }
 }
 /** The eight rules on one view: the piece's judgement and the rows' measures. OLD is only what goes away with the older place of the conditions or the page behind the window. */
 export async function judgeView(page: Page, p: Place, view: View): Promise<Told[]> {
   const all = await measure(page, p, false), key = (f: Finding) => f.rule + "|" + f.says, width = widthOf(page);
   const bare = new Set((await without(page, "old", () => measure(page, p, false))).map(key)), alone = new Set((await without(page, "behind", () => measure(page, p, false))).map(key));
-  const long = await page.evaluate(`(() => { ${T} const o=by('box-offer'), n=by('box-name'); return [n&&n.value, o&&o.selectedOptions&&o.selectedOptions[0]&&o.selectedOptions[0].text].filter(t=>t&&t.length>20).map(t=>t.trim().slice(0,14)); })()`) as string[], left: Finding[] = [];
+  const long = await page.evaluate(String.raw`(() => { ${T} const o=by('box-offer'), n=by('box-name'); return [n&&n.value, o&&o.selectedOptions&&o.selectedOptions[0]&&o.selectedOptions[0].text].filter(t=>t&&t.length>20).map(t=>t.trim().slice(0,14)); })()`) as string[], left: Finding[] = [];
   for (const f of all) {
     const old = !bare.has(key(f)) ? "S0:OFFER-RULES-CONDITIONS" : !alone.has(key(f)) ? (/LeadGen|17, 24, 39|229, 231, 235/.test(f.says) ? "S0:CMS-TOP-BAR-LOOK" : "S0:OFFER-RULES-LAYOUT") : f.rule === "Words" && /Could not load this funnel/.test(f.says) ? "S0:OFFER-RULES-REFUSALS" : "";
     // The rulings call these right: a long name runs on inside its box (the offer's own is held against its title), the room the hint of Priority makes.
@@ -189,7 +189,7 @@ export async function plant(page: Page, p: Place, view: View, faults: Fault[], p
     const before = await look();
     let red: Finding | undefined;
     try {
-      await page.evaluate(`(() => { ${T} const undo=window.__t289=[]; ${HARD} ${f.put}; })()`); await settle(page);
+      await page.evaluate(String.raw`(() => { ${T} const undo=window.__t289=[]; ${HARD} ${f.put}; })()`); await settle(page);
       const news = fresh(await look(), before).filter(x => x.rule === f.rule); red = news.find(x => !f.heard || f.heard.test(x.says));
       if (!red) missed.push(`${f.rule} did not notice: ${f.what}${news.length ? "; heard only " + news.map(x => x.says).join(" / ").slice(0, 200) : ""}`);
     } finally { await page.evaluate("(() => { for (const f of (window.__t289||[]).reverse()) f(); window.__t289=[]; })()"); await settle(page); }
