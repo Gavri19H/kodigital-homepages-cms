@@ -11,7 +11,7 @@ import { box, empty, judge, openAll, pressRead, reading, readings, shown, SHOWN,
 type Case = Parameters<Parameters<typeof run>[1]>[0];
 type Obj = Record<string, any>;
 const N = JSON.stringify, BID = "cpc, price", LIST = ["cpc", "price"], LEAF = "zq_head", PIECE = `{response:${LEAF}}`;
-const ASKS = "Asks the partner for a price", FIXED = "Sends the lead, fixed price";
+const ASKS = "Asks partner", FIXED = "Fixed, sends lead";
 const SAMPLE = { [LEAF]: "Acme", zq_list: [{ zq_name: "One" }] };
 /** R1: two cards in the list READING points at. */
 const CARDS = { matches: [{ cpc: 4.5, name: "One" }, { cpc: 3, name: "Two" }] }, CPC = "matches.0.cpc";
