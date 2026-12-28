@@ -4150,6 +4150,34 @@ const VERSION_REFUSED_STYLES = `
   [data-builder] #lg-offer-editor .lg-insp-host-save>[data-elsewhere]{order:1;flex:1 0 100%;text-align:right}
 }
 `;
+// What it sends, with the longest texts: words break or end in '…', chips stay whole, no button alone on its row.
+const PAYLOAD_LONG_TEXT_STYLES = `
+[data-builder] #lg-offer-editor .lg-pb-node{
+  & .lg-pb-node-words{display:flex;flex:1 1 auto;align-items:center;gap:6px;min-width:0;max-width:100%}
+  & :is(.lg-pb-caret,.lg-pb-icon,.lg-pb-badge,.lg-pb-node-actions){flex:none}
+  & .lg-pb-badge{white-space:nowrap;overflow-wrap:normal}
+  & .lg-pb-node-label{min-width:0;overflow-wrap:anywhere}
+  & .lg-pb-path-tail{flex:0 0 auto;max-width:40%}
+}
+[data-builder] #lg-offer-editor .lg-pb-issue-said{display:flex;align-items:baseline;gap:6px;min-width:0;max-width:100%;
+  &:has(>.lg-pb-issue-hint){flex:0 0 100%}
+  &>span{flex:0 1 auto;min-width:0}
+  &>button{flex:none}
+}
+@media(max-width:640px){
+  [data-builder] #lg-offer-editor .lg-pb-node{flex-wrap:wrap;justify-content:flex-end}
+  [data-builder] #lg-offer-editor .lg-pb-grid:has(>div>[data-pb-field=type]){display:flex;flex-wrap:wrap;
+    &>div{flex:1 1 calc(50% - 4px);min-width:0}
+    &>div:has(>[data-pb-field=type]){flex:1 1 150px}
+    &>.lg-pb-required-cell{flex:none}
+  }
+  [data-builder] #lg-offer-editor :is(.lg-pb-editor-actions,[data-insp-control="scr-lead-offer/what-it-sends/save"] .lg-insp-buttons){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-builder] #lg-offer-editor [data-insp-control="scr-lead-offer/what-it-sends/save"] .lg-insp-buttons>:first-child{grid-column:1/-1}
+  [data-builder] #lg-offer-editor .lg-pb-test-chip{flex-wrap:nowrap;
+    &>button{flex:none}
+  }
+}
+`;
 interface NativeOfferHost { versionTag: string; offerTag: string; host: string; list: string; styles: string; scripts: string }
 async function nativeOfferHost(c: UiContext, offer: OfferDetail, offerTag: string): Promise<NativeOfferHost> {
   const native = await import("./inspector/native-host");
@@ -4166,7 +4194,7 @@ async function nativeOfferHost(c: UiContext, offer: OfferDetail, offerTag: strin
     // (renderLgDialogShell) stays where the list's scripts open it.
     list: `<div data-insp-native-hidden><div id="lg-offers-root">${renderOffersToolbar(props)}${renderOffersTable(props)}`
       + `${renderCreateOfferModal()}${renderDuplicateModal()}${renderDeleteModal()}${triggers}</div></div>${renderLgDialogShell()}`,
-    styles: editorFontFaces + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES + VERSION_REFUSED_STYLES,
+    styles: editorFontFaces + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES + VERSION_REFUSED_STYLES + PAYLOAD_LONG_TEXT_STYLES,
     scripts: kebabMenuScript + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + LG_DATE_WINDOW_SCRIPT
       + native.nativeHostScripts("lead-offer"),
   };

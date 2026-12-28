@@ -2163,8 +2163,13 @@ function payloadBuilderScript(builder: boolean) {
       jump.type = 'button';
       jump.setAttribute('data-pb-jump', entry.path);
       jump.addEventListener('click', function () { jumpHandler(entry); });
-      row.appendChild(jump);
-    }
+${builder ? `      // Jump stands beside its sentence, in one piece with it.
+      var said = el('span', 'lg-pb-issue-said');
+      said.appendChild(row.lastChild);
+      row.appendChild(said);
+      said.appendChild(jump);
+` : `      row.appendChild(jump);
+`}    }
     return row;
   }
   function renderIssuesInto(listBox, summaryBox, entries, warningsList) {
@@ -2383,7 +2388,12 @@ function payloadBuilderScript(builder: boolean) {
       labelBtn.title = entry.path;
       row.appendChild(labelBtn);
       row.appendChild(el('span', 'lg-pb-path-tail', entry.path));
-      if (entry.node && entry.node.required === true) { row.appendChild(el('span', 'lg-pb-badge lg-pb-badge-required', 'required')); }
+${builder ? `      // Label and name are one piece: on a phone the chips and buttons go under it, never between them.
+      var words = el('span', 'lg-pb-node-words');
+      row.lastChild.title = entry.path;
+      while (row.firstChild) { words.appendChild(row.firstChild); }
+      row.appendChild(words);
+` : ""}      if (entry.node && entry.node.required === true) { row.appendChild(el('span', 'lg-pb-badge lg-pb-badge-required', 'required')); }
       if (entry.node && entry.node.source === 'answer' && trimStr(entry.node.internal_field) !== '') {
         row.appendChild(el('span', 'lg-pb-badge lg-pb-badge-mapped', 'mapped'));
       }
