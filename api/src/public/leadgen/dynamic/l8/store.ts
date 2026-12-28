@@ -246,8 +246,8 @@ async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.str
     // the batch. The caller then merges and validates against the newer offer. The snapshot is all this write
     // replaces: name, plans, price lists and codes too. updated_at is the offer's running number: up at every write.
     : db.prepare(`UPDATE leadgen_dyn_product_offers SET name = ?, provider = ?, mode = ?, status = ?,
-        settings_json = (SELECT ? WHERE settings_json = ? AND updated_at = ? AND ? =
-          (SELECT ${offerDocumentSql} FROM leadgen_dyn_product_offers o WHERE o.public_id = ?)), codes_from_link = ?,
+        settings_json = (SELECT ? WHERE settings_json = ? AND 1 >= (updated_at = ? AND ? =
+          (SELECT ${offerDocumentSql} FROM leadgen_dyn_product_offers o WHERE o.public_id = ?))), codes_from_link = ?,
         updated_at = MAX(datetime(updated_at, '+1 second'), datetime('now'))
         WHERE public_id = ?`)
       .bind(doc.name, doc.provider, doc.mode, doc.status, settings, stored.storedSettings, stored.number, stored.storedDocument,
