@@ -489,7 +489,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       refreshCodeLists();
     }
     if (name === 'variable_quote') event.target.closest('[data-lg-quote-id]').setAttribute('data-lg-quote-id', event.target.value);
-    if (name === 'payment_forecast') field(form, 'payment_forecast_url').disabled = ${searchIds || newOffer ? "event.target.value !== 'on'" : "!event.target.value"};
+    if (name === 'payment_forecast') field(form, 'payment_forecast_url').disabled = ${searchIds || newOffer ? "!event.target.value" : "!event.target.value"};
     if (name === 'paypro_delivery') {
       field(form, 'paypro_page_template').disabled = !event.target.value;
       field(form, 'paypro_parent_domain').disabled = !event.target.value;
