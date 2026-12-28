@@ -3198,7 +3198,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (!el) { if (text) { window.alert(text); } return; }
     el.textContent = text || '';
     el.hidden = !text;
-    if (text && el.scrollIntoView) { el.scrollIntoView({ block: 'nearest' }); } // it stands under all the Buckets
+    if (text && el.scrollIntoView) { el.style.scrollMargin = '12px'; el.scrollIntoView({ block: 'nearest' }); } // it stands under all the Buckets
   }
   function bkSend(method, path, body) {
     var init = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
