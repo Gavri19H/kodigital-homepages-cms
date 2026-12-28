@@ -446,7 +446,7 @@ export function regionValueError(dimension: LeadgenRegionDimension, token: strin
 /** An order or priority a person types: a whole number, 0 or higher. The one already stored may stay until it is changed. */
 export function orderProblem(name: string, value: unknown, stored?: number | null): string | null {
   if (typeof value === "number" && (value === stored || (Number.isInteger(value) && value >= 0))) return null;
-  return `${name} must be a whole number, 0 or higher. The lowest number goes first.`;
+  return `${name}: enter a whole number from 0, lowest first.`;
 }
 
 export function validateRegionRule(raw: unknown, storedPriority?: number): LeadgenRegionRuleCreateResult {
@@ -503,7 +503,7 @@ export function validateRegionRule(raw: unknown, storedPriority?: number): Leadg
 
   let priority = 100; // DDL default
   if (raw["priority"] !== undefined && raw["priority"] !== null) {
-    const problem = orderProblem("Priority", raw["priority"], storedPriority);
+    const problem = orderProblem("Evaluation order", raw["priority"], storedPriority);
     if (problem !== null) errors["priority"] = problem;
     else priority = raw["priority"] as number;
   }

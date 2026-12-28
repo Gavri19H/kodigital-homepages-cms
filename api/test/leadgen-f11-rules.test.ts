@@ -223,7 +223,7 @@ describeDb("F11 rule save — \"After the offer is shown\"", () => {
   });
 
   it("refuses a priority below 0 with a sentence, alone and in the whole list; an older one saves its other changes", async () => {
-    const s = await seed(), url = `/variants/${s.variant.public_id}`, sentence = "Priority must be a whole number, 0 or higher. The lowest number goes first.";
+    const s = await seed(), url = `/variants/${s.variant.public_id}`, sentence = "Priority: enter a whole number from 0, lowest first.";
     const bad = await req(s.env, "POST", `${url}/rules`, AFTER(s, { priority: -1 }));
     expect([bad.status, bad.json["fields"]]).toEqual([400, { priority: sentence }]);
     const list = await req(s.env, "PUT", url, { rules: [AFTER(s, { priority: -1 })] });

@@ -616,8 +616,8 @@ describeDb("PATCH /offers/:id — partial update + nested collections", () => {
       return { status: res.status, json: (await res.json()) as OfferDetail & { fields?: Record<string, string> } };
     };
     const rule = { dimension: "state", action: "exclude", values: ["CA"] };
-    expect((await patch({ static_order: -1 })).json.fields).toEqual({ static_order: "Order must be a whole number, 0 or higher. The lowest number goes first." });
-    expect((await patch({ region_rules: [{ ...rule, priority: -1 }] })).json.fields?.["region_rules[0].priority"]).toMatch(/^Priority must be .*0 or higher/);
+    expect((await patch({ static_order: -1 })).json.fields).toEqual({ static_order: "Order: enter a whole number from 0, lowest first." });
+    expect((await patch({ region_rules: [{ ...rule, priority: -1 }] })).json.fields?.["region_rules[0].priority"]).toMatch(/^Evaluation order: enter a whole number from 0/);
     for (const ok of [0, 1]) expect((await patch({ static_order: ok, region_rules: [{ ...rule, priority: ok }] })).status).toBe(200);
     sdb.prepare("UPDATE leadgen_offers SET static_order = -4 WHERE id = ?").run(offer.id);
     sdb.prepare("UPDATE leadgen_offer_region_rules SET priority = -4 WHERE offer_id = ?").run(offer.id);
