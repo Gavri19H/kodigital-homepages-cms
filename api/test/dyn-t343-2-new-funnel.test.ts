@@ -1,6 +1,6 @@
 // T343.2 New funnel, written from the page of the order and its decisions 6 to 8, blind to the build.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { API, EDITOR, button, go, openStage, run, seen, type Obj, type Page, type Stage, type Tab } from "./helpers/t39-stage";
+import { API, EDITOR, button, go, next, openStage, run, seen, type Obj, type Page, type Stage, type Tab } from "./helpers/t39-stage";
 import { picture } from "./helpers/cms-design";
 import { activityOfMore } from "./helpers/quote-tabs";
 import { answers, byName, deadLine, line, log, look, notWhole, planted, reached, settle, stands, toTop, under, unlike } from "./helpers/dyn-t343b";
@@ -32,6 +32,7 @@ const both = (name: string, body: (width: number, c: any) => Promise<void>) => {
 describe("T343.2 New funnel", () => {
   beforeAll(async () => { s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
     const old = (quote_name: string, act: string) => s.send("POST", "/quotes", { quote_name, funnel_name: quote_name, activity: act, verticals: ["finance"], status: "active" });
+    await s.section("Runners read this", [next(1)], { activity: "Runners" }); // Activity offers what sections have
     for (const w of [390, 1280]) for (const n of ["Twin kept", "Twin lost", "Twin dead"]) await old(`${n} ${w}`, "Swimmers");
     for (let i = 0; i < 26; i++) await old(`Older ${i}`, "Runners"); }, T); // more than one page of the list
   afterAll(async () => { await s.close(); });
@@ -39,10 +40,10 @@ describe("T343.2 New funnel", () => {
   both("After 1, the look", async (width, c) => {
     const p = await s.open(width, width === 390 ? 844 : 900); c.look(p); p.setDefaultTimeout(6000);
     const back = () => area(p).locator("a, button").filter({ hasText: /^\s*‹/, visible: true }).first();
-    const main = async () => { const all = area(p).locator("button, a").filter({ visible: true }), y = (await look(back())).mid; let last = null; for (const one of await all.all()) { const l = await look(one); if (Math.abs(l.mid - y) <= 4 && /\w/.test(await one.innerText())) last = one; } return last!; };
     // the finished page it is copied from
     await go(p, `${EDITOR}/admin/leadgen/dyn/l8/offers/new`); await settle(p); await toTop(area(p));
-    const R = { back: await look(back()), main: await look(await main()), box: await look(area(p).locator("input:not([type=checkbox]):not([type=radio])").filter({ visible: true }).first()), words: await (await main()).innerText() };
+    const save = button(p, "Save offer"), R = { back: await look(back()), main: await save.count() === 1 ? await look(save) : null, box: await look(area(p).locator("input:not([type=checkbox]):not([type=radio])").filter({ visible: true }).first()) };
+    c.ok("SET-UP: ‘Save offer’ stands on New product offer", !!R.main); // it doesn't stand in the row of ‹ there (run b2): only its look is compared, not its place
     log(`REFERENCE ${width} ${JSON.stringify(R)}`);
     await go(p, LIST); await (await byName(p, "+ New funnel")).click(); await nameBox(p).waitFor(); await p.waitForLoadState("load"); await settle(p);
     const check = async () => { const bad: string[] = []; await toTop(area(p));
@@ -54,7 +55,7 @@ describe("T343.2 New funnel", () => {
       const own = ["‹", "‹ Funnels", "Funnels", "New funnel", "Create funnel", "Funnel name", "Activity", "Verticals", "+ Add", "finance", "Offers", "Sections", "Auction", "Product offers", "LeadGen"];
       for (const w of (await seen(area(p))).split("\n")) if (!own.includes(w)) bad.push(`more words than asked: ‘${w}’`);
       if (await back().count()) bad.push(...unlike("‹ against New product offer", await look(back()), R.back, ["x", "y", "high", "font", "family", "color", "back", "round"]));
-      bad.push(...unlike("Create funnel against New product offer", await look(create(p)), R.main, ["right", "y", "high", "font", "family", "round"]));
+      if (R.main) bad.push(...unlike("Create funnel against ‘Save offer’", await look(create(p)), R.main, ["high", "font", "family", "round"]));
       bad.push(...unlike("the box of Funnel name against New product offer", box, R.box, ["x", "high", "font", "family", "color", "back", "edge", "round"]));
       const act = await look(activity(p)); bad.push(...unlike("Activity against Funnel name", act, box, ["high", "font", "edge", "round"]));
       if (await p.evaluate("document.documentElement.scrollWidth > innerWidth + 1")) bad.push("the page is wider than the window");
