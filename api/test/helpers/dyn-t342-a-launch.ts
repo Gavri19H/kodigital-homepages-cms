@@ -13,27 +13,44 @@ export const launch = (screen, name, width, run) => trial(`T342 ${name}`, width,
 export const step = (t, label, wanted, saw, bad) => say(t, label, wanted, typeof saw === "string" ? saw : N(saw).slice(0, 700), bad);
 
 /** Everything between 'Check' and 'Funnel status', row by row, and the refusal beside the Save on top. */
-export const read = async p => { await settle(p); return p.evaluate(`(() => {
+const readRows = async p => { await settle(p); return p.evaluate(`(() => {
   const one = t => (t || "").replace(/\\s+/g, " ").trim(), at = e => e.getBoundingClientRect(), css = getComputedStyle, seen = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && at(e).width > 1 && at(e).height > 1;
   const own = e => one([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ")), all = [...document.querySelectorAll("body *")].filter(e => !e.closest("script, style, option") && seen(e)), px = v => Math.round(v * 10) / 10;
   const head = all.filter(e => own(e) === "Check").pop(), foot = all.filter(e => own(e) === "Funnel status").pop(), link = all.filter(e => /^(Open check ›|Close check)$/.test(one(e.innerText))).pop(), press = link && (link.closest("button, a, summary, [role=button]") || link), GLYPH = /^[▸▾▶►▼▴▲›⌄˅]$/;
-  const out = { toggle: link ? { text: one(link.innerText), expanded: press.getAttribute("aria-expanded"), right: px(at(link).right), focus: press === document.activeElement } : null, state: null, rows: [], refusal: null, wide: document.documentElement.scrollWidth - innerWidth };
+  document.querySelectorAll('[data-t342-fold]').forEach(e => e.removeAttribute('data-t342-fold')); const heads = [];
+  const out = { toggles: all.filter(e => /^(Open check ›|Close check)$/.test(own(e))).length, refusals: 0, toggle: link ? { text: one(link.innerText), expanded: press.getAttribute("aria-expanded"), right: px(at(link).right), focus: press === document.activeElement } : null, state: null, rows: [], refusal: null, wide: document.documentElement.scrollWidth - innerWidth };
   if (head) { const m = (at(head).top + at(head).bottom) / 2, s = all.find(e => /^(Ready|Blocked)\\b/.test(own(e)) && Math.abs((at(e).top + at(e).bottom) / 2 - m) < 12); if (s) out.state = { text: one(s.innerText), colour: css(s).color }; }
   if (head && foot) { const from = Math.max(at(head).bottom, press ? at(press).bottom : 0) - 4, to = at(foot).top + 2, small = e => at(e).width >= 6 && at(e).width <= 22 && at(e).height >= 6 && at(e).height <= 22;
     const L = all.filter(e => own(e) && !e.closest("svg")).map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return { e, r, mid: (r.top + r.bottom) / 2 }; }).filter(x => x.mid > from && x.mid < to && x.r.width > 0), G = [];
     for (const x of L) { const g = G.find(g => Math.abs(g.mid - x.mid) < 7); g ? g.L.push(x) : G.push({ mid: x.mid, L: [x] }); }
     for (const g of G.sort((a, b) => a.mid - b.mid)) { const isLink = x => /^(Fix|Offer) ›$/.test(one((x.e.closest("a, button") || x.e).innerText)), W = g.L.filter(x => !isLink(x) && !(small(x.e) && one(x.e.innerText).length <= 1) && !GLYPH.test(own(x.e))); if (!W.length) continue;
-      const w = W[0], end = Math.max(...W.map(x => x.r.right)), h = w.e.closest("summary, [aria-expanded]"), fold = !!h && h !== press, near = all.filter(e => small(e) && Math.abs((at(e).top + at(e).bottom) / 2 - g.mid) < 9 && !e.parentElement.closest("svg") && !e.closest("a"));
+      const w = W[0], end = Math.max(...W.map(x => x.r.right)), h = w.e.closest("summary, [aria-expanded]"), fold = !!h && h !== press, d = w.e.closest("details"), inner = !fold && (!!d && !w.e.closest("summary") && heads.some(x => x.parentElement === d) || heads.some(x => x.getAttribute("aria-expanded") === "true" && (x.nextElementSibling?.contains(w.e) || document.getElementById(x.getAttribute("aria-controls") || "-")?.contains(w.e)))), near = all.filter(e => small(e) && Math.abs((at(e).top + at(e).bottom) / 2 - g.mid) < 9 && !e.parentElement.closest("svg") && !e.closest("a"));
       const left = near.find(e => at(e).right <= w.r.left + 1 && !GLYPH.test(one(e.textContent))), arrows = [];
       if (fold) { for (const e of near) if (GLYPH.test(one(e.textContent)) || e.matches("svg") && at(e).left >= end) arrows.push({ left: px(at(e).left), right: px(at(e).right) });
-        for (const x of [h, ...h.querySelectorAll("*")]) for (const k of ["::before", "::after"]) { const c = css(x, k), t = c.content.replace(/["']/g, ""); if (c.content !== "none" && c.content !== "normal" && (GLYPH.test(one(t)) || !t && c.transform !== "none")) arrows.push({ left: px(k === "::after" ? at(x).right : at(x).left), right: px(k === "::after" ? at(x).right : at(x).left), pseudo: k }); }
-        if (css(h).display === "list-item" && css(h).listStyleType.startsWith("disclosure")) arrows.push({ left: px(at(h).left), right: px(at(h).left), pseudo: "marker" }); }
+        h.setAttribute("data-t342-fold", out.rows.length); }
       const links = [...new Set(g.L.filter(isLink).map(x => x.e.closest("a, button") || x.e))];
-      out.rows.push({ text: one(W.map(x => own(x.e)).join(" ")), colour: css(w.e).color, left: px(w.r.left), end: px(end), top: px(g.mid), size: css(w.e).fontSize, fold, open: fold ? (h.getAttribute("aria-expanded") ?? String(!!h.closest("details")?.open)) : null,
-        mark: left ? { x: px((at(left).left + at(left).right) / 2), says: left.getAttribute("aria-label") || left.title || one(left.textContent) } : null, arrows, links: links.map(a => ({ text: one(a.innerText), href: a.getAttribute("href") || "", right: px(at(a).right) })) }); } }
-  const no = all.find(e => own(e) === ${N(NOT)}), save = all.filter(e => e.matches("button") && /^Saved?$/.test(one(e.innerText))).sort((a, b) => at(a).top - at(b).top)[0];
+      if (fold) heads.push(h); out.rows.push({ inner, text: one(W.map(x => own(x.e)).join(" ")), colour: css(w.e).color, left: px(w.r.left), end: px(end), top: px(g.mid), size: css(w.e).fontSize, fold, open: fold ? (h.getAttribute("aria-expanded") ?? String(!!h.closest("details")?.open)) : null,
+        mark: left ? { left: px(at(left).left), right: px(at(left).right), x: px((at(left).left + at(left).right) / 2), says: left.getAttribute("aria-label") || left.title || one(left.textContent) } : null, arrows, links: links.map(a => ({ text: one(a.innerText), href: a.getAttribute("href") || "", right: px(at(a).right) })) }); } }
+  out.refusals = all.filter(e => own(e) === ${N(NOT)}).length; const no = all.find(e => own(e) === ${N(NOT)}), save = all.filter(e => e.matches("button") && /^Saved?$/.test(one(e.innerText))).sort((a, b) => at(a).top - at(b).top)[0];
   if (no) { const g = document.createRange(); g.selectNodeContents(no); const r = g.getBoundingClientRect(), s = save && at(save); out.refusal = { left: px(r.left), right: px(r.right), top: px(r.top), bottom: px(r.bottom), colour: css(no).color, cut: no.scrollWidth > no.clientWidth + 1 && no.clientWidth > 0, save: s ? { left: px(s.left), top: px(s.top), bottom: px(s.bottom) } : null }; }
   return out; })()`); };
+/** What the browser draws through ::before, ::after and ::marker of a row's head, measured as it is SEEN: two pictures, with them and without. They are hidden and not taken away, so that the words don't move. */
+export async function drawn(p, sel) {
+  const back = await p.evaluate(`(() => { const e = document.querySelector(${N(sel)}), L = []; for (let x = e; x; x = x.parentElement) L.push([x, x.scrollTop, x.scrollLeft]); window.__t342scroll = L; const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) { e.scrollIntoView({ block: "center" }); return true; } return false; })()`);
+  try {
+    const box = await p.evaluate(`(() => { const r = document.querySelector(${N(sel)}).getBoundingClientRect(), x = Math.max(0, Math.floor(r.left)), y = Math.max(0, Math.floor(r.top)); return { x, y, width: Math.min(innerWidth, Math.ceil(r.right)) - x, height: Math.min(innerHeight, Math.ceil(r.bottom)) - y }; })()`);
+    const still = await p.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; }" }), one = await p.screenshot({ clip: box });
+    const hide = await p.addStyleTag({ content: `${sel}::before, ${sel}::after, ${sel} *::before, ${sel} *::after { visibility: hidden !important; } ${sel}::marker, ${sel} *::marker { color: transparent !important; } ${sel}::-webkit-details-marker { visibility: hidden !important; }` }), two = await p.screenshot({ clip: box });
+    await hide.evaluate(e => e.remove()); await still.evaluate(e => e.remove());
+    const page = await p.context().newPage();
+    try { const L = await page.evaluate(async ([a, b]) => { const get = async s => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height); };
+        const A = await get(a), B = await get(b), hit = []; for (let x = 0; x < A.width; x++) { let on = false; for (let y = 0; y < A.height && !on; y++) { const o = (y * A.width + x) * 4; on = [0, 1, 2].some(k => Math.abs(A.data[o + k] - B.data[o + k]) > 24); } if (on) hit.push(x); }
+        const out = []; for (const x of hit) { const l = out[out.length - 1]; l && x - l[1] <= 5 ? l[1] = x : out.push([x, x]); } return { w: A.width, out }; }, [one.toString("base64"), two.toString("base64")]);
+      const k = box.width / L.w; return L.out.map(([l, r]) => ({ left: Math.round((box.x + l * k) * 10) / 10, right: Math.round((box.x + (r + 1) * k) * 10) / 10, drawn: true }));
+    } finally { await page.close(); await p.bringToFront(); }
+  } finally { if (back) await p.evaluate("for (const [e, t, l] of window.__t342scroll) { e.scrollTop = t; e.scrollLeft = l; }"); }
+}
+export const read = async p => { const v = await readRows(p); for (const [i, r] of v.rows.entries()) if (r.fold) r.arrows.push(...(await drawn(p, `[data-t342-fold="${i}"]`)).filter(a => !r.mark || a.right <= r.mark.left || a.left >= r.mark.right)); return v; };
 export const pressCheck = async p => { await p.locator("button, a, summary, [role=button]").filter({ visible: true, hasText: /^\s*(Open check ›|Close check)\s*$/ }).last().click(); await settle(p); };
 export const foldHead = (p, text) => p.locator("summary, [aria-expanded]").filter({ visible: true, hasText: text }).last();
 
@@ -53,16 +70,62 @@ export async function publish(t) { await t.r.reload(); await toSites(t.p); const
 
 /* ---------- the rules of the page ---------- */
 /** Marks in one column, a warning in its colour, the arrow at the end where 'Fix ›' ends. `warnings`: the texts that are warnings. */
-export function rowFaults(v, isWarning) {
-  const out = [], f = (rule, says) => out.push({ rule, says }), marks = v.rows.filter(r => r.mark), col = marks[0]?.mark.x, fix = v.rows.flatMap(r => r.links).map(l => l.right), end = fix.length ? Math.max(...fix) : v.toggle?.right;
-  for (const r of v.rows) { if (!r.mark) f("Look", `${N(r.text)} has no mark`); else if (Math.abs(r.mark.x - col) > 1) f("Look", `the mark of ${N(r.text)} at ${r.mark.x} instead of ${col}`);
-    if (isWarning(r) && r.colour !== WARN) f("Look", `${N(r.text)} is a warning in ${r.colour} instead of ${WARN}`);
-    if (Math.abs(r.left - v.rows[0].left) > 1) f("Look", `the words of ${N(r.text)} start at ${r.left} instead of ${v.rows[0].left}`);
-    if (r.fold) { if (r.arrows.length !== 1) f("Controls", `${N(r.text)} has ${r.arrows.length} arrows`); const a = r.arrows[0]; if (a && (a.left < r.end || Math.abs(a.right - end) > 8)) f("Controls", `the arrow of ${N(r.text)} ends at ${a.right} instead of at the end of the row, ${end}`); } }
+export function rowFaults(v, isWarning, known) {
+  const out = [], f = (rule, says) => out.push({ rule, says }), fix = v.rows.flatMap(r => r.links).map(l => l.right), end = fix.length ? Math.max(...fix) : v.toggle?.right, first = v.rows.find(r => !r.inner && r.mark)?.mark.x;
+  // Decision 15: the rows of one level have one column; the rows inside an opened fold stand indented, in a column of their own.
+  for (const L of [v.rows.filter(r => !r.inner), v.rows.filter(r => r.inner)]) { const col = L.find(r => r.mark)?.mark.x;
+    if (L[0]?.inner && first !== undefined && col <= first) f("Look", `the rows inside the fold aren't indented: their mark at ${col}, the others at ${first}`);
+    for (const r of L) { if (!r.mark) f("Look", `${N(r.text)} has no mark`); else if (Math.abs(r.mark.x - col) > 1) f("Look", `the mark of ${N(r.text)} at ${r.mark.x} instead of ${col}`);
+      if (isWarning(r) && r.colour !== WARN) f("Look", `${N(r.text)} is a warning in ${r.colour} instead of ${WARN}`);
+      if (Math.abs(r.left - L[0].left) > 1) f("Look", `the words of ${N(r.text)} start at ${r.left} instead of ${L[0].left}`);
+      if (known && !r.inner && !known(r)) f("Minimal", `${N(r.text)} is more than the findings`);
+      if (r.fold) { if (r.arrows.length !== 1) f("Controls", `${N(r.text)} has ${r.arrows.length} arrows`); const a = r.arrows[0]; if (a && (a.left < r.end || Math.abs(a.right - end) > 8)) f("Controls", `the arrow of ${N(r.text)} ends at ${a.right} instead of at the end of the row, ${end}`); } } }
   if (v.state && /warning/.test(v.state.text) && v.state.colour !== WARN) f("Look", `${N(v.state.text)} in ${v.state.colour} instead of ${WARN}`);
-  if (v.wide > 1) f("Phone and computer", `the page is ${v.wide} px wider than the window`); if (!v.toggle) f("Controls", "no link of the check"); else if (v.rows.length && v.toggle.text !== CLOSES) f("Words", `the open check says ${N(v.toggle.text)} instead of ${N(CLOSES)}`);
+  if (v.wide > 1) f("Phone and computer", `the page is ${v.wide} px wider than the window`); if (v.toggles > 1) f("One place", `the link of the check stands there ${v.toggles} times`);
+  if (!v.toggle) f("Controls", "no link of the check"); else if (v.rows.length && v.toggle.text !== CLOSES) f("Words", `the open check says ${N(v.toggle.text)} instead of ${N(CLOSES)}`);
   return out;
 }
-export function refusalFaults(v, width) { const r = v.refusal, out = [], f = (rule, says) => out.push({ rule, says }); if (!r || !r.save) { f("Clear", `${N(NOT)} or the Save on top isn't there`); return out; }
+export function refusalFaults(v, width) { const r = v.refusal, out = [], f = (rule, says) => out.push({ rule, says }); if (!r || !r.save) { f("Clear", `${N(NOT)} or the Save on top isn't there`); return out; } if (v.refusals > 1) f("One place", `${N(NOT)} stands there ${v.refusals} times`);
   const beside = r.top < r.save.bottom && r.bottom > r.save.top; if (width >= 1280 ? !beside || r.right > r.save.left : beside) f("Look", `the refusal at ${r.top}–${r.bottom}, Save at ${r.save.top}–${r.save.bottom}: ${width >= 1280 ? "not beside it" : "not in a row of its own"}`);
   if (r.cut || r.right > width) f("Phone and computer", "the refusal is cut"); if (r.colour !== RED) f("Look", "the refusal in " + r.colour); return out; }
+
+/* ---------- 'Fix ›' of the auction's row ---------- */
+export const auctionRow = v => v.rows.find(r => /auction/i.test(r.text));
+export async function pressFix(p, row) {
+  const at = p.locator("a, button").filter({ visible: true, hasText: /^\s*Fix ›\s*$/ }), i = await at.evaluateAll((L, y) => L.findIndex(e => { const r = e.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - y) < 8; }), row.top);
+  if (i < 0) throw new Error("no 'Fix ›' at the height of the row"); await at.nth(i).click();
+}
+const BOX = id => `(() => { const e = document.querySelector("#lg-auction-id"), one = t => (t || "").replace(/\\s+/g, " ").trim(), a = document.activeElement, names = [location.href];
+  const open = [...document.querySelectorAll("details[open] > summary, [aria-expanded=true], [aria-selected=true], [aria-pressed=true], dialog[open], [role=dialog]")].filter(x => x.checkVisibility()).map(x => one(x.getAttribute("aria-label") || x.innerText).slice(0, 24)).slice(0, 12), out = { keyboard: a ? a.tagName.toLowerCase() + (a.id ? "#" + a.id : "") + " " + one(a.getAttribute("aria-label") || a.innerText).slice(0, 24) : "", open, url: location.pathname + location.search };
+  if (!e) return { ...out, box: null }; const r = e.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); let gone = ""; for (let x = e; x && !gone; x = x.parentElement) if (getComputedStyle(x).display === "none" || x.matches("details:not([open])")) gone = x.tagName.toLowerCase() + "#" + x.id + "." + String(x.className).slice(0, 30);
+  for (let x = e; x; x = x.parentElement) for (const y of x.attributes) names.push(y.value); for (const x of document.querySelectorAll("select, input")) names.push(x.value);
+  return { ...out, box: [r.left, r.top, r.right, r.bottom].map(Math.round), closed: gone, over: top ? top.tagName.toLowerCase() + "#" + top.id : "", focus: e === a, sight: e.checkVisibility() && r.width > 1 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && (e.contains(top) || !!top?.closest("label")?.contains(e)), version: names.some(x => x.includes(${N(id)})) }; })()`;
+/** Looks after 0.3, 1 and 5 seconds (earlier if everything is right) and prints what it saw each time. */
+export async function landed(t, label, v) {
+  const from = Date.now(), saw = []; let s; for (const ms of [300, 1000, 2000, 3000, 5000]) { await t.p.waitForTimeout(Math.max(0, from + ms - Date.now())); s = await t.p.evaluate(BOX(v.public_id)); if (ms !== 2000 && ms !== 3000) saw.push(`${ms} ms: ${N(s)}`); if (s.box && s.sight && s.focus && s.version) break; }
+  const miss = []; if (!s.box) miss.push("there is no box Auction"); else { if (!s.sight) miss.push("the box Auction isn't in sight"); if (!s.focus) miss.push("the keyboard isn't in the box Auction"); if (!s.version) miss.push(`nothing says that it is ${v.public_id}`); }
+  for (const x of saw) process.stdout.write(`T342 | ${t.screen} | ${t.name} ${t.width} | ${label} | after ${x}\n`.slice(0, 1100)); step(t, label, `the box Auction of ${v.name}, version ${v.label}, in sight, the keyboard in it`, s, miss); return !miss.length;
+}
+/** A second funnel of the same quote, stored through the set-up's own send; its version is the broken one. */
+export async function secondFunnel(t) { const { kit, id } = t.r.w; const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: "Second way" }), db = kit.database; db.exec("PRAGMA foreign_keys = OFF"); const v = versions(t).find(x => x.public_id === f.variants[0].public_id); if (!v) throw new Error("SET-UP: the second funnel isn't stored"); db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v; }
+export const mend = (t, v) => t.r.w.kit.database.prepare("UPDATE leadgen_funnel_variants SET auction_id = ? WHERE id = ?").run(v.auction_id, v.id);
+/** Presses West's Save once more, without a reload. */
+export async function again(t) { await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }); return t.r.stored("West").on; }
+const TYPED = "123456789012345";
+/** Types into a settings box near Auction; which one is printed. Nothing is saved. */
+export async function type(t) {
+  const id = await t.p.evaluate(`["lg-funnel-meta-pixel", "lg-lander-headline", "lg-lander-sub"].find(i => { const e = document.getElementById(i); return e && e.checkVisibility() && !e.disabled; }) || ""`); if (!id) throw new Error("SET-UP: no settings box to type in; there are " + N(await t.p.evaluate(`[...document.querySelectorAll("input, select, textarea")].filter(e => e.checkVisibility()).map(e => e.id).slice(0, 30)`)));
+  await t.p.locator("#" + id).fill(TYPED); step(t, "typed, not saved", TYPED, id, []);
+}
+/** Nothing typed is lost: it stands in a box, or it is stored, or the page asks before it leaves (then 'stay' is pressed and it stands there). */
+export async function keptTyped(t, label, asked) {
+  const p = t.p; await p.waitForTimeout(1000); const here = () => p.evaluate(`[...document.querySelectorAll("input, textarea")].some(e => e.value === "${TYPED}")`), db = t.r.w.kit.database;
+  const at = await here(), stored = ["leadgen_funnels", "leadgen_funnel_variants"].some(x => N(db.prepare("SELECT * FROM " + x).all()).includes(TYPED)), question = await p.evaluate(`[...document.querySelectorAll("dialog[open], [role=dialog], [role=alertdialog]")].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\\s+/g, " ").slice(0, 160)).find(x => /unsaved|discard|leave|not saved/i.test(x)) || ""`), more = t.r.questions.length - asked;
+  let bad = []; if (question && !at) { await p.keyboard.press("Escape"); await p.waitForTimeout(500); if (!await here()) bad.push("after 'stay' the typed value is gone"); } else if (!at && !stored && more < 1) bad.push("what was typed is gone, and nothing asked");
+  step(t, label, "what was typed stands there, is stored, or the page asks first", { inTheBox: at, stored, question, asked: t.r.questions.slice(asked).map(String) }, bad); return !!question || more > 0;
+}
+/** The refusal at the width of now: once, whole words, nothing over it, no sideways scrolling. */
+export const refusalNow = p => p.evaluate(`(() => { const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim(), all = [...document.querySelectorAll("body *")].filter(e => !e.closest("script, style, option") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })), L = all.filter(e => own(e) === ${N(NOT)}), bad = []; if (L.length !== 1) return ["it stands there " + L.length + " times"];
+  const e = L[0], n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()), g = document.createRange(), R = []; for (const m of n.data.matchAll(/\\S+/g)) { g.setStart(n, m.index); g.setEnd(n, m.index + m[0].length); const r = [...g.getClientRects()].filter(r => r.width > 0); if (r.length !== 1) bad.push(m[0] + " is broken in two"); for (const x of r) { R.push(x); if (x.left < 0 || x.right > innerWidth + 0.5) bad.push(m[0] + " stands past the edge"); const o = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); if (o && o !== e && !e.contains(o) && !o.contains(e)) bad.push(m[0] + " lies under " + (own(o).slice(0, 30) || o.tagName)); } }
+  for (const o of all) { if (o === e || o.contains(e) || e.contains(o) || !(own(o) || o.matches("input, select, button"))) continue; let r; if (own(o)) { g.selectNodeContents(o); r = g.getBoundingClientRect(); } else r = o.getBoundingClientRect(); const c = o.getBoundingClientRect(), right = Math.min(r.right, c.right), left = Math.max(r.left, c.left); if (R.some(x => Math.min(x.right, right) - Math.max(x.left, left) > 1 && Math.min(x.bottom, r.bottom) - Math.max(x.top, r.top) > 2)) bad.push("it lies over " + (own(o).slice(0, 30) || o.tagName)); }
+  if (document.documentElement.scrollWidth > innerWidth + 1) bad.push("the page scrolls sideways: " + document.documentElement.scrollWidth + " of " + innerWidth); return [...new Set(bad)]; })()`);

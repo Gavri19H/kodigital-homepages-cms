@@ -5,7 +5,8 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { settle } from "./helpers/dyn-t249";
 import { LANDER, answer } from "./helpers/dyn-t272-kinds";
 import { LONG, readBar, rename } from "./helpers/dyn-t284";
-import { CLOSES, INK, OPENS, RED, TODAY, broken, errors, foldHead, launch, pressCheck, publish, read, refusalFaults, rowFaults, step, warned } from "./helpers/dyn-t342-a-launch";
+import { toStatus } from "./helpers/dyn-t260";
+import { CLOSES, INK, OPENS, RED, TODAY, again, auctionRow, broken, errors, foldHead, keptTyped, landed, launch, mend, pressCheck, pressFix, publish, read, refusalFaults, refusalNow, rowFaults, secondFunnel, step, type, versions, warned } from "./helpers/dyn-t342-a-launch";
 vi.setConfig({ testTimeout: 100_000 });
 const N = JSON.stringify, says = F => F.map(f => f.says), warnings = t => { const a = answer(t.r), W = [...a.lines.filter(l => l.level === "Warning").map(l => l.text), ...a.folds.map(f => f.text)], ids = new Set(a.folds.flatMap(f => f.ids.map(i => i.text))); return r => W.includes(r.text) || ids.has(r.text); };
 
@@ -28,14 +29,35 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
     const { p } = t, on = await publish(t), a = await read(p), row = a.rows.find(r => /auction/i.test(r.text)), bad = says(refusalFaults(a, width)); if (on) bad.push("West was published"); if (!row) bad.push("no row of the auction: " + N(a.rows.map(r => r.text)));
     const names = row && (second ? new RegExp(`(version|variant)?\\s*\\b${v.label}\\b`) : new RegExp(`${v.name}|\\b(version|variant)\\s+${v.label}\\b`, "i")); if (row && (row.text === TODAY || !names.test(row.text))) bad.push(`${N(row.text)} doesn't name ${v.name}, version ${v.label}`); const fix = row?.links.filter(l => l.text === "Fix ›") ?? []; if (fix.length !== 1) bad.push(`${fix.length} times 'Fix ›' in it`);
     step(t, "Publish with a missing auction", `not published, the row names ${v.name} ${v.label}, one Fix, the refusal ${width >= 1280 ? "beside Save" : "in its own row"}`, { row, refusal: a.refusal }, bad); if (!fix.length) return;
-    const at = p.locator("a, button").filter({ visible: true, hasText: /^\s*Fix ›\s*$/ }), i = await at.evaluateAll((L, y) => L.findIndex(e => { const r = e.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - y) < 8; }), row.top); await at.nth(i).click(); await p.waitForTimeout(1500); await settle(p);
-    const s = await p.evaluate(`(() => { const e = document.querySelector("#lg-auction-id"); if (!e) return null; const r = e.getBoundingClientRect(), names = [location.href]; for (let x = e; x; x = x.parentElement) for (const a of x.attributes) names.push(a.value); for (const x of document.querySelectorAll("select, input")) names.push(x.value); return { focus: e === document.activeElement, sight: e.checkVisibility() && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), version: names.some(x => x.includes(${N(v.public_id)})), url: location.pathname + location.search }; })()`), miss = [];
-    if (!s) miss.push("there is no box Auction"); else { if (!s.sight) miss.push("the box Auction isn't in sight"); if (!s.focus) miss.push("the keyboard isn't in the box Auction"); if (!s.version) miss.push(`nothing says that it is ${v.public_id}`); } step(t, "Fix", `the box Auction of version ${v.label} in sight, the keyboard in it`, s, miss);
+    await pressFix(p, row); await landed(t, "Fix", v);
   }
+  it(`T342.3 fix funnel ${width}: the second funnel's version is broken, the first funnel is open`, () => launch("launch-errors", "fix funnel", width, async t => {
+    const v = await secondFunnel(t), on = await publish(t), a = await read(t.p), row = auctionRow(a), bad = []; if (on) bad.push("West was published"); if (!row) bad.push("no row of the auction: " + N(a.rows.map(r => r.text))); else { if (!row.text.includes(v.name) || !/version/i.test(row.text)) bad.push(`${N(row.text)} doesn't name ${v.name} and its version`); if (row.links.filter(l => l.text === "Fix ›").length !== 1) bad.push("not one 'Fix ›' in it"); }
+    step(t, "the row", `Second way, version ${v.label}: ..., one Fix`, row ?? "nothing", bad); if (row?.links.length) { await pressFix(t.p, row); await landed(t, "Fix", v); }
+  }));
+  const fixOf = async t => { const row = auctionRow(await read(t.p)), ok = !!row?.links.some(l => l.text === "Fix ›"); if (!ok) step(t, "Fix", "a 'Fix ›' in the auction's row", row ?? "no row", ["no 'Fix ›' of the auction"]); else await pressFix(t.p, row); return ok; };
+  it(`T342.3 fix unsaved same ${width}: unsaved settings of the version that 'Fix ›' names`, () => launch("launch-errors", "fix unsaved same", width, async t => {
+    const v = await broken(t, false); await publish(t); if (!await fixOf(t) || !await landed(t, "Fix", v)) return; await type(t); const asked = t.r.questions.length; await toStatus(t); await keptTyped(t, "back in Status", asked); if (!(await read(t.p)).rows.length) await pressCheck(t.p);
+    const n = t.r.questions.length; if (await fixOf(t) && !await keptTyped(t, "Fix once more", n)) await landed(t, "Fix once more, the box", v);
+  }));
+  it(`T342.3 fix unsaved other ${width}: unsaved settings of version A, 'Fix ›' names version B (decision 12)`, () => launch("launch-errors", "fix unsaved other", width, async t => {
+    const a = versions(t)[0], b = await broken(t, true); await broken(t, false); await publish(t); if (!await fixOf(t) || !await landed(t, "Fix, both are broken: the first", a)) return; await type(t); mend(t, a); const on = await again(t); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p);
+    const row = auctionRow(await read(t.p)); step(t, "refused again", "for version B alone", row?.text ?? "no row", [...on ? ["West was published"] : [], ...row && /\bB\b/.test(row.text) ? [] : ["the row doesn't name version B"]]); const n = t.r.questions.length; if (await fixOf(t) && !await keptTyped(t, "Fix, away from A", n)) await landed(t, "Fix, the box", b);
+  }));
   it(`T342.3 line 4 name ${width}: a long funnel name cut on top has its title (right already)`, () => launch("launch-check", "line 4 name", width, async t => { await rename(t.t284, LONG); await readBar(t.t284, "the long name", LONG); }));
   it(`T342.3 leave alone findings ${width}: which there are, their order and number, the finding stored before, Funnel status`, () => launch("launch-errors", "leave alone findings", width, async t => {
     await errors(t); const v = await read(t.p), a = answer(t.r), want = [...a.lines, ...a.folds].map(x => x.text), now = v.rows.map(r => r.text), bad = []; if (N(now) !== N(want)) bad.push(`the rows are ${N(now)}`); if (v.state?.text !== "Blocked · 3 errors") bad.push(`Check says ${v.state?.text}`); const old = v.rows.find(r => r.text === TODAY); if (old?.links.length) bad.push("the finding without a name has a link");
     for (const l of a.lines) { const r = v.rows.find(x => x.text === l.text), n = (l.fix ? 1 : 0) + (l.offer ? 1 : 0); if (r && r.links.length !== n) bad.push(`${N(l.text)} has ${r.links.length} links instead of ${n}`); if (l.level === "Error" && r && ![INK, RED].includes(r.colour)) bad.push(`the error ${N(l.text)} in ${r.colour}`); }
     for (const s of ["Draft", "Active", "Archived"]) if (await t.p.getByText(s, { exact: true }).filter({ visible: true }).count() < 1) bad.push(`${s} is missing in Funnel status`); if (t.r.stored("West").on) bad.push("West was published"); step(t, "every finding", "the same rows in the same order", now.map(x => x.slice(0, 20)), bad);
+  }));
+});
+
+// The six widths in one world: the window is made narrower, as a person does it. 390 and 1280 with a world of their own: 'line 3 auction' and the design cases.
+describe.skipIf(!hasSqlite)("six widths", () => {
+  for (const [kind, name] of [["short", ""], ["long", LONG]]) it(`T342.3 refusal widths ${kind}: beside or under Save, whole, once, and gone when the errors are gone`, () => launch("launch-errors", "refusal widths " + kind, 1280, async t => {
+    if (name) await rename(t.t284, name); await errors(t);
+    for (const w of [1280, 1024, 900, 768, 641, 390]) { await t.p.setViewportSize({ width: w, height: w < 800 ? 844 : 900 }); await settle(t.p); await t.p.waitForTimeout(300); const v = await read(t.p), r = v.refusal, bad = [...await refusalNow(t.p)];
+      if (r?.save) { const beside = r.top < r.save.bottom && r.bottom > r.save.top; if (w === 1280 && kind === "short" && (!beside || r.right > r.save.left + 0.5)) bad.push("it doesn't stand beside Save"); if (w === 390 && beside) bad.push("it has no row of its own"); if (!beside && r.top < r.save.bottom - 0.5) bad.push("it stands above Save"); if (r.colour !== RED) bad.push("it stands there in " + r.colour); } else bad.push("the refusal or Save isn't there"); step(t, `${w} px`, w === 1280 && kind === "short" ? "beside Save, whole, once" : "beside Save or in its own row under it, whole, once", r ?? "nothing", bad); }
+    await t.p.setViewportSize({ width: 1280, height: 900 }); await settle(t.p); const on = await again(t); await settle(t.p); await t.p.waitForTimeout(500); const v = await read(t.p); step(t, "the errors are gone, Save", "West is stored, no refusal", { on, refusals: v.refusals }, [...on ? [] : ["SET-UP: West isn't stored"], ...v.refusals ? ["the refusal still stands there"] : []]);
   }));
 });
