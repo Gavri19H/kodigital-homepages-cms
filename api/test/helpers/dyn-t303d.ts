@@ -109,7 +109,7 @@ export async function shoot(l: Lead, screen: string): Promise<string[]> {
 // ---- the eight rules that speak
 export async function measure(l: Lead, want: Want, tell = ""): Promise<Finding[]> {
   await calm(l);
-  const phone = l.width < 900, wanted = phone ? [...FOUR, ...FOUR.includes(want.tab) ? [] : [want.tab]] : NINE, entries = phone ? [...NINE.filter(n => !FOUR.includes(n)), ...ACTIONS] : ACTIONS;
+  const phone = l.width <= 900, wanted = phone ? [...FOUR, ...FOUR.includes(want.tab) ? [] : [want.tab]] : NINE, entries = phone ? [...NINE.filter(n => !FOUR.includes(n)), ...ACTIONS] : ACTIONS;
   const seen = await l.page.evaluate(`(() => { ${tools([want.name, ...want.names])}
     const W=${q(want)}, WANTED=${q(wanted)}, ENTRIES=${q(entries)}, phone=${phone}, found=[], facts=[], r1=v=>Math.round(v*10)/10;
     const say=(rule,says)=>{ if (!found.some(o=>o.rule===rule && o.says===says)) found.push({rule,says}); };
@@ -142,7 +142,7 @@ export async function measure(l: Lead, want: Want, tell = ""): Promise<Finding[]
       else if (clear(s.backgroundColor) || spread(c)>40 || spread(s.backgroundColor)>40) say('Look','the state '+t+' is '+c+' on '+s.backgroundColor+' instead of grey'); }
     if (dot) { const r=rect(dot), s=css(dot); if (off(r.width,6,.5) || off(r.height,6,.5)) say('Look','the dot is '+r1(r.width)+' x '+r1(r.height)+' instead of 6 x 6'); if (s.backgroundColor!=='rgb(196, 122, 0)') say('Look','the dot is '+s.backgroundColor+' instead of #C47A00'); if (parseFloat(s.borderTopLeftRadius)<3) say('Look','the dot is not round'); if (dot.title!=='Unsaved changes') say('Clear','the dot has the title '+(dot.title||'nothing')+' instead of Unsaved changes'); }
     if (save) { const s=css(save); look(save,'Save','11.5/600'); if (px(s.borderTopLeftRadius)!==7) say('Look','Save with corners of '+s.borderTopLeftRadius+' instead of 7'); if (s.backgroundColor!=='rgb(27, 58, 92)') say('Look','Save is '+s.backgroundColor+' instead of #1B3A5C'); if (s.color!=='rgb(255, 255, 255)') say('Look','the word Save is '+s.color+' instead of white'); if (W.dot && parseFloat(s.opacity)<1) say('Look','Save is pale ('+s.opacity+') although a change is not saved'); facts.push('Save '+r1(rect(save).height)+' high, opacity '+s.opacity); }
-    if (back) { const s=css(back); if (s.backgroundColor!=='rgb(234, 240, 246)') say('Look','‹ stands on '+s.backgroundColor+' instead of #EAF0F6'); if (px(s.borderTopLeftRadius)!==7) say('Look','‹ with corners of '+s.borderTopLeftRadius+' instead of 7'); if (off(rect(back).height,22,2)) say('Look','‹ is '+r1(rect(back).height)+' px high, 22 in the product offer'); if (text(back)!=='‹') say('Words','‹ reads '+text(back)+' instead of only the sign'); if (back.title!=='Offers') say('Clear','‹ has the title '+(back.title||'nothing')+' instead of Offers'); }
+    if (back) { const s=css(back); if (s.backgroundColor!=='rgb(234, 240, 246)') say('Look','‹ stands on '+s.backgroundColor+' instead of #EAF0F6'); if (px(s.borderTopLeftRadius)!==6) say('Look','‹ with corners of '+s.borderTopLeftRadius+' instead of 6'); if (off(rect(back).height,22,2)) say('Look','‹ is '+r1(rect(back).height)+' px high, 22 in the product offer'); if (text(back)!=='‹') say('Words','‹ reads '+text(back)+' instead of only the sign'); if (back.title!=='Offers') say('Clear','‹ has the title '+(back.title||'nothing')+' instead of Offers'); }
     { const s=css(opener); look(opener,'Offer ⋯','11.5/600'); if (px(s.borderTopLeftRadius)!==7) say('Look','Offer ⋯ with corners of '+s.borderTopLeftRadius+' instead of 7'); const now=[s.backgroundColor,s.color,s.borderTopColor].join(' ');
       facts.push('Offer ⋯ '+now+', '+r1(rect(opener).height)+' high'); if (!W.open) window.__t303Rest=now; else if (window.__t303Rest===now) say('Clear','Offer ⋯ looks the same with its menu open as closed: '+now); }
     // ---- the tabs
@@ -208,6 +208,7 @@ export const AT_REST: Fault[] = [
   ["Controls", "'Offer ⋯' navy like Save", /^the head has 2 navy buttons/, "hard(opener,{'background-color':'#1B3A5C'})"],
   ["Look", "the name in 17 px", /^the name in 17\/\d+ instead of 13\/700/, "hard(need(title,'the name'),{'font-size':'17px'})"],
   ["Look", "the state in magenta", /^the state \w+ is rgb\(255, 0, 255\)/, "hard(need(word,'the state'),{color:'#ff00ff'})"],
+  ["Look", "‹ with corners of 12 px", /^‹ with corners of 12px instead of 6/, "hard(need(back,'‹'),{'border-radius':'12px'})"],
   ["Minimal", "the head 30 px higher", /^the head is 7\d(\.\d)? px high/, "const h=rect(need(zone,'head')).height+30; hard(zone,{'box-sizing':'border-box',height:h+'px','min-height':h+'px','max-height':'none'})"],
   ["Clear", "‹ without its title", /^‹ has the title Go instead of Offers/, "attr(need(back,'‹'),'title','Go')"],
   ["Phone and computer", "the last tab on a second row", /^the tabs stand on 2 rows/, "hard(need(tabs[tabs.length-1],'a tab'),{position:'relative',top:'28px'})"],

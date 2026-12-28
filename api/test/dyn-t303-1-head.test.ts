@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
-import { answers, dot, gone, line, pressAndHear, stands } from "./helpers/dyn-t303-pieces";
-import { choice, closed, closeMenu, entry, filled, FIVE, FOUR, headFaults, LONG, menuFaults, nameBox, NINE, offerPath, open, openMenu, opener, placeFaults, plant, q, read, saveAt, say, SHORT, step, stored, tabAt, tabFaults, until, whole } from "./helpers/dyn-t303";
+import { answers, dot, gone, line, pressAndHear } from "./helpers/dyn-t303-pieces";
+import { broken, choice, closed, closeMenu, entry, filled, FIVE, FOUR, headFaults, LONG, menuFaults, nameBox, NINE, offerPath, open, openMenu, opener, placeFaults, plant, pressEntry, pressTab, q, read, saveAt, say, SHORT, step, stored, tabFaults, until, whole } from "./helpers/dyn-t303";
 
 // T303: the head, the tabs and the menu 'Offer ⋯' of a saved lead offer. One case per After line, then what the decisions add.
 let s: Stage;
@@ -25,7 +25,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await step(bad, "the head", measure);
     await step(bad, "seen whole", async () => { const r = await read(p); return whole(p, r.head); });
     bad.push(...await plant(p, "T303.1 After 1", "lead-offer-partner", measure, "hard(save,{position:'relative',top:'-9px'})", /^not in one row with Save/));
-    for (const tab of ["Card", "Test"]) await step(bad, `the head on ${tab}`, async () => { await read(p); await tabAt(p, tab).click(); return measure(); });
+    for (const tab of ["Card", "Test"]) await step(bad, `the head on ${tab}`, async () => { await pressTab(p, tab); return measure(); });
     await step(bad, "‹ leads to the list", async () => { await p.locator("button:visible, a:visible").filter({ hasText: /^\s*‹\s*$/ }).first().click();
       await p.waitForURL(u => u.pathname === "/admin/leadgen/offers"); await p.getByText(SHORT).filter({ visible: true }).first().waitFor(); });
     return p;
@@ -36,12 +36,12 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await step(bad, "the tabs", () => measure());
     await step(bad, "seen whole", async () => whole(p, (await read(p)).tabs));
     bad.push(...await plant(p, "T303.1 After 2", "lead-offer-partner", () => measure(), "hard(inTabs('Test'),{position:'relative',top:'30px'})", /^the tabs stand on 2 rows/));
-    for (const name of [...width === 390 ? FOUR : NINE].reverse()) await step(bad, `${name} pressed`, async () => { const before = (await read(p)).under; await tabAt(p, name).click();
+    for (const name of [...width === 390 ? FOUR : NINE].reverse()) await step(bad, `${name} pressed`, async () => { const before = (await read(p)).under; await pressTab(p, name);
       const r = await until(p, r => r.under !== before, 2500); return [...tabFaults(r, name), ...r.under === before ? ["what stands under the tabs stays the same"] : []]; });
     if (width === 390) {
-      await step(bad, "Used by beside the four", async () => { await openMenu(p); await entry(p, "Used by").click(); await closed(p); return measure("Used by", "Used by"); });
-      await step(bad, "Card opened, Used by goes", async () => { await tabAt(p, "Card").click(); return measure("Card"); });
-      await step(bad, "after a reload", async () => { await openMenu(p); await entry(p, "Reports").click(); await closed(p); await p.reload(); await saveAt(p).waitFor(); const r = await read(p), on = r.tabs.find(t => t.on)?.text ?? "";
+      await step(bad, "Used by beside the four", async () => { await openMenu(p); await pressEntry(p, "Used by"); await closed(p); return measure("Used by", "Used by"); });
+      await step(bad, "Card opened, Used by goes", async () => { await pressTab(p, "Card"); return measure("Card"); });
+      await step(bad, "after a reload", async () => { await openMenu(p); await pressEntry(p, "Reports"); await closed(p); await p.reload(); await saveAt(p).waitFor(); const r = await read(p), on = r.tabs.find(t => t.on)?.text ?? "";
         return tabFaults(r, on, FOUR.includes(on) ? "" : on); });
     }
     return p;
@@ -56,6 +56,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await step(bad, "seen whole", async () => { const r = await read(p); return [...await whole(p, r.head), ...r.wide > width + 1 ? [`the page is ${r.wide} px wide`] : []]; });
     // where the state isn't shown yet, there is nothing to plant on: the case is red for that already
     if ((await read(p)).head.some(i => i.text === "Active")) bad.push(...await plant(p, "T303.1 After 3", "lead-offer-changed", measure, "reword(things(common(save,card)).find(e=>words(e)==='Active'&&Math.abs(rect(e).top-rect(save).top)<20),'Paused')", /^the head reads .*"Paused"/));
+    if ((await read(p)).head.some(i => i.text === "DOT")) bad.push(...await plant(p, "T303.1 After 3", "lead-offer-changed", measure, "hard(all.find(e=>isDot(e)&&Math.abs(rect(e).top-rect(save).top)<20),{display:'none'})", /^the head reads \["‹","Winter[^"]*","Active"/));
     await step(bad, "nothing stored yet", async () => same(await stored(s, id), { name: SHORT, status: "active" }, "stored"));
     await step(bad, "an emptied name", async () => { await nameBox(p).fill(""); await until(p, r => r.head.some(i => i.text === SHORT), 1000); return headFaults(await read(p), { ...changed, name: SHORT }); });
     await step(bad, "put back by hand", async () => { await nameBox(p).fill(SHORT); await choice(p, "Active").click(); return [...heard(await dot(p, false)), ...headFaults(await read(p), rest)]; });
@@ -85,12 +86,11 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     return p;
   });
 
-  row("T303.1 a lost answer", async bad => {
-    let a!: Awaited<ReturnType<typeof answers>>; const { p, id } = await open(s, width, { before: async (p, id) => { a = await answers(s, p, mine(id)); } });
-    await change(p); a.way = "lost";
-    await step(bad, "after the lost answer", async () => { await saveAt(p).click(); const r = await until(p, r => r.said.length > 0, 9000); say("SAID.md", `lost ${width} | ${q(r.said)}`);
-      return [...r.said.length && !r.said.includes("Saved.") ? [] : [`the page says ${q(r.said)}`], ...same(await nameBox(p).inputValue(), LONG, "the box Offer name"), ...r.head.some(i => i.text === LONG) ? [] : [`the head reads ${q(r.head.map(i => i.text))}`], ...heard(await dot(p, true))]; });
-    await step(bad, "saved again", async () => [...heard(await pressAndHear(p, saveAt(p), mine(id), line(p, "Saved."))), ...heard(await dot(p, false)), ...headFaults(await read(p), { name: LONG, dot: false, state: "Paused" })]);
+  row("T303.1 a broken request", async bad => {
+    const { p, id } = await open(s, width), words = "Could not save: Failed to fetch"; await change(p); const wire = await broken(p, mine(id));
+    await step(bad, "after the broken request", async () => { await saveAt(p).click(); const r = await until(p, r => r.said.length > 0, 9000); say("SAID.md", `broken ${width} | ${q(r.said)}`);
+      return [...same(wire.cut, 1, "broken writes"), ...same(r.said, [words], "the page says"), ...same(await nameBox(p).inputValue(), LONG, "the box Offer name"), ...heard(await dot(p, true)), ...headFaults(await read(p), changed), ...same(await stored(s, id), { name: SHORT, status: "active" }, "stored")]; });
+    await step(bad, "saved again", async () => [...heard(await pressAndHear(p, saveAt(p), mine(id), line(p, "Saved."))), ...heard(await dot(p, false)), ...headFaults(await read(p), { name: LONG, dot: false, state: "Paused" }), ...heard(await gone(line(p, words))), ...same(await stored(s, id), { name: LONG, status: "paused" }, "stored")]);
     return p;
   });
 
@@ -98,15 +98,17 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     let a!: Awaited<ReturnType<typeof answers>>; const { p, id } = await open(s, width, { before: async (p, id) => { a = await answers(s, p, mine(id)); } });
     await change(p); a.way = "late"; const box = (await saveAt(p).boundingBox())!, press = () => p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await step(bad, "while it runs", async () => { await press(); for (const end = Date.now() + 5000; !a.asked.length && Date.now() < end;) await p.waitForTimeout(40); await press(); await p.waitForTimeout(700);
-      const state = await p.evaluate(`[...document.querySelectorAll('body *')].filter(e => e.checkVisibility() && !e.children.length && Math.abs(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - ${box.y + box.height / 2}) < 6).map(e => e.innerText.trim())`) as string[];
+      const state = await p.evaluate(`[...document.querySelectorAll('body *')].filter(e => e.checkVisibility() && !e.children.length && Math.abs(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - ${box.y + box.height / 2}) < 6).map(e => (e.innerText || '').trim())`) as string[];
       return [...same(a.asked.length, 1, "writes"), ...state.includes("Active") ? [] : [`the head doesn't say Active before the answer: ${q(state)}`]]; });
-    await step(bad, "after the answer", async () => { a.release(); const said = await stands(line(p, "Saved.")); return [...heard(said), ...same(a.asked.length, 1, "writes"), ...headFaults(await read(p), { name: LONG, dot: false, state: "Paused" })]; });
+    // which line the page says after it isn't asked, only told; a second write held back by the first would come in the wait
+    await step(bad, "after the answer", async () => { a.release(); await p.waitForTimeout(1500); const want = { name: LONG, dot: false, state: "Paused" }, r = await until(p, r => !headFaults(r, want).length, 6000); say("SAID.md", `second press ${width} | ${q(r.said)}`);
+      return [...same(a.asked.map(w => w.status), [200], "writes"), ...same(await stored(s, id), { name: LONG, status: "paused" }, "stored"), ...heard(await dot(p, false)), ...r.said.filter(t => /could not/i.test(t)).map(t => `the page says ${t}`), ...headFaults(r, want).map(f => `${f}, while the page says ${q(r.said)}`)]; });
     return p;
   });
 
   row("T303.1 the widths between", async bad => {
     const { p } = await open(s, width);
-    for (const wide of width === 390 ? [360, 600, 760] : [820, 910, 1030, 1100]) await step(bad, `${wide} px`, async () => { await p.setViewportSize({ width: wide, height: 900 }); const r = await read(p); say("SAID.md", `${wide} px | the CMS shows its ${r.phone ? "phone" : "computer"} layout`);
+    for (const wide of width === 390 ? [360, 600, 760] : [820, 900, 901, 1030]) await step(bad, `${wide} px`, async () => { await p.setViewportSize({ width: wide, height: 900 }); const r = await until(p, r => !tabFaults(r, "Partner").length, 1500); say("SAID.md", `${wide} px | asked ${r.phone ? "four tabs" : "all nine"}, seen ${r.tabs.length}`);
       const found = [...headFaults(r, rest), ...tabFaults(r, "Partner")]; const m = await openMenu(p); found.push(...menuFaults(m, SHORT)); await closeMenu(p); return found; });
     return p;
   });
@@ -130,8 +132,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   row("T303.2 After 4 a press closes the menu and opens the tab", async bad => {
     const { p } = await open(s, width);
     for (const name of FIVE) await step(bad, name, async () => {
-      await tabAt(p, "Card").click(); const before = await until(p, r => !!r.tabs.find(t => t.text === "Card")?.on, 1500); if (width === 390) { await openMenu(p); await entry(p, name).click(); } else await tabAt(p, name).click();
-      const shut = await closed(p), r = await until(p, r => r.under !== before.under, 3000); return [...shut, ...tabFaults(r, name, name), ...r.under === before.under ? ["what stands under the tabs stays the same"] : []]; });
+      await pressTab(p, "Card"); const before = await until(p, r => !tabFaults(r, "Card").length, 1500); if (width === 390) { await openMenu(p); await pressEntry(p, name); } else await pressTab(p, name);
+      const shut = await closed(p), r = await until(p, r => r.under !== before.under, 3000); return [...tabFaults(before, "Card").map(f => `Card pressed first: ${f}`), ...shut, ...tabFaults(r, name, name), ...r.under === before.under ? ["what stands under the tabs stays the same"] : []]; });
     await read(p); const last = (await read(p)).tabs.find(t => t.on)?.text ?? "Partner", extra = FOUR.includes(last) ? "" : last;
     bad.push(...await plant(p, "T303.2 After 4", "lead-offer-tab", async () => tabFaults(await read(p), last, extra), `hard(press.find(e=>area('tabs').contains(e)&&e.getAttribute('aria-selected')==='true'),{background:'transparent'})`, /^chosen looks \[\]/));
     return p;
