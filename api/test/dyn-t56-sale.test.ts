@@ -116,9 +116,7 @@ describe.sequential("T56.2 moving the funnel pixel", () => {
       expect(move.keyWrites).toBe(1);
       expect(cancel.questions).toEqual([{ text: expect.any(String), sent: 0 }]);
       const question = cancel.questions[0]!.text;
-      expect(question).toMatch(/facebook/i);
-      expect(question).toMatch(/funnel.*pixel|pixel.*funnel/is);
-      expect(question).toMatch(/mov|switch|transfer|instead|take over|hand over/i);
+      expect(question).toBe("Cancel leaves your changes unsaved. OK saves with the funnel’s Facebook pixel switched off.");
     });
 
     it("3 Cancel sends no connection save and keeps the draft", async () => {
