@@ -4805,7 +4805,7 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
     if (copying[pub]) { return; }
     copying[pub] = true;
     (!before ? sendCopy(rule, variant) : readFirst().then(function (items) {
-      if (!items || variant !== currentVariantPub) { return; }
+      if (!items) { return sendCopy(rule, variant); }
       delete copied[pub];
       if (!took(before, items)) { return sendCopy(ruleIn(items, pub) || rule, variant); }
     })).then(function () { delete copying[pub]; });
