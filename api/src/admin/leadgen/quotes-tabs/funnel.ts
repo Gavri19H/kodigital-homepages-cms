@@ -6989,7 +6989,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     if (window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { window.__lgVersionAuction(version); }; }
     var f = (BOARD.funnels || []).filter(function (item) { return (item.variant_public_ids || [item.active_variant_public_id]).indexOf(version) >= 0; })[0];
     if (!f) { return; }
-    var here = fsettings && fsettings.variant === version, kept = !here && settingsUnsaved();
+    var here = fsettings && fsettings.variant === version, kept = false;
     if (!here && !kept) { openFunnelSettings(f.public_id, version); }
     showSettingsTab();
     if (kept) { fsSay('Save or cancel these settings first.'); fsettingsEl.querySelector('[data-funnel-settings-save]').focus(); return; }
