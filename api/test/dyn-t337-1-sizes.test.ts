@@ -23,5 +23,5 @@ for (const c of CASES) describe(`${c.part}, ${c.label}`, () => {
   test("saved before", r => savedBefore(r));
   if (c.words && FORMS[c.n]!.filter(Boolean).length > 2) test("saved before, the other words", r => savedBefore(r, 1));
   if (c.sample) test("on the sample", onSample);
-  if (!c.words) test("outside the range", outside);
+  if (!c.words) { test("above the range", r => outside(r, false)); test("below the range", r => outside(r, true)); }
 });
