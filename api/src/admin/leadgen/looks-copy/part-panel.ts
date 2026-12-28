@@ -821,8 +821,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             for (const chip of Array.from<any>(bar.children)) chip.partSync?.();
           });
         }
+        const plain = data.partType === "IconCardAnswerGrid" ? "Icon cards" : "Buttons";
         for (const option of field.querySelectorAll("button[data-insp-option]")) {
           const label = option.dataset.inspOption;
+          const plainChoice = map.id === "part-choice/style/look" && (label === "Buttons" || label === "Icon cards");
           if (Array.from<any>(bar.children).some(b => b.dataset.lookChip === label)) continue;
           const extra = doc.createElement("button");
           extra.type = "button";
@@ -835,6 +837,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             }
             const desktop = preset.dataset.lookEditing?.includes("@desktop");
             extra.hidden = !!desktop;
+            // With the look cleared, the part type decides the plain choice. The
+            // hidden widget can still show the old look until the plan returns.
+            if (plainChoice) {
+              extra.setAttribute("aria-pressed", String(label === plain && !desktop &&
+                !preset.querySelector("[data-look-chip][aria-pressed=true]") && preset.querySelector("[data-look-reset]")?.hidden));
+              return;
+            }
             extra.setAttribute("aria-pressed", String(!desktop && !(height && label === "Auto" && exactHeight()) && !preset.querySelector("[data-here-dot],[data-look-chip][aria-pressed=true]") &&
               !map.keys.some((k: string) => data.values[k] !== undefined) && option.getAttribute("aria-pressed") === "true"));
           };
@@ -842,6 +851,15 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           preset.querySelector("[data-look-desktop]")?.addEventListener("click", refresh);
           extra.partSync = refresh;
           extra.addEventListener("click", () => {
+            if (plainChoice) {
+              const reset = preset.querySelector("[data-look-reset]");
+              const pick = () => {
+                if (label !== plain) option.click();
+                if (reset && !reset.hidden) reset.click();
+              };
+              if (data.oneStep) data.oneStep(pick); else pick();
+              return;
+            }
             // The visible preset owns the minimum and its companion padding.
             // Clearing just the hidden widget would leave those values in the draft.
             const own: any = label === "Auto" && field.querySelector('[data-insp-widget-slot="r6-m04"]');

@@ -2,6 +2,11 @@ import { runInNewContext } from "node:vm";
 import { parse } from "postcss";
 import { expect, it, vi } from "vitest";
 import { builderStyles } from "../src/admin/leadgen/builder-design";
+import { studioCanvasDocument } from "../src/admin/leadgen/ui-section-studio";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { planLookSave, lookSaveRequests } from "../src/public/leadgen/look/save";
+import { partLookRows } from "../src/public/leadgen/look/write-through";
 import { partPanel } from "../src/admin/leadgen/looks-copy/part-panel";
 import { renderRelocatedRulesScript } from "../src/admin/leadgen/ui-rules-builder";
 import { miniDocument } from "./helpers/mini-dom";
@@ -97,4 +102,48 @@ it("does not mark Auto beside exact pixels from an older answer height", () => {
   input.value = "";
   look.sync();
   expect(auto.getAttribute("aria-pressed")).toBe("true");
+});
+
+it.each(["legacy", "mapped"])("clears %s Tall cards when Icon cards is pressed, including the saved drawing", source => {
+  const id = "part-choice/style/look", key = "place.variant";
+  const plain: LeadgenComponentNode = { type: "IconCardAnswerGrid", question_id: "q", internal_field: "q", answer_type: "enum",
+    choices: ["a", "b"].map(value => ({ value, label: value, analytics_id: value, icon: "shield" })) };
+  const before: LeadgenComponentNode = source === "legacy"
+    ? { ...plain, props: { dyn: { answer_style: { look: "tall_cards" } } } }
+    : { ...plain, look: { answer_card: { [key]: "cards" } } };
+  const { doc, panel, host, look } = partHost(`<body><section data-insp-entry="part-choice">
+    <div data-insp-tab="Style"></div>
+    <div data-insp-look-held><div data-insp-control="${id}">
+      <button data-insp-option="Buttons">Buttons</button><button data-insp-option="Icon cards">Icon cards</button>
+    </div></div>
+    <div id="host"><div data-look-key="${key}"></div>
+      <div data-look-preset="${id}"><div data-look-control="chips"><button data-look-chip="Tall cards" aria-pressed="true">Tall cards</button></div><button data-look-reset>Reset</button></div>
+    </div>
+  </section></body>`);
+  // The mini DOM only provides dataset on the initial buttons.
+  const create = doc.createElement.bind(doc);
+  doc.createElement = tag => Object.assign(create(tag), { dataset: {} });
+  const reset = doc.querySelector("[data-look-reset]")!;
+  let saved = before;
+  reset.addEventListener("click", () => {
+    const plan = planLookSave({ scope: "part", targetId: "section", rows: partLookRows(before),
+      current: { section: { content_json: { components: [before] } }, nodePath: [0] },
+      role: "answer_card", changes: { [key]: null } });
+    saved = (lookSaveRequests(plan)[0]!.body as { content_json: { components: LeadgenComponentNode[] } }).content_json.components[0]!;
+    doc.querySelector("[data-look-chip]")!.setAttribute("aria-pressed", "false");
+    reset.hidden = true;
+    look.sync();
+  });
+  look.arrange(panel, host, { role: "answer_card", partType: before.type, values: { [key]: "cards" },
+    model: { tabs: [] }, controls: [{ id, preset: true, keys: [key] }] });
+  const buttons = doc.querySelectorAll("[data-look-control] button");
+  const picked = () => buttons.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.textContent);
+  expect(picked()).toEqual(["Tall cards"]);
+  buttons.find(b => b.textContent === "Icon cards")!.click();
+  expect(picked()).toEqual(["Icon cards"]);
+  expect(saved).toMatchObject(plain);
+  expect(saved.look).toBeUndefined();
+  const draw = (node: LeadgenComponentNode) => studioCanvasDocument({ components: [node] }, getFunnelDesign(null), undefined, { engine: { marker: true, framePacks: 0 } });
+  expect(draw(saved) === draw(plain)).toBe(true);
+  expect(draw(saved) === draw(before)).toBe(false);
 });

@@ -20,7 +20,7 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
       // T289 uses segments for timing and status. T302 puts a narrow
       // remove action in each condition. Check those against their own sizes.
       const buttons = s.page.locator("#lg-frr-modal");
-      const rows = await buttons.locator(".lg-frr-segitem:visible, [data-lg-rb-remove]:visible").evaluateAll((nodes: any[]) =>
+      const rows = await buttons.locator(".lg-frr-segitem:visible, .lg-rb-row > button[aria-label='Remove condition']:visible").evaluateAll((nodes: any[]) =>
         nodes.map(e => {
           const style = e.ownerDocument.defaultView.getComputedStyle(e);
           return [e.innerText.trim(), style.fontSize, style.fontWeight, style.borderRadius, style.padding];

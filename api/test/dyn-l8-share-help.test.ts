@@ -18,6 +18,10 @@ it.each([
   ["product offers", `/admin/leadgen/dyn/l8/auctions/${id}`, "#l8-members-form"],
   ["offers in a Bucket", `/admin/leadgen/auction/${id}/edit`, "#lg-bk-form"],
 ])("tells how to split %s by percentage beside the shares", async (_what, path, form) => {
-  const help = miniDocument(await page(db, path)).querySelector(form)!.querySelectorAll(".form-help").map(node => node.textContent);
-  expect(help.filter(text => /by percentage, give each offer its own share/.test(text))).toHaveLength(1);
+  const editor = miniDocument(await page(db, path)).querySelector(form)!;
+  // T40 shortened the explanation beside the product split. The Bucket keeps its own wording.
+  const split = form === "#l8-members-form"
+    ? "Share % splits the visitors. Each keeps the same offer until the shares change."
+    : "by percentage, give each offer its own share";
+  expect(editor.querySelectorAll(".form-help").filter(node => node.textContent.includes(split))).toHaveLength(1);
 });

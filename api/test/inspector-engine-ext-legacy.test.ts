@@ -30,7 +30,7 @@ const unitsPath = "props.dyn.choice_units";
 
 type Part = {
   type: string; question_id: string; props?: Record<string, unknown>;
-  choices?: { label: string; value: string; analytics_id: string }[];
+  choices?: { label: string; value: string; analytics_id: string; title?: string }[];
 };
 type Client = {
   select(node: Part): void;

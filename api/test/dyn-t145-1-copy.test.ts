@@ -864,7 +864,7 @@ async function momentNames(p:Page) {
   });
 }
 async function gridDesign(p: Page, region: Region, suffix: string) {
-  const found = await judgeData()(p, region);
+  const found = await judgeData(p, region);
   {
     // Decision 23 applies only to the row name itself. Keep the helper's
     // typography, paragraph and hint checks, including hints in the same cell.

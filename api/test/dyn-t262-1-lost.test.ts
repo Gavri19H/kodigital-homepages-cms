@@ -169,8 +169,8 @@ async function never(key: Never, width: number) {
         await w.s.send("DELETE", h.writes()[0]!.path.slice(API.length)); check(stored(w) === left, "set-up: Winter is deleted there", stored(w)); o.say("deleted there");
       }
       // Count CMS questions too, including a second question left unanswered.
-      await p.evaluate(() => {
-        const seen: string[] = [];
+      await p.evaluate(`(() => {
+        const seen = [];
         const observer = new MutationObserver(records => {
           for (const record of records) for (const node of Array.from(record.addedNodes)) {
             if (node instanceof Element && node.matches("dialog.studio-confirm")) seen.push(node.getAttribute("aria-label") ?? "");
@@ -178,7 +178,7 @@ async function never(key: Never, width: number) {
         });
         observer.observe(document.body, { childList: true });
         Object.assign(window, { deleteQuestions: () => { observer.disconnect(); return seen; } });
-      });
+      })()`);
       const questions = p.asked.length; o.say("Delete pressed"); await inWindow(p, "Delete").click(); await confirmRuleDelete(p, "Winter"); // once, never again
       await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
       const all = h.writes(), saves = all.filter(e => e.method === "PATCH"), dels = all.filter(e => e.method === "DELETE"), again = saves[1]?.status ?? 0;
