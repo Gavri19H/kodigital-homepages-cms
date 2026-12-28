@@ -7,7 +7,6 @@ import { TRIM_ROWS } from "./condition-rows";
 import { embedFn } from "./embed-fn";
 import { QR_TARGET_LABEL } from "./quote-rule-warnings";
 import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
-import { confirmEs5 } from "./studio/messages";
 import {
   QR_ENTRY_FIELD_OPTIONS, QUOTE_RULES_SCRIPT, qrActionOptions, qrConditionChips, qrDeriveCheckpoint, qrSortedRules, type QuoteRulesRailData,
 } from "./ui-rules-builder";
@@ -143,7 +142,7 @@ export const SCREENS_RULES_SCRIPT = `(function () {
   var busy = {}, errs = {}, copies = {}, unread = false, railLine = '', reads = 0, openPub = '', focusOn = null, condLine = null;
 ${SHARED_WORDS}
   var view = ${VIEW};
-  var confirmStep = ${confirmEs5};
+  function confirmStep(step) { return window.__studio.messages.confirmStep(step); }
   // saveFetch tells a broken-off answer from no answer only by what is noted here.
   function fetch(url, options) { return window.fetch(url, options).then(function (reply) { options.seen(reply.status); return reply; }); }
   ${SAVE_FETCH}

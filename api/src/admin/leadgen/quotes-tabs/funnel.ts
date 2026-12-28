@@ -5276,7 +5276,13 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     var actions = row.querySelectorAll('a,button');
     for (var i = 0; i < actions.length; i++) { row.appendChild(actions[i]); }
   }
-  var activationList = byId('lg-activation-list');
+${inspectorHost ? `  // The one question before a site goes off, for Save and for Deactivate.
+  function askTurnOff(name) {
+    return window.__studio.messages.confirmStep({
+      title: 'Turn off on ' + name + '?', body: 'Visitors there no longer get it.', confirm: 'Turn off', cancel: 'Cancel'
+    });
+  }
+` : ""}  var activationList = byId('lg-activation-list');
   if (activationList) {
     ${inspectorHost ? `// 'Saved' stands until something is typed.
     activationList.addEventListener('input', function (event) {
@@ -5324,12 +5330,19 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         if (site.sentOn && !site.toggle.checked) {
           // An On that nobody confirmed was taken back: turn the site off, never send that On again.
           closePublishReview();
-          site.confirmed = false;
-          el.disabled = true;
-          publishWrite(function () { return takeBackOn(site, siteId); }).then(function () {
-            el.disabled = false;
-            if (!site.sentOn) { site.sentOff = null; }
-            if (site.confirmed) { el.click(); }
+          var takeBack = function () {
+            site.confirmed = false;
+            el.disabled = true;
+            publishWrite(function () { return takeBackOn(site, siteId); }).then(function () {
+              el.disabled = false;
+              if (!site.sentOn) { site.sentOff = null; }
+              if (site.confirmed) { el.click(); }
+            });
+          };
+          // Stored On before that Save: visitors lose it, so this asks too.
+          if (!site.enabled) { takeBack(); return; }
+          askTurnOff(siteName).then(function (yes) {
+            if (yes && !publishBusy && site.sentOn && !site.toggle.checked) { takeBack(); }
           });
           return;
         }
@@ -5439,12 +5452,12 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           return true;
         };
         if (saveWaits()) { return; }
-        var address = ${publish ? "publishSites[siteId].link" : "row.querySelector('[data-preview-url]')"};
-        (${confirmEs5})({
+${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].link" : "row.querySelector('[data-preview-url]')"};
+`}        ${inspectorHost ? "askTurnOff(siteName)" : `(${confirmEs5})({
           title: 'Turn this funnel off on ' + siteName + '?',
           body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\\u2019t change.',
           confirm: 'Turn off', cancel: 'Cancel'
-        }).then(function (yes) {
+        })`}.then(function (yes) {
         if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}${publish && inspectorHost ? `
         // Turned off now: a Save nobody confirmed must never be repeated after it. Its line stays until the answer is sure.
         site.unsure = null;` : ""}
@@ -7011,14 +7024,18 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
           messages.push(warning.message);
         });
       });
-      var question = 'Clear Facebook pixel ' + oldPixel + ' from this funnel?';
+      ${inspectorHost ? `// One line at most: the double count first, then what else tracks, then the pixel that goes.
+      return { title: nextPixel ? 'Use Facebook pixel ' + nextPixel + '?' : 'Clear Facebook pixel ' + oldPixel + '?', confirm: nextPixel ? 'Use' : 'Clear', cancel: 'Cancel',
+        warned: messages.length > 0, body: messages.length ? 'Facebook could count the same event twice.'
+          : !nextPixel && facebook.length ? 'Connectors keep their own Facebook tracking.' : nextPixel && oldPixel ? 'Instead of ' + oldPixel + '.' : '' };
+` : `var question = 'Clear Facebook pixel ' + oldPixel + ' from this funnel?';
       if (nextPixel) {
         question = 'Use Facebook pixel ' + nextPixel + (oldPixel ? ' instead of ' + oldPixel : '') + ' for this funnel?';
       } else if (facebook.length) {
         question = 'Clear funnel pixel ' + oldPixel + ' and leave Facebook tracking to Funnel connections?';
       }
       return messages.length ? 'Facebook could count the same event twice.\\n' + messages.join('\\n') + '\\n\\n' + question : question;
-    });
+`}    });
   }
   function saveFunnelSettings() {
     var opened = fsettings;
@@ -7048,10 +7065,15 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     var checked = pixelChanged${inspectorHost ? " && nextPixel !== opened.pixel" : ""} ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
       return funnelPixelQuestion(connectors, opened.pixel, nextPixel);
     }).catch(function () { throw new Error(${inspectorHost ? "'Facebook tracking could not be checked. Try again.'" : "'Conversions could not check Facebook tracking. Try again.'"}); }) : Promise.resolve(null);
-    checked.then(function (question) {
+    checked${inspectorHost ? `.then(function (question) {
+      if (!question || opened !== fsettings || dialog !== fsettingsEl || px.value !== draft || fsWaits()) { return true; }
+      var answer = window.__studio.messages.confirmStep(question);
+      if (question.warned) { document.querySelector('body>dialog.studio-confirm[open]').setAttribute('data-warns', ''); }
+      return answer;
+    })` : ""}.then(function (${inspectorHost ? "yes" : "question"}) {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       if (px && px.value !== draft) { ${inspectorHost ? `fsSay('The pixel changed. Save again to check it.', px);` : `showInlineErr(px, 'The pixel changed during the check. Save again to check it.');`} return; }
-      ${inspectorHost ? "if (fsWaits()) { return; }\n      " : ""}if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
+      ${inspectorHost ? "if (fsWaits()) { return; }\n      " : ""}if (${inspectorHost ? "!yes" : "question && !window.confirm(question)"}) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
       var fields = collectFunnelSettings();
       var changes = {};
       Object.keys(fields).forEach(function (key) {
@@ -8335,8 +8357,7 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomp
       var vlabel = dv.getAttribute('data-variant-label') || 'this variant';
       var vErr = document.querySelector('[data-delete-variant-err="' + vpub + '"]');
       hide(vErr);
-      if (!window.confirm('Delete variant ' + vlabel + '?')) { return; }
-      var vsay = function (text) {
+${inspectorHost ? "" : "      if (!window.confirm('Delete variant ' + vlabel + '?')) { return; }\n"}      var vsay = function (text) {
         dv.disabled = false;
         if (vErr) { while (vErr.firstChild) { vErr.removeChild(vErr.firstChild); } vErr.appendChild(document.createTextNode(text)); show(vErr); }
       };
@@ -8358,13 +8379,17 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomp
           else { vgone(); }
         }).catch(function () { vsay('The server did not answer. Reload the page to see whether variant ' + vlabel + ' is still here.'); });
       };
-      dv.disabled = true;
+${inspectorHost ? `      window.__studio.messages.confirmStep({
+        title: 'Delete version ' + vlabel + '?', body: 'Its pages and rules go for good.', confirm: 'Delete', cancel: 'Cancel'
+      }).then(function (yes) {
+      if (!yes || dv.disabled) { return; }
+` : ""}      dv.disabled = true;
       req('DELETE', API + '/variants/' + encodeURIComponent(vpub)).then(function (res) {
         if (res.ok) { vgone(); return; }
         if (res.status === 404 || !res.body) { return vlook(); }
         vsay(firstFieldError(res.body));
       }, vlook);
-      return;
+${inspectorHost ? "      });\n" : ""}      return;
     }
 
     var fk = t.closest('[data-funnel-kebab]');
@@ -8899,8 +8924,21 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
     closePublishReview();
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
-    if (!payload.enabled) { publishWrite(submit); return; }
-    if (!checkAllowsPublish(function () { site.save.click(); }${inspectorHost ? ", true" : ""})) return;
+${inspectorHost ? `    if (!payload.enabled) {
+      if (!site.enabled) { publishWrite(submit); return; }
+      var typedId = site.analytics && site.analytics.value;
+      askTurnOff(site.name).then(function (yes) {
+        if (!yes || publishBusy) return;
+        if (site.toggle.checked || site.address.value.trim() !== slug || (site.analytics && site.analytics.value !== typedId)) {
+          showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
+          return;
+        }
+        publishWrite(submit);
+      });
+      return;
+    }
+` : `    if (!payload.enabled) { publishWrite(submit); return; }
+`}    if (!checkAllowsPublish(function () { site.save.click(); }${inspectorHost ? ", true" : ""})) return;
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
@@ -9042,9 +9080,17 @@ ${inspectorHost ? `    // Only a person's press speaks, not the check that calls
     var sites = Object.keys(publishSites).map(function (id) { return publishSites[id]; });
     if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
       var archive = target === 'archived';
-      if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
-      publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'${inspectorHost ? ", true" : ""}); }${inspectorHost ? ", target" : ""});
-      return;
+${inspectorHost ? `      var before = publishStatus();
+      window.__studio.messages.confirmStep(archive
+        ? { title: 'Archive this funnel?', body: 'Draft brings it back.', confirm: 'Archive', cancel: 'Cancel' }
+        : { title: 'Reactivate this funnel?', body: 'It comes back as a draft.', confirm: 'Reactivate', cancel: 'Cancel' }
+      ).then(function (yes) {
+        if (!yes || publishBusy || publishStatus() !== before) return;
+        publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active', true); }, target);
+      });
+` : `      if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
+      publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'); });
+`}      return;
     }
     if (target === 'draft') {
       var live = sites.filter(function (site) { return site.enabled${inspectorHost ? " || site.sentOn" : ""}; });

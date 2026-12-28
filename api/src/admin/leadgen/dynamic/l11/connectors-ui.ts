@@ -149,7 +149,7 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
   var save = find('[data-l11-save]');
   var listeners = new Set();
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
-  var confirmStep = ${confirmEs5};
+  ${full ? "function confirmStep(step) { return window.__studio.messages.confirmStep(step); }" : `var confirmStep = ${confirmEs5};`}
   function vaultPath(id) { return '/api/admin/leadgen/dyn/vault/connector/' + encodeURIComponent(id); }
   // Track attempted key names while a UUID minted here is known to be local.
   var freshKeys = new Map();

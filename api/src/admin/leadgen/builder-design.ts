@@ -327,20 +327,19 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder-studio] [data-section-feedback]:has([data-usage-failure]:not([hidden])) [data-insp-save-status]{display:none}
 [data-builder-studio] #lg-section-name[aria-invalid=true]{outline:2px solid #C0392B}
 /* Section prompts and notices can mount on body as well as in the workspace. */
-body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-undo-toast,
+body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason,.studio-undo-toast,
   [data-card-usage-error]){
   font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36;background:#fff;border:1px solid #E4E8EF;border-radius:9px
 }
-body:has([data-builder-studio]) .studio-undo-toast{gap:8px}
-body:has([data-builder-studio]) :is(.studio-confirm>p,.studio-preview-controls>[data-preview-status],
+body:has([data-builder-studio]) :is([data-part-card-confirm]>p,.studio-preview-controls>[data-preview-status],
   .studio-topbar .studio-usage-list:has(>p+button)>p){font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36}
-body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-undo-toast,
+body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason,.studio-undo-toast,
   .studio-preview-controls) >button,
 [data-builder-studio] [data-insp-live-notice] button:not([data-insp-live-text]){
   font:600 11.5px/1.45 "Inter",sans-serif;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
   color:#1B3A5C;background:#fff;min-height:0;cursor:pointer
 }
-body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.btn-primary,.is-main),
+body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >button:is(.btn-primary,.is-main),
 [data-builder-studio] [data-insp-live-notice] button[data-insp-save-all]{background:#1B3A5C;color:#fff}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device{border-color:var(--a-line);flex:none;width:150px;margin:0;background:#fff;border-radius:7px}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
@@ -642,6 +641,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] #lg-quote-editor .lg-editor-head :is(.lg-top-back,#lg-preview-show)>span{display:none}
  [data-builder] #lg-quote-editor .lg-editor-head [data-checklist-show]{display:none}
  [data-builder] #lg-quote-editor .lg-build-checklist{display:contents}
+ /* The spacer takes back the gaps around it, so a long name goes on up to 8px before Preview. */
+ [data-builder] #lg-quote-editor .lg-editor-head>.lg-editor-spacer{margin-left:-16px}
 }
 @media(min-width:641px){
  [data-builder] #lg-quote-editor .lg-editor-head .builder-context{position:relative}
@@ -656,19 +657,30 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle input::before{content:none}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle{display:flex;flex-direction:row;justify-content:space-between;align-items:center;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle .form-label{margin:0;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
-/* The five tabs of the funnel editor and the row below; under Screens that row is the board's own strip. */
+/* The five tabs of the funnel editor and the row below; under Screens that row is the board's own strip, under Data the panel's own head. */
 [data-builder] #lg-quote-editor .lg-qtabs{display:block;padding:0;border:0;overflow:visible}
 [data-builder] #lg-quote-editor .lg-qgroups{display:flex;padding:0 10px;border-bottom:1px solid var(--a-line)}
 [data-builder] #lg-quote-editor .lg-qgroup{flex:none;min-height:0;margin:0;padding:8px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;
   background:none;color:var(--a-muted);font:600 12px/1.45 var(--a-font);white-space:nowrap}
 [data-builder] #lg-quote-editor .lg-qgroup[aria-selected=true]{color:var(--a-navy);border-bottom-color:var(--a-navy)}
+[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-screens>[data-insp-screen]:hover,
 [data-builder] #lg-quote-editor :is(.lg-qgroup,.lg-qtab,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab):hover{box-shadow:none;color:var(--a-navy)}
+[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head,
 [data-builder] #lg-quote-editor :is(.lg-qrow,[data-insp-entry=fn-board]>.studio-tabs){
-  display:flex;flex-wrap:nowrap;align-items:center;gap:3px;margin:0;padding:6px 12px;background:#fff;border:0;border-bottom:1px solid var(--a-line);overflow:visible}
+  display:flex;flex-wrap:nowrap;align-items:center;gap:3px;margin:0;min-height:0;padding:6px 12px;background:#fff;border:0;border-bottom:1px solid var(--a-line);overflow:visible}
+/* Data's head also holds Save settings and its message: it may wrap, and the button doesn't push the labels down. */
+[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head{flex-wrap:wrap;row-gap:8px}
+[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>button{margin-block:-5px}
+@media(max-width:640px){
+  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save:has(>[role=alert]:not([hidden])){display:contents}
+  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>[role=alert]:not([hidden]){order:1;flex:1 0 100%;text-align:left}
+}
+[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-screens>[data-insp-screen],
 [data-builder] #lg-quote-editor :is(.lg-qrow .lg-qtab,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab){
   flex:none;height:auto;min-height:0;margin:0;padding:3px 8px;border:0;border-radius:999px;background:none;color:var(--a-muted);
   font:600 11px/1.45 var(--a-font);white-space:nowrap}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board]>.studio-tabs>.studio-tab{border-radius:6px}
+[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-screens>[data-insp-screen][aria-pressed=true],
 [data-builder] #lg-quote-editor :is(.lg-qrow .lg-qtab.active,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab[aria-selected=true]){background:var(--a-tint);color:var(--a-navy)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab]:not(:has(.lg-board-shell)){padding:12px;max-width:640px;background:white;margin:14px auto;border-radius:9px}
 [data-builder] #lg-quote-editor .lg-insp-control:has(.lg-board-shell){margin:0}
@@ -1563,9 +1575,22 @@ ${slotWindow} [for=lg-ruled-default-select]{display:block;margin-bottom:3px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-more>summary::before{content:"";flex:none;border:4px solid transparent;border-left:5px solid var(--a-faint);border-right:0}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-more[open]>summary::before{transform:rotate(90deg)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-sentence{margin:10px 0 0;padding:0;background:none;color:var(--a-muted);font:400 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
-body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>b{overflow-wrap:anywhere}
-body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 @media(max-width:640px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{padding:10px}[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex-basis:100%}}
+/* T229: the one question window (studio/messages.ts confirmStep) on every newer page. Red where it deletes or removes. */
+body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
+  box-sizing:border-box;margin:auto;width:min(360px,calc(100vw - 32px));max-width:none;padding:16px;border:1px solid #E4E8EF;border-radius:9px;
+  background:#fff;color:#1A1F36;color-scheme:light;font:400 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;overflow-wrap:anywhere;
+  &::backdrop{background:rgba(26,31,54,.35)}
+  &>b{display:block;font-size:13px;font-weight:700}
+  &>p{margin:4px 0 0;font:inherit;color:inherit}
+  &>p:empty{display:none}
+  &[data-warns]>p{color:#8A5A00}
+  &>button.studio-message-button{display:inline-block;min-height:0;margin:12px 6px 0 0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
+    background:#fff;color:#1B3A5C;font:inherit;font-weight:600;cursor:pointer}
+  &>button.studio-message-button.is-main{margin-right:0;background:#1B3A5C;color:#fff}
+  &:is([aria-label^="Delete "],[aria-label^="Remove "])>button.studio-message-button.is-main{background:#fff;color:#C0392B}
+  &>button.studio-message-button:focus{outline:2px solid #1B3A5C;outline-offset:1px}
+}
 /* T234: Launch, one row per site */
 [data-builder] #lg-quote-editor #lg-activation-list{
   max-width:660px;
