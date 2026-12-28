@@ -276,7 +276,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const field = panel.querySelector('[data-insp-control="' + id + '"]');
       return field?.heightWidget || field;
     };
+    const single = new Set<any>(); // older fields that stand behind the one control of a Text
     function attachShortcut(field: any, exact: any) {
+      if (single.has(field)) return;
       const marker = doc.createComment("original field");
       const owner = field.parentElement.hasAttribute("data-insp-look-held") ? field.parentElement : field;
       owner.before(marker);
@@ -446,6 +448,175 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       sync();
       hold(field);
     }
+    // A Text shows one control for each setting: the look's value and the older field stand behind one list or bar.
+    // What the visitor sees decides what it says; a choice is stored in one place and the other is given back.
+    function oneControl(key: string, name: string, wordId: string, numberId: string) {
+      const row = keys.get(key), words = wordId && original(entry + "/style/" + wordId);
+      const number = numberId && original(entry + "/style/" + numberId);
+      if (!row || wordId && !words || numberId && !number) return;
+      names.set(row, name);
+      for (const field of [words, number]) if (field) { single.add(field); hold(field); }
+      row.setAttribute("data-one-control", "");
+      const holder = row.querySelector("[data-look-input]"), reset = row.querySelector("[data-look-reset]");
+      const direct = key === "text.weight" || key === "text.font"; // every word is a value of the look
+      const weights: [string, string][] = [["100", "Thin"], ["200", "Extra light"], ["300", "Light"], ["400", "Regular"], ["500", "Medium"],
+        ["600", "Semi-bold"], ["700", "Bold"], ["800", "Extra bold"], ["900", "Black"]];
+      const first = key === "text.size" || key === "text.weight" ? "Role" : key === "text.font" ? "Theme"
+        : key === "text.line_height" ? "Not set" : key === "size.min_height" ? "Auto" : "Full";
+      const pick = doc.createElement("select");
+      pick.setAttribute("aria-label", name);
+      const onDesktop = () => row.dataset.lookEditing.includes("@desktop");
+      const stored = () => data.values[key + (onDesktop() ? "@desktop" : "")];
+      const box = () => holder.querySelector("input");
+      const own = () => Array.from<any>(holder.querySelectorAll("select")).find(s => s !== pick);
+      const buttons = () => words ? Array.from<any>(words.querySelectorAll("[data-insp-option]")) : [];
+      const custom = (b: any) => b.dataset.inspOption.startsWith("Custom");
+      const pressed = () => buttons().find(b => b.getAttribute("aria-pressed") === "true" && b.dataset.inspOption !== first);
+      const olderBox = () => (number || words)?.querySelector('input[type="number"]');
+      const olderNumber = () => number ? olderBox().value : pressed() && custom(pressed()) ? olderBox()?.value || "" : "";
+      // The look's value may only be read out of the older field.
+      let old = data.sources?.[key]?.from === "old", look = false, moving = false, asked = "", seen: any = null;
+      const fire = (field: any, value: string) => {
+        field.value = value;
+        field.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
+      };
+      // The older field takes a word, or gives back what it holds. What the look then writes is the same Undo step.
+      const olderTakes = (word: string) => {
+        if (number && olderBox().value) { fire(olderBox(), ""); data.join?.(); }
+        const button = buttons().find(b => b.dataset.inspOption === word);
+        if (button && button.getAttribute("aria-pressed") !== "true") { button.click(); data.join?.(); }
+      };
+      const lookGives = () => {
+        if (!look && !old && !asked) return;
+        moving = true;
+        reset.click();
+        moving = look = old = false;
+      };
+      const unitOf = (option: any) => option.value.startsWith("a:") ? option.textContent.trim() : "";
+      const counts = () => {
+        const word = onDesktop() ? null : pressed(), older = word && !custom(word) ? word.dataset.inspOption : "";
+        if (asked) return "unit:" + asked;
+        if (look && !(old && older && !onDesktop())) {
+          if (key === "text.size" || key === "size.min_height") return "unit:px";
+          const list = own(), option = list?.selectedOptions[0];
+          if (!direct && option && unitOf(option)) return "unit:" + unitOf(option);
+          return "look:" + ((list || box())?.value || stored() || "");
+        }
+        if (older) return key === "text.weight" ? "look:" + weights.find(w => w[1] === older)?.[0] : "older:" + older;
+        if (!onDesktop() && (word || olderNumber())) return key === "text.line_height" ? "unit:×" : "unit:px";
+        return "";
+      };
+      const mark = () => {
+        if (onDesktop()) return;
+        const dot = row.querySelector("[data-here-dot]"), held = !!(look || pressed() || olderNumber());
+        reset.hidden = !held;
+        if (!held) dot?.remove();
+        else if (!dot) {
+          const extra = doc.createElement("span");
+          extra.setAttribute("data-here-dot", "");
+          extra.setAttribute("title", "Different here");
+          extra.textContent = "●";
+          row.prepend(extra);
+        }
+      };
+      const sync = () => {
+        const drawn = Array.from<any>(holder.children).find(c => c !== pick);
+        if (drawn !== seen) { seen = drawn; look = !reset.hidden; } // the shell has just drawn it, for the look alone
+        const value = counts(), options: [string, string][] = [["", first]];
+        if (!onDesktop() && key !== "text.weight") for (const b of buttons())
+          if (!custom(b) && b.dataset.inspOption !== first) options.push(["older:" + b.dataset.inspOption, b.dataset.inspOption]);
+        if (key === "text.weight") for (const [weight, word] of weights) options.push(["look:" + weight, word]);
+        else if (key === "text.size" || key === "size.min_height") options.push(["unit:px", "px"]);
+        else {
+          const units: [string, string][] = [];
+          for (const option of own()?.options || []) {
+            if (!option.value) continue;
+            if (!direct && unitOf(option)) { units.push(["unit:" + unitOf(option), unitOf(option)]); continue; }
+            const word = option.textContent.trim();
+            // Without a width from elsewhere None is the same as Full.
+            if (word.toLowerCase() === "none" && data.grey?.[key] == null && value !== "look:" + option.value) continue;
+            options.push(["look:" + option.value, word.charAt(0).toUpperCase() + word.slice(1)]);
+          }
+          options.push(...units);
+        }
+        if (!options.some(o => o[0] === value)) options.push([value, value.slice(value.indexOf(":") + 1)]);
+        if (Array.from<any>(pick.options).map(o => o.value + o.textContent).join("|") !== options.map(o => o.join("")).join("|")) {
+          pick.replaceChildren(...options.map(([v, word]) => {
+            const option = doc.createElement("option");
+            option.value = v;
+            option.textContent = word;
+            return option;
+          }));
+        }
+        pick.value = value;
+        if (holder.firstElementChild !== pick) holder.prepend(pick);
+        const unit = value.startsWith("unit:"), input = box();
+        for (const child of holder.children) if (child !== pick) child.hidden = !(unit && input && child.contains(input));
+        for (const other of holder.querySelectorAll('select,[data-look-control="chips"]')) if (other !== pick) other.hidden = true;
+        if (input) {
+          input.hidden = !unit;
+          if (unit && !look && !asked && !input.value) {
+            const n = olderNumber();
+            if (n) input.value = key === "text.line_height" ? String(Number(n) / 100) : n;
+          }
+        }
+        mark();
+      };
+      pick.addEventListener("input", (event: any) => event.stopPropagation());
+      pick.addEventListener("change", (event: any) => {
+        event.stopPropagation();
+        const value = pick.value, at = value.indexOf(":"), kind = value.slice(0, at), word = value.slice(at + 1);
+        if (kind === "unit") {
+          asked = word;
+          const list = own();
+          if (list) {
+            const option = Array.from<any>(list.options).find(o => unitOf(o) === word);
+            if (option && list.value !== option.value) fire(list, option.value);
+          } else if (!look && box()) box().value = "";
+          sync();
+          box()?.focus();
+          return;
+        }
+        if (kind === "look") {
+          if (!onDesktop()) olderTakes(first);
+          asked = "";
+          old = false;
+          fire(own() || box(), word);
+        } else {
+          if (!onDesktop()) olderTakes(kind ? word : first);
+          lookGives();
+          asked = "";
+        }
+        sync();
+      });
+      // A number typed goes to the look; the older field gives its own back first.
+      row.addEventListener("change", (event: any) => {
+        const input = event.target;
+        if (input !== box() || direct || !input.value || !input.checkValidity()) return;
+        if (!onDesktop()) olderTakes(first);
+        old = false;
+        asked = "";
+      }, true);
+      reset.addEventListener("click", () => {
+        if (moving) return;
+        asked = "";
+        if (!onDesktop()) olderTakes(first);
+        old = false;
+      }, true);
+      reset.addEventListener("click", () => { if (!moving) sync(); });
+      row.querySelector("[data-look-desktop]")?.addEventListener("click", () => { asked = ""; sync(); });
+      row.partSync = sync;
+      restore.push(() => pick.remove());
+      sync();
+    }
+    if (entry === "part-text" && data.own) {
+      oneControl("text.size", "Size", "size", "exact-size");
+      oneControl("text.weight", "Weight", "weight", "");
+      oneControl("text.font", "Font", "font", "");
+      oneControl("text.line_height", "Line height", "", "line-height");
+      oneControl("size.min_height", "Minimum height", "more-placement/height", "");
+      oneControl("size.max_width", "Maximum width", "width", "");
+    }
     // When both the preset and the literal value map to the same shell
     // row, that row already owns the shortcut, exact input and reset.
     const combined = new Set<string>();
@@ -469,6 +640,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
     for (const map of data.controls || []) {
       const field = original(map.id);
+      if (single.has(field)) continue;
       if (field && combined.has(map.id)) { hold(field); continue; }
       if (!field || !map.keys.length || !map.keys.every((key: string) => {
         const row = keys.get(key.split("@")[0]!);
