@@ -216,7 +216,8 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   for (const e of all) if (e.matches("button, a.btn, [role=button], input[type=submit], input[type=button]") && !taken.has(e) && !e.matches("[role=switch]")) {
     const says = flat(e.innerText || e.value); if (/^(Only|Never) for visitors who match$/.test(says) && e.closest("[role=group]") || /^\+?\s*Variable$/.test(says)) continue;
     const red = /^(×|Remove\b.*|Delete\b.*)$/.test(says); mark(red ? "remove" : "button", e); if (red) seen.add("button");
-    font("button", e, 11.5, "600"); corners("button", e, 7); inside("button", e, 5, 12); if (red) colour("button", e, "words", css(e).color, "#C0392B");
+    font("button", e, 11.5, "600"); corners("button", e, 7); if (!(says === "+ New rule" && e.closest("#lg-frr-root"))) inside("button", e, 5, 12); // T285: under the list of Offer rules it is words without a frame
+    if (red) colour("button", e, "words", css(e).color, "#C0392B");
   }
   // Names of settings: a label's own words, not those of a choice or a switch that hold their own input.
   for (const e of all) if (e.matches("label, legend, .form-label, label > span:not(.form-help)") && own(e)) {
@@ -230,11 +231,12 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
     const ground = [e, e.parentElement, e.closest("thead")].filter(Boolean).map((x: any) => hex(css(x).backgroundColor)).find(c => c !== "none"); if (ground) say("head", e, "ground", ground, "none");
   }
   for (const e of all) if (e.matches("td")) {
-    const s = css(e), row = css(e.parentElement); mark("cell", e); inside("cell", e, 6, 6);
+    const s = css(e), row = css(e.parentElement); card = o.width === 390 && !!e.closest("#lg-frr-root [data-frr-row]"); mark("cell", e); inside("cell", e, card ? 0 : 6, card ? 0 : 6); // T285: on the phone a rule is a card
     const lines = (x: any): string[] => ["Top", "Bottom"].filter(k => parseFloat(x["border" + k + "Width"]) > 0 && x["border" + k + "Style"] !== "none").map(k => hex(x["border" + k + "Color"]));
     // The cell's own line wins; a row's line is painted only where the table's borders are collapsed.
     const line = lines(s).length ? lines(s) : s.borderCollapse === "collapse" ? lines(row) : [];
-    if (line.length ? line.some(c => c !== "#EEF1F6") : !e.parentElement.matches(":last-child")) say("cell", e, "line", [...new Set(line)].join(" ") || "none", "#EEF1F6");
+    if (card) { const round = ["Top", "Right", "Bottom", "Left"].map(k => parseFloat(row["border" + k + "Width"]) > 0 && row["border" + k + "Style"] !== "none" ? hex(row["border" + k + "Color"]) : "none"); if (round.some(c => c !== "#E1E6EE")) say("cell", e, "line", [...new Set(round)].join(" "), "#E1E6EE round the card"); }
+    else if (line.length ? line.some(c => c !== "#EEF1F6") : !e.parentElement.matches(":last-child")) say("cell", e, "line", [...new Set(line)].join(" ") || "none", "#EEF1F6");
     for (const t of [e, ...e.querySelectorAll("*")]) if (own(t) && drawn(t) && !t.closest("button, .btn, select, label, svg") && !/^(Active|Disabled)$/.test(own(t))) num("cell", t, "size", css(t).fontSize, 11.5);
   }
   // Active and Disabled in a table.
