@@ -37,25 +37,6 @@ export function isFunnelColour(value: unknown): value is FunnelColour {
   return isFunnelTokenRole(value) || ownColourHex(value) !== undefined;
 }
 
-/** The page's colour picked since it is drawn on phones too. One saved before has no "phone_" and stays off phones. */
-export type PhoneColour = `phone_${FunnelColour}`;
-
-export function isPhoneColour(value: unknown): value is PhoneColour {
-  return typeof value === "string" && value.startsWith("phone_") && isFunnelColour(value.slice(6));
-}
-
-export function pageColour(value: FunnelColour | PhoneColour): FunnelColour {
-  return isPhoneColour(value) ? value.slice(6) as FunnelColour : value;
-}
-
-/** A free text's theme colour picked since it is drawn. One saved before has no "drawn_" and keeps the page's text colour. */
-export type DrawnRole = `drawn_${FunnelTokenRole}`;
-
-export function drawnRole(value: unknown): FunnelTokenRole | undefined {
-  const role = typeof value === "string" && value.startsWith("drawn_") ? value.slice(6) : undefined;
-  return isFunnelTokenRole(role) ? role : undefined;
-}
-
 export function resolveFunnelColour(roles: Record<FunnelTokenRole, string>, value: FunnelColour): string {
   return isFunnelTokenRole(value) ? roles[value] : ownColourHex(value) ?? "";
 }

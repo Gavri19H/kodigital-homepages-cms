@@ -155,28 +155,6 @@ function brandLogos(): string {
     + fold("Trust logos", under("Show trust logos", key("trust_strip.enabled"), bar("Logos from", "trust_strip.source", { site_logo_set: "Site settings", manual: "Brand logos" })));
 }
 
-/** For the Save and the preview alike: a colour picked for the page is drawn on phones too, one saved before is not. */
-export const PAGE_COLOUR_PICK = "if (el.getAttribute('data-frame-key') === 'background.role' && el.hasAttribute('data-el-colour') && el.value !== '') { return 'phone_' + el.value; }";
-
-/** For the Save and the preview alike: a theme colour picked for a free text is drawn, one saved before goes back as it was. */
-export const TEXT_COLOUR_SCRIPT = `
-  function textColour(select) {
-    var was = select.elColour || ['', ''], now = select.value;
-    if (now !== was[0]) { select.elColour = was = [now, now === '' || now.indexOf('own_') === 0 ? now : 'drawn_' + now]; }
-    return was[1];
-  }`;
-
-/** For the Save and the preview alike. An image saved before stands in the centre whatever its align says: the panel names
- *  that, and its align and caption go back as they were until another is picked or typed. */
-export const IMAGE_PLACE_SCRIPT = `
-  function imageShown(align) { return align === 'at_left' ? 'left' : align === 'at_right' ? 'right' : 'center'; }
-  function imagePlace(row, item) {
-    var was = row.elImage || {}, tip = item.tooltip || '';
-    if (item.align !== was.shown) { item.align = item.align === 'center' ? 'center' : 'at_' + item.align; }
-    else if (was.align) { item.align = was.align; }
-    else { delete item.align; }
-    if (tip !== '' && (was.wrap || tip !== was.tip)) { item.tooltip_wrap = true; }
-  }`;
 const PERSONAS: Words = { old_person: "Older person", young_salesman: "Young salesman", young_woman: "Young woman", mid_age_professional: "Mid-age professional",
   friendly_advisor: "Friendly advisor", senior_expert: "Senior expert", casual_millennial: "Casual millennial", warm_grandmother: "Warm grandmother" };
 function images(): string {
@@ -185,7 +163,7 @@ function images(): string {
     input("Description", "data-img-item-alt", "", "Every image needs one."),
     fold("AI portrait", pick("Person", "data-img-item-persona", PERSONAS, '<option value="">Choose a person</option>'),
       `<button type="button" class="btn" data-img-item-generate>Generate</button><p class="form-help lg-hidden" data-img-item-gen-error role="alert"></p>`),
-    pick("Where", "data-img-item-slot", SLOTS), choice("Size", "data-img-item-size", SIZES), choice("Alignment", "data-img-item-align", ALIGNS).replace('value="center"', 'value="center" selected'),
+    pick("Where", "data-img-item-slot", SLOTS), choice("Size", "data-img-item-size", SIZES), choice("Alignment", "data-img-item-align", ALIGNS),
     fold("Pages", pages), fold("More", input("Hover caption", "data-img-item-tooltip"))));
 }
 

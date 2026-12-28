@@ -70,7 +70,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { builderDevices, builderDeviceScript } from "../builder-design";
-import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK, TEXT_COLOUR_SCRIPT } from "./element-panels";
+import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS } from "./element-panels";
 import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { confirmEs5 } from "../studio/messages";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -2487,7 +2487,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
   // top-of-file "Scope boundary" note for what this deliberately excludes. --
   function controlValueOf(el) {
     if (el.type === 'checkbox') { return el.checked; }
-    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }${builder ? "\n    if (el.type === 'number' && el.value !== '') { return Number(el.value); }\n    " + PAGE_COLOUR_PICK : ""}
+    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }${builder ? "\n    if (el.type === 'number' && el.value !== '') { return Number(el.value); }" : ""}
     return el.value === '' ? null : el.value;
   }
   ${FUNNEL_LOGO_PICK_SCRIPT}
@@ -2718,7 +2718,7 @@ ${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireF
     return out;
   }
 
-${builder ? TEXT_COLOUR_SCRIPT.slice(1) + "\n" : ""}  function collectFreeText() {
+  function collectFreeText() {
     var rows = qa(tplListEl('free_text'), '[data-ft-entry-row]');
     var out = [];
     var i;
@@ -2736,7 +2736,7 @@ ${builder ? TEXT_COLOUR_SCRIPT.slice(1) + "\n" : ""}  function collectFreeText()
       var color = valOf(rows[i], '[data-ft-typo-color]');
       var typo = {};
       if (size !== '') { typo.size = size; }
-      if (color !== '') { typo.color = ${builder ? "textColour(q(rows[i], '[data-ft-typo-color]'))" : "color"}; }
+      if (color !== '') { typo.color = color; }
       if (size !== '' || color !== '') { entry.typography = typo; }
       var pt = collectPageTarget(rows[i]);
       if (pt) { entry.pages = pt; }
@@ -2964,7 +2964,7 @@ ${builder ? `        var had = qa(list, '[data-footer-pick-row]').map(function (
     return String(url).trim() !== '' && previewSafeImageHref(url);
   }
 
-${builder ? IMAGE_PLACE_SCRIPT.slice(1) + "\n" : ""}  function collectImages() {
+  function collectImages() {
     var rows = qa(tplListEl('images'), '[data-img-item-row]');
     var out = [];
     var i;
@@ -2992,7 +2992,7 @@ ${builder ? IMAGE_PLACE_SCRIPT.slice(1) + "\n" : ""}  function collectImages() {
       if (url !== '') { item.url = url; }
       var tooltip = valOf(rows[i], '[data-img-item-tooltip]');
       if (tooltip !== '') { item.tooltip = tooltip; }
-${builder ? "      imagePlace(rows[i], item);\n" : ""}      var pt = collectPageTarget(rows[i]);
+      var pt = collectPageTarget(rows[i]);
       if (pt) { item.pages = pt; }
       out.push(item);
     }

@@ -1,6 +1,5 @@
 import type { EffectiveFrameConfig } from "./frames";
 import { hasQuestionCardChoice, isFramePixelCount } from "./frames";
-import { isPhoneColour } from "./colour";
 import { readComponentPx, type EffectiveFunnelDesign } from "./theme";
 
 // Stickiness predates custom row geometry. It must not on its own
@@ -16,7 +15,6 @@ export function customStickyRow({ progress: p }: EffectiveFrameConfig): boolean 
 // 1. Frame > Colour is a desktop page background: it shows only where the page is wider
 //    than the frame column. On phones the column is the whole screen, so the page stays
 //    full-bleed in the page background colour (no pale edges round the card).
-//    A colour picked in Templates since (isPhoneColour) is drawn on phones too.
 // 2. With a desktop width saved, the progress strip on desktop is a band of the frame
 //    column (same width, same colour, up to the top of the page) instead of a wider white
 //    band over the page colour.
@@ -31,7 +29,7 @@ export function dynFrameCss(
   let css = "";
   const bg = frame.background;
   const sideMargin = frame.mobile.side_margin_px ?? 0;
-  if (bg.style === "flat" && bg.image_media_id === null && !(isFramePixelCount(sideMargin, 1)) && !isPhoneColour(bg.role)) {
+  if (bg.style === "flat" && bg.image_media_id === null && !(isFramePixelCount(sideMargin, 1))) {
     css += `@media (max-width: ${breakpoints.mobileMax}){` +
       '#lg-funnel-root [data-frame-region="background"]{background:none}}';
   }

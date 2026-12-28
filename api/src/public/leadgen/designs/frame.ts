@@ -69,7 +69,7 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { drawnRole, isFunnelColour, ownColourHex, ownColourInk, pageColour } from "./colour";
+import { isFunnelColour, ownColourHex, ownColourInk } from "./colour";
 import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
@@ -841,7 +841,7 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
   if (followTheme(tokens)) {
     // Even in_card is outside the question card. The frame's background
     // layer shows through unless the containing region paints its own fill.
-    const role = background.style === "flat" ? pageColour(background.role) : "brand_primary";
+    const role = background.style === "flat" ? background.role : "brand_primary";
     const backgrounds = [baseTokenForRole(design, role)];
     if (back.position === "beside_progress" && progress.style !== "hidden" && progress.sticky) {
       backgrounds.push(design.page.backgroundColor);
@@ -1031,11 +1031,10 @@ function renderBackgroundRegion(bg: FrameBackgroundConfig): string {
   }
   // An own colour is a rule like the theme colours', so the phone rule and a screen's own background still win.
   // It sits inside the layer because the editor copies the layer into its Play.
-  const role = pageColour(bg.role);
-  const own = bg.style === "flat" ? ownColourHex(role) : undefined;
-  const rule = own ? `<style>.lg-frame-background.lg-frame-bg-role-${role}{background:${own}}</style>` : "";
+  const own = bg.style === "flat" ? ownColourHex(bg.role) : undefined;
+  const rule = own ? `<style>.lg-frame-background.lg-frame-bg-role-${bg.role}{background:${own}}</style>` : "";
   return (
-    `<div class="lg-frame-background lg-frame-bg-role-${role} lg-frame-bg-style-${bg.style}"` +
+    `<div class="lg-frame-background lg-frame-bg-role-${bg.role} lg-frame-bg-style-${bg.style}"` +
     ` data-frame-region="background" aria-hidden="true">${rule}${img}</div>`
   );
 }
@@ -1178,9 +1177,7 @@ function renderFreeTextEntry(entry: FrameFreeTextEntry): string {
   if (inner === "") return "";
   const gating = pageTargetGating(entry.pages);
   const classes = elementClasses("lg-frame-freetext", entry.align, entry.typography);
-  // A theme colour saved before has only its class, and .lg-frame-freetext wins over it: that funnel keeps its drawing.
-  const role = drawnRole(entry.typography?.color);
-  const ink = role ? `var(--lg-role-${role})` : ownColourHex(entry.typography?.color);
+  const ink = ownColourHex(entry.typography?.color);
   return region(
     "free_text",
     classes,
@@ -1264,34 +1261,6 @@ function renderTrustRow(row: FrameTrustRowConfig): string {
 // CSS-only pattern as renderTrustRow (title + focusable [tabindex="0"] +
 // role="tooltip", no JS). Independently slotted + page-targeted per item
 // (mirrors renderFreeTextEntry), never emitted with no resolvable src.
-// Only a picked side and a newly typed caption have rules of their own; an image saved before has neither.
-function imageSide(item: FrameImageItem): "left" | "right" | undefined {
-  return item.align === "at_left" ? "left" : item.align === "at_right" ? "right" : undefined;
-}
-function imageTipWraps(item: FrameImageItem): boolean {
-  return item.tooltip_wrap === true || imageSide(item) !== undefined;
-}
-function renderImagePlaceStyle(frame: EffectiveFrameConfig, design: DefaultFunnelDesign): string {
-  const images = frame.images ?? [];
-  const image = "#lg-funnel-root .lg-frame-image";
-  let rules = "";
-  for (const side of ["left", "right"] as const) {
-    if (images.some((item) => imageSide(item) === side)) {
-      rules += `${image}--at-${side}{text-align:${side}}${image}--at-${side} .lg-frame-image-tip{margin-${side}:0!important}`;
-    }
-  }
-  if (images.some((item) => isNonEmptyStr(item.tooltip) && imageTipWraps(item))) {
-    // The caption is as wide as the content allows. It opens towards the questions, so its first line never leaves the page.
-    const tip = '[class*="lg-frame-image--tip-"]', inset = design.content.paddingDesktop, gap = design.spacing.xs;
-    rules += `#lg-funnel-root ${tip}{position:relative}` +
-      `#lg-funnel-root ${tip}:is(:hover,:focus-within){z-index:6}#lg-funnel-root ${tip} .lg-frame-image-wrap{position:static}` +
-      `#lg-funnel-root ${tip} .lg-frame-image-tip{left:${inset};right:${inset};width:fit-content;margin:${gap} auto;` +
-      `transform:none;white-space:normal;overflow-wrap:anywhere;text-align:left}` +
-      `${image}--tip-under .lg-frame-image-tip{top:100%;bottom:auto}`;
-  }
-  return rules === "" ? "" : `<style>${rules}</style>`;
-}
-
 function renderImageElement(item: FrameImageItem): string {
   const src = isNonEmptyStr(item.media_id)
     ? mediaUrl(item.media_id as string)
@@ -1315,9 +1284,7 @@ function renderImageElement(item: FrameImageItem): string {
     tipEl +
     `</span>`;
   const gating = pageTargetGating(item.pages);
-  const at = imageSide(item);
-  const classes = `lg-frame-image lg-frame-image--${size}` + (at ? ` lg-frame-image--at-${at}` : alignClass(item.align)) +
-    (hasTip && imageTipWraps(item) ? ` lg-frame-image--tip-${item.slot.startsWith("above") ? "under" : "over"}` : "");
+  const classes = `lg-frame-image lg-frame-image--${size}` + alignClass(item.align);
   return region(
     "image",
     classes,
@@ -1864,7 +1831,6 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     renderProgressStickyStyle(frame, design) +
     renderSlotPaddingStyle(frame) +
     renderSlotSizeStyle(frame, design) +
-    renderImagePlaceStyle(frame, design) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +
