@@ -122,6 +122,8 @@ export async function atDraft(r: Rig): Promise<void> {
 export async function visitor(r: Rig, site: Site, address: string): Promise<string> {
   const id = site.toLowerCase(), db = r.w.kit.database; if (!db.prepare("SELECT 1 FROM domains WHERE hostname = ?").get(`${id}.example`)) db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES (?, ?, 'active')").run(id, `${id}.example`);
   const { ctx, promises } = ctxCapture(); Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
-  const a = await leadgenPublicRouter.request(`https://${id}.example/lg/${address}`, { headers: { accept: "text/html", "cf-connecting-ip": "192.0.2.1", "cf-ipcountry": "US" } } as never, r.w.kit.env as never, ctx as never);
+  // An empty cache for each visit: what counts is the store of now, never a page kept from the visit before.
+  const CACHE = { get: async () => null, getWithMetadata: async () => ({ value: null, metadata: null, cacheStatus: null }), put: async () => {}, delete: async () => {}, list: async () => ({ keys: [], list_complete: true, cacheStatus: null }) };
+  const a = await leadgenPublicRouter.request(`https://${id}.example/lg/${address}`, { headers: { accept: "text/html", "cf-connecting-ip": "192.0.2.1", "cf-ipcountry": "US" } } as never, { ...r.w.kit.env, CACHE } as never, ctx as never);
   const text = await a.text(); await Promise.all(promises); return a.status === 200 && /Welcome/.test(text) ? "sees the page" : `no page (${a.status})`;
 }

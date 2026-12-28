@@ -110,8 +110,9 @@ async function lostSite(r: Rig, c: Checks): Promise<void> {
 async function lostStatus(r: Rig, c: Checks): Promise<void> {
   await atDraft(r); const from = r.sent.length; await r.cutNext(); await pressStatus(r, "Archived"); const cut = await r.wasCut(); if (!cut) throw new Error("set-up: no answer was cut");
   c.is("launch-status, answer lost: stored status", "archived", status(r));
-  await pressStatus(r, "Archived"); const L = r.sent.slice(from), same = L.map(s => `${s.method} ${s.path} ${s.body}`); c.note("launch-status, all writes", { cut, L: brief(L) });
-  c.is("launch-status, pressed again: writes sent twice", [], same.filter((x, i) => same.indexOf(x) !== i)); c.is("launch-status, pressed again: stored status and East", { status: "archived", ...OFF }, { status: status(r), ...store(r, "East") });
+  // The same state pressed again may send the same press again: T260's order, locked in dyn-t260-1-status.test.ts row 3.
+  await pressStatus(r, "Archived"); c.note("launch-status, all writes", { cut, L: brief(r.sent.slice(from)) });
+  c.is("launch-status, pressed again: stored status and East", { status: "archived", ...OFF }, { status: status(r), ...store(r, "East") });
   await says(r, c, "launch-status, pressed again", ""); c.is("launch-status, pressed again: marked", ["Archived"], await marked(r.page));
 }
 async function betweenSite(r: Rig, c: Checks): Promise<void> {
