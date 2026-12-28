@@ -64,7 +64,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const say = JSON.stringify({ x, its }); print("West open", say);
     expect.soft(its, say).toEqual({ on: false, address: "", id: "" });
     expect.soft(x.links.filter(l => /https:|Visitors open/.test(l[0])).map(l => l[1]), `its own link. ${say}`).toEqual(["https://west.example/lg"]);
-    expect.soft(x.buttons.filter(b => /^(Save|Deactivate)$/.test(b)), `Save and Deactivate. ${say}`).toEqual(["Save", "Deactivate"]);
+    expect.soft(x.buttons.filter(b => /^(Save|Deactivate)$/.test(b)), `West was never on: Save alone, no Deactivate. ${say}`).toEqual(["Save"]);
     expect.soft(x.lines.filter(l => /^(Site name|Icon|Brand colou?r|Logo)\b/i.test(l)), `none of the four lines. ${say}`).toEqual([]);
   });
 
