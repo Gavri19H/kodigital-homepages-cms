@@ -61,6 +61,80 @@ const cases=[
 ] as const;
 for(const width of [390,1280]) describe(width+"px",()=>{
   const section=sections(width);
+  for(const name of ["Title first","Subtitle first","Email leaves","Email keeps","Undo Redo"]) {
+    const three=name.endsWith("first"), keep=name==="Email keeps", leaves=name==="Email leaves";
+    const order=three?"HSETT":"HETT";
+    const lines=three?(width===390?"12345":"11123"):(width===390&&!keep?"1234":"1123");
+    it("T352.1 more "+name,()=>section("more-"+name,order,async(r,parts)=>{
+      const cs:Obj[]=r.body.content_json.components;
+      const title=parts[0]!, id=title.question_id;
+      const visible=(member:Obj,on:boolean)=>r.p.frameLocator(phone).locator(part(member.question_id))
+        .first().waitFor({state:on?"visible":"hidden",timeout:20000});
+      if(keep) {
+        cs[0]!.layout={row:"row_pair"};
+        cs[1]!.layout={row:"row_pair",mobile:"keep"};
+        await r.seed(r.body);
+      } else {
+        await beside(r,title,"Yes");
+        if(three) await beside(r,parts[1]!,"Yes");
+        await saveRow(r,"joined");
+      }
+      await r.reload();
+      await findRow(r);
+      const before=await r.f.read(), original=await drawn(r,lines);
+      if(keep) check(isDeepStrictEqual(before.content_json.components.slice(0,2).map((c:Obj)=>c.layout),
+        cs.slice(0,2).map(c=>c.layout)),"only Email keeps on phones",before);
+      await toggle(r,false,false);
+      await visible(title,false);
+      if(three) {
+        await toggle(r,true,false);
+        await visible(parts[1]!,false);
+        for(const sub of name==="Title first"?[false,true]:[true,false]) {
+          await toggle(r,sub,true);
+          await visible(parts[sub?1:0]!,true);
+        }
+      } else {
+        if(leaves) {
+          const heading=cs.shift()!;
+          await beside(r,parts[1]!,"Yes");
+          await r.open();
+          await drawn(r,width===390?"123":"112",false);
+          await (await findRow(r)).click();
+          await settle(r.p);
+          await findRow(r,true);
+          await drawn(r,"123",false);
+          cs.unshift(heading);
+        } else if(name==="Undo Redo") {
+          await r.p.keyboard.press("Control+z");
+          await outline(r,id).waitFor();
+          await visible(title,true);
+          check(!await dot(r.p,false,20000),"Undo restores saved row",id);
+          await drawn(r,lines,false);
+          await r.p.keyboard.press("Control+Shift+z");
+          await visible(title,false);
+          await outline(r,id).waitFor({state:"hidden"});
+        }
+        await toggle(r,false,true);
+        await visible(title,true);
+      }
+      await drawn(r,leaves?"1234":lines,false);
+      await r.open();
+      await findRow(r,leaves);
+      if(leaves) {
+        const saved:Obj[]=(await saveRow(r,"after Email leaves")).content_json.components;
+        check(isDeepStrictEqual(saved.map(c=>c.question_id),cs.map(c=>c.question_id)) &&
+          saved.slice(0,3).every(alone),"Title, Email and Text each alone",saved);
+        await r.reload();
+        await drawn(r,"1234");
+        return;
+      }
+      const after=await rename(r);
+      check(isDeepStrictEqual(before.content_json.components,after.content_json.components),
+        "same ids, order and row after Show",{before,after});
+      await findRow(r);
+      same(original,await drawn(r,lines),width);
+    }),90000);
+  }
   for(const [n,name,order,desktop] of cases) {
     const sub=name==="Subtitle", keep=n===2, lines=width===390&&!keep?"12345".slice(0,order.length):desktop;
     it("T352.1 line "+n+" "+name,()=>section("title-"+name,order,async(r,parts)=>{

@@ -125,6 +125,7 @@ for(const [name,order,end] of cases) {
           const outline=(id:string)=>p.locator(`[data-outline-qid="${id}"]`).filter({visible:true}).first();
           const act=async(id:string,action:string)=>{
             const row=outline(id);
+            await row.locator("[data-outline-row]:visible").first().click();
             await row.hover();
             await row.locator(".studio-outline-tools > details > summary:visible").click();
             await row.locator(`[data-outline-act="${action}"]:visible`).click();

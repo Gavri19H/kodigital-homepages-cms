@@ -11,11 +11,25 @@ const lostWords="Save not confirmed. Try again.";
 const refused="Not saved. Try again.";
 const changed="Changed in another window. Copy your change, reload, then save again.";
 
-async function other(r:Row, first:Obj, words:boolean) {
+function markSecondText(body:Obj) {
+  const second=body.content_json.components[3];
+  check(second.look?.slot?.["place.row"]===undefined,"second Text starts unmarked",second);
+  second.look??={};
+  second.look.slot??={};
+  second.look.slot["place.row"]="own";
+}
+
+async function other(r:Row, first:Obj, words:boolean, own=false) {
   const p=await editor(r.w.s,r.size);
   const window=new Row(r.w,r.part,r.setting,r.f,p);
   try {
     window.body=await r.f.read();
+    if(own) {
+      // “No” is already selected, so seed its explicit value before opening the editor.
+      markSecondText(window.body);
+      await window.seed(window.body);
+      if(!words) return r.f.read();
+    }
     window.replies=await answers(r.w.s,p,window.mine);
     p.setDefaultTimeout(20000);
     await p.goto(r.f.edit,{waitUntil:"domcontentloaded",timeout:20000});
@@ -107,6 +121,7 @@ const cases=[
   [1,"middle Yes","TET","123"],[2,"reload and rename","TET","123"],
   [3,"Keep on phones","TET","123"],[3,"Email first","ETT","122"],[3,"Email last","TTE","112"],
   [3,"first Text No","TET","122"],[4,"other words","TET","123"],[4,"other Beside","TET","123"],
+  [7,"own only","TET","123"],[7,"own and a word","TET","123"],
   [5,"refused","TET","123"],[6,"no answer","TET","123"]
 ] as const;
 
@@ -115,7 +130,8 @@ for(const width of [390,1280]) describe(width+"px",()=>{
   for(const [n,name,order,end] of cases) {
     const keep=name==="Keep on phones", choice=keep?name:"Yes", no=name==="first Text No";
     const stacked=width===390&&!keep, lines=stacked?"123":end;
-    it("T352.2 line "+n+" "+name,()=>section("lost-"+name,"H"+order,async(r,parts)=>{
+    if(n===7 && width!==1280) continue;
+    it((n===7?"T352.2 more ":"T352.2 line "+n+" ")+name,()=>section("lost-"+name,"H"+order,async(r,parts)=>{
       const {p,f,replies}=r;
       const members=parts.slice(1);
       // A reference pair for the two survivors, as in T331 pressed.
@@ -148,7 +164,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
           (pair<0?cs.slice(1,4).every(alone):alone(cs[no?1:order.indexOf("E")+1]!)),
           "stored parts in order without orphaned joins",cs);
       };
-      if(n>=5) {
+      if(n===5 || n===6) {
         if(n===5) {
           replies.way="refused";
           const message=await pressAndHear(p,r.saveButton,r.mine,line(p,refused));
@@ -170,6 +186,19 @@ for(const width of [390,1280]) describe(width+"px",()=>{
         same(original,v,width);
         check(await line(p,lostWords).count()===1 && replies.asked.length===attempts,
           "unconfirmed until the second press",{requests:replies.asked,lines:await p.locator("#lg-section-error").allInnerTexts()});
+        if(n===7) {
+          const words=name==="own and a word", expected=structuredClone(first);
+          markSecondText(expected);
+          if(words) expected.content_json.components[1].props.text="Ocean";
+          const theirs=await other(r,members[0]!,words,true);
+          check(isDeepStrictEqual(theirs,expected),"only the second person's edits",{theirs,expected});
+          const bytes=()=>(r.w.s.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
+            .get(f.id) as Obj).content_json;
+          const stored=bytes();
+          await retry(r,theirs,conflict,words);
+          check(bytes()===stored,"retry preserves the exact stored content",theirs);
+          return;
+        }
         if(n===4) {
           const words=name==="other words";
           const theirs=await other(r,members[0]!,words);
