@@ -873,22 +873,29 @@ const NEW_FUNNEL_SCRIPT = String.raw`
     if (first) first.focus();
     return !!first;
   }
-  function call(path, method, body) {
+  function call(path, method, body, signal) {
     return fetch(path, {
-      method: method, credentials: 'same-origin',
+      method: method, credentials: 'same-origin', signal: signal,
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: body && JSON.stringify(body)
     }).then(function (answer) {
       if (answer.status >= 500) throw new Error('no answer');
-      if (!answer.ok) return answer.json().catch(function () { return {}; }).then(function (body) { throw { refused: true, fields: body.fields || {} }; });
+      if (!answer.ok) return answer.json().catch(function () { return {}; }).then(function (body) { throw { refused: true, status: answer.status, fields: body.fields || {} }; });
       return answer.json();
     });
   }
-  function newest(activity) { return call(api + '?page_size=100&activity=' + encodeURIComponent(activity), 'GET').then(function (body) { return body.items; }); }
+  // Only reads: refused or endless, it says nothing about a press whose answer was lost.
+  function newest(activity) {
+    return call(api + '?page_size=100&activity=' + encodeURIComponent(activity), 'GET', undefined, window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined)
+      .then(function (body) { return body.items; }, function () { throw new Error('no answer'); });
+  }
   function create(sent) {
     return newest(sent.activity).then(function (items) {
       lost = { sent: sent, after: Math.max.apply(null, [0].concat(items.map(function (one) { return one.id; }))) };
-      return call(api, 'POST', sent);
+      return call(api, 'POST', sent).catch(function (error) {
+        if (error.refused) lost = null; // For sure not stored: the only answer that forgets it.
+        throw error;
+      });
     });
   }
   // The funnel of the press whose answer was lost: opened, with what was changed since then.
@@ -905,7 +912,11 @@ const NEW_FUNNEL_SCRIPT = String.raw`
       before.id = id;
       if (JSON.stringify(sent) === JSON.stringify(before.sent)) return { public_id: id };
       before.sent = null; // Its answer can be lost too: from here on every press sends what stands there.
-      return call(api + '/' + encodeURIComponent(id), 'PATCH', sent).then(function () { return { public_id: id }; });
+      return call(api + '/' + encodeURIComponent(id), 'PATCH', sent).then(function () { return { public_id: id }; }, function (error) {
+        if (error.status !== 404) throw error;
+        lost = null; // Deleted meanwhile.
+        return create(sent);
+      });
     });
   }
   chips.addEventListener('click', function (event) {
@@ -938,12 +949,15 @@ const NEW_FUNNEL_SCRIPT = String.raw`
     send(sent).then(function (body) {
       if (!body || !body.public_id) throw new Error('no answer');
       opened = stood;
+      // Typed meanwhile, the browser asks and the person may stay: the next press changes this same funnel.
+      lost = { id: body.public_id, sent: sent };
+      busy = false;
+      button.removeAttribute('aria-disabled');
       window.location.href = '/admin/leadgen/quotes/' + encodeURIComponent(body.public_id) + '/edit';
     }).catch(function (error) {
       busy = false;
       button.removeAttribute('aria-disabled');
       if (!error || !error.refused) { tell('Save not confirmed. Try again.'); return; }
-      if (lost && !lost.id) lost = null;
       if (!refuse(error.fields)) tell('Not saved. Try again.');
     });
   });
