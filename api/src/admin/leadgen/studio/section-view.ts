@@ -173,7 +173,13 @@ ${studioPanel} [data-look-input] [data-look-control=number] input[type=number]{m
 ${studioPanel} [data-look-control=chips]{flex:1 0 100%}
 ${studioPanel} :is([data-look-key],[data-look-preset]) button[data-look-desktop]{order:-2;margin-left:auto;border:1px solid #E4E8EF;border-radius:7px;padding:0;opacity:1;color:#6B7486;font:600 11.5px/1 var(--insp-font);display:inline-grid;place-items:center}
 ${studioPanel} button:is([data-look-desktop],[data-timing-desktop])[aria-pressed=true]{background:#EAF0F6!important;border-color:#1B3A5C!important;color:#1B3A5C!important}
-${studioPanel} :is([data-look-key] button[data-look-reset]:not([hidden]),[data-insp-control$="/this-answer-s-own-style/btns-7"] button){order:-2;height:20px;background:none;border:0;text-decoration:none;color:#2A5D93;font:600 11px/1.45 var(--insp-font);padding:0 5px!important}
+${studioPanel} :is([data-look-key] button[data-look-reset]:not([hidden]),[data-here-set]>button[data-look-reset],[data-insp-control$="/this-answer-s-own-style/btns-7"] button){order:-2;height:20px;background:none;border:0;text-decoration:none;color:#2A5D93;font:600 11px/1.45 var(--insp-font);padding:0 5px!important}
+${studioPanel} [data-here-set]:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--action-gap)}
+${studioPanel} [data-here-set]::after{content:"";order:-1;flex:0 0 100%;height:var(--label-gap)}
+${studioPanel} [data-here-set]>[data-here-dot]{order:-3}
+${studioPanel} [data-here-set]>[data-here-name]{order:-2;margin:0;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+${studioPanel} [data-here-set]>:is(div,select,textarea){flex:1 0 100%;min-width:0;max-width:100%}
+${studioPanel} [data-here-set]>button[data-look-reset]{margin:-3px 0}
 ${studioPanel} [data-look-status]:not(:empty){position:static;flex:1 0 100%;order:5;color:#1A1F36;font:400 10.5px/1.45 var(--insp-font)}
 ${studioPanel} [data-look-key]>[role=alert]{--refusal-gap:calc(4px - var(--label-gap))}
 ${studioPanel} [data-look-tabs] button[data-look-tab-toggle]{font:600 10.5px/1.45 var(--insp-font)!important;border-radius:6px!important;padding:3px 8px!important}
