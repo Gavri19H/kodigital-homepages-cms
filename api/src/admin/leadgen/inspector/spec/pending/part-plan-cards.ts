@@ -37,7 +37,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-plan-cards/style/corners": offerParts,
   "part-plan-cards/style/columns-on-desktop": offerParts,
   "part-plan-cards/style/more-placement/width-in-its-row": offerParts,
-  "part-plan-cards/style/more-placement/height": offerParts,
   "part-plan-cards/style/more-placement/side-by-side-with-the-next-part": offerParts,
   "part-plan-cards/style/more-placement/fine-tune-position-up-to-48-px-each-way": offerParts,
   "part-plan-cards/style/more-placement/pull-up-over-the-part-above": offerParts,

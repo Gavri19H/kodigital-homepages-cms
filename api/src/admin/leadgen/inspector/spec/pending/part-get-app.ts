@@ -14,7 +14,6 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-get-app/content/advanced/raw-part-data": offerParts,
   "part-get-app/style/badge-look": offerParts,
   "part-get-app/style/more-placement/width-in-its-row": offerParts,
-  "part-get-app/style/more-placement/height": offerParts,
   "part-get-app/style/more-placement/side-by-side-with-the-next-part": offerParts,
   "part-get-app/style/more-placement/fine-tune-position-up-to-48-px-each-way": offerParts,
   "part-get-app/style/more-placement/space-above-and-below-overrides-the-section-gap": spacing,
