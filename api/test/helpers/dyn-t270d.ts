@@ -61,7 +61,7 @@ export async function landed(c: Card, typed: string, seen: Awaited<ReturnType<ty
 }
 /** One picture with the box, SAVE and both lines; two when the window can't hold them together. */
 export async function picture(c: Card, screen: string): Promise<string[]> {
-  const all = ["box", "save", "under", "atsave"], ways: [string, ScrollLogicalPosition][] = [["", "center"], ["save", "start"], ["under", "end"], ["box", "center"]];
+  const all = ["box", "save", "under", "atsave"], ways: [string, "start" | "center" | "end"][] = [["", "center"], ["save", "start"], ["under", "end"], ["box", "center"]];
   let out: string[] = all;
   for (const [which, block] of ways) {
     if (which) { await mark(c.page, which).evaluate((e: any, at) => e.scrollIntoView({ block: at, behavior: "instant" }), block).catch(() => {}); await still(c.box); }
@@ -120,7 +120,7 @@ export async function measureCard(c: Card, said: string, size: Size): Promise<Fi
     if (n > most) found.push({ rule: "Phone and computer", says: `the line ${where} stands on ${n} lines instead of ${most}` });
   }
   // Only now anything is scrolled.
-  for (const [which, what] of [["box", "the box"], ["caption", "the box's name"], ["save", "SAVE"], ["title", "the offer's name"], ...lines.map(([w, where]) => [w, "the line " + where])]) {
+  for (const [which, what] of [["box", "the box"], ["caption", "the box's name"], ["save", "SAVE"], ["title", "the offer's name"], ...lines.map(([w, where]) => [w, "the line " + where] as const)] as const) {
     const it = mark(page, which);
     if (!await it.count()) continue;
     await middle(it);
