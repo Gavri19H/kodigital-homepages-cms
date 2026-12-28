@@ -1,7 +1,7 @@
 import { describe, it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import { phone } from "./helpers/dyn-t226-page";
-import { check, dot, settle } from "./helpers/dyn-t247-pieces";
+import { check, dot, line, settle } from "./helpers/dyn-t247-pieces";
 import type { Obj } from "./helpers/t41-stage";
 import type { Row, View } from "./helpers/dyn-t309-table";
 import { findRow, positions, saveRow } from "./helpers/dyn-t331-pieces";
@@ -61,6 +61,85 @@ const cases=[
 ] as const;
 for(const width of [390,1280]) describe(width+"px",()=>{
   const section=sections(width);
+  it("T352.1 more drag, no keep",()=>section("drag-no-keep","HETT",async(r,parts)=>{
+    const {p}=r, cs:Obj[]=r.body.content_json.components;
+    await beside(r,parts[0]!,"Keep on phones");
+    await saveRow(r,"Title keeps Email");
+    await r.reload();
+    await findRow(r);
+    await toggle(r,false,false);
+    await p.frameLocator(phone).locator(part(parts[0]!.question_id)).first().waitFor({state:"hidden"});
+    cs.shift();
+    const view=await r.canvas(1280);
+    check(places(view,"123"),"Email alone before drag",view);
+    // As in B5 canvas width, map frame coordinates through the Desktop scale.
+    await p.locator(phone).scrollIntoViewIfNeeded();
+    const frame=await p.locator(phone).evaluate((el:any)=>{
+      const {left,top,width}=el.getBoundingClientRect();
+      return {left,top,scale:width/el.offsetWidth};
+    });
+    const email=view.inside[0]!, text=view.inside[1]!;
+    const x=(n:number)=>frame.left+n*frame.scale, y=(n:number)=>frame.top+n*frame.scale;
+    await p.mouse.move(x(text.x+text.w/2),y(text.y+text.h/2));
+    await p.mouse.down();
+    try { await p.mouse.move(x(email.x+email.w-6),y(email.y+email.h/2),{steps:8}); }
+    finally { await p.mouse.up(); }
+    await p.waitForFunction(({phone,ids})=>{
+      const d=(globalThis as any).document.querySelector(phone)?.contentDocument;
+      if(!d) return false;
+      const [a,b]=ids.map(id=>[...d.querySelectorAll('[data-question-id="'+id+'"],[data-lg-dyn-id="'+id+'"]')]
+        .find(e=>e.checkVisibility() && e.getBoundingClientRect().height)?.getBoundingClientRect());
+      return a && b && a.right<=b.left+1 && Math.max(a.top,b.top)<Math.min(a.bottom,b.bottom);
+    },{phone,ids:cs.slice(0,2).map(c=>c.question_id)});
+    await settle(p);
+    await r.open();
+    await findRow(r);
+    const saved:Obj[]=(await saveRow(r,"drag beside Email")).content_json.components;
+    check(isDeepStrictEqual(saved.map(c=>c.question_id),cs.map(c=>c.question_id)) &&
+      saved.slice(0,2).every(c=>c.layout?.mobile!=="keep"),"new pair without keep",saved);
+    if(width===390) await p.setViewportSize({width,height:844});
+    await r.reload();
+    await findRow(r);
+    await drawn(r,width===390?"123":"112");
+  }),90000);
+  for(const hide of [true,false]) {
+    const name="split row refused"+(hide?"":" with Title shown");
+    it("T352.1 more "+name,()=>section(name,"HETT",async(r,parts)=>{
+      const {p}=r;
+      await beside(r,parts[1]!,"Yes");
+      const before=await saveRow(r,"Email beside Text");
+      await r.reload();
+      await findRow(r);
+      check(alone(before.content_json.components[0]),"Title outside saved row",before);
+      const bytes=()=>(r.w.s.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
+        .get(r.f.id) as Obj).content_json;
+      const stored=bytes();
+      if(hide) {
+        await toggle(r,false,false);
+        await p.frameLocator(phone).locator(part(parts[0]!.question_id)).first().waitFor({state:"hidden"});
+      }
+      const row=outline(r,parts[2]!.question_id);
+      await row.locator("[data-outline-row]:visible").first().click();
+      await row.hover();
+      await row.locator(".studio-outline-tools > details > summary:visible").click();
+      await row.locator('[data-outline-act="down"]:visible,[data-outline-act]:visible:has-text("Move down")').click();
+      await p.waitForFunction(([a,b])=>{
+        const ids=[...(globalThis as any).document.querySelectorAll("[data-outline-qid]")]
+          .filter(e=>e.checkVisibility()).map(e=>e.dataset.outlineQid);
+        return ids.indexOf(b)>=0 && ids.indexOf(a)>ids.indexOf(b);
+      },[parts[2]!.question_id,parts[3]!.question_id]);
+      check(!await dot(p,true,20000),"edited by Move down",name);
+      const error=p.locator("#lg-section-error:visible").filter({hasText:/\S/}), saved=line(p,"Saved.");
+      const confirm=p.getByRole("button",{name:"Save for all",exact:true}).filter({visible:true});
+      await r.saveButton.click();
+      await confirm.or(error).or(saved).first().waitFor();
+      if(await confirm.count()) await confirm.click();
+      await error.or(saved).first().waitFor();
+      const said=await error.allInnerTexts(), after=await r.f.read();
+      check(said.length===1 && !await saved.count() && bytes()===stored && isDeepStrictEqual(before,after)
+        && !await dot(p,true,20000),"split refused, unchanged store and unsaved draft",{said,before,after});
+    }),90000);
+  }
   for(const name of ["Title first","Subtitle first","Email leaves","Email keeps","Undo Redo"]) {
     const three=name.endsWith("first"), keep=name==="Email keeps", leaves=name==="Email leaves";
     const order=three?"HSETT":"HETT";
@@ -105,11 +184,13 @@ for(const width of [390,1280]) describe(width+"px",()=>{
           await drawn(r,"123",false);
           cs.unshift(heading);
         } else if(name==="Undo Redo") {
+          await r.p.evaluate("document.activeElement.blur()");
           await r.p.keyboard.press("Control+z");
           await outline(r,id).waitFor();
           await visible(title,true);
           check(!await dot(r.p,false,20000),"Undo restores saved row",id);
           await drawn(r,lines,false);
+          await r.p.evaluate("document.activeElement.blur()");
           await r.p.keyboard.press("Control+Shift+z");
           await visible(title,false);
           await outline(r,id).waitFor({state:"hidden"});

@@ -127,6 +127,47 @@ const cases=[
 
 for(const width of [390,1280]) describe(width+"px",()=>{
   const section=sections(width);
+  if(width===1280) for(const own of [true,false]) {
+    const name=own?"own under a new pair":"a new pair alone";
+    it("T352.2 more "+name,()=>section("lost-"+name,"HTETT",async(r,parts)=>{
+      await beside(r,parts[1]!,"Yes");
+      await beside(r,parts[2]!,"Yes");
+      const joined=await saveRow(r,"first three joined");
+      const ids=(body:Obj)=>body.content_json.components.map((c:Obj)=>c.question_id);
+      await r.reload();
+      const before=await canvas(r,width,"1112");
+      await press(r,await findRow(r),before,"1234");
+      await settle(r.p);
+      await findRow(r,true);
+      const {first,conflict,attempts}=await lose(r);
+      check(isDeepStrictEqual(ids(first),ids(joined)) && first.content_json.components.slice(1,5).every(alone),
+        "lost Save stored four separate parts",first);
+      await beside(r,parts[3]!,"Yes");
+      await canvas(r,width,"1233");
+      check(r.replies.asked.length===attempts,"new pair still local",r.replies.asked);
+      if(own) {
+        const expected=structuredClone(first);
+        markSecondText(expected);
+        const theirs=await other(r,parts[1]!,false,true);
+        check(isDeepStrictEqual(theirs,expected),"only second Text marked own",{theirs,expected});
+        const bytes=()=>(r.w.s.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
+          .get(r.f.id) as Obj).content_json;
+        const stored=bytes();
+        await retry(r,theirs,conflict,true);
+        check(bytes()===stored,"refusal preserves exact stored content",theirs);
+        return;
+      }
+      const saved=await saveRow(r,"new pair after lost answer");
+      const cs:Obj[]=saved.content_json.components;
+      check(!await conflict() && isDeepStrictEqual(ids(saved),ids(first)) && cs.slice(1,3).every(alone),
+        "first Text and Email alone, no conflict",saved);
+      await r.reload();
+      await findRow(r,true);
+      await canvas(r,width,"1233");
+      const visitor=await r.visit(width);
+      check(positions(visitor,"1233") && !await line(r.p,changed).count(),"only last two paired",visitor);
+    }),90000);
+  }
   for(const [n,name,order,end] of cases) {
     const keep=name==="Keep on phones", choice=keep?name:"Yes", no=name==="first Text No";
     const stacked=width===390&&!keep, lines=stacked?"123":end;
