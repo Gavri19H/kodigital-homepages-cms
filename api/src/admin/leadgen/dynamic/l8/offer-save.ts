@@ -10,6 +10,8 @@ export const offerSave = String.raw`
   var unsure = 'Save not confirmed. Try again.';
   var refused = 'Not saved. Try again.';
   var conflict = 'Changed in another window. Copy your change, reload, then save again.';
+  // The version of the stored offer this page knows. Empty: unknown, and the next Save goes without.
+  var offerTag = form.getAttribute('data-offer-tag') || '';
   // The page's own check replaces the browser's, for Save and for Enter.
   form.noValidate = true;
   form.stopAtBox = function () {
@@ -151,8 +153,13 @@ export const offerSave = String.raw`
   function saveCaptured(url, options, press) {
     options.headers = { 'Content-Type': 'application/json' };
     options.body = JSON.stringify(press.offer);
+    // Until a clear answer the offer may or may not be stored: only a refusal keeps the version that was sent.
+    var sentTag = offerTag;
+    offerTag = '';
+    if (sentTag) options.headers['If-Match'] = sentTag;
     return saveFetch(url, options).then(function (response) {
       if (response.status >= 400 && response.status < 500) {
+        offerTag = sentTag;
         return response.json().catch(function () { return null; }).then(function (data) {
           return refusal(response.status, data, press);
         });
@@ -186,6 +193,7 @@ export const offerSave = String.raw`
         resetIdReads();
         savedIssueTargets = press.targets;
         press.reload = keyContextChanged(saved.provider, saved.mode);
+        offerTag = response.headers.get('ETag') || '';
         return '';
       });
     }).catch(function () { return unsure; });
