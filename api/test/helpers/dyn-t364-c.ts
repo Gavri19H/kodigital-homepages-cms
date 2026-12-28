@@ -160,12 +160,23 @@ export async function drawing(w:World){
   await quiet(w);
   await p.waitForFunction(`(()=>{const d=T121.at("frame")?.contentDocument;return d?.readyState==="complete"&&d.fonts.status==="loaded"&&d.querySelector(".lg-input")?.checkVisibility()&&T121.drawn()?.go})()`);
   await settle(p);
-  return js<{height:number;corner:number;field:number;fieldCorner:number;card:number;style:string}>(p,`(()=>{
+  // The slot wraps the card. Measure the painted surface behind both controls.
+  return js<{height:number;corner:number;field:number;fieldCorner:number;card:number;surface:string}>(p,`(()=>{
     const d=T121.at("frame").contentDocument, read=s=>[...d.querySelectorAll(s)].find(e=>e.checkVisibility()),
-      button=read(".lg-continue"), input=read(".lg-input"),slot=read(".lg-frame-slot"),
-      card=read(".lg-frame-slot--card")||read(".lg-question-card"), radius=e=>parseFloat(d.defaultView.getComputedStyle(e).borderTopLeftRadius);
-    return {height:Math.round(button.getBoundingClientRect().height),corner:radius(button),field:Math.round(input.getBoundingClientRect().height),
-      fieldCorner:radius(input),card:card?radius(card):-1,style:slot?.className};})()`);
+      button=read(".lg-continue"), input=read(".lg-input"), css=(e,pseudo)=>d.defaultView.getComputedStyle(e,pseudo);
+    let card=-1,surface="";
+    outer: for(let e=input.parentElement;e&&e!==d.body;e=e.parentElement){
+      if(!e.contains(button)||!e.checkVisibility())continue;
+      for(const pseudo of ["","::before","::after"]){
+        const c=css(e,pseudo||null);
+        if(pseudo&&["none","normal"].includes(c.content))continue;
+        if(c.backgroundColor==="rgb(255, 255, 255)"||c.boxShadow!=="none"){
+          card=parseFloat(c.borderTopLeftRadius);surface=e.className+pseudo;break outer;
+        }
+      }
+    }
+    return {height:Math.round(button.getBoundingClientRect().height),corner:parseFloat(css(button).borderTopLeftRadius),
+      field:Math.round(input.getBoundingClientRect().height),fieldCorner:parseFloat(css(input).borderTopLeftRadius),card,surface};})()`);
 }
 export async function saved(w:World,n:number){
   const found=await until(w.page,async()=>w.writes.slice(n).filter(x=>x.path.includes("/theme")),r=>r.some(x=>x.status>0),5000);
