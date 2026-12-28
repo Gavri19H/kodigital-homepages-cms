@@ -82,9 +82,11 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
   .lg-progress-add,[data-insp-live-text],.lg-publish-why-fix,[data-part-warnings] li>button):focus-visible:focus-visible:focus-visible{outline-offset:1px!important;scroll-margin:5px}
 /* Room for that ring in the side panel's boxes that would cut it; nothing moves. */
 [data-builder] [data-insp-widget-slot]:is([data-insp-covers*="/answers"],[data-insp-covers^=theme-progress],[data-insp-covers^=fn-publish]){padding:0 4px 4px!important;margin:0 -4px -4px!important;max-width:none!important}
-/* A box that holds a switch lets the ring out on every side; flow-root keeps its own margins inside, so nothing moves. */
-[data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:is([data-insp-widget-slot=r6-p01],[data-insp-widget-slot=r6-p04],[data-insp-widget-slot=r6-p04-3],[data-insp-widget-slot=r6-p03-2],[data-insp-covers*="/other-list"],[data-dyn-group=count_up],[data-dyn-group=clamp]):has(input[type=checkbox]){overflow:visible}
-:where([data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:is([data-insp-widget-slot=r6-p01],[data-insp-widget-slot=r6-p04],[data-insp-widget-slot=r6-p04-3],[data-insp-widget-slot=r6-p03-2],[data-insp-covers*="/other-list"],[data-dyn-group=count_up],[data-dyn-group=clamp]):has(input[type=checkbox])){display:flow-root}
+/* Every box of a part that holds a switch lets the ring out on every side; flow-root keeps its own margins inside, so nothing moves.
+   Not the three boxes above, and not lists of rows, rules, reviews, tables and code: they can be wider than the panel and keep their own sideways bar, so they get the same room instead. */
+[data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:has(:is(input[type=checkbox],[role=switch])):not(:is([data-insp-covers*="/answers"],[data-insp-covers^=theme-progress],[data-insp-covers^=fn-publish]),[data-insp-widget-slot=list],[data-insp-widget-slot=rules],[data-insp-widget-slot^=r6-p11],:has(table,pre)){overflow:visible}
+:where([data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:has(:is(input[type=checkbox],[role=switch]))){display:flow-root}
+[data-builder-studio] [data-insp-entry^=part-] [data-insp-widget-slot]:has(:is(input[type=checkbox],[role=switch])):is([data-insp-widget-slot=list],[data-insp-widget-slot=rules],[data-insp-widget-slot^=r6-p11],:has(table,pre)){padding:0 4px 4px!important;margin:0 -4px -4px!important;max-width:none!important}
 [data-builder] :where(a){color:var(--a-navy);text-decoration:none}
 [data-builder] :is(.btn,button,input[type=button],input[type=submit],.builder-menu>summary):where(:not([data-insp-option],[role=switch],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn)){
   display:inline-flex;justify-content:center;gap:5px;align-items:center;max-width:100%;min-height:0;
