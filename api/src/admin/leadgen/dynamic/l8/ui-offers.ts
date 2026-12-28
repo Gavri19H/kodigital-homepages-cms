@@ -9,6 +9,7 @@ import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/
 import { listOfferFunnels } from "./offers-handlers";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { PRICE_BOX_ATTRS } from "../../box-limits";
+import { recordTag } from "../../record-etag";
 import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_NEW, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
 import {
   offerPriceAmount, offerSettingsTemplates, type PlanDescription, planDescriptions, productLabelRow, renderOfferSettings, renderPaymentSettings,
@@ -234,7 +235,7 @@ function codeRow(lists: OfferPriceList[], code?: OfferCode): string {
   </div>`;
 }
 
-function editor(doc: OfferDoc, payment: string, keys: string, builder = false): string {
+function editor(doc: OfferDoc, payment: string, keys: string, builder = false, tag = ""): string {
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
   const rules = planDescriptions(doc.products, doc, builder);
@@ -247,7 +248,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   <h1 class="l8-header" id="l8-offer-title">${doc.id ? "Edit product offer" : "New product offer"}</h1>
 `;
   return `${heading}  <form id="l8-offer" ${builder && doc.id ? 'aria-label="Product offer"' : 'aria-labelledby="l8-offer-title"'} method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
-        data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}">
+        data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}"${tag && ` data-offer-tag="${escapeHtml(tag)}"`}>
     <fieldset class="l8-fields" id="l8-fields">
       <div class="card l8-grid">
         ${input("Offer name", "offer_name", doc.name)}
@@ -318,10 +319,12 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS,
   };
   if (!doc) return c.html(shell(c, `<div class="card"><p>Product offer not found.</p><a href="${offersPath}">Product offers</a></div>`), 404);
+  // Only the newer editor's saved offer sends its version back (offer-save.ts).
+  const tag = id && useInspectorV2(c) ? await recordTag(doc) : "";
   const [payment, keys] = await Promise.all([
     renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls, useInspectorV2(c)),
   ]);
-  const page = editor(doc, payment, keys, useInspectorV2(c));
+  const page = editor(doc, payment, keys, useInspectorV2(c), tag);
   // FULL-FN (C-27): a saved offer's page draws the Product offer screen inside its own form (the
   // moved blocks stay in the form its save reads).
   if (id && useInspectorV2(c)) {
