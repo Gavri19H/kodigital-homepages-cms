@@ -47,6 +47,17 @@ export function live() {
   }, 60_000);
   return { room, own, plain: (width: number, height?: Page) => openAt(room.s, editSection(own.plain, own.quote), width, ready), warn: (width: number) => openAt(room.s, editSection(own.warn, own.quote), width, ready) };
 }
+/** A live section of its own whose question fills a field of an offer. */
+export async function offerSection(room: ReturnType<typeof lab>, name: string): Promise<string> {
+  const s = room.s, tags = { activity: "Sample", vertical: "Sample" }, q = { question_id: "goal", question_key: "goal", internal_field: "goal", answer_type: "enum" };
+  const offer: Obj = await s.send("POST", "/offers", { offer_name: "Partner " + name, provider: "Partner " + name, ...tags, conversion_tracking_method: "s2s_postback", placements: ["pl-" + name], calls_provider_api: true, cap_enabled: false, bid_source: "static", offer_type: "cpl", static_bid_value: 12, static_bid_currency: "USD" });
+  await s.send("POST", `/offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: [{ path: "lead.goal", name: "goal", type: "string", required: false, source: "answer", internal_field: "goal" }] } }, carrier_parse_json: { fields: { carrier_name: "Partner", click_url: "{response:link}" } } });
+  const id = await s.section("Offer " + name, [text("line", "A short line"), { type: "ButtonAnswerGroup", ...q, props: { label: "Your goal" }, choices: ["yes", "no"].map(value => ({ label: value, value, analytics_id: "a_" + value })) }, next()],
+    { ...tags, selected_offers: [offer.id], answer_maps: [{ ...q, offer_id: offer.id, offer_payload_field_path: "lead.goal", provider_expected_type: "string", required_for_offer: false, output_value_map: { yes: "Y", no: "N" } }] });
+  const made: Obj = await s.send("POST", "/quotes", { quote_name: "Offer " + name, funnel_name: "Offer " + name, activity: "Sample", verticals: ["Sample"], status: "active" }), f = made.funnels[0], quote = String(made.public_id ?? made.quote.public_id);
+  await s.pages(f.variants[0].public_id, [id]); const { token } = await s.send("GET", `/dyn/looks-move/${f.public_id}/compare`); await s.send("POST", `/dyn/looks-move/${f.public_id}`, { token }); s.link("one", quote, "offer-" + name);
+  return editSection(id, quote);
+}
 export const nodeOf = nodeFor;
 
 /** Every tab of the panel, each with its folds open. */
@@ -83,7 +94,7 @@ export function readLocks(p: Page): Promise<{ locks: Lock[]; signs: string[]; em
       const near = leaf.filter((e: any) => !b.contains(e) && box(e).right <= r.left + 1 && r.left - box(e).right < 40 && Math.abs(box(e).top + box(e).height / 2 - mid) < 16).sort((a: any, c: any) => box(c).right - box(a).right)[0] ?? inside;
       let up = b; while (up.parentElement !== root && words(up).replace(/Unlock.*|\W/g, "").length < 2) up = up.parentElement;
       const at = words(up).replace(/\s+/g, " ").slice(0, 60); if (!near) return { at, emoji: false, colour: "no sign", gap: -99, middle: 99, spoken: "", button: words(b) };
-      used.add(near); const n = box(near), holder = near.closest("[aria-label], [title], [role=img]");
+      used.add(near); near.setAttribute("data-t343-sign", ""); const n = box(near), holder = near.closest("[aria-label], [title], [role=img]");
       return { at, emoji: isEmoji(words(near)), colour: isEmoji(words(near)) ? "emoji" : ink(near), gap: Math.round((r.left - n.right) * 10) / 10, middle: Math.round((n.top + n.height / 2 - mid) * 10) / 10,
         spoken: holder && root.contains(holder) ? holder.getAttribute("aria-label") || holder.getAttribute("title") || words(near) : words(near), button: words(b) }; });
     const signs = [...new Set(leaf.filter((e: any) => !used.has(e) && !e.closest("button, [role=button], select, input") && !/^[·:,.*+–-]+$/.test(words(e))).map(ink))] as string[];
@@ -135,6 +146,17 @@ export const markWindow = (p: Page): Promise<string> => p.evaluate(`(() => { doc
 export const wide = (p: Page): Promise<string> => p.evaluate(`(() => { const d = document.documentElement, cut = [...document.querySelectorAll("button, input, select, h1, [role=dialog] *")].filter(e => e.checkVisibility() && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1 && !e.closest("iframe") && e.getBoundingClientRect().right > innerWidth + 1).map(e => (e.innerText || e.ariaLabel || e.tagName).trim().slice(0, 30));
   return d.scrollWidth > innerWidth + 1 ? "the page is " + d.scrollWidth + " wide in a window of " + innerWidth + ": " + cut.slice(0, 5).join(", ") : ""; })()`) as Promise<string>;
 
+/** Puts html into the page for a plant, and takes it out again. */
+export const putIn = (p: Page, root: string, html: string) => p.evaluate(`(() => { const e = document.createElement("div"); e.id = "t343-fault"; e.innerHTML = ${JSON.stringify(html)}; document.querySelector(${JSON.stringify(root)}).prepend(e); })()`);
+export const takeOut = (p: Page) => p.evaluate(`document.querySelector("#t343-fault").remove()`);
+/** Changes words that stand in the page; `wordsBack` puts them back. Says how many were changed. */
+export const otherWords = (p: Page, root: string, from: string, to: string) => p.evaluate(`(() => { const all = []; for (const r of document.querySelectorAll(${JSON.stringify(root)})) { const walk = document.createTreeWalker(r, 4); for (let n; (n = walk.nextNode());) if (n.data.includes(${JSON.stringify(from)}) && !n.parentElement.closest("script, style")) all.push([n, n.data]); }
+  for (const [n, was] of all) n.data = was.replaceAll(${JSON.stringify(from)}, ${JSON.stringify(to)}); window.__t343w = all; return all.length; })()`) as Promise<number>;
+export const wordsBack = (p: Page) => p.evaluate(`for (const [n, was] of window.__t343w) n.data = was`);
+/** Words on the canvas that a visitor never sees (names of parts, hints for the editor). */
+export const canvasWords = (p: Page) => p.evaluate(`(() => { const seen = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1, docs = [...document.querySelectorAll(".studio-cell-canvas iframe")].filter(seen).map(f => f.contentDocument).filter(Boolean);
+  return docs.flatMap(d => [...d.querySelectorAll("[data-lg-editor-only], [data-admin-preview-hint]")]).filter(seen).map(e => e.innerText.trim()).filter(Boolean); })()`) as Promise<string[]>;
+
 const FAULTS: [string, string][] = [
   ["Words", "<div>Here is an explanation of how to choose the settings for this particular part of your design.</div>"],
   ["Controls", '<input type="range" style="display:block!important;width:120px!important;height:20px!important;opacity:1!important">'],
@@ -151,7 +173,12 @@ export async function look(p: Page, screen: string, region: Region, old: RegExp[
   if (plants) {
     for (const [rule, html] of FAULTS) { const at = rule === "Phone and computer" ? "body" : region.root;
       if (!await breakIt(p, region, rule, `${screen} PLANTED ${width}`, `(() => { const e = document.createElement("div"); e.id = "t343-fault"; e.innerHTML = ${JSON.stringify(html)}; document.querySelector(${JSON.stringify(at)}).prepend(e); })()`, `document.querySelector("#t343-fault").remove()`)) bad.push(`the check missed the planted fault for ${rule}`); }
-    const again = [...await labels(p, region.root), "Planted name", "Planted name"], red = twice(again).find(f => f.says.startsWith("planted name")); if (red) noteBreak("One place", `${screen} PLANTED ${width}`, red.says);
+    // One place: a control that stands twice in the page. Minimal: something that ends far under the window. Clear: the whole part of the page is missing.
+    await putIn(p, region.root, '<label>Planted name<input></label><label>Planted name<input></label>'); const red = twice(await labels(p, region.root)).find(f => f.says.startsWith("planted name")); await takeOut(p);
+    if (red) noteBreak("One place", `${screen} PLANTED ${width}`, red.says); else bad.push("the check missed the planted doubled control for One place");
+    if (!await breakIt(p, { ...region, fits: true }, "Minimal", `${screen} PLANTED ${width}`, `(() => { const e = document.createElement("div"); e.id = "t343-fault"; e.style.cssText = "display:block!important;padding-top:3000px"; e.innerHTML = "<button>Low</button>"; document.querySelector(${JSON.stringify(region.root)}).append(e); })()`, `document.querySelector("#t343-fault").remove()`)) bad.push("the check missed the planted fault for Minimal");
+    const here = JSON.stringify(region.root); // a window is only unmarked: taken out and put back it would no longer lie on top
+    if (!await breakIt(p, region, "Clear", `${screen} PLANTED ${width}`, `window.__t343 = [...document.querySelectorAll(${here})].map(e => { if (e.hasAttribute("data-t343d")) { e.removeAttribute("data-t343d"); return () => e.setAttribute("data-t343d", ""); } const mark = document.createComment("t343"); e.replaceWith(mark); return () => mark.replaceWith(e); }), 0`, `window.__t343.forEach(back => back()), 0`)) bad.push("the check missed the planted fault for Clear");
   }
   return bad;
 }
