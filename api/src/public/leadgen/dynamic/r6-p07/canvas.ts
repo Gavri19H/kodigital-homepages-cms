@@ -59,7 +59,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   var rankVariables = new Set<CanvasElement>();
   var barRows: CanvasElement[] = [];
   var sampleWidths = new Map<CanvasElement, string>();
-  var corners: { slot: CanvasElement; above: CanvasElement; edge: string; side: string; pad: string; base: string; full: boolean; most: number }[] = [];
+  var corners: { slot: CanvasElement; above: CanvasElement; edge: string; side: string; pad: string; base: string; full: boolean; box: boolean; most: number }[] = [];
   if (preview.css) rules.push(preview.css);
   function selector(el: CanvasElement) {
     var id = selectors.get(el);
@@ -210,13 +210,11 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   function onCorner(host: CanvasElement, at: unknown, type?: string) {
     var place = /^(top|bottom)_(left|right)$/.exec(String(at));
     if (!place) return;
-    // The page draws a Card and Columns as wide as its column. In a box of their own they are as wide as that box.
+    // The page draws a Card and Columns as wide as its column. A placement box around them keeps its own width.
     var slot = host, full = type === "CardPanel" || type === "Columns";
     while (slot.parentElement && (/(^|\s)lg-el(\s|$)/.test(slot.parentElement.getAttribute("class") || "") ||
-      slot.parentElement.getAttribute("data-selection-wrap") !== null)) {
-      slot = slot.parentElement;
-      if (/(^|\s)lg-el(\s|$)/.test(slot.getAttribute("class") || "")) full = false;
-    }
+      slot.parentElement.getAttribute("data-selection-wrap") !== null)) slot = slot.parentElement;
+    var box = full && /(^|\s)lg-el(\s|$)/.test(slot.getAttribute("class") || "");
     var above = slot.previousElementSibling;
     while (above && !hosts.has(partId(above)) && !above.querySelector("[data-question-id],[data-lg-dyn-id]")) above = above.previousElementSibling;
     // The page's own frame is already there, or there is nothing above.
@@ -226,7 +224,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     var view = doc.defaultView;
     var pad = above.querySelector("img,svg,video,canvas,picture") || !(above.textContent || "").trim() ? "" : "padding-" + place[2];
     var base = pad && view && view.getComputedStyle ? view.getComputedStyle(above).getPropertyValue(pad) : "";
-    corners.push({ slot: slot, above: above, edge: place[1]!, side: place[2]!, pad: pad, base: base || "0px", full: full,
+    corners.push({ slot: slot, above: above, edge: place[1]!, side: place[2]!, pad: pad, base: base || "0px", full: full, box: box,
       most: full && view && view.getComputedStyle && parseFloat((/^[\d.]+px$/.exec(view.getComputedStyle(host).getPropertyValue("max-width")) || [])[0] || "") || Infinity });
   }
   function layCorners() {
@@ -239,13 +237,15 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
         var put = function (top: number, left: number) {
           var wide = one.above.getBoundingClientRect().width;
           css = before + room + selector(one.slot) + "{position:absolute!important;inset:auto!important;top:" + top + "px!important;left:" + left +
-            "px!important;width:" + (one.full ? Math.min(wide, one.most) + "px" : "fit-content") + "!important;max-width:" + wide +
+            "px!important;" + (one.box ? "" : "width:" + (one.full ? Math.min(wide, one.most) + "px" : "fit-content") + "!important;") + "max-width:" + wide +
             "px!important;grid-area:auto!important;margin:0!important;z-index:1}";
           sheet.textContent = css;
         };
         put(0, 0);
         if (one.pad) {
-          room = selector(one.above) + "{" + one.pad + ":calc(" + one.base + " + " + one.slot.getBoundingClientRect().width + "px)!important}";
+          room = selector(one.above) + "{" + one.pad + ":calc(" + one.base + " + " + one.slot.getBoundingClientRect().width + "px)!important" +
+            // With no room left the page still breaks a text between words only; the canvas's own sheet would break it anywhere.
+            (one.full ? ";overflow-wrap:normal!important" : "") + "}";
           put(0, 0);
         }
         var mine = one.slot.getBoundingClientRect(), over = one.above.getBoundingClientRect();
