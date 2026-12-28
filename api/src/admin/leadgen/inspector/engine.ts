@@ -1869,7 +1869,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // "Only when" in the Opens when widget and "Show when" in the pop-up rule widget: rules.$row.show_when). After an
   // edit in one, the other redraws from the draft, so both always show the value Save writes.
   var SHARED_ROW_PATHS = ['rules.$row.show_when'];
+  // A row with nothing stored that shows another setting's value (absentFrom) is drawn again when that value changes.
+  function repaintAbsentRows(paths, session) {
+    var rows = Object.keys(session.bindings).filter(function (other) {
+      var from = session.bindings[other].absentFrom;
+      return from && fields[other] && paths.some(function (path) {
+        return path && (path === from.path || from.path.indexOf(path + '.') === 0 || path.indexOf(from.path + '.') === 0);
+      });
+    });
+    if (!rows.length) return;
+    var shown;
+    // As below: another row still being filled in can't be drawn yet, and Save names it.
+    try { shown = draftRecord(session); } catch (error) {
+      if (error && error.name === 'InspectorSaveError') return;
+      throw error;
+    }
+    rows.forEach(function (other) {
+      if (readPath(shown, session.bindings[other].path) === undefined) showField(other, session, shown);
+    });
+  }
   function repaintSharedRows(id, session) {
+    var changed = session.bindings[id];
+    if (changed) repaintAbsentRows([changed.path].concat(changed.owns || [], (changed.valueMap || []).map(function (option) { return option.path; })), session);
     var moveOn = '${screenControlIds.whenToMove}';
     if (id.endsWith('/can-be-tapped') || id === moveOn) {
       var section = draftRecord(session);
@@ -2503,6 +2524,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         showField(control, primary, shown);
       }
     });
+    repaintAbsentRows(paths, primary);
     updateVisibility();
     var clearedStoredValue = paths.some(function (path) {
       return readPath(current, path) !== undefined && primary.owner.paths.has(path);
