@@ -2,8 +2,7 @@ import type { Locator, Page } from "playwright";
 import { noteBreak, type Finding } from "./cms-design";
 import { print, saveButton, settle, typeIn } from "./dyn-t244-offer";
 import { lineCount, middle, notWhole, shot, still } from "./dyn-t258-new-offer";
-import { box as windowBox } from "./dyn-t265-lead";
-import { press, reload, stopFaults, tell, type Lead } from "./dyn-t270";
+import { cardBox, press, reload, stopFaults, tell, type Lead } from "./dyn-t270";
 
 // T270, own: the design of a refused Fixed price (bid) on the page of a stored lead offer, tab Card.
 // Red is only what is new after the refusal; what was wrong before it is printed as OLD.
@@ -193,7 +192,7 @@ export async function pictureOf(it: Locator, screen: string): Promise<string[]> 
 }
 
 // ---- the page of a stored lead offer: the set-up is the rows' own (dyn-t270.ts)
-export const cardOf = (l: Lead, name = ""): Card => ({ page: l.page, box: windowBox(l.page), save: saveButton(l.page).first(), name });
+export const cardOf = (l: Lead, name = ""): Card => ({ page: l.page, box: cardBox(l.page), save: saveButton(l.page).first(), name });
 /** The stored offer under another name, written past the page; the page is opened anew on Card. */
 export async function rename(l: Lead, name: string) {
   const said = await l.page.evaluate(`(async () => { const at=${q("/api/admin/leadgen/offers/")}+${q(l.id)}, r=await fetch(at,{cache:'no-store'}), all=await r.json(), it='static_bid_value' in all ? all : all.offer;
