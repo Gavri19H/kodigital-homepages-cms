@@ -126,13 +126,20 @@ async function changeButton(r: ColourRow, log: Report, writes: () => number) {
   } finally { await other.context().close(); }
 }
 
-async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused", total = 1) {
+async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused" | "conflict") {
   await log.tryStep("retry", "panel", () => press(r));
-  const goneNow = await gone(line(r.p, way === "lost" ? lost : refused), WAIT);
+  const goneNow = await gone(line(r.p, way === "refused" ? refused : lost), WAIT);
   log.check("retry clears message", "panel", "gone", goneNow || "gone");
-  log.check("all Save requests", "store", way === "lost" ? [200] : [422, 200],
+  if (way === "conflict") {
+    log.check("retry conflict", "panel", ["Changed in another window. Copy your change, reload, then save again."],
+      await r.p.locator("#lg-section-error:visible").allInnerTexts());
+    log.check("retry shows no other Save result", "panel", [],
+      await r.p.getByText("Save not confirmed").or(line(r.p, "Saved.")).filter({ visible: true }).allInnerTexts());
+  }
+  const expected = { lost: [200], refused: [422, 200], conflict: [200, 412] };
+  log.check("all Save requests", "store", expected[way],
     r.replies.asked.map(a => a.status), undefined, "missing or repeated Save");
-  saved(r, log, writes, "after retry", total);
+  saved(r, log, writes, "after retry", way === "conflict" ? 2 : 1);
 }
 
 // A shared screen may ask for Save for all before sending the section PATCH.
@@ -275,7 +282,7 @@ for (const screen of screens) for (const [i, title] of cases.entries()) {
     if (title === "refused" || title === "lost") {
       await firstSave(r, log, writes, title);
       if (other) await changeButton(r, log, writes);
-      await retry(r, log, writes, title, other ? 2 : 1);
+      await retry(r, log, writes, other ? "conflict" : title);
       if (other) log.check("retry keeps other window button", "store", nextLabel, buttonLabel(r));
     } else {
       const twice = title === "pressed twice";
@@ -286,7 +293,14 @@ for (const screen of screens) for (const [i, title] of cases.entries()) {
     await log.tryStep("reload saved choice", "panel", async () => {
       await r.reload();
       await choice(r, log, "after reload");
-      if (other) log.check("reload keeps other window button", "store", nextLabel, buttonLabel(r));
+      if (other) {
+        saved(r, log, writes, "after reload", 2);
+        log.check("reload keeps other window button", "store", nextLabel, buttonLabel(r));
+        log.check("after reload", "panel", { errors: [], dirty: false },
+          { errors: await r.p.locator("#lg-section-error:visible").allInnerTexts(), dirty: !!await unsaved(r.p).count() });
+        const label = (await r.frame()).locator(".lg-continue .lg-btn-label:visible");
+        log.check("reload shows other window button", "canvas", nextLabel, await label.innerText());
+      }
     });
     await canvas(r, log, "after Save");
     await visit(r, log, "after Save");
