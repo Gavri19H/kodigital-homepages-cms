@@ -141,7 +141,7 @@ export const SETTINGS_SCRIPT = String.raw`
       var now = stored.funnels.filter(function (item) { return item.public_id === opened.funnel; })[0], shown = funnelByPublic(opened.funnel);
       fsettings = null;
       if (!now || !shown) { reloadPage(); return; }
-      shown.settings = now.settings;
+      shown.settings = now.settings; shown.version_settings = now.version_settings;
       then();
     }).catch(function () {
       if (here()) { fsSay('The stored values couldn’t be read. Try again.'); }

@@ -622,6 +622,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder] #lg-quote-editor [data-preview-stage]:empty{display:none}
 [data-builder] #lg-quote-editor [data-preview-stage] iframe{box-sizing:content-box;flex:none;width:390px;margin:14px 0;border:9px solid #141B2B;border-radius:34px;background:#fff}
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor .lg-editor-head>#lg-quote-error{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
 [data-builder] #lg-quote-editor>#lg-quote-ok .btn{padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>[data-board-held]{margin:0;padding:6px 12px;background:var(--a-tint);color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
@@ -1635,6 +1636,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & .form-label{flex:none;margin:0;line-height:31px}
   & output{color:var(--a-ink);font:400 11.5px/31px var(--a-font);white-space:nowrap}
   & #lg-publish-check:has(>[data-preflight-state=blocked])>output{color:#C0392B}
+  & #lg-publish-check:has(>[data-preflight-state=pass] [data-level=warning])>output{color:#8A5A00}
   & [data-check-toggle]{flex:none;min-height:0;margin:0 0 0 auto;padding:0;border:0;background:none;color:#2A5D93;font:600 11.5px/31px var(--a-font);white-space:nowrap;cursor:pointer}
   & [data-check-toggle]:hover{text-decoration:underline;box-shadow:none}
   & #lg-publish-status{flex:none;width:auto;margin:0 0 0 auto}
@@ -1648,6 +1650,8 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & .lg-preflight-block{flex-wrap:nowrap;border:0;border-top:1px solid #EEF1F6;border-radius:0;background:none;color:inherit;font:inherit}
   & [data-level=block] [data-check-icon]{background:#fff;color:#C0392B}
   & summary>[data-check-said]{flex:0 1 auto;margin:0;color:inherit;white-space:nowrap}
+  & summary::before{order:1;margin-left:auto}
+  & [data-level=warning] [data-check-said]{color:#8A5A00}
   & [data-check-unavailable]{color:#C0392B;font-weight:600}
   & button[data-check-fix]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
 }

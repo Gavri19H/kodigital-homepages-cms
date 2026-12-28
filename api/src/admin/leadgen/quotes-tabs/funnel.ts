@@ -752,10 +752,10 @@ ${builder ? "" : `        <p class="form-help" data-ruled-sentence role="status"
 // The active-variant scalars the relocated "Funnel settings" dialog edits, per
 // funnel, so the island can re-populate the shared dialog on open. Mirrors the
 // funnel.active_variant_public_id resolution the board projection uses.
-function funnelSettingsForBlob(f: FunnelNode, builder: boolean): Record<string, unknown> | null {
+function funnelSettingsForBlob(f: FunnelNode, builder: boolean, arm?: VariantNode): Record<string, unknown> | null {
   const vs = f.variants ?? [];
   const activePub = f.active_variant_public_id ?? (primaryVariantOf(vs)?.public_id ?? null);
-  const av = vs.find((v) => v.public_id === activePub) ?? primaryVariantOf(vs);
+  const av = arm ?? vs.find((v) => v.public_id === activePub) ?? primaryVariantOf(vs);
   if (av === null) return null;
   return {
     variant_public_id: av.public_id,
@@ -812,6 +812,8 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
       // dialog edits (opening-lander / base design / auction), so the island
       // re-populates the shared dialog per-funnel on open.
       settings: funnelSettingsForBlob(f, builder),
+      // Every version's, for the check's Fix on a version the board doesn't show.
+      ...(builder && f.variants.length > 1 && { version_settings: f.variants.map(v => ({ label: v.variant_label, ...funnelSettingsForBlob(f, builder, v) })) }),
       pages_tag: boardPagesTag((f.active_variant_pages ?? []).map(p => [
         p.page_id, p.name, p.slots.map(s => [s.slot_id, s.slot_revision]),
       ])),
@@ -982,7 +984,7 @@ ${inspectorHost ? `  ${CHIP_NAMES}
       el.textContent = '';
       el.appendChild((${embedFn(reasonLine).replace(/\bconst /g, "var ")})({ text: text }));
     }
-    el.hidden = false;
+    el.hidden = false;${inspectorHost ? "\n    if (id === 'lg-quote-error') { placeRefusal(); }" : ""}
   }
   function hideMsg(id) { var el = byId(id); if (el) { el.hidden = true; } }
 
@@ -1728,7 +1730,9 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     var el = ev.target;
     while (el && el.getAttribute && !el.getAttribute('data-publish-fix-sel')) { el = el.parentNode; }
     if (!el || !el.getAttribute) { return; }
-    if (ev.preventDefault) { ev.preventDefault(); }
+    if (ev.preventDefault) { ev.preventDefault(); }${inspectorHost ? `
+    var version = el.getAttribute('data-auction-version');
+    if (version) { activate('builder'); window.__lgVersionAuction(version); return; }` : ""}
     revealPublishFixTarget(el.getAttribute('data-publish-fix-tab') || '', el.getAttribute('data-publish-fix-sel') || '');
   });
 
@@ -6918,10 +6922,12 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
   document.addEventListener('change', function (ev) {
     if (ev.target && ev.target.id === 'lg-auction-id') { updateAuctionRulesLink(ev.target); }
   });
-  function openFunnelSettings(pub) {
-    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(function () { openFunnelSettings(pub); }); return; }" : ""}
+  function openFunnelSettings(pub${inspectorHost ? ", version" : ""}) {
+    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(function () { openFunnelSettings(pub, version); }); return; }" : ""}
     var f = funnelByPublic(pub);
-    var s = f ? f.settings : null;
+    var s = f ? f.settings : null;${inspectorHost ? `
+    var other = s && version && version !== s.variant_public_id ? (f.version_settings || []).filter(function (v) { return v.variant_public_id === version; })[0] : null;
+    if (other) { s = other; }` : ""}
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
     var en = fsById('lg-lander-enabled'); if (en) { en.checked = !!s.lander_enabled; }${inspectorHost ? `
     var popup = fsById('lg-lander-popup'); if (popup) { popup.checked = !!s.lander_popup; }` : ""}
@@ -6947,7 +6953,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (save) { save.disabled = false; }${inspectorHost ? `
     // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
     var fsTitle = fsById('lg-funnel-settings-title');
-    if (fsTitle) { fsTitle.textContent = fsTitle.title = f.name || 'Settings'; }
+    if (fsTitle) { fsTitle.textContent = fsTitle.title = (f.name || 'Settings') + (other ? ', version ' + other.label : ''); }
     fsLast = pub;
     fsSay('');
     fsMarks();
@@ -6964,15 +6970,36 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     pick = funnelByPublic(fsLast) || pick || fs[0];
     if (pick) { openFunnelSettings(pick.public_id); }
   };` : ""}
-  function closeFunnelSettings() {
-    if (fsettings && fsettings.writing) { return; }${inspectorHost ? "\n    if (fsUnsure()) { var lost = fsettings.funnel; fsReread(function () { hide(fsettingsEl); if (fsettingsInline()) { openFunnelSettings(lost); } }); return; }" : ""}
+${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is drawn on its own tab; bring that tab forward.
+  function showSettingsTab() {
+    var fsTab = fsettingsInline() && fsettingsEl.closest('[data-insp-tab]');
+    var fsEntry = fsTab && fsTab.closest('[data-insp-entry]');
+    var fsBtn = fsEntry && fsEntry.querySelector('[data-insp-tab-btn="' + fsTab.getAttribute('data-insp-tab') + '"]');
+    if (fsBtn) { fsBtn.click(); }
+  }
+  // The check's Fix: this version's settings, the focus in Auction. Typed values of another version are never thrown away.
+  window.__lgVersionAuction = function (version) {
+    if (window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { window.__lgVersionAuction(version); }; }
+    var f = (BOARD.funnels || []).filter(function (item) { return (item.variant_public_ids || [item.active_variant_public_id]).indexOf(version) >= 0; })[0];
+    if (!f) { return; }
+    var here = fsettings && fsettings.variant === version, kept = !here && settingsUnsaved();
+    if (!here && !kept) { openFunnelSettings(f.public_id, version); }
+    showSettingsTab();
+    if (kept) { fsSay('Save or cancel these settings first.'); return; }
+    var auction = fsById('lg-auction-id');
+    if (!auction) { return; }
+    auction.scrollIntoView({ block: 'center', inline: 'nearest' });
+    auction.focus({ preventScroll: true });
+  };
+` : ""}  function closeFunnelSettings() {
+    if (fsettings && fsettings.writing) { return; }${inspectorHost ? "\n    if (fsUnsure()) { var lost = fsettings.funnel, lostVersion = fsettings.variant; fsReread(function () { hide(fsettingsEl); if (fsettingsInline()) { openFunnelSettings(lost, lostVersion); } }); return; }" : ""}
     var px = fsById('lg-funnel-meta-pixel');
     if (fsettings && px) { px.value = fsettings.pixel; }${inspectorHost ? `
     // In place, Cancel puts back the saved values and the dialog stays open on the same funnel.
-    var inlinePub = fsettingsInline() && fsettings && fsettings.funnel;` : ""}
+    var inlinePub = fsettingsInline() && fsettings && fsettings.funnel, inlineVersion = fsettings && fsettings.variant;` : ""}
     fsettings = null;
     hide(fsettingsEl);${inspectorHost ? `
-    if (inlinePub) { openFunnelSettings(inlinePub); }` : ""}
+    if (inlinePub) { openFunnelSettings(inlinePub, inlineVersion); }` : ""}
   }
   function collectFunnelSettings() {
     var payload = {};
@@ -8582,11 +8609,7 @@ ${inspectorHost ? `    var mark = { rename: '[data-funnel-name]', theme: '[data-
     if (action === 'delete') { deleteFunnel(ctx.funnelPub); return; }
 ${inspectorHost ? `    if (action === 'funnel-settings') {
       openFunnelSettings(ctx.funnelPub);
-      // FULL-U2 (SA-1): in the settings panel the dialog is drawn on its own tab; bring that tab forward.
-      var fsTab = fsettingsInline() && fsettingsEl.closest('[data-insp-tab]');
-      var fsEntry = fsTab && fsTab.closest('[data-insp-entry]');
-      var fsBtn = fsEntry && fsEntry.querySelector('[data-insp-tab-btn="' + fsTab.getAttribute('data-insp-tab') + '"]');
-      if (fsBtn) { fsBtn.click(); }
+      showSettingsTab();
       return;
     }` : `    if (action === 'funnel-settings') { openFunnelSettings(ctx.funnelPub); return; }`}
     if (action === 'remove') {

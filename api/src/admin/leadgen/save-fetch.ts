@@ -2,6 +2,8 @@ export const SAVE_TIMEOUT = "The server gives no answer. Check your connection a
 
 // A save refused because the record changed elsewhere (412). It stands beside the record's own buttons.
 export const CHANGED_ELSEWHERE = "Changed in another window. Copy your change, reload, then save again.";
+// The same after a press that typed nothing.
+export const CHANGED_PRESS = "Changed in another window. Reload, then try again.";
 
 // Each request in a queued save gets its own deadline. A missing answer has no HTTP status.
 export const SAVE_FETCH = `function saveFetch(url, options) {

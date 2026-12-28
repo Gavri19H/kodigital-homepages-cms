@@ -96,7 +96,7 @@ import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
 import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
 import { OFFER_RULE_ROWS, TRIM_ROWS } from "./condition-rows";
-import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
+import { CHANGED_ELSEWHERE, CHANGED_PRESS, SAVE_FETCH } from "./save-fetch";
 import { confirmEs5 } from "./studio/messages";
 
 // ---------------------------------------------------------------------------
@@ -4273,7 +4273,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var UNSAVED = 'Network error saving the rule.';
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
   var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
-  var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
+  var ELSEWHERE = '${CHANGED_ELSEWHERE}', PRESS_ELSEWHERE = '${CHANGED_PRESS}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
   // The rules whose Duplicate is on its way. visit: the pressed it waits for a reading in, dropped with the variant; null while it is sent and has no answer yet.
   var copying = {};
   // What a press without an answer wanted, { pub, status } or { pub, rule, had } for a copy: asked waits for the reading, said is the one the line speaks of,
@@ -4544,11 +4544,11 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     }
   }
   function refuseRow(pub) {
-    if (!ruleByPub(pub)) { showTopError(ELSEWHERE); return; }
+    if (!ruleByPub(pub)) { refuseTop(PRESS_ELSEWHERE); return; }
     if (!lines[pub]) {
       var tr = el('tr'), td = el('td'), line = el('p');
       tr.setAttribute('data-frr-refused', ''); td.colSpan = 5; line.setAttribute('role', 'alert');
-      td.appendChild(txt(line, ELSEWHERE)); tr.appendChild(td); lines[pub] = tr;
+      td.appendChild(txt(line, PRESS_ELSEWHERE)); tr.appendChild(td); lines[pub] = tr;
     }
     var rows = qsa(tableBody, '[data-frr-row]'), i;
     for (i = 0; i < rows.length; i++) { if (rows[i].getAttribute('data-rule-public-id') === pub) { tableBody.insertBefore(lines[pub], rows[i].nextSibling); } }
@@ -4617,13 +4617,11 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     sendRule(mine, status ? 'PATCH' : 'DELETE', status ? JSON.stringify({ status: status }) : null).then(function (res) {
       delete rowBusy[mine.pub];
       if (variant !== currentVariantPub) { return; } // never over another variant's list
-      if (res.saved) { refetchRules(); }
-      else if (res.status === 412) { refuseRow(mine.pub); }
+      // 404: another window deleted it.
+      if (res.status === 412 || res.status === 404) { refuseRow(mine.pub); }
+      else if (res.saved) { refetchRules(); }
       else if (!res.refused) { asked.push({ pub: mine.pub, status: status }); readAgain(mine.pub); }
-      else {
-        refuseTop(NOT_SAVED);
-        if (res.status === 404) { readAgain(mine.pub); }
-      }
+      else { refuseTop(NOT_SAVED); }
     });
   }
   // One request of a rule at a time, from its window or its row. now is the draft of a Save, null for a Delete.
@@ -4823,8 +4821,8 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
         var refused = status >= 400 && status < 500, lost = !refused && (status < 200 || status >= 300 || !body);
         if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
         if (variant !== currentVariantPub) { return; } // never over another variant's list
-        if (lost) { asked.push(want); } else if (refused) { refuseTop(NOT_SAVED); }
-        if (!refused || status === 404) { return refetchRules(); }
+        if (lost) { asked.push(want); } else if (status === 412 || status === 404) { refuseRow(want.pub); } else if (refused) { refuseTop(NOT_SAVED); }
+        if (!refused) { return refetchRules(); }
       });
   }
 ` : `  function duplicateRule(pub) {

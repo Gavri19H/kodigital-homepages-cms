@@ -7651,6 +7651,9 @@ export interface QuoteActivationBlock {
   code: string;
   fields: string[];
   fix_links: { section_mapping?: string; offer_schema?: string };
+  // The version whose auction is gone. A finding stored earlier has neither.
+  variant_id?: string;
+  variant_name?: string;
 }
 
 export interface QuoteActivationPreflight {
@@ -8087,6 +8090,8 @@ async function computeVariantPreflightBlocks(
         // sweeping this same function for the class. Same register.
         fields: [describeMissingReference("Auction")],
         fix_links: {},
+        variant_id: variant.public_id,
+        variant_name: variant.variant_label,
       });
     } else {
       const participating = await db
@@ -8557,6 +8562,7 @@ export function activationBlockedReport(preflight: QuoteActivationPreflight): Re
       code: b.code,
       fields: b.fields,
       fix_links: b.fix_links,
+      ...(b.variant_id !== undefined && { variant_id: b.variant_id, variant_name: b.variant_name }),
     })),
   };
 }
