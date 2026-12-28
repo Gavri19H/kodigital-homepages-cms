@@ -105,13 +105,11 @@ function changes(before:Obj,after:Obj) {
 
 // The same observations run in the two page documents. No editor coordinates.
 async function legalLinks(doc:Awaited<ReturnType<typeof canvasFrame>>|Parameters<typeof pictures>[0],where:string){
-  try {
-    await doc.waitForFunction(
-      'window.__log?.began!=null && [...(window.__part()?.querySelectorAll("a")??[])].some(a=>a.checkVisibility()&&a.getBoundingClientRect().width>0)',
-      undefined,{timeout:15_000});
-  } catch(e){
-    if(e instanceof Error&&e.name==="TimeoutError")throw Error(where+" legal link not drawn within 15 s");
-    throw e;
+  // The canvas page allows no script of its own (script-src 'none'): ask again and again from outside instead of waitForFunction.
+  const drawn='!!(window.__log?.began!=null && [...(window.__part()?.querySelectorAll("a")??[])].some(a=>a.checkVisibility()&&a.getBoundingClientRect().width>0))';
+  for(const end=Date.now()+15_000;!await doc.evaluate(drawn);){
+    if(Date.now()>end)throw Error(where+" legal link not drawn within 15 s");
+    await new Promise(r=>setTimeout(r,100));
   }
   return see(doc,'Q("a").map(a=>[a.textContent,a.getAttribute("href"),cs(a).textDecorationLine])');
 }
@@ -415,7 +413,9 @@ async function walk(route:Route,width:Width) {
             ?["props.dyn.trust_look.logo_height",String(initial.panel)[0]?.toLowerCase()]
             :fields?["props.dyn.field_appearance.box_height",Number(initial.panel)]
             :["props.dyn.count_up.seconds",Number(initial.panel)];
-          check(same(result.store,{...initial.store,[path]:value}),"unexpected leftover after restoring first choice");
+          // Count up on is stored as an empty holder; with a time inside it the holder itself is no entry of its own.
+          const wanted:Obj={...initial.store,[path]:value}; for(const k of Object.keys(wanted))if(path.startsWith(k+"."))delete wanted[k];
+          check(same(result.store,wanted),"unexpected leftover after restoring first choice, wanted "+JSON.stringify(wanted));
         } else if(counting&&k==="visitor"){
           // The page clock restarts on each load. Compare the words and elapsed time.
           const now=result[k], base=initial[k];
