@@ -200,6 +200,7 @@ export const module = {
     }
     // "Stick to the bottom" on a Group, Card, note or timer: the visitor page's own script lays the bar out, once per drawing. It gets
     // no observers and no events, because the canvas is laid out again after every change anyway. Sliding in and hiding stay the page's.
+    // The parts are those of the draft last sent for this drawing: a pick still waiting in the panel is in them, not in studio.state().
     function stickParts(doc, parts) {
       if (doc.lgLeaveStuck) doc.lgLeaveStuck();
       doc.lgLeaveStuck = null;
@@ -208,16 +209,23 @@ export const module = {
       var Watch = function () { this.observe = this.disconnect = none; };
       var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } }, innerHeight: view.innerHeight, scrollX: 0, scrollY: 0,
         addEventListener: none, removeEventListener: none };
-      var model = studio.state && studio.state();
+      if (!parts) {
+        var model = studio.state && studio.state();
+        parts = model && model.content && model.content.components;
+      }
       (function walk(nodes) {
         (nodes || []).forEach(function (node) {
           var dyn = node.props && node.props.dyn, stick = dyn && dyn.stick;
           // The visitor's scratch pack centres the card inside its row slot.
           var scratch = dyn && dyn.scratch;
           var width = scratch && (scratch.size === 'small' ? '60%' : scratch.size === 'medium' ? '80%' : '');
-          var host = (width || stick && /^bottom/.test(stick.to)) && doc.querySelector('[data-question-id="' + node.question_id + '"],[data-lg-dyn-id="' + node.question_id + '"]');
+          var host = (scratch || stick && /^bottom/.test(stick.to)) && doc.querySelector('[data-question-id="' + node.question_id + '"],[data-lg-dyn-id="' + node.question_id + '"]');
           if (host && width && host.style.width !== width) {
             Object.assign(host.style, { width: width, marginLeft: 'auto', marginRight: 'auto' });
+            host.lgScratchWidth = true;
+          } else if (host && !width && host.lgScratchWidth) {
+            Object.assign(host.style, { width: '', marginLeft: '', marginRight: '' });
+            host.lgScratchWidth = false;
           }
           if (host && stick && /^bottom/.test(stick.to) && !host.hasAttribute('data-lg-pin')) {
             if (!hooks) (function (window, document, getComputedStyle, requestAnimationFrame, cancelAnimationFrame, ResizeObserver, MutationObserver) {
@@ -228,7 +236,7 @@ export const module = {
           }
           walk(node.children);
         });
-      })(parts || (model && model.content && model.content.components));
+      })(parts);
       if (!hooks || !section) return;
       hooks.screenEnter(0, { section_public_id: '' }, section);
       doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
@@ -309,7 +317,8 @@ export const module = {
       layoutPins(doc);
       spaceParts(doc);
       var region = doc.getElementById('lg-studio-canvas-render');
-      stickParts(doc, frame === canvas ? canvas.mergedParts : region && region.drawnParts);
+      // The server's merged parts of this drawing, else the draft as sent.
+      stickParts(doc, (frame === canvas ? canvas.mergedParts : region && region.drawnParts) || !visiting() && frame.drawnParts);
       // Measure after resetting the frame and top padding, before either edge gets its reserve.
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';

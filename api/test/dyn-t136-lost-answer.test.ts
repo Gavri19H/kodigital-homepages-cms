@@ -44,15 +44,17 @@ function noLeak(words: string) {
 }
 
 // Only first-window section writes enter this log. Forward the complete URL to the
-// admin handler. A replay can request the look view even when the first press didn't.
+// admin handler. After a lost answer the next press first reads what is stored: each reading
+// is logged once it is answered, with the number of PATCHes at its request and at its answer.
 type Patch = { url: string; body: string; match: string; status: number; tag: string; reply?: string; lost?: boolean };
+type Read = { url: string; status: number; from: number; to: number };
 type Gate = { reached: boolean; wait: Promise<void>; release: () => void };
 function gate(): Gate {
   let release!: () => void;
   const wait = new Promise<void>(r => { release = r });
   return { reached: false, wait, release };
 }
-type Wire = { patches: Patch[]; reads: string[]; feedback: string[]; lose?: boolean; hold?: Gate; refuse?: number; body?: string; plans: Obj[]; block?: boolean; errors: string[] };
+type Wire = { patches: Patch[]; reads: Read[]; feedback: string[]; lose?: boolean; hold?: Gate; refuse?: number; body?: string; plans: Obj[]; block?: boolean; errors: string[] };
 async function intercept(s: Stage, p: Page, id: string) {
   const w: Wire = { patches: [], reads: [], feedback: [], plans: [], errors: [] };
   // The editor embeds the opening revision in its HTML. Read the same view
@@ -75,11 +77,22 @@ async function intercept(s: Stage, p: Page, id: string) {
   await p.route("**/*", async route => {
     const r = route.request(), u = new URL(r.url()), path = u.pathname + u.search, method = r.method(), body = r.postData();
     const section = u.pathname === API + "/sections/" + id;
-    if (section && method === "GET" && w.patches.at(-1)?.lost) w.reads.push(path);
     const plan = u.pathname.endsWith("/looks/plan") && method === "POST";
-    if (!(section && method === "PATCH") && !plan) return route.fallback();
+    const reading = section && method === "GET" && w.patches.at(-1)?.lost, from = w.patches.length;
+    if (!(section && method === "PATCH") && !plan && !reading) return route.fallback();
     try {
       const headers = await r.allHeaders();
+      if (reading) {
+        const { hold } = w;
+        w.hold = undefined;
+        const res = await s.ask(path, { method, headers }), bytes = Buffer.from(await res.arrayBuffer());
+        if (hold) {
+          hold.reached = true;
+          await hold.wait
+        }
+        w.reads.push({ url: path, status: res.status, from, to: w.patches.length });
+        return await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: bytes });
+      }
       if (plan) {
         const data = JSON.parse(body!);
         if (!titleChanges(data)) return route.fallback();
@@ -123,14 +136,19 @@ function good(w: Wire, i: number, keys?: string[]) {
   if (keys) same("PATCH " + i + " " + x.body, Object.keys(JSON.parse(x.body)).sort(), keys.sort());
   return x;
 }
+// The press after lost PATCH i reads what is stored, then sends only what isn't stored yet:
+// `extra` = one PATCH with these keys and 200; `conflict` = the lost request again and 412; neither = no PATCH.
 function replay(w: Wire, i: number, extra?: string[], conflict = false) {
   const lost = good(w, i), again = w.patches[i + 1];
-  same("reads before replay " + N(w), w.reads, []);
-  same("PATCH count " + N(w), w.patches.length, i + (extra ? 3 : 2));
-  same("same request " + N(w), [again?.url.split("?")[0], again?.body, again?.match, again?.status], [lost.url.split("?")[0], lost.body, lost.match, conflict ? 412 : 200]);
-  if (!conflict) good(w, i + 1);
+  same("the lost PATCH " + N(w), lost.lost, true);
+  same("PATCH codes " + N(w), w.patches.map(x => x.status), [...Array(i + 1).fill(200), ...(extra ? [200] : conflict ? [412] : [])]);
+  if (!w.reads.some(x => x.status === 200 && x.from === i + 1 && x.to === i + 1))
+    throw Error("expected a GET answered 200 after the lost PATCH and before the next one " + N(w));
+  if (conflict) same("same request " + N(w), [again?.url.split("?")[0], again?.body, again?.match], [lost.url.split("?")[0], lost.body, lost.match]);
   if (extra) {
-    same("If-Match of follow-up " + N(w), good(w, i + 2, extra).match, again!.tag);
+    same("If-Match of follow-up " + N(w), good(w, i + 1, extra).match, lost.tag);
+    const before = JSON.parse(lost.body), now = JSON.parse(again!.body);
+    same("already stored but sent again " + N(w), Object.keys(now).filter(key => key in before && N(now[key]) === N(before[key])), []);
     same("no conflict while working alone", w.feedback.filter(t => t.includes(LINE)), []);
   }
 }
@@ -550,8 +568,12 @@ async function lost(l: Lake, v: State, keys?: string[]) {
 async function conflict(l: Lake, v: State) {
   await frames(l.p);
   await line(l.p, LINE);
+  // On a second press the line can still be the first one's: leave time for a late PATCH before the count.
+  await l.p.waitForTimeout(1000);
+  await line(l.p, LINE);
   checkStore(l, v);
 }
+// Holds the next answer of the server: the reading after a lost PATCH, else the PATCH itself.
 async function hold(l: Lake, edit: () => Promise<void>) {
   const h = l.w.hold = gate();
   try {
@@ -600,6 +622,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await lost(l, v, nameOnly);
     await other(l, o => answer(o, "Car", "Bus"), stored);
     await hold(l, async () => {
+      same("the reading is held, nothing sent " + N(w), w.patches.length, 1);
       checkStore(l, stored);
       await answer(p, "Train", "Tram");
       same("typed before release", await answerBox(p, 1).inputValue(), "Tram");

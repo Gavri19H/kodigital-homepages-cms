@@ -128,6 +128,10 @@ export function switchCss(root: string, style: Record<string, unknown>): string 
   const base = typeCss(style.switch_size, style.switch_weight) +
     (isFunnelColour(switch_fill) ? `background:${funnelColourCss(switch_fill)}!important` : "");
   let css = base ? `${toggle}{${base}}` : "";
+  // A page's own button text size outranks what the words would inherit from the box.
+  // The size reaches the buttons of every look, text links included.
+  const size = typeCss(style.switch_size, undefined);
+  if (size) css += `${root} + .l2-number [data-l2-units] [data-l2-unit]{${size}}`;
   if (isFunnelColour(switch_active)) css += `${toggle} [data-l2-unit][aria-pressed=true]{background:${funnelColourCss(switch_active)}!important}`;
   return css;
 }

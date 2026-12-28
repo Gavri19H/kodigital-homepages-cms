@@ -113,7 +113,7 @@ import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
 // on ADMIN_HOST, so a script-src from the studio srcdoc cannot load there.
 import {
   applyContainerRules, applyDynamicSectionRules, buildPublicConfig, hasPublicDynamicValue, parseSectionContinueVisibleWhen,
-  parseSectionComponents, parseSectionDesignOverrides, projectSectionComponents, sectionDynPartId, toPublicComponent,
+  pageSectionComponents, parseSectionComponents, parseSectionDesignOverrides, projectSectionComponents, sectionDynPartId, toPublicComponent,
   type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
@@ -3124,7 +3124,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       sectionCtx.continue_style_role = frame.composition.frame.section_slot.continue_style_role;
       if (body["match_live"] === true && !editingHeader) {
         // The live parser preserves positional dynamic part IDs before the
-        // top-level frame-scope filter in serve.ts:1059–1060.
+        // top-level frame-scope filter in serve.ts:1059–1060. Read from the draft as a save stores it (above), not from the
+        // text the editor sent: there the look's earlier value still stands beside a new pick, and wins.
         // Keep the converted draft above, including any dissolved row joins.
         const nodes = parseSectionComponents(JSON.stringify(content));
         content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
@@ -3466,7 +3467,12 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // framePacks: decided above (S2-B2), over the same inputs.
     // P15 A1: use the visitor's dynamic theme sheet, deferring part looks until after the draft packs.
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
-    const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...liveConfig, header: projectedHeader } : liveConfig,
+    // The page's sheet writes a part's own sizes and colours under its section's id, which outranks the draft's rules below. The section
+    // being edited goes in as the draft, or its last saved values stay drawn over every new pick.
+    const sheetConfig = !inspector ? liveConfig : { ...liveConfig, sections: liveConfig.sections.map(section =>
+      section.section_public_id !== sectionPublicId ? section : { ...section, components: pageSectionComponents(
+        parseSectionComponents(JSON.stringify(content)), !!(liveConfig.dyn?.quote as Record<string, unknown> | undefined)?.variables) }) };
+    const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...sheetConfig, header: projectedHeader } : sheetConfig,
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker,

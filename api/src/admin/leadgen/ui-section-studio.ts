@@ -4858,6 +4858,9 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         if (typeof canvasDraftSection === 'function') {
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
+          // studio/preview.ts lays out what the page's scripts would: it reads the parts of this drawing here.
+          var drawnFrame = document.getElementById('lg-studio-canvas-frame');
+          if (drawnFrame) drawnFrame.drawnParts = draft.content.components;
           previewBody.look_read_back = true;
           previewBody.design_overrides = draft.design_overrides || null;
           previewBody.headline = draft.headline_text || '';
@@ -5541,6 +5544,7 @@ ${ENGINE_WAY_SCRIPT}
       clearFindings();
       picker.hidden = cancel.hidden = true;
       feedback('');
+      studioSaveButton.focus();
     });
     copy.addEventListener('click', function () {
       if (saveBusy() || copying) { return; }
@@ -5977,14 +5981,17 @@ ${ENGINE_WAY_SCRIPT}
     }
     if (!inspectorApi.acceptSavedParts) return;
     inspectorApi.acceptSavedParts(sent.components);
-    if (storedJson === sentJson) return;
+    // What stands here can hold exactly the stored values with their keys in another order (a setting that was removed and
+    // set again). What is unsaved is told by the text, so the stored order is taken. Any other value stays unsaved.
+    function holdsStored() { return replayJson(state.content) === replayJson(stored); }
+    if (storedJson === sentJson && (JSON.stringify(state.content) === storedJson || !holdsStored())) return;
     var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
     if (collected && collected.changed) {
       var ref = findRef(node.question_id);
       ref.list[ref.index] = collected.record;
     }
     if (merged) state.content = merged;
-    else if (JSON.stringify(state.content) === sentJson) state.content = cloneJson(stored);
+    else if (JSON.stringify(state.content) === sentJson || holdsStored()) state.content = cloneJson(stored);
     else takeStoredParts(state.content.components, sent.components, stored.components);
     inspectorApi.acceptSavedParts(stored.components, state.content);
     if (merged) showStoredParts(sent.components, stored.components);
@@ -6223,6 +6230,14 @@ ${ENGINE_WAY_SCRIPT}
     ownersPress = inspectorApi.notePress && inspectorApi.notePress();
     function send(form, replay) {
       if (!form) form = JSON.parse(JSON.stringify(collectSection()));
+      var pending = uncertainSection;
+      if (pending && pending.url === url && options.method === 'PATCH') {
+        // Read first: what was sent may be stored already, then it is not sent again.
+        // Else replay the original bytes and guard. Only a confirmed one of the two can start a second write.
+        return requestSection(pending, form, true).then(function (found) { return found || requestSection(pending, form); }).then(function (reply) {
+          return reply.ok ? send(form, reply) : reply;
+        });
+      }
       if (!savedSectionBody) { savedSectionBody = {}; }
       var body = Object.assign({}, form);
       if (options.method === 'POST' || uncertainCreation) {
@@ -6242,15 +6257,6 @@ ${ENGINE_WAY_SCRIPT}
             delete body[key];
           }
         });
-        var pending = uncertainSection;
-        if (pending && pending.url === url) {
-          if (guardedSave) cleanSubmission(body);
-          return requestSection(pending, form, JSON.stringify(body)).then(function (confirmed) {
-            return confirmed || requestSection(pending, form).then(function (reply) {
-              return reply.ok ? send(form, reply) : reply;
-            });
-          });
-        }
         if (!Object.keys(body).length) {
           uncertainCreation = false;
           return Promise.resolve(replay || unchangedSectionReply());
@@ -6266,7 +6272,7 @@ ${ENGINE_WAY_SCRIPT}
       options.body = JSON.stringify(body);
       return requestSection({ url: url, options: options, form: form });
     }
-    function requestSection(attempt, draft, retryBody) {
+    function requestSection(attempt, draft, reading) {
       var patch = attempt.options.method === 'PATCH';
       function unconfirmed() {
         if (patch) uncertainSection = attempt;
@@ -6276,17 +6282,16 @@ ${ENGINE_WAY_SCRIPT}
       var viewOptions = { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } };
       function confirms(saved, stored, tag) {
         var base = attempt.options.headers && attempt.options.headers['If-Match'];
-        if (retryBody !== attempt.options.body || !base || !base.trim() ||
+        if (!base || !base.trim() ||
             bare(tag) === bare(base) || saved.error || !saved.status || !saved.section_name ||
             !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) return false;
-        var sent = JSON.parse(retryBody), actual = Object.assign({}, saved, { content_json: stored,
-          selected_offers: storedColumns(saved).selected_offers, design_overrides: saved.design_overrides_json });
+        var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
         if ('content_json' in sent) sent.content_json = JSON.parse(sent.content_json);
         return Object.keys(sent).every(function (key) { return replayJson(sent[key]) === replayJson(actual[key]); });
       }
       function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
       function read(reply) {
-        if (retryBody && reply.status !== 200) return reply.status >= 500 || !reply.status ? unconfirmed() : null;
+        if (reading && reply.status !== 200) return reply.status >= 500 || !reply.status ? unconfirmed() : null;
         if (reply.status >= 400 && reply.status < 500) {
           if (patch) uncertainSection = null;
           return { ok: false, status: reply.status, json: function () {
@@ -6298,10 +6303,10 @@ ${ENGINE_WAY_SCRIPT}
         return reply.json().then(function (saved) {
           var same, tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (!saved || saved.public_id !== (patch ? state.public_id : state.creation_id) ||
-              !tag || !tag.trim()) return retryBody ? null : unconfirmed();
+              !tag || !tag.trim()) return reading ? null : unconfirmed();
           var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
-          if (!stored || !Array.isArray(stored.components)) return retryBody ? null : unconfirmed();
-          if (retryBody && !confirms(saved, stored, tag)) return null;
+          if (!stored || !Array.isArray(stored.components)) return reading ? null : unconfirmed();
+          if (reading && !confirms(saved, stored, tag)) return null;
           if (!patch) {
             if (saved.error || !saved.status) return unconfirmed();
             // A 200 can be the first insert winning a race with our retry.
@@ -6329,7 +6334,6 @@ ${ENGINE_WAY_SCRIPT}
               // Nor write over what another window stored when the same setting was changed here meanwhile.
               if (draft ? replayWouldLoseDraft(attempt, draft, saved, stored, same) :
                 !(merged = mergeElsewhere(attempt, saved, stored, same))) {
-                if (retryBody) return null;
                 uncertainSection = null;
                 replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
                 return replayConflict;
@@ -6346,9 +6350,10 @@ ${ENGINE_WAY_SCRIPT}
           }
         });
       }
-      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), retryBody ? viewOptions : attempt.options)
+      // Ask for the opening view on replay. The read-back header would also reset missing look fields.
+      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), reading ? viewOptions : attempt.options)
         .then(read).catch(function (error) {
-          return retryBody && uncertainSection && error && error.name === 'SyntaxError' ? null : unconfirmed();
+          return reading && uncertainSection && error && error.name === 'SyntaxError' ? null : unconfirmed();
         });
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine

@@ -847,6 +847,23 @@ function resolvedFillsProps(
   return { ...props, maps: { ...mapsObj, fills: nextFills } };
 }
 
+/** The parts of one screen as the page's config lists them. `values`: the quote has Values. */
+export function pageSectionComponents(nodes: readonly LeadgenComponentNode[], values: boolean): PublicSectionComponent[] {
+  const components = projectSectionComponents(nodes, true);
+  // A library section can keep its picked calculation when used in a quote
+  // without Values. Omit just that option before selecting the engine and packs.
+  if (!values) {
+    for (const component of components) {
+      for (const part of component.children ?? [component]) {
+        if (!part.dyn?.live_line) continue;
+        delete part.dyn.live_line;
+        if (!Object.keys(part.dyn).length) delete part.dyn;
+      }
+    }
+  }
+  return components;
+}
+
 // R2 P1 §① — THE section-content projection for /lg/config. It replaces the
 // bare `flattenComponents(...).flatMap(expandPublicComponents)` because the two
 // container families project DIFFERENTLY:
@@ -1104,18 +1121,7 @@ export function buildPublicConfig(
     // per-row expansion). R2 P1 §①: a QuestionGrid is the ONE container that
     // survives as a component — projected once, with its child questions
     // (projectSectionComponents).
-    const components = projectSectionComponents(nodes ?? parseSectionComponents(rs.section.content_json), true);
-    // A library section can keep its picked calculation when used in a quote
-    // without Values. Omit just that option before selecting the engine and packs.
-    if (!resolved.dyn?.quote?.variables) {
-      for (const component of components) {
-        for (const part of component.children ?? [component]) {
-          if (!part.dyn?.live_line) continue;
-          delete part.dyn.live_line;
-          if (!Object.keys(part.dyn).length) delete part.dyn;
-        }
-      }
-    }
+    const components = pageSectionComponents(nodes ?? parseSectionComponents(rs.section.content_json), !!resolved.dyn?.quote?.variables);
     const config: PublicSectionConfig = {
       section_public_id: rs.section.public_id,
       section_index: index,
