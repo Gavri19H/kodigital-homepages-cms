@@ -190,15 +190,22 @@ for(const width of [390,1280]) describe(width+"px",()=>{
   it("Design states panel-beside "+width,async()=>{
     const r=await open(), {p,replies}=r;
     const faults:unknown[]=[];
+    const readControls=()=>withoutMessages(p,async()=>[...await judge(p as never,place),...await judge(p as never,tools)]);
     async function state(name:string,focus=control,region:Region=place) {
       await mark(r);
       await paint(p,"panel-beside-"+name,focus);
       await toTop(r.control);
       if(region.menu) {
+        const popup=p.locator(".builder-context > .builder-pop").filter({visible:true});
+        await p.locator(region.root+" > .builder-pop").waitFor({state:"visible"});
         const old=await judge(p as never,region);
         if(old.length) console.log("OLD section ⋯ menu "+width,JSON.stringify(old));
+        await p.locator(region.root+" > summary").click();
+        await p.locator(region.root).waitFor({state:"detached"});
+        await popup.waitFor({state:"hidden"});
+        await settle(p);
       }
-      const found=await withoutMessages(p,async()=>[...await judge(p as never,place),...await judge(p as never,tools)]);
+      const found=await readControls();
       if(found.length) faults.push({name,found});
     }
     try {
@@ -240,6 +247,10 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       await settle(p);
       await state("menu",".builder-context > summary",{root:".builder-context[open]",menu:true});
       check(!faults.length,"Design states "+width,faults);
+      await red("Phone and computer","panel-beside "+width,"Phone covered after menu closes",
+        async()=>(await readControls()).filter(f=>f.rule==="Phone and computer" && f.says==="covered by Test cover: Phone"),
+        ()=>p.evaluate(`document.body.insertAdjacentHTML("beforeend", '<div id="t309-cover" aria-label="Test cover" style="position:fixed;inset:0;z-index:2147483647;background:white"></div>')`),
+        ()=>p.evaluate('document.getElementById("t309-cover").remove()'),p);
     } finally { replies.release(); await p.context().close(); }
   },55000);
 });

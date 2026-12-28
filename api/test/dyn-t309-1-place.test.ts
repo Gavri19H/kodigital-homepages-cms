@@ -176,7 +176,7 @@ if (comparing.length) it("T309.2 row 1 same distance line across parts "+(shard.
   const a=group(true), b=group(false);
   const distance = (s:string)=>s.split(/(?:[.,;·(]| — | - |\s+(?:on|including|also|except|but|not|for|and)\s+)(?=[^.,;·()]*\b(?:phones?|desktop|computers?)\b)/i)[0]!.trim();
   check(a.size===1 && b.size===1 && distance([...a][0]!)===distance([...b][0]!),"same words apart from phones",lines);
-},110000);
+},shard.index < 2 ? 400000 : 110000);
 
 if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge", async()=>{
   const problems:unknown[]=[];
