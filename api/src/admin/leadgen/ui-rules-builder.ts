@@ -4809,9 +4809,9 @@ ${allowFallback ? `  function duplicateRule(pub) {
 
 ${allowFallback ? TRIM_ROWS + OFFER_RULE_ROWS + `  // The bars show what the lists and round buttons behind them hold: at every change in the window and when it opens.
   function behind(button) { return byId(button.getAttribute('data-lg-frr-for')); }
-  function picked(button) { var it = behind(button); return it.type === 'radio' ? it.checked : it.value === button.value; }
+  function barHolds(button) { var it = behind(button); return it.type === 'radio' ? it.checked : it.value === button.value; }
   function paintBars() {
-    qsa(modal, '[data-lg-frr-for]').forEach(function (button) { button.setAttribute('aria-pressed', picked(button) ? 'true' : 'false'); });
+    qsa(modal, '[data-lg-frr-for]').forEach(function (button) { button.setAttribute('aria-pressed', barHolds(button) ? 'true' : 'false'); });
   }
   // The list is narrow: the picked offer's whole name is its title.
   function nameOffer() {
@@ -4820,7 +4820,7 @@ ${allowFallback ? TRIM_ROWS + OFFER_RULE_ROWS + `  // The bars show what the lis
   }
   modal.addEventListener('click', function (ev) {
     var button = ev.target.closest('[data-lg-frr-for]');
-    if (!button || picked(button)) { return; }
+    if (!button || barHolds(button)) { return; }
     var it = behind(button);
     if (it.type === 'radio') { it.checked = true; } else { it.value = button.value; }
     it.dispatchEvent(new Event('change', { bubbles: true }));
