@@ -4,7 +4,7 @@ import { FOLDS, fold, forecastAddress, showPayment } from "./helpers/dyn-t283-pa
 import { addRate } from "./helpers/dyn-t242-offer";
 import { nap, pressSave, rateBox } from "./helpers/dyn-t275-number";
 import { LISTS, choose, menuFaults, openList, openMenu, read, rowOf, trial, until } from "./helpers/dyn-t233-pick";
-import { ADDRESS, atChoice, inNew, keyboardAt, saveNew, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, opensWhole, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
+import { ADDRESS, atChoice, inNew, keyboardAt, saveNew, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, opensWhole, REASON, keyRows, keysFor, pick, redLines, row, sayer, newForecast, pickNew, showNewForecast, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
 
 const T = 100_000, SHARED = "Shared key · ends in ture";
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
@@ -84,11 +84,13 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   }), T);
 
   it(`T342.2 line 4 new offer ${width}`, inNew("offer-new", "T342.2 line 4 new offer", width, async (w, say) => {
-    const { page } = w, writes = () => [...w.sent, ...w.others], sent = writes().length; await showForecast(page); await pick(page, "On"); await forecastAddress(page).fill("nonsense"); await pick(page, "Off");
-    await saveNew(page).first().click(); await nap(1500); const red = await redLines(page), at = await keyboardAt(page), f = await forecast(page), now = writes().slice(sent), here = new URL(page.url()).pathname.endsWith("/new");
+    const { page } = w, writes = () => [...w.sent, ...w.others], sent = writes().length;
+    if (!await showNewForecast(page)) { const names = await page.evaluate(`[...document.querySelectorAll("input, select, textarea")].filter(e => e.checkVisibility()).map(e => e.name || e.getAttribute("aria-label") || e.id)`); say("the choice Off / On of the forecast in a new offer", "there", names, false); return; }
+    await pickNew(page, "On"); await forecastAddress(page).fill("nonsense"); await pickNew(page, "Off");
+    await saveNew(page).first().click(); await nap(1500); const red = await redLines(page), at = await keyboardAt(page), f = await newForecast(page), now = writes().slice(sent), here = new URL(page.url()).pathname.endsWith("/new");
     say("a wrong address in the closed box, Save offer", "refused by the page with its sentence, nothing sent", { now, red, here }, !now.length && here && red.some(t => t.startsWith("Payment forecast address: ")));
     say("the keyboard after the refusal (decision 23)", "at the choice Off / On", at, atChoice(at)); say("the choice and the address", "Off, closed, the typed address kept", f, N(f) === N({ picked: ["Off"], closed: true, text: "nonsense" }));
-    await pick(page, "On"); await forecastAddress(page).fill(ADDRESS); await pick(page, "Off"); const from = w.sent.length; await saveNew(page).first().click(); await within(async () => !new URL(page.url()).pathname.endsWith("/new"), 12_000);
+    await pickNew(page, "On"); await forecastAddress(page).fill(ADDRESS); await pickNew(page, "Off"); const from = w.sent.length; await saveNew(page).first().click(); await within(async () => !new URL(page.url()).pathname.endsWith("/new"), 12_000);
     say("repaired, Save offer", "one new offer sent, taken by the server", { sent: w.sent.length - from, refused: w.refused, at: new URL(page.url()).pathname.replace(/lgpo_\w+/, "lgpo_…") }, w.sent.length - from === 1 && !w.refused && !new URL(page.url()).pathname.endsWith("/new"));
   }), T);
   it(`T342.2 leave keys ${width}`, inOffer("offer-keys", "T342.2 leave keys", width, async (w, say) => {

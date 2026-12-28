@@ -82,6 +82,14 @@ export const cards = (page: Page) => ask<Card[]>(page, `const css=e=>getComputed
 export const FORECAST = "Payment value forecast", ADDRESS = "https://forecast.example.com/value";
 export const forecast = async (page: Page) => ({ picked: await picked(page, FORECAST), closed: await forecastAddress(page).isDisabled(), text: await forecastAddress(page).inputValue() });
 export const showForecast = async (page: Page) => { await showPayment(page); await fold(page, "Payment settings"); };
+/** New product offer has one form without tabs: the address stands in it at once, or under 'More'. False: this page has no choice Off / On. */
+const newChoice = (page: Page) => page.locator('select[name="payment_forecast"]:visible').first();
+export async function showNewForecast(page: Page): Promise<boolean> {
+  for (const more of await page.locator("summary:visible").filter({ hasText: /More/ }).all()) if (!await more.evaluate((e: any) => e.parentElement.open)) await more.click();
+  await nap(300); return !!await newChoice(page).count() || (await picked(page, FORECAST)).length > 0;
+}
+export const pickNew = async (page: Page, word: "On" | "Off") => { if (await newChoice(page).count()) await newChoice(page).selectOption({ label: word }); else await choose(page, FORECAST, word); await nap(200); };
+export const newForecast = async (page: Page) => ({ picked: await newChoice(page).count() ? [await newChoice(page).evaluate((e: any) => e.selectedOptions[0]?.text ?? "")] : await picked(page, FORECAST), closed: await forecastAddress(page).isDisabled(), text: await forecastAddress(page).inputValue() });
 export const pick = (page: Page, word: "On" | "Off" | "Offer forecast") => choose(page, FORECAST, word);
 /** Said, never red: what the decisions of the batch call older. */
 export const old = (screen: string, name: string, step: string, saw: unknown, why: string) => void process.stdout.write(`T342 | ${screen} | ${name} | ${step} | saw ${(N(saw) ?? "nothing").slice(0, 400)} | OLD: ${why}\n`);
@@ -101,7 +109,7 @@ export const oneLine = (page: Page) => ask<Any>(page, `${LINES} const past=says.
   const names=[...root.querySelectorAll('[data-l8-key]')].filter(drawn).map(r=>says.find(s=>r.contains(s.e))).filter(Boolean), b=[...root.querySelectorAll('button')].filter(drawn).find(e=>/^Check (every ID\\b|IDs$)/.test(text(e))), t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t)));
   return {names:names.map(s=>[s.t,lines(s.e)]),button:b?[text(b),lines(b)]:null,table:t?[...t.querySelectorAll('th,td')].filter(drawn).map(e=>[text(e),lines(e)]):[],past};`);
 /** Decision 22: every piece of words in the table's results that is cut now, where it is seen, and what can be pressed there. `free`: results with nothing cut that can be opened all the same. */
-const CUTS = `const T=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))),PRESS='summary,button,[aria-expanded],[tabindex="0"]',one=t=>t.replace(/\\s+/g,' ').trim();
+const CUTS = `const css=e=>getComputedStyle(e),T=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))),PRESS='summary,button,[aria-expanded],[tabindex="0"]',one=t=>t.replace(/\\s+/g,' ').trim();
   const bits=e=>{const w=document.createTreeWalker(e,4),L=[];let n;while(n=w.nextNode())if(one(n.data)&&drawn(n.parentElement)&&!n.parentElement.closest('script,style'))L.push(n);return L};
   const spot=n=>{const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect();let l=0,r=innerWidth,t=-1e6,m=1e6;for(let x=n.parentElement;x&&x!==document.documentElement;x=x.parentElement){const c=css(x),k=x.getBoundingClientRect();if(c.overflowX!=='visible'){l=Math.max(l,k.left);r=Math.min(r,k.right)}if(c.overflowY!=='visible'&&x.scrollHeight<=x.clientHeight+1){t=Math.max(t,k.top);m=Math.min(m,k.bottom)}}return{b,l,r,cut:b.width>1&&(b.right>r+1||b.left<l-1||b.bottom>m+2||b.top<t-2)}};`;
 export const cutWords = (page: Page) => ask<{ cuts: { row: number; words: string; x: number; y: number; own: boolean; press: boolean }[]; free: string[] }>(page, `${CUTS} if(!T) return {cuts:[],free:[]};
