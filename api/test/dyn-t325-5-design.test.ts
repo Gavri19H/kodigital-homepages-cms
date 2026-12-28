@@ -2,7 +2,7 @@ import { afterEach, describe, it } from "vitest";
 import type { Page } from "playwright";
 import { judgeAll, keepBreaks, LONG, print, WAIT } from "./helpers/dyn-t244-offer";
 import { item, openMenu, type World } from "./helpers/dyn-t133-page";
-import { here, world } from "./helpers/dyn-t249";
+import { here, inWindow, nameBox, world } from "./helpers/dyn-t249";
 import { EDITOR } from "./helpers/t39-stage";
 import { C, planStart } from "./helpers/dyn-t129-page";
 import { beside, between, board, boxes, calm, ELSEWHERE, hear, LINE_FAULTS, measure, old, openTab, planted, pressName, QUESTION_FAULTS, said, SAVE_FAULTS, shoot, toTab, type Want } from "./helpers/dyn-t325d";
@@ -14,7 +14,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   const open: (() => Promise<unknown>)[] = [];
   afterEach(async () => { for (const close of open.splice(0)) await close(); }, WAIT);
   const funnel = async () => { const w = await board(width); open.push(() => w.close()); return w; };
-  const auction = async () => { const w = await world(); open.push(() => w.close()); const h = await here(w, width); return { w, p: h.p as Page }; };
+  const auction = async () => { const w = await world(); open.push(() => w.close()); const h = await here(w, width); return { w, h, p: h.p as Page }; };
   /** A step that may fail: told, never thrown, so that the picture still comes. */
   const step = async (what: string, run: () => Promise<unknown>) => { try { const more = await run(); return Array.isArray(more) ? more as string[] : []; } catch (e) { return [`SET-UP: ${what}: ${String(e).split("\n")[0]!.slice(0, 300)}`]; } };
   const end = (screen: string, findings: string[]) => { print(`T325 | design ${screen} | ${width} | ${findings.length ? "WRONG: " + findings.join("; ") : "ok"}`); judgeAll(findings); };
@@ -152,15 +152,11 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   }, LONG);
 
   it(`T325 design rules-page-refused ${width}`, async () => {
-    const { w, p } = await auction(), screen = "rules-page-refused";
-    const variant = String((w.s.db.prepare("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnel_rules r ON r.variant_id = v.id LIMIT 1").get() as { public_id: string }).public_id);
-    await p.goto(`${EDITOR}/admin/leadgen/dyn/r6-p16/scr-funnel-offer-rules?quote=${w.quote}&version=${variant}`); await calm(p);
-    const findings = await step("Winter opened", async () => { await p.getByText("Winter", { exact: true }).filter({ visible: true }).first().click(); await calm(p); });
-    await w.there({ priority: 9 });
-    findings.push(...await step("another priority saved", async () => {
-      await p.getByLabel(/^Priority/).filter({ visible: true }).first().fill("5");
-      await pressName(p, /^\s*Save( rule| changes)?\s*$/);
-    }), ...await hear(p, ELSEWHERE));
+    const { w, h, p } = await auction(), screen = "rules-page-refused";
+    // The page's own address (/admin/leadgen/dyn/r6-p16/scr-funnel-offer-rules) shows no rule: "No funnel version uses this section." Opened as in T249: the auction's tab Rules, funnel and version picked.
+    const findings = await step("Winter opened", async () => { await h.load(); await h.edit("Winter"); });
+    await w.there({ priority: 5 });
+    findings.push(...await step("another name saved", async () => { await nameBox(h.p).fill("Winter two"); await inWindow(h.p, "Save rule").click(); }), ...await hear(p, ELSEWHERE));
     await shoot(p, screen);
     for (const words of await said(p)) old(screen, width, "says " + words);
     const want: Want = { line: ELSEWHERE, inWindow: true, older: screen };
