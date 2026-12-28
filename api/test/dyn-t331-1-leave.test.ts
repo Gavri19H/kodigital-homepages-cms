@@ -1,7 +1,7 @@
 import { it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import { all, table, withRows, shard, type Row, type Setting } from "./helpers/dyn-t309-table";
-import { arrange, both, canvas, findRow, note, parts, remove, saveRow, setting, stored, triple } from "./helpers/dyn-t331-pieces";
+import { arrange, besideControl, both, canvas, findRow, parts, remove, saveRow, rowSetting as setting, stored, triple } from "./helpers/dyn-t331-pieces";
 import { check, dot, gone, line, notWhole, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t247-pieces";
 
 // Keep the table and the one-offs in separate workers. Running four
@@ -33,13 +33,13 @@ if (shard.index===2) once("address","whole placement note across panel widths",a
     await r.p.setViewportSize({width,height:width===390?844:900});
     await settle(r.p);
     await r.open();
-    await findRow(r,true);
-    const message=r.control.locator(note).filter({visible:true});
-    await toTop(message);
-    await message.evaluate((e:any)=>e.scrollIntoView({block:"center"}));
+    // The old placement note must be gone. Its replacement must fit whole.
+    const beside=await findRow(r,true);
+    await toTop(beside);
+    await beside.evaluate((e:any)=>e.scrollIntoView({block:"center"}));
     await settle(r.p);
-    const cut=await notWhole(message);
-    check(!cut,"whole placement note at "+width,cut);
+    const cut=await notWhole(beside);
+    check(!cut,"whole Beside next part at "+width,cut);
   }
 });
 
@@ -72,13 +72,13 @@ for (const part of ["address","choice","dropdown"]) {
         await r.open();
       }
       await remove(r,keyboard);
-      const focus=await r.control.evaluate((e:any)=>{
+      const focus=await besideControl(r).evaluate((e:any)=>{
         const a=e.ownerDocument.activeElement;
         return {here:e.contains(a),active:a.outerHTML.slice(0,100)};
       });
       if (!focus.here) issues.push({keyboard,active:focus.active});
     }
-    check(!issues.length,"focus stayed at Row layout",issues);
+    check(!issues.length,"focus returned to Beside next part",issues);
   });
   once(part,"unsaved name survives Leave and reload",async r=>{
     const before=await r.f.read();
