@@ -233,3 +233,227 @@ for(const width of widths)describe(width+"px",()=>{
     it(id,()=>themes(width,w=>lost(w,id,size,direction,way,twice),mixed,false,true),60000);
   }
 });
+
+type Review="overlap"|"focus"|"retype"|"preset"|"confirmed"|"failed";
+const large={step:"l",px:null};
+const asksAgain=(words:string[])=>words.some(x=>/try again|retry|save again|not confirmed|try saving|try once more/i.test(x));
+const saveWords=(words:string[])=>words.filter(x=>asksAgain([x])||/sav(ed|ing)|another window/i.test(x));
+
+async function review(w:World,id:string,kind:Review,way:Way){
+  const p=w.page,url="/funnels/"+w.a.public_id+"/theme",path=API+url;
+  const store=()=>w.theme(w.a),read=()=>pair(store(),height);
+  const preset=kind==="preset",overlap=kind==="overlap",focus=kind==="focus"||kind==="retype";
+  const failed=kind==="failed",manualFirst=way==="automatic"||overlap;
+  if(preset){
+    const navy=(await w.kit.send("GET","/themes")).items.find((t:Obj)=>t.name==="Navy");
+    check(navy?.id,"Navy preset",navy);
+    await w.kit.send("PUT",url,{theme_json:{theme_id:navy.id,button_defaults:{min_height_px:63}}});
+    await reload(w);
+    check(store().theme_id===navy.id,"theme by reference",store());
+  }
+  // Give Save a frame write ahead of its theme step.
+  if(overlap){
+    await p.getByText("Templates",{exact:true}).filter({visible:true}).first().click();
+    const frame=p.locator("select:visible").filter({hasText:"Thin bar"}).first();
+    await frame.waitFor();
+    const next=await frame.evaluate((el:any)=>[...el.options].find(o=>!o.disabled&&!o.selected&&o.value)?.value);
+    check(next,"another frame choice",await frame.innerText());
+    await frame.selectOption(next);
+    await p.getByText("Themes",{exact:true}).filter({visible:true}).first().click();
+  }
+  const original=store(),before=read(),b=await box(p,height);
+  check(before.px===63&&displays(await shown(b),before),"starting override",{before,control:await b.describe()});
+  const button=p.getByRole("button",{name:"Save",exact:true}).filter({visible:true}).first();
+  const proceed=p.getByRole("button",{name:"Continue",exact:true}).filter({visible:true});
+  const writes:ReturnType<typeof request>[]=[],pending=new Set<Request>();
+  let last=Date.now(),cut=false,held=false,first:Pair|undefined,other:Pair|undefined;
+  let status=0,after70:Pair|undefined,committed=0;
+  let waiting:Obj|undefined;
+  const trace=():Promise<Call[]>=>p.evaluate("trace374");
+  const words=async()=>saveWords(await says(p));
+  const state=async()=>({id,before,after70,afterLostSave:first,afterOtherWindow:other,atEnd:read(),
+    writes,words:await words(),trace:await trace(),asked:w.asked,held,status,committed,waiting,
+    ...(preset?{reference:original.theme_id,atEndReference:store().theme_id??null}:{})});
+  await observe(p,path,manualFirst);
+  p.on("request",r=>{
+    pending.add(r);last=Date.now();
+    if(["PUT","PATCH"].includes(r.method()))writes.push(request(r));
+  });
+  function finished(r:Request){if(pending.delete(r))last=Date.now();}
+  p.on("requestfinished",finished);p.on("requestfailed",finished);
+  const settle=async()=>{
+    last=Date.now();
+    const done=await until(p,async()=>quiet(Date.now()-last,pending.size),Boolean,15000);
+    check(done,"two quiet seconds",await state());
+  };
+  let release!:()=>void;
+  const gate=new Promise<void>(done=>release=done);
+  if(overlap){
+    await settle();
+    await p.route(u=>u.pathname===API+"/funnels/"+w.a.public_id+"/frame",async route=>{
+      if(!held&&["PUT","PATCH"].includes(route.request().method())){
+        held=true;
+        await gate;
+      }
+      await route.fallback();
+    });
+  }
+  await p.route(u=>u.pathname===path,async route=>{
+    const r=route.request(),method=r.method();
+    if(focus&&cut&&method==="GET"&&!held){
+      held=true;
+      await gate;
+    }
+    if(method!=="PUT"||cut||overlap&&!after70)return route.fallback();
+    const res=failed?Response.json({error:"unavailable"},{status:503}):
+      await w.kit.ask(request(r).path,{method,headers:r.headers(),body:r.postData()});
+    const bytes=Buffer.from(await res.arrayBuffer());
+    first=read();
+    if(overlap||focus||preset){
+      // The second window still has the preset and its own override.
+      // Using the first writer's inline copy here would lose that reference.
+      const theme=preset?original:store(),group={...theme.button_defaults};
+      if(preset)group.min_height_px=71;
+      else {group.min_height="l";delete group.min_height_px;}
+      await w.kit.send("PUT",url,{theme_json:{...theme,button_defaults:group}});
+    }
+    other=read();
+    await route.fulfill({status:res.status,headers:{...Object.fromEntries(res.headers),"x-test-cut":"1",
+      "content-length":String(bytes.length)},body:bytes.subarray(0,1)});
+  });
+  p.on("response",r=>{
+    if(cut&&r.ok()&&["PUT","PATCH"].includes(r.request().method()))committed++;
+    if(new URL(r.url()).pathname===path&&r.headers()["x-test-cut"]){cut=true;status=r.status();}
+  });
+  const waitFor=async(what:string,done:()=>boolean)=>{
+    await until(p,async()=>{
+      if(preset&&await proceed.count())await proceed.click();
+      return done();
+    },Boolean,6000);
+    if(!done()){
+      await picture(p,id.replaceAll(" ","-"));
+      check(false,what,{...await state(),all:w.all.slice(-20)});
+    }
+  };
+  try{
+    if(preset||kind==="confirmed"||failed)await b.list.selectOption("l");
+    else {await b.inputs.fill("70");await b.inputs.press("Tab");}
+    if(manualFirst)await button.click();
+    if(overlap){
+      await waitFor("frame write held before theme",()=>held);
+      after70=read();
+      check(same(after70,before)&&await b.inputs.inputValue()==="70"&&
+        !(await trace()).some(c=>c.method==="PUT"),"70 pending over stored 63",await state());
+      // Observe the second edit's actual debounce, including the release of
+      // observe()'s timer gate. The frame must still be the only write.
+      await p.evaluate(`(() => {
+        const timer=window.setTimeout;
+        window.setTimeout=function(fn,ms,...args){
+          if(ms!==350||window.event?.target?.value!=="72")return timer(fn,ms,...args);
+          return timer(function(...a){fn.apply(this,a);window.flushed72=true;},ms,...args);
+        };
+      })()`);
+      await b.inputs.fill("72");await b.inputs.press("Tab");
+      await p.evaluate("release374()");
+      await p.waitForFunction("window.flushed72 === true");
+      last=Date.now();
+      await waitFor("quiet except for held frame",()=>quiet(Date.now()-last,pending.size-1));
+      const queued={stored:read(),visible:await shown(b),writes:writes.slice(),trace:await trace()};
+      waiting=queued;
+      check(same(queued.stored,before)&&displays(queued.visible,{step:null,px:72})&&
+        queued.writes.length===1&&queued.writes[0]!.path.endsWith("/frame")&&!queued.trace.some(c=>c.method==="PUT"),
+        "72 waiting behind frame with 63 still stored",await state());
+      release();
+    }
+    await waitFor("cut reply",()=>cut);
+    check(first&&other&&status===(failed?503:200)&&
+      (failed?same(first,before):overlap?first.px===72:focus?first.px===70:same(first,large))&&
+      (preset?other.px===71&&store().theme_id===original.theme_id:overlap||focus?same(other,large):same(other,first)),"lost save and other window",await state());
+    await until(p,words,x=>asksAgain(x),2500);
+    const afterCut=await words();
+    if(overlap)await settle();
+    // The original Save can read the theme after the frame is released.
+    // Only traffic after this point belongs to the second press.
+    const secondPress=overlap?(await trace()).length:0;
+    if(focus)await b.inputs.click();
+    if(way==="Save")await button.click();
+    else await p.evaluate("release374()");
+    if(focus){
+      await waitFor("retry read while focused",()=>held);
+      if(kind==="retype")await b.inputs.fill("74");
+      check(await b.inputs.evaluate((e:any)=>e.ownerDocument.activeElement===e),"cursor in exact height",await state());
+      release();
+    }
+    if(preset)await until(p,async()=>{
+      if(await proceed.count()){await proceed.click();return true;}
+      return (await trace()).filter(c=>c.method==="GET"&&c.caller.split(" ").includes("write")).length>=2;
+    },Boolean,3000);
+    await settle();
+    const during=focus?await shown(b):undefined;
+    if(focus){
+      await p.keyboard.press("Tab");
+      await settle();
+      check(!await b.inputs.evaluateAll((es:any[])=>es.some(e=>e.ownerDocument.activeElement===e)),"left the box",await state());
+    }
+    const visible=await shown(await box(p,height)),end=read(),lines=await words();
+    const seen={...await state(),afterCut,during,visible};
+    console.log(id,j(seen));
+    await b.list.scrollIntoViewIfNeeded();
+    await picture(p,id.replaceAll(" ","-"));
+    const calls=seen.trace,puts=calls.flatMap((c,i)=>c.method==="PUT"?[i]:[]);
+    const index=puts[0]??-1;
+    const expected=kind==="retype"?{step:null,px:74}:preset?other:large;
+    const kept=(value:Pair)=>kind==="retype"?value.px===74:same(value,expected);
+    const right=(d:typeof visible)=>displays(d,expected);
+    const label=visible.options.find(o=>o.value===(expected.px===null?expected.step:"exact"))?.label;
+    const good={...visible,picked:[label??""],number:expected.px===null?[]:[String(expected.px)]};
+    check(kept(expected)&&!kept(before)&&right(good)&&!right({...good,number:["63"]})&&
+      !right({...good,picked:["Inherit from base"]}),"missed stale height",seen);
+    check(!asksAgain([])&&asksAgain([unconfirmed])&&asksAgain(["Not saved. Try again."]),"missed retry line",seen);
+    check(index>=0&&retry(calls.slice(0,index),manualFirst&&!overlap?"Save":"automatic"),
+      "wrong first writer",seen);
+    if(overlap){
+      check(!kept({...large,px:72})&&!kept({step:null,px:72})&&!kept({step:null,px:70}),
+        "missed planted 72 over Large",seen);
+      await reload(w);
+      const afterReload=read(),reopened=await shown(await box(p,height));
+      check(kept(end)&&kept(afterReload),"retry overwrote the other window's step",{afterReload,reopened,seen});
+      check(!writes.some(w=>w.sizes["theme_json.button_defaults.min_height_px"]===70),
+        "older height 70 sent after 72",seen);
+    }else check(kept(end),"stored height",seen);
+    if(overlap&&lines.includes(conflict)){
+      check(refused(lines)&&!seen.committed,"conflict must refuse once without storing",seen);
+    }else{
+      const retryCalls=calls.slice(overlap?secondPress:index+1);
+      if(!overlap||retryCalls.some(c=>c.method==="PUT"))check(retry(retryCalls,way),"retry did not read first",seen);
+      if(!preset)check(right(visible),"visible height",seen);
+      if(overlap)check(!asksAgain(lines),"unexpected refusal",seen);
+    }
+    if(failed||kind==="confirmed"){
+      check(afterCut.includes(unconfirmed),"missing unconfirmed line after lost answer",seen);
+      check(!asksAgain(lines)&&!w.asked.length,"still asks for a retry",seen);
+      check(puts.length===(failed?2:1),"unexpected write count",seen);
+      await p.evaluate(`(() => { const line=document.createElement("div");line.id="plant374";
+        line.textContent="Not saved. Try again.";document.body.prepend(line); })()`);
+      check(asksAgain(await words()),"missed planted retry line",seen);
+      await p.locator("#plant374").evaluate((e:any)=>e.remove());
+    }
+    if(!overlap)await reload(w);
+    const again=await box(p,height);
+    check(right(await shown(again)),"height after reload",{seen,again:await again.describe()});
+    await again.list.evaluate((e:any)=>e.value="");
+    check(!right(await shown(again)),"missed planted Inherit",seen);
+  }finally{release();}
+}
+
+const reviews:[number,Review,Way][]=[
+  [25,"overlap","Save"],[26,"focus","automatic"],[26,"retype","automatic"],
+  [27,"preset","Save"],[27,"preset","automatic"],[28,"confirmed","Save"],[28,"failed","Save"],
+  [28,"confirmed","automatic"],[28,"failed","automatic"],
+];
+for(const width of widths)describe(width+"px",()=>{
+  for(const [n,kind,way] of reviews){
+    const id="T374-"+n+" "+width+" "+kind+" "+way;
+    it(id,()=>themes(width,w=>review(w,id,kind,way),mixed,false,true),60000);
+  }
+});
