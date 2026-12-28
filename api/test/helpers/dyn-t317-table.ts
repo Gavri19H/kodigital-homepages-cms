@@ -129,15 +129,21 @@ async function palette(p: Ed, name: string): Promise<Record<string, string>> {
   const read = () => js<{ open: string; all: [string, string][] }>(p, `(() => { const at = T304.named(${N(name)})[0]; if (!at) return { open: "", all: [] }; const a = T304.area(at), mid = e => (T304.box(e).top + T304.box(e).bottom) / 2, mine = [...T304.side().querySelectorAll("button")].filter(e => T304.seen(e) && mid(e) > a.top && mid(e) < a.bottom), dots = mine.find(e => e.getAttribute("aria-label") === "Theme colour palette");
     return { open: dots && dots.getAttribute("aria-expanded") !== "true" ? T304.tag(dots) : "", all: dots ? mine.filter(e => /^Use /.test(e.getAttribute("aria-label") ?? "")).map(e => [e.getAttribute("aria-label").replace(/^Use | #[0-9A-Fa-f]+$/g, ""), T304.tag(e)]) : [] }; })()`);
   let now = await read(); if (now.open) { await p.locator(`[data-t304-at="${now.open}"]`).click(); await p.waitForTimeout(200); now = await read(); } return Object.fromEntries(now.all); }
+/** A colour row whose list is the browser's own: its select, by the row's name. */
+async function colourList(p: Ed, name: string): Promise<{ id: string; word: string; offered: string[] } | null> {
+  return js(p, `(() => { const at = T304.named(${N(name)})[0]; if (!at) return null; const e = (at.closest("[data-insp-control]") ?? at.parentElement).querySelector("[data-studio-colour] select"); if (!e || e.closest("[hidden]")) return null;
+    return { id: T304.tag(e), word: e.selectedOptions[0]?.textContent.trim() ?? "", offered: [...e.options].filter(o => !o.hidden && !o.disabled).map(o => o.textContent.trim()) }; })()`); }
 /** What the panel says under a name, as a person reads it. */
 export async function says(p: Ed, name: string): Promise<{ word: string; offered: string[] }> {
   const r = await readRow(p, name); if (!r.times) return { word: "(the name isn't there)", offered: [] };
+  const list = await colourList(p, name); if (list) return { word: list.word, offered: list.offered };
   const on = await js<boolean[]>(p, `${switches(name)}.map(e => e.checked ?? e.getAttribute("aria-checked") === "true")`);
   if (on.length === 1 && !r.choices.length) return { word: on[0] ? "On" : "Off", offered: ["On", "Off"] };
   const named = r.choices.length ? [] : r.boxes ? Object.keys(await palette(p, name)) : await js<string[]>(p, `(() => { const a = T304.area(T304.named(${N(name)})[0]); return [...T304.side().querySelectorAll("button, [role=radio], [role=button]")].filter(e => T304.seen(e) && (y => y > a.top && y < a.bottom)((T304.box(e).top + T304.box(e).bottom) / 2)).map(e => e.getAttribute("aria-label") || e.getAttribute("title") || "").filter(Boolean); })()`);
   return { word: r.refused ? `${plain(r)} (${r.refused})` : plain(r), offered: r.choices.length ? r.choices : named }; }
 /** Pressed as a person does: a list, a bar, a box, a switch, a menu, or a colour that carries its name. */
 export async function press(p: Ed, name: string, word: string): Promise<void> {
+  const list = await colourList(p, name); if (list) { if (!list.offered.includes(word)) throw new Error(`‘${name}’ doesn't offer ‘${word}’; it offers: ${list.offered.join(" / ")}`); await p.locator(`[data-t304-at="${list.id}"]`).selectOption({ label: word }, { force: true }); await settle(p); await quiet(p); return; }
   const r = await readRow(p, name);
   const colours = r.choices.includes(word) ? {} : await palette(p, name);
   if (r.choices.includes(word)) await pick(p, name, word);

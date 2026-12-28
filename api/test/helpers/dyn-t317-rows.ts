@@ -36,7 +36,7 @@ export function textColour(part: string, start: Obj): TableRow {
   const look: Look = (b, a, w, word) => ground(a) !== ground(b) ? `the ground turns from ${ground(b)} to ${ground(a)}` : new Set(a.words.map(e => e.ink)).size > 1 ? `the words inside have several colours: ${ink(a)}`
     : /light|white/i.test(word) && light(a.words[0]!.ink) < .7 ? `the text is ${a.words[0]!.ink}, not light` : /dark|black/i.test(word) && light(a.words[0]!.ink) > .35 ? `the text is ${a.words[0]!.ink}, not dark` : PLAIN.test(word) ? "" : own(b, a, w, word);
   const other = (o: string[], p: string) => o.filter(w => w !== p && !PLAIN.test(w)).at(-1) ?? "(nothing else is offered)";
-  return { part, setting: "Text colour on the card", tab: "Style", start, words: THREE, press: other, others: (o, p) => rest(look, [other(o, p)])(o, p),
+  return { part, setting: "Card text colour", tab: "Style", start, words: THREE, press: other, others: (o, p) => rest(look, [other(o, p)])(o, p),
     page: (b, a, w, word) => look(b, a, w, word) || (ink(a) === ink(b) ? `the text stays ${ink(b)}` : ""), store: ["props.dyn.card_colour"] }; }
 
 /* ---------- room between the parts ---------- */
@@ -70,7 +70,7 @@ export function corner(part: string, start: Obj): TableRow {
     const right = /right/.test(word), top = /^Top/.test(word), x = right ? up.w : 0, y = top ? 0 : up.h, off = [Math.max(e.x - x, x - e.x - e.w, 0), Math.max(e.y - y, y - e.y - e.h, 0)], midX = e.x + e.w / 2, midY = e.y + e.h / 2;
     const said = `it stands at ${e.x},${e.y} ${e.w}x${e.h}, the part above is ${up.w}x${up.h}`;
     return off[0]! > 24 || off[1]! > 24 ? `not on the corner ‘${word}’: ${said}` : (midX > up.w / 2) !== right ? `on the wrong side for ‘${word}’: ${said}` : (midY > up.h / 2) === top ? `at the wrong height for ‘${word}’: ${said}` : ""; };
-  return { part, setting: "Sit on a corner of the part above", tab: "Style", start, words: ["New"], above: TALL, press: "Top right", others: each(["Top left", "Bottom right", "Bottom left", "No"], look), page: look, store: ["props.dyn.corner"] }; }
+  return { part, setting: "Overlap corner" /* the panel's word for ‘Sit on a corner of the part above’ */, tab: "Style", start, words: ["New"], above: TALL, press: "Top right", others: each(["Top left", "Bottom right", "Bottom left", "No"], look), page: look, store: ["props.dyn.corner"] }; }
 
 /* ---------- how many beside each other ---------- */
 
