@@ -50,7 +50,9 @@ async function trial(key: Key, width: number) {
           const l = await lists(w, p, "unread"); await draft(p, "Spring two"); const from = h.writes().length; await saveRule(p); o.say("Save rule, the list unread");
           await until(p, () => l.given.length + h.writes().length - from, Boolean, 3000); await rest(h); await step("the list unread");
           if (!l.given.length) faults.push("the list wasn't read before the second Save"); if (h.writes().length !== from) faults.push(`written though the list wasn't read: ${asked(h)}`);
-          const again = await said(p, RED, "window", before, "Spring two"); if (again) faults.push(`the list unread: ${again}`);
+          // The failed reading's own line stands above the list as T268 made it (S0's rulings): it must stand there and is no other red word.
+          const unread = "Not loaded. Reload the page.", red = await reds(p); if (!red.includes(unread)) faults.push(`the list unread: "${unread}" is missing above the list: ${N(red)}`);
+          const again = await said(p, RED, "window", [...before, unread], "Spring two"); if (again) faults.push(`the list unread: ${again}`);
           if (faults.length) await picture(p, `red-${key}-${width}-unread`);
           l.way = "well"; const then = h.writes().length; if (await inWindow(p, "Save rule").count() === 1) { await saveRule(p); o.say("Save rule, the list read well"); await until(p, () => h.writes().length > then, Boolean, 4000); await windowGone(p); await rest(h); }
           names = ["Spring two"]; const patches = h.writes().slice(then); if (patches.length !== 1 || patches[0]!.method !== "PATCH" || patches[0]!.status >= 300) faults.push(`one good PATCH wanted at the end, saw ${asked(h)}`);
