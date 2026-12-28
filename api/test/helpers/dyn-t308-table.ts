@@ -277,7 +277,7 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
     const wr=await readRow(p,"w");
     if(N(wr.names)!==N(widths))report("w",1,N(wr));
     if(row.h&&(options.length<2||N([...options].sort())!==N([...expected].sort())))report("h",1,N(options));
-    const cycle=(list:string[],first:string)=>list[0]===first?[...list.slice(1),first]:list;
+    const cycle=(list:string[],first:string)=>list[0]===first?[...list.slice(1),first]:[...list]; // a copy: Icon list puts entries before its own steps
     const steps={h:cycle(options,heightRow?.picked??""),w:cycle(widths,wr.picked)};
     let last:Box[]=[],picks={h:"",w:""},before=await saved(w,one);
     // T335.3 line 2: finish every Icon list height at the original Row width.
@@ -393,10 +393,16 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
     }
     mark("reload");
     if(!reloaded){await reload(p);await style(p,q)}
-    const now=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+    // The canvas draws its part after the reload in steps: measure until two measures in a row agree, at most 5 s. What it then shows is judged.
+    let now=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+    for(let i=0;i<10;i++){
+      const again=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+      const still=again.every((b,j)=>!compare(now[j]!,b,"h")&&!compare(now[j]!,b,"w"));
+      now=again;if(still)break;await p.waitForTimeout(400);
+    }
     for(const k of active){
       const r=await readRow(p,k);
-      if(r.picked!==picks[k]||now.some((b,j)=>compare(last[j]!,b,k)))report(k,4,N({picks,r,last,now}));
+      if(r.picked!==picks[k]||now.some((b,j)=>compare(last[j]!,b,k)))report(k,4,"after the last reload "+N({picked:r.picked,wanted:picks[k],before:last.map(b=>[b.width,b.height]),now:now.map(b=>[b.width,b.height])}));
       const ranked=ordered[k].filter(x=>x!=="Auto"&&seen[k].has(x)).map(x=>seen[k].get(x)!);
       // A pinned Full toast has a deliberate cap of 28rem and 20px gutters on both sides.
       if(k==="w"&&one.entry==="part-answer-toast"){
