@@ -5008,7 +5008,7 @@ ${ENGINE_WAY_SCRIPT}
   var recordLabels = Object.create(null);
   var leftQuote = []; // originals that no other version of the quote uses since their copy was made
   var sendSectionDraft;
-  var savedSectionBody, guardedSave = false;
+  var savedSectionBody, guardedSave = false, showSaved;
   var mapsWidgetTouched = false;
   function sectionInput(key) {
     return sectionInputs[key] || (stripTextIds[key] && document.getElementById(stripTextIds[key]));
@@ -5235,6 +5235,10 @@ ${ENGINE_WAY_SCRIPT}
       window.sessionStorage.removeItem('lg-section-saved');
     } catch (storageError) { /* the word is only a courtesy */ }
     if (justSaved) { feedback(justSaved); }
+    showSaved = function () {
+      justSaved = 'Saved.';
+      feedback(justSaved);
+    };
     function paint(changes) {
       var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
       if (!off && justSaved) { justSaved = ''; feedback(''); }
@@ -23564,9 +23568,17 @@ ${inspector ? `          Object.keys(fields).forEach(function (path) {
           return res;
         });
       }).then(function (res) {
-        if (!res || res.resumeSave) { return res; }` : ""}
+        if (!res || res.resumeSave) { return res; }
+        // Keep the open editor's steps. acceptSection advanced the saved baseline.
+        var keepHistory = guardedSave && !isNew && (undoStack.length || redoStack.length);
+        if (keepHistory) {
+          lastPushFocus = null;
+          historyAbsorb();
+        } else {
+          historyReset();
+        }` : `
         // §6.1.3: the history is per open editor and cleared on Save.
-        historyReset();
+        historyReset();`}
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
         // only reflect the SAVED activity/vertical when explicitly reloaded
         // — harmless-but-superfluous on the redirect branches below (a
@@ -23586,7 +23598,7 @@ ${inspector ? `        // A missing Analytics ID says so under its answer: it do
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;
-        }${inspector ? "\n        if (res.ownersPending) { return; }" : ""}
+        }${inspector ? "\n        if (res.ownersPending) { return; }\n        if (keepHistory) { showSaved(); return; }" : ""}
         // R4a S3-10 EXPLICIT scope: "the reload redirect stays" — a clean
         // (0-problems) save keeps hard-navigating for BOTH new and existing
         // Sections, exactly as before E3-NEW-1. (Confirmed the hard way: an
