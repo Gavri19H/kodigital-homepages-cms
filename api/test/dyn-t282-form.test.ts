@@ -2,7 +2,7 @@ import { afterEach, describe, it } from "vitest";
 import { check, LONG, print, WAIT } from "./helpers/dyn-t244-offer";
 import { shot } from "./helpers/dyn-t258-new-offer";
 import { box, flip, foldOpen, pick, picked, put, reveal, shop, start, staticLabel, type World } from "./helpers/dyn-t282";
-import { madeFaults, model, planted, pressSave, sayOutline, stopFaults, theOffer, valueFaults, type Press } from "./helpers/dyn-t282-press";
+import { madeFaults, model, planted, pressSave, sayOutline, stopFaults, theOffer, valueFaults, wholeFaults, type Press } from "./helpers/dyn-t282-press";
 
 // T282.1, rows 3 and 4: what is typed in the folds is stored, and a refusal opens the fold it stands in.
 const MARK = "[S0:NEW-OFFER-LAYOUT]", MONTHS = "Billing period", CACHE = "Cache seconds";
@@ -14,6 +14,41 @@ const judge = (findings: string[]) => { const wrong = findings.filter(Boolean); 
 const VALUES: [string, RegExp, unknown][] = [
   ["Offer name", /^(\w+\.)?name$/, "Shop"], ["Mode", /mode$/, "test"], ["Product name", /products\.0\.name$/, "Plan A"], ["Regular price", /products\.0\.regular_cents$/, 2499],
   ["Period unit", /products\.0\./, "one_time"], ["Offer currency", /currency/, "EUR"], ["App address", /./, "https://app.example"], ["the static label origin", /origin|label/, "spring"], ["Link codes", /code/i, true]];
+/** The whole offer of row 3 as the start version (8c0cde922) stored it at both widths, run 52210714745; "<own>" = new with every offer. */
+const WHOLE: Record<string, unknown> = {
+  "id": "<own>",
+  "name": "Shop",
+  "provider": "stripe",
+  "mode": "test",
+  "status": "active",
+  "products.0.id": "<own>",
+  "products.0.key": "<own>",
+  "products.0.name": "Plan A",
+  "products.0.kind": "one_time",
+  "products.0.addon": true,
+  "products.0.regular_cents": 2499,
+  "products.0.interval.unit": "once",
+  "products.0.interval.count": 1,
+  "products.0.provider_ref": "",
+  "products.0.labels": [],
+  "price_lists": [],
+  "codes.from_link": true,
+  "codes.items": [],
+  "settings.wallets.apple_pay": false,
+  "settings.wallets.google_pay": false,
+  "settings.currency.code": "EUR",
+  "settings.currency.show": "offer",
+  "settings.currency.rates": [],
+  "settings.labels": [],
+  "settings.ltv.enabled": false,
+  "settings.ltv.cache_seconds": 0,
+  "settings.ltv.timeout_ms": 1000,
+  "payment_settings.plan_source": "offer",
+  "payment_settings.identity": "email",
+  "payment_settings.app_api_base": "https://app.example",
+  "label_settings.static.origin": "spring",
+  "split": []
+};
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   let w: World | undefined;
@@ -37,7 +72,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   };
   const storedFaults = async (world: World, p: Press, row: string) => {
     const offer = await theOffer(world, p, row);
-    return offer ? valueFaults(offer, VALUES) : ["nothing is stored"];
+    return offer ? [...valueFaults(offer, VALUES), ...wholeFaults(offer, WHOLE)] : ["nothing is stored"];
   };
 
   it(`T282.1 row 3 ${width}: what is typed in the folds is stored with them closed, once ${MARK}`, async () => {
