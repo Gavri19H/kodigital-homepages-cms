@@ -4579,7 +4579,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   function judge(items) {
     var waiting = asked;
     asked = [];
-    if (items && said && took(said, items)) { showTopError(''); }
+    
     waiting.forEach(function (want) {
       if (!items || !took(want, items)) { refuseTop(UNSURE); said = want; }
       else if (copied[want.pub] === want) { delete copied[want.pub]; }
