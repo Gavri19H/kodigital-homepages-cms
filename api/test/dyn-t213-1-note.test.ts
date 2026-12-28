@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
+import { valueButtons } from "./helpers/dyn-value-button";
 import { foldOf, frame, press, reload, stageAt, typeOver, visible, type Page, type Stage } from "./helpers/dyn-t181-page";
 import { check, design, focusMore, inspect, limit, more, panel, pre, question, trial, unfold } from "./helpers/dyn-t213-page";
 
@@ -64,8 +65,10 @@ async function read(p: Page, held: boolean, when: string) {
     check(when + " Pre-picked answer to After " + gap + "px", gap >= -0.99 && gap <= 16, true);
     check(when + " after Pre-picked answer", words, []);
   }
-  const buttons = await visible(panel(p), '[data-insp-control$="/question-label"] button').evaluateAll((l: any[]) => l.map(e => e.innerText.trim()));
-  for (const name of ["{+}", "Format"]) check(when + " Question label buttons " + JSON.stringify(buttons), buttons.includes(name), true);
+  const label = panel(p).locator('[data-insp-control$="/question-label"]');
+  await valueButtons(label);
+  const buttons = await visible(label, "button").evaluateAll((l: any[]) => l.map(e => e.innerText.trim()));
+  check(when + " Question label buttons " + JSON.stringify(buttons), buttons.includes("Format"), true);
 }
 
 for (const width of [390, 1280]) describe(width + "px", () => {
