@@ -33,7 +33,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, sameSize, type OldFieldSource, type StoredLooks } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, sameSize, sizeAbove, type OldFieldSource, type StoredLooks } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -661,6 +661,19 @@ export function lookSavePlanner(deps: {
         const old = oldFieldOf(name, records.node)?.look;
         const option = old ?? Object.values(name.options).find(values => name.look.every(k => held[k] === values[k]));
         for (const k of option ? name.look : []) if (!Object.hasOwn(changes, k) && (old || held[k] === option![k])) changes[k] = null;
+      }
+    }
+
+    // T320.2: the same where the number stands on the card around the words: the card's number and the words' own size take each other's place.
+    if (scope === "part") for (const name of rows) for (const exact of rows) {
+      const above = sameSize(name, exact) ? sizeAbove(exact) : undefined;
+      if (!above) continue;
+      const own = [...new Set([name, exact].flatMap(r => [...(r.draws ?? r.look)]))], words = looks[name.role], card = looks[above.role];
+      if (card?.[above.key] != null) {
+        const held = parseObj(stored[name.role]), older = [name, exact].some(r => holds(records.node, r.binding.path));
+        for (const k of own) if ((older || Object.hasOwn(held, k)) && words?.[k] == null) (looks[name.role] ??= {})[k] = null;
+      } else if (own.some(k => words?.[k] != null) && Object.hasOwn(parseObj(stored[above.role]), above.key)) {
+        (looks[above.role] ??= {})[above.key] = null;
       }
     }
 
