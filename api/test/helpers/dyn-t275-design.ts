@@ -2,11 +2,11 @@ import type { Locator, Page } from "playwright";
 import { N, RED, TOOLS, box, judge, lineCount, middle, noteBreak, notWhole, print, settle, twice, under, type Finding } from "./dyn-t275-number";
 
 // The refused state of the three screens. One measurement for the page, for right lines put in by hand, and for each planted fault.
-export type Screen = "offer-payment-rates" | "offer-new-rate" | "screens-rule-multiplier";
+export type Screen = "offer-payment-rates" | "offer-new-rate" | "screens-rule-multiplier" | "offer-rule-new" | "offer-rule-redirect" | "offer-rule-edit";
 export const RULES = ["Layout", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer", "Clear"] as const;
 export type Rule = typeof RULES[number];
 export interface Place { screen: Screen; name: string; said: string; typed: string; /** the common settings, in their order */ common: Locator[]; saver: Locator; root: string }
-const windowed = (p: Place) => p.screen === "screens-rule-multiplier";
+const windowed = (p: Place) => p.screen === "screens-rule-multiplier" || p.screen.startsWith("offer-rule-");
 /** Marks box, Save, root and the common settings: asked again after every redraw. */
 export async function marks(page: Page, p: Place, at: Locator) {
   await page.evaluate("document.querySelectorAll('[data-t275]').forEach(e=>e.removeAttribute('data-t275'));document.querySelectorAll('[data-t275c]').forEach(e=>e.removeAttribute('data-t275c'))");

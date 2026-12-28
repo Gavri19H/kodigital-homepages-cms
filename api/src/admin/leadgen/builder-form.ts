@@ -2,6 +2,59 @@
 // its Offer rules. Same values as the saved product offer in builder-design.ts. leadgenPageShell adds it last, and only
 // for form: true. The doubled attribute outranks the shared rules of builderStyles.
 export const formStyles = `
+/* T289: the window of an offer rule, as the routing rules' window (T128). :where(...) leaves the boxes of the conditions alone. */
+[data-builder][data-builder] #lg-frr-modal{
+  padding:32px 10px;background:rgba(26,31,54,.42);
+  & .lg-frr-modal{max-width:560px;padding:10px 12px;border:0;border-radius:9px;background:#fff;box-shadow:0 24px 64px rgba(20,28,46,.34)}
+  & #lg-frr-modal-title{margin:0;color:var(--a-ink);font:700 13px/19px var(--a-font)}
+  & .lg-frr-two{display:grid;grid-template-columns:minmax(0,1fr) 76px;gap:0 8px}
+  & .form-group:where(:not(#lg-frr-cond-mount *)){margin:0;min-width:0}
+  & .form-label:where(:not(#lg-frr-cond-mount *)){display:block;margin:9px 0 3px}
+  & .form-help:where(:not(#lg-frr-cond-mount *)){margin:3px 0 0;color:var(--a-faint)}
+  & :is(select,input:not([type=checkbox])):where(:not(#lg-frr-cond-mount *)){width:100%;min-width:0;height:30px;margin:0;border-color:#E1E6EE;line-height:16px;text-overflow:ellipsis}
+  & .lg-frr-part{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px}
+  & .lg-frr-part>b{color:var(--a-ink);font:600 11.5px/1.45 var(--a-font)}
+  & .lg-frr-two .lg-frr-seg~.form-help{margin-top:5px}
+  & .lg-frr-seg{display:flex;width:max-content;max-width:100%;border:1px solid #E4E8EF;border-radius:7px;background:#fff}
+  & .lg-frr-segitem{min-height:0;margin:0;padding:5px 10px;border:0;border-radius:6px;background:none;color:var(--a-muted);font:600 10.5px/16px var(--a-font);white-space:nowrap;cursor:pointer}
+  & .lg-frr-segitem[aria-pressed=true]{background:var(--a-navy);color:#fff}
+  & .lg-frr-fold{margin:0;padding:0;border:0;background:none}
+  & .lg-frr-fold>summary{display:flex;align-items:center;gap:6px;margin:0;padding:8px 0;border:0;background:none;list-style:none;color:var(--a-ink);font:600 11.5px/17px var(--a-font);cursor:pointer}
+  & .lg-frr-fold>summary::-webkit-details-marker{display:none}
+  & .lg-frr-fold>summary::before{content:"";flex:none;border:4px solid transparent;border-left:5px solid var(--a-faint);border-right:0}
+  & .lg-frr-fold[open]>summary::before{transform:rotate(90deg)}
+  & [data-lg-frr-more]{margin-top:7px}
+  & [data-lg-frr-more][open]>summary{padding-bottom:3px}
+  & [data-lg-frr-more] .form-group{padding-bottom:14px}
+  & [data-lg-frr-more] .form-label{margin-top:0}
+  & label.lg-check:where(:not(#lg-frr-cond-mount *)){display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & :is(#lg-frr-allowlisted,[data-lg-frr-answer]){flex:none;width:26px;height:15px;min-height:0;margin:0;padding:2px;border:0;border-radius:999px;background:#CFD6E1}
+  & :is(#lg-frr-allowlisted,[data-lg-frr-answer]):checked{background:var(--a-navy)}
+  & .lg-frr-modal>.toolbar{gap:6px;margin:7px 0 0;padding:0;border:0;background:none}
+  /* T302: the rows of the conditions look as in Routing rules (builder-design.ts); here stands what this window has more. */
+  & [data-lg-frr-rows]{
+    & :is(.lg-rb-sentence,.lg-rb-advanced:not(.lg-frr-fold)){display:none}
+    & .lg-rb-empty{margin:0;color:var(--a-faint);opacity:1}
+    & .lg-rb-warning{padding:0;background:none;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
+    & .lg-rb-row :is(select,input:not([type=checkbox])){height:30px;margin:0;border-color:#E1E6EE;line-height:16px;text-overflow:ellipsis}
+    & .lg-rb-row select{padding-right:22px}
+    & .lg-rb-joiner{flex:none;color:var(--a-faint);font:400 10.5px/30px var(--a-font)}
+    & .lg-rb-hint{flex:0 0 100%;margin:0;color:var(--a-faint)}
+    & .lg-rb-row:has(.lg-rb-from,.lg-rb-field-custom:not([hidden]))>:is(.lg-rb-field,.lg-rb-field-custom){flex-basis:84px}
+    & .lg-rb-row:has(.lg-rb-from,.lg-rb-chips)>.lg-rb-op{flex-basis:92px;width:92px}
+    & .lg-rb-row:has(.lg-rb-from)>.lg-rb-val{flex-grow:4}
+    & .lg-rb-row:has(.lg-rb-chips)>.lg-rb-val{flex:0 0 100%}
+    & .lg-rb-chips{display:flex;flex:0 0 100%;flex-wrap:wrap;gap:4px}
+    & .lg-rb-chip{max-width:100%;overflow-wrap:anywhere}
+    & .lg-frr-answers{
+      flex:0 0 100%;min-width:0;
+      &:has(>label:nth-child(7)){box-sizing:border-box;max-height:170px;overflow-y:auto;padding-right:6px}
+      & >label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);cursor:pointer}
+      & span{min-width:0;overflow-wrap:anywhere}
+    }
+    & .lg-rb-json{box-sizing:border-box;max-height:240px;margin:0;padding:6px 8px;overflow:auto;border-radius:7px;background:#F7F9FC;color:var(--a-ink);font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+  }
+}
 [data-builder][data-builder]{
   font:400 12.5px/1.45 var(--a-font);
   & :is(.leadgen-tabs,.studio-tabs,.lg-insp-screens,.lg-atabs){gap:4px}

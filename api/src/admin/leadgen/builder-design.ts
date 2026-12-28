@@ -1459,25 +1459,25 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem{margin:0;padding:5px 10px;border:0;border-radius:6px;background:none;color:var(--a-muted);font:600 10.5px/16px var(--a-font);cursor:pointer}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem.active{background:var(--a-navy);color:#fff}
 [data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-rb-sentence,.lg-rb-empty,.lg-rb-advanced){display:none}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-warning{margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC;color:var(--a-muted)}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-cluster{position:static;margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC}
-[data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-rb-andsep,.lg-rb-orsep){margin:4px 8px;color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);opacity:1}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-orsep{margin:4px 0}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row{position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;margin:0}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row :is(select,input){min-width:0;border-radius:5px;background-color:#fff}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row>:is(.lg-rb-field,.lg-rb-field-custom){flex:1 1 110px;width:0}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row>.lg-rb-op{flex:0 0 104px;width:104px}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row>.lg-rb-val{display:flex;flex:1 1 150px;flex-wrap:wrap;gap:6px;min-width:0}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row>.lg-rb-val:empty{display:none}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-val>:is(select,input){flex:1 1 70px;width:0}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-chips:empty{display:none}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-chip{border:0;border-radius:6px;padding:2px 4px 2px 7px;background:var(--a-tint);font-size:11.5px}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-chip button{min-height:0;padding:0 4px;border:0;background:none}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row>.btn-danger{flex:none;height:30px;padding:0 4px;border:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-row>:is(.form-help,.form-error,.lg-qr-error){flex:0 0 100%;margin:0;font:400 10.5px/1.45 var(--a-font)}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-val .btn{padding:5px 12px;border-radius:7px;font:600 11.5px/18px var(--a-font)}
-[data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-rb-clusteractions,.lg-rb-cardactions){margin:4px 0 0}
-[data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-rb-clusteractions,.lg-rb-cardactions) .btn{margin-left:-5px;padding:3px 5px;border:0;border-radius:6px;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-warning{margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC;color:var(--a-muted)}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-cluster{position:static;margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) :is(.lg-rb-andsep,.lg-rb-orsep){margin:4px 8px;color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);opacity:1}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-orsep{margin:4px 0}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row{position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;margin:0}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row :is(select,input){min-width:0;border-radius:5px;background-color:#fff}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row>:is(.lg-rb-field,.lg-rb-field-custom){flex:1 1 110px;width:0}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row>.lg-rb-op{flex:0 0 104px;width:104px}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row>.lg-rb-val{display:flex;flex:1 1 150px;flex-wrap:wrap;gap:6px;min-width:0}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row>.lg-rb-val:empty{display:none}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-val>:is(select,input){flex:1 1 70px;width:0}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-chips:empty{display:none}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-chip{border:0;border-radius:6px;padding:2px 4px 2px 7px;background:var(--a-tint);font-size:11.5px}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-chip button{min-height:0;padding:0 4px;border:0;background:none}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row>.btn-danger{flex:none;height:30px;padding:0 4px;border:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-row>:is(.form-help,.form-error,.lg-qr-error){flex:0 0 100%;margin:0;font:400 10.5px/1.45 var(--a-font)}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) .lg-rb-val .btn{padding:5px 12px;border-radius:7px;font:600 11.5px/18px var(--a-font)}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) :is(.lg-rb-clusteractions,.lg-rb-cardactions){margin:4px 0 0}
+[data-builder] :is(#lg-qr-rail[data-qr-screens],#lg-frr-cond-mount[data-lg-frr-rows]) :is(.lg-rb-clusteractions,.lg-rb-cardactions) .btn{margin-left:-5px;padding:3px 5px;border:0;border-radius:6px;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-arow{padding:0 0 6px;border:0;border-bottom:1px solid #EEF1F6}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-swrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0 0;border:0;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);cursor:pointer}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-abox{margin-top:6px}
@@ -1858,18 +1858,68 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn{width:28px;margin-right:2px;padding:6px 8px}
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn svg{width:10px}
 }
-/* T148 — saved product offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
-  font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
+/* T148, T303 — the head and the tabs of a saved offer: the product offer and the lead offer */
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor [data-insp-native=lead-offer]){
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
   & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
   & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
   & .offer-state{position:relative;flex:none;font:600 10.5px/1.4 var(--a-font);border-radius:999px;background:#E3F4EC;color:#1F8A5B;padding:2px 8px}
-  & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font:600 11px/1.45 var(--a-font)}
   & .studio-tabs{flex-wrap:nowrap;gap:4px;margin:0;padding:0 0 8px}
+}
+/* T303 — lead offer: the head's row, its menu, the tabs that stand in the menu on a phone */
+[data-builder] #lg-editor-status{display:none}
+[data-builder] #lg-offer-editor [data-insp-native=lead-offer]{
+  /* Only a refusal may take a row of its own; the name gives way before that. */
+  & .builder-head{flex-wrap:wrap}
+  & .builder-head>.builder-spacer{display:none}
+  & .studio-tabs{margin-bottom:9px}
+  & .offer-head{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0}
+  & .builder-head .lg-insp-host-save{flex:0 1 auto;max-width:100%;white-space:normal}
+  & .builder-head [data-insp-host-save]{padding:5px 12px;min-height:0;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  & .offer-state:not([data-state=active]){background:var(--a-tint);color:var(--a-muted)}
+  & .builder-context>summary{padding:4px 8px;border:1px solid #E1E6EE;border-radius:7px;background:white;color:var(--a-navy);font:600 11.5px/1.4 var(--a-font);white-space:nowrap}
+  & .builder-context[open]>summary{background:var(--a-tint)}
+  & .builder-context .builder-pop{position:absolute;top:calc(100% + 5px);right:auto;bottom:auto;display:block;
+    width:max-content;max-width:min(280px,calc(100vw - 16px));padding:4px;border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 6px 18px rgba(20,32,54,.12)}
+  & .builder-context .builder-pop button{display:block;width:100%;min-height:0;margin:0;padding:4px 7px;border:0;border-radius:6px;background:white;color:var(--a-ink);font:600 11.5px/17px var(--a-font);text-align:left;white-space:nowrap;box-shadow:none}
+  & .builder-context .builder-pop button:is(:hover,:focus){background:var(--a-tint)}
+  & .builder-context .builder-pop button.danger{color:#C0392B}
+  & .builder-context .builder-pop button[hidden],& .offer-menu-tabs{display:none}
+}
+@media(max-width:900px){
+  [data-builder] #lg-offer-editor [data-insp-native=lead-offer]{
+    & .offer-head{flex-basis:0}
+    & [data-tab-more][aria-selected=false]{display:none}
+    & [data-tab-more]{order:1;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+    & .offer-menu-tabs{display:block;margin-bottom:3px;padding-bottom:3px;border-bottom:1px solid #EEF1F6}
+    & .offer-menu-tabs>p{margin:0;padding:4px 7px;color:var(--a-muted);font:400 11.5px/17px var(--a-font);overflow-wrap:anywhere}
+  }
+}
+/* A line at Save stands beside it where it fits whole, else in a row of its own under the head; Save keeps its corner.
+   A short word (Saved.) always fits: 60px. Right: Save, 53.2px wide, and its gaps. */
+[data-builder] #lg-offer-editor [data-insp-native=lead-offer] .builder-head:has(.lg-insp-host-save>[data-insp-host-status]:not([hidden],:empty)){
+  position:relative;padding-right:71.2px;
+  & .offer-head{flex-basis:min(320px,calc(100% - 60px));min-height:28.1px}
+  & .lg-insp-host-save{display:contents}
+  & .lg-insp-host-save>[data-insp-host-status]{flex:0 1 auto;min-width:0}
+  & [data-insp-host-save]{position:absolute;top:8px;right:12px}
+}
+/* On a phone a refusal always has that row, as wide as the head. */
+@media(max-width:640px){
+  [data-builder] #lg-offer-editor [data-insp-native=lead-offer] .builder-head:has(.lg-insp-host-save>[role=alert]:not([hidden],:empty)){
+    padding-right:12px;
+    & .offer-head{flex-basis:0}
+    & .lg-insp-host-save>[role=alert]{flex:0 0 100%}
+    & [data-insp-host-save]{position:static}
+  }
+}
+/* T148 — saved product offer */
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
+  font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
+  & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab]{max-width:540px}
   & .lg-insp-control{margin:9px 0 0}
   & :is(.form-label,legend){margin:0 0 3px;padding:0;letter-spacing:normal;text-transform:none;font:600 10.5px/1.45 var(--a-font)}
