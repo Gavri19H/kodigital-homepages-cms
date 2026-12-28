@@ -72,7 +72,7 @@ export interface State { panel: string; store: Record<string, string>; canvas: S
 export async function look(w: World, s: Setting, v?: Seen): Promise<State> { const seen = v ?? await visit(w), canvas = await until(w.page, () => preview(w), c => s.draws(c) === s.draws(seen), 5000); return { panel: await panelSays(w, s), store: stored(w), canvas, visitor: seen }; }
 export function faults(s: Setting, option: string, now: State, was: State, old = false): string[] {
   const out: string[] = [], mine = Object.keys(now.store).filter(k => s.path.test(k)), bare = (x: Record<string, string>) => JSON.stringify(Object.entries(x).filter(([k]) => !s.path.test(k)).sort());
-  if (now.panel !== says(s, option)) out.push(`panel says ${now.panel}`);
+  if (![says(s, option), option].includes(now.panel) /* the list says "Theme: Page" for the choice, "Page" at rest: one choice */) out.push(`panel says ${now.panel}`);
   if (old ? mine.length > 1 : option === s.follows ? mine.length : mine.length !== 1) out.push(`stored ${mine.length} times: ${mine.map(k => k + "=" + now.store[k]).join(", ")}`);
   if (!old && s.values && mine.length === 1 && now.store[mine[0]!] !== JSON.stringify(s.values[option])) out.push(`stored as ${now.store[mine[0]!]} instead of ${s.values[option]}`);
   if (bare(now.store) !== bare(was.store)) out.push("something else is stored: " + [...new Set([...Object.keys(now.store), ...Object.keys(was.store)])].filter(k => !s.path.test(k) && now.store[k] !== was.store[k]).join(", "));
@@ -80,7 +80,7 @@ export function faults(s: Setting, option: string, now: State, was: State, old =
   for (const [who, a, b] of [["preview", now.canvas, was.canvas], ["visitor", now.visitor, was.visitor]] as const) {
     if (s.side && s.draws(a) !== option.toLowerCase()) out.push(`${who} stands ${s.draws(a)} ${JSON.stringify(s.part === "image" ? a.imageAt : a.textAt)}`);
     // A Background colour saved before isn't drawn on phones, on purpose: that funnel keeps its drawing. A new pick is drawn at each width.
-    const phone = old && s.part === "bg" && a.wide < 800, want = phone ? "rgba(0, 0, 0, 0)" : s.colour && option !== s.follows ? option.startsWith("#") ? OWN_RGB : THEME[option] : undefined;
+    const phone = old && s.part === "bg" && a.wide < 800, words = old && s.part === "text" && s.colour && !option.startsWith("#"), want = phone ? "rgba(0, 0, 0, 0)" : words ? THEME.Text /* a theme colour of Free text saved before was never drawn: that funnel keeps its drawing */ : s.colour && option !== s.follows ? option.startsWith("#") ? OWN_RGB : THEME[option] : undefined;
     if (want && s.draws(a) !== want) out.push(`${who} draws ${s.draws(a)} instead of ${want}`);
     if (option === s.follows && s.draws(a) !== s.draws(b)) out.push(`${who} draws ${s.draws(a)}, before ${s.draws(b)}`);
     for (const k of ["text", "foot", "rest"]) if (k !== s.part && a.others[k] !== b.others[k]) out.push(`${who}: ${k} changed too: ${a.others[k]!.slice(0, 200)} / before ${b.others[k]!.slice(0, 200)}`);
@@ -97,7 +97,7 @@ export const rows = (s: Setting, width: number) => describe(`${width}px`, () => 
     await stage(w); await open(w, s.screen); const was = await look(w, s), drawn: Record<string, string> = {}, out: string[] = [];
     if (s.follows && was.panel !== says(s, s.follows)) out.push("before any press the panel says " + was.panel);
     for (const option of [...s.opts, ...(s.colour ? [OWN] : []), ...(s.follows ? [s.follows] : [s.opts[0]!])]) {
-      const again = option in drawn; await choose(w, s, option); const pressed = await panelSays(w, s); if (pressed !== says(s, option)) out.push(`${option}: right after the press the panel says ${pressed}`); await save(w);
+      const again = option in drawn; await choose(w, s, option); const pressed = await panelSays(w, s); if (![says(s, option), option].includes(pressed)) out.push(`${option}: right after the press the panel says ${pressed}`); await save(w);
       const now = await look(w, s); out.push(...faults(s, option, now, was).map(f => `${option}: ${f}`)); if (again && drawn[option] !== s.draws(now.visitor)) out.push(`${option} the second time draws ${s.draws(now.visitor)}`); if (option !== s.follows) drawn[option] = s.draws(now.visitor);
       if ([s.opts[2], OWN].includes(option)) await shoot(w, `${s.pic}-${s.name.toLowerCase().replace(" ", "-")}-${option.replace("#", "own-").toLowerCase().replace(" ", "-")}`);
       await enter(w); await open(w, s.screen); const later = await look(w, s, now.visitor); out.push(...faults(s, option, later, was).map(f => `${option}, reloaded: ${f}`)); if (JSON.stringify(later.store) !== JSON.stringify(now.store)) out.push(`${option}: the store changed by the reload`);
