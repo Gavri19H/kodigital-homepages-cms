@@ -130,7 +130,7 @@ for(const width of widths)describe(width+"px",()=>{
   });
   sends("T356.1-2 repair field buttons",async(_w,{p},r)=>{
     const zip=panel(p).getByRole("button",{name:"zip",exact:true}).first();
-    const line=zip.locator("xpath=ancestor::*[count(.//button)>1][1]");
+    const line=zip.locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' lg-pb-node ')][1]");
     const small=visible(line,"button").filter({hasNotText:/^\s*zip\s*$/});
     r.saw("row",await line.innerText());
     await fix.buttonLook(small,"field-buttons",r);
@@ -262,7 +262,7 @@ async function required(root:Locator,on:boolean) {
 
 async function checkField(root:Locator,name:string,what:string,r:Report,on=false,wide=false) {
   const label=fix.buttons(root,name).first();
-  const line=label.locator("xpath=ancestor::*[count(.//button)>1][1]");
+  const line=label.locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' lg-pb-node ')][1]");
   await toTop(line);
   if(wide)await spaceLetters(line.locator("*").or(line),"0.3px");
   await fix.shot(line,what);
