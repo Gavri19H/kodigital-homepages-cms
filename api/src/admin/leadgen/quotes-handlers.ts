@@ -2621,38 +2621,47 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   // save that repeats the stored values writes nothing and purges nothing.
   if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel && botCheck === priorBotCheck && showPrior === priorShow) {
     const variants = await readFunnelVariants(c.env.DB, existing.id);
-    return c.json({ ...funnelRowToApi(existing), variants: variants.map(variantRowToApi) });
+    return c.json({ ...funnelRowToApi(existing), name_tag: await recordTag(funnelName), variants: variants.map(variantRowToApi) });
   }
+  // Only a sent name is compared and written; the whole save hangs on the name read above.
+  const renames = body["funnel_name"] !== undefined;
+  const guarded = renames && await guardRecord(c, existing.funnel_name);
+  if (guarded instanceof Response) return guarded;
   // Slice 3.1c: a save that would switch the funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(existing, { funnel_name: funnelName, status,
     meta_pixel_id: metaPixelId, bot_check: botCheck, show_prior_answers: showPrior })] });
   if (refused) return c.json(refused, 409);
 
+  const nameRead = guarded ? [existing.funnel_name] : [];
+  const where = `WHERE id = ?${guarded ? " AND funnel_name = ?" : ""}`;
   const funnelWrite = c.env.DB.prepare(
-    `UPDATE leadgen_funnels SET funnel_name = ?, ${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch() WHERE id = ?`,
-  ).bind(funnelName, ...(body["status"] === undefined ? [] : [status]), existing.id); // a rename never writes back a status read earlier
+    `UPDATE leadgen_funnels SET ${renames ? "funnel_name = ?, " : ""}${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch() ${where}`,
+  ).bind(...(renames ? [funnelName] : []), ...(body["status"] === undefined ? [] : [status]), existing.id, ...nameRead); // a rename never writes back a status read earlier
+  let written: D1Result | undefined;
   if (metaPixelId !== priorPixel || botCheck !== priorBotCheck || showPrior !== priorShow) {
     // Publish the shell's pixel / bot check / the setting and its legacy cache version together.
-    await c.env.DB.batch([
-      funnelWrite,
+    // The name goes last: until then every write still finds the name it asks for.
+    written = (await c.env.DB.batch([
       ...(metaPixelId !== priorPixel
-        ? [c.env.DB.prepare("UPDATE leadgen_funnels SET meta_pixel_id = ? WHERE id = ?").bind(metaPixelId, existing.id)] : []),
+        ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET meta_pixel_id = ? ${where}`).bind(metaPixelId, existing.id, ...nameRead)] : []),
       ...(botCheck !== priorBotCheck
-        ? [c.env.DB.prepare("UPDATE leadgen_funnels SET bot_check = ? WHERE id = ?").bind(botCheck, existing.id)] : []),
+        ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET bot_check = ? ${where}`).bind(botCheck, existing.id, ...nameRead)] : []),
       ...(showPrior !== priorShow
-        ? [c.env.DB.prepare("UPDATE leadgen_funnels SET show_prior_answers = ? WHERE id = ?").bind(showPrior, existing.id)] : []),
-      activeVariantVersionBump(c.env.DB, [existing.id]),
-    ]);
+        ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET show_prior_answers = ? ${where}`).bind(showPrior, existing.id, ...nameRead)] : []),
+      activeVariantVersionBump(c.env.DB, [existing.id], guarded ? existing.funnel_name : undefined),
+      funnelWrite,
+    ])).at(-1);
   } else {
-    await funnelWrite.run();
+    written = await funnelWrite.run();
   }
+  if (guarded && !written?.meta?.changes) return staleRecord(c);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [existing.quote_id], reason: "leadgen.funnel.update" });
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnels WHERE id = ? LIMIT 1")
     .bind(existing.id)
     .first<LeadgenFunnelRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
   const variants = await readFunnelVariants(c.env.DB, updated.id);
-  return c.json({ ...funnelRowToApi(updated), variants: variants.map(variantRowToApi) });
+  return c.json({ ...funnelRowToApi(updated), name_tag: await recordTag(funnelName), variants: variants.map(variantRowToApi) });
 }
 
 // Appendix A-5 (verbatim, asserted in CI): funnel-delete guard messages.
@@ -7127,10 +7136,11 @@ export async function bumpActiveVariantContentVersions(
   return bumped;
 }
 
-function activeVariantVersionBump(db: D1Database, funnelIds: readonly number[]): D1PreparedStatement {
+function activeVariantVersionBump(db: D1Database, funnelIds: readonly number[], named?: string): D1PreparedStatement {
   return db.prepare(`UPDATE leadgen_funnel_variants SET content_version = content_version + 1
-    WHERE status = 'active' AND funnel_id IN (SELECT value FROM json_each(?))`)
-    .bind(JSON.stringify(funnelIds));
+    WHERE status = 'active' AND funnel_id IN (SELECT value FROM json_each(?))${named === undefined ? "" : `
+      AND funnel_id IN (SELECT id FROM leadgen_funnels WHERE funnel_name = ?)`}`)
+    .bind(JSON.stringify(funnelIds), ...(named === undefined ? [] : [named]));
 }
 
 // A theme save bumps all its consumers in one write before merging their tags.
@@ -7280,7 +7290,8 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
     }));
   }
   // Every read is done; the tree assembles synchronously in the funnels' order.
-  const funnelTree: Record<string, unknown>[] = funnels.map((funnel) => {
+  const nameTags = await Promise.all(funnels.map(funnel => recordTag(funnel.funnel_name)));
+  const funnelTree: Record<string, unknown>[] = funnels.map((funnel, index) => {
     const variants = variantsByFunnel.get(funnel.id) ?? [];
     const abTests = abTestsByFunnel.get(funnel.id) ?? [];
     const variantTree: Record<string, unknown>[] = variants.map((variant) => {
@@ -7306,6 +7317,7 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
     const pages = primaryActive === null ? [] : (pagesByVariant.get(primaryActive.id) ?? []);
     return {
       ...funnelRowToApi(funnel),
+      name_tag: nameTags[index],
       funnel_id: toFunnelId(funnel.public_id) as string,
       variants: variantTree,
       // §16 A/B tests for this funnel (newest first); the running one (0..1)
