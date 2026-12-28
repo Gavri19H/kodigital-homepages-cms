@@ -10,7 +10,7 @@
 // escapeHtml-escaped; the editor carries an unsaved-changes guard. The tab path
 // is SINGULAR /admin/leadgen/auction (01 §5.2) driving the plural /auctions API.
 
-import { bannerTag, bucketOrderTag, bucketTag, offersTag, ruleTag, SEND_TAGGED, settingsTag } from "./auction-tags";
+import { bannerTag, bucketOrderTag, bucketTag, offersTag, ruleTag, SEND_TAGGED, settingsTag, shownSettings } from "./auction-tags";
 import { editorFontFaces } from "./builder-design";
 import { listFilter, listHeader, reportButton, reportCells } from "./builder-list";
 import {
@@ -2095,6 +2095,7 @@ function auctionEditorHtml(
     // FULL-FN (C-27): the screens' host plus the split list's own pieces.
     native?: { host: string; list: string; styles: string; scripts: string };
     tags?: Record<string, string>;
+    shown?: Record<string, unknown>;
   } = {},
 ): string {
   const bucketsView = extra.buckets ?? null;
@@ -2142,7 +2143,8 @@ function auctionEditorHtml(
   ${subtabs}
   ${panels}
   <script type="application/json" id="lg-auction-data">${auctionDataBlob(a)}</script>
-  <script type="application/json" id="lg-auction-tags">${JSON.stringify(extra.tags ?? {})}</script>
+  <script type="application/json" id="lg-auction-tags">${JSON.stringify(extra.tags ?? {})}</script>${extra.native && extra.shown ? `
+  <script type="application/json" id="lg-auction-shown">${JSON.stringify(extra.shown).replace(/</g, "\\u003c")}</script>` : ""}
   ${simBuckets.length > 0 ? `<script type="application/json" id="lg-bk-data">${bucketsDataBlob(simBuckets)}</script>` : ""}
 </div>${extra.native ? extra.native.list : ""}`;
 
@@ -2293,6 +2295,10 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
         canPickCappedOffer,
         native: useInspectorV2(c) ? await nativeSplitHost(c, a) : undefined,
         tags,
+        shown: {
+          "traffic-split": shownSettings(a),
+          ...(bannerRes.ok && { "offer-banner": { banner_config_json: bannerRes.body.banner_config_json ?? null } }),
+        },
       },
     ),
   );
@@ -3192,6 +3198,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (!el) { if (text) { window.alert(text); } return; }
     el.textContent = text || '';
     el.hidden = !text;
+    if (text && el.scrollIntoView) { el.scrollIntoView({ block: 'nearest' }); } // it stands under all the Buckets
   }
   function bkSend(method, path, body) {
     var init = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };

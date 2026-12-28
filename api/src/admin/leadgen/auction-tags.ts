@@ -20,6 +20,12 @@ export async function settingsTag(auction: LeadgenAuctionApi): Promise<string> {
   return `"a-${parts.join(".")}"`;
 }
 
+// The settings their tag was made of, for the page's fields.
+export function shownSettings(auction: LeadgenAuctionApi): Record<string, unknown> {
+  const values = { ...auction, click_behavior: auction.click_behavior ?? "keep" } as unknown as Record<string, unknown>;
+  return Object.fromEntries(SETTINGS.map(key => [key, values[key]]));
+}
+
 const partsOf = (tag: string) => tag.replace(/^(?:W\/)?"a-|"$/g, "").split(".");
 
 // The held tag with the parts of what this request sent taken from another one. The rest stays as the window showed it.
@@ -94,7 +100,13 @@ export const SEND_TAGGED = `
   try { tags = JSON.parse(byId('lg-auction-tags').textContent) || {}; } catch (e) { tags = {}; }
   var lostSends = {};
   var tagTurns = {};
+  // A pressed button is off while its request runs, so it loses the focus: after a refusal it has it again.
+  function focusBack(button, tries) {
+    if (button.disabled && tries) { setTimeout(function () { focusBack(button, tries - 1); }, 50); return; }
+    if (document.activeElement === document.body) { button.focus({ preventScroll: true }); }
+  }
   function sendTagged(key, url, init) {
+    var pressed = typeof document === 'undefined' ? null : document.activeElement;
     function send(one, asks) {
       var headers = {};
       var k;
@@ -126,7 +138,12 @@ export const SEND_TAGGED = `
     }
     var turn = (tagTurns[key] || Promise.resolve()).then(now, now);
     tagTurns[key] = turn;
+    if (pressed && pressed.tagName === 'BUTTON') {
+      turn.then(function (reply) { if (reply.status === 412) { setTimeout(function () { focusBack(pressed, 20); }, 50); } }, function () {});
+    }
     return turn;
   }
   root.sendTagged = sendTagged;
+  root.auctionApi = apiBase;
+  try { root.shownRecords = JSON.parse(byId('lg-auction-shown').textContent); } catch (e) { root.shownRecords = null; }
 `;

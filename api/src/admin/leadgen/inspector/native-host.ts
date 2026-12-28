@@ -845,11 +845,21 @@ function nativeAfterHostScript(page: NativePage): string {
   // The lead offer's row is written by the panel and by the older form. Edited in both, it is one request: the form
   // collects while its own inputs hold the panel's edits, and gets them back at once, so a refusal leaves no trace.
   // What it sends can be refused after the row is stored: then the inputs and the panel take what was sent as stored.
-  inspector.saveWithPageForm = function (owner, body, paths) {
+${page === "traffic-split" ? `  // The panel's fields show the values the tags of this window were made of, not a newer reading.
+  var addRecords = inspector.records;
+  inspector.records = function (owner, provider) {
+    var shown = root && root.shownRecords && root.shownRecords[owner];
+    var read = provider && provider.read;
+    if (shown && read) provider.read = function () {
+      return read().then(function (record) { return record && Object.assign({}, record, JSON.parse(JSON.stringify(shown))); });
+    };
+    return addRecords.apply(this, arguments);
+  };
+` : ""}  inspector.saveWithPageForm = function (owner, body, paths) {
 ${page === "traffic-split" ? `    // An auction in two windows: with the tag of what this window showed (auction-tags.ts).
     if (root && root.sendTagged && (owner === 'traffic-split' || owner === 'offer-banner')) {
       var settings = owner === 'traffic-split';
-      return root.sendTagged(settings ? 'settings' : 'banner', api + '/auctions/' + encodeURIComponent(ids.auction) + (settings ? '' : '/banner'), {
+      return root.sendTagged(settings ? 'settings' : 'banner', root.auctionApi + (settings ? '' : '/banner'), {
         method: settings ? 'PATCH' : 'PUT', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body)
       }).then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (json) {
