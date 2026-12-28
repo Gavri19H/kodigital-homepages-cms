@@ -3513,7 +3513,7 @@ async function focusRing(item: Locator, index: number): Promise<Finding[]> {
   });
   const issue = !got.focused ? "Tab missed switch" : !got.outline && !got.spread ? "no visible focus ring" :
     got.clipped ? "focus ring clipped by answer list" :
-    got.outline !== 2 || got.offset !== "-2px" || got.extra > 0 ? "expected 2px inside focus ring" : "";
+    got.outline !== 2 || got.offset !== "2px" || got.extra !== 4 ? "expected a 2px focus ring 2px outside the switch (T266)" : "";
   return issue ? [{ rule: alignment, says: issue + " on " + eightAnswers[index] + " | saw " + JSON.stringify(got) }] : [];
 }
 
