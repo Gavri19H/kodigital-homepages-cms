@@ -7,6 +7,7 @@ import {
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers, readOfferSnapshot } from "../../../../public/leadgen/dynamic/l8/store";
 import { listOfferFunnels } from "./offers-handlers";
+import { newOfferLookScript, newOfferStyles } from "./offer-look";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { PRICE_BOX_ATTRS } from "../../box-limits";
 import { numberedTag } from "../../record-etag";
@@ -239,15 +240,19 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false, t
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
   const rules = planDescriptions(doc.products, doc, builder);
-  const heading = builder ? (doc.id ? "" : `<div class="builder-head">
-    <h1 id="l8-offer-title">New product offer</h1>
-    <a href="${offersPath}" class="builder-crumb">‹ Product offers</a>
-  </div>`) : `<a href="${offersPath}">Product offers</a>
+  const isNew = builder && !doc.id;
+  const heading = builder ? "" : `<a href="${offersPath}">Product offers</a>
   <h1 class="l8-header" id="l8-offer-title">${doc.id ? "Edit product offer" : "New product offer"}</h1>
 `;
   return `${heading}  <form id="l8-offer" ${builder && doc.id ? 'aria-label="Product offer"' : 'aria-labelledby="l8-offer-title"'} method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
         data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}"${tag && ` data-offer-tag="${escapeHtml(tag)}"`}>
-    <fieldset class="l8-fields" id="l8-fields">
+    <fieldset class="l8-fields" id="l8-fields"${isNew ? ` data-l8-new data-insp-entry>
+      <div class="l8-head"><div class="builder-head">
+        <a href="${offersPath}" class="builder-crumb lg-top-back" aria-label="Back to Product offers">‹<span> Product offers</span></a>
+        <h1 id="l8-offer-title">New product offer</h1>
+        <button type="submit" class="btn btn-primary">Save offer</button>
+      </div>
+      <div class="l8-status"><span id="l8-offer-status" role="status"></span></div></div` : ""}>
       <div class="card l8-grid">
         ${input("Offer name", "offer_name", doc.name)}
         ${radios("Provider", "provider", providers, doc.provider)}
@@ -272,10 +277,10 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false, t
       ${renderOfferSettings(controls, doc.settings, doc.provider, builder)}
       ${payment}
       ${keys}
-      <div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
+      ${isNew ? "" : `<div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
         <span id="l8-offer-status" role="status">${doc.id ? "Saved" : ""}</span>
         ${doc.id ? button("Duplicate offer", "duplicate") : ""}
-        ${canArchive ? button("Archive", "archive") : ""}</div>
+        ${canArchive ? button("Archive", "archive") : ""}</div>`}
       ${canArchive ? `<div id="l8-archive-confirm" role="group" aria-labelledby="l8-archive-question" hidden>
         <p id="l8-archive-question">Save any edits and archive this offer? It will be removed from checkout choices.</p>
         <div class="l8-actions">${button("Cancel", "cancel-archive")}${button("Confirm archive", "confirm-archive")}</div>
@@ -286,7 +291,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false, t
   <template id="l8-pricelist-template">${priceListCard([], builder)}</template>
   <template id="l8-sale-dates-template">${saleDates()}</template>
   <template id="l8-code-template">${codeRow([])}</template>
-  <template id="l8-price-template">${pricePair("", "", builder && !!doc.id, builder)}</template>
+  <template id="l8-price-template">${pricePair("", "", builder, builder)}</template>
   ${offerSettingsTemplates(controls, builder)}`;
 }
 
@@ -440,6 +445,8 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     return c.html(shell(c, offerStyles + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
-  // Only New product offer gets here in the newer editor.
-  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT_NEW + newOfferLeaveScript : OFFER_EDITOR_SCRIPT, true));
+  // Only New product offer gets here in the newer editor. Its look moves boxes, so it runs before the leaving script's first look.
+  return c.html(useInspectorV2(c)
+    ? shell(c, newOfferStyles + page, OFFER_EDITOR_SCRIPT_NEW + newOfferLookScript + newOfferLeaveScript, true)
+    : shell(c, page, OFFER_EDITOR_SCRIPT, true));
 }

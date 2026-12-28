@@ -2114,8 +2114,8 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn{width:28px;margin-right:2px;padding:6px 8px}
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn svg{width:10px}
 }
-/* T148, T303 — the head and the tabs of a saved offer: the product offer and the lead offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor [data-insp-native=lead-offer]){
+/* T148, T282, T303 — product and lead offer headers and tabs */
+[data-builder] :is(#l8-offer :is([data-insp-native=product-offer],[data-l8-new]),#lg-offer-editor [data-insp-native=lead-offer]){
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
   & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2172,8 +2172,8 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
     & [data-insp-host-save]{position:static}
   }
 }
-/* T148 — saved product offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-modal,#lg-offer-editor [data-insp-tab]:where(:not([data-insp-tab=Partner],[data-insp-tab=Request])),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
+/* T148, T282 — offer controls and cards */
+[data-builder] :is(#l8-offer :is([data-insp-native=product-offer],[data-l8-new]),#lg-offer-modal,#lg-offer-editor [data-insp-tab]:where(:not([data-insp-tab=Partner],[data-insp-tab=Request])),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab]{max-width:540px}
@@ -2218,7 +2218,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l8-issue-path=payment_settings]>.builder-more>.l8-entry{margin-top:10px}
   & [data-lg-quote-id] .form-group>button.btn{margin-top:6px}
   & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"],[data-insp-control$="/keys-and-test/publishable-key"])>.form-label,
-  & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
+  &:where(:not([data-l8-new])) label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}
   & .l8-choices:has(input[type=checkbox]){display:block}
   & label.l8-choice:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
@@ -2230,7 +2230,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & select:focus-visible+[data-choice-bar],& :focus-visible:where(:not(input,select,textarea)){outline:2px solid #8CA9CE;outline-offset:-2px!important}
 }
 @media(max-width:900px){
-  [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+  [data-builder] #l8-offer :is([data-insp-native=product-offer],[data-l8-new]) .lg-top-back>span{display:none}
 }
 
 /* T342 — saved product offer: six folds of one kind in Payment; the keys' lines and the ID check */

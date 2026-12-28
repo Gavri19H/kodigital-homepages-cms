@@ -293,7 +293,7 @@ export const regular = (plan = 0) => inPlans("Regular price", "regular_cents", p
 /** Real keys, one by one, over what stands in the box. */
 export async function typeIn(page: Page, box: Locator, amount: string) {
   await box.click();
-  await page.keyboard.press("Control+A");
+  await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type(amount);
 }
 /** Real copy in a page of its own, real paste over what stands in the box. */
@@ -303,17 +303,17 @@ export async function pasteIn(page: Page, box: Locator, amount: string) {
     await desk.setContent("<textarea id=from></textarea><textarea id=to></textarea>");
     await desk.locator("#from").fill(amount);
     await desk.locator("#from").focus();
-    await desk.keyboard.press("Control+A");
-    await desk.keyboard.press("Control+C");
+    await desk.keyboard.press("ControlOrMeta+A");
+    await desk.keyboard.press("ControlOrMeta+C");
     await desk.locator("#to").focus();
-    await desk.keyboard.press("Control+V");
+    await desk.keyboard.press("ControlOrMeta+V");
     const copied = await desk.locator("#to").inputValue();
     if (copied !== amount) throw new Error(`SET-UP: the clipboard holds ${JSON.stringify(copied)} instead of ${JSON.stringify(amount)}`);
   } finally { await desk.close(); }
   await page.bringToFront();
   await box.click();
-  await page.keyboard.press("Control+A");
-  await page.keyboard.press("Control+V");
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("ControlOrMeta+V");
 }
 
 export type Want = { shown: string; cents: number } | { said: string };
