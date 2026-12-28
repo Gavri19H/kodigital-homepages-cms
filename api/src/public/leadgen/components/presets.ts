@@ -1816,7 +1816,6 @@ function answerGroupRootStyle(
     // display:block needed). {} for full/unauthored → byte-identical. P3a: a
     // node's authored layout.align overrides the default centering (start/end).
     ...widthCenteringEntries(width, { align: node.layout?.align }),
-    ...yesNoSide(node),
   }) + answerSide(node, ctx);
 }
 
