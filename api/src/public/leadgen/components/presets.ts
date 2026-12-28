@@ -3176,7 +3176,7 @@ function yesNoSide(node: LeadgenComponentNode): Record<string, string> {
   const side = ({ start: "left", end: "right" } as Record<string, string>)[node.layout?.align ?? ""];
   if (!side || node.type !== "TwoButtonYesNo") return {};
   const stored = Object.entries(node.look?.answer_list ?? {}).filter(([key]) => /^place\.(left|right)(@|$)/.test(key)).map(([, v]) => v);
-  return stored.length && stored.every(v => v === "auto") ? { [`margin-${side}`]: "0 !important" } : {};
+  return stored.length ? { [`margin-${side}`]: "0 !important" } : {};
 }
 
 // A field's width stored as the part's own look: the look sheet draws it
