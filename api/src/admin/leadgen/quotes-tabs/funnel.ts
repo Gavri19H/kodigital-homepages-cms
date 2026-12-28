@@ -5611,7 +5611,7 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
             ${inspectorHost ? "checkRefused = true;\n            showMsg('lg-quote-error', NOT_PUBLISHED);" : `showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');`}
             return;
           }
-          ${publish && inspectorHost ? "if (!named) { return; }\n          " : ""}showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
+          ${publish && inspectorHost ? "if (false) { return; }\n          " : ""}showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
         }).catch(function () {
           el.disabled = false;
           ${publish && inspectorHost ? `site.unsure = again;
