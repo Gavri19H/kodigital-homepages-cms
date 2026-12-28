@@ -5,7 +5,7 @@ import type { DynIssue, DynLane, DynOptionGroupDef } from "../registry";
 // Number, Amount and Slider share the same value controls, separate from unit labels and readouts.
 export type NumberStyle = { number_size?: number; number_colour?: FunnelColour };
 export function readNumberStyle(key: string, value: unknown): NumberStyle | undefined {
-  if (key === "number_size" && whole(value, 16, 160)) return { number_size: value };
+  if (key === "number_size" && typeof value === "number") return { number_size: value };
   if (key === "number_colour" && isFunnelColour(value)) return { number_colour: value };
   return undefined;
 }
