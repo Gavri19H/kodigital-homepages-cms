@@ -1709,13 +1709,14 @@ export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow,
 }
 
 /** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
- *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
+ *  Without a look, only mapped height steps need conversion for the canvas. `resets`: as in writeLooksThrough. */
 function partsAsStored(stored: unknown, sent: Record<string, unknown>, resets: boolean): Record<string, unknown> {
   const draft = partKeptBack(stored, sent);
-  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath }) => {
+  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath, row }) => {
     let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
     for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }
-    return isRecord(node?.["look"]);
+    // A first height choice must go through the same preset mapping as Save.
+    return isRecord(node?.["look"]) || (resets && row.binding.path === "design_overrides.size.height");
   });
   return writePartEdits(partWithoutEchoes(stored, draft), edits);
 }
@@ -3044,7 +3045,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // The editor's view holds the old field beside the look it is stored as (partReadBack), so its panel can show it. Drawn like that the
   // two compete: the shown width ran past a phone's edge, and a new pick stayed unseen until it was saved. Draw what a save stores.
   // ponytail: a text search for a stored look, cards and groups included (flattenComponents leaves those out). A false hit costs one read.
-  const drawnId = inspector && JSON.stringify(content.components).includes('"look":{') && body["section_public_id"];
+  const draftJson = inspector ? JSON.stringify(content.components) : "";
+  const drawnId = (draftJson.includes('"look":{') || (body.look_read_back === true && /"height":"(small|medium|large)"/.test(draftJson))) && body["section_public_id"];
   const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
   if (drawnRow) {
     const draft = content as unknown as Record<string, unknown>;
