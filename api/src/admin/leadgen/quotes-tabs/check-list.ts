@@ -48,7 +48,9 @@ export const launchCheckScript = String.raw`
     if (row.path.indexOf(OVERLAP_PATH) === 0 && (m = /^.* — '(.*)' is stored twice,/.exec(text))) {
       return m[1] + ' stands on the shared page and on page 1.';
     }
-    if ((m = /^(Checkout offer has no payment keys(?: \(.*?\))?)(?::|$)/.exec(text))) return m[1];
+    if ((m = /^Checkout offer has no payment keys(?: \((.*)\))?: visitors the split sends to it cannot pay\.$/.exec(text))) {
+      return (m[1] || 'Checkout') + ' has no payment keys. Visitors sent by the split cannot pay.';
+    }
     return text;
   }
 
@@ -124,11 +126,20 @@ export const launchCheckScript = String.raw`
     line.setAttribute('data-level', row.level);
     // First in the row: the older readers take a row's first span.
     whole.className = 'lg-problem-msg';
-    whole.hidden = true;
+    var lander = row.rule === 'lander_closed' && row.message.includes('Show lander as a pop-up on dynamic pages');
+    if (lander) whole.setAttribute('popover', 'auto');
+    else whole.hidden = true;
     line.appendChild(whole);
     if (row.lost) line.setAttribute('data-check-unavailable', '');
     else line.appendChild(checkMark(row.level));
     line.appendChild(checkWords(row.said));
+    if (lander) {
+      var info = checkMake('button', 'data-lander-info');
+      info.type = 'button';
+      info.setAttribute('aria-label', 'Opening lander details');
+      info.popoverTargetElement = whole;
+      line.appendChild(info);
+    }
     if (row.block) {
       var links = row.block.fix_links || {};
       line.className = 'lg-preflight-block';

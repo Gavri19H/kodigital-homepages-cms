@@ -16,6 +16,9 @@ export const FLOW_MESSAGE = String.raw`function flowMessage(group, status, detai
       if (status === 400 && detail) return 'Choose another offer.';
       return 'No test link. Try again.';
     case 'valid':
+      if (typeof detail === 'string' && detail.startsWith('No checkout in this funnel can show the selected offer')) {
+        return 'Valid for 7 days. No checkout can show the selected offer.';
+      }
       return detail ? 'Valid for 7 days. This offer may not show.' : 'Valid for 7 days.';
     case 'copy': return 'Could not copy; select the link and copy it.';
   }

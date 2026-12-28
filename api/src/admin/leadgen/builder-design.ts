@@ -1676,6 +1676,9 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & summary>[data-check-said]{flex:0 1 auto;margin:0;color:inherit;white-space:nowrap}
   & summary::before{order:1;width:auto;margin-left:auto}
   & [data-level=warning] [data-check-said]{color:#8A5A00}
+  & button[data-lander-info]{padding:0;border:0;background:none;color:#2A5D93;cursor:pointer;font:16px/17px var(--a-font)}
+  & button[data-lander-info]::before{content:"ⓘ"}
+  & .lg-problem-msg[popover]{max-width:min(38em,90vw);padding:12px;border:1px solid #EEF1F6;border-radius:8px;font:400 13px/1.5 var(--a-font)}
   & [data-check-unavailable]{color:#C0392B;font-weight:600}
   & button[data-check-fix]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
 }
