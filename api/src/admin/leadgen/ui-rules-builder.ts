@@ -4206,6 +4206,8 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
 ${allowFallback ? `  // The open rule window and what it was opened with; the lines of refused rows.
   var win = null, lines = {}, rowBusy = {}, reads = 0;
   var lateLine = false; // the line above the list is a new rule's late refusal
+  var lostSave = null, known = {}; // the new rule whose lost Save that line speaks of; every rule id seen so far
+  var UNSAVED = 'Network error saving the rule.';
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
   var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.';
@@ -4221,7 +4223,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var modal = byId('lg-frr-modal');
 
   function showTopError(msg) {
-    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; if (!msg && unread) { msg = NOT_LOADED; }" : ""}
+    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; lostSave = null; if (!msg && unread) { msg = NOT_LOADED; }" : ""}
     if (msg) { txt(topError, msg); topError.hidden = false; } else { topError.hidden = true; }
   }
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
@@ -4381,16 +4383,16 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
 
   // ---- rules list + table -----------------------------------------------------
 
-  function refetchRules() {${allowFallback ? "\n    if (currentVariantPub === '') { return; }\n    var read = ++reads; lines = {}; renderTable();" : ""}${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
-    ${allowFallback ? "saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
-      .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items)) { throw new Error('not read'); } return body; })" : ""}; })
+${allowFallback ? "  // Gives the rules it read, also when a newer reading draws the list; null when it failed.\n" : ""}  function refetchRules() {${allowFallback ? "\n    if (currentVariantPub === '') { return Promise.resolve(null); }\n    var read = ++reads, got = null; lines = {}; renderTable();" : ""}${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
+    ${allowFallback ? "return saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
+      .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items)) { throw new Error('not read'); } got = body.items; got.forEach(function (rule) { if (rule) { known[rule.public_id] = true; } }); return body; })" : ""}; })
       .then(function (body) {
-        ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; unread = false; if (topError && topError.textContent === NOT_LOADED) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
+        ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; unread = false; if ((topError && topError.textContent === NOT_LOADED) || (lostSave && storedRule(got, lostSave))) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);
       }, function () { ${ignoreLateRead}${allowFallback
         ? "letGo(false); unread = true; showTopError(''); if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
-        : "showTopError('Could not load this variant\\u2019s rules.');"} });
+        : "showTopError('Could not load this variant\\u2019s rules.');"} })${allowFallback ? ".then(function () { return got; }, function () { return null; })" : ""};
   }
   function sortedRules() {
     var copy = currentRules.slice();
@@ -4408,9 +4410,9 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   }
 ${allowFallback ? `  // ---- a rule changed in another window ----------------------------------------
   ${SAVE_FETCH}
-  function held(rule) {
+  function held(rule, variant) {
     return { pub: rule.public_id, etag: rule.etag, sent: null, lost: false,
-      url: API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id) };
+      url: API + '/variants/' + encodeURIComponent(variant || currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id) };
   }
   // The answer is saved, refused or, with neither, not sure.
   function sendRule(mine, method, body) {
@@ -4480,7 +4482,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
   // A Delete after a Save without an answer: that Save goes once more, then the Delete with the revision it left. Only a 412 or no answer stops it.
   function changeWindow(mine, now) {
     if (rowBusy[mine.pub]) { return; }
-    rowBusy[mine.pub] = true; if (!lateLine) { showTopError(''); } showModalError('');
+    rowBusy[mine.pub] = true; if (!lateLine) { showTopError(''); } if (win === mine) { showModalError(''); }
     var write = now === null && !mine.sent ? sendRule(mine, 'DELETE') : writeRule(mine, now || mine.sent);
     if (now === null && mine.sent) { write = write.then(function (res) { return res.saved || (res.refused && res.status !== 412) ? sendRule(mine, 'DELETE') : res; }); }
     write.then(function (res) {
@@ -4498,7 +4500,16 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       }
     });
   }
-  // A new rule: its answer closes or marks only the window that sent it.
+  // The rule a new rule's Save stored: the one its answer named, else one this page didn't know at that Save, with what was sent.
+  function storedRule(items, mine) {
+    var want = mine.sent ? JSON.parse(mine.sent) : null;
+    return items.filter(function (rule) {
+      if (!rule || mine.pub || !want) { return !!rule && !!mine.pub && rule.public_id === mine.pub; }
+      return !mine.had[rule.public_id] && (rule.rule_name || '').trim() === want.rule_name.trim() && rule.rule_type === want.rule_type && rule.priority === want.priority &&
+        (rule.status === 'disabled') === (want.status === 'disabled') && (rule.match_mode === 'any') === (want.match_mode === 'any');
+    })[0] || null;
+  }
+  // A new rule: its answer closes or marks only the window that sent it. busy from the press until the reading and the write have ended.
   function createRule(mine, now) {
     if (mine.busy) { return; }
     var variant = currentVariantPub;
@@ -4508,16 +4519,48 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       if (win === mine) { showModalError(msg); }
       else if (variant === currentVariantPub) { // never over another variant's list
         showTopError(msg); lateLine = true;
-        if (mine.sent) { readAgain(); }
+        if (now === mine.sent) { lostSave = mine; } // other words than were sent are stored nowhere: their line stays
+        if (mine.sent || mine.lost) { readAgain(mine.pub); }
       }
     }
-    saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: now })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) {
-        if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
-        if (win === mine) { closeModal(); }
-        refetchRules();
-      }, function () { mine.sent = now; refuse('Network error saving the rule.'); }); // perhaps stored: the list is read once its window is gone
+    function unchanged() { return win === mine && JSON.stringify(collectBody()) === now; }
+    // From here on the window is the stored rule's Edit rule, with the list's revision: the POST's answer has none.
+    function adopt(items) {
+      var rule = storedRule(items, mine);
+      if (!rule) { return false; }
+      Object.assign(mine, held(rule, variant), { isNew: false, busy: false });
+      if (win === mine) { editingPublicId = mine.pub; txt(byId('lg-frr-modal-title'), 'Edit rule'); }
+      return true;
+    }
+    function post() {
+      mine.sent = null; mine.had = Object.assign({}, known);
+      saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: now })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+        .then(function (res) {
+          if (res.status >= 500) { throw new Error('not sure'); }
+          if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
+          if (res.body && res.body.public_id) { mine.pub = res.body.public_id; known[mine.pub] = true; } else { mine.sent = now; }
+          if (win !== mine || unchanged()) {
+            if (win === mine) { closeModal(); }
+            mine.busy = false; refetchRules(); return;
+          }
+          // Typed while it was saved: the window stays. Its revision gets 3 seconds.
+          return Promise.race([refetchRules(), new Promise(function (late) { setTimeout(late, 3000); })]).then(function (items) {
+            if (win !== mine) { mine.busy = false; return; }
+            if (items && adopt(items)) { return; }
+            mine.lost = true; refuse(items && mine.pub ? ELSEWHERE : UNSAVED);
+          });
+        }).then(null, function () { if (!mine.pub) { mine.sent = now; } refuse(UNSAVED); }); // perhaps stored: the list is read before the next Save, or once its window is gone
+    }
+    if (!mine.pub && !mine.sent && listed) { post(); return; }
+    // Perhaps stored, or no list yet to know the older rules by: read first, and write nothing when that fails.
+    refetchRules().then(function (items) {
+      var same = now === mine.sent;
+      if (!items) { refuse(UNSAVED); }
+      else if (adopt(items)) { if (!same) { changeWindow(mine, now); } else if (unchanged()) { closeModal(); } }
+      else if (mine.pub) { refuse(ELSEWHERE); } // deleted meanwhile: never made again
+      else { post(); }
+    });
   }
 ` : ""}  function buildRow(rule) {
     var tr = el('tr');
