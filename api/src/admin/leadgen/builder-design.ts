@@ -1859,7 +1859,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn svg{width:10px}
 }
 /* T148 — saved product offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*)){
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
@@ -1952,6 +1952,25 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .lg-pb-actions-row{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0}
   & .macro-chips{gap:4px;margin:6px 0 0}
   & .macro-chip{padding:2px 8px;border:1px solid var(--a-line);border-radius:7px;background:white;color:var(--a-navy);font:600 10.5px/1.4 var(--a-font)}
+}
+
+/* T288 — lead offer, Partner, the open settings */
+[data-builder] #lg-offer-editor [data-insp-tab=Partner]>.lg-insp-control{
+  max-width:540px;margin:9px 0 0;
+  & fieldset{margin:0}
+  & fieldset:has([name=auction_mode]){display:flex;flex-wrap:wrap;gap:0}
+  & label:has([name=auction_mode]){flex:1 1 auto;justify-content:center;margin:0;padding:3px 2px;border-color:var(--a-line);border-left-color:#EEF1F6;border-right-width:0;border-radius:0;color:var(--a-muted);font:600 10.5px/16.8px var(--a-font);white-space:nowrap}
+  & label:has([name=auction_mode])::after{content:none}
+  & legend+label:has([name=auction_mode]){border-left-color:var(--a-line);border-radius:7px 0 0 7px}
+  & label:has(#lg-edit-mode-2){border-right-width:1px;border-radius:0 7px 7px 0}
+  & label:has([name=auction_mode]:checked){color:white}
+  & [data-placement-remove]{color:#C0392B}
+  & .lg-placement-row{flex-wrap:wrap}
+  & .lg-placement-row>input{flex:1 1 0;width:0;min-width:0}
+  & [data-placement-needs-value-hint]{flex:0 0 100%}
+  & label:has([type=radio]:focus-visible){outline:2px solid #8CA9CE;outline-offset:-2px}
+  & label:has([name=placement_default]){margin:0;padding:5px 12px;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  & label:has([name=placement_default]:checked){background:var(--a-tint);border-color:var(--a-line);color:var(--a-navy)}
 }
 
 /* T287 — lead offer, Reading the reply */

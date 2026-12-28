@@ -492,6 +492,32 @@ const leadOfferFacebook = String.raw`
   }());
 `;
 
+// The open settings of the tab Partner in short words. The older editor draws the same blocks and keeps its own.
+const leadOfferPartner = String.raw`
+  (function () {
+    var tab = host.querySelector('[data-insp-tab="Partner"]');
+    if (!tab) return;
+    function name(id, text) {
+      var row = tab.querySelector('[data-insp-control="' + id + '"]');
+      if (!row) return;
+      row.querySelector('.form-label').textContent = text;
+      var spoken = row.querySelector('[data-insp-input][aria-label],[role="group"][aria-label]');
+      if (spoken) spoken.setAttribute('aria-label', text);
+    }
+    var at = 'scr-lead-offer/partner/';
+    name(at + 'how-the-partner-reports-a-sale', 'Sale report');
+    name(at + 'how-it-gets-a-price', 'Price');
+    name(at + 'placements-the-partner-s-feed-ids', 'Placements');
+    Array.prototype.forEach.call(tab.querySelectorAll('[data-placement-field="label"]'), function (box) { box.placeholder = 'Label'; });
+    ['Fixed price', 'Fixed, sends lead', 'Asks partner'].forEach(function (text, index) {
+      var way = document.getElementById('lg-edit-mode-' + index);
+      if (!way) return;
+      way.parentElement.title = way.parentElement.textContent.trim();
+      way.nextSibling.textContent = text;
+    });
+  }());
+`;
+
 // The settings of the tab Card before its fold, in short words. The older editor and New lead offer keep their own.
 const leadOfferCard = String.raw`
   (function () {
@@ -832,7 +858,7 @@ function nativeAfterHostScript(page: NativePage): string {
   // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
   var ownStatus = document.getElementById('l8-offer-status');
   var hostStatus = document.querySelector('[data-insp-host-status]');
-  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferReading + leadOfferFacebook + leadOfferCard : ""}
+  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferPartner + leadOfferReading + leadOfferFacebook + leadOfferCard : ""}
   if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
       // Only Duplicate and Archive still publish through the hidden status.
