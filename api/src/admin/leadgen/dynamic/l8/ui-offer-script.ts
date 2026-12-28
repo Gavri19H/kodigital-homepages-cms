@@ -18,7 +18,7 @@ const newOfferCheck = String.raw`
     var stopped = refusedOfferBox({});
     // The browser passes over a box in a closed fold: showIssues() opens its folds, and it gets the line.
     // stopped.focus: the box itself is closed, which the browser passes over too.
-    if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details') || stopped.focus)) {
+    if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details') )) {
       showIssues([stopped]);
       (stopped.focus || stopped.target).focus();
       return stopped.message;
