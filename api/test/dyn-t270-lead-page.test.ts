@@ -1,112 +1,121 @@
 import { afterEach, describe, it } from "vitest";
-import { check, judgeAll, keepBreaks, like, LONG, most, print, twoDecimals, typeIn, WAIT } from "./helpers/dyn-t244-offer";
+import { check, judgeAll, like, LONG, most, print, twoDecimals, typeIn, WAIT } from "./helpers/dyn-t244-offer";
+import { BOX, box, fresh, madeFaults, openWorld, plantedStops, press as pressCreate, stopFaults as windowFaults, tell as tellWindow, type World } from "./helpers/dyn-t265-lead";
 import {
-  BOX, box, cancel, choose, create, fresh, holdPost, look, madeFaults, measure, openWorld, plantedRules, plantedStops, press, stand, stopFaults, tell, whole, type Trial, type World,
-} from "./helpers/dyn-t265-lead";
+  boxFaults, CLICK, clickAway, clickValue, hold, newLead, openLead, plantedFaults, press, PRICE, reload, savedFaults, saveTwice, showPartner, showRequest, stopFaults, tell, type Lead,
+} from "./helpers/dyn-t270";
 
-// T270: a new lead offer is stored with the price that was typed, or Create Offer stops at the box (S0:PRICE-COMMA-LEAD-WINDOW).
+// T270: a lead offer's Fixed price (bid) is stored as typed, or Save stops at the box; a thousands group that begins with 0 is refused.
 const LIKE = like(BOX), TWO = twoDecimals(BOX), MOST = most(BOX), ABOVE = `${BOX}: enter a price above 0.`;
-const REFUSED = [["1,299", LIKE], ["12,50,00", LIKE], ["$29.99", LIKE], ["1.000", TWO], ["29.999", TWO], ["0", ABOVE], ["0,00", ABOVE], ["-5", ABOVE], ["90071992547410", MOST]] as const;
+const REFUSED = [["1,299", LIKE], ["12,50,00", LIKE], ["$29.99", LIKE], ["0.299,00", LIKE], ["1.000", TWO], ["29.999", TWO], ["0", ABOVE], ["-5", ABOVE], ["90071992547410", MOST]] as const;
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
-  let w: World | undefined;
-  const open = async () => w = await openWorld(width);
+  let w: { close(): Promise<string[]> } | undefined;
+  const openWindow = async (): Promise<World> => { const it = await openWorld(width); w = it; return it; };
+  const open = async (price?: number): Promise<Lead> => { const it = await openLead(width, price); w = it; return it; };
   afterEach(async () => {
     const old = w;
     w = undefined;
     if (old) check(await old.close(), [], "unexpected requests");
   }, WAIT);
-  /** One amount that has to stop. */
-  async function stops(world: World, row: string, typed: string, said: string, how?: () => Promise<unknown>): Promise<[string, Trial]> {
-    await typeIn(world.page, box(world.page), typed);
-    const t = await press(world, box(world.page), typed, said, how);
-    return [tell(world, row, t, said, stopFaults(t, said)), t];
+  /** One amount on the page that has to stop. */
+  async function stops(l: Lead, row: string, typed: string, said: string, between?: () => Promise<unknown>): Promise<string> {
+    await typeIn(l.page, box(l.page), typed);
+    await between?.();
+    const t = await press(l, typed, said);
+    return tell(l, row, t, said, stopFaults(t, said));
   }
-  /** One amount that has to make one new offer. */
-  async function makes(world: World, row: string, typed: string, stored: number, how?: () => Promise<unknown>): Promise<string> {
-    await typeIn(world.page, box(world.page), typed);
-    const t = await press(world, box(world.page), typed, "", how);
-    return tell(world, row, t, "", madeFaults(t, stored));
+  /** One amount on the page that has to be stored. */
+  async function saves(l: Lead, row: string, typed: string, price: number, how?: () => Promise<unknown>): Promise<string> {
+    await typeIn(l.page, box(l.page), typed);
+    const t = await press(l, typed, "", how);
+    return tell(l, row, t, "", savedFaults(t, price));
   }
-  const made = (t: Trial) => t.made.length > 0 || !t.seen;
+  const note = (row: string, bad: string[]) => { print(`T270 | ${row} | ${width} | ${bad.length ? "WRONG: " + bad.join("; ") : "ok"}`); return bad.length ? `${row}: ${bad.join("; ")}` : ""; };
 
-  it(`T270.1 row 1 at ${width}: a comma is taken as the decimal point [S0:PRICE-COMMA-LEAD-WINDOW]`, async () => {
-    const world = await open(), { page } = world, at = box(page), findings: string[] = [];
-    for (const [typed, shown] of [["1.299,00", "1299.00"], ["2,499.00", "2499.00"], ["29,99", "29.99"]] as const) {
-      await typeIn(page, at, typed);
-      await page.keyboard.press("Tab");
-      let value = await at.inputValue();
-      for (const end = Date.now() + 1500; value !== shown && Date.now() < end; await page.waitForTimeout(40)) value = await at.inputValue();
-      const { red } = await look(at, ""), bad = [...value === shown ? [] : [`the box shows ${JSON.stringify(value)} instead of ${JSON.stringify(shown)}`], ...red.length ? [`the window says ${JSON.stringify(red)}`] : []];
-      print(`T270 | row 1 left | ${width} | ${JSON.stringify(typed)} | value ${JSON.stringify(value)} | ${bad.length ? "WRONG: " + bad.join("; ") : "ok"}`);
-      if (bad.length) findings.push(`row 1 left, typed ${JSON.stringify(typed)}: ${bad.join("; ")}`);
+  it(`T270.1 row 1 ${width}: a group that begins with 0 stops at the box, then 1.299,00 makes the offer [S0:PRICE-GROUP-LEADING-ZERO]`, async () => {
+    const world = await openWindow(), { page } = world, findings: string[] = [];
+    for (const typed of ["0.299,00", "0,299.00", "012.345,00"]) {
+      await typeIn(page, box(page), typed);
+      const t = await pressCreate(world, box(page), typed, LIKE);
+      findings.push(tellWindow(world, "T270.1 row 1", t, LIKE, windowFaults(t, LIKE)));
+      if (t.made.length || !t.seen) await fresh(world);
     }
-    const t = await press(world, at, "29,99", "");
-    findings.push(tell(world, "row 1 made", t, "", madeFaults(t, 29.99)));
+    await typeIn(page, box(page), "1.299,00");
+    const t = await pressCreate(world, box(page), "1.299,00", "");
+    findings.push(tellWindow(world, "T270.1 row 1 end", t, "", madeFaults(t, 1299)));
     judgeAll(findings);
   }, LONG);
 
-  it(`T270.1 row 2 at ${width}: what can't be read stops at the box, then 29,99 makes the offer [S0:PRICE-COMMA-LEAD-WINDOW]`, async () => {
-    const world = await open(), findings: string[] = [];
-    for (const [typed, said] of REFUSED) {
-      const [finding, t] = await stops(world, "row 2", typed, said);
-      findings.push(finding);
-      if (made(t)) await fresh(world);
+  it(`T270.2 row 1 ${width}: a comma is taken as the decimal point and stored so [S0:PRICE-COMMA-REST-2]`, async () => {
+    const l = await open(), { page } = l, findings: string[] = [];
+    for (const [typed, key, shown, price] of [["1.299,00", "Tab", "1299.00", 1299], ["2,499.00", "Enter", "2499.00", 2499], ["29,99", "", "", 29.99]] as const) {
+      await typeIn(page, box(page), typed);
+      if (key) {
+        const count = l.sent.length;
+        await page.keyboard.press(key);
+        let value = await box(page).inputValue();
+        for (const end = Date.now() + 1500; value !== shown && Date.now() < end; await page.waitForTimeout(40)) value = await box(page).inputValue();
+        await page.waitForTimeout(1000);
+        const bad = value === shown ? [] : [`the box shows ${JSON.stringify(value)} instead of ${JSON.stringify(shown)}`];
+        if (l.sent.length > count) bad.push(`${l.sent.length - count} requests after ${key}, before SAVE`);
+        findings.push(note(`row 1 ${typed} after ${key}`, bad));
+      }
+      const t = await press(l, typed, "");
+      findings.push(tell(l, "row 1", t, "", savedFaults(t, price)), note(`row 1 ${typed} after SAVE`, await boxFaults(l, price)));
+      await reload(l);
+      findings.push(note(`row 1 ${typed} after the reload`, await boxFaults(l, price)));
     }
-    findings.push(await makes(world, "row 2 end", "29,99", 29.99));
     judgeAll(findings);
   }, LONG);
 
-  it(`T270.1 row 3 Enter at ${width}: Enter in the box is Create Offer [S0:PRICE-COMMA-LEAD-WINDOW]`, async () => {
-    const world = await open(), enter = () => world.page.keyboard.press("Enter"), [finding, t] = await stops(world, "row 3 Enter", "1,299", LIKE, enter);
-    if (made(t)) await fresh(world);
-    judgeAll([finding, await makes(world, "row 3 Enter", "29,99", 29.99, enter)]);
-  }, LONG);
-
-  it(`T270.1 row 3 twice at ${width}: two presses at once make one offer [S0:PRICE-COMMA-LEAD-WINDOW]`, async () => {
-    const world = await open(), { page } = world, go = await holdPost(page);
-    // The POST is held in the browser, so the second press falls while the first one is out.
-    judgeAll([await makes(world, "row 3 twice", "19,99", 19.99, async () => {
-      await create(page).scrollIntoViewIfNeeded();
-      const at = (await create(page).boundingBox())!, count = world.sent.length;
-      await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
-      for (const end = Date.now() + 3000; world.sent.length === count && Date.now() < end;) await page.waitForTimeout(40);
-      await page.waitForTimeout(500);
-      go();
-    })]);
-  }, LONG);
-
-  it(`T270.1 row 4 mode at ${width}: a refused price is no part of an offer that asks the partner [S0:PRICE-COMMA-LEAD-WINDOW]`, async () => {
-    const world = await open(), { page } = world;
-    await choose(page, "sends");
-    const [finding, first] = await stops(world, "row 4 mode", "-5", ABOVE);
-    if (made(first)) { await fresh(world); await choose(page, "sends"); await typeIn(page, box(page), "-5"); }
-    await choose(page, "asks");
-    const t = await press(world, box(page), "-5", "");
-    judgeAll([finding, tell(world, "row 4 asks", t, "", madeFaults(t, null))]);
-  }, LONG);
-
-  it(`T270.1 row 4 Cancel at ${width}: a refused price can be thrown away [S0:PRICE-COMMA-LEAD-WINDOW]`, async () => {
-    const world = await open(), [finding, t] = await stops(world, "row 4 Cancel", "-5", ABOVE);
-    if (made(t)) { await fresh(world); await typeIn(world.page, box(world.page), "-5"); }
-    judgeAll([finding, ...await cancel(world)]);
-  }, LONG);
-
-  // S0's FULLEST. A version that doesn't stop is red by its rows; its measures are still proven, on right lines of the test's own.
-  it(`Design lead-offer-new at ${width}: a refused Fixed price (bid) (DESIGN.md)`, async () => {
-    const world = await open(), { page } = world, typed = "90071992547410", findings: string[] = [];
-    await fresh(world, true);
-    const [finding, t] = await stops(world, "Design", typed, MOST);
-    findings.push(finding);
-    if (t.seen) findings.push(...await whole(box(page), MOST, "lead-offer-new"), ...(await measure(box(page), MOST)).map(f => `${f.rule}: ${f.says}`));
-    const put = await stand(world, t, MOST, true);
-    findings.push(...await keepBreaks(() => plantedRules(box(page), MOST, put)));
-    print(`T270 | Design | ${width} | ${findings.filter(Boolean).length ? "WRONG: " + findings.filter(Boolean).join("; ") : "ok"}`);
+  it(`T270.2 row 2 ${width}: what can't be read stops at the box, then 29,99 is stored [S0:PRICE-COMMA-REST-2]`, async () => {
+    const l = await open(), findings: string[] = [];
+    for (const [typed, said] of REFUSED) findings.push(await stops(l, "row 2", typed, said));
+    findings.push(await saves(l, "row 2 end", "29,99", 29.99));
     judgeAll(findings);
   }, LONG);
 
-  it(`T270.1 planted faults at ${width}: the judge of the rows sees each of them`, async () => {
-    const world = await open(), [, t] = await stops(world, "planted, before", "29.999", TWO);
-    judgeAll(await plantedStops(world, t, TWO));
+  it(`T270.2 row 3 ${width}: SAVE on another tab opens Card at the box; a reload brings the stored price back [S0:PRICE-COMMA-REST-2]`, async () => {
+    const l = await open(), findings = [await stops(l, "row 3 Request", "1,299", LIKE, () => showRequest(l))];
+    await newLead(l);
+    findings.push(await stops(l, "row 3 reload", "1,299", LIKE));
+    await reload(l);
+    const { seen, after } = await press(l, "", "", async () => {}); // nothing is pressed: only read what stands there
+    const bad = await boxFaults(l, PRICE);
+    if (after.price !== PRICE) bad.push(`stored ${after.price} instead of ${PRICE}`);
+    if (Number(after.click) !== CLICK) bad.push(`Fixed value per click ${JSON.stringify(after.click)}`);
+    if (seen.red.length || seen.failed) bad.push(`a red line: ${JSON.stringify(seen.red)}`);
+    findings.push(note("row 3 after the reload", bad));
+    judgeAll(findings);
+  }, LONG);
+
+  it(`T270.2 row 4 ${width}: two presses at once store once [S0:PRICE-COMMA-REST-2]`, async () => {
+    const l = await open(), release = await hold(l);
+    judgeAll([await saves(l, "row 4", "19,99", 19.99, () => saveTwice(l, release))]);
+  }, LONG);
+
+  it(`T270.2 row 5 ${width}: an old price nobody edits stays and stops nothing [S0:PRICE-COMMA-REST-2]`, async () => {
+    const l = await open(1.299), { page } = l;
+    await box(page).click();
+    await clickAway(l);
+    const findings = [note("row 5 after the click out", await boxFaults(l, 1.299))];
+    await showPartner(l);
+    await typeIn(page, clickValue(page), "19.99");
+    const t = await press(l, "19.99 per click", "");
+    findings.push(tell(l, "row 5", t, "", savedFaults(t, 1.299, 19.99)));
+    judgeAll(findings);
+  }, LONG);
+
+  it(`T270.1 planted faults ${width}: the judge of the window sees each of them`, async () => {
+    const world = await openWindow(), { page } = world;
+    await typeIn(page, box(page), "29.999");
+    judgeAll(await plantedStops(world, await pressCreate(world, box(page), "29.999", TWO), TWO));
+  }, LONG);
+
+  it(`T270.2 planted faults ${width}: the judges of the page see each of them`, async () => {
+    const l = await open();
+    await typeIn(l.page, box(l.page), "1,299");
+    judgeAll(await plantedFaults(l, await press(l, "1,299", LIKE), LIKE));
   }, LONG);
 });

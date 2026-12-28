@@ -72,7 +72,7 @@ export async function reload(l: Lead) {
 /** Fills one setting by its caption, whatever kind of box it is. */
 async function put(page: Page, name: RegExp, value: string) {
   const at = page.getByLabel(name).filter({ visible: true }).first();
-  await at.waitFor({ timeout: STOP }).catch(async () => { throw new Error(`SET-UP: no box ${name} on Partner. The page: ${(await page.locator("body").innerText()).slice(0, 1500)}`); });
+  await at.waitFor({ timeout: STOP }).catch(async () => { throw new Error(`SET-UP: no box ${name} on Partner. The page: ${(await page.locator("body").innerText()).slice(-1500)}`); });
   if (await at.evaluate((e: any) => e.tagName) !== "SELECT") return at.fill(value);
   const option = await at.evaluate((e: any, want: string) => [...e.options].find((o: any) => o.value === want || o.text.trim().startsWith(want))?.value ?? null, value);
   if (option === null) throw new Error(`SET-UP: ${name} has no choice ${value}: ${await at.innerText()}`);
@@ -80,11 +80,22 @@ async function put(page: Page, name: RegExp, value: string) {
 }
 /** Facebook event on every click: on; dataset, event Lead, Fixed value per click 7.5; saved on the page and read back. */
 async function facebook(l: Lead) {
-  const { page } = l, name = /Facebook event on every click/i, caption = page.locator("label:visible").filter({ hasText: name }).first();
-  await caption.waitFor({ timeout: STOP }).catch(async () => { throw new Error("SET-UP: no Facebook event on every click on Partner. The page: " + (await page.locator("body").innerText()).slice(0, 1500)); });
-  const kind = () => caption.evaluate((e: any) => e.control ? `${e.control.tagName} ${e.control.type} ${e.control.checked}` : "none");
-  if (/^SELECT/.test(await kind())) await put(page, name, "On");
-  else if (!/true$/.test(await kind())) { await caption.click(); if (!/true$/.test(await kind())) throw new Error("SET-UP: the Facebook switch does not go on: " + await kind() + " " + await caption.evaluate((e: any) => e.outerHTML.slice(0, 500))); }
+  const { page } = l, head = page.getByText(/^\s*Facebook event on every click/i).filter({ visible: true }).first(), dataset = page.getByLabel(/^\s*Facebook dataset/i).filter({ visible: true });
+  await head.waitFor({ timeout: STOP }).catch(async () => { throw new Error("SET-UP: no Facebook event on every click on Partner. The page: " + (await page.locator("body").innerText()).slice(-1500)); });
+  /** The part under that heading: its switch is marked; says how the switch stands, and the part's own HTML. */
+  const part = (press: boolean) => head.evaluate((e: any, go: boolean) => {
+    const css = "input[type=checkbox], [role=switch]"; let up = e;
+    while (up.parentElement && !up.querySelector("input, select, [role=switch]")) up = up.parentElement;
+    const it = up.querySelector(css), on = () => it ? it.type === "checkbox" ? it.checked : it.getAttribute("aria-checked") === "true" : null;
+    if (go && on() === false) it.click();
+    return { on: on(), html: up.outerHTML.replace(/\s+/g, " ").slice(0, 2500) };
+  }, press);
+  // The part is folded: its heading opens it.
+  if (!await page.getByText(/Send a Facebook event on every click/i).filter({ visible: true }).count() && !await dataset.count()) { await head.click(); await settle(page); }
+  await part(true);
+  await settle(page);
+  const now = await part(false);
+  if (now.on === false || !await dataset.count()) throw new Error("SET-UP: the Facebook switch does not go on: " + q(now));
   await put(page, /^\s*Facebook dataset/i, "1234567890");
   await put(page, /^\s*Facebook event(?!\s*(on|test))/i, "Lead");
   await put(page, /^\s*Fixed value per click/i, String(CLICK));
