@@ -381,22 +381,22 @@ export function studioRecordsScript(): string {
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
   // them and says so once at the top of each of those groups (never a disabled row per control).
-  if (Array.isArray(themeFunnels) && !themeFunnels.length) (function () {
+  // A section no funnel uses does the same in Screen settings, once the funnel read has ended.
+  function leaveOutFunnelRows(entries, isPerFunnel, words, underHead) {
     var boot = document.getElementById('lg-inspector-bootstrap');
     var bindings = boot ? JSON.parse(boot.textContent).bindings || {} : {};
-    var perFunnel = { frame: true, 'quote-area:progress': true };
     var mark = 'data-insp-funnel-only';
     var style = document.createElement('style');
     style.textContent = '[' + mark + ']{display:none!important}';
     document.head.appendChild(style);
-    ['theme-header', 'theme-progress', 'theme-frame'].forEach(function (entry) {
+    entries.forEach(function (entry) {
       var panel = root.querySelector('[data-insp-entry="' + entry + '"]');
       if (!panel) return;
       var hidden = 0;
       Array.prototype.forEach.call(panel.querySelectorAll('[data-insp-control]'), function (row) {
         // A row drawn by another row's control (data-insp-covered-by) belongs to that control's owner.
         var binding = bindings[row.getAttribute('data-insp-control')] || bindings[row.getAttribute('data-insp-covered-by')];
-        if (!binding || !perFunnel[binding.owner]) return;
+        if (!binding || !isPerFunnel(binding.owner)) return;
         row.setAttribute(mark, '');
         hidden++;
         // The catalogue's notes about a hidden row go with it.
@@ -435,10 +435,15 @@ export function studioRecordsScript(): string {
       var note = document.createElement('p');
       note.className = 'form-help lg-insp-note';
       note.setAttribute('data-insp-funnel-note', '');
-      note.textContent = 'Header, progress and frame belong to each funnel. Assign this theme to a funnel to edit them here.';
-      panel.insertBefore(note, panel.firstChild);
+      note.textContent = words;
+      var head = underHead && panel.querySelector('.builder-group');
+      panel.insertBefore(note, head ? head.nextSibling : panel.firstChild);
     });
-  }());
+  }
+  if (Array.isArray(themeFunnels) && !themeFunnels.length) {
+    leaveOutFunnelRows(['theme-header', 'theme-progress', 'theme-frame'], function (owner) { return owner === 'frame' || owner === 'quote-area:progress'; },
+      'Header, progress and frame belong to each funnel. Assign this theme to a funnel to edit them here.');
+  }
 
   ${SAVE_FETCH}
   function request(path, options, send) {
@@ -577,7 +582,13 @@ export function studioRecordsScript(): string {
     });
   }
   function funnelContext() {
-    if (!contextRequest) contextRequest = resolveFunnel().catch(function (error) {
+    if (!contextRequest) contextRequest = resolveFunnel().then(function (row) {
+      // An address that names a funnel wrongly finds none either: that says nothing about the section.
+      if (!row && inspector.studio && !new URLSearchParams(window.location.search).has('funnel') && !quoteEditor && !Array.isArray(themeFunnels) && !root.querySelector('[data-insp-entry="screen-settings"]>[data-insp-funnel-note]')) {
+        leaveOutFunnelRows(['screen-settings'], function (owner) { return owner !== 'section' && owner !== 'part'; }, 'No funnel uses this section yet.', true);
+      }
+      return row;
+    }).catch(function (error) {
       contextRequest = null;
       throw error;
     });

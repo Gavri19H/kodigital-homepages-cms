@@ -60,13 +60,16 @@ export const timingBar = `<div class="studio-timing-bar" data-timing-bar hidden>
   </div>`;
 
 const sectionPanel = "[data-builder-studio] [data-insp-entry=section-settings]";
+const screenPanel = "[data-builder-studio] [data-insp-entry=screen-settings]";
 const studioPartRoot = "[data-builder-studio] [data-insp-root]";
 const studioPanel = `${studioPartRoot} :is([data-insp-entry^=part-],[data-insp-entry=section-settings])`;
 const studioShowWhenTab = `${studioPartRoot} [data-insp-entry^=part-] [data-insp-tab="Show when"]`;
 // The full Timing view hides the "Used in ..." notice until Save asks: its "Save for all" and "Cancel" stand inside it.
 export const sectionViewCss = `
 ${sectionPanel}>[data-insp-back],${sectionPanel}>.studio-tabs+[data-insp-back]{display:none}
-${sectionPanel}[data-insp-entry]>.builder-group{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 13px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
+${sectionPanel}[data-insp-entry]>.builder-group,${screenPanel}[data-insp-entry]>.builder-group{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 13px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
+${screenPanel}>[data-insp-funnel-note]{margin:0 0 9px;font:400 10.5px/1.45 var(--a-font);color:var(--a-faint)}
+${screenPanel} [data-insp-control$="/show-as"]>.form-label{margin-bottom:3px}
 ${sectionPanel}>.builder-group>span{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:11px}
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group:has(>b){display:flex;align-items:center;gap:6px;margin:0 0 8px;font:400 12.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group>span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:12px}
@@ -83,6 +86,14 @@ ${studioShowWhenTab} [data-rules-always-row]{display:flex;gap:8px;margin:0;paddi
 ${studioShowWhenTab} :is(.studio-add-condition-btn,[data-rules-remove-condition]){margin:4px 0 0;padding:0;flex:none;justify-self:start;width:auto;text-align:left;min-height:0;border:0;background:none;color:var(--a-navy);font:600 11px/1.45 var(--a-font)}
 ${sectionPanel} #lg-section-form>.form-group,${sectionPanel} [data-insp-tab=Content]>[data-answer-status]{margin:0 0 8px}
 ${sectionPanel} #lg-section-form>.form-group>textarea{width:100%;min-height:0;resize:none;field-sizing:content}
+${sectionPanel} #lg-section-form [data-l1-preview-for]:not([hidden],:has([data-l1-chip]~[data-l1-chip])){display:flex;align-items:center}
+${sectionPanel} #lg-section-form [data-l1-preview-for]>span{white-space:pre}
+${sectionPanel} #lg-section-form [data-l1-preview-for]:has([data-l1-chip]~[data-l1-chip])>span:not([data-l1-chip]){white-space:pre-wrap}
+${sectionPanel} #lg-section-form [data-l1-preview-for]>span:first-child{flex:none}
+${sectionPanel} #lg-section-form [data-l1-preview-for]>span:not(:first-child,[data-l1-chip]){flex:0 9999 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+${sectionPanel} #lg-section-form [data-l1-preview-for]>[data-l1-chip]{flex:0 1 auto;max-width:100%;box-sizing:border-box;margin:0 4px!important;white-space:normal;color:#5B3FD6!important;background:#EFEAFF!important;border-color:#EFEAFF!important}
+${sectionPanel} #lg-section-form [data-l1-preview-for]>[data-l1-chip]+[data-l1-chip]{margin-left:0!important}
+${sectionPanel} #lg-section-form [data-l1-preview-for]:has([data-l1-chip]~[data-l1-chip])>[data-l1-chip]{display:inline-block!important;margin-block:2px!important;vertical-align:middle}
 ${sectionPanel} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 ${sectionPanel} .studio-title-row label:last-child{display:flex;align-items:center;gap:6px}
 ${sectionPanel} [data-timing-inside]:not([aria-current],:has([data-timing-alert])),
@@ -572,6 +583,7 @@ ${studioPanel} :is([data-l1-box-chips],[data-l1-box-chips] *,[data-l1-chip]){fon
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own]){align-items:center}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own])>*{margin-block:0!important}
 ${studioPanel} select{text-overflow:ellipsis}
+${studioPanel} [data-answer-id-missing]{margin:4px 0 0;font:600 11.5px/1.45 var(--insp-font);color:#8A5A00}
 ${studioPanel} [data-answer-more]>:not(summary,[hidden]){margin-top:var(--setting-gap)}
 ${studioPanel} [data-plan-key] td>.form-label{margin:0}
 ${studioPanel} :is([data-grid-question-row],.lg-choice-row):last-child{margin-bottom:0}

@@ -72,9 +72,83 @@ export function selectionTools(): string {
 }
 
 export const workspaceScript = sectionViewScript + String.raw`
+// An answer without an Analytics ID says so under its label, red once a Save was refused for it. The refused
+// answers are remembered by question, saved value and label, so that Undo and a new drawing find them again.
+var refusedAnswerIds = [], sentContent = null;
+function answerKey(answers, at) {
+  var value = answers[at].value, label = answers[at].label;
+  var same = answers.filter(function (answer) { return answer.value === value; });
+  var place = answers.slice(0, at).filter(function (answer) { return answer.value === value && answer.label === label; }).length;
+  return { value: value, alone: same.length === 1, exact: JSON.stringify([value, label, place]) };
+}
+function savedAnswers(part) {
+  return (part && part.choices || []).map(function (answer) {
+    return { value: String(answer.value == null ? '' : answer.value), label: String(answer.label == null ? '' : answer.label) };
+  });
+}
+function refusedAnswer(part, at) {
+  if (!part || at < 0 || !refusedAnswerIds.length) return null;
+  var key = answerKey(savedAnswers(part), at);
+  return refusedAnswerIds.find(function (refused) {
+    return refused.part === part.question_id && refused.keys.some(function (known) {
+      return known.exact === key.exact || (known.alone && key.alone && known.value === key.value);
+    });
+  }) || null;
+}
+function answerIdLine(row, after, part, choice) {
+  var id = row.querySelector('[data-choice-field="analytics_id"]');
+  if (!id) return;
+  var line = document.createElement('div'), refused = null;
+  line.setAttribute('data-answer-id-missing', '');
+  line.textContent = 'Analytics ID is missing.';
+  if (after.after) after.after(line); else row.appendChild(line);
+  function draw() {
+    line.hidden = !!id.value.trim();
+    if (refused) line.setAttribute('role', 'alert'); else line.removeAttribute('role');
+  }
+  row.answerIdRefused = function (found) { refused = found; draw(); };
+  row.answerIdRefused(refusedAnswer(part, part && part.choices ? part.choices.indexOf(choice) : -1));
+  // Heard at the row, after the boxes' own listeners: a new answer's label fills its value and ID too.
+  row.addEventListener('input', function () {
+    draw();
+    if (!refused || !row.parentNode) return;
+    var rows = Array.prototype.slice.call(row.parentNode.querySelectorAll('[data-choice-row]'));
+    refused.keys.push(answerKey(rows.map(function (item) {
+      function text(field) { var box = item.querySelector('[data-choice-field="' + field + '"]'); return box ? box.value : ''; }
+      return { value: text('value'), label: text('label') };
+    }), rows.indexOf(row)));
+  });
+}
+function drawAnswerIdLines() {
+  var part = selectedNode();
+  Array.prototype.forEach.call(document.querySelectorAll('[data-choice-row]'), function (row) {
+    if (row.answerIdRefused) row.answerIdRefused(refusedAnswer(part, Array.prototype.indexOf.call(row.parentNode.querySelectorAll('[data-choice-row]'), row)));
+  });
+}
+if (inspectorApi.studio && inspectorApi.studio.on) {
+  // The refusal names places in what was sent; an answer can move before it arrives.
+  document.addEventListener('click', function (event) {
+    var save = event.target && event.target.closest && event.target.closest('#lg-section-save');
+    if (save && save.disabled) sentContent = JSON.parse(JSON.stringify(state.content));
+  });
+  inspectorApi.studio.on('save-refused', function (detail) {
+    var fields = Object.keys(detail.fields || {});
+    if (!fields.length) return;
+    refusedAnswerIds = [];
+    fields.forEach(function (path) {
+      var place = /^content\.(components\[\d+\](?:\.children\[\d+\])*)\.choices\[(\d+)\]\.analytics_id$/.exec(path);
+      if (!place) return;
+      var part = { children: (sentContent || state.content).components };
+      place[1].match(/\d+/g).forEach(function (at) { part = part && part.children && part.children[at]; });
+      if (part && part.choices && part.choices[place[2]]) refusedAnswerIds.push({ part: part.question_id, keys: [answerKey(savedAnswers(part), Number(place[2]))] });
+    });
+    drawAnswerIdLines();
+  });
+  inspectorApi.studio.on('saved', function () { refusedAnswerIds = []; drawAnswerIdLines(); });
+}
 // Keep the original controls in their row. Collectors, locks, the media
 // picker and reorder all identify the answer through this same ancestor.
-function compactAnswerRow(row) {
+function compactAnswerRow(row, part, choice) {
   var label = row.querySelector('[data-choice-field="label"]');
   if (label) {
     var note = document.createElement('div');
@@ -84,6 +158,7 @@ function compactAnswerRow(row) {
     function validateLabel() { note.hidden = !!label.value.trim(); }
     validateLabel();
     label.addEventListener('input', validateLabel);
+    answerIdLine(row, note, part, choice);
   }
   var more = document.createElement('details');
   more.setAttribute('data-answer-more', '');

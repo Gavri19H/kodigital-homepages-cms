@@ -174,6 +174,97 @@ const PREVIEW_CHIPS = `
     });
   }`;
 
+// T214.3: a Title or Subtitle that isn't shown has no panel to keep its values. The section's own boxes then work on the
+// one list both share (dyn.vars_section), with what a panel still holds unsaved in it.
+const SECTION_VALUES = `  var keptValues = Object.create(null);
+  var heldKeys = { headline_text: new Set(), subheadline_text: new Set() };
+  var noDyn;
+  function titleKey(field) { return field.id === 'lg-section-subheadline' ? 'subheadline_text' : 'headline_text'; }
+  function keysIn(text) { return ((text || '').match(tokenPattern) || []).map(function (token) { return token.slice(4, -2); }); }
+  function has(map, id) { return Object.prototype.hasOwnProperty.call(map, id); }
+  function sectionValues() {
+    var engine = window.__LG_INSPECTOR__;
+    var edit = engine && engine.collectOwners && engine.collectOwners().filter(function (item) { return item.owner === 'section'; })[0];
+    var dyn = edit ? edit.record.dyn : state.dyn;
+    return dyn && dyn.vars_section || {};
+  }
+  function storeSectionValues(group, spans) {
+    var next = Object.keys(spans).length ? Object.assign({}, group, { spans: spans }) : undefined;
+    var dyn = Object.assign({}, state.dyn);
+    if (!state.dyn) noDyn = { was: state.dyn };
+    if (next) dyn.vars_section = JSON.parse(JSON.stringify(next));
+    else delete dyn.vars_section;
+    state.dyn = !next && noDyn && !Object.keys(dyn).length ? noDyn.was : dyn;
+    // A panel that holds the group unsaved goes on from this list, or its Save would write the older one over it.
+    var engine = window.__LG_INSPECTOR__;
+    if (engine && engine.overtake) engine.overtake('section', 'dyn.vars_section', next);
+    if (typeof markDirty === 'function') markDirty();
+  }
+  function titleShown(key) {
+    var shown = false;
+    walkTree(state.content.components, 1, function (node) {
+      if (node.bind === (key === 'subheadline_text' ? 'section_subheadline' : 'section_headline')) shown = true;
+    });
+    return shown;
+  }
+  function otherText(key) {
+    var other = key === 'headline_text' ? 'subheadline_text' : 'headline_text';
+    var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
+    if (studio && studio.titleText) return studio.titleText(other) || '';
+    var box = document.getElementById(other === 'headline_text' ? 'lg-section-headline' : 'lg-section-subheadline');
+    return box ? box.value : '';
+  }
+  function offerSectionValues(field) {
+    var key = titleKey(field);
+    var spans = Object.assign({}, sectionValues().spans);
+    // An ID that stands in the other text, or was deleted here and can come back, isn't given to a new value.
+    keysIn(otherText(key)).concat(Object.keys(keptValues)).forEach(function (id) { if (!has(spans, id)) spans[id] = null; });
+    field.setAttribute('data-dyn-spans', JSON.stringify(spans));
+    keysIn(field.value).forEach(function (id) { heldKeys[key].add(id); });
+  }
+  function holdTitleValues(event) {
+    if (!event.target.matches || !event.target.matches('#lg-section-headline, #lg-section-subheadline')) return;
+    keysIn(event.target.value).forEach(function (id) { heldKeys[titleKey(event.target)].add(id); });
+  }
+  function keepTitleValues(event) {
+    var field = event.target;
+    var strip = field.id === 'lg-section-headline' || field.id === 'lg-section-subheadline';
+    if (!strip && !(field.closest && field.closest('[data-insp-entry="part-headline"],[data-insp-entry="part-subheadline"]'))) return;
+    if (typeof field.value !== 'string' || state.public_id && !dynSectionReady) return;
+    var used = keysIn(field.value);
+    var picked = {};
+    if (strip && field.hasAttribute('data-dyn-spans')) {
+      picked = JSON.parse(field.getAttribute('data-dyn-spans')) || {};
+      Object.keys(picked).forEach(function (id) { if (!picked[id]) delete picked[id]; });
+      field.setAttribute('data-dyn-spans', JSON.stringify(picked));
+    }
+    if (!strip && !used.some(function (id) { return has(keptValues, id); })) return;
+    var group = sectionValues();
+    var spans = Object.assign({}, group.spans);
+    var changed = false;
+    used.forEach(function (id) {
+      var value = !has(spans, id) && (keptValues[id] || has(picked, id) && picked[id]);
+      if (value) { spans[id] = value; changed = true; }
+      delete keptValues[id];
+    });
+    if (strip) {
+      var key = titleKey(field);
+      if (!titleShown(key)) {
+        var others = keysIn(otherText(key));
+        heldKeys[key].forEach(function (id) {
+          if (used.indexOf(id) !== -1 || others.indexOf(id) !== -1 || !has(spans, id)) return;
+          keptValues[id] = spans[id];
+          delete spans[id];
+          changed = true;
+        });
+      }
+      heldKeys[key] = new Set(used);
+    }
+    if (changed) storeSectionValues(group, spans);
+  }
+
+`;
+
 // X5 (M5 red line): v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 // FULL-INT3: the X7 "+ Value" / "Format of a value…" decorator rides v2 only.
 function groupScript(key: "vars" | "vars_section", v2: boolean): string {
@@ -293,6 +384,7 @@ ${v2 ? `    if (!section && name === null && (field.closest('[data-insp-values]'
     // control: that pair saves the value and its span with the section, dyn.vars_section).
     if (section) button.addEventListener('click', function (event) {
       if (sectionPanelPair(field, 'add')) event.stopPropagation();
+      else offerSectionValues(field);
     });
 ` : `    if (section) button.addEventListener('click', function (event) {
       if (view && !view.root.hidden) return;
@@ -343,7 +435,7 @@ ${v2 ? `  }
     return true;
   }
 
-  // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
+${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
   // "+ Value", "Format of a value…") and shows each inserted value as a chip in the box, never as code.
   function valueBox(field, button) {
     valueLabel(button, function () { return field.studioFormat ? field.studioFormat() : showFormat(field); });
@@ -677,7 +769,14 @@ ${v2 ? `      (anchor.l1Format || anchor).insertAdjacentElement('afterend', line
     line.hidden = false;
     line.textContent = 'Shows as: ';
     appendTokens(document, line, raw);
-    nameChips(line, quoteFor(anchor), function () { return spans; });
+${v2 && key === "vars_section" ? `    // Words of their own can give way, so the value stays whole on the line (section-view.ts).
+    Array.from(line.childNodes || []).forEach(function (node) {
+      if (node.nodeType !== 3) return;
+      var words = document.createElement('span');
+      words.textContent = node.textContent;
+      line.replaceChild(words, node);
+    });
+` : ""}    nameChips(line, quoteFor(anchor), function () { return spans; });
   }
 
   function previewFields() {
@@ -1262,7 +1361,10 @@ ${v2 ? `      if (view.widgetControl && (target.hasAttribute('data-insp-input') 
       previewFields();
     }
   }
-  document.addEventListener('input', edited);
+${v2 && key === "vars_section" ? `  // Before the lines under the boxes are drawn, and before anything reads what waits for Save.
+  document.addEventListener('focusin', holdTitleValues);
+  document.addEventListener('input', keepTitleValues);
+` : ""}  document.addEventListener('input', edited);
   document.addEventListener('change', edited);
   if (section) {
     fields().forEach(decorate);
