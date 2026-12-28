@@ -57,6 +57,12 @@ export const TOAST_LOOK_VARS = {
 export const TOAST_RADIUS = { rounded: "14px", pill: "999px", square: "4px" } as const;
 export const TOAST_WIDTH_CSS = { s: "40%", m: "60%", l: "80%", full: "100%" } as const;
 export const TOAST_HEIGHT_CSS = { s: "40px", m: "56px", l: "72px" } as const;
+// Inline toasts with a lift or a partner keep the edges set by their own layout.
+export function toastPartSpace(toast: AnswerToast): string | undefined {
+  return toast.position === "inline" && toast.space && !toast.pull_up && !toast.beside_next
+    ? TOAST_SPACE_CSS[toast.space] : undefined;
+}
+
 export const TOAST_PULL_CSS = { sm: "var(--lg-space-sm)", md: "var(--lg-space-md)", lg: "var(--lg-space-lg)" } as const;
 export const TOAST_SPACE_CSS = {
   none: "0px", xs: "var(--lg-space-xs)", s: "var(--lg-space-sm)", m: "var(--lg-space-md)", l: "var(--lg-space-lg)",

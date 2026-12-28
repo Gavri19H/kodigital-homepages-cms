@@ -16,7 +16,7 @@ import { FUNNEL_LOOK_HINT, RESET_CAPTION, USE_CAPTION } from "../../../../../pub
 import { popupPanels } from "../../../../../public/leadgen/dynamic/l7/popups-model";
 import {
   HEIGHT_PX, NUDGE, POPUP_APPEAR, POPUP_BUTTON_LOOKS, POPUP_BUTTONS, POPUP_CLOSE, POPUP_HEIGHTS, POPUP_LOOK_FIELDS,
-  POPUP_SPACES, POPUP_WIDTHS, popupLookCss,
+  POPUP_SPACES, POPUP_WIDTHS, popupLookCss, popupRowCss,
 } from "../../../../../public/leadgen/dynamic/r6-p09/model";
 import { CONDITION_EDITOR_SCRIPT } from "../../../dynamic/l7/condition-editor";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
@@ -42,13 +42,13 @@ const enumFields = {
   buttons: POPUP_BUTTONS, button_look: POPUP_BUTTON_LOOKS, close: POPUP_CLOSE, width: POPUP_WIDTHS, height: POPUP_HEIGHTS,
   space: POPUP_SPACES, appear: POPUP_APPEAR,
 } as const;
+// The canvas can wrap the card or omit it. Its content box owns both the inset and the row.
+const content = ":is(§ .lg-question-card,§:not(:has(.lg-question-card)))";
 for (const [field, values] of Object.entries(enumFields)) {
-  // The visitor dialog clears the question card's padding. On the canvas the card itself
-  // supplies the inset, while size and movement still belong to the enclosing section.
-  const target = field === "space" ? "§ .lg-question-card,§:not(:has(.lg-question-card))" : "§";
+  const target = field === "space" ? content : "§";
   fragments[field] = Object.fromEntries(values.map(value => [value, popupLookCss(target, { [field]: value })]));
 }
-fragments.side_by_side = { true: popupLookCss("§", { side_by_side: true }) };
+fragments.side_by_side = { true: popupRowCss(content) };
 
 const STYLE = `
 [data-insp-widget-slot^="r6-p09"] .r6p09-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}

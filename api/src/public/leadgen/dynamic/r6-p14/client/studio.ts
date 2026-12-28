@@ -300,7 +300,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
   });
 }
 
-type FormSetting = { key: string; label: string; initial?: unknown; choices?: [string, string | null][] };
+type FormSetting = { key: string; label: string; initial?: unknown; choices?: [string, string | true | null][] };
 type SettingSlot = HTMLElement & { editAccount?: (draft: { dyn?: Record<string, any> }) => void };
 
 export function installCanvas(api: Inspector, resolve: typeof registrationParts, draw: typeof drawAccount, css: string) {
@@ -711,7 +711,10 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         return config.initial;
       };
       const stored = settings?.[key];
-      const initial = stored ?? legacy();
+      const placement = key === "pull_up" || key === "side_by_side";
+      // These two bars use null for a press that clears the key. A stored null
+      // is a different state, so even a press on None or No must collect.
+      const initial = placement && stored === null ? undefined : stored ?? legacy();
       let value = initial;
       slot.textContent = "";
       slot.editAccount = draft => {
@@ -761,16 +764,23 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         describe();
         slot.appendChild(output);
       } else if (config.choices) {
+        let custom: HTMLElement | undefined;
         const buttons = config.choices.map(([label, choice]) => {
           const el = button(label);
-          el.setAttribute("data-stored", choice ?? "");
+          el.setAttribute("data-stored", String(choice ?? ""));
           el.setAttribute("aria-pressed", String(value === choice));
           el.addEventListener("click", () => {
             for (const b of buttons) b.setAttribute("aria-pressed", String(b === el));
+            custom?.remove();
             touch(choice);
           });
           return el;
         });
+        if (placement && !config.choices.some(([, choice]) => choice === value)) {
+          custom = slot.appendChild(document.createElement("p"));
+          custom.className = "form-help";
+          custom.textContent = "Custom (kept)";
+        }
         if (key === "side_by_side") {
           // Side by side needs a part after the form on this screen (the visitor page pairs it with that part).
           const list = studioComponents(api);

@@ -2,7 +2,7 @@ import { conditionMet } from "../../../runtime/dependencies";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import {
-  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, TOAST_TICK_STYLE, toastStyle, type AnswerToast,
+  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, TOAST_TICK_STYLE, toastPartSpace, toastStyle, type AnswerToast,
 } from "../toast-model";
 
 // R6-P11 visitor pack: a question's own answer toast settings (props.dyn.answer_toast). The L2 pack still decides when a
@@ -45,7 +45,11 @@ function remove(animate: boolean): void {
   if (current.timer !== undefined) clearTimeout(current.timer);
   current.watch?.disconnect();
   const leave = current.entry.toast.leave;
-  const done = () => { current.node.remove(); current.restore?.(); };
+  const done = () => {
+    current.node.remove();
+    current.restore?.();
+    current.restore = undefined; // animationend and the fallback timer can both fire.
+  };
   if (animate && (leave === "fade_out" || leave === "drop_down") &&
       !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
     current.node.style.animation = `r6-toast-out-${leave} var(--lg-dyn-motion-ms,.3s) ease-in both`;
@@ -105,7 +109,8 @@ function show(entry: Entry): void {
     node.style.maxWidth = `min(${column.getBoundingClientRect().width}px, calc(100% - 2rem))`;
     root.appendChild(node);
   }
-  node.style.cssText += ";" + toastStyle({ ...toast, position: place });
+  const placed = { ...toast, position: place } as const;
+  node.style.cssText += ";" + toastStyle(placed);
   if (toast.appear) {
     node.style.animation = toast.appear === "none" ? "none"
       : `r6-toast-in-${toast.appear} var(--lg-dyn-motion-ms,.3s) ease-out both`;
@@ -113,20 +118,13 @@ function show(entry: Entry): void {
   hidden = source;
   source.style.setProperty("display", "none", "important");
   source.setAttribute("aria-hidden", "true");
-  // The inline copy arrives after section placement. Clear the facing stack
-  // margins only for its lifetime, skipping L2's hidden original.
-  if (place === "inline" && toast.space && !toast.beside_next) {
-    const undo: (() => void)[] = [];
-    const clear = (box: HTMLElement | null, edge: string) => {
-      if (!box || box.hasAttribute("data-lg-part-space")) return;
-      const value = box.style.getPropertyValue(edge), priority = box.style.getPropertyPriority(edge);
-      if (value.startsWith("calc(-1 ")) return;
-      box.style.setProperty(edge, "0px", "important");
-      undo.push(() => box.style.setProperty(edge, value, priority));
-    };
-    if (!toast.pull_up) clear(el, "margin-block-end");
-    clear(nextPart(node), "margin-block-start");
-    restore = () => undo.splice(0).forEach(reset => reset());
+  const space = toastPartSpace(placed);
+  const section = space && el.closest<HTMLElement>("[data-lg-section]");
+  if (space && section) {
+    node.setAttribute("data-lg-part-space", space);
+    runtime.c("partSpacing", section);
+    // Recompute from the copies still on screen, including a replacement during fade-out.
+    restore = () => runtime.c("partSpacing", section);
   }
   const current: NonNullable<typeof shown> = { node, source, entry, restore };
   shown = current;

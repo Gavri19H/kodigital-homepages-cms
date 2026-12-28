@@ -110,7 +110,8 @@ export const bindings: Record<string, Binding> = {
   },
   [exitStyle + "more-placement/fine-tune-position-up-to-48-px-each-way"]: {
     kind: "widget", widget: "r6-p13", owner: "section", covers: [exitStyle + "more-placement/fine-tune-position-up-to-48-px-each-way"],
-    owns: ["dyn.exit_offer.nudge"], config: { use: "nudge" },
+    // The first press also removes the older pop-up move from this section.
+    owns: ["dyn.exit_offer.nudge", "dyn.popup_part.nudge"], config: { use: "nudge" },
   },
   // The pop-up look (rule shape + panel colour) for every exit offer of the funnel, or back to the theme's.
   [exitStyle + "look-for-the-whole-funnel"]: {

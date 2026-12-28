@@ -3,7 +3,7 @@ import { escapeHtml } from "../../../../editor/sanitize";
 import { groups as afterAnswerGroups } from "../l2/after-answer";
 import { L2_KEYS, type AfterAnswer } from "../l2/shared/types";
 import { extendDynOptionGroupTypes, registerDynOptionGroup, type DynIssue, type DynOptionGroupDef, type DynPreviewContext } from "../registry";
-import { isFullToastBar, readAnswerToast, TOAST_SPACE_CSS, TOAST_TICK_STYLE, toastStyle, validateAnswerToast } from "./toast-model";
+import { isFullToastBar, readAnswerToast, TOAST_TICK_STYLE, toastPartSpace, toastStyle, validateAnswerToast } from "./toast-model";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -42,8 +42,8 @@ function previewToast(value: unknown, node: Record<string, unknown>, html: strin
     `background:${fill};color:var(--lg-dyn-toast-fg,var(--lg-dyn-role-text_primary,#1f2937));` +
     "border:var(--lg-dyn-toast-border,1px solid var(--lg-dyn-role-border,var(--lg-border)));border-radius:var(--lg-dyn-toast-radius,var(--lg-radius-md));box-shadow:var(--lg-dyn-toast-shadow,var(--lg-shadow-sm))";
   // Let the canvas resolve the facing margins with its ordinary L3 spacing pass.
-  const space = inline && toast.space && !toast.pull_up && !toast.beside_next
-    ? ` data-lg-part-space="${TOAST_SPACE_CSS[toast.space]}"` : "";
+  const length = toastPartSpace(placed);
+  const space = length ? ` data-lg-part-space="${length}"` : "";
   const preview = `<div${space} data-r6-toast-preview="${escapeHtml(position)}" role="note" ` +
     `style="${escapeHtml(base + ";" + pin + defaultIcon + toastStyle(placed))}">${tick}${escapeHtml(text)}</div>`;
   // The canvas already pads its column. Give a full pinned bar the same viewport-wide parent it has
@@ -60,6 +60,11 @@ export const answerToastGroup: DynOptionGroupDef = {
   forTypes: afterAnswer.forTypes,
   // The visitor pack (client/pack.ts) loads only on a page where a question stores these settings.
   packs: ["r6-p11"],
+  valuePacks(value) {
+    const toast = readAnswerToast(value);
+    // An inherited position can resolve to inline at answer time.
+    return toast && toastPartSpace({ position: "inline", ...toast }) ? ["l3-place"] : [];
+  },
   validate(value, node) {
     const issues = validateAnswerToast(value);
     const props = isRecord(node.props) ? node.props : {};

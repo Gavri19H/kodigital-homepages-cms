@@ -127,8 +127,9 @@ body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview] output
   color:#fff;background:var(--a-navy);border:1px solid var(--a-navy)
 }
 [data-builder] :is(.btn-danger,#lg-section-archive,[data-outline-act=delete]){color:#A3302A;background:#fff}
-[data-builder] :is(button,.btn,summary):where(:not(.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn,.lg-qr-swi)):not(:disabled):hover{box-shadow:inset 0 0 0 1px #91a4ba;text-decoration:none}
-[data-builder] :is(button,.btn):disabled{cursor:default;opacity:.6}
+[data-builder] :is(button,.btn,summary):where(:not(.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn,.lg-qr-swi,[data-builder-studio] [data-insp-action=nudge][aria-disabled=true])):not(:disabled):hover{box-shadow:inset 0 0 0 1px #91a4ba;text-decoration:none}
+[data-builder] :is(button,.btn):disabled,
+[data-builder-studio] button[data-insp-action=nudge][aria-disabled=true]{cursor:default;opacity:.6}
 [data-builder] :is(.btn-primary,[data-insp-host-save],#lg-section-save,#lg-variant-save):disabled{
   background:var(--a-navy);color:#fff;border-color:var(--a-navy);opacity:.82
 }

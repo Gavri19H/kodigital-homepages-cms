@@ -412,8 +412,10 @@ ${savedDestinationScript}
       },
       populate: function (record, slot) {
         var stored = readPath(record, 'dyn.exit_offer.nudge');
+        var fallback = stored === undefined;
+        if (fallback) stored = readPath(record, 'dyn.popup_part.nudge');
         var view = slot.p13;
-        view.loaded = window.__LG_INSPECTOR__.positionOf(stored, 4);
+        view.loaded = window.__LG_INSPECTOR__.positionOf(stored, 4, fallback);
         view.edited = false;
         view.x = view.loaded.x; view.y = view.loaded.y;
         p13Note(slot, window.__LG_INSPECTOR__.positionText(view.loaded, true));
@@ -422,6 +424,7 @@ ${savedDestinationScript}
         var view = slot.p13;
         if (!view.edited) return;
         writePath(scratch, 'dyn.exit_offer.nudge', view.x || view.y ? { x: view.x, y: view.y } : undefined);
+        writePath(scratch, 'dyn.popup_part.nudge', undefined);
       }
     },
     'funnel-look': {

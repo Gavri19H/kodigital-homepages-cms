@@ -14,6 +14,8 @@ export interface LgDynHooks {
   renderComponent(comp: LgComponentConfig, host: HTMLElement): boolean;
   decorateComponent(comp: LgComponentConfig, el: HTMLElement): void;
   decorateSection(section: LgSectionConfig, el: HTMLElement): void;
+  /** Reconcile margins when a pack adds or removes a spaced part after decoration. */
+  partSpacing(section: HTMLElement): void;
   /** Receives the text from the previous hook in registration order. Return undefined to keep it. */
   formatText(text: string, comp: LgComponentConfig): string | undefined;
   answer(key: string, value: unknown): void;
