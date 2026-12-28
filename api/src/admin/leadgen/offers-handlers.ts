@@ -1751,7 +1751,6 @@ async function ownSavesOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<
     for (const key of Object.keys(read)) {
       if (!(key in sent) && (row as unknown as Record<string, unknown>)[key] === null) sent[key] = null;
     }
-    if (!await offerHolds(c.env, row.id, sent)) continue;
     later = { ...sent, ...later };
     for (const key of Object.keys(sent)) if (!(key in undo)) undo[key] = read[key];
   }
