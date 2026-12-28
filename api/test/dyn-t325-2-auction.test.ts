@@ -1,6 +1,6 @@
 // T325.1 After 3: two windows on one auction. Written from the page of the order alone.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { both, EDITOR, hit, lost, lostThen, onPressed, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type Then, type World, PRESS } from "./helpers/dyn-t325";
+import { both, EDITOR, heard, hit, LINE, lost, lostThen, onPressed, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type Then, type World, PRESS } from "./helpers/dyn-t325";
 
 let w: World;
 beforeAll(async () => { w = await world(); }, 120_000);
@@ -77,6 +77,19 @@ const bucketFocus = async (width: number, add: (what: string, bad: unknown) => v
     } finally { await x.p.close(); } }); };
 
 for (const width of [390, 1280]) describe(width + "px", () => {
+  it("A down, answer cut off, C up", () => trial("two bucket moves " + width, async add => {
+    await three(w);
+    const ids = list(w).map(b => b.public_id), order = () => list(w).map(b => "ABCD"[ids.indexOf(b.public_id)]).join("");
+    const { p, a } = await open(w, width, edit(w));
+    const move = (i: number, way: string) => p.locator(`[data-bucket-id="${ids[i]}"][data-bucket-move="${way}"]`).click();
+    try {
+      await tab("Who goes where")(p); a.way = "lost"; await move(0, "down"); await rest(p);
+      add("SET-UP: the first move was stored", order() === "BACD" || order());
+      await move(2, "up"); await rest(p);
+      const after = order(), lines = await heard(p, LINE, after === "BACD" ? 5000 : 300);
+      add("both moves or one refusal", (after === "BCAD" && !lines) || (after === "BACD" && lines === 1) || { after, lines });
+    } finally { await p.close(); await w.s.send("PUT", `${auction(w)}/buckets/order`, { order: ids }); }
+  }), 170_000);
   it("opens every screen of the auction", () => trial("open auction " + width, async (_add, step) => {
     const { p } = await open(w, width, `${EDITOR}/admin/leadgen/auction/${w.auction}/edit`);
     await survey(p, "auction-" + width);

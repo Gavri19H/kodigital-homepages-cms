@@ -150,7 +150,7 @@ export const SEND_TAGGED = `
       if (one.body !== undefined) { options.body = one.body; }
       return fetch(url, options).then(function (reply) {
         var tag = reply.ok && reply.headers && reply.headers.get('ETag');
-        if (tag) { tags[key] = tag; }
+        if (tag && !one.keepTag) { tags[key] = tag; }
         // Bucket writes normally reload with fresh tags. A cut-off body leaves this page open.
         if (!asks) {
           var untaggedBucket = reply.ok && !tag && (key === 'order' || key.indexOf('bucket:') === 0);
