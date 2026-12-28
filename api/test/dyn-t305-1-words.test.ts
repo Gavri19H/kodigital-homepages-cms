@@ -92,10 +92,12 @@ const refusals = (width: number) => trial("2-line-3", width, async (o, w, add) =
     if (what.endsWith("window") && await inWindow(p, "Cancel").count()) await inWindow(p, "Cancel").click(); add(what, await listIs(p, w));
   }
 });
+/** T324: stored and the list shows it: the red line never comes, not for a blink. */
+const noLine = async (o: Open) => { await rest(o.h, 2500); const l = await came(o.p); return [...l.includes("+" + UNSURE) ? [`the red line came though it is stored: ${l}`] : [], ...(await spots(o.p, UNSURE)).length ? [`${N(UNSURE)} stands there though it is stored`] : [], ...await foreign(o.p)]; };
 const lost = (width: number, way: Way) => trial("2-line-4-" + way, width, async (o, w, add) => {
   const { p } = o; for (const [what, name] of PRESSES) {
-    o.net.way = "right"; await o.quick(); const was = rowsOf(w), label = `${what}, ${way === "lost" ? "stored" : "not stored"}`; o.net.way = way;
-    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 2500)); await rest(o.h, 1500);
+    o.net.way = "right"; await o.quick(); const was = rowsOf(w), label = `${what}, ${way === "lost" ? "stored" : "not stored"}`, shows = way === "lost" && !what.endsWith("window"); await watch(p, [UNSURE]); o.net.way = way;
+    add(label, await press(o, what, name)); add(label, shows ? await noLine(o) : await redLine(p, UNSURE, 2500)); await rest(o.h, 1500);
     if ((rowsOf(w) === was) !== (way === "dropped")) add(label, [`SET-UP: stored is ${rowsOf(w)}`]);
     if (what.endsWith("window") && await inWindow(p, "Cancel").count()) await inWindow(p, "Cancel").click(); add(label, await listIs(p, w));
   }
@@ -122,9 +124,9 @@ const gone = (width: number) => trial("2-line-4-gone", width, async (o, w, add) 
 /** The server answers 500: it may have stored the change or not. */
 const broken = (width: number) => trial("2-line-4-500", width, async (o, w, add) => {
   const { p } = o; for (const stored of [false, true]) for (const [what, name] of TWO) {
-    o.net.way = "right"; await o.quick(); const was = rowsOf(w), label = `${what}, 500, ${stored ? "stored" : "not stored"}`; o.net.status = 500; o.net.way = stored ? "broken" : "refused";
-    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 2500)); await rest(o.h, 1500);
-    if ((rowsOf(w) !== was) !== stored) add(label, [`SET-UP: stored is ${rowsOf(w)}`]); add(label, await listIs(p, w)); add(label, await redLine(p, UNSURE, 500));
+    o.net.way = "right"; await o.quick(); const was = rowsOf(w), label = `${what}, 500, ${stored ? "stored" : "not stored"}`; o.net.status = 500; o.net.way = stored ? "broken" : "refused"; await watch(p, [UNSURE]);
+    add(label, await press(o, what, name)); add(label, stored ? await noLine(o) : await redLine(p, UNSURE, 2500)); await rest(o.h, 1500);
+    if ((rowsOf(w) !== was) !== stored) add(label, [`SET-UP: stored is ${rowsOf(w)}`]); add(label, await listIs(p, w)); add(label, stored ? await noLine(o) : await redLine(p, UNSURE, 500));
   }
 });
 const twice = (width: number) => trial("2-twice", width, async (o, w, add) => {
@@ -218,9 +220,9 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
   it(`T305.2 line 2: Disable and Delete, reload: one is Disabled, the other gone ${FROM}`, () => works(width));
   it(`T305.2 line 3: each press refused: ‘${REFUSED}’, no word of the server ${FROM}`, () => refusals(width));
   it(`T305.2 line 4: each press without an answer, nothing stored: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width, "dropped"));
-  it(`T305.2 line 4: each press without an answer, but stored: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width, "lost"));
+  it(`T305.2 line 4: each press without an answer, but stored: the list shows it, no red line; in the rule's window ‘${UNSURE}’ [T324] ${FROM}`, () => lost(width, "lost"));
   it(`T305.2 line 4: no connection at all: ‘${UNSURE}’ stays, back again the same button works ${FROM}`, () => gone(width));
-  it(`T305.2 line 4: an answer of 500, stored or not: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => broken(width));
+  it(`T305.2 line 4: an answer of 500: not stored ‘${UNSURE}’, stored no red line, the list shows what is stored [T324] ${FROM}`, () => broken(width));
   it(`T305.2 line 3: the red line's place: 3 to 8 px above the list, seen without scrolling ${FROM}`, () => place(width));
   it("T305.1 opening the page never marks the auction as unsaved: the leave guard, proven by a change", () => guard(width));
   it("T305.2 two quick presses on Disable and on the question's Delete send one request [ONE-PAGE 3]", () => twice(width));
