@@ -1,3 +1,4 @@
+import { chooseElement, studioControl } from "./helpers/part-style";
 // P05 W10 · ST-184, ST-174 (PLAN-P05 §5.1 W10): in the real editor, each chip of a part's option control is tapped and
 // saved; after a reload it is the one chip that shows as picked, and the part draws in the four places what the old
 // option drew. The old side is the same part with the old option stored, drawn by the base code (drawAtBase).
@@ -32,32 +33,27 @@ describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
     .get(editor.ids.sections[entry]!) as Obj).content_json) as { components: Obj[] };
   const store = (entry: string, json: string) => editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?")
     .run(json, editor.ids.sections[entry]!);
-  const PANEL = '[data-studio-module="different-here"]';
-  const press = (selector: string) => editor.page.locator(selector).first().evaluate(el => (el as unknown as { click(): void }).click());
-  /** The part's look panel, on one element kind. */
-  async function panel(entry: string, role: string) {
-    const { page } = editor;
+  // T115 puts the presets in the selected part's folds. A narrow group can become a list.
+  const group = (control: string) => editor.page.locator(
+    `[data-insp-entry="${entryOf(control)}"] [data-look-preset="${control}"] [data-look-control="chips"]`);
+  async function panel(control: string, role: string) {
+    const entry = entryOf(control);
     await editor.open(entry, 1280);
-    await editor.tab("Style"); // the look panel stands on the picked part's Style tab
-    const ready = () => page.locator(`${PANEL} [data-here-role]:enabled`).first().waitFor();
-    await ready();
-    if (await page.locator(`${PANEL} [data-here-role]`).inputValue() !== role) {
-      await page.locator(`${PANEL} [data-here-role]`).selectOption(role);
-      await ready();
-    }
-    await page.locator(`${PANEL} [data-look-tab]`).first().waitFor();
+    await editor.tab("Style");
+    await chooseElement(editor.page.locator(`[data-insp-entry="${entry}"] [data-insp-tab="Style"]`), role);
+    await studioControl(group(control)).reveal();
   }
-  const chipsOf = (control: string) => editor.page.locator(`${PANEL} [data-look-preset="${control}"] [data-look-chip]`)
+  const chipsOf = (control: string) => group(control).locator("[data-look-chip]")
     .evaluateAll(els => els.map(el => ({ label: el.getAttribute("data-look-chip")!, picked: el.getAttribute("aria-pressed") === "true" })));
 
   /** The part as stored after its chip was tapped and saved from `original`; checks that the reloaded panel shows it. */
   async function tap(control: string, role: string, label: string, original: string): Promise<Obj> {
     const entry = entryOf(control);
     store(entry, original);
-    await panel(entry, role);
-    await press(`${PANEL} [data-look-preset="${control}"] [data-look-chip="${label}"]`);
+    await panel(control, role);
+    await studioControl(group(control)).pick(label);
     await editor.save();
-    await panel(entry, role);
+    await panel(control, role);
     expect((await chipsOf(control)).filter(c => c.picked).map(c => c.label), `${label}: picked after a reload`).toEqual([label]);
     return content(entry).components[1]!;
   }
@@ -86,7 +82,7 @@ describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
     screen.components[1] = part;
     const original = JSON.stringify(screen);
     store(entry, original);
-    await panel(entry, row.role);
+    await panel(control, row.role);
     const labels = (await chipsOf(control)).map(c => c.label).filter(l => !chosen || chosen.includes(l));
     expect(labels, `${control}: chips in the panel`).toEqual(chosen ?? expect.arrayContaining([expect.any(String)]));
     const before: Obj[] = [copy(part, 0)], after: Obj[] = [copy(part, 0)];

@@ -1,7 +1,30 @@
 import { describe } from "vitest";
 import { WIDTHS, pictured, rowsWhole, type Win } from "./dyn-t225-page";
+import { firstStep } from "./helpers/t127-progress-step";
+import { openPlace } from "./helpers/quote-tabs";
+import { plus, reload } from "./dyn-t211-page";
 import { DEVICE, EVENT, binding, checkChip, open, pick, prepare, reopen, save, searched, sendCalcs, trial, variable } from "./dyn-t211-page";
-import { readStart } from "./helpers/dyn-t142-page";
+import { frame, readStart, type World } from "./helpers/dyn-t142-page";
+
+// b0878402e puts Name and its variable picker inside each step.
+async function stepVariable(w: World) {
+  await sendCalcs(w);
+  const p = w.p;
+  await reload(p);
+  await openPlace(p, "themes");
+  await p.locator('.lg-qpanel[data-panel="themes"]').waitFor();
+  await frame(p);
+  await p.locator('.lg-qrow .lg-qtab[data-tab="templates"]').click();
+  await p.locator('[data-tplbox-pick="progress"]:visible').click();
+  await p.locator("select[data-progress-list]:visible").filter({
+    has: p.locator("option", { hasText: /^Named steps$/ }),
+  }).selectOption({ label: "Named steps" });
+  const { step } = await firstStep(p);
+  const add = plus(step);
+  await add.scrollIntoViewIfNeeded();
+  await frame(p);
+  return add;
+}
 
 const NAMES: Record<string, string> = {
   "Device (mobile or desktop)": "Device type", "Region / state (code)": "Region code", "Region / state": "Region", "Came from (referrer)": "Came from", "Screen id": "Screen ID",
@@ -71,7 +94,7 @@ const picks = [
 ] as const;
 for (const width of WIDTHS) describe(width + "px", () => {
   for (const place of ["PLAN", "STEPS"] as const) trial(width, "T211.2 row 1 " + place + " names and groups", async (w, c) => {
-    const list = await open(await prepare(w, place));
+    const list = await open(place === "STEPS" ? await stepVariable(w) : await prepare(w, place));
     c.all(names(list, place === "PLAN"));
     if (place === "PLAN") {
       for (const [query, expected] of [

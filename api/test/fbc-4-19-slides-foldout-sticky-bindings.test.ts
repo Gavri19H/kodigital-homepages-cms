@@ -306,7 +306,7 @@ it("retains stored extensions on a classic edge or slide edit while their visito
 function studio(components: Part[], saveButton = true) {
   const view = { ...section, content: { components } };
   // INT-M19 gate fix: 1874574f (L1-29 Save guard) paints the top bar Save, which the served page always renders.
-  const document = miniDocument('<html><body><script type="application/json" id="lg-section-data">' +
+  const document = miniDocument('<html><body><div data-studio-maps-banner data-maps-key-configured="false" hidden role="status"></div><div data-studio-maps-job-risk-banner hidden role="status"></div><script type="application/json" id="lg-section-data">' +
     JSON.stringify(view).replace(/</g, "\\u003c") + '</script>' + (saveButton ? '<button type="button" id="lg-section-save">Save</button>' : "") + '<div id="lg-studio-inspector"></div>' + seeds + panels + "</body></html>");
   placeAfter(document);
   const api: { inspector: Inspector; saveBody(): { content_json: string } } = studioScript.runInNewContext({

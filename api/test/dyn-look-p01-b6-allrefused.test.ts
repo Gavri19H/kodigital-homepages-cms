@@ -1,3 +1,4 @@
+import { headlineStyle, revealSetting } from "./helpers/dyn-look-style-fields";
 // B6 · Different here must keep every refused edit available for correction, even on a 400.
 import { chromium } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
@@ -48,17 +49,19 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
   expect((await page.goto(origin + "/admin/leadgen/sections/" + SEC.a + "/edit?quote_id=61"))?.status()).toBe(200);
   await page.locator('[data-outline-path="components[1]"]:visible [data-outline-row="part"]').click();
   await page.locator('[data-insp-entry="part-headline"] [data-insp-tab-btn="Style"]').click();
-  const panel = page.locator('[data-studio-module="different-here"]');
-  await panel.locator('[data-look-tab-toggle="text"]').click();
+  // T115 moves the fields and their refusal output into Style.
+  const panel = headlineStyle(page);
+  await revealSetting(panel.locator('[data-look-key="text.size"] [data-look-input] input'));
   expect(await panel.locator("[data-here-role]").inputValue()).toBe("headline");
   const row = (key: string) => panel.locator('[data-look-key="' + key + '"]');
-  const field = (key: string) => row(key).locator("input");
+  const field = (key: string) => row(key).locator("[data-look-input] input");
   const save = page.locator("#lg-section-save");
   const said = page.locator("#lg-section-error");
   const status = panel.locator("[data-look-status]");
   const names = new Map<string, string>();
   for (const [key, value] of Object.entries(bad)) {
-    const label = row(key).locator(":scope > span:not([data-here-dot]):not([data-look-input])").first();
+    await revealSetting(field(key));
+    const label = row(key).locator("[data-part-caption]");
     names.set(key, await label.innerText());
     await field(key).fill(String(value));
     await field(key).blur();

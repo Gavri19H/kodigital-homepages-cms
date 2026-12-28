@@ -1,3 +1,4 @@
+import { chooseElement, studioControl } from "./helpers/part-style";
 // T02.1, R7-193: "The editor never writes a value you did not change". Written from the batch page alone.
 // Set T02_OUT to a folder to get the pictures.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -81,9 +82,14 @@ const canvas = (page: Page) => drawn(page.frame({ name: "lg-studio-canvas-frame"
 async function preview(page: Page, name?: string) {
   await page.locator("[data-preview-show]").click();
   await page.waitForTimeout(3_000);
-  const frames = page.frames().filter(f => f.name() !== "lg-studio-canvas-frame");
+  // P07 M2 previews live inside the overlay. The studio also draws plans outside it.
   const out: string[][] = [];
-  for (const f of frames) if (await f.locator("[data-l9-plan]").count().catch(() => 0)) out.push(await drawn(f));
+  for (const title of ["Phone page", "Desktop page"]) {
+    const surface = page.locator(`[data-preview-overlay] iframe[title="${title}"]`);
+    await surface.contentFrame().locator("[data-l9-plan]").first().waitFor({ state: "attached" });
+    const frame = await (await surface.elementHandle())!.contentFrame();
+    out.push(await drawn(frame!));
+  }
   if (name) await picture(page, name);
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
@@ -106,17 +112,28 @@ async function panel(page: Page, layer: string, control: string) {
   await page.waitForTimeout(600);
   await page.locator('[data-insp-tab-btn="Style"]:visible').click();
   await page.waitForTimeout(400);
-  return page.locator(`[data-insp-control="${control}"]:visible`).first();
+  // T115 relocates mapped controls to the selected element's Style rows.
+  const style = page.locator(`[data-insp-entry="${control.split("/")[0]}"] [data-insp-tab="Style"]`);
+  const [role, key] = fields[control]!;
+  if (role) await chooseElement(style, role);
+  const row = style.locator(`[data-look-key="${key}"]`);
+  return studioControl(row).reveal();
 }
+const fields: Record<string, [string, string]> = {
+  "part-plan-cards/style/badge-colour": ["chip", "box.fill.colour"],
+  "part-button/style/label-weight": ["button_text", "text.weight"],
+  "part-text/style/exact-size": ["", "text.size"], // T304 uses the Text's own kind
+  "part-picture/style/corners": ["picture", "box.corners.all"],
+};
 type Row = ReturnType<Page["locator"]>;
-const option = (name: string) => (row: Row) => row.locator(`[data-insp-option="${name}"]`).first().click();
+const option = (name: string) => (row: Row) => studioControl(row.locator('[data-look-control="chips"]')).pick(name);
 // The part, its row in the panel, what a person does there, and the stored places which belong to that one value.
 const CHANGES = [
   { part: "plans", value: "badge colour", layer: "Checkout", control: "part-plan-cards/style/badge-colour", own: /^(props\.plan_cards_look\.badge_colour|look\.\w+\.box\.fill\.\w+):/,
-    act: async (row: Row) => { await row.locator("select").first().selectOption("error"); } },
+    act: async (row: Row) => { await row.locator('[data-look-control="colour"] select:visible').selectOption("error"); } },
   { part: "next", value: "label weight", layer: "Button", control: "part-button/style/label-weight", own: /^(props\.dyn\.button_look\.label_weight|look\.\w+\.text\.weight):/, act: option("Regular") },
   { part: "words", value: "exact size", layer: "Own words", control: "part-text/style/exact-size", own: /^(props\.dyn\.text_look\.size_px|look\.\w+\.text\.size):/,
-    act: async (row: Row) => { const n = row.locator("input").first(); await n.fill("33"); await n.press("Tab"); } },
+    act: async (row: Row) => { const n = row.locator('[data-look-input] input[type="number"]:visible'); await n.fill("33"); await n.press("Tab"); } },
   { part: "picture", value: "corners", layer: "Picture", control: "part-picture/style/corners", own: /^(design_overrides\.corners|look\.\w+\.box\.corners\.all):/, act: option("Round") },
 ];
 

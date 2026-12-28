@@ -160,7 +160,8 @@ async function frameFixture(card: "card" | "bare", withLook = false) {
   const db = await fixture();
   const frame = {
     version: 1, template: "centered", section_slot: { card, max_width_px: 430 },
-    background: { role: "surface_wash", style: "flat" }, mobile: { side_margin_px: 0 },
+    // 837190d97 maps an explicit flat style to frame_background.place.variant.
+    background: { role: "surface_wash" }, mobile: { side_margin_px: 0 },
   };
   const saved = await call(db, "PUT", framePath, { frame_config_json: frame });
   expect(saved.status, JSON.stringify(saved.json)).toBe(200);
@@ -211,12 +212,10 @@ async function openVisitor(db: ReturnType<typeof seed>) {
 }
 
 async function openThemeCard(editor: Page) {
-  // The Theme screens live in Templates › Settings. Layout has a separate card selector.
-  await editor.locator('[data-template-view="settings"]').click();
-  await editor.locator('[data-insp-screen="theme-frame"]').click();
-  const area = editor.locator('[data-insp-group="theme-frame/background/content-area"]');
-  if (!(await area.evaluate(node => node.hasAttribute("open")))) await area.locator("summary").click();
-  return area.getByRole("group", { name: "Card around the questions" });
+  // T125 mounts the frame's Question card bar in Layout.
+  await editor.locator('[data-template-view="layout"]').click();
+  await editor.locator('[data-tplbox-pick="background"]').click();
+  return editor.locator('[data-tplbox-panel="background"] [data-el-bar][aria-label="Question card"]');
 }
 
 it("R7-121 · Theme › Card around the questions › None, top Save", async () => {

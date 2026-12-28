@@ -1,3 +1,4 @@
+import "./helpers/templates-mini-dom";
 // A12, L8b-22. Quote, variant sections and activation follow
 // leadgen-section-preview-frame.test.ts. The frame PUT, variant preview and
 // mini-dom panel drive follow leadgen-f11-templates.test.ts.
@@ -131,6 +132,10 @@ async function openTab(fixture: Awaited<ReturnType<typeof seed>>) {
       return admin.request(url, init, bindings);
     },
   });
+  // T125 starts Templates on Phone. Select Desktop before the first preview
+  // request so the live-frame comparisons still exercise the same viewport.
+  document.querySelector('[data-panel="templates"] [data-builder-device="desktop"]')!.click();
+  expect(canvas.getAttribute("data-builder-viewport")).toBe("desktop");
   const drawn = () => canvas.getAttribute("srcdoc") ?? "";
   await vi.runAllTimersAsync();
   expect(drawn().includes('id="lg-funnel-root"'), "Templates canvas drew the preview response").toBe(true);

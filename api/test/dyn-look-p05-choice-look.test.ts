@@ -10,6 +10,7 @@
 // Planted: a press that changes the type, stores nothing or leaves the old look behind is caught; a page without the look too.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
+import { sectionControl } from "./dyn-section-control";
 import { ROOT, closePages, differences, measure, part as plain } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { lookFixture } from "./helpers/dyn-look-places";
@@ -69,7 +70,7 @@ describe.skipIf(!hasSqlite)("CRB-006: Choice's Look beside its answer type", () 
   const setting = (id: string) => editor.page.locator(`[data-insp-control="${ENTRY}/${id}"]`).first();
   const LOOK = "style/look", TYPE = "content/answer-type";
   const picked = (id: string) => setting(id).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
-  const press = (id: string, option: string) => setting(id).locator(`[data-insp-option="${option}"]`).click();
+  const press = (id: string, option: string) => sectionControl(setting(id), option);
   const selected = () => editor.page.evaluate(() => JSON.stringify((globalThis as any).__LG_INSPECTOR__.studio.selected()));
   const undo = () => editor.page.locator('[data-studio-act="undo"]').first().evaluate(el => (el as unknown as { click(): void }).click()); // at 390 it stands in a menu
   const show = async (width: number, tab: "Content" | "Style") => {

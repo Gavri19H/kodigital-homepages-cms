@@ -89,7 +89,7 @@ async function head(page: Page, name: Name): Promise<string[]> {
   const width = page.viewportSize()!.width, f = await frame(page), bad: string[] = [];
   if (f.why) return [f.why];
   if (f.above.length) bad.push(`above the row of tabs stands ${N(f.above)} (a bar above the page)`);
-  const top = width === 390 ? 16 : 24, [least, most] = name === "lead-offer" ? [24, 28] : [0, 2], gap = f.head === null ? null : f.head - (f.top + f.height);
+  const top = width === 390 ? 16 : 24, [least, most] = [0, 2] /* T303 puts Lead offer against its tabs too */, gap = f.head === null ? null : f.head - (f.top + f.height);
   if (!near(f.top, top)) bad.push(`the upper edge of the row of tabs is at ${f.top} px instead of ${top}`);
   if (gap === null || gap < least - 0.5 || gap > most + 0.5) bad.push(`the page's own head begins ${gap} px under the row of tabs instead of ${least} to ${most} (${f.headIs})`);
   if (f.wide) bad.push(`the page scrolls sideways: ${f.wide} px in ${width}`);
@@ -284,10 +284,14 @@ const drawnWords = (page: Page) => page.evaluate(`(() => { const out = [], w = d
     const r = e.getBoundingClientRect(); if (r.width > 1 && r.height > 1 && r.right > 0 && r.left < innerWidth) out.push(n.data.trim()); } return out; })()`) as Promise<string[]>;
 async function press(page: Page, x: { x: number; y: number; width: number; height: number }) { await page.mouse.click(x.x + x.width / 2, x.y + x.height / 2); await settle(page); await page.waitForTimeout(300); await settle(page); }
 const added = (now: string[], old: string[]) => { const left = [...old]; return now.filter(t => { const i = left.indexOf(t); if (i < 0) return true; left.splice(i, 1); return false; }); };
-/** Moves the open list 60 px down: the planted fault of row 3. */
-const LOWER = (words: string[]) => `(() => { const want = ${N(words)}; const e = [...document.querySelectorAll('body *')].filter(e => e.checkVisibility() && [...e.childNodes].some(n => n.nodeType === 3 && want.includes(n.data.trim())));
-  for (let m of e) { while (m && getComputedStyle(m).position !== 'fixed' && getComputedStyle(m).position !== 'absolute') m = m.parentElement; if (!m) continue;
-    m.style.setProperty('top', (parseFloat(getComputedStyle(m).top) + 60) + 'px', 'important'); return m.className; } return null; })()`;
+// The list now opens below the filter (builder-list.ts). Displace the actual
+// open popover towards the trigger so the planted overlap reaches its centre.
+const coverTrigger = (button: ReturnType<Page["locator"]>) => button.evaluate((el: any) => {
+  const menu = el.closest("details.builder-filter[open]").querySelector(":scope > .builder-pop");
+  const b = el.getBoundingClientRect(), m = menu.getBoundingClientRect();
+  menu.style.setProperty("translate", (b.left - m.left) + "px " + (b.top - m.top) + "px", "important");
+  return menu.className;
+});
 
 describe("390px", () => {
   it("T286.1 row 3 offers-list 390: an opened list leaves its button whole; a second press closes [S0]", () => on("offers-list", 390, async page => {
@@ -303,10 +307,10 @@ describe("390px", () => {
       if (whole) bad.push(`with its list open, ${name} is not whole in sight: ${whole}`);
       if (name === "All modes") {
         await shot(page, "offers-list-menu");
-        const moved = await page.evaluate(LOWER(list));
+        const moved = await coverTrigger(button);
         await settle(page);
         const after = await notWhole(button);
-        seen(missed, `offers-list 390, the menus 60 px lower (${moved})`, "Phone and computer", [whole], [after]);
+        seen(missed, `offers-list 390, the menu over its button (${moved})`, "Phone and computer", [whole], [after]);
         await page.goto(page.url()); await ready(page, "offers-list");
         const again = await opener(page, name); await toTop(again);
         const at = (await again.boundingBox())!;

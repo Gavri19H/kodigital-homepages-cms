@@ -5,6 +5,9 @@
 // file line 2230: look/roles/progress_row.ts named no "stuck" selector). What they have to draw is not written here: it
 // is what the page draws for the same number in the old field. The frame's other numbers and the theme's stand in their old field.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { layoutElement } from "./helpers/funnel-layout-element";
+import { openPlace } from "./helpers/quote-tabs";
+import { openParents } from "./helpers/part-style";
 import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
 import { next, startBoth, text, WIDTHS, type Both, type Obj, type Where, type Width } from "./helpers/dyn-look-editor-page";
 import { call } from "./helpers/x06-a2-sqlite";
@@ -68,23 +71,31 @@ describe("a number of the funnel's settings on the visitor's page", () => {
 
   /** Types into the box in the real quote editor, presses Save; what the page says. */
   async function put(id: string, value: string): Promise<string> {
-    const page = both.editor, screen = id.split("/")[0]!, control = page.locator(`[data-insp-control="${id}"]`), box = control.locator("input[data-insp-input]");
+    const page = both.editor, screen = id.split("/")[0]!;
     await page.goto("about:blank");
     await page.goto(`https://editor.invalid/admin/leadgen/quotes/${QUOTE}/edit?funnel=${FUNNEL}`);
-    await page.locator(`[data-insp-screen="${screen}"]`).first().evaluate((el: any) => el.click());
+    // T125/T127 moved Page frame and Progress to Layout. Part defaults remain in Settings.
+    const settings = screen === "part-defaults";
+    if (settings) {
+      await openPlace(page, "templates");
+      await page.locator('[data-template-view="settings"]').click();
+      await page.locator('[data-insp-screen="part-defaults"]').click();
+    } else await layoutElement(page, screen === "theme-frame" ? "background" : "progress");
+    const frame = screen === "theme-frame";
+    const key = id.endsWith("/width-on-desktop") ? "section_slot.max_width_px" : "mobile.side_margin_px";
+    const box = frame ? page.locator(`[data-tplbox-panel="background"] input[data-frame-key="${key}"]`)
+      : page.locator(`[data-insp-control="${id}"] input[data-insp-input]`);
+    if (!frame) await page.locator(`[data-insp-entry="${screen}"] [data-insp-tab-btn="${settings ? "Buttons" : "Look"}"]`).click();
     await box.waitFor({ state: "attached" });
-    await expect.poll(async () => await box.isEnabled() && !/Loading/.test(await control.innerText()), { timeout: 10_000, message: id + " can be typed into" }).toBe(true);
-    for (const tab of await page.locator(`[data-insp-entry="${screen}"] [data-insp-tab-btn]`).all()) {
-      if (await box.isVisible()) break;
-      await tab.evaluate((el: any) => el.click());
-      await control.evaluate((el: any) => { for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; });
-    }
+    await openParents(box);
+    await box.waitFor();
+    await expect.poll(() => box.isEnabled(), { timeout: 10_000, message: id + " can be typed into" }).toBe(true);
     await box.fill(value);
     await box.blur();
-    const save = page.locator("[data-insp-host-save]:visible").first();
+    const save = page.locator("#lg-variant-save");
     await expect.poll(async () => await save.isVisible() && await save.isEnabled(), { message: `${id} set to "${value}" can be saved` }).toBe(true);
     await save.click();
-    const said = page.locator("[data-insp-host-status]:visible").first();
+    const said = page.locator("#lg-quote-ok, #lg-quote-error").filter({ visible: true }).first();
     await said.waitFor();
     return (await said.innerText()).trim();
   }

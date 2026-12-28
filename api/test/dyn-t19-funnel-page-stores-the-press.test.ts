@@ -357,7 +357,8 @@ describe.skipIf(!hasSqlite)("T19: one press on the funnel page stores what stood
   it("row 6: version B on 'Override for this variant', Name and a colour, Save, another colour while the first request runs", () => run("6", async c => {
     const t = await openTab(await liveFunnel({ versionB: true })), p = t.page;
     await SUCCESS.show(p);
-    await p.getByText("Override for this variant").first().click();
+    // 18ae8ce04 shortened the variant radio caption.
+    await p.getByRole("radio", { name: "Override", exact: true }).first().check();
     await p.waitForTimeout(300);
     const was = await ACCENT.read(p);
     await meanwhile(c, t, [m(NAME, "Name one"), m(SUCCESS, "darker")], [m(ACCENT, "darker")]);

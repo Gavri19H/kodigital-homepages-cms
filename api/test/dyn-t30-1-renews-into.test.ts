@@ -103,10 +103,23 @@ it("row 3: a new plan with only name, price and price ID is saved, 4 weeks and r
 for (const name of ["Plan A", "Plan C"]) {
   it(`row 4: ${name} renewing into None is refused in plain words, and nothing is stored`, async () => {
     const before = JSON.stringify(await stored());
+    const sent: string[] = [], replies: string[] = [];
+    page.on("request", req => {
+      if (/PUT|PATCH|POST/.test(req.method()) && req.url().includes("/l8/offers")) sent.push(req.postData() ?? "");
+    });
+    page.on("response", async res => {
+      if (/PUT|PATCH|POST/.test(res.request().method()) && res.url().includes("/l8/offers"))
+        replies.push(res.status() + " " + await res.text().catch(() => "unreadable"));
+    });
     await (await more(name)).selectOption({ label: "None" });
     await save();
     const words = page.getByText(REFUSED);
-    await expect.poll(async () => (await words.evaluateAll((all: Obj[]) => all.filter(el => el.checkVisibility({ visibilityProperty: true })))).length, { timeout: 8000 }).toBeGreaterThan(0);
+    try {
+      await expect.poll(async () => (await words.evaluateAll((all: Obj[]) => all.filter(el => el.checkVisibility({ visibilityProperty: true })))).length, { timeout: 8000 }).toBeGreaterThan(0);
+    } catch (error) {
+      console.error(name, { sent, replies, alerts: await page.locator('[role=alert]:visible').allInnerTexts(), stored: await stored() });
+      throw error;
+    }
     await picture(page, "1-refused-" + name.replace(" ", "-"), false);
     // Long enough for a save that comes late.
     await page.waitForTimeout(2000);

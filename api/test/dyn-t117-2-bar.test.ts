@@ -115,7 +115,8 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
   it(`T117.2 row 11 ${width} no reply to Save: after 15 seconds a message, Summer editable, Save available`, T, async () => {
     const page = await open(width); await nameIs(page, "Summer"); w.hold.name = "before";
     await onTop(page, "Save"); await expect.poll(() => w.held.length, { timeout: 10_000 }).toBe(1);
-    const NO = /no (answer|reply|response)|n[’']t (answer|repl|respon)|not (answer|repl|respon)/i; let after = 0;
+    // 81c855bbad standardised the message for an unanswered Save.
+    const NO = /Save not confirmed\. Try again\./; let after = 0;
     while (Date.now() - w.held[0]!.at < 40_000 && !after) { if (NO.test(await all(page)) || (await bar(page)).some(b => NO.test(b.text))) after = Date.now() - w.held[0]!.at; else await page.waitForTimeout(250); }
     expect(after, "no message that no answer came: " + (await all(page)).slice(0, 700)).toBeGreaterThan(0); expect(after, "too early").toBeGreaterThan(13_500); expect(after, "too late").toBeLessThan(22_000);
     const f = await field(page, "Name"); expect(await f.inputValue()).toBe("Summer"); expect(await f.isEditable()).toBe(true); expect((await saveButton(page)).off).toBe(false); expect(w.stored()).toBe("Member cover");
@@ -156,24 +157,48 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
   });
 
   // Rows 14 to 17 were added on S0's word ("no feature is dropped"); they aren't rows of the page.
-  const other = async () => { w = await startWorld(width, { other: true }); await byEdit(w); await pick(w.page, "Screens", "Pages"); expect(await all(w.page), "before the change").not.toContain("Harbour"); return w.page; };
+  // 17d8be2389 moved the library into the section picker on the board.
+  const sections = async (page: Page) => {
+    await pick(page, "Screens", "Pages");
+    await page.locator("[data-funnel-col] [data-add-section]:visible").first().click();
+    const list = page.locator(".lg-section-list-menu:visible");
+    await list.waitFor();
+    return list;
+  };
+  const other = async () => {
+    w = await startWorld(width, { other: true });
+    await byEdit(w);
+    const list = await sections(w.page);
+    expect(await list.innerText(), "before the change").not.toContain("Harbour");
+    await w.page.keyboard.press("Escape");
+    await list.waitFor({ state: "hidden" });
+    return w.page;
+  };
   const choose = async (page: Page) => { await pick(page, "Screens", "Name"); await (await field(page, "Activity")).selectOption(OTHER); };
   const activity = () => String((w.kit.database.prepare("SELECT activity AS a FROM leadgen_quotes").get() as { a: string }).a);
 
   it(`T117.2 row 14 (added) ${width} a new Activity saved on top: Pages offers its sections without a reload`, T, async () => {
     const page = await other(); let loads = 0; page.on("load", () => loads++);
     await choose(page); await onTop(page, "Save"); await expect.poll(activity, { message: "stored", timeout: 10_000 }).toBe(OTHER); await settle(page);
-    await pick(page, "Screens", "Pages"); await expect.poll(() => all(page), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour"); expect(loads, "no reload").toBe(0);
+    const list = await sections(page); await expect.poll(() => list.innerText(), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour"); expect(loads, "no reload").toBe(0);
   });
 
   /** Types a value under Settings and leaves it unsaved; back come the value and what the fields hold now. */
   const typed = async (page: Page, row: string) => {
     await pick(page, "Screens", "Settings");
-    const boxes = page.locator("input:visible, textarea:visible"), n = await boxes.count(), kinds: string[] = []; let put = -1;
-    for (let i = 0; i < n; i++) { const k = await boxes.nth(i).evaluate((e: any) => [e.type, e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.placeholder, e.readOnly || e.disabled ? "locked" : "", e.value].join("/")); kinds.push(k); if (put < 0 && /^(text|textarea|number|url)\//.test(k) && !/search|locked/i.test(k)) put = i; }
-    say(`${row} ${width}`, kinds); expect(put, "a value to type under Settings: " + JSON.stringify(kinds)).toBeGreaterThanOrEqual(0);
-    const value = /^number/.test(kinds[put]!) ? "7" : "Kept words"; await boxes.nth(put).fill(value);
-    return { value, values: () => boxes.evaluateAll((L: any[]) => L.map(e => e.value)) as Promise<string[]> };
+    // T133 keeps the lander fields inside Opening lander, also after reload.
+    const headline = async () => {
+      const fold = page.locator("[data-funnel-settings]:visible [data-fs-fold=lander]");
+      await fold.waitFor();
+      if (await fold.getAttribute("open") === null) await fold.locator("summary").click();
+      const box = fold.locator("#lg-lander-headline");
+      await box.waitFor();
+      return box;
+    };
+    const value = "Kept words", box = await headline();
+    expect(await box.isEditable(), row + " editable Settings headline").toBe(true);
+    await box.fill(value);
+    return { value, values: async () => [await (await headline()).inputValue()] };
   };
   const SAVE_FIRST = "Activity saved. Save Settings to see its sections.", RELOAD = "Activity saved. Reload to see its sections.";
   const lines = async (page: Page, line: string) => (await page.evaluate("T117.words()") as string[]).filter(t => t === line).length;
@@ -197,7 +222,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     expect(await lines(page, SAVE_FIRST), "the line after the Save: " + (await all(page)).slice(0, 900)).toBe(1);
     await pick(page, "Screens", "Settings"); expect(await values(), "the typed value after the Save").toContain(value);
     await ownSave(page, value, "row 15");
-    await pick(page, "Screens", "Pages"); await expect.poll(() => all(page), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour"); expect(loads, "no reload").toBe(0);
+    const list = await sections(page); await expect.poll(() => list.innerText(), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour"); expect(loads, "no reload").toBe(0);
     await page.reload(); await settle(page); await pick(page, "Screens", "Settings"); expect(await values(), "stored, after a reload").toContain(value);
   });
 
@@ -228,7 +253,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
       }
       await pick(page, "Look"); await pick(page, "Screens");
     }
-    await pick(page, "Screens", "Pages"); await expect.poll(() => all(page), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour"); expect(loads, "still no reload").toBe(0);
+    const list = await sections(page); await expect.poll(() => list.innerText(), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour"); expect(loads, "still no reload").toBe(0);
     if (early) { await page.reload(); await settle(page); await pick(page, "Screens", "Settings"); expect(await early.values(), "stored, after a reload").toContain(early.value); }
   });
 

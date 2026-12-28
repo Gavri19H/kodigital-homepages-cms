@@ -2,7 +2,8 @@
 // each check. One case per screen and width: it sets up a funnel of its own, opens the screen, takes its picture and measures all rules there.
 import { describe, expect, it } from "vitest";
 import type { Page } from "playwright";
-import { breakIt, judge, labels, noteBreak, twice, type Region } from "./helpers/cms-design";
+import { judge } from "./helpers/dyn-data-design";
+import { breakIt, labels, noteBreak, twice, type Region } from "./helpers/cms-design";
 import { EDITOR } from "./helpers/t02-nothing-lost";
 import { inPlace, js, keep, look, openStart, refusedSettings, shoot, until, W60, type Arrow, type Place, type Setup } from "./helpers/dyn-t227-page";
 

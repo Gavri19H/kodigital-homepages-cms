@@ -1,3 +1,4 @@
+import { openParents } from "./helpers/part-style";
 import { chromium, type Page } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
 import admin from "../src/admin/router";
@@ -19,7 +20,8 @@ async function fixture(withLook = true) {
   await markNewerEngine(db, FUNNEL);
   const frame = {
     version: 1, template: "centered", section_slot: { card: "card", max_width_px: 436 },
-    background: { role: "surface_wash", style: "flat" },
+    // 837190d97 maps an explicit flat style to frame_background.place.variant.
+    background: { role: "surface_wash" },
   };
   const saved = await call(db, "PUT", framePath, { frame_config_json: frame });
   expect(saved.status, JSON.stringify(saved.json)).toBe(200);
@@ -75,19 +77,17 @@ async function chooseNone(withLook = true) {
   expect((await editor.goto(url))?.status()).toBe(200);
   const card = await templateCard(editor);
   expect(await card.inputValue()).toBe("card");
-  await card.selectOption({ label: "None" });
+  await editor.locator('[data-el-bar][aria-label="Question card"]').getByRole("button", { name: "None", exact: true }).click();
   expect(await card.inputValue()).toBe("bare");
   return { db, editor };
 }
 
 async function phoneMargin(editor: Page) {
-  await editor.locator('[data-template-view="settings"]').click();
-  await editor.locator('[data-insp-screen="theme-frame"]').click();
-  const area = editor.locator('[data-insp-group="theme-frame/background/content-area"]');
-  if (!(await area.evaluate(node => node.hasAttribute("open")))) await area.locator("summary").click();
-  // The host renders disabled fields while it fetches the saved record on reload.
-  return area.getByRole("spinbutton", { name: "Side margin on phones", exact: true })
-    .and(editor.locator("input:enabled"));
+  // T125 moved both frame fields to the same Layout element.
+  await templateCard(editor);
+  const margin = editor.locator('[data-tplbox-panel="background"] input[data-frame-key="mobile.side_margin_px"]');
+  await openParents(margin);
+  return margin;
 }
 
 async function smallBodyText(editor: Page) {

@@ -3527,7 +3527,8 @@ async function retryTimerRemoval(lake:Lake) {
     const writes=page.sent.filter(r=>r.path===path && r.method==="PATCH");
     check(sequence.join()==="write,write,write,write" && requests[3]?.body.continue_timing===null &&
       requests[3].guard===revision && writes.length===2 && writes.every(w=>w.status===200) && timer()===null && !issues.length,
-      "Saved. requires a second explicit timer reset and no timer in storage",{sequence,requests,writes,timer:timer(),issues});
+      "Saved. requires a second explicit timer reset and no timer in storage",{timer:timer(),issues,guardMatches:requests[3]?.guard===revision,
+        reset:requests[3]?.body.continue_timing,statuses:writes.map(w=>w.status),sequence,revision,requests,writes});
   } finally { await page.context().close(); }
 }
 

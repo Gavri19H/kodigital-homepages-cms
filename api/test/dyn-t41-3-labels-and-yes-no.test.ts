@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { png } from "./helpers/media-browser";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, files, go_on, openPart, openStage, option, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
+import { option } from "./helpers/t41-controls";
+import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, files, go_on, openPart, openStage, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
 
 const T = 170_000, PIC = "part-picture-answers/style", YN = "part-yes-no";
 let s: Stage;
