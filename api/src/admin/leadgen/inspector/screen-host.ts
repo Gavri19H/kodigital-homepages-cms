@@ -188,6 +188,10 @@ export function screenHostScript(inStudio: boolean): string {
     if (values() !== saidAt) { status.hidden = true; saidAt = null; }
   }
   if (inspector.on) inspector.on('changes', changedSince);
+  // The look's settings say it in one line, never in the server's words.
+  inspector.lookRefused = function (failure) {
+    return failure.status === 422 && ['theme', 'funnel-theme', 'frame', 'quote-area:progress'].indexOf(failure.owner) !== -1;
+  };
   inspector.hostSave = function () {
     if (status) status.hidden = true;
     var tab = document.querySelector('.lg-qtab.active'); // the funnel editor: its message belongs to this tab
@@ -210,8 +214,9 @@ export function screenHostScript(inStudio: boolean): string {
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
                 return 'Choose 1 to 365 whole days.';
               }
+              if (tab && inspector.lookRefused(failure)) return 'Not saved. Try again.';
               return 'Could not save: ' + failure.message;
-            }).join(' ')
+            }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' ')
           : running ? 'Saving…'
           : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';

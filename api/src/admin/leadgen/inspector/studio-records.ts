@@ -1332,7 +1332,7 @@ export function studioRecordsScript(): string {
         if (!kept.length || !shared.length) return write(record, paths);
         return Promise.resolve(write(record, shared)).then(function () {
           return Promise.resolve(write(record, kept)).catch(function (error) {
-            var half = new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
+            var half = new Error('The shared theme is saved. The settings of this funnel only are not saved' + (quoteEditor && error.status === 422 ? '. Try again.' : ': ' + error.message));
             half.unconfirmed = error.unconfirmed;
             half.stored = { record: record, paths: shared };
             throw half;

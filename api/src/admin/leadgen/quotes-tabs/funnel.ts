@@ -6004,7 +6004,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           }
           return true;
         });
-        if (errors.length) throw new Error(errors.map(function (failure) { return failure.message; }).join(' '));
+        if (errors.length) throw new Error(errors.map(function (failure) { return inspector.lookRefused && inspector.lookRefused(failure) ? 'Not saved. Try again.' : failure.message; }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
         if (themeConflict || (report.saved || []).some(function (owner) { return owner === 'theme' || owner === 'funnel-theme'; })) renewFrame = true;
         checkTarget();
       });
@@ -6027,7 +6027,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           if (reply.status === 412 && headers) return { ok: false, status: 412, body: saved };
           if (!reply.ok) {
             if (/\\/theme$/.test(url)) {
-              refusedTheme = refusalText(saved) || (reply.status < 500 && saved && saved.error) || NOT_SAVED;
+              refusedTheme = refusalText(saved) || (reply.status < 500 && saved && saved.error) || 'Not saved. Try again.';
               var refusal = new Error(refusedTheme);
               refusal.status = reply.status;
               throw refusal;

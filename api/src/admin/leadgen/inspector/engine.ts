@@ -2216,7 +2216,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           return saveOwner(name, note, report);
         }).catch(function (error) {
           if (error && error.unconfirmed) report.unconfirmed = true;
-          report.failed.push({ owner: name, message: String(error && error.message || error) });
+          report.failed.push({ owner: name, message: String(error && error.message || error), status: error && error.status });
         }).then(function () { waiting = waiting.filter(function (item) { return item.name !== name || turns.indexOf(item) === -1; }); });
       });
       return next.then(function () {

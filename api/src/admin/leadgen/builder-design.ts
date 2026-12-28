@@ -1297,6 +1297,20 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-insp-host-status]:has([data-l11-refused]){margin:0!important;padding:0}
 @media(max-width:640px){[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{order:3;flex:1 0 100%}}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status][data-l11-refused]{order:0;flex:0 1 auto;margin:0!important;padding:0}
+/* Funnel connections and Event plan fill what the bar and its line leave of the window: the list or the table scrolls, Save stays whole. */
+[data-builder] #lg-quote-editor:has(>[data-panel=dyn-connectors].active){display:flex;flex-direction:column;height:100dvh;
+  &>*{flex-shrink:0}
+  &>.lg-qpanel.active{display:flex;flex-direction:column;flex-shrink:1;min-height:0;
+    &>*,& .l11-rows>*,& .event-plan>*{flex-shrink:0}
+    &>.l11-rows{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
+    & .l11-rows>[data-l11-list]{flex-shrink:1;min-height:0;overflow:auto}
+    &[data-fo-hosting=scr-event-plan]{
+      & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
+      & .event-plan>.table-wrapper{flex-shrink:1}
+      &>.l11-rows{flex-shrink:0}
+    }
+  }
+}
 /* On a phone Save settings keeps its place and its refusal stands under it. */
 @media(max-width:640px){
   /* Keep the normal 82px header and 12px bottom clearance. Only the

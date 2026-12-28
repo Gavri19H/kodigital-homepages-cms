@@ -1689,7 +1689,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
-          return presetRecordOrAbort(current.theme_id).then(${v2 ? "function (item) { return ownOverPreset(item, getRes.body.own, " : ""}function (rec) {
+          return presetRecordOrAbort(current.theme_id).then(function (rec) {
             var drops = presetCopyDrops(rec);
             if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"}; }
             ${v2 ? "asked = drops.join();\n            " : ""}ownsThemeCopy = true;
@@ -1698,7 +1698,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
               if (!ok) { throw themeCopyCancelled(); }
               return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"};
             });
-          })${v2 ? "; });" : ".then(inlineThemeFromPreset);"}
+          })${v2 ? "" : ".then(inlineThemeFromPreset)"};
         }
         var inline = {};
         var k;
