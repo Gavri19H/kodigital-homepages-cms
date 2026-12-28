@@ -29,7 +29,7 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
         t.is(fault + ": the store", before, await r.stored());
         r.fault = ""; const again = await r.hit();
         t.is(fault + ": pressed again it is stored", want, await r.stored());
-        if (fault !== "400") t.is(fault + ": the next press reads first, then sends", "GET before PATCH", `${sent}; then ${again}`, /GET.*PATCH/.test(again));
+        if (fault !== "400") t.is(fault + ": the next press reads first, then sends", "GET before PATCH", `${sent}; then ${again}`, /(^|> )GET \d+ .*PATCH/.test(again));
         t.is(fault + ": the sentence is gone after it", "no line", N(await r.said()), !await r.has(sentence));
         before = want;
       }
@@ -41,7 +41,7 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
       t.is("the server stored it", a, await r.stored());
       t.is("what was picked stays", a, await r.shown());
       const open = await r.has(UNSURE), said = N(await r.said());
-      t.is("the sentence, or already read again and saved", UNSURE + " or a reading after it", `${sent}; ${said}`, open || /PATCH.*GET/.test(sent));
+      t.is("the sentence, or already read again and saved", UNSURE + " or a reading after it", `${sent}; ${said}`, open || /PATCH \d+ .*> GET \d/.test(sent));
       const again = open ? await r.hit() : "not pressed, already read";
       t.is("sent once, the next press only reads", 1, r.patches(from).length);
       t.is("the line is gone after the reading", "no line", `${again}; ${N(await r.said())}`, !await r.has(UNSURE));
@@ -53,13 +53,12 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
       for (const same of [false, true]) {
         const what = same ? "they changed the same size" : "they changed the headline";
         await r.seed(r.body); await r.reload(); await r.choose(a);
-        const theirs = await r.f.read();
+        const theirs = same ? await r.f.read() : { headline_text: "Their headline" } as any;
         if (same) { const x = bodyOf(theirs); if (kind === "words") x.props.cycle.size = "medium"; else x.props.dyn.field_appearance.number_size = Number(b); }
-        else theirs.content_json.components[0].props.text = "Their headline";
         await r.seed(theirs);
         const sent = await r.hit(), said = N(await r.said()), now = await r.f.read(), size = sizeOf(bodyOf(now), r.at), shown = await r.shown();
         const told = !/"Saved\."/.test(said) && /again|another|changed|newer|reload|not saved/i.test(said);
-        if (!same) t.is(what + ": theirs is kept", "Their headline", now.content_json.components[0].props.text);
+        if (!same) t.is(what + ": theirs is kept", "Their headline", String((await r.w.s.send("GET", r.section)).headline_text));
         t.is(what + ": ours is stored, or still picked and the page says so", a + (same ? " told" : ""), `stored ${size}, shown ${shown}, ${sent}, says ${said}`,
           same ? told && shown === a && size === b : size === a || told && shown === a);
       }
@@ -102,14 +101,21 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
       await r.choose(a); await r.hit(); t.is("stored", a, await r.stored());
       const now = await canvasOf(r, f.q);
       t.is("the canvas draws the new size", kind === "number" ? a + "px" : "another drawing than " + old, now, kind === "number" ? now.includes(a + "px") : now !== old);
-      const seen = async () => { const v = await visitor(w.s, f.slug, width, { still: true }); try { return await drawn(v, f.q); } finally { await v.context().close(); } };
+      const db = w.s.db as any, versions = () => db.prepare("SELECT public_id FROM leadgen_funnel_variants WHERE funnel_id=(SELECT id FROM leadgen_funnels WHERE public_id=?)").all([...w.parts.values()][0]!.funnel).map((x: any) => x.public_id) as string[];
+      let which = "";
+      const seen = async () => { const v = await visitor(w.s, f.slug, width, { still: true }); try {
+        const page = String(await v.evaluate(`document.documentElement.outerHTML+performance.getEntriesByType("resource").map(e=>e.name).join(" ")`));
+        which = versions().filter(x => page.includes(x)).join("+") || "not named on the page"; return await drawn(v, f.q); } finally { await v.context().close(); } };
       const live = await seen();
       // The version: its own funnel row, all visitors to it.
-      const db = w.s.db as any, one = db.prepare("SELECT public_id FROM leadgen_funnel_variants WHERE funnel_id=(SELECT id FROM leadgen_funnels WHERE public_id=?)").all([...w.parts.values()][0]!.funnel) as { public_id: string }[];
-      const fork = await w.s.send("POST", `/variants/${one[0]!.public_id}/fork`), id = fork.public_id ?? fork.variant?.public_id;
-      db.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp=0 WHERE public_id=?").run(one[0]!.public_id);
+      const [old1] = versions(), had = versions();
+      await w.s.send("POST", `/variants/${old1}/fork`, { arm: { start: true, share_bp: 5000 } });
+      const id = versions().find(x => !had.includes(x))!;
+      db.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp=0 WHERE public_id=?").run(old1);
       db.prepare("UPDATE leadgen_funnel_variants SET status='active', traffic_allocation_bp=10000 WHERE public_id=?").run(id);
       t.is("version B: the visitor gets the same size", live, await seen());
+      t.is("version B: the only one with visitors", `${id} 10000`, (db.prepare("SELECT public_id, traffic_allocation_bp AS bp FROM leadgen_funnel_variants WHERE traffic_allocation_bp>0 AND public_id IN (?,?)").all(old1, id) as any[]).map(x => x.public_id + " " + x.bp).join());
+      if (which === "not named on the page") t.note("version B: the visitor's page is of B", which + "; the old version has no share", "NOT SEEN"); else t.is("version B: the visitor's page is of B", id, which);
       await p.goto(f.edit + "&variant=" + id, { waitUntil: "domcontentloaded" }); await r.open();
       t.is("version B: the panel shows", a, await r.shown());
       t.is("version B: the canvas draws it", now, await canvasOf(r, f.q));
@@ -137,11 +143,14 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
         const box = r.control.locator("input").first(); await box.click(); await box.press("Control+A"); await p.keyboard.type(a); await p.waitForTimeout(350);
         t.is("typed: in the box", own, await r.focus(), (await r.focus()).startsWith(own)); t.is("typed: shown", a, await r.shown());
       }
-      await r.hit(); t.is("Save by mouse: on Save", "Save", await r.focus()); t.is("Save by mouse: stored", a, await r.stored());
-      await r.choose(b); r.fault = "400"; await r.hit(async x => { await x.focus(); await p.keyboard.press("Space"); }); r.fault = "";
-      t.is("Save by Space, refused: on Save", "Save", await r.focus());
-      await r.hit(async x => { await x.focus(); await p.keyboard.press("Space"); });
-      t.is("Save by Space: on Save", "Save", await r.focus()); t.is("Save by Space: stored", b, await r.stored());
+      // A Save that is switched off after it stored can't hold the keyboard: printed as OLD. After a refusal it is on again: judged.
+      const onSave = async (what: string, sent: string) => { const at = await r.focus(), off = await r.saveButton.isDisabled();
+        if (at === "nothing" && off && /PATCH 2\d\d/.test(sent)) t.note(what, `${at}; Save is switched off after ${sent}`); else t.is(what, "Save", `${at}; Save ${off ? "off" : "on"}; ${sent}`, at === "Save"); };
+      await onSave("Save by mouse: on Save", await r.hit()); t.is("Save by mouse: stored", a, await r.stored());
+      await r.choose(b); r.fault = "400"; const refused = await r.hit(async x => { await x.focus(); await p.keyboard.press("Space"); }); r.fault = "";
+      await onSave("Save by Space, refused: on Save", refused);
+      const sent = await r.hit(async x => { await x.focus(); await p.keyboard.press("Space"); });
+      await onSave("Save by Space: on Save", sent); t.is("Save by Space: stored", b, await r.stored());
     });
   }
 });

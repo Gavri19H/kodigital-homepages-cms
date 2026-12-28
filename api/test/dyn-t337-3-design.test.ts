@@ -78,6 +78,7 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
   await p.locator(panel+' [data-insp-tab-btn="Content"]').filter({visible:true}).click();
   await js(p,`(()=>{${PAGE}for(const e of root.querySelectorAll("details"))e.open=false})()`);
   await toPanel(p);
+  // Eleven rules: nine are broken below. Clear is a person's judgement; Funnel editor (its five tabs) is another page, not this one.
   const where = `${screen} ${width}`, put = (html: string) => `document.querySelector("${panel}").insertAdjacentHTML("afterbegin",${N(`<div id="f226d">${html}</div>`)})`, gone = `document.querySelector("#f226d")?.remove()`;
   for (const [rule, what, html] of [["Side panel", "a tab too many", '<div data-insp-tab-btn role="tab">Surplus</div>'], ["Look", "words in magenta", '<div style="color:#ff00ff!important">Ink</div>'],
     ["Words", "a label of six words", "<label>Choose when this part starts here</label>"], ["Controls", "a slider of the browser", '<input type="range" style="display:block!important">'],
@@ -96,11 +97,12 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
     `(()=>{${doc}d.querySelector("#f226c")?.remove()})()`, () => canvasCheck(p, picked));
 }
 
-const headline = (w: World, edit: string) => JSON.parse(String((w.s.db.prepare("SELECT content_json AS j FROM leadgen_sections WHERE public_id=?").get(edit.split("/sections/")[1]!.split("/")[0]!) as { j: string }).j)).components[0].props.text as string;
+/** The first part takes its words from the section (bind: section_headline). */
+const headline = async (w: World, edit: string) => { const said = (await w.s.send("GET", "/sections/" + edit.split("/sections/")[1]!.split("/")[0]!)).headline_text as string; if (!said) throw Error("the section has no headline_text"); return said; };
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   const row = (screen: string, entry: string, body: (p: Ed, q: string, errors: string[]) => Promise<void>) => it(`Design ${screen} ${width}`, async () => {
     const errors: string[] = []; let w: World | undefined, p: Ed | undefined;
-    try { w = await world([entry], width === 390); const one = w.parts.get(entry)!; head = headline(w, one.edit); p = await openEditor(w.s, one, width); await body(p, one.q, errors); }
+    try { w = await world([entry], width === 390); const one = w.parts.get(entry)!; head = await headline(w, one.edit); p = await openEditor(w.s, one, width); await body(p, one.q, errors); }
     catch (e) { errors.push(String(e).split("\n")[0]! + (p ? " | the panel: " + await words(p) : "")); const dir = picsDir(); if (p && dir) await p.screenshot({ path: `${dir}/stopped-${screen}-${width}.png` }).catch(() => {}); }
     finally { await w?.close(); }
     if (errors.length) throw new Error(errors.join("\n"));
