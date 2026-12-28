@@ -84,9 +84,10 @@ export function linkFaults(t: Top, quote: string): string[] {
 
 /* ---------- the design ---------- */
 const ROOT = "[data-t290]", OPERATOR = "[data-frr-row] td:nth-child(2)";
-/** One measurement for the three screens and for every planted fault: what is wrong on the page's own part. */
+/** The columns of the list are no part of this order (T285), so `tables` stays off.
+ *  One measurement for the three screens and for every planted fault: what is wrong on the page's own part. */
 export async function measure(p: Page, state: State): Promise<Finding[]> {
-  const names = state === "offer-rules" ? [...NAMES, "Rules"] : NAMES, t = await read(p, names), out = await judge(p, { root: ROOT, content: OPERATOR, tables: true });
+  const names = state === "offer-rules" ? [...NAMES, "Rules"] : NAMES, t = await read(p, names), out = await judge(p, { root: ROOT, content: OPERATOR });
   out.push(...nameFaults(t).map(says => ({ rule: says.startsWith("the name") && !/ 0 times/.test(says) ? "One place" : says.startsWith("the name") ? "Words" : / lines$/.test(says) ? "Phone and computer" : "Layout", says })));
   out.push(...await p.evaluate(`(() => { ${SEE} const out = [], say = (rule, says) => out.push({ rule, says }), names = ${N(names)}, state = ${N(state)}, els = names.map(n => [n, nameOf(n)]);
     const order = els.filter(([, e]) => e).map(([n, e]) => [n, rect(e).top]).sort((a, b) => a[1] - b[1]).map(x => x[0]); if (order.join() !== names.join()) say("Layout", "from top to bottom " + JSON.stringify(order) + " instead of " + JSON.stringify(names));
@@ -116,7 +117,7 @@ export async function measure(p: Page, state: State): Promise<Finding[]> {
 export const older = (f: Finding) => f.says.startsWith("OLDER ") || (f.rule === "Look" && /1B3A5C|27, 58, 92/i.test(f.says) && /Open Funnel settings|Funnel tools/.test(f.says));
 /** Head, tabs and the bar on top: seen by the shared measurement outside the page's own part; written down only. */
 export async function outside(p: Page, mine: Finding[]): Promise<Finding[]> {
-  const known = new Set(mine.map(f => f.rule + f.says)); return (await judge(p, { root: ".lg-insp-host", content: OPERATOR + `, .builder-head b`, tables: true })).filter(f => !known.has(f.rule + f.says));
+  const known = new Set(mine.map(f => f.rule + f.says)); return (await judge(p, { root: ".lg-insp-host", content: OPERATOR + `, .builder-head b` })).filter(f => !known.has(f.rule + f.says));
 }
 
 // RULES, Rule and fresh: copied unchanged from dyn-t275-design.ts of 3d3675068; the rest of that file needs a page of offers.

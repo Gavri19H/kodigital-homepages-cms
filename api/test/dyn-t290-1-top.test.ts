@@ -42,7 +42,7 @@ const ways = (width: number) => trial("row-2", width, "offer-rules", async (h, q
     await link.click(); const status = await answer; await p.waitForLoadState("domcontentloaded"); await rest(h, 4000); const now = new URL(p.url());
     tell(`T290 | row-2 | ${width} | ${words} | ${status} ${now.pathname}${now.search}`);
     if (status !== 200 || now.pathname !== want.pathname || i === 0 && !now.pathname.includes(quote) || i === 1 && !now.search.includes(quote)) wrong.push(`${words} opens ${status} ${now.pathname}${now.search} instead of ${href}`);
-    if (i === 1 && !await until(p, () => p.locator("#lg-frr-quote").filter({ visible: true }).count(), n => n === 1, 5000)) wrong.push("Funnel rules shows no list Quote");
+    if (i === 1 && !await until(p, () => p.getByText(LIST[0]!.name, { exact: true }).filter({ visible: true }).count(), n => n === 1, 5000)) wrong.push("Funnel rules doesn't show the rule Winter");
     if (i === 0 && !await until(p, () => p.getByText("Fresh start").filter({ visible: true }).count(), n => n > 0, 5000)) wrong.push("the funnel's page doesn't show the funnel");
   };
   await follow(SETTINGS, 0); await p.goBack(); await p.locator("#lg-frr-quote").filter({ visible: true }).waitFor(); await rest(h, 4000);
