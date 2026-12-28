@@ -87,15 +87,15 @@ function bindHighlight(host: HTMLElement, props: Props, count?: CountUp) {
   let frame: number | undefined;
 
   function drawNumbers() {
-    for (const slot of slots) {
-      let value = slot.original;
-      if (progress < 1 && slot.tokens.length) {
-        // Both range ends share one clock. A formatted end can itself contain several numbers.
-        value = count?.in_turn ? countUpInTurn([slot], from, progress, count.speed)[0]!
-          : countUpText(slot.original, slot.tokens, from, progress, count?.speed);
-      }
+    // Both range ends share one clock. A formatted end can itself contain several numbers.
+    // One after another, the ends form one chain, as the numbers of a Text do.
+    const inTurn = progress < 1 && count?.in_turn ? countUpInTurn(slots, from, progress, count.speed) : undefined;
+    slots.forEach((slot, index) => {
+      const value = inTurn ? inTurn[index]!
+        : progress < 1 && slot.tokens.length ? countUpText(slot.original, slot.tokens, from, progress, count?.speed)
+        : slot.original;
       if (slot.element.textContent !== value) slot.element.textContent = value;
-    }
+    });
   }
 
   function refresh(answers: Record<string, unknown>) {
