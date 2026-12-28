@@ -9123,7 +9123,8 @@ ${inspector ? `    if (winnerText !== null && strip) {
   function removeNode(qid) {
     var ref = findRef(qid);
     if (!ref) { return false; }
-    ref.list.splice(ref.index, 1);
+    ref.list.splice(ref.index, 1);${inspector ? `
+    dissolveIfRemainder(ref.list, nodeRowId(ref.node));` : ""}
     if (selectedQuestionId === qid) { selectedQuestionId = null; }
     afterModelChange();
     return true;

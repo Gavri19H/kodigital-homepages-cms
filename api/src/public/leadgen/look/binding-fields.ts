@@ -38,7 +38,7 @@ export function siblingsAt(content: unknown, path: readonly number[]): Member[] 
   return Array.isArray(list) ? list : [];
 }
 
-/** Studio edits the shared id while leaving the opened slot values in place. Only stored runs read both. */
+/** Studio edits a shared id. Stored runs can also use outgoing slot joins. */
 export function placementRun(list: Member[], index: number, editor = false) {
   const choice = (i: number) => !editor && list[i]?.look?.slot?.[ROW];
   const joins = (i: number) => {
