@@ -147,7 +147,7 @@ export function askWords(v: View, want: string[]): Finding[] {
   const fixed = want.filter(x => x !== LINE9 && x !== LINE10), have = L.filter(x => want.includes(x)); if (fixed.every(x => L.includes(x)) && N(have.slice(0, fixed.length)) !== N(fixed)) f("Words", `the lines stand in the order ${N(have)}`);
   if (/old finding|opening lander/i.test([v.title?.words, ...L].join(" "))) f("Words", "‘Old finding’ or the finding that isn't about this change is in the question");
   if (v.card.cards !== 1) f("One place", `Publish anyway stands ${v.card.cards} times`);
-  for (const x of v.rest) f(x === FAINT ? "One place" : "Words", `beside the question stands ${N(x)}`);
+  for (const x of new Set(v.rest)) f(x === FAINT ? "One place" : "Words", `beside the question stands ${N(x)}, ${count(v.rest, x)} times`);
   const B = v.buttons.map(b => b.words); if (N(B) !== N(["Cancel", "Publish anyway"])) f("Controls", `the buttons from left to right are ${N(B)} instead of Cancel, Publish anyway`);
   if (v.tab && v.tab !== "Live funnel") f("Clear", `the question stands under the tab ${v.tab}`);
   return out;
@@ -249,8 +249,10 @@ export function noteRed(rule: string, screen: string, width: number, what: strin
 export async function plantAll(t: Trial, screen: string, faults: Fault[], look: (v: View) => Finding[]): Promise<void> {
   const p = t.r.page, clean = look(await view(t)); if (clean.length) print(t, screen, `the page isn't right by itself (${clean.length} findings), the faults are planted all the same`);
   for (const [rule, what, code] of faults) {
-    let red: Finding | undefined, broke = "";
-    try { await view(t); await run(p, `{ ${HANDS} ${code}; } return true;`); await settle(p); red = look(await view(t)).find(f => f.rule === rule && !clean.some(c => c.rule === rule && c.says === f.says)); } catch (e) { broke = String(e).split("\n")[0]!.slice(0, 200); }
+    let red: Finding | undefined, broke = ""; const ORDER = /^the buttons from left to right/;
+    try { await view(t); await run(p, `{ ${HANDS} ${code}; } return true;`); await settle(p); const now = look(await view(t)); red = now.find(f => f.rule === rule && !clean.some(c => c.rule === rule && c.says === f.says));
+      // Where they stand the wrong way round already (the version before), changing them over makes them right: the measure must see that.
+      const wrong = clean.find(c => ORDER.test(c.says)); if (what === "the buttons changed over" && wrong) red = now.some(f => ORDER.test(f.says)) ? undefined : { rule, says: `${wrong.says} (so the page had it; changed over, the finding was gone)` }; } catch (e) { broke = String(e).split("\n")[0]!.slice(0, 200); }
     await run(p, "return undo()").catch(e => { broke += " undo: " + String(e).slice(0, 120); }); await settle(p);
     if (red) { noteRed(rule, screen, t.width, what, red.says); print(t, `${screen}, planted: ${what}`, `${rule} | red: ${red.says}`.slice(0, 300)); }
     else { t.faults.push(`${rule} ${screen} ${t.width} doesn't see: ${what}${broke && "; " + broke}`); print(t, `${screen}, planted: ${what}`, `${rule} | NOT SEEN ${broke}`); }
