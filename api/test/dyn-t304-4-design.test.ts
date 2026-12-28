@@ -49,10 +49,10 @@ for (const width of WIDTHS) {
     await drag(w, 0, 60); await openText(w); const h = await row(p, "Minimum height"), d = await drawn(p); expect(one(h)).toBe(""); expect(h.picked).toBe("px"); expect(Math.abs(Number(h.box) - d.height), `the box says ${h.box}, drawn ${d.height}`).toBeLessThanOrEqual(1.5);
     expect(await save(w)).toBe(200); await reload(w); expect(says(await row(p, "Minimum height"))).toBe(says(h));
   }));
-  it(`T304 design at ${width}: the six rows, nothing set and set, refused, for the computer`, SLOW, () => inWorld(width, {}, [text("p_set", "This text has values of its own", SET)], async (w, p) => {
+  it(`T304 design at ${width}: the six rows, nothing set and set, refused, for the computer`, { timeout: 280_000 }, () => inWorld(width, {}, [text("p_set", "This text has values of its own", SET)], async (w, p) => {
     const saw: string[] = []; saw.push(...await faults(p), ...await judged(p, "nothing set")); await show(p); await picture(p, "panel-text"); const named: string[] = []; for (const name of SIX) { const r = await row(p, name); named.push(...r.spoken.filter(s => !s.includes(name)).map(s => `${name} is read aloud as ‘${s}’`)); if (new Set(r.spoken).size !== r.spoken.length) named.push(`${name}: one name twice aloud: ${r.spoken.join(", ")}`); }
     expect(await rings(p), "rows reached by Tab").toEqual([...SIX]);
-    await openText(w, "p_set"); saw.push(...await faults(p), ...await judged(p, "set")); await show(p); await picture(p, "panel-text-set");
+    await openText(w, "p_set"); saw.push(...await faults(p), ...await judged(p, "set")); await show(p); await picture(p, "panel-text-set"); await js(p, `T304.named("Font")[0].scrollIntoView({ block: "start" }); if (innerWidth < 900) scrollBy(0, -110);`); await picture(p, "states/state-heights");
     for (const name of SIX) await place(p, name, "computer"); saw.push(...await faults(p)); await show(p); await picture(p, "states/state-computer"); for (const name of SIX) await place(p, name, "phone");
     await pick(p, "Size", "px"); await type(p, "Size", "5"); await p.locator("#lg-section-save").click(); await p.waitForTimeout(1200); const r = await row(p, "Size"); await show(p); await picture(p, "states/state-refused"); if (!r.refused) saw.push("no red words under ‘Size’ after 5 px"); saw.push(...await faults(p, ["Size"]), ...(await judged(p, "refused")).filter(s => s.startsWith("Size")));
     expect([...new Set(saw), ...named]).toEqual([]);
@@ -64,7 +64,7 @@ it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own re
   const segment = async (p: Page, word: string) => el(await js<string>(p, `T304.segmentOf("Size", ${JSON.stringify(word)})`));
   await inWorld(1280, {}, NEIGHBOURS, async (w, p) => {
     const all = () => faults(p); await pick(p, "Size", "Small"); const bar = el((await row(p, "Size")).all.find(c => c.kind === "bar")!.id), medium = await segment(p, "Medium"), NAVY = "color:rgb(255,255,255)!important;background:rgb(27,58,92)!important;", PALE = "color:rgb(107,116,134)!important;background:rgb(255,255,255)!important;";
-    out(await plant(p, "One place", "a second control in the row Size", all, `(e => { const c = e.cloneNode(true); c.setAttribute("data-t304-plant", ""); c.removeAttribute("id"); for (const x of [c, ...c.querySelectorAll("*")]) x.removeAttribute("data-t304-at"); e.after(c); })(${bar})`, off));
+    out(await plant(p, "One place", "a second control in the row Size", all, `(e => { const c = document.createElement("div"); c.setAttribute("data-t304-plant", ""); for (const word of ["Small", "Large"]) { const b = document.createElement("button"); b.type = "button"; b.textContent = word; c.append(b); } e.after(c); })(${bar})`, off));
     out(await plant(p, "Controls", "two choices marked in the bar Size", all, put(medium, NAVY), back(medium)));
     out(await plant(p, "Minimal", "the box in sight while a word is picked", all, `(e => { const c = document.createElement("input"); c.type = "number"; c.value = "20"; c.style.cssText = "display:block;width:55px;height:22px"; c.setAttribute("data-t304-plant", ""); e.after(c); })(${bar})`, off));
     out(await plant(p, "Layout", "the row Weight 40 px off", all, `T304.mark("Weight"); ${put(`document.querySelector('[data-t304-row="Weight"]')`, "position:relative;left:40px;")}`, back(`document.querySelector("[data-t304-old]")`)));
