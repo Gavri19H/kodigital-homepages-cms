@@ -13,7 +13,7 @@ export interface Case {
   /** the sample's own setting that `first` took out: one test puts it back */
   sample?: (c: Obj) => void;
   /** an exact number that stands above the words (decision 14): a picked word takes its place */
-  exact?: string;
+  exact?: string[];
 }
 export const at = (o: any, path: string) => path.split(".").reduce((x, k) => x?.[k], o);
 export const put = (o: any, path: string, v: unknown) => {
@@ -32,9 +32,11 @@ const bubble = (c: Obj) => put(c, "props.dyn.slider_look.value_shown", "bubble_o
 // The sample's Yes / No holds its buttons 120 px high by the look of the answers (decision 10).
 const ordinary = (c: Obj) => { delete c.props?.dyn?.choice_look?.card_height; };
 const high = (c: Obj) => put(c, "props.dyn.choice_look.card_height", 120);
-// One tile in a row, so that all four words have room (decision 12); the sample has two.
-const oneInRow = (c: Obj) => put(c, "design_overrides.columns", 1);
-const twoInRow = (c: Obj) => { delete c.design_overrides; };
+// One tile in a row on the computer AND on the phone, and no stored tile width, so that all four words have room (decision 12).
+// The sample has two in a row, two on the phone and tiles held at 160 px: `twoInRow` puts that back.
+const tileWidth = "props.dyn.choice_look.card_width", phoneColumns = "props.dyn.choice_look.phone_cols";
+const oneInRow = (c: Obj) => { put(c, "design_overrides.columns", 1); put(c, phoneColumns, 1); put(c, tileWidth, undefined); };
+const twoInRow = (c: Obj) => { delete c.design_overrides; put(c, phoneColumns, 2); put(c, tileWidth, 160); };
 /** takes a key out, and the groups it leaves empty */
 export const drop = (o: any, path: string) => {
   const keys = path.split(".");
@@ -44,11 +46,15 @@ export const drop = (o: any, path: string) => {
     delete home[k];
   }
 };
+// The sample's exact 22 px of the answers' text (decisions 14 and 15), in both places where a section can hold it.
+const EXACT = ["look.answer_text.text.size", "props.choice_text.size_px"];
+const wordAlone = (c: Obj) => EXACT.forEach(k => drop(c, k));
+const exact22 = (c: Obj) => put(c, "props.choice_text.size_px", 22);
 const circles = (c: Obj) => put(c, "props.dyn.choice_look.look", "list_circles");
 export const CASES: Case[] = [
   { n: "1", part: "addon-offer", label: "Skip size", slug: "skip-size", path: "props.addon_look.skip_size_px" },
   { n: "2", part: "choice", label: "Answer text size", slug: "answer-text-size", path: "props.choice_text.size", words: SML,
-    exact: "look.answer_text.text.size", sample: () => {} },
+    first: wordAlone, exact: EXACT, sample: exact22 },
   { n: "4", part: "choice", label: "Circle size", slug: "circle-size", path: "props.dyn.choice_look.circle_size", first: circles },
   { n: "5", part: "cycle", label: "Size", slug: "size", path: "props.cycle.size", words: SML },
   { n: "6", part: "dropdown", label: "Box text size", slug: "box-text-size", path: "props.dyn.field_appearance.text_size" },
@@ -135,7 +141,7 @@ const number = { "live value font": 50.4, "switch cm font": 16, "switch m font":
 const plainYesNo = { "Yes font": 15, "Yes height": 52, "No font": 15, "No height": 52 };
 export const BEFORE: Record<string, Partial<Record<Place, [Sizes, Sizes]>>> = {
   1: everywhere({ "No thanks font": 16 }),
-  2: { canvas: answers(22), visitor: answers(22) },
+  2: everywhere(answers(15)[0]), // without the sample's exact 22 px; with it: SAMPLE
   4: everywhere({ "circle 1": 22, "circle 2": 22 }),
   5: { canvas: three(14), visitor: three(14) },
   6: everywhere({ "box font": 16 }),
@@ -306,7 +312,7 @@ export class Sized extends SizeRow {
     const now = await this.f.read(), here = "content_json.components.1." + this.c.path, group = here.slice(0, here.lastIndexOf("."));
     const a = new Map(flat(base)), b = new Map(flat(now)), value = b.get(here);
     const other = [...new Set([...a.keys(), ...b.keys()])].filter(k => k !== here && a.get(k) !== b.get(k));
-    const taken = (k: string) => !!this.c.exact && k === "content_json.components.1." + this.c.exact && !b.has(k);
+    const taken = (k: string) => !!this.c.exact?.some(x => k === "content_json.components.1." + x) && !b.has(k);
     const bad = other.filter(k => !taken(k)).filter(k => k.startsWith(group + ".") || /size|_px$/.test(k) || (b.get(k) === value && value !== undefined));
     const list = (x: string[]) => x.slice(0, 6).map(k => `${k.replace("content_json.components.1.", "")} ${a.get(k) ?? "(no key)"} -> ${b.get(k) ?? "(no key)"}`).join(" ; ").slice(0, 500);
     this.tell(what, "the stored section", "nothing else changed", other.length ? list(other) : "nothing else changed", "-", at(now.content_json.components[1], this.c.path),
@@ -453,7 +459,7 @@ export async function savedBefore(r: Sized, half = 0) {
   for (const [i, form] of forms.entries()) {
     const width = i % 2 ? 390 : 1280, body = structuredClone(r.body), part = body.content_json.components[1];
     for (const [k, v] of Object.entries(BESIDE[c.n] ?? {})) put(part, k, v);
-    if (c.exact) drop(part, c.exact);
+    c.exact?.forEach(k => drop(part, k));
     put(part, c.path, form.value); await r.seed(body); base = await r.f.read();
     await r.editorAt(width); await r.reload(); r.expect(form.name);
     const picked = (await readPanel(r)).picked, what = "saved before as " + N(form.value);
@@ -513,4 +519,63 @@ export async function onSample(r: Sized) {
       bad.length ? "not as the start version" : name !== picked ? "the panel shows another choice" : "", v === undefined ? "" : "NOTE: " + why);
   }
   r.done();
+}
+
+/** Decision 15: 22 px stored, then a word picked. The word is drawn at once, Undo brings the 22 back, the Save takes the exact number's key out. */
+export async function overExact(r: Sized) {
+  const { c } = r, v = c.words!.at(-1)!, form = FORMS[c.n]!.at(-1), body = structuredClone(r.body);
+  c.sample!(body.content_json.components[1]); await r.seed(body); await r.reload();
+  const base = await r.f.read(), old = SAMPLE[c.n]!.canvas, word = r.word(v)![1];
+  const exact = async () => { const now = await r.stored(); return c.exact!.map(k => at(now, k)).filter(x => x !== undefined); };
+  /** the canvas and the panel of 1280 against what must stand there now */
+  const stands = async (what: string, wanted: Sizes, name: string) => {
+    r.since = Date.now(); r.ready = m => alike(m, wanted);
+    const now = await r.seen("canvas", 1280) as Drawn, picked = (await readPanel(r)).picked;
+    r.tell(what, "canvas and panel 1280", `${N(wanted)} and picked ${name || "(none)"}`, N(now.m), picked, "-",
+      [alike(now.m, wanted) ? "" : `drawn another size (waited ${now.waited} ms)`, picked === name ? "" : "the panel shows another choice"].filter(Boolean).join("; "));
+  };
+  const first = await exact();
+  r.tell("22 px stored", "stored", "22", "-", "-", first, first.length && first.every(x => x === 22) ? "" : "the exact number is not stored (the test's own fault)");
+  await stands("22 px stored", old, "");
+  await r.pick(v); await stands(`picked ${v} over 22 px`, word, v);
+  await r.p.evaluate("document.activeElement?.blur()"); await r.p.keyboard.press("Control+z"); await settle(r.p); await r.p.waitForTimeout(400);
+  if (!await r.control.count()) await r.open();
+  await stands("Undo before the Save", old, "");
+  await r.pick(v); await stands(`picked ${v} again`, word, v);
+  await r.save();
+  const s = await r.value(), left = await exact(), picked = (await readPanel(r)).picked;
+  r.tell(`${v} over 22 px`, "stored", `${form} and no exact number`, "exact number: " + (left.join() || "(no key)"), picked, s, s !== form ? "the word is not stored" : left.length ? "the exact number is still stored" : "");
+  r.expect(v);
+  r.judge(`${v} over 22 px`, v, { canvas: await r.both("canvas"), visitor: await r.both("visitor") }, picked, s);
+  await r.rest(base, `${v} over 22 px`);
+  await r.reload();
+  const again = (await readPanel(r)).picked;
+  r.tell(`${v} over 22 px, reloaded`, "panel 1280", v, "-", again, await r.value(), again === v ? "" : "after the reload the panel shows another choice");
+  r.done();
+}
+
+/** Case 12, printed only: how much room the row has and what holds the tile, for each word; with the sample's stored tile width, or without. */
+export async function room(r: Sized, held: boolean) {
+  const usual = r.look; let what = "";
+  r.look = async (page, where) => {
+    const now = await usual(page, where), line = await page.evaluate((q: string) => {
+      const w = globalThis as any, d = w.document, px = (e: any) => Math.round(e.getBoundingClientRect().width * 10) / 10;
+      const tile = [...d.querySelectorAll(`[data-question-id="${q}"],[data-lg-dyn-id="${q}"]`)].flatMap((e: any) => [...e.querySelectorAll("[data-lg-choice]")]).find((e: any) => e.getBoundingClientRect().height > 0) as any;
+      const img = tile?.querySelector("img"); if (!img) return "no tile with a picture";
+      const one = (name: string, e: any) => { const c = w.getComputedStyle(e); return `${name} ${px(e)} (width ${c.width}, max ${c.maxWidth}, style "${(e.getAttribute("style") ?? "").replace(/url\([^)]*\)/g, "").slice(0, 120)}")`; };
+      const between: string[] = []; for (let e = img.parentElement; e && e !== tile && between.length < 3; e = e.parentElement) between.push(one("in between", e));
+      const grid = tile.parentElement;
+      return [one("grid", grid) + " columns " + w.getComputedStyle(grid).gridTemplateColumns, one("tile", tile), ...between, one("picture", img)].join("; ");
+    }, r.f.q);
+    say("T337.1-12", "ROOM", held ? "tile width 160 stored" : "no tile width stored", what, where, `${now.by} in the row`, line);
+    return now;
+  };
+  for (const form of FORMS[12]!) {
+    const body = structuredClone(r.body), part = body.content_json.components[1];
+    if (held) put(part, tileWidth, 160);
+    put(part, r.c.path, form); await r.seed(body); await r.reload();
+    if (!what) say("T337.1-12", "ROOM", "stored of the part", flat(await r.stored()).filter(([k]) => /col|width/i.test(k)).map(x => x.join(" ")).join(" ; "));
+    what = form; r.last.clear(); r.ready = m => !!Object.keys(m).length;
+    await r.both("canvas"); await r.both("visitor");
+  }
 }
