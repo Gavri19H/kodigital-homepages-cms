@@ -265,14 +265,9 @@ export function leadgenPageShell(options: {
     activePath: options.activePath,
     userEmail: options.userEmail,
     conversionsUiEnabled: options.conversionsUiEnabled,
-<<<<<<< HEAD
     ownTopRow,
     content: options.builder ? `<div data-builder>${menuFirst(builderContent(options.content))}</div>` : options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
-=======
-    content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : "") + (options.builder && options.form ? editorFontFaces + formStyles : ""),
->>>>>>> c0c67bf46
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : "") + (options.builder && (options.form || ownTopRow) ? editorFontFaces : "") + (options.builder && options.form ? formStyles : ""),
     scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }

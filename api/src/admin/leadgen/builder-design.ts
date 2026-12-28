@@ -1451,8 +1451,9 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] .leadgen-tabs>button.mobile-menu-btn svg{display:block;width:14px;height:14px}
 @media(min-width:769px){[data-builder] .leadgen-tabs>button.mobile-menu-btn{display:none}}
 @media(max-width:768px){
- [data-builder] .leadgen-tabs{padding-inline:8px}
- [data-builder] .leadgen-tabs .leadgen-tab{padding-inline:4px}
+ [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn){gap:0;padding-inline:3px}
+ [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn{width:28px;margin-right:2px;padding:6px 8px}
+ [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn svg{width:10px}
 }
 /* T148 — saved product offer */
 [data-builder] #l8-offer [data-insp-native=product-offer]{
