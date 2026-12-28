@@ -8686,7 +8686,7 @@ ${inspectorHost ? `    var changes = [address];
 `}    // L1's check projects liveChangeRows at activation.check.live_change.*.
     Array.prototype.forEach.call(byId('lg-preflight-panel').querySelectorAll('[data-problem-severity="warning"]'), function (problem) {
       var path = problem.getAttribute('data-problem-path');
-      if (path.indexOf('activation.check.live_change.') !== 0) return;
+      
       var message = problem.querySelector('${inspectorHost ? "[data-check-said]" : ".lg-problem-msg"}').textContent;
       var sectionPrefix = 'activation.check.live_change.section.';
       if (path.indexOf(sectionPrefix) === 0 && message.indexOf('This section ') === 0) {
