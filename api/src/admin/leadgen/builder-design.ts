@@ -1513,7 +1513,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-level=block] [data-check-icon]{background:#fff;color:#C0392B}
   & summary>[data-check-said]{flex:0 1 auto;margin:0;color:inherit;white-space:nowrap}
   & [data-check-unavailable]{color:#C0392B;font-weight:600}
-  & button[data-check-fix]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
+  & button[data-check-fix-none]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
 }
 /* T127 */
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-inspector-panel>h3{display:flex;align-items:center;gap:7px;margin:6px 0 9px;font:700 12.5px/1.45 var(--a-font)}
