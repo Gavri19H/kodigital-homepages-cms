@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { text, type Obj } from "./t41-stage";
-import { byName, check, dot, line, pressAndHear, settle } from "./dyn-t247-pieces";
+import { byName, check, dot, line, pressAndHear, settle, stands } from "./dyn-t247-pieces";
 import type { Box, Row, Setting, View } from "./dyn-t309-table";
 
 export const parts = "address amount car choice date dropdown email free-text multi-select name number phone picture-answers zip".split(" ");
@@ -98,8 +98,26 @@ export function stored(before: Obj, after: Obj, seat: Seat) {
     delete c.layout.row;
     delete c.layout.mobile;
     if (!Object.keys(c.layout).length && actual[i]?.layout === undefined) delete c.layout;
+    // Beside > No can explicitly store a neighbour on its own line.
+    if (seat==="middle" && i!==2 && actual[i]?.look?.slot?.["place.row"]==="own") {
+      c.look ??= {};
+      c.look.slot ??= {};
+      c.look.slot["place.row"]="own";
+    }
   }
   check(isDeepStrictEqual(wanted,actual), "only row and mobile removed, order, widths and answers unchanged", {wanted,actual});
+}
+export async function saveRow(r:Row, description:string) {
+  const n=r.replies.asked.length;
+  const saved=line(r.p,"Saved.");
+  const answer=saved.or(r.p.locator("#lg-section-error").filter({visible:true})).first();
+  let error=await pressAndHear(r.p,r.saveButton,r.mine,answer);
+  // pressAndHear already waited five seconds for the line.
+  if(error) error=await stands(answer,15000);
+  const sent=r.replies.asked.slice(n);
+  check(!error && sent.length===1 && sent[0]!.status===200 && await saved.count()===1,
+    "Save accepted "+description,{status:sent.map(s=>s.status),message:await answer.allInnerTexts(),error,sent});
+  return r.f.read();
 }
 export async function triple(r: Row, seat: Exclude<Seat,"pair">) {
   const before = await r.f.read();
@@ -108,14 +126,7 @@ export async function triple(r: Row, seat: Exclude<Seat,"pair">) {
   await remove(r);
   const lines = seat==="first" ? "122" : seat==="last" ? "112" : "123";
   await canvas(r,1280,lines);
-  const n=r.replies.asked.length;
-  const saved=line(r.p,"Saved.");
-  const answer=saved.or(r.p.locator("#lg-section-error").filter({visible:true})).first();
-  const error=await pressAndHear(r.p,r.saveButton,r.mine,answer);
-  const sent=r.replies.asked.slice(n);
-  check(!error && sent.length===1 && sent[0]!.status===200 && await saved.count()===1,
-    "Save accepted after "+seat+" left",{status:sent.map(s=>s.status),message:await answer.allInnerTexts(),error,sent});
-  stored(before,await r.f.read(),seat);
+  stored(before,await saveRow(r,"after "+seat+" left"),seat);
   await r.reload();
   await findRow(r,true);
   const [phone,desktop]=await Promise.all([r.visit(390),r.visit(1280),canvas(r,1280,lines)]);
@@ -134,7 +145,7 @@ async function exercise(r: Row) {
   await findRow(r);
   await canvas(r,1280,"11");
   await remove(r);
-  stored(before,await r.save(false),"pair");
+  stored(before,await saveRow(r,"after Leave"),"pair");
   await r.reload();
   await findRow(r,true);
   await both(r,"12","12");

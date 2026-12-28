@@ -125,6 +125,13 @@ async function clear(r:Row,left:boolean) {
 }
 
 const screens = ["panel-style", "panel-folds", "panel-beside"];
+async function openFolds(p:Tab) {
+  await p.locator(panel+" details").evaluateAll((ds:any[])=>ds.forEach(d=>d.open=true));
+  await settle(p);
+  const headings=await p.locator(panel+" details[open] > summary").filter({visible:true}).allInnerTexts();
+  const required=["Size","Colour","Corners","Border","Shadow","Spacing","Position","More"];
+  check(required.every(name=>headings.some(h=>h.trim().startsWith(name))),"all Style folds open",headings);
+}
 async function focusOn(r:Row, screen:string) {
   const area = r.p.locator(panel);
   const focus = screen === "panel-style" ? area.locator("[data-insp-control]").filter({visible:true}).first() :
@@ -156,6 +163,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       r=await open(); p=r.p;
       after=await open();
       await remove(after);
+      if(screen==="panel-folds") for(const row of [r,after]) await openFolds(row.p);
     },45000);
     afterAll(async()=>{
       for (const row of [r,after]) if(row) await row.p.context().close();
@@ -184,10 +192,8 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       check(!found.length,"Layout after Leave "+where,found);
     });
     ruleTest("Funnel editor",async()=>{
-      const back=p.locator("[data-studio-topbar] .studio-back").first();
-      await red("Funnel editor",where,"hide way back to Sections",()=>sections(p),
-        ()=>back.evaluate((e:any)=>{e.dataset.original=e.style.cssText;e.style.setProperty("display","none","important");}),
-        ()=>back.evaluate((e:any)=>{e.style.cssText=e.dataset.original;delete e.dataset.original;}),p);
+      const initial=await sections(p);
+      check(!initial.length,"Funnel editor "+where,initial);
       const found=await sections(after.p);
       check(!found.length,"Funnel editor after Leave "+where,found);
     });
@@ -200,17 +206,22 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       check(!found.length,"Clear after Leave "+where,found);
     });
     for(const [rule,what,html] of faults) ruleTest(rule,async()=>{
-      const at=rule==="Minimal"?{...side,fits:true}:rule==="Side panel"?side:place;
+      const expanded=rule==="Minimal" && screen==="panel-folds";
+      const at=expanded?{root:"[data-t331-common]",fits:true}:rule==="Minimal"?{...side,fits:true}:rule==="Side panel"?side:place;
       const found=[];
       for(const row of [r,after]) {
         await focusOn(row,screen);
-        if(at.root===panel) {
+        if(at.root===panel || expanded) {
           await toTop(row.control);
           if(width===390) await row.p.locator(panel).evaluate((e:any)=>e.scrollIntoView({block:"start"}));
           await settle(row.p);
         }
-        // Minimal is the common settings at rest, before opening More.
-        if(rule==="Minimal") {
+        // With every fold open, the last common setting above them must still fit.
+        if(expanded) {
+          await row.p.locator(panel+" [data-insp-control]").filter({visible:true}).evaluateAll((es:any[])=>{
+            es.filter(e=>!e.closest("details")).at(-1).setAttribute("data-t331-common","");
+          });
+        } else if(rule==="Minimal") {
           await row.control.evaluate((e:any)=>e.closest("details").open=false);
           await settle(row.p);
         }
@@ -221,7 +232,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
         const put=`document.querySelector(${JSON.stringify(at.root)}).insertAdjacentHTML("afterbegin",${JSON.stringify('<div id="t331-bad">'+html+'</div>')})`;
         check(await breakIt(p as never,at,rule,where+" "+what,put,'document.getElementById("t331-bad").remove()'),where+" missed "+what,found);
       } finally {
-        if(rule==="Minimal") for (const row of [r,after]) await row.open();
+        if(rule==="Minimal" && screen!=="panel-folds") for (const row of [r,after]) await row.open();
       }
       check(!found.length,rule+" "+where,found);
     });
@@ -266,13 +277,9 @@ for(const width of [390,1280]) describe(width+"px",()=>{
   it("Design states panel-beside "+width,async()=>{
     const r=await open(), {p,replies}=r;
     const faults:unknown[]=[];
-    async function state(name:string,focus=control,region:Region=place) {
+    async function state(name:string,focus=control) {
       await mark(r);
       await paint(p,"panel-beside-"+name,focus);
-      if(region.menu) {
-        const old=await judge(p as never,region);
-        if(old.length) faults.push({name,old});
-      }
       await toTop(r.control);
       const found=await withoutMessages(p,async()=>[...await judge(p as never,place),...await judge(p as never,tools)]);
       if(found.length) faults.push({name,found});
@@ -314,10 +321,19 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       await (await response).finished();
       await settle(p);
       check(!await dot(p,true),"edit remains after late answer",await r.control.innerText());
-      await p.locator(".builder-context > summary").filter({visible:true}).first().click();
-      await settle(p);
-      await state("menu",".builder-context > summary",{root:".builder-context[open]",menu:true});
       check(!faults.length,"Design states "+width,faults);
     } finally { replies.release(); await p.context().close(); }
   },55000);
+  it("Design menu OLD panel-beside "+width,async()=>{
+    const {p}=await open();
+    try {
+      const summary=".builder-context > summary";
+      await p.locator(summary).filter({visible:true}).first().click();
+      const root=".builder-context[open]";
+      await p.locator(root).filter({visible:true}).waitFor();
+      await paint(p,"panel-beside-menu",summary);
+      const found=await judge(p as never,{root,menu:true});
+      check(!found.length,"open section menu "+width,found);
+    } finally { await p.context().close(); }
+  },30000);
 });

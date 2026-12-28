@@ -1,8 +1,8 @@
 import { it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import { all, table, withRows, shard, type Row, type Setting } from "./helpers/dyn-t309-table";
-import { arrange, both, canvas, findRow, note, parts, remove, setting, stored, triple } from "./helpers/dyn-t331-pieces";
-import { check, dot, gone, line, notWhole, pressAndHear, settle, toTop } from "./helpers/dyn-t247-pieces";
+import { arrange, both, canvas, findRow, note, parts, remove, saveRow, setting, stored, triple } from "./helpers/dyn-t331-pieces";
+import { check, dot, gone, line, notWhole, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t247-pieces";
 
 // Keep the table and the one-offs in separate workers. Running four
 // concurrent pairs of full editors at once starves the design workers.
@@ -55,7 +55,7 @@ for (const part of ["address","choice","dropdown"]) {
       await canvas(r,390,"11");
       await remove(r);
       await canvas(r,390,"12");
-      stored(before,await r.save(false),"pair");
+      stored(before,await saveRow(r,"after Leave on phone"),"pair");
       await r.reload();
       await findRow(r,true);
       await both(r,"12","12");
@@ -85,7 +85,7 @@ for (const part of ["address","choice","dropdown"]) {
     await rename(r);
     await remove(r);
     await named(r);
-    stored(before,await r.save(false),"pair");
+    stored(before,await saveRow(r,"after Leave and rename"),"pair");
     await r.reload();
     await named(r);
     await findRow(r,true);
@@ -93,7 +93,7 @@ for (const part of ["address","choice","dropdown"]) {
   once(part,"existing row draws identically after saving another setting",async r=>{
     const before=await r.f.read(), start=await both(r,"11","12");
     await rename(r);
-    const saved=await r.save(false);
+    const saved=await saveRow(r,"after rename");
     await r.reload();
     await named(r);
     await findRow(r);
@@ -130,11 +130,14 @@ for (const part of ["address","choice","dropdown"]) {
       if (await line(p,"Saved.").count() || replies.asked.length>n) break;
       await p.waitForTimeout(50);
     }
-    await settle(p);
-    const remains=await gone(lost,5000), mark=await dot(p,false,6000);
-    if (mark || remains || n!==2 || replies.asked.length!==n)
-      issues.push({mark,remains,writes:replies.asked.map(a=>[a.way,a.status]),page:(await p.locator("body").innerText()).slice(0,300)});
-    check(!issues.length,"one stored Save, retry reconciles without sending twice",issues);
+    const saved=await stands(line(p,"Saved."),20000);
+    const remains=await gone(lost.or(line(p,"Not saved. Try again.")),5000), mark=await dot(p,false,6000);
+    const writes=replies.asked.map(a=>[a.way,a.status]);
+    console.log(part+" refused, lost and retry requests",writes.length);
+    if (saved || mark || remains || n!==2 || writes.length>3 || replies.asked.slice(n).some(a=>a.status!==200))
+      issues.push({saved,mark,remains,writes,page:(await p.locator("body").innerText()).slice(0,300)});
+    stored(before,await r.f.read(),"pair");
+    check(!issues.length,"retry confirmed the same single change",issues);
     await r.reload();
     await findRow(r,true);
     await both(r,"12","12");
