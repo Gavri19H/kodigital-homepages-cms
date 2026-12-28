@@ -61,9 +61,8 @@ export function panelNote(el: any, note: PanelNote): any {
   return el;
 }
 
-/** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false.
- *  place: the caller's own element under the title. second: another way on, between Cancel and the confirm button. */
-export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string; place?: any; second?: { label: string; run: () => void } }): Promise<boolean> {
+/** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false. */
+export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string }): Promise<boolean> {
   return new Promise(function (resolve) {
     const dialog = document.createElement("dialog");
     dialog.className = "studio-confirm";
@@ -74,19 +73,16 @@ export function confirmStep(step: { title: string; body: string; confirm: string
     const body = document.createElement("p");
     body.textContent = step.body;
     dialog.appendChild(body);
-    if (step.place) dialog.appendChild(step.place);
-    const answers = [["", step.cancel], ["yes", step.confirm]];
-    if (step.second) answers.splice(1, 0, ["second", step.second.label]);
-    answers.forEach(function (answer) {
+    [false, true].forEach(function (yes) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "studio-message-button" + (answer[0] === "yes" ? " is-main" : "");
-      button.textContent = answer[1];
+      button.className = "studio-message-button" + (yes ? " is-main" : "");
+      button.textContent = yes ? step.confirm : step.cancel;
       // The second half of a double click on the button that asked is not an answer.
-      button.addEventListener("click", function (event: any) { if (!answer[0] || !(event.detail > 1)) dialog.close(answer[0]); });
+      button.addEventListener("click", function (event: any) { if (!yes || !(event.detail > 1)) dialog.close(yes ? "yes" : ""); });
       dialog.appendChild(button);
     });
-    dialog.addEventListener("close", function () { dialog.remove(); if (step.second && dialog.returnValue === "second") step.second.run(); resolve(dialog.returnValue === "yes"); });
+    dialog.addEventListener("close", function () { dialog.remove(); resolve(dialog.returnValue === "yes"); });
     document.body.appendChild(dialog);
     dialog.showModal();
   });

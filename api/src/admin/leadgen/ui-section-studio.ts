@@ -5337,7 +5337,7 @@ ${ENGINE_WAY_SCRIPT}
           picker.hidden = copy.hidden = cancel.hidden = true;
           studioSaveButton.focus();
           if (error.reason === 'Only sections placed on this version’s own pages can be copied here.') {
-            copyRefused = inspectorApi.canSave() ? 'No copy possible here. Save for all or Cancel.' : 'No copy possible here.';
+            copyRefused = 'No copy possible here.';
           }
         }
         feedback(copyRefused || 'Could not make a copy. Try again.', true);
@@ -5454,10 +5454,8 @@ ${ENGINE_WAY_SCRIPT}
       });
       [used, names, findings].forEach(function (el) { place.appendChild(el); });
       var toCopy = false;
-      var step = { title: 'Save for every funnel?', body: '', place: place, cancel: 'Cancel', confirm: 'Save for all' };
-      if (!copy.hidden) { step.second = { label: 'Edit a copy', run: function () { toCopy = true; } }; }
       notice.replaceWith(strip);
-      window.__studio.messages.confirmStep(step).then(function (yes) {
+      window.__studio.messages.confirmStep({ title: 'Save for every funnel?', body: '', cancel: 'Cancel', confirm: 'Save for all' }).then(function (yes) {
         asking = false;
         strip.replaceWith(notice);
         clearFindings();
@@ -5465,11 +5463,22 @@ ${ENGINE_WAY_SCRIPT}
         else if (toCopy) { copy.click(); placeLivePrompt(); }
         else { studioSaveButton.focus(); }
       });
-      var buttons = place.parentNode.querySelectorAll('.studio-message-button');
+      // This window alone has a place under the title and a second way on: put into the open window, its focus stays on Cancel.
+      var dialog = document.querySelector('body>dialog.studio-confirm[open]');
+      var buttons = dialog.querySelectorAll('.studio-message-button');
       buttons[0].setAttribute('data-insp-save-cancel', '');
-      buttons[0].focus();
-      if (step.second) { buttons[1].setAttribute('data-insp-edit-copy', ''); }
-      buttons[buttons.length - 1].setAttribute('data-insp-save-all', '');
+      buttons[1].setAttribute('data-insp-save-all', '');
+      dialog.insertBefore(place, buttons[0]);
+      if (!copy.hidden) {
+        var second = document.createElement('button');
+        second.type = 'button';
+        second.className = 'studio-message-button';
+        second.setAttribute('data-insp-edit-copy', '');
+        second.textContent = 'Edit a copy';
+        // As the main button: the second half of the double click on Save is not an answer.
+        second.addEventListener('click', function (event) { if (!(event.detail > 1)) { toCopy = true; dialog.close(''); } });
+        dialog.insertBefore(second, buttons[1]);
+      }
     }
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
