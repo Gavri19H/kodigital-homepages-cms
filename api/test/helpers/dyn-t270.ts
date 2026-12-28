@@ -65,17 +65,17 @@ export async function clickBox(l: Lead): Promise<Locator> {
   const { page } = l, want = Number((await stored(l)).click);
   const find = () => page.evaluate(`(() => { document.querySelectorAll('[data-t270-click]').forEach(e=>e.removeAttribute('data-t270-click'));
     const all = [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden])')].filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height>1);
-    const name = e => (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || '').replace(/\\s+/g,' ').trim(), exact = all.filter(e=>/^Fixed value per click(?![\\w-])/i.test(name(e))), same = all.filter(e=>e.value!=='' && Number(e.value)===${want});
+    const name = e => (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || '').replace(/\\s+/g,' ').trim(), exact = all.filter(e=>/^Fixed value( per click)?(?![\\w-])/i.test(name(e))), same = all.filter(e=>e.value!=='' && Number(e.value)===${want});
     const hit = exact.length===1 ? exact[0] : exact.length ? exact.find(e=>same.includes(e)) : same.length===1 ? same[0] : null;
     hit?.setAttribute('data-t270-click','');
     return { hit: hit ? name(hit)+' = '+hit.value : '', all: all.map(e=>e.type+' '+e.name+' '+name(e)+' = '+e.value) }; })()`) as Promise<{ hit: string; all: string[] }>;
   let got = await find();
   if (!got.hit) {
     const wait = async (ms: number) => { for (const end = Date.now() + ms; !got.hit && Date.now() < end; got = await find()) await nap(100); };
-    await page.getByText(/^\s*Facebook event on every click/i).filter({ visible: true }).first().click().catch(error => print(`T270 | Fixed value per click | ${l.width} | the heading can't be clicked: ${String(error).slice(0, 200)}`));
+    await page.getByText(/^\s*Facebook (click event|event on every click)/i).filter({ visible: true }).first().click().catch(error => print(`T270 | Fixed value per click | ${l.width} | the heading can't be clicked: ${String(error).slice(0, 200)}`));
     await wait(2000);
     if (!got.hit) { // the way dyn-look-p05 opens it: every fold around the page's own box
-      const folds = await page.evaluate(`(() => { let n=0; for (const e of document.querySelectorAll('[data-insp-input]')) if (/^\\s*Fixed value per click(?![\\w-])/i.test(e.getAttribute('aria-label')||e.labels?.[0]?.textContent||''))
+      const folds = await page.evaluate(`(() => { let n=0; for (const e of document.querySelectorAll('[data-insp-input]')) if (/^\\s*Fixed value( per click)?(?![\\w-])/i.test(e.getAttribute('aria-label')||e.labels?.[0]?.textContent||''))
         for (let d=e.closest('details'); d; d=d.parentElement.closest('details')) if (!d.open) { d.open=true; n++; } return n; })()`);
       print(`T270 | Fixed value per click | ${l.width} | not open after a click on the heading; ${folds} folds opened by the test`);
       await wait(STOP);

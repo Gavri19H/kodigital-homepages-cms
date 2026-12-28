@@ -8,7 +8,7 @@ import { cardBox, CLICK, look, PRICE, reload as reloadCard, showCard, showPartne
 // T277: Fixed value per click of a STORED lead offer, tab Partner, in the fold ‘Facebook event on every click’. The offer, its set-up and the reading are dyn-t270.ts, unchanged.
 // openLead(390), showClick(l), typeIn(l.page, clickInput(l.page), "1,299"), then press(l, clickInput(l.page), "1,299", LIKE),
 // then stopFaults(t, LIKE) or savedFaults(t, 12.5, 29.99): [] = right.
-export const BOX = "Fixed value per click";
+export const BOX = "Fixed value";
 const STOP = 5_000, ANSWER = 12_000, QUIET = 1_500;
 const nap = (ms: number) => new Promise(done => setTimeout(done, ms));
 export const q = (value: unknown) => JSON.stringify(value);
@@ -21,8 +21,8 @@ export async function typeIn(page: Page, box: Locator, amount: string) {
   await page.keyboard.type(amount);
 }
 /** The visible box one types into, never the switch, never the hidden older form's. The refusal may stand inside its label. */
-export const clickInput = (page: Page) => page.getByLabel(/^\s*Fixed value per click(?![\w-])/i).and(page.locator("input:not([type=checkbox]):not([type=radio]):not([type=hidden])")).filter({ visible: true }).first();
-const heading = (page: Page) => page.getByText(/^\s*Facebook event on every click/i).filter({ visible: true }).first();
+export const clickInput = (page: Page) => page.getByLabel(/^\s*Fixed value( per click)?(?![\w-])/i).and(page.locator("input:not([type=checkbox]):not([type=radio]):not([type=hidden])")).filter({ visible: true }).first();
+const heading = (page: Page) => page.getByText(/^\s*Facebook (click event|event on every click)/i).filter({ visible: true }).first();
 async function appears(at: Locator, ms: number) { for (const end = Date.now() + ms; !await at.count() && Date.now() < end;) await nap(50); return await at.count() > 0; }
 /** The page fills its boxes a moment after they are drawn: until the box has held the same amount for half a second. */
 export async function filled(at: Locator) {
@@ -103,7 +103,7 @@ export async function press(l: Lead, at: Locator, typed: string, said: string, h
 const none = (value: unknown) => value === null || value === undefined || value === "";
 /** The one stop of T270, and no second refusal beside it. */
 export function stopFaults(t: Trial, said: string): string[] {
-  const bad = shared(t, said), other = [...new Set(t.seen.red)].filter(one => one !== said && /Fixed price \(bid\):|Fixed value per click:/i.test(one));
+  const bad = shared(t, said), other = [...new Set(t.seen.red)].filter(one => one !== said && /Fixed price \(bid\):|Fixed value:/i.test(one));
   if (other.length) bad.push(`another refusal stands there too: ${q(other)}`);
   return bad;
 }
@@ -125,7 +125,7 @@ export async function boxFaults(l: Lead, amount: number | null): Promise<string[
   return (amount === null ? value === "" : /^\d+(\.\d+)?$/.test(value) && Number(value) === amount) ? [] : [`the box shows ${q(value)} instead of ${amount ?? "nothing"}`];
 }
 /** Red words about the value per click that are drawn anywhere. */
-export const leftHere = (l: Lead) => l.page.evaluate(`[...document.querySelectorAll('body *')].filter(e => !e.matches('script,style,option') && e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && [...e.childNodes].some(n=>n.nodeType===3 && /Fixed value per click:/i.test(n.data))).map(e => e.innerText)`) as Promise<string[]>;
+export const leftHere = (l: Lead) => l.page.evaluate(`[...document.querySelectorAll('body *')].filter(e => !e.matches('script,style,option') && e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && [...e.childNodes].some(n=>n.nodeType===3 && /Fixed value:/i.test(n.data))).map(e => e.innerText)`) as Promise<string[]>;
 export const widthOf = async (at: Locator) => (await at.boundingBox())?.width ?? 0;
 export const widthFaults = (before: number, after: number) => Math.abs(before - after) <= 1 ? [] : [`Fixed price (bid) is ${after} px wide beside its red line, ${before} px without it`];
 
