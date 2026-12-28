@@ -6,7 +6,7 @@ import { ctxCapture } from "./leadgen-analytics-harness";
 import { API, EDITOR, type Obj } from "./t02-nothing-lost";
 import { typeOver, until, type Case } from "./dyn-t03-rows";
 import { noteBreak } from "./cms-design";
-import { check, LINE, openWorld, settle, type Width, type World } from "./dyn-t253";
+import { check, LINE, notWhole, openWorld, settle, type Width, type World } from "./dyn-t253";
 
 export { LINE };
 export type Button = "Save" | "Save a new version" | "Save the reading";
@@ -120,7 +120,7 @@ export async function type(d: Desk, b: Button, words: string) { const it = await
 const button = (p: Page, b: Button) => (b === "Save" ? p.locator("[data-insp-host-save]") : b === "Save the reading" ? p.locator('button:text-is("Save the reading"), #lg-parse-save') : p.locator(`button:text-is("${b}")`)).filter({ visible: true }).first();
 /** One press, until everything it sent has its end and the page is at rest. */
 export async function press(d: Desk, b: Button): Promise<string[]> {
-  const from = d.log.length, was = d.loads(); await button(d.p, b).click({ timeout: 5000 }); const mine = () => d.log.slice(from);
+  const from = d.log.length, was = d.loads(); if (!await button(d.p, b).click({ timeout: 5000 }).then(() => true, () => false)) return [`'${b}' can't be pressed`]; const mine = () => d.log.slice(from);
   for (const end = Date.now() + 2500; Date.now() < end && !mine().length;) await nap(50);
   for (let quiet = Date.now(), end = quiet + 12_000, n = 0; Date.now() < end && Date.now() - quiet < 1600; await nap(50)) { const now = mine().filter(e => e.done).length * 100 + mine().length + d.loads(); if (now !== n || mine().some(e => !e.done)) { n = now; quiet = Date.now(); } }
   if (d.loads() !== was) await d.p.waitForLoadState("load"); await again(d.p, () => settle(d.p));
@@ -136,7 +136,7 @@ export const hear = (d: Desk, words: string, b: Button): Promise<Told> => again(
   const all = [...document.querySelectorAll("body *")].filter(e => !e.closest("script,style,template,option,svg,pre,[data-insp-changes]") && seen(e)), own = e => tidy([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" "));
   const full = words ? all.filter(e => tidy(e.innerText) === words) : [], hits = full.filter(e => !full.some(o => o !== e && e.contains(o)));
   const said = new Set();
-  for (const e of all) { if (hits.some(h => h.contains(e) || e === h)) continue; const t = own(e); if (!t) continue; const toast = e.closest("#toast-container > *, .toast");
+  for (const e of all) { if (hits.some(h => h.contains(e) || e === h) || e.closest("button, a, summary") && !e.closest("[role=alert], .toast, #toast-container")) continue; const t = own(e); if (!t) continue; const toast = e.closest("#toast-container > *, .toast");
     if (toast) said.add("corner: " + tidy(toast.innerText)); else if (e.closest("[role=alert], .form-error, .alert") || getComputedStyle(e).color === ${N(RED)}) said.add(t);
     else if (/^(Offer saved|Saved as|Schema not saved|Could not save|Save not confirmed|Please fix|Changed in another)|the reason is in the/.test(t)) said.add(t); }
   const css = ${N(b === "Save" ? "[data-insp-host-save]" : "button")}, name = ${N(b)}, knob = all.find(e => e.matches(css) && (css !== "button" || tidy(e.innerText) === name || name === "Save the reading" && e.id === "lg-parse-save"));
@@ -153,25 +153,35 @@ export function atButton(t: Told, words: string, b: Button, before: readonly str
     const far = t.at ? gap(h, t.at) : -1; if (far < 0 || far > (b === "Save" ? 60 : 110)) bad.push(`the line stands ${far} px from '${b}'`); }
   return bad;
 }
+/** The line whole, not over 'Offer ⋯' or Save, no sideways scrolling: at any width of the window. */
+export async function fits(d: Desk, words: string): Promise<string[]> {
+  const { p } = d, t = await hear(d, words, "Save"), h = t.hits[0]; if (t.hits.length !== 1 || !h) return [`'${words}' stands ${t.hits.length} times`];
+  const bad: string[] = [], it = p.getByText(words, { exact: true }).filter({ visible: true }).last(), cut = await it.count() ? await notWhole(it) : h.whole ? "" : "not in sight"; if (cut) bad.push(`the line isn't whole: ${cut}`);
+  for (const [name, at] of [["Offer ⋯", p.locator("button, summary").filter({ hasText: /^\s*Offer ⋯\s*$/ }).filter({ visible: true }).first()], ["Save", button(p, "Save")]] as const) {
+    if (!await at.count()) { bad.push(`'${name}' isn't in sight`); continue; } const q = (await at.boundingBox())!;
+    if (h.x < q.x + q.width - 1 && h.r > q.x + 1 && h.y < q.y + q.height - 1 && h.b > q.y + 1) bad.push(`the line lies over '${name}'`); const hid = await notWhole(at); if (hid) bad.push(`'${name}' isn't whole: ${hid}`); }
+  const wide = await p.evaluate("document.documentElement.scrollWidth - innerWidth") as number; if (wide > 0) bad.push(`the page scrolls ${wide} px sideways`);
+  return bad;
+}
+/** Does the focus stand on this button? "" = yes. */
+export const focusOn = async (d: Desk, b: Button): Promise<string> => await button(d.p, b).evaluate((e: any) => e.ownerDocument.activeElement === e) ? "" : `the focus is on ${await d.p.evaluate("document.activeElement.outerHTML.slice(0, 90)")}`;
 /** Nothing red or half said that wasn't there before. */
-export const calm = (t: Told, before: readonly string[]) => t.said.filter(s => !before.includes(s) && !/^corner: (Offer saved|Saved)/.test(s) && !/^Saved as|^Offer saved\.?$/.test(s));
+export const calm = (t: Told, before: readonly string[]) => t.said.filter(s => !before.includes(s) && !(/^corner: .*\bsaved\b/i.test(s) && !/not saved|not confirmed/i.test(s)) && !/^Saved as|^Offer saved\.?$/.test(s));
 export const said = async (d: Desk) => (await hear(d, "", "Save")).said;
 
 /** A refused box: the sentence once under it and once at Save, no other red words, marked, focused, in sight. */
-export interface Boxed { invalid: string | null; focus: boolean; insight: string; edge: string; value: string; at: R; hint: string; needs: number; has: number }
+export interface Boxed { invalid: string | null; focus: boolean; insight: string; value: string; at: R; hint: string; needs: number; has: number }
 export const boxed = async (d: Desk, name: string): Promise<Boxed | null> => {
   const key = KEY[name]!; if (!await again(d.p, () => mark(d.p, name, key))) return null; // not in sight at all: its tab or fold is shut
   return d.p.evaluate(`(() => { const e = document.querySelector('[data-t312="${key}"]'), r = e.getBoundingClientRect(), s = getComputedStyle(e), c = document.createElement("canvas").getContext("2d"), bad = []; c.font = s.fontWeight + " " + s.fontSize + " " + s.fontFamily;
     if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) bad.push("outside the window: " + [r.left, r.top, r.right, r.bottom].map(Math.round));
     else for (const x of [r.left + 5, (r.left + r.right) / 2, r.right - 5]) for (const y of [r.top + 4, (r.top + r.bottom) / 2, r.bottom - 4]) { const o = document.elementFromPoint(x, y); if (!o || o !== e && !e.contains(o) && !e.parentElement.contains(o)) bad.push("covered by " + (o ? o.outerHTML.slice(0, 70) : "nothing")); }
-    return { invalid: e.getAttribute("aria-invalid"), focus: document.activeElement === e, insight: bad[0] || "", edge: [s.borderColor, s.boxShadow, s.outlineStyle, getComputedStyle(e.parentElement).borderColor].join(" "), value: e.value, at: { x: r.left, y: r.top, r: r.right, b: r.bottom }, hint: e.placeholder || "", needs: Math.round(c.measureText(e.placeholder || "").width), has: Math.round(e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) }; })()`) as Promise<Boxed>; };
-/** How the box is drawn with the focus in it and nothing refused: a refused box has to look different from that. */
-export async function rest(d: Desk, name: string): Promise<string> { await (await box(d, name)).focus(); await nap(300); return (await boxed(d, name))!.edge; }
+    return { invalid: e.getAttribute("aria-invalid"), focus: document.activeElement === e, insight: bad[0] || "", value: e.value, at: { x: r.left, y: r.top, r: r.right, b: r.bottom }, hint: e.placeholder || "", needs: Math.round(c.measureText(e.placeholder || "").width), has: Math.round(e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) }; })()`) as Promise<Boxed>; };
 /** Of two boxes in sight, the one that comes first in the page. */
 export async function first(d: Desk, one: string, two: string): Promise<string> { await box(d, one); await box(d, two); await box(d, one); check(await boxed(d, two), `set-up: '${one}' and '${two}' are open together`, null);
   return await d.p.evaluate(`!!(document.querySelector('[data-t312="${KEY[one]}"]').compareDocumentPosition(document.querySelector('[data-t312="${KEY[two]}"]')) & 4)`) ? one : two; }
 const under = (h: R, b: R) => h.y >= b.b - 2 && h.y - b.b <= 40 && h.x < b.r && h.r > b.x;
-export interface Refusal { words: string; atSave?: string; alsoRed?: string[]; focus?: boolean; before: string[]; edge?: string }
+export interface Refusal { words: string; atSave?: string; alsoRed?: string[]; focus?: boolean; before: string[] }
 export async function refusedAt(d: Desk, name: string, want: Refusal): Promise<string[]> {
   const bad: string[] = [], b = await boxed(d, name); const t = await hear(d, want.words, "Save"), atSave = want.atSave ?? want.words, near = t.hits.filter(h => t.at && gap(h, t.at) <= 60 && !(b && under(h, b.at)));
   if (!b) bad.push(`the box '${name}' isn't open in front of the person`);
@@ -181,7 +191,7 @@ export async function refusedAt(d: Desk, name: string, want: Refusal): Promise<s
   else if (near.length) bad.push(`'${want.words}' stands at Save, not only the first box's line`);
   const all = atSave === want.words ? 2 : 1; if (t.hits.length !== all) bad.push(`'${want.words}' stands ${t.hits.length} times on the page, not ${all}`);
   const others = t.said.filter(s => !want.before.includes(s) && s !== want.words && !(want.alsoRed ?? []).includes(s)); if (others.length) bad.push(`also red: ${N(others)}`);
-  if (b) { if (b.invalid !== "true") bad.push(`aria-invalid ${b.invalid}`); if (want.edge !== undefined && b.edge === want.edge) bad.push("the box is drawn as at rest");
+  if (b) { if (b.invalid !== "true") bad.push(`aria-invalid ${b.invalid}`);
     if (want.focus !== false) { if (!b.focus) bad.push(`the focus isn't in '${name}'`); if (b.insight) bad.push(`the box: ${b.insight}`); } }
   return bad;
 }

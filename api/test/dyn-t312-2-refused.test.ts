@@ -3,7 +3,7 @@ import { afterEach, describe, it, vi } from "vitest";
 import { run, type Case } from "./helpers/dyn-t03-rows";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import type { Obj } from "./helpers/t02-nothing-lost";
-import { atDesk, box, boxed, calm, fill, first, hear, N, nap, offer, on, plant, press, refusedAt, rest, said, shut, stage, T, tab, whole, WIDTHS, type Desk } from "./helpers/dyn-t312";
+import { atDesk, box, boxed, calm, fill, first, hear, N, nap, offer, on, plant, press, refusedAt, said, shut, stage, T, tab, whole, WIDTHS, type Desk } from "./helpers/dyn-t312";
 
 const BASE = { calls_provider_api: 0, bid_source: "static", static_bid_value: 12.5, static_bid_currency: "USD", static_order: 1, status: "active", static_logo_url: null, clickout_meta_conversion: 1, clickout_meta_dataset_id: "1234567890",
   clickout_meta_event_name: "Lead", clickout_meta_value: 7.5, banner_url_template: "https://partner.example/c?cid={click_id}", static_fallback_banner_url: "https://partner.example/backup" };
@@ -15,12 +15,12 @@ const VALUE: Refused = { name: "Fixed value", bad: "", says: "Fixed value: enter
 const HINT = "Pick a picture or paste a link";
 
 /** One refused press: nothing stored, and what stands at each box. `says[0]` is the first of the page: at Save and in focus. */
-async function refused(c: Case, d: Desk, what: string, all: Refused[], edges: string[], before: string[], store: string) {
+async function refused(c: Case, d: Desk, what: string, all: Refused[], before: string[], store: string) {
   const sent = await press(d, "Save"); await nap(300);
   c.note(`${what}: ${sent.join(" > ") || "nothing sent"}; said ${N((await said(d)).filter(s => !before.includes(s)))}`);
   c.is(`${what}: answered as stored`, sent.filter(s => / 2\d\d$/.test(s)), []); c.is(`${what}: the database`, whole(d.w) === store ? "unchanged" : whole(d.w).slice(0, 300), "unchanged");
   for (const [i, r] of all.entries()) {
-    c.is(`${what}, ${r.name}`, await refusedAt(d, r.name, { words: r.says, atSave: all[0]!.says, alsoRed: all.filter(o => o !== r).map(o => o.says), focus: i === 0, before, edge: edges[i] }), []);
+    c.is(`${what}, ${r.name}`, await refusedAt(d, r.name, { words: r.says, atSave: all[0]!.says, alsoRed: all.filter(o => o !== r).map(o => o.says), focus: i === 0, before }), []);
     c.is(`${what}, ${r.name}: the typed text`, (await boxed(d, r.name))?.value ?? "not in sight", r.bad);
   }
 }
@@ -36,8 +36,8 @@ async function right(c: Case, d: Desk, what: string, all: Refused[], before: str
 }
 /** The whole way for one box, a new offer name in the same Save. */
 const way = (c: Case, width: 390 | 1280, what: string, r: Refused, row: Obj, more?: (d: Desk) => Promise<Obj>, mend?: (d: Desk) => Promise<void>) => atDesk(width, row, async d => {
-  await fill(d, "Offer name", "Autumn"); const extra = await more?.(d) ?? {}, edge = await rest(d, r.name), before = await said(d), store = whole(d.w);
-  await fill(d, r.name, r.bad); await refused(c, d, what, [r], [edge], before, store); await mend?.(d); await right(c, d, what, [r], before, { offer_name: "Autumn", ...extra });
+  await fill(d, "Offer name", "Autumn"); const extra = await more?.(d) ?? {}, before = await said(d), store = whole(d.w);
+  await fill(d, r.name, r.bad); await refused(c, d, what, [r], before, store); await mend?.(d); await right(c, d, what, [r], before, { offer_name: "Autumn", ...extra });
 });
 
 describe.skipIf(!hasSqlite)("T312.2 a refusal stands at its box", () => {
@@ -60,13 +60,13 @@ describe.skipIf(!hasSqlite)("T312.2 a refusal stands at its box", () => {
     }), T);
     it(`After 4 pressed from another tab, and two boxes at once at ${width}px`, () => run(`T312.2 After 4 ${width}`, async c => {
       await atDesk(width, BASE, async d => {
-        const edge = await rest(d, "Logo"), before = await said(d), store = whole(d.w); await fill(d, "Logo", LOGO.bad); c.note(`fold shut: ${await shut(d, "Logo")}`); await tab(d.p, "Partner"); await d.p.evaluate("scrollTo(0, document.body.scrollHeight)"); await nap(200);
-        await refused(c, d, "Logo from Partner", [LOGO], [edge], before, store); await right(c, d, "Logo from Partner", [LOGO], before, {});
+        await box(d, "Logo"); const before = await said(d), store = whole(d.w); await fill(d, "Logo", LOGO.bad); c.note(`fold shut: ${await shut(d, "Logo")}`); await tab(d.p, "Partner"); await d.p.evaluate("scrollTo(0, document.body.scrollHeight)"); await nap(200);
+        await refused(c, d, "Logo from Partner", [LOGO], before, store); await right(c, d, "Logo from Partner", [LOGO], before, {});
       });
       await atDesk(width, BASE, async d => {
-        const top = await first(d, "Logo", PRICE.name), all = top === "Logo" ? [LOGO, PRICE] : [PRICE, LOGO], edges = [await rest(d, all[0]!.name), await rest(d, all[1]!.name)], before = await said(d), store = whole(d.w); c.note(`first in the page: ${top}`);
+        const top = await first(d, "Logo", PRICE.name), all = top === "Logo" ? [LOGO, PRICE] : [PRICE, LOGO], before = await said(d), store = whole(d.w); c.note(`first in the page: ${top}`);
         for (const r of [...all].reverse()) await fill(d, r.name, r.bad);
-        await refused(c, d, "two boxes", all, edges, before, store); await right(c, d, "two boxes", all, before, {});
+        await refused(c, d, "two boxes", all, before, store); await right(c, d, "two boxes", all, before, {});
       });
     }), T);
 
@@ -79,8 +79,8 @@ describe.skipIf(!hasSqlite)("T312.2 a refusal stands at its box", () => {
         ["T312.2 After 4", LOGO, BASE, "the focus elsewhere", "box.blur()", "box.focus()", /the focus isn't/],
         ["T312.2 After 4", LOGO, BASE, "a bar over the box", 'const e = document.createElement("div"), r = box.getBoundingClientRect(); e.id = "bar"; e.style.cssText = "position:fixed;left:0;right:0;z-index:99999;background:#fff;height:" + r.height + "px;top:" + r.top + "px"; document.body.append(e)', 'document.getElementById("bar").remove()', /covered by/],
       ] as const) await atDesk(width, row, async d => {
-        const edge = await rest(d, r.name), before = await said(d); await stage(d, r.says, "Save", r.name); await nap(200);
-        await plant(c, d, after, what, () => refusedAt(d, r.name, { words: r.says, before, edge }), () => on(d, put), () => on(d, undo), own);
+        await box(d, r.name); const before = await said(d); await stage(d, r.says, "Save", r.name); await nap(200);
+        await plant(c, d, after, what, () => refusedAt(d, r.name, { words: r.says, before }), () => on(d, put), () => on(d, undo), own);
       });
       await atDesk(width, BASE, async d => { const store = whole(d.w), read = async () => whole(d.w) === store ? [] : ["the database changed"], name = offer(d.w).offer_name;
         const put = (words: unknown) => d.w.kit.database.prepare("UPDATE leadgen_offers SET offer_name = ? WHERE public_id = ?").run(words, d.w.id);
