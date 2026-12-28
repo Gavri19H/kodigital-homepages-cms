@@ -3118,8 +3118,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       sectionCtx.continue_style_role = frame.composition.frame.section_slot.continue_style_role;
       if (body["match_live"] === true && !editingHeader) {
         // The live parser preserves positional dynamic part IDs before the
-        // top-level frame-scope filter in serve.ts:1059–1060.
-        const nodes = parseSectionComponents(typeof rawContent === "string" ? rawContent : JSON.stringify(content));
+        // top-level frame-scope filter in serve.ts:1059–1060. Read from the draft as a save stores it (above), not from the
+        // text the editor sent: there the look's earlier value still stands beside a new pick, and wins.
+        const nodes = parseSectionComponents(JSON.stringify(content));
         content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       }
     }
