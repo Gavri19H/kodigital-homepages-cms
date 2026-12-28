@@ -172,15 +172,23 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     that(`${what}: the form, its answer lost`, "One stored", { lost: told(form), label: placement(d.w) }, form.stored === 1 && placement(d.w) === "One");
     const o = await second(d); await typeCard(o, "small-print", "There"); const theirs = await press(o, "Save");
     if (smallPrint(d) !== "There") throw new Error(`SET-UP: the other window's Small print is not stored: ${N(theirs)}`);
-    const alone = await lose(d, "PATCH"); await typeCard(d, "headline", "Mine"); await press(d, "Save");
-    that(`${what}: Headline, its answer lost`, "Mine stored, There stays", { lost: told(alone), headline: headline(d), small: smallPrint(d) }, alone.stored === 1 && headline(d) === "Mine" && smallPrint(d) === "There");
+    // The Save of Headline takes the lost form along: it is (a) stored alone and its answer lost, or (b) stopped right there by the sentence. The order allows both.
+    const boxes = async () => ({ headline: await onCard(d, "headline"), label: await typedLabel(d) });
+    const refused = async (step: string, sent: string[], before: string, label: string) => {
+      const s = await says(d), typed = await boxes();
+      that(`${what}: ${step}: the sentence`, "stands once", { sent, line: s.line, says: s.says }, s.line === 1);
+      that(`${what}: ${step}: what was typed`, `stays in its boxes: Mine, ${label}`, typed, typed.headline === "Mine" && typed.label === label);
+      that(`${what}: ${step}: the store`, "nothing written, Small print There", { small: smallPrint(d), headline: headline(d), label: placement(d.w), same: whole(d) === before }, whole(d) === before && smallPrint(d) === "There");
+    };
+    const at = whole(d), alone = await lose(d, "PATCH"); await typeCard(d, "headline", "Mine"); const first = await press(d, "Save"), h = await says(d);
+    const a = alone.stored === 1 && headline(d) === "Mine" && !h.line, b = alone.stored === 0 && headline(d) === "Old" && h.line === 1;
+    that(`${what}: Headline`, "(a) stored alone, its answer lost, no sentence, or (b) stopped by the sentence; There stays", { which: a ? "a" : b ? "b" : "neither", lost: told(alone), sent: first, headline: headline(d), small: smallPrint(d), line: h.line, says: h.says }, (a || b) && smallPrint(d) === "There");
+    if (!a) await refused("Headline stopped", first, at, "One");
 
-    await fill(d, "Placement label", "Two"); const before = whole(d), sent = await press(d, "Save"), s = await says(d), typed = await typedLabel(d);
-    that(`${what}: the sentence`, "stands once", { sent, line: s.line, says: s.says }, s.line === 1);
-    that(`${what}: the other window's Small print`, "stays: There", smallPrint(d), smallPrint(d) === "There");
-    that(`${what}: what was typed`, "stays in its box: Two", typed, typed === "Two");
-    that(`${what}: the rest of the offer`, "not written", { label: placement(d.w), headline: headline(d), same: whole(d) === before }, whole(d) === before);
-    await reloaded(that, d, what, { label: "One", headline: "Mine", small: "There", status: "active" });
+    await fill(d, "Placement label", "Two"); const before = a ? whole(d) : at;
+    await refused("then the form", await press(d, "Save"), before, "Two");
+    await refused("Save once more", await press(d, "Save"), before, "Two");
+    await reloaded(that, d, what, { label: "One", headline: a ? "Mine" : "Old", small: "There", status: "active" });
   });
 
   /* ---------- R11: Save pressed twice, the second press while the first one runs; the first answer is lost ---------- */
