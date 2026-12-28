@@ -6231,7 +6231,6 @@ ${ENGINE_WAY_SCRIPT}
           uncertainCreation = false;
           return Promise.resolve(replay || unchangedSectionReply());
         }
-        if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
         if (body.content_json !== undefined) {
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
