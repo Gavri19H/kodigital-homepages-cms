@@ -18,7 +18,8 @@ type Key = keyof typeof fields;
 type Part = "choice" | "multi-select" | "picture-answers" | "yes-no";
 const label = (part: string, key: Key) =>
   key === "card_height" && part !== "yes-no" ? "Answer height" : fields[key][1];
-type Trial = "numbers" | "after1" | "after2" | "auto" | "legacy" | "dash" | "original" | "headline" | "together" | "untouched";
+type Trial = "numbers" | "after1" | "after2" | "auto" | "legacy" | "dash" | "original" | "headline" | "together" | "untouched"
+  | "alone" | "no-minimum" | "theme";
 type Case = { ids: string[]; part: Part; key: Key; trial: Trial; source?: "design" | "Looks" };
 const cases: Case[] = [];
 for (const [part, heights, widths, minimums] of [
@@ -31,6 +32,7 @@ for (const [part, heights, widths, minimums] of [
     if (nums.length) cases.push({ ids: nums.map(n => "T362.1-" + n), part, key, trial: "numbers" });
   cases.push({ ids: ["T362.1-after1 " + part], part, key: "card_height", trial: "after1" });
   if (part !== "yes-no") {
+    if (part !== "choice") cases.push({ ids: ["T362.1-more-alone " + part], part, key: "card_height", trial: "alone" });
     for (const key of ["card_height", "min_height"] as const) {
       cases.push({ ids: ["T362.1-after2 " + part], part, key, trial: "after2" });
       cases.push({ ids: ["T362.1-auto " + part], part, key, trial: "auto" });
@@ -45,8 +47,9 @@ for (const [part, heights, widths, minimums] of [
     cases.push({ ids: ["T362.1-leave-alone " + part], part, key: "card_height", trial: "legacy" });
   }
 }
-cases.push({ ids: ["T362.1-more-minimum"], part: "yes-no", key: "min_height", trial: "numbers" });
+cases.push({ ids: ["T362.1-more-minimum yes-no"], part: "yes-no", key: "min_height", trial: "no-minimum" });
 cases.push({ ids: ["T362.1-more-untouched Car, Yes / No, Choice and Picture cards"], part: "choice", key: "card_height", trial: "untouched" });
+cases.push({ ids: ["T362.1-more-theme choice Exact card height"], part: "choice", key: "card_height", trial: "theme" });
 
 const find = process.env.FIND362 === "1";
 const shown = { visible: true };
@@ -56,13 +59,22 @@ const pixels = new Set(Object.values(fields).flatMap(([, , ...values]) => values
 const large = "Large";
 type Value = number | typeof large | undefined;
 type Box = { w: number; h: number; visible: boolean };
-type Card = Box & { id: string; cap: number; pictures: Box[] };
+type Card = Box & { id: string; cap: number; pictures: Box[]; paddingBlock: string };
 const path = (key: Key) => "props.dyn.choice_look." + key;
 const lookHeight = "look.answer_card.size.height";
 const designStep = "design_overrides.size.height", lookStep = "look.answer_card.size.min_height";
 function sample({part, key, trial, source}: Case, body: Obj) {
   const q = node(body);
   delete q.look;
+  if (trial === "theme") {
+    delete q.layout;
+    delete q.design_overrides;
+    q.props = { label: "Pick", dyn: { choice_look: { card_height: 40 } } };
+    q.choices[0].label = "A";
+    q.choices[1].label = "B";
+    body.content_json.components = [q];
+    return;
+  }
   delete q.props.dyn;
   delete q.props.yesStyle;
   delete q.props.noStyle;
@@ -101,7 +113,6 @@ class Cards extends TimedRow {
   c!: Case;
   wrong: string[] = [];
   before = new Map<string, Card[]>();
-  unavailable?: string;
   phase = "open";
   wanted: Value;
   lookPixels = false;
@@ -109,13 +120,19 @@ class Cards extends TimedRow {
   neighbours: Obj = {};
   get key() { return this.c.key; }
   get yes() { return this.part === "yes-no"; }
+  get untouched() { return this.c.trial === "untouched" || this.c.trial === "theme"; }
   // As in T336, a modern Save must not get a chance to migrate an older document first.
   putOlder(body: Obj) {
     this.w.s.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?")
       .run(n(body.content_json), this.f.id);
   }
   override async seed(body: Obj) {
-    if (this.c.source || ["legacy", "dash", "untouched"].includes(this.c.trial)) this.putOlder(body);
+    if (this.c.trial === "theme") {
+      await this.w.s.send("PUT", `/funnels/${this.f.funnel}/theme`, {
+        theme_json: { button_defaults: { layout: "list", padding_px: 24 } },
+      });
+    }
+    if (this.c.source || this.untouched || ["legacy", "dash"].includes(this.c.trial)) this.putOlder(body);
     else await super.seed(body);
   }
   log(step: string, where: string, want: unknown, got: unknown, why = "") {
@@ -260,12 +277,18 @@ class Cards extends TimedRow {
     return JSON.parse(record.content_json);
   }
   stored() { return node({ content_json: this.content() }); }
-  store(step: string, value: Value) {
+  store(step: string, value: Value, expectedSection?: Obj) {
     const want: Obj = { ...this.neighbours }, got: Obj = {}, content = this.content();
+    if (expectedSection) {
+      const same = isDeepStrictEqual(expectedSection, content);
+      this.log(step, "whole section", same ? "as expected" : expectedSection, same ? "as expected" : content,
+        same ? "" : "unexpected section changes");
+    }
     const q = node({ content_json: content });
     if (this.width) want[path("card_width")] = this.width;
     if (value === large) {
-      const design = this.part === "choice" || this.c.trial === "original";
+      // Repeating a mapped step keeps the Looks minimum (studio.ts:690-692).
+      const design = this.part === "choice" || (this.c.trial === "original" && this.c.source === "design");
       want[design ? designStep : lookStep] = design ? "large" : 96;
     } else if (value !== undefined) {
       if (this.key === "card_height" && (this.yes || this.lookPixels)) want[lookHeight] = value + "px";
@@ -276,7 +299,12 @@ class Cards extends TimedRow {
         const at = prefix + k;
         // A paired Look preset can leave a cleared floor (save.ts, isTwoChoices).
         if (at === lookStep && v === 0 && Object.hasOwn(want, lookHeight)) continue;
-        if (v && typeof v === "object") {
+        // Keep the literal Looks key distinct from a nested size.min_height.
+        if (at === lookStep && (group !== q.look?.answer_card || k !== "size.min_height")) {
+          got["misplaced " + at] = v;
+        } else if (want[lookStep] === 96 && /(^|\.)(card_height|min_height|height|size\.custom_px)(@desktop)?$/.test(at)) {
+          got[at] = v; // Also catch object-valued heights, including a custom size.
+        } else if (v && typeof v === "object") {
           if (!Object.keys(v).length && /^(props\.dyn|design_overrides|look)(\.|$)/.test(at)) got[at] = {};
           walk(v, at + ".");
         } else if (Object.hasOwn(want, at) || /(^|\.)(card_height|card_width|min_height|size\.height)(@desktop)?$/.test(at)
@@ -314,6 +342,7 @@ class Cards extends TimedRow {
             img.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) };
         });
         return { id: e.dataset.lgChoice as string, w: rect.width as number, h: rect.height as number, cap, pictures,
+          paddingBlock: w.getComputedStyle(e).paddingBlock,
           visible: !!(rect.width && rect.height && e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) };
       });
       return { cards, viewport: w.innerWidth as number };
@@ -348,7 +377,7 @@ class Cards extends TimedRow {
   override async measure(at: Page | Frame, where: string): Promise<View> {
     const canvas = where.startsWith("canvas");
     if (canvas) await drawn(this.p);
-    if (this.c.trial === "untouched") return this.compareSection(at, where);
+    if (this.untouched) return this.compareSection(at, where);
     const end = Date.now() + 10_000;
     for (;;) {
       const result = await this.readCards(at).catch((err: unknown) => {
@@ -368,12 +397,13 @@ class Cards extends TimedRow {
   }
   async compareSection(at: Page | Frame, where: string): Promise<View> {
     const width = Number(where.split(" ")[1]);
+    const themed = this.c.trial === "theme";
     const parts = [
       ["Choice", ["option_1", "option_2"]], ["Car", ["448", "474"]],
       ["Yes / No", ["true", "false"]], ["Picture cards", ["option_1", "option_2"]],
     ] as const;
-    for (const [index, [name, ids]] of parts.entries()) {
-      const q = this.body.content_json.components[index + 1];
+    for (const [index, [name, ids]] of (themed ? parts.slice(0, 1) : parts).entries()) {
+      const q = this.body.content_json.components[themed ? 0 : index + 1];
       const { cards, viewport } = await this.readCards(at, q.question_id);
       const key = name + " " + width, errors: string[] = [];
       if (viewport !== width) errors.push("viewport " + viewport);
@@ -384,6 +414,12 @@ class Cards extends TimedRow {
       for (const id of ids) {
         const card = cards.find(c => c.id === id), reference = live?.find(c => c.id === id);
         if (!card?.visible) errors.push(id + " missing or invisible");
+        if (themed) {
+          if (card?.h !== 40 || card.paddingBlock !== "0px") errors.push(id + " expected 40px height and 0px padding-block");
+          if (live && (!reference || card?.h !== reference.h || card?.paddingBlock !== reference.paddingBlock))
+            errors.push(id + " height or padding-block differs from visitor");
+          continue;
+        }
         if (name === "Picture cards" && (card?.pictures.length !== 1 || !card.pictures[0]?.visible))
           errors.push(id + " missing picture");
         if (live && (!reference || !card || Math.abs(card.w - reference.w) > 1 ||
@@ -406,7 +442,7 @@ class Cards extends TimedRow {
       })(),
     ]);
   }
-  async persist(step: string, value: Value) {
+  async persist(step: string, value: Value, expectedSection?: Obj) {
     await this.attempt(step, "panel", async () => {
       // A stale Large selection can make a second press a no-op.
       if ((step === "Large again" || step === "Auto") && await this.saveButton.isDisabled()) {
@@ -416,14 +452,14 @@ class Cards extends TimedRow {
       await this.save(false);
       this.log(step, "panel", "one confirmed Save", "Saved.");
     });
-    this.store(step + " saved", value);
+    this.store(step + " saved", value, expectedSection);
     await this.draw(step + " saved", value);
     await this.attempt(step + " reload", "panel", async () => {
       await this.reload();
       await this.panel(step + " reload", value);
       if (this.width) await this.panel(step + " reload width", this.width, "card_width");
     });
-    this.store(step + " reload", value);
+    this.store(step + " reload", value, expectedSection);
     await this.draw(step + " reload", value);
   }
   async pressHistory(action: "undo" | "redo") {
@@ -546,6 +582,42 @@ class Cards extends TimedRow {
     await openParents(this.original(fields[this.key][0]));
     await settle(this.p);
   }
+  async originalSelection(step: string) {
+    const selected = await studioControl(this.originalSteps.filter(shown)).selected();
+    this.log(step, "panel", [large], selected, isDeepStrictEqual(selected, [large]) ? "" : "wrong original selection");
+  }
+  async alone() {
+    const before = this.content();
+    this.store("before", undefined);
+    await this.draw("before", undefined);
+    const withStep = structuredClone(before);
+    const q = node({ content_json: withStep });
+    q.look ??= {};
+    q.look.answer_card ??= {};
+    q.look.answer_card["size.min_height"] = 96;
+    await this.change(large, large, 1280);
+    await this.persist(large, large, withStep);
+    await this.reveal("card_height");
+    await this.pickHeight("Auto");
+    await this.panel("Auto", undefined);
+    await this.persist("Auto", undefined, before);
+  }
+  async noMinimum() {
+    const style = this.style;
+    await style.waitFor({ state: "visible" });
+    const closed = style.locator('details:not([open]) > summary, button[aria-expanded=false]:is([data-insp-fold],[data-fold],[data-design=fold])')
+      .filter(shown);
+    for (let i = 0; await closed.count(); i++) {
+      if (i >= 100) throw Error("Style folds did not stay open");
+      await closed.first().click();
+      await settle(this.p);
+    }
+    const folds = await style.locator("details[open] > summary").filter(shown).allInnerTexts();
+    const name = fields.min_height[1];
+    const matches = await style.getByText(name).or(style.getByLabel(name)).or(this.field("min_height")).count();
+    this.log("Yes / No has no " + name, "Style", { matches: 0 }, { folds, matches },
+      !folds.length ? "no open Style folds" : matches ? name + " is present" : "");
+  }
   async dash() {
     await this.panel("stored Large", large);
     this.store("stored Large", large);
@@ -592,10 +664,11 @@ class Cards extends TimedRow {
   }
   async exercise() {
     await this.start(false);
-    if (this.c.trial === "untouched") {
+    if (this.untouched) {
       const before = this.content();
       const seeded = isDeepStrictEqual(before, JSON.parse(n(this.body.content_json)));
-      this.log("untouched", "store", "four parts with stored sizes", seeded, seeded ? "" : "wrong starting section");
+      this.log("untouched", "store", this.c.trial === "theme" ? "one Choice at 40px" : "four parts with stored sizes",
+        seeded, seeded ? "" : "wrong starting section");
       await drawn(this.p);
       await Promise.all([390, 1280].map(w => this.visit(w)));
       await this.draw("untouched", undefined, false);
@@ -624,6 +697,8 @@ class Cards extends TimedRow {
       return;
     }
     await this.attempt("open", "panel", () => this.open());
+    if (this.c.trial === "no-minimum") return this.noMinimum();
+    if (this.c.trial === "alone") return this.alone();
     if (this.c.source) {
       const minimum = this.c.trial === "headline" ? 163 : undefined;
       const expected = this.c.source === "Looks" ? [undefined, 96, 137, minimum] : ["large", undefined, 73, minimum];
@@ -635,12 +710,13 @@ class Cards extends TimedRow {
     if (this.c.trial === "original") {
       await this.originalHeight();
       await this.pickHeight(large, this.originalSteps);
-      await this.attempt("original Large", "panel", async () => {
-        const selected = await studioControl(this.originalSteps.filter(shown)).selected();
-        this.log("original Large", "panel", [large], selected, isDeepStrictEqual(selected, [large]) ? "" : "wrong original selection");
-      });
+      await this.attempt("original Large", "panel", () => this.originalSelection("original Large"));
       await this.panel("Large again", large);
       await this.persist("Large again", large);
+      if (this.c.source === "Looks") {
+        await this.originalHeight();
+        await this.originalSelection("original Large reload");
+      }
       return;
     }
     if (this.c.trial === "together") {
@@ -650,11 +726,6 @@ class Cards extends TimedRow {
       const count = this.replies.asked.length - writes;
       this.log("before Save", "writes", 0, count, count ? "saved between presses" : "");
       await this.persist("number", value);
-      return;
-    }
-    if (this.yes && this.key === "min_height" && !(await this.boxValues(this.key)).length && !await this.field(this.key).count()) {
-      this.unavailable = "Yes / No does not offer Minimum answer height";
-      say(this.c.ids[0] + " | " + this.unavailable);
       return;
     }
     await this.attempt("before", "panel", () => this.panel("before", undefined));
@@ -732,8 +803,7 @@ async function run(c: Case) {
     row = new Cards(w, c.part, config, await setup(w, c.part), await editor(w.s, 1280));
     row.c = c;
     await row.attempt("case", "panel", () => row!.exercise());
-    if (!find && row.wrong.length) throw Error(row.wrong.join("\n"));
-    return row.unavailable;
+    if ((!find || c.trial === "no-minimum") && row.wrong.length) throw Error(row.wrong.join("\n"));
   } finally {
     for (const visitor of row?.visitors.values() ?? []) await visitor.context().close();
     await w.close();
@@ -746,10 +816,9 @@ export function cards362() {
     const selected = !only?.length || c.ids.some(id => only.includes(id) || only.includes(id.split(" ")[0]!) ||
       (only.includes("T362.1-more") && id.startsWith("T362.1-more-")));
     if (find && !only?.length && c.trial !== "numbers" && c.part !== "yes-no") continue;
-    const title = c.ids.join(" ") + " " + (c.trial === "numbers" ? c.part + " " : "") + label(c.part, c.key);
-    it.skipIf(!selected)(title, async ctx => {
-      const reason = await run(c);
-      if (reason) ctx.skip(reason);
-    }, 420_000);
+    const title = c.trial === "theme" ? c.ids[0]!
+      : c.trial === "no-minimum" ? c.ids[0] + " has no " + fields.min_height[1]
+      : c.ids.join(" ") + " " + (c.trial === "numbers" ? c.part + " " : "") + label(c.part, c.key);
+    it.skipIf(!selected)(title, () => run(c), 420_000);
   }
 }
