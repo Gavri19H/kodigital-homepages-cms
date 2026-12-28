@@ -10,6 +10,8 @@ export interface Case {
   n: string; part: string; label: string; slug: string; path: string; words?: string[];
   /** switches that must be on first (decision 7) */
   first?: (c: Obj) => void;
+  /** the sample's own setting that `first` took out: one test puts it back */
+  sample?: (c: Obj) => void;
 }
 export const at = (o: any, path: string) => path.split(".").reduce((x, k) => x?.[k], o);
 export const put = (o: any, path: string, v: unknown) => {
@@ -22,6 +24,12 @@ const SML = ["Small", "Medium", "Large"];
 const units = (c: Obj) => { const d = (c.props ??= {}).dyn ??= {};
   d.units = { pair: "custom", start: "a", custom: { a: "m", b: "cm", factor: 100 }, switch_look: "text_links" };
   d.live_value = true; };
+// The sample's Slider moves its number into a small bubble on the visitor's page only: the plain one is the same number on both pages.
+const plain = (c: Obj) => { delete c.props?.dyn?.slider_look?.value_shown; };
+const bubble = (c: Obj) => put(c, "props.dyn.slider_look.value_shown", "bubble_over_handle");
+// The sample's Yes / No holds its buttons 120 px high by the look of the answers (decision 10).
+const ordinary = (c: Obj) => { delete c.props?.dyn?.choice_look?.card_height; };
+const high = (c: Obj) => put(c, "props.dyn.choice_look.card_height", 120);
 const circles = (c: Obj) => put(c, "props.dyn.choice_look.look", "list_circles");
 export const CASES: Case[] = [
   { n: "1", part: "addon-offer", label: "Skip size", slug: "skip-size", path: "props.addon_look.skip_size_px" },
@@ -41,9 +49,9 @@ export const CASES: Case[] = [
     first: c => put(c, "props.dyn.chart.number_px", undefined) },
   { n: "16", part: "ring-loader", label: "Size", slug: "size", path: "props.ring.size", words: SML },
   { n: "17", part: "scratch", label: "Size", slug: "size", path: "props.dyn.scratch.size", words: ["Small", "Medium", "Full width"] },
-  { n: "18", part: "slider", label: "Number size", slug: "number-size", path: "props.dyn.field_appearance.number_size" },
-  { n: "19", part: "yes-no", label: "Yes button Size", slug: "yes-button/size", path: "props.yesStyle.size", words: SML },
-  { n: "20", part: "yes-no", label: "No button Size", slug: "no-button/size", path: "props.noStyle.size", words: SML },
+  { n: "18", part: "slider", label: "Number size", slug: "number-size", path: "props.dyn.field_appearance.number_size", first: plain, sample: bubble },
+  { n: "19", part: "yes-no", label: "Yes button Size", slug: "yes-button/size", path: "props.yesStyle.size", words: SML, first: ordinary, sample: high },
+  { n: "20", part: "yes-no", label: "No button Size", slug: "no-button/size", path: "props.noStyle.size", words: SML, first: ordinary, sample: high },
 ];
 
 export interface Panel { kind: "list" | "bar" | "number" | "none"; names: string[]; picked: string; reset: number }
@@ -61,22 +69,13 @@ export const readPanel = (r: SizeRow): Promise<Panel> => r.control.first().evalu
   return { ...out, kind: bar.length ? "bar" : "none", names: bar.map(clean), picked: on.map(clean).join("+") };
 }).catch(e => ({ kind: "none", names: [], picked: "no control: " + String(e).slice(0, 160), reset: 0 })) as Promise<Panel>;
 
-/** Every drawn thing of the part: name, own words, font size, box. For the finders. */
-export const DUMP = (sel: string) => `(()=>{const root=[...document.querySelectorAll(${N(sel)})].find(e=>e.checkVisibility()&&e.getBoundingClientRect().height);
-  if(!root)return ["no part; "+document.body.innerText.slice(0,200)];
-  return [root,...root.querySelectorAll("*")].filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&e.getBoundingClientRect().width).slice(0,120).map(e=>{
-    const r=e.getBoundingClientRect(),own=[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data.trim()).join("").slice(0,18);
-    if(e!==root&&!own&&!/^(IMG|SVG|INPUT|SELECT|BUTTON|CANVAS|CIRCLE|LABEL)$/i.test(e.tagName)&&e.children.length>1)return '';
-    const mark=[...e.attributes].filter(a=>/^data-/.test(a.name)&&!/question-id|dyn-id/.test(a.name)).map(a=>a.name).slice(0,3).join(",");
-    return e.tagName.toLowerCase()+"."+String(e.getAttribute("class")??"").split(" ").slice(0,2).join(".")+(mark?"["+mark+"]":"")+(own?" '"+own+"'":"")+" f"+getComputedStyle(e).fontSize.replace("px","")+" "+Math.round(r.width*10)/10+"x"+Math.round(r.height*10)/10}).filter(Boolean)})()`;
-
 export class SizeRow extends Row {
   constructor(w: World, readonly c: Case, f: Awaited<ReturnType<typeof setup>>, p: any, prepare: (c: Obj) => void) {
     super(w, c.part, { task: "T337.1", name: c.label, slug: c.slug, parts: [c.part], run: async () => {},
       prepare: (_: string, body: Obj) => prepare(body.content_json.components[1]) } as Setting, f, p);
   }
   override get controlId() { return `part-${this.part}/style/${this.c.slug}`; }
-  look: (page: Page | Frame, where: string) => Promise<unknown> = async page => page.evaluate(DUMP(`[data-question-id="${this.f.q}"]`));
+  look: (page: Page | Frame, where: string) => Promise<unknown> = async () => null;
   override async measure(page: Page | Frame, where: string): Promise<View> { return { seen: await this.look(page, where) } as unknown as View; }
   seen = async (where: "canvas" | "visitor", width: number) => ((await this[where === "canvas" ? "canvas" : "visit"](width)) as any).seen;
   async pick(v: string) {
@@ -91,46 +90,6 @@ export class SizeRow extends Row {
   stored = async () => (await this.f.read()).content_json.components[1] as Obj;
 }
 export const say = (...x: string[]) => process.stdout.write("T337 | " + x.join(" | ") + "\n");
-
-/** The first look: control, choices, and what of the part changes size when the farthest choice is picked. One line per thing seen. */
-export async function finders(third: number) {
-  const parts = [["addon-offer", "choice", "cycle", "dropdown", "in-page-progress"], ["multi-select", "number", "picture-answers", "plan-cards"],
-    ["rating", "ring-loader", "scratch", "slider", "yes-no"]][third - 1]!;
-  const w = await world(parts.map(p => "part-" + p)), failed: string[] = [];
-  const one = async () => {
-    for (let part; (part = parts.shift());) {
-      const f = await setup(w, part);
-      for (const c of CASES.filter(x => x.part === part)) {
-        const tell = (what: string, x: string, most = 700) => process.stdout.write(`T337 | FIND | ${c.n} ${part} ${c.label} | ${what} | ${x.replace(/\s+/g, " ").slice(0, most)}\n`);
-        const p = await editor(w.s, 1280), t = Date.now(), r = new SizeRow(w, c, f, p, x => { c.first?.(x); put(x, c.path, undefined); });
-        const list = (x: string[]) => [...new Set(x)].join(" ; "), other = (a: string[], b: string[]) => list(a.filter(l => !b.includes(l)));
-        try {
-          await r.start();
-          const panel = await readPanel(r);
-          tell("panel 1280", N(panel));
-          const [v3, v12] = await Promise.all([r.seen("visitor", 390), r.seen("visitor", 1280)]) as [string[], string[]];
-          const c3 = await r.seen("canvas", 390) as string[]; tell("panel 390", N(await readPanel(r)));
-          const c12 = await r.seen("canvas", 1280) as string[];
-          tell("visitor 390", list(v3), 1300);
-          tell("visitor 1280, other than 390", other(v12, v3), 350);
-          tell("canvas 390, other than visitor", other(c3, v3), 350);
-          tell("canvas 1280, other than visitor", other(c12, v12), 350);
-          const far = panel.kind === "number" ? "40" : panel.names.filter(n => n !== panel.picked && !/custom|not set/i.test(n)).at(-1)!;
-          await r.pick(far);
-          const now = await readPanel(r), c2 = await r.seen("canvas", 390) as string[];
-          await r.save();
-          const v2 = await r.seen("visitor", 390) as string[];
-          tell("picked " + far, `panel ${N(now)} stored ${N(at(await r.stored(), c.path))} in ${Date.now() - t} ms`);
-          tell("canvas 390 now", other(c2, c3), 500);
-          tell("visitor 390 now", other(v2, v3), 700);
-        } catch (e) { failed.push(c.n); tell("FAILED", String(e), 600); }
-        finally { await Promise.all([p, ...r.visitors.values()].map(x => x.context().close())); }
-      }
-    }
-  };
-  try { await Promise.all([one(), one()]); } finally { await w.close(); }
-  if (failed.length) throw new Error("finders failed: " + failed.join());
-}
 
 /* ---------- the table: what is measured, what the start version draws, the four tests ---------- */
 
@@ -152,10 +111,11 @@ type Sizes = Record<string, number>;
 type Place = "canvas" | "visitor";
 /** Nothing stored, on the start version d02eb0e4e: [390, 1280]. A place that is missing here is printed as `not written down yet`. */
 const two = (a: Sizes, b: Sizes = a): [Sizes, Sizes] => [a, b];
-const yesNo = two({ "Yes font": 15, "Yes height": 120, "No font": 15, "No height": 120 });
+const yesNo = { "Yes font": 15, "Yes height": 120, "No font": 15, "No height": 120 };
 export const BEFORE: Record<string, Partial<Record<Place, [Sizes, Sizes]>>> = {
   2: { canvas: two({ "1 m font": 22, "2 m font": 22 }), visitor: two({ "1 m font": 22, "2 m font": 22 }) },
-  5: { canvas: two({ "Start font": 14, "Continue font": 14, "Finish font": 14, ring: 348 }, { "Start font": 14, "Continue font": 14, "Finish font": 14, ring: 326 }) },
+  5: { canvas: two({ "Start font": 14, "Continue font": 14, "Finish font": 14, ring: 348 }, { "Start font": 14, "Continue font": 14, "Finish font": 14, ring: 326 }),
+    visitor: two({ "Start font": 14, "Continue font": 14, "Finish font": 14, ring: 348 }, { "Start font": 14, "Continue font": 14, "Finish font": 14, ring: 326 }) },
   6: { canvas: two({ "box font": 16 }), visitor: two({ "box font": 16 }) },
   7: { canvas: two({ "circle 1": 26, "circle 2": 26, "circle 3": 26 }) },
   13: { canvas: two({ "name font": 16, "price font": 16 }) },
@@ -163,8 +123,10 @@ export const BEFORE: Record<string, Partial<Record<Place, [Sizes, Sizes]>>> = {
   15: { canvas: two({ "number font": 16, ring: 220 }) },
   16: { canvas: two({ "number font": 14, ring: 220 }) },
   17: { canvas: two({ width: 348 }, { width: 326 }), visitor: two({ width: 348 }, { width: 326 }) },
-  18: { canvas: two({ "number font": 50.4 }), visitor: two({ "number font": 13 }) },
-  19: { canvas: yesNo, visitor: yesNo }, 20: { canvas: yesNo, visitor: yesNo },
+};
+/** The same with the sample's own setting in place. */
+const SAMPLE: Record<string, Record<Place, Sizes>> = {
+  18: { canvas: { "number font": 50.4 }, visitor: { "number font": 13 } }, 19: { canvas: yesNo, visitor: yesNo }, 20: { canvas: yesNo, visitor: yesNo },
 };
 /** The measures a choice must leave alone; all others of the case are its own. */
 const ALONE: Record<string, RegExp> = { 9: /^(switch|unit)/, 10: /^(live|unit)/, 11: /^(live|switch)/, 15: /^ring/, 16: /^number/, 19: /^No /, 20: /^Yes / };
@@ -173,7 +135,7 @@ const others = (c: Case, m: Sizes) => Object.fromEntries(Object.entries(m).filte
 const alike = (a: Sizes, b: Sizes) => { const k = new Set([...Object.keys(a), ...Object.keys(b)]);
   return [...k].every(x => a[x] !== undefined && b[x] !== undefined && Math.abs(a[x]! - b[x]!) <= (/font/.test(x) ? 0.3 : 1)); };
 
-interface Drawn { m: Sizes; how: string[] }
+interface Drawn { m: Sizes; how: string[]; list: string; waited?: number }
 /** On the page: the sizes of the thing itself by name, and how every element of the part comes to its size (for a red line). */
 const measureSizes = ({ q, n }: { q: string; n: string }): Drawn => {
   const w = globalThis as any, d = w.document, css = (e: any, p?: string) => w.getComputedStyle(e, p);
@@ -181,7 +143,7 @@ const measureSizes = ({ q, n }: { q: string; n: string }): Drawn => {
   const own = [...d.querySelectorAll(`[data-question-id="${q}"],[data-lg-dyn-id="${q}"]`)] as any[];
   let root = own.find(shown) ?? own[0];
   while (root && !shown(root) && root.parentElement && root.parentElement !== d.body) root = root.parentElement;
-  if (!root) return { m: {}, how: ["the part is not on the page"] };
+  if (!root) return { m: {}, how: [], list: "the part is not on the page" };
   const round = (x: number) => Math.round(x * 100) / 100, m: Record<string, number> = {};
   const font = (name: string, e: any) => { if (e) m[name] = round(parseFloat(css(e).fontSize)); };
   const wide = (name: string, e: any) => { if (e) m[name] = round(e.getBoundingClientRect().width); };
@@ -230,7 +192,10 @@ const measureSizes = ({ q, n }: { q: string; n: string }): Drawn => {
     return [...["fontSize", "width", "height", "minHeight", "maxWidth", "paddingTop", "paddingLeft", "lineHeight", "transform", "zoom", "gap"].map(k => `${at} ${k} ${c[k]}`),
       ...(p ? [] : [`${at} class ${e.getAttribute("class") ?? ""}`, `${at} style ${(e.getAttribute("style") ?? "").slice(0, 160)}`])];
   }));
-  return { m, how };
+  const area = /^(1|9|10|11)$/.test(n) ? d.body : root;
+  const list = [...area.querySelectorAll("*")].filter((e: any) => !/^(SCRIPT|STYLE|OPTION)$/.test(e.tagName) && shown(e) && (said(e) || !e.children.length)).slice(0, 20)
+    .map((e: any) => `${e.tagName.toLowerCase()}.${String(e.getAttribute("class") ?? "").split(" ")[0]} '${said(e).slice(0, 14)}' f${parseFloat(css(e).fontSize)} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`).join(" ; ");
+  return { m, how, list };
 };
 
 const flat = (o: any, path = ""): [string, string][] => o && typeof o === "object" && Object.keys(o).length
@@ -238,22 +203,27 @@ const flat = (o: any, path = ""): [string, string][] => o && typeof o === "objec
 
 export class Sized extends SizeRow {
   faults: string[] = [];
-  /** when a reading counts as arrived; it is waited for 1.5 s, then taken as it is */
+  /** when a reading counts as arrived: waited for until 5 s after the pick (at least 1.5 s a page; 5 s on a page just opened), then taken as it is */
   ready: (m: Sizes, where: string) => boolean = m => !!Object.keys(m).length;
   last = new Map<string, Drawn>();
+  since = 0;
   override look = async (page: Page | Frame, where: string) => {
-    let now: Drawn;
-    for (const end = Date.now() + 1500; ;) {
+    const t = Date.now(), from = where.startsWith("canvas") ? this.since || t : t, end = Math.max(from + 5000, t + 1500);
+    let now: Drawn, was: Drawn | undefined;
+    for (;; was = now) {
       now = await page.evaluate(measureSizes, { q: this.f.q, n: this.c.n });
-      if (this.ready(now.m, where) || Date.now() > end) break;
+      if (was && this.ready(now.m, where) && alike(now.m, was.m) || Date.now() > end) break;
       await page.waitForTimeout(100);
     }
+    now.waited = Date.now() - from;
     this.last.set(where, now);
     return now;
   };
+  override async pick(v: string) { await super.pick(v); this.since = Date.now(); }
   get number() { return !this.c.words; }
   /** wait for this number, or for anything else than what stood there before */
   expect(v: string) {
+    this.since = Date.now();
     const was = new Map([...this.last].map(([k, x]) => [k, mine(this.c, x.m)]));
     this.ready = (m, where) => { const own = mine(this.c, m), keys = Object.keys(own);
       return !!keys.length && (this.number && v ? keys.every(k => Math.abs(own[k]! - Number(v)) < 0.6) : !was.has(where) || !alike(own, was.get(where)!)); };
@@ -292,13 +262,13 @@ export class Sized extends SizeRow {
       const own = { canvas: mine(this.c, places.canvas[i]!.m), visitor: mine(this.c, places.visitor[i]!.m) };
       for (const where of ["canvas", "visitor"] as const) {
         const m = own[where], bad: string[] = [];
-        if (!Object.keys(m).length) bad.push("the thing itself is not found there: " + places[where][i]!.how.slice(0, 3).join(" ; ").slice(0, 200));
+        if (!Object.keys(m).length) bad.push("the thing itself is not found there: " + places[where][i]!.list.slice(0, 700));
         else if (this.number && v) { if (!Object.values(m).every(x => Math.abs(x - Number(v)) < 0.6)) bad.push(`not ${v} px`); }
         else if (this.number && start && !alike(m, mine(this.c, start[where][i]!.m))) bad.push("emptied, but not as before: " + N(mine(this.c, start[where][i]!.m)));
         if (!this.number && where === "visitor" && Object.keys(m).length && !alike(m, own.canvas)) bad.push("the canvas draws " + N(own.canvas));
         if (start && !alike(others(this.c, places[where][i]!.m), others(this.c, start[where][i]!.m)))
           bad.push(`something else changed: ${N(others(this.c, start[where][i]!.m))} -> ${N(others(this.c, places[where][i]!.m))}`);
-        this.tell(what, `${where} ${width}`, v ? (this.number ? v + " px" : v) : "as before", N(places[where][i]!.m), picked, stored, bad.join("; "));
+        this.tell(what, `${where} ${width}`, v ? (this.number ? v + " px" : v) : "as before", N(places[where][i]!.m), picked, stored, bad.length ? `${bad.join("; ")} (waited ${places[where][i]!.waited} ms)` : "");
       }
     });
   }
@@ -307,12 +277,16 @@ type Places = Record<Place, [Drawn, Drawn]>;
 const start = async (r: Sized): Promise<Places> => { const visitor = r.both("visitor"); try { return { canvas: await r.both("canvas"), visitor: await visitor }; } finally { await visitor.catch(() => {}); } };
 const changed = (a: Drawn, b: Drawn) => { const x = b.how.filter(l => !a.how.includes(l)); return x.length ? x.slice(0, 6).join(" ; ").slice(0, 500) : "nothing at all"; };
 
-/** Each choice in turn, on the panel of 1280 and of 390 in turn. */
-export async function choices(r: Sized) {
+export const valuesOf = (c: Case) => c.words ?? ["20", "40", ""];
+/** Two neighbours, one after the other (three or four in one test come near 90 s), on the panel of 1280 and of 390 in turn. */
+export async function choices(r: Sized, list: string[]) {
   const { c } = r, base = await r.f.read(), before = await start(r), seen: { v: string; s: unknown; at: Places }[] = [];
-  const list = c.words ?? ["20", "40", ""];
+  const whole = valuesOf(c);
   r.tell("nothing stored", "panel 1280", "printed only", "-", (await readPanel(r)).picked, await r.value());
-  for (const [i, v] of list.entries()) {
+  // The word that is shown with nothing stored comes second: pressed first, it changes nothing and there is nothing to save.
+  const shown = (await readPanel(r)).picked;
+  for (const v of c.words && list[0] === shown ? [...list].reverse() : list) {
+    const i = whole.indexOf(v);
     const width = i % 2 ? 390 : 1280, what = v ? "picked " + v : "emptied";
     await r.editorAt(width); r.expect(v); await r.pick(v);
     const picked = (await readPanel(r)).picked;
@@ -330,8 +304,9 @@ export async function choices(r: Sized) {
     r.tell(what + ", reloaded", "panel " + width, v || "(empty)", "-", again, await r.value(), again === v ? "" : "after the reload the panel shows another choice");
     seen.push({ v, s, at: places });
   }
-  await r.rest(base, "after all choices");
+  await r.rest(base, "after both choices");
   // Two words drawn alike: the choice does nothing. Smaller words are never drawn bigger.
+  seen.sort((a, b) => whole.indexOf(a.v) - whole.indexOf(b.v));
   if (c.words) for (const where of ["canvas", "visitor"] as const) for (const [k, width] of [390, 1280].entries()) seen.slice(1).forEach((b, i) => {
     const a = seen[i]!, x = mine(c, a.at[where][k]!.m), y = mine(c, b.at[where][k]!.m), less = Object.keys(y).filter(n => y[n]! < (x[n] ?? 0) - 0.3);
     r.tell(`${a.v} against ${b.v}`, `${where} ${width}`, `${b.v} bigger`, `${N(x)} then ${N(y)}`, "-", [a.s, b.s],
@@ -352,7 +327,7 @@ export async function back(r: Sized) {
     r.ready = x => alike(x, drawn.m);
     while (n < most) {
       await r.p.evaluate("document.activeElement?.blur()"); await r.p.keyboard.press(keys); n++;
-      await settle(r.p); await r.p.waitForTimeout(400);
+      await settle(r.p); await r.p.waitForTimeout(400); r.since = Date.now();
       if (!await r.control.count()) await r.open();
       now = (await readPanel(r)).picked; m = await r.seen("canvas", 1280) as Drawn;
       if (now === panel && alike(m.m, drawn.m)) break;
@@ -383,20 +358,21 @@ export async function back(r: Sized) {
   const visitor = await r.both("visitor");
   r.tell("way back", "panel 390", p0 || "(none)", "-", picked, left, picked !== p0 ? "the panel is not as before" : !c.words && left !== undefined ? "a key is left" : "");
   for (const [where, now] of [["canvas", canvas], ["visitor", visitor]] as const) now.forEach((x, i) =>
-    r.tell("way back", `${where} ${i ? 1280 : 390}`, "as before " + N(before[where][i]!.m), N(x.m), picked, left, alike(x.m, before[where][i]!.m) ? "" : "not as before the first press"));
+    r.tell("way back", `${where} ${i ? 1280 : 390}`, "as before " + N(before[where][i]!.m), N(x.m), picked, left, alike(x.m, before[where][i]!.m) ? "" : `not as before the first press (waited ${x.waited} ms)`));
   await r.rest(base, "way back");
   r.done();
 }
 
 /** Nothing stored: as the start version draws it. Then each stored form: named by the panel, drawn, replaced by a new choice. */
-export async function savedBefore(r: Sized) {
-  const { c } = r, none = await start(r), p0 = (await readPanel(r)).picked;
-  for (const where of ["canvas", "visitor"] as const) none[where].forEach((x, i) => {
+export async function savedBefore(r: Sized, half = 0) {
+  const { c } = r, none = half ? undefined : await start(r), p0 = (await readPanel(r)).picked;
+  if (none) for (const where of ["canvas", "visitor"] as const) none[where].forEach((x, i) => {
     const known = BEFORE[c.n]?.[where]?.[i], differs = known && !alike(x.m, known);
     r.tell("nothing stored", `${where} ${i ? 1280 : 390}`, known ? N(known) : "(not written down yet)", N(x.m), p0, undefined,
-      !Object.keys(mine(c, x.m)).length ? "the thing itself is not found there: " + x.how.slice(0, 3).join(" ; ").slice(0, 200) : differs ? "not as the start version" : "", known ? "" : "NOTE: write it down");
+      !Object.keys(mine(c, x.m)).length ? "the thing itself is not found there: " + x.list.slice(0, 700) : differs ? "not as the start version" : "", known ? "" : "NOTE: write it down");
   });
-  const forms = c.words ? c.words.map((name, i) => ({ name, value: FORMS[c.n]![i] as unknown })).filter(x => x.value) : [22, 37].map(value => ({ name: String(value), value: value as unknown }));
+  const every = c.words ? c.words.map((name, i) => ({ name, value: FORMS[c.n]![i] as unknown })).filter(x => x.value) : [22, 37].map(value => ({ name: String(value), value: value as unknown }));
+  const forms = every.slice(half * 2, half * 2 + 2);
   let base!: Obj;
   for (const [i, form] of forms.entries()) {
     const width = i % 2 ? 390 : 1280, body = structuredClone(r.body), part = body.content_json.components[1];
@@ -407,9 +383,9 @@ export async function savedBefore(r: Sized) {
     r.tell(what, "panel " + width, form.name, "-", picked, await r.value(), picked === form.name ? "" : "the panel does not name what is stored");
     r.judge(what, form.name, { canvas: await r.both("canvas", width), visitor: await r.both("visitor") }, picked, form.value);
   }
-  const next = c.words ? forms[0]!.name : "28", old = forms.at(-1)!.value;
+  const other = every[0]!, next = c.words ? other.name : "28", old = forms.at(-1)!.value;
   await r.editorAt(1280); r.expect(next); await r.pick(next); await r.save();
-  const s = await r.value(), picked = (await readPanel(r)).picked, wanted = c.words ? forms[0]!.value : 28;
+  const s = await r.value(), picked = (await readPanel(r)).picked, wanted = c.words ? other.value : 28;
   r.tell(`${next} over ${N(old)}`, "stored", N(wanted), "-", picked, s, s === undefined || N(s) === N(old) ? "the new choice does not replace the old one" : picked !== next ? "the panel shows another choice" : "", N(s) !== N(wanted) ? "NOTE: another form" : "");
   r.judge(`${next} over ${N(old)}`, next, { canvas: await r.both("canvas"), visitor: await r.both("visitor") }, picked, s);
   await r.rest(base, `${next} over ${N(old)}`);
@@ -433,6 +409,23 @@ export async function outside(r: Sized) {
     r.tell(`typed ${v}`, `panel ${width}, visitor 390 and 1280`, `refused or held (the box takes ${min || "?"} to ${max || "?"})`, N(sizes), shown, s, bad,
       `ok: ${kept ? "refused" : s === Number(v) ? "taken as typed" : "held at " + s}${said ? "; said: " + said : ""}${error ? "; Save: " + error : ""}`);
     if (error) { await r.reload().catch(() => {}); }
+  }
+  r.done();
+}
+
+/** With the sample's own setting back in place: as today. Slider's bubble takes the number too; the high buttons of Yes / No hide their Size (decision 10). */
+export async function onSample(r: Sized) {
+  const { c } = r, big = c.words ? c.words.at(-1)! : "40", value = c.words ? FORMS[c.n]!.at(-1) : 40;
+  for (const v of [undefined, value]) {
+    const body = structuredClone(r.body), part = body.content_json.components[1];
+    c.sample!(part); put(part, c.path, v); await r.seed(body); await r.reload();
+    const judged = v !== undefined && !c.words, picked = (await readPanel(r)).picked;
+    r.last.clear(); r.expect(judged ? big : "");
+    const now = await start(r);
+    if (judged) { r.judge("the sample, saved as " + N(v), big, now, picked, v); continue; }
+    const bad = (["canvas", "visitor"] as const).flatMap(where => now[where].flatMap((x, i) => alike(x.m, SAMPLE[c.n]![where]) ? [] : [`${where} ${i ? 1280 : 390} ${N(x.m)}`]));
+    r.tell(v === undefined ? "the sample, nothing stored" : "the sample, saved as " + N(v), "both places, both widths", N(SAMPLE[c.n]), bad.join(" ; ") || "the same", picked, v,
+      bad.length ? "not as the start version" : "", v === undefined ? "" : "NOTE: another setting holds the buttons 120 px high, so their Size is not seen (as today)");
   }
   r.done();
 }
