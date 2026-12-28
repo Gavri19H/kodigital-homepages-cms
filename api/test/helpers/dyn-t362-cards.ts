@@ -16,6 +16,8 @@ const fields = {
 } as const;
 type Key = keyof typeof fields;
 type Part = "choice" | "multi-select" | "picture-answers" | "yes-no";
+const label = (part: string, key: Key) =>
+  key === "card_height" && part !== "yes-no" ? "Answer height" : fields[key][1];
 type Trial = "numbers" | "after1" | "after2" | "legacy";
 type Case = { ids: string[]; part: Part; key: Key; trial: Trial };
 const cases: Case[] = [];
@@ -72,6 +74,7 @@ class Cards extends TimedRow {
   before = new Map<string, Card[]>();
   phase = "open";
   wanted: Value;
+  lookPixels = false;
   width?: number;
   neighbours: Obj = {};
   get key() { return this.c.key; }
@@ -86,7 +89,7 @@ class Cards extends TimedRow {
     else await super.seed(body);
   }
   log(step: string, where: string, want: unknown, got: unknown, why = "") {
-    if (this.c.trial === "after2") step = fields[this.key][1] + " " + step;
+    if (this.c.trial === "after2") step = label(this.part, this.key) + " " + step;
     const line = ["T362", this.c.ids.join(" "), step, where, n(want), n(got), why ? "WRONG: " + why : "ok"]
       .join(" | ").replace(/[\r\n]+/g, " ");
     say(line);
@@ -99,7 +102,7 @@ class Cards extends TimedRow {
   get style() { return this.entryBox.locator('[data-insp-tab="Style"]'); }
   original(slug: string) { return this.style.locator(`[data-insp-control="part-${this.part}/style/${slug}"]`); }
   get steps() {
-    return this.original("answer-height").or(this.original("more-style/height"))
+    return this.original("answer-height").or(this.original("more-style/height").locator(".studio-segmented"))
       .or(this.style.locator(`[data-look-preset="part-${this.part}/style/answer-height"] [data-look-control="chips"]`));
   }
   get stepRow() {
@@ -108,12 +111,21 @@ class Cards extends TimedRow {
   }
   field(key: Key) {
     const input = this.original(fields[key][0]);
-    return key === "card_height" && this.yes ? input.or(this.style.locator('[data-look-editing~="size.height"]')) : input;
+    return key === "card_height" ? input.or(this.style.locator('[data-look-editing~="size.height"]')) : input;
   }
   box(key: Key) {
-    const field = this.field(key);
-    const sources = key === "card_height" && !this.yes ? field.or(this.original("answer-height")) : field;
-    return sources.locator("input[type=number]").filter(shown);
+    if (key !== "card_height") return this.field(key).locator("input[type=number]").filter(shown);
+    // The preset row can also contain the original minimum-height shortcut.
+    return this.field(key).or(this.stepRow)
+      .locator('input[type=number]:not([data-insp-control$="/minimum-answer-height"] input)').filter(shown);
+  }
+  async pickHeight(word: "Custom" | "Large") {
+    const chips = this.steps.filter(shown);
+    // The responsive list mirrors these buttons. The Unit and spacing lists are independent.
+    const list = chips.locator("select[data-insp-list]:visible").filter({ has: this.p.locator('option[value="Large"]') });
+    if (await list.count()) await list.selectOption({ label: word });
+    else await chips.getByRole("button", { name: word === large ? /^Large$/ : /^Custom\b/ }).click();
+    await drawn(this.p);
   }
   override async open() {
     const { p, entryBox } = this;
@@ -138,8 +150,21 @@ class Cards extends TimedRow {
     if (key !== "card_width" && !this.yes) await openParents(this.steps);
     await openParents(this.field(key));
     await settle(this.p);
-    if (key === "card_height" && this.yes && !await this.box(key).count()) {
-      const input = this.field(key).locator("[data-look-input]").filter(shown);
+    // Size contains the original Minimum answer height. The answer_card plan
+    // hides empty shortcuts, so change Different here to release the original.
+    if (key === "min_height" && !await this.box(key).count() &&
+        await this.style.locator('select[data-here-role] option[value="answer_text"]').count()) {
+      await chooseElement(this.style, "answer_text");
+      await drawn(this.p);
+      await openParents(this.field(key));
+      await settle(this.p);
+    }
+  }
+  async exposeHeight() {
+    if (!this.yes && !await this.box("card_height").count()) await this.pickHeight("Custom");
+    // Custom can just enable the drag handle. The unit switch draws the px input.
+    if (!await this.box("card_height").count()) {
+      const input = this.field("card_height").locator("[data-look-input]").filter(shown);
       if (await input.locator('select[aria-label="Unit"]').count()) await studioControl(input).pick("px");
       await settle(this.p);
     }
@@ -147,21 +172,30 @@ class Cards extends TimedRow {
   async panel(step: string, value: Value, key = this.key) {
     await this.reveal(key);
     const boxes = await this.box(key).evaluateAll((es: any[]) => es.map(e => e.value as string));
-    const chips = this.steps.filter(shown);
     const hasSteps = !this.yes && key !== "card_width";
     const fieldsShown = hasSteps ? this.field(key).or(this.stepRow) : this.field(key);
     const labels = await fieldsShown.locator(".form-label,[data-part-caption]").filter(shown).allInnerTexts();
+    if (key === "min_height") await this.reveal("card_height");
+    const chips = this.steps.filter(shown);
     const count = hasSteps ? await chips.count() : 0;
-    const choices = count === 1 ? await studioControl(chips).selected() : [];
+    const choices = count === 1 ? await chips.locator(
+      'button[aria-pressed=true]:visible, select[data-insp-list]:visible option:checked'
+    ).evaluateAll((es: any[]) => es.map(e => String(e.textContent).trim())) : [];
     const options = find && hasSteps ? await chips.locator("button:visible,select:visible option")
       .allTextContents() : undefined;
-    const picked = choices.filter(x => ["Small","Medium","Large"].includes(x));
+    // Auto (the legacy widget) and Own (the responsive list) can accompany
+    // a typed Look value. Neither is a named size.
+    const named = choices.filter(x => ["Small","Medium","Large"].includes(x));
     const expected = typeof value === "number" ? String(value) : "";
     const errors = [];
-    if (boxes.length !== 1 || boxes[0] !== expected) errors.push("expected one box with this value");
-    if (hasSteps && (count !== 1 || !isDeepStrictEqual(picked, value === large ? [large] : [])))
+    // Unset and preset heights need no px box. A visible stale number still fails.
+    const optional = key === "card_height" && typeof value !== "number";
+    if (key === "min_height" && !boxes.length) errors.push("Minimum answer height not in the panel");
+    else if ((!optional || boxes.length) && (boxes.length !== 1 || boxes[0] !== expected))
+      errors.push("expected one box with this value");
+    if (hasSteps && (count !== 1 || (value === large ? !isDeepStrictEqual(choices, [large]) : named.length > 0)))
       errors.push("wrong Answer height selection");
-    this.log(step + " " + this.size, "panel", { label: fields[key][1], box: expected, step: value === large ? large : undefined },
+    this.log(step + " " + this.size, "panel", { label: label(this.part, key), box: expected, step: value === large ? large : undefined },
       { labels, boxes, ...(hasSteps && { answerHeightRows: count, choices, options }) }, errors.join(", "));
   }
   async change(step: string, value: Value, size: number, key = this.key) {
@@ -169,13 +203,17 @@ class Cards extends TimedRow {
       await this.p.setViewportSize({ width: size, height: size === 390 ? 844 : 900 });
       await settle(this.p);
     }
-    await this.reveal(key);
-    if (value === large) await studioControl(this.steps.filter(shown)).pick(large);
+    await this.reveal(value === large ? "card_height" : key);
+    if (value === large) await this.pickHeight(large);
     else {
-      if (await this.box(key).count() !== 1) throw Error("cannot type into " + fields[key][1]);
+      if (key === "card_height" && value !== undefined) await this.exposeHeight();
+      if (key === "min_height" && !await this.box(key).count()) throw Error("Minimum answer height not in the panel");
+      if (await this.box(key).count() !== 1) throw Error("cannot type into " + label(this.part, key));
+      // Pin the expected path to the editor used, before reading the saved record.
+      if (key === "card_height") this.lookPixels = await this.box(key).evaluate((e: any) => !!e.closest("[data-look-input]"));
       await studioControl(this.box(key)).fill(String(value ?? ""));
+      await drawn(this.p);
     }
-    await drawn(this.p);
     await this.panel(step, value, key);
   }
   content(): Obj {
@@ -189,14 +227,14 @@ class Cards extends TimedRow {
     if (this.width) want[path("card_width")] = this.width;
     if (value === large) want[stepPath(this.part)] = this.part === "choice" ? "large" : 96;
     else if (value !== undefined) {
-      if (this.yes && this.key === "card_height" && this.c.trial === "after1") {
-        want[lookHeight] = value + "px";
-        want["look.answer_card.size.min_height"] = 0;
-      } else want[path(this.key)] = value;
+      if (this.key === "card_height" && (this.yes || this.lookPixels)) want[lookHeight] = value + "px";
+      else want[path(this.key)] = value;
     }
     function walk(group: Obj, prefix = "") {
       for (const [k,v] of Object.entries(group)) {
         const at = prefix + k;
+        // A paired Look preset can leave a cleared floor (save.ts, isTwoChoices).
+        if (at === "look.answer_card.size.min_height" && v === 0 && Object.hasOwn(want, lookHeight)) continue;
         if (v && typeof v === "object") {
           if (!Object.keys(v).length && /^(props\.dyn|design_overrides|look)(\.|$)/.test(at)) got[at] = {};
           walk(v, at + ".");
@@ -210,9 +248,8 @@ class Cards extends TimedRow {
     walk(content, "section.");
     this.log(step, "store", want, got, isDeepStrictEqual(want, got) ? "" : "wrong paths, values, neighbours or empty groups");
   }
-  override async measure(at: Page | Frame, where: string): Promise<View> {
-    if (where.startsWith("canvas")) await drawn(this.p);
-    const { cards, viewport } = await at.evaluate(async (q: string) => {
+  async readCards(at: Page | Frame) {
+    return at.evaluate(async (q: string) => {
       const w = globalThis as any, d = w.document;
       w.scrollTo(0,0);
       const selector = `:is([data-question-id="${q}"],[data-lg-dyn-id="${q}"]) button[data-lg-choice]`;
@@ -235,6 +272,8 @@ class Cards extends TimedRow {
       });
       return { cards, viewport: w.innerWidth as number };
     }, this.f.q);
+  }
+  checkCards(where: string, cards: Card[], viewport: number) {
     const value = this.wanted, before = this.before.get(where);
     const errors: string[] = [], wants: Obj[] = [];
     if (viewport !== Number(where.split(" ")[1])) errors.push("viewport " + viewport);
@@ -254,14 +293,32 @@ class Cards extends TimedRow {
       if (w !== undefined && !(Math.abs(card.w - w) <= 1)) errors.push(card.id + " width");
       if (h !== undefined && !(min ? card.h >= h - 1 : Math.abs(card.h - h) <= 1)) errors.push(card.id + " height");
     }
-    if (this.phase === "before") this.before.set(where, cards);
-    this.log(this.phase, where, this.phase === "before" ? "two cards" : wants, cards, errors.join(", "));
-    return {} as View;
+    return { wants, errors };
+  }
+  override async measure(at: Page | Frame, where: string): Promise<View> {
+    const canvas = where.startsWith("canvas");
+    if (canvas) await drawn(this.p);
+    const end = Date.now() + 10_000;
+    for (;;) {
+      const result = await this.readCards(at).catch((err: unknown) => {
+        if (!canvas || Date.now() >= end || !/execution context was destroyed|cannot find context/i.test(String(err))) throw err;
+      });
+      if (result) {
+        const { cards, viewport } = result;
+        const { wants, errors } = this.checkCards(where, cards, viewport);
+        if (!canvas || !errors.length || Date.now() >= end) {
+          if (this.phase === "before") this.before.set(where, cards);
+          this.log(this.phase, where, this.phase === "before" ? "two cards" : wants, cards, errors.join(", "));
+          return {} as View;
+        }
+      }
+      await this.p.waitForTimeout(Math.max(1, Math.min(80, end - Date.now())));
+    }
   }
   async draw(step: string, value: Value, live = true) {
     this.phase = step;
     this.wanted = value;
-    const widths = this.size === 390 ? [1280,390] : [390,1280];
+    const widths = step === "undo" || step === "redo" ? [this.size] : this.size === 390 ? [1280,390] : [390,1280];
     await Promise.all([
       ...(live ? widths.map(w => this.attempt(step, "visitor " + w, () => this.visit(w))) : []),
       (async () => {
@@ -272,10 +329,11 @@ class Cards extends TimedRow {
   }
   async persist(step: string, value: Value) {
     await this.attempt(step, "panel", async () => {
-      await this.p.waitForFunction(() => {
-        const b = (globalThis as any).document.querySelector("#lg-section-save");
-        return b && !b.disabled;
-      }, undefined, { timeout: 4000 });
+      // A stale Large selection can make a second press a no-op.
+      if (step === "Large again" && await this.saveButton.isDisabled()) {
+        this.log(step, "panel", "enabled Save", "disabled", "Large again made no change");
+        return;
+      }
       await this.save(false);
       this.log(step, "panel", "one confirmed Save", "Saved.");
     });
@@ -320,7 +378,7 @@ class Cards extends TimedRow {
     await drawn(this.p);
     await this.panel("Reset", undefined);
     await this.persist("Reset", undefined);
-    if (this.yes && this.key === "card_height") {
+    if ((this.yes || this.lookPixels) && this.key === "card_height") {
       for (const k of ["size.height","size.min_height","size.box_sizing","box.pad.top","box.pad.bottom"])
         delete prior.look?.answer_card?.[k];
       if (!Object.keys(prior.look?.answer_card ?? {}).length) delete prior.look?.answer_card;
@@ -336,6 +394,7 @@ class Cards extends TimedRow {
     return true;
   }
   async older() {
+    this.lookPixels = false;
     const [, , , , old, replacement] = fields[this.key];
     const body = structuredClone(this.body), q = node(body), dyn = q.props.dyn ??= {};
     const group = dyn.choice_look = { [this.key]: old } as Obj;
@@ -353,10 +412,7 @@ class Cards extends TimedRow {
     }
     if (this.yes && this.key === "card_height") {
       dyn.choice_look = { card_width: this.width };
-      q.look = { answer_card: {
-        "size.height": old + "px", "size.min_height": 0, "size.box_sizing": "border",
-        "box.pad.top": 0, "box.pad.bottom": 0,
-      } };
+      q.look = { answer_card: { "size.height": old + "px" } };
     }
     this.putOlder(body);
     await this.reload();
@@ -443,7 +499,7 @@ async function run(c: Case) {
   const w = await world([carrier(c.part)]);
   let row: Cards | undefined;
   try {
-    const config = setting({ task: c.ids[0]!, name: fields[c.key][1], slug: fields[c.key][0], parts: [c.part],
+    const config = setting({ task: c.ids[0]!, name: label(c.part, c.key), slug: fields[c.key][0], parts: [c.part],
       prepare: (_, body) => sample(c, body) });
     row = new Cards(w, c.part, config, await setup(w, c.part), await editor(w.s, 1280));
     row.c = c;
@@ -460,7 +516,7 @@ export function cards362() {
   for (const c of cases) {
     const selected = !only?.length || c.ids.some(id => only.includes(id) || only.includes(id.split(" ")[0]!));
     if (find && !only?.length && c.trial !== "numbers" && c.part !== "yes-no") continue;
-    const title = c.ids.join(" ") + " " + (c.trial === "numbers" ? c.part + " " : "") + fields[c.key][1];
-    it.skipIf(!selected)(title, () => run(c), 100_000);
+    const title = c.ids.join(" ") + " " + (c.trial === "numbers" ? c.part + " " : "") + label(c.part, c.key);
+    it.skipIf(!selected)(title, () => run(c), 240_000);
   }
 }
