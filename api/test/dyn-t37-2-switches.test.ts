@@ -1,8 +1,9 @@
 // T37.2: the opening lander, who can get offers and a link for returning visitors. Written from tasks/T37-tester.md and its
 // writer's corrections alone. Readings: the screen's own words for 'Who can get offers', 'Order' and 'Status On' are
 // Eligibility, Priority and Active. 'Opens over First' = the pop-up stands on top while First is on the page behind it.
+import { setUp } from "./helpers/t37-controls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { setUp, tell, type Made, type SetUp } from "./helpers/t37-set-up";
+import { tell, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { openPlace } from "./helpers/quote-tabs";
@@ -35,10 +36,11 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
     await t.page.locator("#lg-frr-variant").selectOption({ label: "A" }); await t.op.settle();
   }
   const saveRule = () => t.op.sends(() => t.page.locator("[data-lg-frr-save]:visible").click(), /rules/);
-  async function visits(change: () => Promise<unknown>, tab: string, save = "Save flow settings") {
+  const audience = (name: string) => t.page.getByRole("group", { name: "Audience" }).getByRole("button", { name, exact: true }).click();
+  async function visits(change: () => Promise<unknown>, tab: string) {
     await t.op.board(q.id, q.funnel); await openPlace(t.page, "dyn-flow"); await t.page.locator('[data-insp-screen="fn-visits"]').click(); await t.op.tab(tab);
     await change();
-    await t.op.sends(() => t.op.button(save).click(), /l12\/flow/);
+    await t.op.sends(() => t.op.button("Save settings").click(), /l12\/flow/);
   }
 
   it("before row 1: with the lander off the list says nothing about it", async () => {
@@ -109,7 +111,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
       expect(await t.page.locator("[name=remember]").first().isChecked()).toBe(false);
       await t.page.getByText("Add a link").filter({ visible: true }).first().click();
       await t.page.locator("select[name=section]:visible").selectOption({ label: "Plans" });
-      await t.page.locator("select[name=who]:visible").selectOption({ label: "Returning visitors" });
+      await audience("Returning visitors");
     }, "Links to a screen");
     const all = await t.list(q); tell("T37.2 row 6", all);
     const mine = all.filter(link);
@@ -129,7 +131,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
     expect(await v.sees("This is Plans")).toBe(false);
     await v.close();
     // The counter-example: the same link leads to Plans once anyone may open it, so row 7 is not a dead link.
-    const who = (label: string) => visits(() => t.page.locator("select[name=who]:visible").selectOption({ label }), "Links to a screen");
+    const who = (label: string) => visits(() => audience(label), "Links to a screen");
     await who("Anyone");
     const open = await t.visitor(url.trim());
     expect(await open.sees("This is Plans"), "with 'Anyone' the link opens Plans").toBe(true);
@@ -143,7 +145,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
     await visits(async () => {
       await t.page.getByRole("switch", { name: /^Remember progress/ }).filter({ visible: true }).first().click();
       const days = t.op.setting("Keep progress for").locator("input:visible").first(); await days.fill("30"); await days.press("Tab");
-    }, "Progress", "Save settings");
+    }, "Progress");
     const all = await t.list(q); tell("T37.2 row 8", all);
     expect(all.filter(link)).toEqual([]);
   }, 90_000);

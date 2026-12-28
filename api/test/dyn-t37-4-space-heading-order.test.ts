@@ -1,8 +1,9 @@
 // T37.4: two spaces together, a heading, and the order of two versions. Written from tasks/T37-tester.md and its writer's
 // corrections alone (WF 08 to 13; row 8 = in A, Plans, Move down again; 'move it in B too' is written down, not judged).
 // Readings: the screen calls the Text's Role "Kind". Walk-fit = the funnel 'Walk-fit style (CMS build)' of the committed fixture.
+import { setUp, reveal } from "./helpers/t37-controls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { next, setUp, tell, type Made, type SetUp } from "./helpers/t37-set-up";
+import { next, tell, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { openPlace } from "./helpers/quote-tabs";
@@ -19,13 +20,22 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
     const a = await t.screen("Age", [next]); age = a.public_id;
     q = await t.funnel("Main", await t.plain("Welcome"), [a, await t.plain("Plans"), await t.plain("End")]);
     await t.op.screen(age, q.id); await writeQuestion("Heading");
-    await t.op.tab("Style"); await t.op.more("More placement"); await t.op.option("Space above and below", "Large");
+    await t.op.tab("Style"); await verticalSpace("Large");
     await t.op.saveScreen();
   }, 180_000);
   afterAll(() => t?.close());
 
+  async function verticalSpace(value: string) {
+    const row = t.page.locator('[data-insp-entry="part-text"]:visible [data-insp-control$="/space-above-and-below-overrides-the-section-gap"]');
+    await reveal(row);
+    const list = row.locator("select[data-insp-list]:visible");
+    if (await list.count()) await list.selectOption({ label: value });
+    else await row.locator(`[data-insp-option="${value}"]:visible`).click();
+  }
+
   async function writeQuestion(role: string) {
-    await t.op.add("part-text"); await t.op.option("Kind", role);
+    await t.op.add("part-text");
+    await t.page.locator('[data-insp-control="part-text/content/role"] select[data-insp-list]:visible').selectOption({ label: role });
     await t.page.locator("#lg-l1-v2-part-text-content-text:visible").fill("How old are you?");
     await t.op.layer(/^\s*\S*\s*Text/); await t.page.locator("[data-studio-act=move-up]:visible").click(); await t.page.waitForTimeout(400);
   }
@@ -64,9 +74,8 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
   }, 120_000);
 
   it("row 3: the Text's space back to Section gap: that warning goes", async () => {
-    await t.op.screen(age, q.id); await t.op.layer(/^\s*\S*\s*Text/); await t.op.tab("Style"); await t.op.more("More placement");
-    const before = (await t.kit.send("GET", `/quotes/${q.id}/activation`)).activation_preflight.problems.filter((p: any) => /Age/.test(p.message) && /space/i.test(p.message)).length;
-    await t.op.option("Space above and below", "Section gap"); await t.op.saveScreen();
+    await t.op.screen(age, q.id); await t.op.layer(/^\s*\S*\s*Text/); await t.op.tab("Style"); const before = (await t.kit.send("GET", `/quotes/${q.id}/activation`)).activation_preflight.problems.filter((p: any) => /Age/.test(p.message) && /space/i.test(p.message)).length;
+    await verticalSpace("Section gap"); await t.op.saveScreen();
     const all = await t.list(q); tell("T37.4 row 3", all);
     expect(all.filter(space)).toEqual([]);
     expect(before, "it stood there before, so that it could go").toBe(1);
@@ -81,8 +90,7 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
     expect(await said("no Spacer")).toBe(0);
     await put([spacer("s1"), text, next]); expect(await said("row 1")).toBe(1);
     await put([spacer("s1"), text, spacer("s2"), next]); expect(await said("row 2")).toBe(1);
-    await t.op.screen(old.public_id, f.id); await t.op.layer(/^\s*\S*\s*Text/); await t.op.tab("Style"); await t.op.more("More placement");
-    await t.op.option("Space above and below", "Section gap"); await t.op.saveScreen(); expect(await said("row 3")).toBe(0);
+    await t.op.screen(old.public_id, f.id); await t.op.layer(/^\s*\S*\s*Text/); await t.op.tab("Style"); await verticalSpace("Section gap"); await t.op.saveScreen(); expect(await said("row 3")).toBe(0);
   }, 180_000);
 
   it("row 4: Walk-fit: no 'shows no question headline' for WF 08 to 13, and each shows a heading on its screen", async () => {

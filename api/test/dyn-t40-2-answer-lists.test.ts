@@ -12,12 +12,20 @@ beforeEach(async () => { await page?.context().close().catch(() => {}); page = a
 
 const supply = (ref: string) => t.put(q, [post], [cell("email_given", "join", [value("goal", ref)])]);
 const openCell = async () => { await page.locator("[data-l11-cell-key]:visible").filter({ hasText: "join" }).click(); await page.waitForTimeout(600); };
-const ABOVE = /answers? this funnel does not have/i, STAYS = /goal/i;
+const ABOVE = /events? (?:has|have) no answer to send/i, STAYS = /goal/i;
 const cellSays = async () => (await page.locator("td[data-l11-connector]:visible").filter({ hasText: "join" }).allInnerTexts()).join(" ").replace(/\s+/g, " ");
 const goalPicker = async () => { await openCell(); await page.locator("[data-l11-cell][open] [data-dyn-var-target^=l11-plan]").first().click(); return offered(page); };
 const section = (s: string, classic = false) => page.goto(`https://editor.test/admin/leadgen/sections/${q.screens[s]}/edit?quote_id=${q.id}${classic ? "&inspector=1" : ""}`).then(() => page.waitForTimeout(1200));
 const layer = async (id: string) => { await page.locator(`[data-outline-qid="${id}"] [data-outline-row]`).first().click(); await page.waitForTimeout(900); };
 const NO_PASSWORD = (list: string[]) => list.filter((x) => /password|stored_pin|^lock/i.test(x) && !/set password/i.test(x));
+
+const headline = () => page.locator('[data-insp-control="part-headline/content/headline"]:visible');
+async function openHeadline() {
+  await section("End");
+  await layer("t_end");
+  await headline().locator("textarea:visible").click();
+  await page.keyboard.press("End");
+}
 
 describe("T40.2", () => {
   it("row 1: one warning above, and the cell says goal stays empty", async () => {
@@ -37,7 +45,7 @@ describe("T40.2", () => {
   it("row 3: both pickers offer Nickname and not Password", async () => {
     supply("answer:primary_goal"); await t.connectors(page, q); await plan(page);
     const goal = await goalPicker(); say("2.3 goal", goal.slice(0, 5));
-    await section("End"); await layer("t_end"); await page.locator("button:visible", { hasText: "+ Value" }).first().click();
+    await openHeadline(); await headline().locator("[data-l1-value-button]:visible").click();
     const head = await offered(page); say("2.3 headline", head.slice(0, 5));
     for (const list of [goal, head]) expect(list.some((x) => /^Nickname/.test(x))).toBe(true);
     expect({ goal: NO_PASSWORD(goal), headline: NO_PASSWORD(head) }).toEqual({ goal: [], headline: [] }); expect(head.filter((x) => /custom field/i.test(x))).toEqual([]);
@@ -115,8 +123,11 @@ describe("T40.2", () => {
 
   /* The formats of a saved hobbies value, in each of the three places. */
   const PLACES: Record<string, () => Promise<void>> = {
-    "End's headline": async () => { await section("End"); await layer("t_end"); },
-    "Email's message": async () => { await section("Contact"); await layer("q_email"); const box = page.locator("[data-m07=valid]").filter({ visible: true }); if (!await box.count()) await page.locator("summary:visible", { hasText: "Message after the answer" }).first().click(); await page.waitForTimeout(700); if (!await page.getByLabel(/Format for Hobbies/).filter({ visible: true }).count() && !/Format for Hobbies/.test(await box.first().innerText())) await box.first().locator(".badge:visible, [data-l1-chip]:visible").first().click(); },
+    "End's headline": async () => {
+      await openHeadline();
+      await headline().locator("[data-l1-format-button]:visible").click();
+    },
+    "Email's message": async () => { await section("Contact"); await layer("q_email"); const box = page.locator("[data-m07=valid]").filter({ visible: true }); if (!await box.count()) await page.locator("summary:visible", { hasText: "Answer message" }).first().click(); await page.waitForTimeout(700); if (!await page.getByLabel(/Format for Hobbies/).filter({ visible: true }).count() && !/Format for Hobbies/.test(await box.first().innerText())) await box.first().locator(".badge:visible, [data-l1-chip]:visible").first().click(); },
     "the step's name": async () => { await page.goto(q.at + "?inspector=1"); await page.waitForTimeout(500); await page.locator("[data-tab=templates]:visible").click(); await page.waitForTimeout(500); await page.locator("[data-tplbox-pick=progress]").click(); }
   };
   const formats = () => page.evaluate(() => { const d = (globalThis as any).document, all = [...d.querySelectorAll("select, [role=listbox], [role=radiogroup], fieldset, label > *, [data-m07] *")].filter((e: any) => e.checkVisibility() && /As words/.test(e.textContent) && /Capitalised/.test(e.textContent)); return all.map((e: any) => (e.options ? [...e.options].map((o: any) => o.textContent.trim()) : e.innerText.split("\n").map((x: string) => x.trim()))); }) as Promise<string[][]>;
