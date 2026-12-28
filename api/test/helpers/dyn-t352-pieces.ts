@@ -3,7 +3,7 @@ import { editor, text, unfold, type Obj } from "./t41-stage";
 import { phone, picsDir, world, type World } from "./dyn-t226-page";
 import { check, dot, line, settle } from "./dyn-t247-pieces";
 import { Row, setup, type View } from "./dyn-t309-table";
-import { findRow, positions, saveRow, setting } from "./dyn-t331-pieces";
+import { saveRow, setting } from "./dyn-t331-pieces";
 
 // As in T309, load the fixture once and seed a clean copy for each editor.
 export function sections(width:number) {
@@ -74,35 +74,6 @@ export async function beside(r:Row,member:Obj,choice:string) {
   await settle(p);
   const mark=await dot(p,true);
   check(!mark,"edited Beside next part",{choice,mark});
-}
-
-// Watch the live preview, without switching canvas size or prompting another render.
-export async function press(r:Row, button:Awaited<ReturnType<typeof findRow>>, before:View, lines:string, alternative?:string) {
-  const ids:string[]=r.body.content_json.components.map((c:Obj)=>c.question_id);
-  await button.evaluate((b:any)=>b.addEventListener("click",()=>{
-    b.ownerDocument.defaultView.t352Pressed=performance.now();
-  },{once:true}));
-  await button.click();
-  const read=()=>r.p.locator(phone).evaluate((frame:any,ids)=>{
-    const d=frame.contentDocument;
-    const inside=ids.flatMap(id=>{
-      const el=[...d.querySelectorAll(`[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`)]
-        .find(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height);
-      if(!el) return [];
-      const {x,y,width:w,height:h}=el.getBoundingClientRect();
-      return [{x,y,w,h}];
-    });
-    return {ms:performance.now()-frame.ownerDocument.defaultView.t352Pressed,inside};
-  },ids);
-  let seen=await read();
-  const matches=(pattern:string)=>positions({...before,inside:seen.inside,slots:[]},pattern);
-  const ready=()=>seen.inside.length===ids.length && (matches(lines) || (alternative && matches(alternative)));
-  while(!ready() && seen.ms<20000) {
-    await r.p.evaluate("new Promise(done=>requestAnimationFrame(()=>done(true)))");
-    seen=await read();
-  }
-  check(ready() && seen.ms<=20000,"canvas "+lines+" within 20 seconds of press",seen);
-  return matches(lines)?lines:alternative!;
 }
 
 export function same(start:View, end:View, width:number) {
