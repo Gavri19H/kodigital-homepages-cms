@@ -14,21 +14,29 @@ const N = JSON.stringify;
 const MINE = String.raw`
 const quote = t => '"' + String(t).slice(0, 80) + '"', still = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
 const FE84 = "Funnel editor", PC84 = "Phone and computer", RED2 = o84.red;
-const tabs84 = () => group(FIVE, 4), panel84 = document.querySelector('[data-panel="activation"]');
+const panel84 = document.querySelector('[data-panel="activation"]');
+// The five tabs are searched ONCE per look: once per run84 call, in a loop once per frame (look84). Every reader asks the cheap things first and what goes through the page last.
+let G84; const look84 = () => { G84 = undefined; };
+const tabs84 = () => { if (G84 === undefined) { const g = group(FIVE, 4); G84 = g ? { ...g, line: Math.min(...g.tabs.map(x => at(x).top)) + 60 } : null; } return G84; };
 // What stands over the five tabs; a little lower too, so that a part that slipped down is found and called a second row.
-const over84 = e => { const g = tabs84(); return !!g && seen(e) && !g.box.contains(e) && !(panel84 && panel84.contains(e)) && at(e).top < Math.min(...g.tabs.map(x => at(x).top)) + 60; };
+const high84 = e => { const g = tabs84(); return !!g && at(e).top < g.line && !g.box.contains(e) && !(panel84 && panel84.contains(e)); }, over84 = e => high84(e) && seen(e);
 const barButton = re => [...document.querySelectorAll("button, [role=button], summary, a")].filter(e => over84(e) && re.test(called(e))).sort((a, b) => a.matches("a") - b.matches("a"))[0];
 const mid = e => (at(e).top + at(e).bottom) / 2;
-const barText = t => { const s = barButton(/^Saved?\b/), y = s ? mid(s) : 0; return [...document.querySelectorAll("body *")].filter(e => over84(e) && !e.closest("script, style, option, svg") && own(e) === t).sort((a, b) => Math.abs(mid(a) - y) - Math.abs(mid(b) - y))[0]; };
+// Words as a person reads them: innerText (hidden words are out, small letters drawn as capitals are capitals), without the signs beside them. The smallest element that says t.
+const bare = t => String(t).replace(/\s+/g, "").toLowerCase(), read84 = e => flat(e).replace(/[▸▾›●•]/g, " ").replace(/\s+/g, " ").trim();
+const holds84 = t => { const g = tabs84(), k = bare(t); return g ? [...document.querySelectorAll("body *")].filter(e => high84(e) && !e.contains(g.box) && bare(e.textContent).includes(k) && !e.closest("script, style, option, svg")) : []; };
+const lowest = L => L.filter(e => !L.some(x => x !== e && e.contains(x)));
+const barText = t => { const L = lowest(holds84(t).filter(e => seen(e) && (own(e) === t || read84(e) === t))); if (L.length < 2) return L[0]; const s = barButton(/^Saved?\b/), y = s ? mid(s) : 0; return L.sort((a, b) => Math.abs(mid(a) - y) - Math.abs(mid(b) - y))[0]; };
+const stands84 = t => lowest(holds84(t)).slice(0, 4).map(e => "<" + e.tagName.toLowerCase() + "> own " + quote(own(e)) + ", read " + quote(flat(e)) + ", " + px(at(e).width) + " x " + px(at(e).height) + " at " + px(at(e).left) + "," + px(at(e).top) + (seen(e) ? "" : ", not seen")).join("; ") || "nothing";
 const nameEl = name => barText(name);
 const attr = (e, k, v) => { if (!e) throw new Error("nothing there to break"); const was = e.getAttribute(k); v === null ? e.removeAttribute(k) : e.setAttribute(k, v); UNDO.push(() => was === null ? e.removeAttribute(k) : e.setAttribute(k, was)); };
 const titled = e => { for (let p = e, i = 0; p && i < 3; p = p.parentElement, i++) if (p.title) return p; return null; };
 const BAR84 = [["‹", /^Back to Funnels/], ["▶", /^Preview\b/], ["Publish", /^Publish\b/], ["Save", /^Saved?\b/], ["⋯", /^Settings$/], ...(innerWidth > 900 ? [["Checks", /^Checks?\b/]] : [])];
 const cut84 = e => { const c = upTo(e).slice(0, 5).find(p => clips(p, "X") && p.scrollWidth > p.clientWidth + 1); return c || null; };
 function bar84(name) {
-  const F = [], f = (rule, says) => F.push({ rule, says }), g = tabs84(); if (!g) { f(FE84, "the five tabs aren't there"); return { F, seen: "no tabs" }; }
+  const t0 = performance.now(), F = [], f = (rule, says) => F.push({ rule, says }), g = tabs84(); if (!g) { f(FE84, "the five tabs aren't there"); return { F, seen: "no tabs" }; }
   const L = BAR84.map(([n, re]) => [n, barButton(re)]); for (const [n, e] of L) if (!e) f(FE84, n + " isn't there in the bar on top");
-  const act = barText("Active"), nm = nameEl(name); if (!act) f(FE84, "Active isn't there in the bar on top"); else L.push(["Active", act]);
+  const act = barText("Active"), nm = nameEl(name); if (!act) f(FE84, "Active isn't there in the bar on top; there stands " + stands84("Active")); else L.push(["Active", act]);
   const s = barButton(/^Saved?\b/), all = [...L, ["the name", nm]].filter(x => x[1]), off = s ? all.filter(x => Math.abs(mid(x[1]) - mid(s)) > 8) : [];
   if (off.length) f(PC84, "the bar on top stands in more than one row: " + all.map(x => x[0] + " at " + px(mid(x[1]))).join(", "));
   for (const [n, e] of L) { if (!e) continue; const why = lost(at(e), e) || (clips(e, "X") && e.scrollWidth > e.clientWidth + 1 ? "its words are cut" : ""); if (why) f(PC84, n + " in the bar on top: " + why); }
@@ -38,12 +46,12 @@ function bar84(name) {
   if (c && innerWidth > 900) f(PC84, "the name is cut at " + innerWidth + ": " + w.scrollWidth + " px of letters in " + w.clientWidth);
   if (c && css(c, "textOverflow") !== "ellipsis") f(PC84, "the name is cut without …");
   const why = lost(at(w), w); if (why) f(PC84, "the name on top: " + why);
-  return { F, seen: says + "; " + all.map(x => x[0]).join(" "), title, text: own(nm) };
+  return { F, seen: says + "; " + all.map(x => x[0]).join(" ") + (act && own(act) !== "Active" ? "; Active is <" + act.tagName.toLowerCase() + "> " + quote(own(act)) : "") + "; " + Math.round(performance.now() - t0) + " ms", title, text: own(nm) };
 }
 function menu84(name) {
   const F = [], f = (rule, says) => F.push({ rule, says }), want = "Settings of " + name, same = e => flat(e).toLowerCase() === want.toLowerCase();
-  const e = [...document.querySelectorAll("body *")].filter(x => seen(x) && !x.closest("script, style") && same(x)).pop();
-  if (!e) { const near = [...document.querySelectorAll("body *")].filter(x => seen(x) && /^Settings of/i.test(flat(x))).pop(); f("Clear", quote(want) + " isn't in the menu" + (near ? ", it says " + quote(flat(near)) : "")); return { F, seen: "not there" }; }
+  const all = [...document.querySelectorAll("body *")].filter(x => /settings/i.test(x.textContent) && !x.closest("script, style")).reverse(), e = all.find(x => bare(x.textContent).includes(bare(want)) && seen(x) && same(x)); // the last one first: the smallest
+  if (!e) { const near = all.find(x => seen(x) && /^Settings of/i.test(flat(x))); f("Clear", quote(want) + " isn't in the menu" + (near ? ", it says " + quote(flat(near)) : "")); return { F, seen: "not there" }; }
   const R = rects(e); for (const r of R) { const why = lost(r, e); if (why) f(PC84, quote(want) + " in the menu: " + why); }
   if (cut84(e)) f(PC84, quote(want) + " in the menu is cut");
   let box = e; while (box && !/Rename funnel/.test(box.innerText)) box = box.parentElement;
@@ -52,12 +60,12 @@ function menu84(name) {
   return { F, seen: quote(flat(e)) + " on " + new Set(R.map(r => Math.round(r.top / 4))).size + " line(s)" + (last ? ", last row " + quote(called(last)) : "") };
 }
 const saveOf = site => T.button(site, "Save") || [...root.querySelectorAll("button")].find(e => seen(e) && T.inside(e, site) && /^Sav/.test(flat(e)));
-const offWords = site => [...root.querySelectorAll("*")].filter(e => seen(e) && !e.closest("script, style, option") && T.inside(e, site) && /Deactivate/i.test(own(e)));
+const offWords = site => [...root.querySelectorAll("*")].filter(e => /Deactivate/i.test(own(e)) && seen(e) && !e.closest("script, style, option") && T.inside(e, site));
 async function row84(site) {
   const s = saveOf(site); if (!s) return { none: true }; s.scrollIntoView({ block: "center", behavior: "instant" }); await still();
   const S = saveOf(site), a = at(S), D = T.button(site, "Deactivate"), d = D && at(D);
   const keys = [...root.querySelectorAll("button, a, [role=button]")].filter(e => /Deactivate/i.test(e.textContent) && T.inside(e, site) && e.checkVisibility({ checkVisibilityCSS: true }) && !e.disabled && e.tabIndex >= 0 && !e.closest("[inert]")).length;
-  const beside = [...root.querySelectorAll("*")].filter(e => seen(e) && RED2.includes(own(e)) && T.inside(e, site) && Math.abs(at(e).top - a.top) < 60).map(own);
+  const beside = [...root.querySelectorAll("*")].filter(e => RED2.includes(own(e)) && seen(e) && Math.abs(at(e).top - a.top) < 60 && T.inside(e, site)).map(own);
   return { save: { left: a.left, width: a.width, height: a.height, words: flat(S), lost: lost(a, S) }, count: offWords(site).length, keys, beside, on: T.is(T.toggle(site)), d: d && { gap: d.left - a.right, line: sameLine(a, d), lost: lost(d, D) } };
 }
 /** Both rows open; o84.off = the site that is stored Off, o84.line = the red sentence in West's row. */
@@ -72,7 +80,7 @@ async function site84() {
     const why = lost(a, S); if (why) f(PC84, site + "'s Save: " + why);
     if (site === o84.off) {
       if (n) f("Clear", "Deactivate stands beside the Save of " + site + ", which is Off, " + n + " time(s)");
-      for (const e of root.querySelectorAll("*")) { const r = at(e); if (!T.inside(e, site) || e.closest("svg, script, style, option") || r.width < 2 || r.height < 2 || r.left < a.right - 1 || !sameLine(r, a) || e.contains(S)) continue;
+      for (const e of root.querySelectorAll("*")) { const r = at(e); if (r.width < 2 || r.height < 2 || r.left < a.right - 1 || !sameLine(r, a) || e.contains(S) || e.closest("svg, script, style, option") || !T.inside(e, site)) continue;
         if (seen(e) && (own(e) || e.matches("button, input, a, img")) && !/Deactivate/.test(own(e))) f("Clear", quote(own(e) || called(e)) + " stands beside the Save of " + site);
         if (!seen(e) && (own(e) || e.matches("button"))) f("Minimal", "a hole of " + px(r.width) + " px beside the Save of " + site); }
     } else if (!D) f("Clear", "no Deactivate beside the Save of " + site + ", which is On");
@@ -85,7 +93,7 @@ async function site84() {
       const g = document.createRange(); g.selectNodeContents(t); for (const r of g.getClientRects()) if (r.width > 1 && (r.right > innerWidth + 0.5 || r.left < -0.5 || upTo(p, u).some(q => clips(q, "X") && r.right > at(q).right + 1))) f(PC84, quote(t.data.trim()) + " runs out of " + site + "'s row: to " + px(r.right) + " of " + innerWidth); }
   }
   const e = box.East, w = box.West; if (e && w) { if (Math.abs(e.left - w.left) > 0.5) f("Look", "West's Save starts at " + px(w.left) + ", East's at " + px(e.left)); if (Math.abs(e.width - w.width) > 0.5 || Math.abs(e.height - w.height) > 0.5) f("Look", "West's Save is " + px(w.width) + " x " + px(w.height) + ", East's " + px(e.width) + " x " + px(e.height)); }
-  if (o84.line) { const l = [...root.querySelectorAll("*")].find(x => seen(x) && own(x) === o84.line && T.inside(x, "West")); if (!l) f("Clear", quote(o84.line) + " isn't in West's row"); else for (const r of rects(l)) { const why = lost(r, l); if (why) f(PC84, quote(o84.line) + ": " + why); } }
+  if (o84.line) { const l = [...root.querySelectorAll("*")].find(x => own(x) === o84.line && seen(x) && T.inside(x, "West")); if (!l) f("Clear", quote(o84.line) + " isn't in West's row"); else for (const r of rects(l)) { const why = lost(r, l); if (why) f(PC84, quote(o84.line) + ": " + why); } }
   if (document.documentElement.scrollWidth > innerWidth + 0.5) f(PC84, "the page scrolls sideways: " + document.documentElement.scrollWidth + " of " + innerWidth);
   return F;
 }
@@ -110,8 +118,8 @@ export async function readBar(t: Trial, step: string, name: string): Promise<voi
 async function pressTop(p: Page, code: string, what: string): Promise<void> {
   if (!await run84(p, `return T.mark(barButton(${code}), "top")`)) throw new Error(`no ${what} in the bar on top; ${await words(p)}`); await p.locator("[data-t234-top]").click({ timeout: 5000 });
 }
-const menuOpen = (p: Page) => see(p, `[...document.querySelectorAll("body *")].some(e => T234.seen(e) && /^Rename funnel/.test(T234.own(e)))`);
-export async function openMenu(p: Page): Promise<void> { if (await menuOpen(p)) return; await pressTop(p, "/^Settings$/", "⋯"); await until(p, `[...document.querySelectorAll("body *")].some(e => T234.seen(e) && /^Rename funnel/.test(T234.own(e)))`, "⋯ opens with Rename funnel"); await rest(p); }
+const menuOpen = (p: Page) => see(p, `[...document.querySelectorAll("body *")].some(e => /^Rename funnel/.test(T234.own(e)) && T234.seen(e))`);
+export async function openMenu(p: Page): Promise<void> { if (await menuOpen(p)) return; await pressTop(p, "/^Settings$/", "⋯"); await until(p, `[...document.querySelectorAll("body *")].some(e => /^Rename funnel/.test(T234.own(e)) && T234.seen(e))`, "⋯ opens with Rename funnel"); await rest(p); }
 export async function closeMenu(p: Page): Promise<void> { if (!await menuOpen(p)) return; await p.keyboard.press("Escape"); await p.waitForTimeout(200); if (await menuOpen(p)) await pressTop(p, "/^Settings$/", "⋯"); await p.waitForTimeout(200); if (await menuOpen(p)) throw new Error("⋯ doesn't close"); }
 export async function readMenu(t: Trial, step: string, name: string, last = false): Promise<void> { await openMenu(t.r.page); const m = await run84(t.r.page, `return menu84(${N(name)})`, { last }); book(t, step + ", MENU", m.seen, m.F.map((f: Finding) => f.says)); }
 /** MENU, Rename funnel, the box Name that opens. Not saved: the orange dot. */
@@ -122,7 +130,7 @@ export async function typeName(p: Page, name: string): Promise<void> {
 export async function rename(t: Trial, name: string): Promise<void> {
   const p = t.r.page; await typeName(p, name); await rest(p); await pressTop(p, "/^Saved?\\b/", "Save");
   // The very frame in which the name on top is the new one: its title is read in it.
-  const first = await run84(p, `const end = performance.now() + 9000; for (;;) { const e = nameEl(${N(name)}); if (e) { const x = titled(e); return { title: x ? x.title : "" }; } if (performance.now() > end) return null; await new Promise(r => requestAnimationFrame(r)); }`);
+  const first = await run84(p, `const end = performance.now() + 9000; for (;;) { look84(); const e = nameEl(${N(name)}); if (e) { const x = titled(e); return { title: x ? x.title : "" }; } if (performance.now() > end) return null; await new Promise(r => requestAnimationFrame(r)); }`);
   await settle(p); book(t, "RENAME, the moment the name changes", first ? `title ${first.title ? N(first.title) : "none"}` : "the name never changed", !first ? [`the name on top isn't ${name} 9 s after Save`] : first.title === name ? [] : [`in that moment the title is ${first.title ? N(first.title) : "missing"}`]);
 }
 

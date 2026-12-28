@@ -35,10 +35,10 @@ async function designSite(t) {
   await rename(t, LONG); await typeName(p, LONG + " two"); await toSites(p); t.r.loseNext(); await set(p, "West", { on: true, address: "w1" }); await save(t.r, "West", { once: true });
   await open(p, "East"); await open(p, "West"); await p.mouse.move(1, 1); await calm(t);
   const full = () => both(t, { off: "", line: UNSURE }, LONG), dot = await run84(p, `const nm = nameEl(${JSON.stringify(LONG)}), warm = c => { const m = (c.match(/[0-9.]+/g) || []).map(Number); return m.length >= 3 && m[3] !== 0 && m[0] > 190 && m[1] > 70 && m[1] < 190 && m[2] < 110; };
-    return [...document.querySelectorAll("body *")].some(e => over84(e) && Math.abs(mid(e) - mid(nm)) < 12 && (at(e).width < 13 && warm(css(e, "backgroundColor")) || own(e) === "●" && warm(css(e, "color")) || ["::before", "::after"].some(k => { const c = getComputedStyle(e, k); return c.content !== "none" && parseFloat(c.width) < 13 && warm(c.backgroundColor); })));`);
+    return [...document.querySelectorAll("body *")].some(e => Math.abs(mid(e) - mid(nm)) < 12 && over84(e) && (at(e).width < 13 && warm(css(e, "backgroundColor")) || own(e) === "●" && warm(css(e, "color")) || ["::before", "::after"].some(k => { const c = getComputedStyle(e, k); return c.content !== "none" && parseFloat(c.width) < 13 && warm(c.backgroundColor); })));`);
   design(t, "launch-full", [...await full(), ...(dot ? [] : [{ rule: "Clear", says: "no orange dot behind the name while a new name is typed and not saved" }])]);
   await photo(t, "launch-full");
-  await plantMine(t, "launch-full", [["Phone and computer", "a box over the red line", `const l = [...root.querySelectorAll("*")].find(x => seen(x) && own(x) === ${JSON.stringify(UNSURE)} && T.inside(x, "West")); l.style.position || put(l, { position: "relative" }); add(make("div", "position:absolute;inset:0;background:#ffffff;z-index:9"), l)`]], full);
+  await plantMine(t, "launch-full", [["Phone and computer", "a box over the red line", `const l = [...root.querySelectorAll("*")].find(x => own(x) === ${JSON.stringify(UNSURE)} && seen(x) && T.inside(x, "West")), q = l.parentElement, a = at(l), b = at(q); if (css(q, "position") === "static") put(q, { position: "relative" }); add(make("div", "position:absolute;background:#ffffff;z-index:9;left:" + (a.left - b.left - q.clientLeft) + "px;top:" + (a.top - b.top - q.clientTop) + "px;width:" + a.width + "px;height:" + a.height + "px"), q)`]], full);
   await readMenu(t, "launch-full", LONG, true); await photo(t, "launch-full-menu");
 }
 const ES = `T.button("East", "Save")`, ED = `T.button("East", "Deactivate")`, WS = `T.button("West", "Save")`, NM = `nameEl(${JSON.stringify(FIRST)})`, PC = "Phone and computer";
@@ -92,6 +92,6 @@ async function designOthers(t) {
 }
 for (const width of [390, 1280]) describe(`${width}px`, () => {
   it(`Design site at ${width}`, () => trial("Design site", width, designSite), 150_000);
-  it(`Design others at ${width}`, () => trial("Design others", width, designOthers, start260), 200_000);
+  it(`Design others at ${width}`, () => trial("Design others", width, designOthers, w => start260("Design others", w)), 200_000);
   it(`planted faults at ${width}`, () => trial("planted faults", width, plantedFaults), 240_000);
 });
