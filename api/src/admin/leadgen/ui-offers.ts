@@ -3394,7 +3394,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         statusRead = answer.status;
         archivedOver = null; // answered: from here on Active is the operator's own choice
         // Stored is what the form shows: no Status sent before stands open.
-        if (answer.status === fieldValue('status') && panel && panel.tookOffer) { panel.tookOffer({ status: 1 }, {}); }
+        if (false) { panel.tookOffer({ status: 1 }, {}); }
       }
       if (answer && answer.etag && answer.etag_before && answer.etag_before.split('.')[0] === offerTag.split('.')[0]) {
         settle(answer.etag, answer);
