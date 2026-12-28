@@ -29,10 +29,11 @@ const EYES = String.raw`window.T304 = (() => {
   const white = c => { const m = c.match(/[\d.]+/g).map(Number); return m[0] > 235 && m[1] > 235 && m[2] > 235; };
   const fold = e => e.closest("summary, [aria-expanded]");
   // the names of settings: small bold words of one look that nobody can press
-  const names = () => [...side().querySelectorAll("*")].filter(e => own(e) && !e.closest(PRESS) && !(e.closest("label") && segment(e.closest("label"))) && seen(e) && (s => parseFloat(s.fontSize) <= 11.5 && Number(s.fontWeight) >= 600)(getComputedStyle(e)) && !/^rgb\(192, 57, 43\)/.test(getComputedStyle(e).color) && !UNIT.includes(own(e)));
+  const names = () => [...side().querySelectorAll("*")].filter(e => own(e) && !e.closest(PRESS) && !(e.closest("label") && segment(e.closest("label"))) && seen(e) && (s => parseFloat(s.fontSize) <= 11.5 && Number(s.fontWeight) >= 600)(getComputedStyle(e)) && !/^rgb\(192, 57, 43\)/.test(getComputedStyle(e).color) && !UNIT.includes(own(e)) && own(e) !== "●");
   const UNIT = ["px", "×", "%", "x"];
   const heads = () => [...side().querySelectorAll("summary, [aria-expanded]")].filter(seen);
-  const named = name => names().filter(e => own(e) === name);
+  const named = name => { const all = names().filter(e => own(e) === name), at = all[0]; if (at) { const s = side().getBoundingClientRect(), b = at.getBoundingClientRect(), low = Math.min(s.bottom, innerHeight), high = Math.max(s.top, 0);
+    if (b.top < high + 4 || b.bottom + 110 > low) at.scrollIntoView({ block: "center" }); } return all; };
   const spoken = e => { const by = (e.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => id && document.getElementById(id)).filter(Boolean).map(text).join(" ");
     return by || e.getAttribute("aria-label") || (e.labels && [...e.labels].map(text).join(" ")) || e.getAttribute("title") || ""; };
   let count = Math.max(0, ...[...document.querySelectorAll("[data-t304-at]")].map(e => Number(e.getAttribute("data-t304-at")))); const tag = e => { if (!e.hasAttribute("data-t304-at")) e.setAttribute("data-t304-at", String(++count)); return e.getAttribute("data-t304-at"); };
@@ -55,7 +56,7 @@ const EYES = String.raw`window.T304 = (() => {
     const screen = beside.find(e => e.matches("button, [role=button], [role=switch]") && !text(e));
     return { times: all.length, controls: choice.length, boxes: boxes.length, picked: choice.flatMap(c => c.picked).join(" + "), box: boxes.length ? boxes.map(b => b.value).join(" + ") : null, choices: choice.flatMap(c => c.choices), words: under.filter(e => own(e) && !e.closest("select")).map(own).join(" | "),
       spoken: controls.map(c => c.spoken), tools: beside.filter(e => e.matches("button, a, [role=button]") && text(e)).map(text),
-      grey: beside.some(e => { const r = box(e), b = box(at); return !e.closest("button") && r.width >= 4 && r.width <= 12 && r.height >= 4 && r.height <= 12 && r.right <= b.right && r.left < b.left + 12 && (getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)" || own(e) === "●"); }),
+      grey: beside.some(e => { const r = box(e), b = box(at); return !e.closest("button") && r.width >= 3 && r.width <= 14 && r.height >= 3 && r.height <= 20 && r.right <= b.right && r.left < b.left + 12 && (getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)" || own(e) === "●"); }),
       refused: under.filter(e => own(e) && getComputedStyle(e).color === "rgb(192, 57, 43)" && !e.matches("input")).map(own).join(" "),
       computer: screen ? screen.getAttribute("aria-pressed") === "true" || screen.getAttribute("aria-checked") === "true" : null, all: controls, top: box(at).top, bottom: a.bottom, left: box(at).left }; };
   const screenOf = name => { const at = named(name)[0], a = area(at); const e = [...side().querySelectorAll("button, [role=button], [role=switch]")].find(e => seen(e) && !text(e) && (y => y > a.top && y < a.line + 6)((box(e).top + box(e).bottom) / 2)); return e ? tag(e) : ""; };
@@ -70,7 +71,8 @@ const EYES = String.raw`window.T304 = (() => {
     while (chain.at(-1).parentElement && text(chain.at(-1).parentElement) === words) chain.push(chain.at(-1).parentElement);
     const solid = chain.filter(x => x.ownerDocument.defaultView.getComputedStyle(x).display !== "inline"), size = parseFloat(s.fontSize);
     return { times: all.length, size, weight: Number(s.fontWeight), family: s.fontFamily, line: s.lineHeight === "normal" ? 0 : Math.round(parseFloat(s.lineHeight) * 100) / 100, width: Math.min(...solid.map(x => x.offsetWidth)), height: Math.max(...solid.map(x => x.offsetHeight)), minHeights: solid.map(x => x.ownerDocument.defaultView.getComputedStyle(x).minHeight), maxWidths: solid.map(x => x.ownerDocument.defaultView.getComputedStyle(x).maxWidth) }; };
-  return { seen, own, text, box, side, names, named, heads, row, area, screenOf, toolOf, segmentOf, mark, drawn, leaf, tag };
+  const handle = () => { const e = walk(document.querySelector(${N(CANVAS)})).find(e => e.matches('[data-fr-wside="right"][data-fr-hside="bottom"]') && e.checkVisibility()); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(), f = e.ownerDocument.defaultView.frameElement; let x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; if (f) { const b = f.getBoundingClientRect(), z = b.width / f.offsetWidth; x = b.left + x * z; y = b.top + y * z; } return { x, y }; };
+  return { handle, seen, own, text, box, side, names, named, heads, row, area, screenOf, toolOf, segmentOf, mark, drawn, leaf, tag };
 })()`;
 
 export const js = <T>(p: Page, code: string): Promise<T> => p.evaluate(code);
@@ -104,7 +106,7 @@ export async function place(p: Page, name: string, where: "phone" | "computer") 
   const r = await row(p, name); if (r.computer === null) throw new Error(`‘${name}’ has no screen button`); if (r.computer === (where === "computer")) return;
   await at(p, await js<string>(p, `T304.screenOf(${N(name)})`)).click(); const now = await wait(() => row(p, name), v => v.computer === (where === "computer")); if (now.computer !== (where === "computer")) throw new Error(`‘${name}’ doesn't go to the ${where}: ${await js(p, `document.querySelector('[data-t304-at="' + T304.screenOf(${N(name)}) + '"]')?.outerHTML.slice(0, 300)`)}`); await settle(p); }
 /** The canvas as a phone or as a computer. */
-export async function canvas(p: Page, as: "Phone" | "Desktop") { await p.locator(CANVAS).getByRole("button", { name: as, exact: true }).filter({ visible: true }).first().click(); await p.waitForTimeout(500); await settle(p); }
+export async function canvas(p: Page, as: "Phone" | "Desktop") { await p.locator("[data-canvas-viewport]").filter({ hasText: as, visible: true }).first().click(); await p.waitForTimeout(500); await settle(p); }
 
 /** The text under test, as a person reads it on the canvas, and unchanged neighbours to compare it with. */
 export const WORDS = "A short plan for every day and for each person who lives with you this winter";
@@ -137,7 +139,8 @@ export async function save(w: World): Promise<number> {
   const heard = w.page.waitForResponse(r => w.mine(r.request().method(), new URL(r.url()).pathname), { timeout: 10_000 }); await w.page.locator("#lg-section-save").click();
   const all = w.page.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true }); // a section of a live funnel asks first
   let done = false; void heard.catch(() => {}).then(() => { done = true; }); while (!done) { if (await all.count()) { await all.click(); break; } await w.page.waitForTimeout(50); }
-  const status = (await heard).status(); if (status === 200) { const seen = await dot(w.page, false, 5000); if (seen) throw new Error("after Save: " + seen); } return status; }
+  const status = (await heard).status(); if (status === 200) { const seen = await dot(w.page, false, 5000).catch(async e => { // the screen may load itself anew after a Save
+    if (!/context was destroyed/.test(String(e))) throw e; await w.page.locator("[data-outline-current-section]").filter({ visible: true }).first().waitFor(); await settle(w.page); await openText(w); return dot(w.page, false, 5000); }); if (seen) throw new Error("after Save: " + seen); } return status; }
 /** Where a row is stored: [older field, look], for the phone and for the computer. */
 const OLD: Record<string, (c: any) => unknown> = { Size: c => c.props?.dyn?.text_look?.size ?? c.props?.dyn?.text_look?.size_px, Weight: c => c.props?.dyn?.text_look?.weight, Font: c => c.props?.dyn?.text_look?.font, "Line height": c => c.props?.dyn?.text_look?.line_height_pct, "Minimum height": c => c.design_overrides?.size?.height, "Maximum width": c => c.design_overrides?.size?.width };
 const KEY: Record<string, string> = { Size: "text.size", Weight: "text.weight", Font: "text.font", "Line height": "text.line_height", "Minimum height": "size.min_height", "Maximum width": "size.max_width" };
