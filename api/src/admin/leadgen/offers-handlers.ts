@@ -1749,7 +1749,7 @@ async function ownSavesOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<
     }
     // Read but not sent: the same write empties it (send_only_json).
     for (const key of Object.keys(read)) {
-      if (!(key in sent) && (row as unknown as Record<string, unknown>)[key] === null) sent[key] = null;
+      if (!(key in sent) && (row as unknown as Record<string, unknown>)[key] === undefined) sent[key] = null;
     }
     if (!await offerHolds(c.env, row.id, sent)) continue;
     later = { ...sent, ...later };
