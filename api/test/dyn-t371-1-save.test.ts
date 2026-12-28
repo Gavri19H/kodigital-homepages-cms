@@ -187,7 +187,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       const field = (q: Tab) => at(q, '[data-insp-control="part-button/content/label"] :is(input,textarea)');
       await tab(p,"Content"); await field(p).fill("Next"); await mark(p);
       a.way = "lost"; await answer(p,create,lost);
-      const ids = () => s.db.prepare("SELECT public_id FROM leadgen_sections WHERE section_name='Lake'").all();
+      const ids = () => s.db.prepare("SELECT public_id, section_name FROM leadgen_sections WHERE section_name IN ('Lake', 'Lake view')").all();
       same("created once",ids().length,1);
       const id = ids()[0]!.public_id, path = API + "/sections/" + id;
       const store = () => s.stored(id).filter(x => x.type==="ContinueButton").map(x => x.props.label);
@@ -203,23 +203,35 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       same("second window",store(),["Go ahead"]);
       const feedback = async () => (await visible(p,"[data-section-feedback]").allInnerTexts()).join(" ").trim();
       const messages = await watchFeedback(p), dialogs = p.asked.length;
-      let loaded = false;
+      let loaded = false, savedHere = false;
       p.on("load", () => { if (p.url().includes(id)) loaded = true; });
       await save(p).click();
-      // The URL changes before the editor reloads. Don't photograph its outgoing document.
-      await expect.poll(() => {
-        if (p.url().includes(id)) return loaded;
+      // The address can change before a reload, or the editor can finish in place.
+      await expect.poll(async () => {
+        if (loaded || p.asked.length > dialogs) return true;
         const last = messages.at(-1);
-        return p.asked.length > dialogs || !!last && !/(…|\.\.\.)$/.test(last) && last !== saved;
+        if (last !== saved) return !!last && !/(…|\.\.\.)$/.test(last);
+        savedHere = await dot(p,false,0) === "" && await feedback() === saved;
+        return loaded || savedHere;
       }, {timeout:15000}).toBe(true);
       await p.waitForLoadState("load"); await at(p,ready).waitFor(); await settle(p);
       const message = await feedback() || p.asked.slice(dialogs).join(" ") || messages.at(-1) || "(no message after navigation)";
       console.log("T371.1-6 " + width, JSON.stringify({message, messages, dialogs:p.asked, address:p.url(), stored:store()}));
       await picture(p,"T371.1-6");
-      const after = store();
+      same("other window survives retry " + message,store(),["Go ahead"]);
+      same("only the original section after retry",ids(),[{public_id:id,section_name:"Lake"}]);
+      // Exercise the recovered editor before a reload can give it the right ID.
+      const renamed = savedHere || await feedback() === saved;
+      if (renamed) {
+        await name(p).fill("Lake view"); await mark(p);
+        await answer(p,patch);
+        same("renamed the same section once",ids(),[{public_id:id,section_name:"Lake view"}]);
+        same("other window survives rename",store(),["Go ahead"]);
+      }
       if (!p.url().includes(id)) await p.goto(editSection(id));
       await refresh(p);
-      same("other window survives retry " + message,[ids().length,after,await select(p),store()],[1,["Go ahead"],"Go ahead",["Go ahead"]]);
+      if (renamed) same("renamed section after reload",await name(p).inputValue(),"Lake view");
+      same("other window survives reload " + message,[ids().length,await select(p),store()],[1,"Go ahead",["Go ahead"]]);
       console.log("CASE T371.1-6 " + width + " RIGHT: " + message);
     } catch (error) {
       if (p) await picture(p,"T371.1-6-failure");
