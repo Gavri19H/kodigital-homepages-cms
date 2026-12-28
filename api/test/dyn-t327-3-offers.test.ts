@@ -2,9 +2,9 @@
 import { afterEach, describe, it, vi } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { inWorld } from "./helpers/dyn-t253";
-import { hear, kept, type as typeAt } from "./helpers/dyn-t312";
-import { atDesk, box, EDITS, fill, headline, leadFair, LINE, lines, LOST, offer, openBoth, payloadMoment, placement, press, REFUSED, sameMoment, saveProduct,
-  storeHeadline, storeLabel, T, trial, WIDTHS, type Book, type Desk } from "./helpers/dyn-t327-offers";
+import { hear, kept, own, type as typeAt } from "./helpers/dyn-t312";
+import { atDesk, box, EDITS, fill, headline, leadFair, LINE, lines, LOST, offer, openBoth, partFair, PAYLOAD_NUMBER, PAYLOAD_WRITE, payloadMoment, placement, press, REFUSED, sameMoment, saveProduct,
+  storeCity, storeHeadline, storeLabel, T, trial, WIDTHS, type Book, type Desk } from "./helpers/dyn-t327-offers";
 
 // The stage's database asks the gate before each statement and each batch (helpers/dyn-t327-offers.ts, hold).
 vi.mock("./helpers/x06-a2-sqlite", async original => {
@@ -56,7 +56,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   });
   desk("T327.1-5 fields made from an example", async (b, d) => {
     await typeAt(d, "Save a new version", "Here"); await d.go(); // the tab is known, nothing is unsaved
-    await d.w.there(); const theirs = d.w.stored(), p = d.p, example = '{"state":"NY"}';
+    const theirs = await storeCity(d.w, width), p = d.p, example = '{"state":"NY"}';
     await p.locator('[data-insp-tab-btn="What it sends"]').filter({ visible: true }).first().click();
     const text = p.locator("#lg-example-input"), go = p.locator("#lg-example-generate");
     await text.evaluate((e: any) => { for (let up = e.parentElement; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; });
@@ -64,6 +64,14 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     const saw = d.w.stored(), line = await lines(d, LINE), left = await text.inputValue().catch(() => "no box");
     b.that("the other window's payload", "still the newest and in use", { theirs, saw }, JSON.stringify(saw) === JSON.stringify(theirs));
     b.that("the older window", "LINE, the example still typed", { line, left, says: (await hear(d, "", "Save")).said }, line >= 1 && left === example);
+  });
+  for (const part of ["header", "region rule"] as const) desk(`T327.1-5 a ${part} beside the other window's ${part}`, (b, d) => partFair(b, d, part));
+  desk("T327.1-5 the whole form together with payload fields", async (b, d) => {
+    await storeHeadline(d); await fill(d, "Placement label", "Here"); await typeAt(d, "Save a new version", "Here"); const sent = await press(d, "Save");
+    b.that("the other window's Headline", "There", headline(d), headline(d) === "There");
+    await leadFair(b, d, "the Placement label", sent, placement(d.w) === "Here", "Here");
+    const zip = kept(d.w).zip === "Here", line = await lines(d, LINE), left = zip ? "Here" : await (await own(d, "Save a new version")).inputValue().catch(() => "no box");
+    b.that("zip's Field label", "stored, or refused with LINE and what was typed kept", { zip, line, left }, zip || line === 1 && left === "Here");
   });
   desk("T327.1-5 two own Saves in a row", async (b, d) => {
     for (const words of ["One", "Two"]) {
@@ -75,8 +83,10 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   });
 
   /* ---------- 6: two payloads in the same moment ---------- */
-  for (const [first, place, how] of [["zip", "b", "zip held"], ["city", "b", "city held"], ["zip", "a", "zip held at Save on top"]] as const)
-    one(`T327.1-6 same moment, ${how}`, b => inWorld(width, async (w, h) => { await payloadMoment(b, w, h, await w.here(width), first, place); }));
+  // Held at its write: both have the same number. Held before it reads its number: the number is free again, so only a look at the version in use can stop it.
+  for (const [first, place, how, at] of [["zip", "b", "zip held", PAYLOAD_WRITE], ["city", "b", "city held", PAYLOAD_WRITE], ["zip", "a", "zip held at Save on top", PAYLOAD_WRITE],
+    ["zip", "b", "zip held before its number", PAYLOAD_NUMBER], ["city", "b", "city held before its number", PAYLOAD_NUMBER]] as const)
+    one(`T327.1-6 same moment, ${how}`, b => inWorld(width, async (w, h) => { await payloadMoment(b, w, h, await w.here(width), first, place, at); }));
   desk("T327.1-6 two own payloads in a row", async (b, d) => {
     for (const words of ["One", "Two"]) {
       await typeAt(d, "Save a new version", words); const sent = await press(d, "Save a new version"), line = await lines(d, LINE);
@@ -122,7 +132,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     b.that("Save again", "stored once in all, no line left", { sent, more: kept(d.w).count - count, left }, kept(d.w).count === count + 1 && kept(d.w).zip === "Here" && !left);
   });
   desk("T327-save-lead-3", async (b, d) => {
-    await typeAt(d, V, "Here"); await d.w.there(); const theirs = JSON.stringify(d.w.stored());
+    await typeAt(d, V, "Here"); const theirs = JSON.stringify(await storeCity(d.w, width));
     for (const button of [V, "Save"] as const) {
       const sent = await press(d, button); await stands(b, d, `${button} from the older window`, LINE, "Here");
       b.that(`the store after ${button}`, "the other window's payload", { sent, saw: d.w.stored() }, JSON.stringify(d.w.stored()) === theirs);
