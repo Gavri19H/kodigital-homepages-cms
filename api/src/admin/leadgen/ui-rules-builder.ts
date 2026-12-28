@@ -4577,10 +4577,13 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       else if (copied[want.pub] === want) { delete copied[want.pub]; }
     });
   }
-  // Before a press is repeated: the line that stands stays while the list is read.
+  // Before a press is repeated: the line that stands stays while the list is read, and comes into sight only when that failed.
   function readFirst() {
-    if (unsureStands()) { topError.scrollIntoView({ block: 'nearest' }); } else { showTopError(''); }
-    return refetchRules();
+    if (!unsureStands()) { showTopError(''); }
+    return refetchRules().then(function (items) {
+      if (!items && unsureStands()) { topError.scrollIntoView({ block: 'nearest' }); }
+      return items;
+    });
   }
   // A press on a row whose list couldn't be read: read, then do what is still to do, with the fresh revision. Edit only reads.
   function pressUnread(rule, button) {
