@@ -4788,7 +4788,7 @@ ${allowFallback ? `  // The bars show what the lists and round buttons behind th
   // An address with its switch off would be stored nowhere: Save rule refuses it, and this line goes once that is not so any more.
   var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or empty the box.';
   function addressOff() { return typeEl.value === 'redirect_direct_offer' && !isAfterTiming() && !allowlistedEl.checked && redirectUrlEl.value.trim() !== ''; }
-  function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(''); } }
+  function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF) { showModalError(''); } }
   modal.addEventListener('change', function () { paintBars(); nameOffer(); clearAddressOff(); });
 ` : ""}  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
   // 0068: the Offer the rule being edited already targets (a send-only one
