@@ -187,6 +187,7 @@ export async function visit(w: Boxes, c: Case, one: Own, width: W, pic?: string,
     }
     if (after) out.after = await after(p);
     return out;
+  } catch (e) { throw new Error(`${String(e).replace(/\u001b\[\d+m/g, "").replace(/\s*\n\s*/g, " / ").slice(0, 500)} | the visitor's part: ${await part.evaluate((x: any) => x.outerHTML.replace(/ style="[^"]*"/g, "").replace(/\s+/g, " ").slice(0, 500), undefined, { timeout: 500 }).catch(() => "none")}`);
   } finally { await p.context().close(); }
 }
 
@@ -243,7 +244,7 @@ const PICS: Record<string, string> = { pin: "button-pinned", waits: "button-wait
 const SAME = ["fill", "boxHeight", "radius", "lineAlpha", "labelSize", "labelWeight", "rows", "kidRows", "perRow", "choiceInk", "pickedFill", "left", "below", "width", "bg", "caps", "fade", "period", "tick"];
 export const walk = (w: Boxes, c: Case, width: W) => turn(async () => {
   const one = w.all.get(c.key)!, miss = new Map(c.rows.map(r => [r.id, [] as string[]])), dead = new Set<string>(), first = new Map<string, string>(), how = new Map<string, string>(), live = (l = c.rows) => l.filter(r => !dead.has(r.id));
-  const bad = (r: Setting, t: string) => { miss.get(r.id)!.push(t); }, say = (e: unknown) => String(e).replace(/^Error: /, "").split("\n")[0]!.slice(0, 800), v = {} as Four, cv = {} as Four, was = node(w, one); let stop = "";
+  const bad = (r: Setting, t: string) => { miss.get(r.id)!.push(t); }, say = (e: unknown) => String(e).replace(/^Error: /, "").replace(/\u001b\[\d+m/g, "").replace(/\s*\n\s*/g, " / ").slice(0, 900), v = {} as Four, cv = {} as Four, was = node(w, one); let stop = "";
   const p = await openEditor(w.s, one, width);
   try {
     v.base = await visit(w, c, one, width);
