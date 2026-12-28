@@ -3,10 +3,10 @@
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { judge } from "./helpers/cms-design";
-import { LINE as CHANGED, LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
+import { LINE as CHANGED, LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, row, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
 import { newButton, newRule, note, rest, tell, view } from "./helpers/dyn-t257";
 import { stored, windowGone } from "./helpers/dyn-t262";
-import { FOURTH, LIST, NEVER, addFaults, listFaults, redirect, seen, short, sideways, storeFaults } from "./helpers/dyn-t285";
+import { FOURTH, LIST, NEVER, addFaults, buttonFaults, listFaults, redirect, seen, short, sideways, storeFaults } from "./helpers/dyn-t285";
 
 const N = JSON.stringify;
 /** LIST (or FULL) on the page, one world for each trial. */
@@ -62,12 +62,19 @@ const offerRules = (width: number) => open("picture-offer-rules", width, false, 
   await h.p.evaluate("window.scrollTo(0, 0)"); await settle(h.p); await picture(h.p, "offer-rules"); await oldLook(h, "offer-rules", width);
 });
 
-const full = (width: number) => open("picture-state-list-full", width, true, async (h, more) => {
-  const { p } = h, wrong: string[] = [], fourth = p.locator("[data-frr-row]").filter({ visible: true, hasText: FOURTH }), cells = fourth.locator(":scope > *"); await more!.elsewhere();
+/** The four rules with the refused Disable under the fourth, scrolled so that its card, the red line and + New rule are in sight; the picture. */
+async function refused(h: Here, more: Awaited<ReturnType<typeof redirect>>, width: number) {
+  const { p } = h, fourth = p.locator("[data-frr-row]").filter({ visible: true, hasText: FOURTH }); await more.elsewhere();
   await h.send(() => fourth.locator("button, a").filter({ hasText: /^\s*Disable\s*$/, visible: true }).click(), "412"); const line = p.getByText(CHANGED, { exact: true }).filter({ visible: true });
+  const show = async () => { await p.evaluate("document.activeElement?.blur?.()"); await fourth.evaluate((e: any) => { e.scrollIntoView({ block: "center" }); for (let x = e.parentElement; x; x = x.parentElement) x.scrollLeft = 0; }); await p.mouse.move(1, 1); await settle(p); };
   await until(p, () => line.count(), n => n === 1, 3000); check(await line.count() === 1, "SET-UP: the refused Disable has its red line", (await p.locator("#lg-frr-root").innerText()).slice(0, 900));
-  await p.evaluate("document.activeElement?.blur?.()"); await newButton(p).evaluate((e: any) => { e.scrollIntoView({ block: "end" }); }); await p.mouse.move(1, 1); await settle(p);
-  const sight = `+ New rule ${await notWhole(newButton(p)) || "in sight"}, the red line ${await notWhole(line) || "in sight"}, the fourth rule ${await notWhole(fourth) || "in sight"}`; await picture(p, "states/state-list-full"); await oldLook(h, "state-list-full", width);
+  await show(); const hidden: string[] = []; for (const [what, it] of [["the fourth rule", fourth], ["the red line", line], ["+ New rule", newButton(p)]] as const) { const cut = await notWhole(it); if (cut) hidden.push(`${what} isn't whole in the picture: ${cut}`); }
+  await picture(p, "states/state-list-full"); await oldLook(h, "state-list-full", width); tell(`T285 | picture state-list-full | ${width} | ${hidden.join(" || ") || "the fourth rule, the red line and + New rule in sight"}`);
+  return { fourth, line, hidden };
+}
+
+const full = (width: number) => open("picture-state-list-full", width, true, async (h, more) => {
+  const { p } = h, wrong: string[] = [], { fourth, line, hidden } = await refused(h, more!, width), cells = fourth.locator(":scope > *"); if (width === 390) wrong.push(...hidden);
   // the redirect's label, by its shown words, inside the cell of the type
   const label = cells.nth(2).getByText(/^\s*Redirect 100% → Winter loan/).filter({ visible: true }), never = fourth.getByText(NEVER, { exact: true });
   if (await label.count() !== 1) wrong.push(`the fourth rule's label stands there ${await label.count()} times: ${await cells.nth(2).innerText()}`);
@@ -78,7 +85,19 @@ const full = (width: number) => open("picture-state-list-full", width, true, asy
   const cut = await notWhole(line), at = await line.boundingBox(), under = await fourth.boundingBox(); if (cut) wrong.push(`the red line isn't whole: ${cut}`);
   if (!at || !under || at.y < under.y + under.height - 1 || at.y > under.y + under.height + 24 || at.x < under.x - 1 || at.x + at.width > under.x + under.width + 1) wrong.push(`the red line doesn't stand under its rule, in its width: ${N(at)} under ${N(under)}`);
   for (const s of await seen(p)) if (s.out.length) wrong.push(`${s.name.slice(0, 20)}: out of its card or row: ${N(s.out)}`); if (width === 390) wrong.push(...await sideways(p));
-  tell(`T285 | picture state-list-full | ${width} | ${sight}`); await told(h, "picture state-list-full", width, "the label in one line in its cell, the note and the red line whole, nothing out of its card", wrong);
+  await told(h, "picture state-list-full", width, "the label in one line in its cell, the note and the red line whole, nothing out of its card", wrong);
+});
+
+/** Between the phone and the wide window: the four rules of state-list-full. */
+const between = (width: number) => open("between", width, true, async (h, more) => {
+  const { p } = h, wrong: string[] = [], { fourth } = await refused(h, more!, width); wrong.push(...await sideways(p)); const all = await seen(p);
+  for (const r of [...LIST, { name: FOURTH, priority: 9, type: "Redirect to offer", label: "Active" as const }]) {
+    const s = all.find(x => x.name === r.name)!, who = r.name.slice(0, 20), dotted = s.dots && s.title === r.name && s.room >= 150;
+    if (!s.whole && !dotted) wrong.push(`${who}: name neither whole nor … with its title in 150 px: … ${s.dots}, title "${s.title}", ${s.room} px`);
+    wrong.push(...await buttonFaults(r.name === FOURTH ? fourth : row(p, r.name), r));
+    tell(`T285 | between | ${width} | ${who}: ${s.rows} lines, ${s.room} px${s.dots ? ", …" : ""}`);
+  }
+  await told(h, "between", width, "nothing scrolls sideways, every name whole or … with its title in 150 px or more, four buttons whole in one row", wrong);
 });
 
 /* ---------- planted: each fault must turn its own row's measure red ---------- */
@@ -112,6 +131,7 @@ describe.skipIf(!hasSqlite)("T285.1 Offer rules, the list of rules", () => {
     it(`T285.1 picture offer-rules at ${width}`, () => offerRules(width), 115_000);
     it(`T285.1 picture state-list-full at ${width}`, () => full(width), 115_000);
   }
+  it("T285.1 between at 1024", () => between(1024), 115_000);
   // Once each: what belongs to the card at 390, the rest at 1280.
   for (const [i, what] of Object.keys(PLANTS).entries()) { const width = i % 2 ? 390 : 1280; it(`T285.1 planted ${what} at ${width}`, () => plant(what, width), 115_000); }
 });
