@@ -1,6 +1,7 @@
 // T318.1 and T318.2: words, pictures, lists and lines, from the press in the side panel to the visitor's page.
 // The set-ups (what an operator stored before the first press), the way to a setting, and what a person sees of it.
-import { animation, js, N, panel, phone, openEditor, quiet, reload, save, toPanel, type Ed, type Obj, type One, type Tab, type World } from "./dyn-t226-page";
+import { appendFileSync } from "node:fs";
+import { animation, js, N, panel, phone, openEditor, picsDir, quiet, reload, save, toPanel, type Ed, type Obj, type One, type Tab, type World } from "./dyn-t226-page";
 export const LOGO = (w: number, colour: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="48" viewBox="0 0 ${w} 48"><rect width="${w}" height="48" fill="${colour}"/></svg>`)}`;
 const logos = [["First logo", 120, "#d02020"], ["Second logo", 140, "#1f4e79"], ["Third logo", 100, "#208040"]].map(([alt, w, c]) => ({ mediaId: `2026/08/18/fc0a5e52-3d12-4557-9113-19d69849f${w}.png`, alt }));
 const review = (name: string, stars: number, text: string) => ({ name, stars, text });
@@ -179,3 +180,81 @@ export const TABLE: Record<string, Row[]> = {
     row("part-divider/style/line-width", "Line width", ["Short, centred", "Full"], D + "divider_look.line_width", ["short_centred", "full"], "share of the part's width; middle off by", `(x=>[R(x).width/R(e).width,R(x).left+R(x).width/2-R(e).left-R(e).width/2])(${line})`, v => v[0][0] < .8 && near(v[0][1], 0, 2) && v[1][0] > .97),
     row("part-divider/animation/line-draws-in", "Line draws in", ["From the left", "From the centre", "No"], D + "motion.line_draws", ["left", any, any], "grows with its left end, then its middle, standing still; then doesn't grow", "line()", v => { const g = (l: number[][], f: (x: number[]) => number) => l.length > 3 && l[0]![1]! < l.at(-1)![1]! * .6 && l.every(x => near(f(x), f(l.at(-1)!), 3)); return g(v[0], x => x[0]!) && g(v[1], x => x[0]! + x[1]! / 2) && v[2].length === 1; })],
 };
+
+/* ---------- the walk: from the press to the store, the reloaded panel, the canvas and the visitor's page, and back ---------- */
+const ENTRY_SECONDS: Record<string, number> = { text: 6, headline: 3, subheadline: 4, highlight: 6, iconlist: 4, table: 4, divider: 2.5 };
+export interface Shot { name: string; round: number; of: "visitor" | "panel" }
+export interface Way { rows?: string[]; without?: string[]; fault?: "no effect" | "leftover"; shots?: Shot[]; look?: (p: Ed) => Promise<string[]> }
+const drawnName = (r: Row) => `${r.id.includes("/animation/") ? "Animation" : "Style"} ‘${r.name}’`;
+const brief = (v: unknown) => (N(v) ?? "nothing").slice(0, 330);
+export async function walk(w: World, scene: string, width: number, way: Way = {}): Promise<string[]> {
+  const one = w.parts.get(SETUPS[scene]!.entry)!, seconds = ENTRY_SECONDS[scene] ?? 1, dir = picsDir();
+  const rows = TABLE[scene]!.filter(r => (!way.rows || way.rows.some(x => r.id.endsWith("/" + x))) && !way.without?.some(x => r.id.endsWith("/" + x)));
+  const rounds = Math.max(...rows.map(r => r.choices.length)), miss = new Map<Row, string[]>(rows.map(r => [r, []])), all: string[] = [];
+  const say = (r: Row, t: string) => { miss.get(r)!.push(t); }, order = [...rows].sort((a, b) => +(a.canvas === false) - +(b.canvas === false));
+  const measure = async (f: { evaluate(s: string): Promise<unknown> }, list: Row[]) => { const seen = new Map<string, unknown>(); for (const r of list) if (!seen.has(r.m)) seen.set(r.m, await see(f, r.m)); return seen; };
+  const arm = way.fault === "no effect" ? `addEventListener("DOMContentLoaded",()=>document.head.insertAdjacentHTML("beforeend",'<style>[data-question-id="${one.q}"] *,[data-lg-dyn-id="${one.q}"] *{border-top-style:solid!important}</style>'))` : undefined;
+  const visitor = async (shot?: string) => { const p = await visitPage(w, one, width, seconds, arm); try { const drawn = await see(p, DRAWN) as string[]; if (shot && dir) await p.screenshot({ path: `${dir}/${shot}-${width}.png` }); return { drawn, m: await measure(p, order) }; } finally { await p.context().close().catch(() => {}); } };
+  setUp(w, one, scene);
+  const before = content(w, one), start = flat(before.part), rest = (c: { json: Obj; part: Obj }) => N(c.json.components.filter((x: Obj) => x !== c.part));
+  const [base, p] = await Promise.all([visitor(), openEditor(w.s, one, width)]);
+  const canvas = (list = order.filter(r => r.canvas !== false && r.only !== 1280)) => canvasFrame(p).then(f => measure(f as never, list));
+  const again = async () => { await Promise.all([reload(p), p.waitForTimeout(seconds * 1000 + 1500)]); await animation(p, one.q); };
+  try {
+    await p.context().addInitScript(LOG(one.q)); await pictures(p); await again();
+    all.push(...await way.look?.(p) ?? []);
+    const canvasBase = await canvas(), first = new Map<Row, unknown>(), shown = new Map<Row, unknown>();
+    const atFirst = new Map<Row, unknown>(); for (const r of rows) { await tab(p, r); const s = await here(p, r); if (s !== null) atFirst.set(r, s); }
+    const V = new Map<Row, any[]>(rows.map(r => [r, []])), C = new Map<Row, any[]>(rows.map(r => [r, []])), L = new Map<Row, any[]>(rows.map(r => [r, []])), S = new Map<Row, string[]>(rows.map(r => [r, []]));
+    for (let i = 0; i < rounds; i++) {
+      for (const r of rows) {
+        const v = r.choices[i]; if (v === undefined) continue;
+        try {
+          await tab(p, r); if (!first.has(r)) first.set(r, await here(p, r));
+          S.get(r)![i] = await press(p, r, v); const now = await here(p, r); shown.set(r, now);
+          if (typeof v === "number" ? Number(now) !== v : typeof v === "boolean" ? now !== v : typeof now === "boolean" ? now !== (v === "Count one after another") : now !== v) say(r, `after the press of ${brief(v)} the panel shows ${brief(now)}`);
+        } catch (e) { say(r, `press ${brief(v)}: ${String((e as Error).message).split("\n")[0]!.slice(0, 260)}`); }
+      }
+      const live = await canvas(order.filter(r => r.id.includes("/style/") && !r.only)); for (const r of rows) L.get(r)![i] = live.get(r.m);
+      try { await save(p); } catch (e) { all.push(`round ${i + 1}: ${String((e as Error).message).slice(0, 300)}`); }
+      const kept = content(w, one), now = flat(kept.part);
+      if (rest(kept) !== rest(before)) all.push(`round ${i + 1}: Save changed another part of the screen`);
+      const changed = [...new Set([...Object.keys(now), ...Object.keys(start)])].filter(k => now[k] !== start[k]);
+      for (const r of rows) {
+        const v = r.choices[i]; if (v === undefined || miss.get(r)!.some(t => t.startsWith("press " + brief(v)))) continue;
+        const at = r.path ? Object.keys(now).filter(k => k === r.path || k.startsWith(r.path + ".")) : changed, want = r.stored?.[i];
+        if (want !== undefined && want !== any) { if (!at.some(k => now[k] === want)) say(r, `${brief(v)} saved: the store holds ${brief(at.map(k => [k, now[k]]))} instead of ${brief(want)} at ${r.path}`); }
+        else if (!at.length && v !== first.get(r) && v !== false) say(r, `${brief(v)} saved: the store holds nothing at ${r.path || "any place of the part"}`);
+      }
+      if (!rows.some(r => !r.path)) { const odd = changed.filter(k => !rows.some(r => k === r.path || k.startsWith(r.path + "."))); if (odd.length) all.push(`round ${i + 1}: also changed in the store: ${brief(odd.map(k => [k, start[k], now[k]]))}`); }
+      const shot = way.shots?.find(x => x.round === i + 1);
+      const [seen] = await Promise.all([visitor(shot?.of === "visitor" ? shot.name : undefined), again()]), cv = await canvas();
+      if (shot?.of === "panel" && dir) { await tab(p, rows[0]!); await toPanel(p); await p.screenshot({ path: `${dir}/${shot.name}-${width}.png` }); }
+      for (const r of rows) {
+        V.get(r)![i] = seen.m.get(r.m); C.get(r)![i] = cv.get(r.m); if (!shown.has(r)) continue;
+        await tab(p, r); const s = await here(p, r); if (s !== shown.get(r)) say(r, `after save and reload the panel shows ${brief(s)} instead of ${brief(shown.get(r))}`);
+      }
+    }
+    for (const r of rows) {
+      const good = (v: any[], b: unknown) => { try { return r.ok(v, b, S.get(r)!); } catch { return false; } }, b = base.m.get(r.m), v = V.get(r)!;
+      if (r.only && r.only !== width) { if (v.some(x => N(x) !== N(b))) say(r, `visitor at ${width}: must change nothing there; before ${brief(b)}, then ${brief(v)}`); }
+      else if (!good(v, b)) say(r, `visitor: wanted ${r.tells}; before ${brief(b)}, then ${brief(v)}${S.get(r)!.some(Boolean) ? ", panel's colours " + brief(S.get(r)) : ""}`);
+      if (r.canvas === false || r.only === 1280) continue;
+      const cb = canvasBase.get(r.m); if (!good(C.get(r)!, cb)) say(r, `canvas after reload: wanted ${r.tells}; before ${brief(cb)}, then ${brief(C.get(r))}`);
+      else if (r.id.includes("/style/") && !r.only && !good(L.get(r)!, cb)) say(r, `canvas straight after the press: wanted ${r.tells}; before ${brief(cb)}, then ${brief(L.get(r))}`);
+    }
+    for (const r of [...rows].reverse()) if (first.has(r)) try { const t = await back(p, r, first.get(r)); if (t) say(r, `back: ${t}`); } catch (e) { say(r, `back: ${String((e as Error).message).split("\n")[0]!.slice(0, 200)}`); }
+    try { await save(p); } catch (e) { all.push(`Reset: ${String((e as Error).message).slice(0, 300)}`); }
+    if (way.fault === "leftover") { const c = content(w, one); ((c.part.props.dyn ??= {}).divider_look ??= {}).line_width = "full"; (w.s.db as any).prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(c.json), c.id); }
+    const end = content(w, one), left = flat(end.part), [last] = await Promise.all([visitor(), again()]);
+    for (const k of new Set([...Object.keys(left), ...Object.keys(start)])) if (left[k] !== start[k]) { const t = `after Reset and save the store holds ${k} = ${brief(left[k])}, at first ${brief(start[k])}`, r = rows.find(r => r.path && (k === r.path || k.startsWith(r.path + "."))); if (r) say(r, t); else all.push(t); }
+    if (rest(end) !== rest(before)) all.push("after Reset another part of the screen is changed");
+    const off = base.drawn.map((x, i) => [x, last.drawn[i]]).filter(([a, b]) => a !== b); if (off.length || last.drawn.length !== base.drawn.length) all.push(`after Reset the visitor's part draws otherwise than at first: ${brief(off.slice(0, 2))} (${base.drawn.length} pieces, now ${last.drawn.length})`);
+    for (const [r, s] of atFirst) { await tab(p, r); const n = await here(p, r); if (n !== s) say(r, `after Reset the panel shows ${brief(n)}, at first ${brief(s)}`); }
+  } catch (e) {
+    all.push(`stopped: ${String((e as Error).message).split("\n")[0]!.slice(0, 300)}`); if (dir) await p.screenshot({ path: `${dir}/stopped-${scene}-${width}.png` }).catch(() => {});
+  } finally { await p.context().close().catch(() => {}); }
+  const lines = rows.map(r => `${miss.get(r)!.length ? "RED  " : "green"} ${scene} ${width} ${drawnName(r)}${miss.get(r)!.map(t => "\n      " + t).join("")}`);
+  if (dir) appendFileSync(`${dir}/WALK-${width}.md`, [...lines, ...all.map(t => `RED   ${scene} ${width} the part: ${t}`)].join("\n") + "\n");
+  return [...rows.filter(r => miss.get(r)!.length).map(r => `${scene} ${width} ${drawnName(r)}: ${miss.get(r)!.join(" | ")}`), ...all.map(t => `${scene} ${width} the part: ${t}`)];
+}
