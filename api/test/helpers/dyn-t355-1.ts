@@ -80,7 +80,7 @@ export function faults(s: Setting, option: string, now: State, was: State, old =
   for (const [who, a, b] of [["preview", now.canvas, was.canvas], ["visitor", now.visitor, was.visitor]] as const) {
     if (s.side && s.draws(a) !== option.toLowerCase()) out.push(`${who} stands ${s.draws(a)} ${JSON.stringify(s.part === "image" ? a.imageAt : a.textAt)}`);
     // A Background colour saved before isn't drawn on phones, on purpose: that funnel keeps its drawing. A new pick is drawn at each width.
-    const phone = old && s.part === "bg" && a.wide < 800, want = phone ? "none" : s.colour && option !== s.follows ? option.startsWith("#") ? OWN_RGB : THEME[option] : undefined;
+    const phone = old && s.part === "bg" && a.wide < 800, want = phone ? "rgba(0, 0, 0, 0)" : s.colour && option !== s.follows ? option.startsWith("#") ? OWN_RGB : THEME[option] : undefined;
     if (want && s.draws(a) !== want) out.push(`${who} draws ${s.draws(a)} instead of ${want}`);
     if (option === s.follows && s.draws(a) !== s.draws(b)) out.push(`${who} draws ${s.draws(a)}, before ${s.draws(b)}`);
     for (const k of ["text", "foot", "rest"]) if (k !== s.part && a.others[k] !== b.others[k]) out.push(`${who}: ${k} changed too: ${a.others[k]!.slice(0, 200)} / before ${b.others[k]!.slice(0, 200)}`);
