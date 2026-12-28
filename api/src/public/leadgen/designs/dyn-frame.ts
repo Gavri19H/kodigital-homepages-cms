@@ -43,7 +43,9 @@ export function dynFrameCss(
     // None removes even its transparent border and inset, leaving nested Card parts alone.
     if (bare) css += card + "{border:0;padding:0}";
     // The phone already fills the page. Keep the question inset, without painting a second card.
-    else css += `@media (max-width: ${breakpoints.mobileMax}){${card}{border:0;border-radius:0;box-shadow:none;background:transparent}}`;
+    // Over a page colour drawn on phones the card keeps its fill: the question is written for the card.
+    else css += `@media (max-width: ${breakpoints.mobileMax}){${card}{border:0;border-radius:0;box-shadow:none` +
+      `${bg.style === "flat" && bg.image_media_id === null && isPhoneColour(bg.role) ? "" : ";background:transparent"}}}`;
     // Play keeps the slot but uses its own root. Authored column padding overrides this default.
     if (bare && sideMargin === 0 && phoneInset && design) {
       css += `@media (max-width: ${breakpoints.mobileMax}){` +
