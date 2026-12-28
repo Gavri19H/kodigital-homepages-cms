@@ -100,7 +100,12 @@ export const productOfferHost = String.raw`
     press.notes = inspector.notePress();
     press.fields = legacyFields();
     press.standing = standing(press.notes);
-    if (refusedRepeat && !uncertain) includeClears(refusedRepeat, press);
+    if (refusedRepeat && !uncertain) {
+      includeClears(refusedRepeat, press);
+      // The server compares: is one of these exactly what is stored, it is this window's own Save and no other's.
+      var before = refusedRepeat.offer;
+      press.offer.lost = [Object.assign({}, before, { lost: undefined })].concat(before.lost || []);
+    }
     return press;
   }
   function overlay(offer, record, paths) {
@@ -152,7 +157,6 @@ export const productOfferHost = String.raw`
 
   function includeClears(previous, press) {
     press.offer.products.forEach(function (item, index) {
-      if (!item.id) return;
       var stored = previous.offer.products[previous.products.indexOf(press.products[index])];
       if (!stored) return;
       ['app_plan_id','intro_provider_ref','plan_type_label','paypro_variant'].forEach(function (name) {
