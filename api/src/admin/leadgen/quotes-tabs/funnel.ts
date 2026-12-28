@@ -8616,7 +8616,6 @@ ${inspectorHost ? `  function sameSettings(a, b) {
   }
 
 ` : ""}  function publishWrite(action${inspectorHost ? ", pressed" : ""}) {
-    if (publishBusy) return;
     publishBusy = true;
 ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-quote-error');
     hideMsg('lg-quote-ok');
@@ -8858,7 +8857,6 @@ ${inspectorHost ? `    // Only a person's press speaks, not the check that calls
     card.querySelector('[data-publish-anyway]').addEventListener('click', function () {
       if (!pendingPublish) return;
       var review = pendingPublish;
-      closePublishReview();
 ${inspectorHost ? `      // The sites come back under the pointer: the second click of a double click presses nothing there.
       var pressed = Date.now();
       document.addEventListener('click', function second(event) {
