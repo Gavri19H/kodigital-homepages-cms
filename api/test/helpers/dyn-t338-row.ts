@@ -611,11 +611,21 @@ export const BEFORE: Record<string, string> = {
   "yes-no row start 390": "21 348 0 252 21 348 488 365 706 530",
 };
 export const numbers = (s: Stand) => [s.part.x, s.part.w, s.part.y, s.part.h, s.place.x, s.place.w, ...s.sum].join(" ");
+/** Decision 17: stored at a side and narrower than their place, these stood in the middle on the start version and are WANTED at their side now.
+ *  A Headline has no own width in this table (its lines alone are narrower), so none of its lines is here: it stays as it was. */
+export const AT_ITS_SIDE = new Set(["card alone", "yes-no alone"].flatMap(k => ["start", "end"].flatMap(a => WIDTHS.map(w => `${k} ${a} ${w}`)))
+  .concat("card row start 390", "card row end 390"));
 /** Prints the numbers; compares them where the table has them. */
 export function before(say: ReturnType<typeof lines>, key: string, s: Stand) {
   process.stdout.write(`T338 | BEFORE | ${key} | ${numbers(s)} | ${show(s)}\n`);
   const was = BEFORE[key];
   if (was === undefined) return;
   const a = was.split(" ").map(Number), b = numbers(s).split(" ").map(Number);
+  if (AT_ITS_SIDE.has(key)) {
+    const side = / start /.test(key) ? "Left" : "Right";
+    say.is(stands(s).includes(side), `stands at its side, ${key}`, side, show(s));
+    say.is(near(a[1]!, b[1]!, 0.5) && near(a[3]!, b[3]!, 0.5), `as wide and high as on the start version, ${key}`, `${a[1]}x${a[3]}`, `${b[1]}x${b[3]}`);
+    return;
+  }
   say.is(a.length === b.length && a.every((n, i) => near(n, b[i]!, i < 6 ? 0.5 : 2)), "drawn as on the start version, " + key, was, numbers(s));
 }
