@@ -46,7 +46,7 @@ export function photoCardCss(setting: unknown, tick?: unknown): string {
 function liveValueCss(root: string, look: Record<string, unknown>, design: EffectiveFunnelDesign) {
   const live = "[data-l2-live-value]";
   const target = `:is(${root} + .l2-number > ${live},${live}:has(+ ${root},+ .lg-field-box ${root}))`;
-  const size = whole(look.live_value_size, 8, 160) ? look.live_value_size + "px" : design.rangeQuestion.valueFontSize;
+  const size = whole(look.live_value_size, 8, 160) ? look.live_value_size + "px" : design.input.fontSize;
   const colour = isFunnelColour(look.live_value_colour) ? look.live_value_colour : "text_muted";
   const ink = funnelColourCss(colour, `var(--lg-role-${colour},${baseTokenForRole(design, colour)})`);
   const above = whole(look.live_value_above, 0, 320) ? look.live_value_above + "px" : "var(--lg-space-md)";
