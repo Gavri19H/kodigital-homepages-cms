@@ -53,11 +53,15 @@ async function look(s: Screen, width: number): Promise<Seen> {
       const root = `[data-t125=${p}]`, region: Region = { root, content: "[data-t125-content], [data-t125=canvas], .lg-tpl2-ptype-thumb" /* the little pictures of the progress styles */, ...(s.fits && { fits: true }) }; await js(page, `T125.mark("${p}", ${FIND[p]!(w)})`);
       note("One place", await place(page, root));
       // T125 (f8353a702) uses regular type for the actions on a template row.
-      const entries = page.locator(root).locator(".lg-tpl-row .builder-pop > button:visible");
+      // The menu region starts at the popover itself. The templates region contains the whole row.
+      const entries = page.locator(p === "menu"
+        ? `.lg-tpl-row .builder-pop${root} > button:visible`
+        : `${root} .lg-tpl-row .builder-pop > button:visible`);
       const menu = await entries.evaluateAll(items => items.map((item: any) => {
         const style = item.ownerDocument.defaultView.getComputedStyle(item);
         return { text: item.textContent!.trim(), size: style.fontSize, weight: style.fontWeight };
       }));
+      if (p === "menu" && menu.length !== 4) note("Look", [`menu: measured ${menu.length} of 4 template actions`]);
       const findings = await judge(page, region);
       for (const { text, size, weight } of menu) {
         const old = findings.findIndex(f => f.rule === "Look" && f.says === `menu entry in ${size}/${weight} instead of 11.5px/600: ${text}`);

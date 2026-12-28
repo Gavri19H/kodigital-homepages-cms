@@ -47,8 +47,16 @@ const ways = (width: number) => trial("row-2", width, "offer-rules", async (h, q
     if (i === 1 && !await until(p, () => p.getByText(LIST[0]!.name, { exact: true }).filter({ visible: true }).count(), n => n === 1, 5000)) wrong.push("Funnel rules doesn't show the rule Winter");
     if (i === 0 && !await until(p, () => p.getByText("Fresh start").filter({ visible: true }).count(), n => n > 0, 5000)) wrong.push("the funnel's page doesn't show the funnel");
   };
-  await follow(SETTINGS, 0); await p.goBack(); await p.locator("#lg-frr-quote").filter({ visible: true }).waitFor(); await rest(h, 4000);
+  const funnel = await p.locator("#lg-frr-funnel").inputValue();
+  const variant = await p.locator("#lg-frr-variant").inputValue();
+  await follow(SETTINGS, 0); await p.goBack(); await p.locator("#lg-frr-quote").filter({ visible: true }).waitFor();
   if (!/\/auction\/[^/]+\/edit$/.test(new URL(p.url()).pathname)) wrong.push(`back leads to ${p.url()}`);
+  // T305 only draws the two links for a picked variant. Back reopens the auction without that selection.
+  await p.locator("#lg-frr-quote").selectOption(quote);
+  await p.locator("#lg-frr-funnel").selectOption(funnel);
+  await p.locator("#lg-frr-variant").selectOption(variant);
+  await rest(h, 4000);
+  wrong.push(...linkFaults(await read(p, NAMES), quote));
   await follow(TOOLS, 1); if (h.writes().length !== writes) wrong.push(`something was stored: ${N(h.writes().slice(writes))}`);
   return wrong;
 });

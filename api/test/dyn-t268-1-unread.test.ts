@@ -2,11 +2,13 @@
 // Written from the page of the order alone, before any product code was read. The design (390 and 1280) stands in the second half.
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { LINE as CHANGED, LONG, answers, check, here, inRow, lineCount, look, nameBox, picture, planted, row, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
+import { LONG, answers, check, here, inRow, lineCount, look, nameBox, picture, planted, row, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
 import { list, newButton, newRule, note, postFaults, rest, tell } from "./helpers/dyn-t257";
 import { asked, cancel, kept, lostSave, open, saveRule, stored, unwatch, windowGone, type Open } from "./helpers/dyn-t262";
 import { LINE, TOP, added, facts, firstFaults, judge, laterFaults, lists, pick, standIn, stood, wellFaults, where, type Facts, type Lists, type Way } from "./helpers/dyn-t268";
 
+// T342.1 distinguishes a refused press from an edit that can be copied.
+const CHANGED = "Changed in another window. Reload, then try again.";
 const N = JSON.stringify, BOTH = { Winter: 1, "No renters": 1 };
 type Want = Record<string, number>;
 const FIRST: Record<string, Way> = { "a": "unread", "a server words": "server words", "b": "html", "c": "cut", "d {}": "{}", "d items {}": "items {}", "e": "never" };

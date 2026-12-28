@@ -160,7 +160,10 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
   // 17d8be2389 moved the library into the section picker on the board.
   const sections = async (page: Page) => {
     await pick(page, "Screens", "Pages");
-    await page.locator("[data-funnel-col] [data-add-section]:visible").first().click();
+    // T138 reveals the page actions on hover or focus within the card.
+    const card = page.locator("[data-funnel-col] [data-page-card]:visible").first();
+    await card.hover();
+    await card.locator("[data-add-section]").click();
     const list = page.locator(".lg-section-list-menu:visible");
     await list.waitFor();
     return list;
@@ -261,7 +264,15 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     if (way === "tab") await other(); else { w = await startWorld(width, { other: true, empty: true }); await byEdit(w); }
     const page = w.page; await choose(page); w.hold.name = "reply"; await onTop(page, "Save"); await expect.poll(() => w.held.length, { message: "the save is on its way", timeout: 10_000 }).toBe(1);
     await pick(page, way === "tab" ? "Look" : "Launch", way === "tab" ? "" : "Activation"); w.hold.name = undefined; w.held[0]!.go(); await page.waitForTimeout(1500); await settle(page);
-    if (way === "tab") await pick(page, "Screens"); else { await press(page, "/^(Fix|Open Funnel Builder$)/"); await settle(page); }
+    if (way === "tab") await pick(page, "Screens");
+    else {
+      // T272 replaced Activation's preflight. The publishing check in ⋯ still links to the empty funnel.
+      await onTop(page, "⋯");
+      const check = page.locator(".builder-context .builder-why");
+      await check.locator("summary").click();
+      await check.getByRole("button", { name: "Add a section to this funnel", exact: true }).click();
+      await settle(page);
+    }
     expect((await top(page)).line).toEqual(["Screens"]); if (way === "Fix") await pick(page, "Screens", "Funnel");
     await press(page, "/^\\+ Rule$/"); await expect.poll(() => all(page), { message: "+ Rule opens its window", timeout: 8000 }).toContain("New rule"); // T128: its new words
   });
