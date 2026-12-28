@@ -1,16 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import {
-  STOP, WAIT, check, doubled, form, groups, judge, paint, picture, toTop, until, type Finding,
+  ANSWER, STOP, WAIT, check, doubled, field, form, groups, judge, more, picture, plans, saveButton, showPayment, showPlans, toTop, until, type Finding,
 } from "./helpers/dyn-t242-offer";
+import { LINE, PLACES, openPrices, openTwo, planA, standing, type Two } from "./helpers/dyn-t278";
 
 // T278, CMS DESIGN: a product offer refused because another window changed it. T242's design file for the same page, adapted.
 // Red is only what the refusal brought: every rule reads the same screen before the press and after it.
-const LINE = "Changed in another window. Copy your change, reload, then save again.";
 const RULES = ["Layout", "One place", "Minimal", "Words", "Controls", "Look", "Clear", "Phone and computer"] as const;
 type Rule = typeof RULES[number];
 type Tab = "plans" | "prices";
-type Place = "a" | "c" | "d";
+type Key = "a" | "c" | "d";
 const PLANT = "__t278d-plant";
 /** Typed by this test: no words of the page. */
 const TYPED = ["Here", "There", "Plan Here", "Sale", "Shop", "Plan A"];
@@ -178,13 +178,54 @@ const faults = (tab: Tab): Fault[] => [
 ];
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
-  let page: Page;
-  // The rows' set-up (helpers/dyn-t278.ts) is joined here: until then every case falls with these words.
+  let two: Two | undefined, page: Page;
+  afterEach(async () => {
+    const unknown = [...two?.shop.unknown ?? []];
+    await two?.close();
+    two = undefined;
+    check(unknown, [], "unexpected requests");
+  }, WAIT);
   type Screen = { box: Locator; other: string[][]; left: number };
-  const missing = async (what: string): Promise<never> => { throw new Error(`the rows' set-up isn't joined yet: ${what}`); };
-  const untouched = (tab: Tab): Promise<Screen> => missing(tab);
-  const typed = (tab: Tab, place: Place, full: boolean): Promise<Screen> => missing(`${tab} ${place} ${full}`);
-  const conflict = (place: Place): Promise<void> => missing(place);
+
+  async function untouched(tab: Tab): Promise<Screen> {
+    two = await openTwo(width);
+    page = two.page;
+    const left = (await field(page, "Offer name").boundingBox())!.x;
+    await showPayment(page);
+    const other = await groups(page);
+    if (tab === "plans") await showPlans(page); else await openPrices(page);
+    return { box: tab === "plans" ? field(planA(page), "Regular price") : field(page, "Badge text"), other, left };
+  }
+  /** Here has typed and not saved: everything the refusal's screen holds but LINE. */
+  async function typed(tab: Tab, key: Key, full: boolean): Promise<Screen> {
+    const screen = await untouched(tab);
+    await PLACES.find(p => p.key === key)!.type(page);
+    if (key === "c") screen.box = field(plans(page).last(), "Regular price");
+    if (full && tab === "prices") {
+      const fold = more(page.locator("[data-builder]")).first();
+      const open = () => fold.evaluate(e => (e as unknown as { parentElement: { open?: boolean } }).parentElement.open === true);
+      if (!await open()) await fold.click();
+      check(await open(), true, "Sale's More is open");
+    }
+    return screen;
+  }
+  /** There stores, Here presses Save at the top: refused, LINE stands and the page has come to rest. */
+  async function conflict(key: Key) {
+    const place = PLACES.find(p => p.key === key)!;
+    await two!.store(place.there, place.thereWhat);
+    await toTop(page);
+    await saveButton(page).click();
+    const seen = await until(page, () => standing(page), s => s.count > 0 && !s.saving, ANSWER);
+    console.log(`T278 design press ${key} | ${width} | requests ${JSON.stringify(two!.asked.map(a => a.status))} | ${JSON.stringify(seen).slice(0, 400)}`);
+    if (!seen.count) throw new Error(`LINE does not stand after Save; the page says ${JSON.stringify(seen).slice(0, 500)}`);
+    let last = NaN, still = 0;
+    await until(page, async () => {
+      const now = await inside<number>(page, `const e=copiesOf(${JSON.stringify(LINE)})[0]; return e ? rect(e).top : -1;`);
+      still = now === last ? still + 1 : 0;
+      last = now;
+      return still;
+    }, n => n >= 10, STOP);
+  }
 
   /** The eight rules on the whole screen, from the top of the page. */
   async function read(tab: Tab, other: string[][]): Promise<Finding[]> {
@@ -200,8 +241,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   const shoot = async (name: string, found: Finding[]) => { await picture(page, name).catch(error => found.push({ rule: "Look", says: String(error) })); };
 
   /** Puts the fault in, up to three times, hears the same reading name it, and sees the page as before afterwards. */
-  async function notices(fault: Fault, look: () => Promise<Finding[]>, where: string) {
-    const before = (await look()).map(f => f.rule + "|" + f.says);
+  async function notices(fault: Fault, before: string[], look: () => Promise<Finding[]>, where: string) {
     let after: Finding[] = [], red: Finding | undefined, stood = "never put in";
     for (let go = 0; go < 3 && !red; go++) {
       const problem = await page.evaluate(`{ ${fault.put} }`).then(() => "", error => String(error).slice(0, 200));
@@ -217,15 +257,15 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     check((await look()).map(f => f.rule + "|" + f.says), before, `${where}: the page reads as before after "${fault.what}"`);
   }
 
-  async function refused(name: string, tab: Tab, place: Place, full: boolean) {
-    const where = `${name} ${width}`, { box, other, left } = await typed(tab, place, full);
+  async function refused(name: string, tab: Tab, key: Key, full: boolean) {
+    const where = `${name} ${width}`, { box, other, left } = await typed(tab, key, full);
     await mark(box);
     const value = await box.inputValue();
     let endBefore: Finding[] = [];
     if (full) { await toEnd(page); endBefore = await covered(page); }
     const before = await read(tab, other), stood = await spots(page);
     old(before);
-    await conflict(place);
+    await conflict(key);
     await mark(box);
     const found = asRule("Clear", await lineInSight(page));
     await toTop(page);
@@ -243,10 +283,11 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     for (const rule of new Set<string>([...RULES, ...found.map(f => f.rule)]))
       expect.soft(found.filter(f => f.rule === rule).map(f => f.says), `${where}: ${rule}, new through the refusal`).toEqual([]);
     if (full) return;
-    for (const fault of faults(tab)) await notices(fault, async () => [...await read(tab, other), ...await lineItself(page, left)], where);
+    const look = async () => [...await read(tab, other), ...await lineItself(page, left)], clean = (await look()).map(f => f.rule + "|" + f.says);
+    for (const fault of faults(tab)) await notices(fault, clean, look, where);
   }
 
-  const design = (name: string, run: () => Promise<void>) => it(`T278 design ${name} ${width}`, run, WAIT * 2);
+  const design = (name: string, run: () => Promise<void>) => it(`T278 design ${name} ${width}`, run, WAIT * 4);
   design("offer-plans-refused", () => refused("offer-plans-refused", "plans", "a", false));
   design("offer-prices-refused", () => refused("offer-prices-refused", "prices", "d", false));
   design("offer-plans-fullest", () => refused("offer-plans-fullest", "plans", "c", true));
