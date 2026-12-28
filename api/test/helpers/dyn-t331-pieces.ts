@@ -31,6 +31,7 @@ export const setting: Setting = {
   run: exercise
 };
 export async function findRow(r: Row, left = false) {
+  if (left && "hideRowWhenAlone" in r.setting) return standalone(r);
   const c = r.control;
   check(await c.count() === 1, r.controlId, await r.p.locator("[data-insp-entry]").filter({visible:true}).allInnerTexts());
   const label = await c.innerText();
@@ -155,4 +156,24 @@ async function exercise(r: Row) {
   await r.seed(r.body);
   await r.reload();
   await triple(r,"first");
+}
+
+// Open More even when the old Row layout binding is absent or hidden.
+// Opt in only for T331. Other suites still use the original setting.
+export const rowSetting = {...setting, absent:parts, hideRowWhenAlone:true};
+export const besideSelector = '[data-insp-control$="/side-by-side-with-the-next-part"]';
+const activePanel = (r:Row) => r.p.locator(`[data-insp-entry="part-${r.entry}"]`).filter({visible:true});
+export const besideControl = (r:Row) => activePanel(r).locator(besideSelector).filter({visible:true});
+
+export async function standalone(r:Row) {
+  const panel=activePanel(r), beside=besideControl(r);
+  const row=panel.locator(`[data-insp-control$="/${setting.slug}"],${action}`).filter({visible:true});
+  const hints=panel.locator(note).filter({visible:true,hasText:/Not in a row|Beside next part/});
+  const remaining=await row.or(hints).allInnerTexts();
+  const words=await beside.allInnerTexts();
+  check(words.length===1 && words[0]!.includes("Beside next part") && !remaining.length &&
+    !await line(panel,"Row layout").count() && !await line(panel,leave).count(),
+    "alone shows Beside next part without Row layout, Leave or placement hint",
+    {words,remaining,panel:await panel.allInnerTexts()});
+  return beside;
 }

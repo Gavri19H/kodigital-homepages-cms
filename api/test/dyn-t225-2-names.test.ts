@@ -1,7 +1,8 @@
 // T225.2: the names in the window "Insert a value" and its search. Written from the batch page alone.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { valueButtons } from "./helpers/dyn-value-button";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
 import { NONE, T, WIDTHS, canvasText, checked, design, lineLook, openPlan, openWindow, planted, read, rowsWhole, seen, type, walk, type Win } from "./dyn-t225-page";
 
@@ -142,6 +143,23 @@ async function searched(p: Tab, words: string): Promise<Win> {
 }
 
 describe.each(WIDTHS)("%ipx", width => {
+  it("T364.4-11 value finder requires the whole visible button", async () => {
+    const p = await stage.open(width);
+    try {
+      const area = p.locator("body");
+      for (const html of ["", "<button hidden>{+}</button>", "<button style='opacity:0'>Insert value</button>",
+        "<button aria-label='Insert value'>Insert</button>", "<button>Insert value here</button>", "<button>More {+}</button>"]) {
+        await p.setContent(html + "<button>Format</button>");
+        await expect(valueButtons(area), html).rejects.toThrow("No visible value button");
+      }
+      for (const word of ["{+}", "Insert value"]) {
+        await p.setContent(`<button>Format</button><button>${word}</button>`);
+        const found = await valueButtons(area);
+        expect(found).toHaveLength(1);
+        expect(await found[0]!.innerText()).toBe(word);
+      }
+    } finally { await p.context().close(); }
+  }, T);
   it("T225.2 row 1 every new name in its group, no old one, each on one line and whole, the examples as they were", () => {
     let p: Tab | undefined;
     return checked("T225.2 row 1", () => p, async c => {
