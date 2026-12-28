@@ -155,7 +155,7 @@ export async function lost(w: World, width: number, r: Row, add: Say, step: Step
   await r.reset?.(w);
   const here = await window(w, width, r);
   try {
-    await step("stored, its answer lost", async () => { await r.type?.(here.p, 1, w); const was = stored(w, r); here.a.way = "lost"; await act(r, w, here, 1, true); const kept = stored(w, r); await focus(here.p, add, r.name + ", a lost answer", r.auction, r.exact && !r.auction); if (kept === was) add("SET-UP: nothing was stored", wire(here.a));
+    await step("stored, its answer lost", async () => { await r.type?.(here.p, 1, w); const was = stored(w, r); here.a.way = "lost"; await act(r, w, here, 1, true); const kept = stored(w, r); await focus(here.p, add, r.name + ", a lost answer", r.auction && !r.exact, r.exact); if (kept === was) add("SET-UP: nothing was stored", wire(here.a));
       if (!r.auction) { await line(here.p, r, LOST, add, "stored, its answer lost"); const from = here.a.asked.length; await act(r, w, here, 1, true).catch(() => []);
         if (stored(w, r) !== kept) add("the next press after a lost answer changes the store", differs(kept, stored(w, r))); if (here.a.asked.length > from) add("sent twice", wire(here.a, from)); if (await heard(here.p, LOST, 200)) add("the next press", "‘Save not confirmed’ still stands though it is stored"); } });
     await step("lost, then the other window", async () => { await r.reset?.(w); await reload(here, r, w); here.a.way = "lost"; await act(r, w, here, 1);
