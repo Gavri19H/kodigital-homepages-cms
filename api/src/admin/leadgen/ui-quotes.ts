@@ -815,6 +815,185 @@ const QUOTE_NEW_SCRIPT = `
 `;
 
 
+// T343.2: the newer editor's New funnel. The request is the older page's; the reading before it lets a press whose
+// answer was lost find its own funnel, so one intention never makes two.
+const NEW_FUNNEL_SCRIPT = String.raw`
+(function () {
+  var form = document.getElementById('lg-quote-new-form'), button = document.getElementById('lg-quote-new-save');
+  var status = document.getElementById('lg-quote-new-error');
+  var name = document.getElementById('lg-q-name'), activity = document.getElementById('lg-q-activity');
+  var newActivity = document.getElementById('lg-q-activity-new');
+  var chips = document.getElementById('lg-q-verticals'), newVertical = document.getElementById('lg-q-verticals-new');
+  var api = '/api/admin/leadgen/quotes', busy = false, lost = null, opened = null;
+  function all(selector) { return Array.from(chips.querySelectorAll(selector)); }
+  function known(word, words) {
+    return words.indexOf(word) >= 0 ? word : words.find(function (one) { return one.toLowerCase() === word.toLowerCase(); });
+  }
+  function picked() { return all('[aria-pressed=true]').map(function (chip) { return chip.value; }); }
+  function values() { return JSON.stringify([name.value, activity.value, newActivity.value, newVertical.value, picked()]); }
+  function say(box, text) {
+    var line = document.getElementById(box.getAttribute('data-line'));
+    line.textContent = text;
+    line.hidden = !text;
+    [box].concat(box === chips ? all('button') : box === activity ? [newActivity] : []).forEach(function (control) {
+      if (!text) { control.removeAttribute('aria-invalid'); control.removeAttribute('aria-describedby'); return; }
+      if (control.tagName !== 'BUTTON' && control !== chips) control.setAttribute('aria-invalid', 'true');
+      control.setAttribute('aria-describedby', line.id);
+    });
+  }
+  function tell(text) { status.textContent = text; status.hidden = !text; }
+  function addVertical() {
+    var word = newVertical.value.trim();
+    if (!word) return false;
+    var same = known(word, all('button').map(function (chip) { return chip.value; }));
+    var chip = all('button').find(function (one) { return one.value === same; });
+    if (!chip) {
+      chip = document.createElement('button');
+      chip.type = 'button';
+      chip.value = chip.textContent = word;
+      chips.appendChild(chip);
+    }
+    chip.setAttribute('aria-pressed', 'true');
+    newVertical.value = '';
+    say(chips, '');
+    return true;
+  }
+  function read() {
+    var typed = newActivity.value.trim();
+    var words = Array.from(activity.options).map(function (one) { return one.value; }).filter(function (one) { return one && one !== '__new__'; });
+    return { quote_name: name.value.trim(), activity: activity.value === '__new__' ? known(typed, words) || typed : activity.value, verticals: picked() };
+  }
+  // Shows every missing one at once and goes to the first.
+  function refuse(missing) {
+    say(name, missing.quote_name ? 'Enter a name.' : '');
+    say(activity, missing.activity ? 'Pick an activity.' : '');
+    say(chips, missing.verticals ? 'Pick at least one vertical.' : '');
+    var first = missing.quote_name ? name : missing.activity ? (activity.value === '__new__' ? newActivity : activity) :
+      missing.verticals ? chips.querySelector('button') || newVertical : null;
+    if (first) first.focus();
+    return !!first;
+  }
+  function call(path, method, body) {
+    return fetch(path, {
+      method: method, credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      body: body && JSON.stringify(body)
+    }).then(function (answer) {
+      if (answer.status >= 500) throw new Error('no answer');
+      if (!answer.ok) return answer.json().catch(function () { return {}; }).then(function (body) { throw { refused: true, fields: body.fields || {} }; });
+      return answer.json();
+    });
+  }
+  function newest(activity) { return call(api + '?page_size=100&activity=' + encodeURIComponent(activity), 'GET').then(function (body) { return body.items; }); }
+  function create(sent) {
+    return newest(sent.activity).then(function (items) {
+      lost = { sent: sent, after: Math.max.apply(null, [0].concat(items.map(function (one) { return one.id; }))) };
+      return call(api, 'POST', sent);
+    });
+  }
+  // The funnel of the press whose answer was lost: opened, with what was changed since then.
+  function send(sent) {
+    if (!lost) return create(sent);
+    var before = lost;
+    return (before.id ? Promise.resolve(before.id) : newest(before.sent.activity).then(function (items) {
+      var own = items.find(function (one) {
+        return one.id > before.after && one.quote_name === before.sent.quote_name && JSON.stringify(one.verticals_json) === JSON.stringify(before.sent.verticals);
+      });
+      return own && own.public_id;
+    })).then(function (id) {
+      if (!id) return create(sent);
+      before.id = id;
+      if (JSON.stringify(sent) === JSON.stringify(before.sent)) return { public_id: id };
+      before.sent = null; // Its answer can be lost too: from here on every press sends what stands there.
+      return call(api + '/' + encodeURIComponent(id), 'PATCH', sent).then(function () { return { public_id: id }; });
+    });
+  }
+  chips.addEventListener('click', function (event) {
+    var chip = event.target.closest('button');
+    if (!chip) return;
+    chip.setAttribute('aria-pressed', String(chip.getAttribute('aria-pressed') !== 'true'));
+    if (picked().length) say(chips, '');
+  });
+  document.getElementById('lg-q-verticals-add').addEventListener('click', function () { if (!addVertical()) newVertical.focus(); });
+  newVertical.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); addVertical(); }
+  });
+  name.addEventListener('input', function () { say(name, ''); });
+  newActivity.addEventListener('input', function () { say(activity, ''); });
+  activity.addEventListener('change', function () {
+    var isNew = activity.value === '__new__';
+    say(activity, '');
+    newActivity.classList.toggle('lg-hidden', !isNew);
+    if (isNew) newActivity.focus();
+  });
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (busy) return;
+    tell('');
+    addVertical();
+    var sent = read(), stood = values();
+    if (refuse({ quote_name: !sent.quote_name, activity: !sent.activity, verticals: !sent.verticals.length })) return;
+    busy = true;
+    button.setAttribute('aria-disabled', 'true');
+    send(sent).then(function (body) {
+      if (!body || !body.public_id) throw new Error('no answer');
+      opened = stood;
+      window.location.href = '/admin/leadgen/quotes/' + encodeURIComponent(body.public_id) + '/edit';
+    }).catch(function (error) {
+      busy = false;
+      button.removeAttribute('aria-disabled');
+      if (!error || !error.refused) { tell('Save not confirmed. Try again.'); return; }
+      if (lost && !lost.id) lost = null;
+      if (!refuse(error.fields)) tell('Not saved. Try again.');
+    });
+  });
+  // Asks before what was typed is lost, as New product offer does.
+  window.setTimeout(function () { opened = values(); }, 0);
+  window.addEventListener('beforeunload', function (event) {
+    if (opened !== null && values() !== opened) { event.preventDefault(); event.returnValue = ''; }
+  });
+  // Back from the funnel it opened: an empty page again, not the same one ready to be sent twice.
+  window.addEventListener('pageshow', function (event) { if (event.persisted) window.location.reload(); });
+}());
+`;
+
+function newFunnelContent(activityOptions: string, verticals: string[]): string {
+  const line = (id: string) => `<p id="${id}" class="lg-new-line" role="alert" hidden></p>`;
+  return `${renderLeadgenTabs("quotes")}
+<div class="builder-head lg-new-head">
+  <h1>New funnel</h1>
+  <a href="/admin/leadgen/quotes" class="builder-crumb">‹ Funnels</a>
+  <span id="lg-quote-new-error" role="alert" hidden></span>
+  <button type="submit" form="lg-quote-new-form" id="lg-quote-new-save" class="btn btn-primary">Create funnel</button>
+</div>
+<form id="lg-quote-new-form" novalidate autocomplete="off"><div class="card">
+  <div class="form-group">
+    <label class="form-label" for="lg-q-name">Funnel name</label>
+    <input id="lg-q-name" name="quote_name" class="form-input" aria-required="true" data-line="lg-q-name-line" />
+    ${line("lg-q-name-line")}
+  </div>
+  <div class="form-group">
+    <label class="form-label" for="lg-q-activity">Activity</label>
+    <select id="lg-q-activity" name="activity" class="form-select" aria-required="true" data-line="lg-q-activity-line">
+      <option value="">Choose an activity&#8230;</option>
+      ${activityOptions}
+      <option value="__new__">+ Add a new activity&#8230;</option>
+    </select>
+    <input id="lg-q-activity-new" class="form-input lg-hidden" placeholder="New activity name" aria-label="New activity name" />
+    ${line("lg-q-activity-line")}
+  </div>
+  <div class="form-group">
+    <span class="form-label" id="lg-q-verticals-label">Verticals</span>
+    <div id="lg-q-verticals" role="group" aria-labelledby="lg-q-verticals-label" data-line="lg-q-verticals-line">${verticals.map((v) => `<button type="button" value="${escapeHtml(v)}" aria-pressed="false">${escapeHtml(v)}</button>`).join("")}</div>
+    <div class="lg-new-add">
+      <input id="lg-q-verticals-new" class="form-input" placeholder="New vertical" aria-label="New vertical name" />
+      <button type="button" id="lg-q-verticals-add" class="btn btn-secondary">+ Add</button>
+    </div>
+    ${line("lg-q-verticals-line")}
+  </div>
+</div></form>`;
+}
+
 export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
   const [activitiesRes, verticalsRes] = await Promise.all([
     apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities?in_use=1"),
@@ -824,11 +1003,11 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
   const verticals = verticalsRes.ok ? verticalsRes.body.items : [];
   const activityOptions = activities.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("");
   const verticalOptions = verticals.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
-  const content = `${renderLeadgenTabs("quotes")}
+  const builder = useInspectorV2(c);
+  const content = builder ? newFunnelContent(activityOptions, verticals) : `${renderLeadgenTabs("quotes")}
 <div class="lg-editor-head">
-  ${useInspectorV2(c) ? `<h2 class="lg-editor-title">New funnel</h2>
-  <a href="/admin/leadgen/quotes" class="builder-crumb">‹ Funnels</a>` : `<a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
-  <h2 class="lg-editor-title">New funnel</h2>`}
+  <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
+  <h2 class="lg-editor-title">New funnel</h2>
 </div>
 <p id="lg-quote-new-error" class="alert alert-error" hidden role="alert"></p>
 <div class="card">
@@ -863,13 +1042,14 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
 </div>`;
   return c.html(
     leadgenPageShell({
-      builder: useInspectorV2(c),
+      builder,
+      form: true,
       activePath: "/admin/leadgen/quotes",
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
       styles: LG_QUOTES_STYLES,
-      scripts: QUOTE_NEW_SCRIPT,
+      scripts: builder ? NEW_FUNNEL_SCRIPT : QUOTE_NEW_SCRIPT,
     }),
   );
 }
