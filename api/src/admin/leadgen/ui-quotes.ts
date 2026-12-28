@@ -268,6 +268,13 @@ const QUOTE_TABS_SCRIPT = `
       if (open && at && at.tagName === 'IFRAME') at.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     }, 0);
   });
+  // A line under the bar takes its height from the panel below it, so the panel's own Save stays in the window.
+  var barLines = ['lg-quote-error', 'lg-quote-ok'].map(function (id) { return document.getElementById(id); });
+  function giveRoom() {
+    var said = barLines.reduce(function (sum, line) { return sum + (line ? line.offsetHeight : 0); }, 0);
+    if (said) editor.style.setProperty('--lg-view', 'calc(100dvh - ' + said + 'px)'); else editor.style.removeProperty('--lg-view');
+  }
+  if (window.ResizeObserver) { var room = new ResizeObserver(giveRoom); barLines.forEach(function (line) { if (line) room.observe(line); }); }
   // The dot behind the name: on exactly while leaving would ask. The page's one answer (funnel.ts, anythingUnsaved) serves both.
   var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by a Save of its own (Settings, Connectors, Pop-up rules, Flow), since the last press on Save
   editor.addEventListener('change', function () { changed = true; });
