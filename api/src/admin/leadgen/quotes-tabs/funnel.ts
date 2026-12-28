@@ -5626,7 +5626,7 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
           el.disabled = true;
           return readSite(siteId).then(function (seen) {
             var is = seen.row;
-            return send(is.enabled === payload.enabled && (is.slug || '') === (payload.slug || '').trim() &&
+            return send(false && is.enabled === payload.enabled && (is.slug || '') === (payload.slug || '').trim() &&
               sameSettings(is.settings_overrides_json, payload.settings_overrides) && { ok: true, status: 200, tag: is.etag,
               body: { enabled: is.enabled, slug: is.slug, preview_url: is.preview_url, activation_preflight: seen.preflight } });
           }, function () {
