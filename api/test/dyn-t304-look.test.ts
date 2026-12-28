@@ -19,7 +19,7 @@ const PARTS = [
   { type: "ContinueButton", question_id: "p_go", props: { label: "Continue" } },
 ];
 for (const width of [1280, 390]) describe("T304 look " + width, () => {
-  it("pictures", { timeout: 280_000 }, async () => {
+  it("pictures", { timeout: 540_000 }, async () => {
     w = await startWorld(width, { root: panel } as any);
     const db = w.kit.database, p = w.page;
     const put = () => db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: PARTS }), w.pieces);
@@ -72,6 +72,20 @@ for (const width of [1280, 390]) describe("T304 look " + width, () => {
     await step("computer", async () => { await desktop("text.weight"); await choose("text.weight", "Black"); await desktop("text.font"); await choose("text.font", "Roboto"); await read("computer Black, Roboto"); await save(); say("stored " + saved("t_both")); });
     await step("tab", async () => { await open("t_both"); const r = visible(p, `[data-look-key="size.min_height"]`).first(); await r.locator("input:visible").first().focus(); await p.keyboard.press("Shift+Tab"); await photo("tab"); });
     await step("reset", async () => { for (const k of KEYS) await reset(k).catch(e => say("no reset " + k)); await read("all reset"); await save(); say("stored " + saved("t_both")); });
+    if (width === 1280) {
+      const W = "size.max_width", H = "size.min_height";
+      const canvas = async (id) => say("CANVAS " + await p.evaluate(q => { const out = []; const look = (d) => { for (const e of d.querySelectorAll('[data-question-id="' + q + '"],[data-qid="' + q + '"]')) { const c = (e.ownerDocument.defaultView || window).getComputedStyle(e); out.push(e.tagName + " " + Math.round(e.getBoundingClientRect().width) + "x" + Math.round(e.getBoundingClientRect().height) + " max " + c.maxWidth + " min-h " + c.minHeight); } for (const f of d.querySelectorAll("iframe")) if (f.contentDocument) look(f.contentDocument); }; look(document); return out.slice(0, 4).join(" ; "); }, id));
+      const keep = async (what) => { await canvas("t_plain"); await save(); say("STORED " + what + ": " + saved("t_plain")); await open("t_plain"); await read("REOPENED " + what); };
+      await step("R fresh", async () => { put(); await open("t_plain"); });
+      await step("R1 width", async () => { await choose(W, "Small"); await keep("1a width Small"); await choose(W, "px"); await type(W, "200"); await read("200 typed"); await keep("1b then px 200"); });
+      await step("R1 percent", async () => { await choose(W, "Small"); await keep("1c Small again"); await choose(W, "%"); await type(W, "50"); await keep("1d then % 50"); });
+      await step("R1 content", async () => { await choose(W, "Small"); await keep("1e Small again"); await choose(W, "Content"); await keep("1f then Content"); });
+      await step("R2 height", async () => { await choose(H, "Large"); await keep("2 height Large"); await desktop(H); await read("height on the computer"); await desktop(H); });
+      await step("R3 height", async () => { await choose(H, "Small"); await read("Small picked after Large"); await keep("3 height Small"); });
+      await step("R4 width", async () => { await choose(W, "Large"); await keep("4a width Large"); await choose(W, "Small"); await keep("4b width Small"); });
+      await step("R5 reset", async () => { await reset(H); await reset(W); await read("both reset"); await keep("5 Reset"); });
+      await step("R6 Full", async () => { await choose(W, "Medium"); await keep("6a width Medium"); await choose(W, "Full"); await keep("6b width Full"); });
+    }
     expect(1).toBe(1);
   });
 });
