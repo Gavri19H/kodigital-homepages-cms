@@ -1,6 +1,7 @@
 import { flattenComponents, leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
+import { SITE_LINK_IS_HISTORY } from "../../../../leadgen/site-link";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { unmatchedLoopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/test-endings";
 import { validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
@@ -25,7 +26,7 @@ export async function renderConnectorsPanel(
     db.prepare(`
       SELECT COALESCE(NULLIF(s.domain, ''), s.name, sq.site_id) AS label, sq.settings_overrides_json
       FROM leadgen_site_quotes sq LEFT JOIN sites s ON s.id = sq.site_id
-      WHERE sq.quote_id = ? ORDER BY label, sq.site_id
+      WHERE sq.quote_id = ? AND ${SITE_LINK_IS_HISTORY} ORDER BY label, sq.site_id
     `).bind(quoteId).all<{ label: string; settings_overrides_json: string | null }>(),
   ]);
   if (!quote || !area) return `<p role="status">${quote ? UNREADABLE_AREA : "Funnel not found."}</p>`;

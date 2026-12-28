@@ -2269,6 +2269,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   var workingTheme = deepClone(themeState.theme || {});
   var workingOverrides = deepClone(lgData.overrides || {});${inspectorHost ? `
   var storedOverrides = deepClone(workingOverrides); // as this window last read them
+  var unsureOverrides = []; // what this window sent without a sure answer, each with what it had read then
   // Puts on target what changed from before to after, setting by setting; all else in it stays.
   function putChanges(target, before, after) {
     Object.keys(Object.assign({}, before, after)).forEach(function (key) {
@@ -2297,8 +2298,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       if (!reply.ok) { throw new Error('Could not read this version. Try again.'); }
       return reply.json();
     }).then(function (quote) {
-      if (read) { read.content_version = versionRow(quote, variantPublicId).content_version; }
-      return versionIn(quote, variantPublicId) || {};
+      return versionIn(quote, variantPublicId, read) || {};
     });
   }` : ""}
   var frameDirty = false;
@@ -4985,7 +4985,13 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         var useOverride = themeOverrideActive();
         var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
-          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId${inspectorHost ? ", storedOverrides.theme_id || ''" : ""})
+          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId${inspectorHost ? ", storedOverrides.theme_id || '')" : `).then(function (save) {
+              return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(save)
+              });
+            })`}
           : themeToApply(themeUrl, themeId).then(function (theme) {
               return theme && fetch(themeUrl, {
                 method: 'PUT', credentials: 'same-origin',
@@ -6243,23 +6249,41 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (!isRecordVal(mine) || !isRecordVal(now) || !(was === undefined || isRecordVal(was))) return true;
         return Object.keys(Object.assign({}, was, mine, now)).some(function (key) { return crossed((was || {})[key], mine[key], now[key]); });
       }
+      // A setting that stands stored as this window sent it counts as read, also when the answer to that Save was lost.
+      function takeSent(base, was, sent, now) {
+        Object.keys(Object.assign({}, was, sent)).forEach(function (key) {
+          if (same(was[key], sent[key])) return;
+          if (same(sent[key], now[key])) { if (key in now) base[key] = deepClone(now[key]); else delete base[key]; }
+          else if (isRecordVal(now[key]) && [was[key], sent[key]].every(function (part) { return part === undefined || isRecordVal(part); })) {
+            if (!isRecordVal(base[key])) base[key] = {};
+            takeSent(base[key], was[key] || {}, sent[key] || {}, now[key]);
+          }
+        });
+      }
       function write() {
-        var read = {};
+        var read = {}, mine = sentVariant.frame_overrides_json || {};
         return readOverrides(read).then(function (stored) {
-          if (crossed(from, sentVariant.frame_overrides_json || {}, stored)) throw new Error('${CHANGED_ELSEWHERE}');
-          overridesNow = putChanges(deepClone(stored), from, sentVariant.frame_overrides_json || {});
+          var base = deepClone(from);
+          unsureOverrides.forEach(function (late) { takeSent(base, late.from, late.mine, stored); });
+          if (crossed(base, mine, stored)) throw new Error('${CHANGED_ELSEWHERE}');
+          overridesNow = putChanges(deepClone(stored), base, mine);
+          unsureOverrides.push({ from: base, mine: mine });
           return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow, read: Object.assign(read, { frame_overrides_json: stored }) }),
-            { 'content-type': 'application/json', Accept: 'application/json' });
+            { 'content-type': 'application/json', Accept: 'application/json' }).catch(function (error) {
+            if (error.status < 500) unsureOverrides.pop(); // refused: surely not stored
+            throw error;
+          });
         }).then(function (res) {
           // Stored by another window since the reading: read again, and only what was changed here goes on top.
           if (res.status !== 412) return res;
+          unsureOverrides.pop();
           if (++tries < 5) return write();
           throw new Error('${CHANGED_ELSEWHERE}');
         });
       }
       return inspector && inspector.enqueue ? inspector.enqueue(write) : write();
     }
-    function versionStored() { if (overridesNow) takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
+    function versionStored() { if (!overridesNow) return; unsureOverrides = []; takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
     // The theme step is left out when another window put the funnel on another theme.
     function allTaken() { return !themeConflict; }
     return { allTaken: allTaken, settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
