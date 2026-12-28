@@ -26,10 +26,7 @@ ${panel ? "" : `    try { window.sessionStorage.setItem('p16-focus', publicId ? 
     // The focus back on the pressed button, the line in sight; the page moves only as far as needed.
     pressed.focus({preventScroll:true}); pressed.scrollIntoView({block:'nearest'}); status.scrollIntoView({block:'nearest'});
   }
-${panel ? "" : `  window.addEventListener('resize', function () {
-    if (status.className === 'p16-error') status.scrollIntoView({block:'nearest'});
-  });
-`}  function lost() { say('Save not confirmed. Try again.'); }
+  function lost() { say('Save not confirmed. Try again.'); }
   function write(method, body) {
     if (busy) return;
     pressed = form.querySelector(method === 'DELETE' ? '[data-delete]' : '[type="submit"]');

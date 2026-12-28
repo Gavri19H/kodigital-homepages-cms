@@ -129,8 +129,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       const until = async (n: number) => { for (let i = 0; i < 100 && a.asked.length < n; i++) await p.waitForTimeout(50); r.is("the choice was sent", a.asked.length, n); };
       await r.step("a choice that stores itself", async () => { a.way = "refused"; const what = await choose(1); if (!what) throw new Error("no setting found"); await until(1); await p.waitForTimeout(900); await picture(p, `after2-${width}-page-templates`); await refusal();
         a.way = "late"; await choose(2); await until(2); r.is("the refusal goes with the next change", await word(NOT), []); await plant(); log.push(`the held answer let go at ${Date.now() - t0} ms`); a.release(); await calm(p); r.is("'Saved.' once", (await word(SAVED)).length, 1); r.is("no refusal after a good one", await word(NOT), []);
-        // isWrite counts the dry-run POST too. First pick refused, second checked and applied, third check held.
-        a.way = "late"; await choose(1); await until(4); r.is("'Saved.' goes with the next change", await word(SAVED), []); log.push(`the held answer let go at ${Date.now() - t0} ms`); a.release(); await calm(p); });
+        a.way = "late"; await choose(1); await until(3); r.is("'Saved.' goes with the next change", await word(SAVED), []); log.push(`the held answer let go at ${Date.now() - t0} ms`); a.release(); await calm(p); });
       log.push(`end at ${Date.now() - t0} ms`); say(`rows-${width}.txt`, `2b Page templates, presses and requests:\n${log.join("\n")}\nanswers ${JSON.stringify(a.asked.map(x => [x.way, x.status]))}`);
       a.release(); expect(r.end(p)).toEqual([]); return; }
     const what = await changeOne(p, 1); if (!what) { r.end(p); say(`rows-${width}.txt`, `2b ${part}: no setting of the three kinds here, not tested`); return; }

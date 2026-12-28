@@ -6329,17 +6329,15 @@ ${inspectorHost ? `  function typedOut() {
   // Until it is gone nothing on it can be pressed: what stands here belongs to the funnel before.
   var leaving = false;
   window.addEventListener('beforeunload', function (e) { if (leaving) { e.stopImmediatePropagation(); } }, true);
-  window.__lgLeaveFor = function (funnel, resume) {
+  window.__lgLeaveFor = function (funnel) {
     (${confirmEs5})({ title: 'Leave without saving?', body: 'Your changes here are not saved.', confirm: 'Leave', cancel: 'Stay' }).then(function (yes) {
-      if (!yes) { if (resume) { resume(); } return; }
+      if (!yes) { return; }
       var before = lgHashParam('funnel');
       leaving = document.body.inert = true;
-      (window.__lgThemeTurn || Promise.resolve()).then(function () {
-        lgSetHashParam('funnel', funnel);
-        window.location.reload();
-        // Still here (the loading was stopped, or no answer): the funnel this page was drawn for, and its question, again.
-        window.setTimeout(function () { leaving = document.body.inert = false; lgSetHashParam('funnel', before); }, 20000);
-      });
+      lgSetHashParam('funnel', funnel);
+      window.location.reload();
+      // Still here (the loading was stopped, or no answer): the funnel this page was drawn for, and its question, again.
+      window.setTimeout(function () { leaving = document.body.inert = false; lgSetHashParam('funnel', before); }, 20000);
     });
   };
   ` : ""}window.addEventListener('beforeunload', function (e) {${inspectorHost ? "" : `

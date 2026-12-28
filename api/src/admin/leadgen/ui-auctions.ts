@@ -3206,11 +3206,7 @@ ${builder ? `    if (text && el.scrollIntoView) { el.style.scrollMargin = '12px'
 ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucket.
     var one = path.split('/')[2] || '';
 ` : ""}    return ${builder ? "sendTagged(one === 'order' ? 'order' : 'bucket:' + decodeURIComponent(one), " : "fetch("}apiBase + path, init).then(function (r) {
-      return r.json().catch(${builder ? `function (err) {
-        // A cut-off update can still have a 200 header. Keep the editor open for the lost answer.
-        if (r.ok && (method === 'PATCH' || method === 'PUT')) { throw err; }
-        return null;
-      }` : "function () { return null; }"}).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+      return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
     });
   }
   function bkAction(btn, method, path, body, failText) {
@@ -3222,18 +3218,7 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
       bkListMsg(errorText(res.body, failText));${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
       if (btn) { btn.disabled = false; }
-      bkListMsg(failText);${builder ? `
-      if (btn) {
-        var move = btn.getAttribute('data-bucket-move');
-        var toggle = btn.getAttribute('data-bucket-toggle');
-        var selector = move ? '[data-bucket-id="' + btn.getAttribute('data-bucket-id') + '"][data-bucket-move="' + move + '"]'
-          : toggle ? '[data-bucket-toggle="' + toggle + '"]' : '';
-        if (!selector) { focusBack(btn, 0); return; }
-        window.requestAnimationFrame(function () {
-          var current = root.querySelector(selector);
-          if (current) { focusBack(current, 0); }
-        });
-      }` : ""}
+      bkListMsg(failText);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     });
   }
 
@@ -3451,11 +3436,7 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
       bkShowErrors(res.body);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
       if (btn) { btn.disabled = false; }
-      bkError('form', "Couldn't save. Check your connection and try again.");${builder ? `
-      window.requestAnimationFrame(function () {
-        var current = byId('lg-bk-save');
-        if (current) { focusBack(current, 0); }
-      });` : ""}
+      bkError('form', "Couldn't save. Check your connection and try again.");${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     });
   }
   var bkSaveBtn = byId('lg-bk-save');
