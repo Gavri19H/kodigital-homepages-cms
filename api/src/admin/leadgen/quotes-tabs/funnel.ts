@@ -3430,15 +3430,25 @@ ${inspectorHost ? `  function syncThemeControls(sizesOnly) {
       if (!px.hidden) { pick.value = 'exact'; }
     });
   }
+  function themePress() {
+    var rail = byId('lg-theme-rail');
+    return rail && rail.noteThemePress && rail.noteThemePress(saveTargetFunnelPublicId());
+  }
   // Every answer to a stored theme says what the funnel holds now (a copied preset, another window's change). Over it
   // lie only the settings that are still unsaved. One the answer already holds isn't (its own answer was lost).
   function takeThemeReply(reply, cancelled) {
     if (!reply.effective_tokens) { return; }
     var unsaved = valuesAt(Object.keys(themeDirtyPaths), workingTheme);
     if (!cancelled) {
+      var press = themePress(), wasDirty = themeDirty;
+      if (press) unsaved = press.pending(reply.theme || {}, unsaved);
       themeDirtyPaths = {};
       changedSince(valuesAt(Object.keys(unsaved), reply.theme || {}), unsaved).forEach(function (path) { themeDirtyPaths[path] = 1; });
       themeDirty = Object.keys(themeDirtyPaths).length > 0;
+      if (wasDirty && !themeDirty) {
+        dirty = variantDirty || overridesDirty || frameDirty || !!typedIn;
+        themeRefusalGone();
+      }
     }
     targetThemeState = { funnel: saveTargetFunnelPublicId(), theme: reply.theme || {}, tokens: reply.effective_tokens, own: reply.own };
     workingTheme = deepClone(targetThemeState.theme);
@@ -3452,7 +3462,10 @@ ${inspectorHost ? `  function syncThemeControls(sizesOnly) {
   // What was said about a refused theme value goes; every other message stays.
   function themeRefusalGone() {
     var row = byId('lg-quote-error');
-    if (row && refusedTheme && row.textContent === refusedTheme) { row.hidden = true; }
+    if (row && refusedTheme && row.textContent === refusedTheme && (refusedTheme !== UNSURE || !themeDirty)) {
+      row.hidden = true;
+      refusedTheme = '';
+    }
     if (document.dispatchEvent && typeof Event === 'function') { document.dispatchEvent(new Event('lg:theme-refusal-gone')); } // the automatic write's own (themes.ts)
   }
   window.__lgThemeRefusalGone = themeRefusalGone;
@@ -6023,8 +6036,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   };
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
-    var rail = byId('lg-theme-rail');
-    var confirmTheme = rail && rail.noteThemePress && rail.noteThemePress(saveTargetFunnelPublicId());
+    var themeSave = themePress();
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = OWN_SAVE;
     var labels = { frame: tabName('templates'), 'quote-area:progress': 'Progress', theme: tabName('themes'), 'funnel-theme': tabName('themes'),
@@ -6180,13 +6192,29 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       var url = funnelBase + '/theme';
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
       var stored = '', tries = 0;
-      function write() { return saveFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Look-Version': '1' } }).then(function (reply) {
+      function accepted(res, merged) {
+        if (themeSave) themeSave.confirm(Object.keys(sentTheme));
+        if (inspector && inspector.acceptFunnelTheme) {
+          inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
+        }
+        return res;
+      }
+      function write() { var pending, recovered; return saveFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Look-Version': '1' } }).then(function (reply) {
         if (!reply.ok) throw new Error(unreadable);
         stored = reply.headers.get('ETag') || '';
         return reply.json();
       }).then(function (body) {
         if (!body || body.theme === undefined) throw new Error(unreadable);
+        checkTarget();
         var current = body.theme || {};
+        // As at the press, excluding anything the timer has since stored. The GET can itself
+        // settle a lost answer without copying a preset or issuing another PUT.
+        sentTheme = {};
+        Object.keys(pressedTheme).forEach(function (path) {
+          if (themeDirtyPaths[path]) sentTheme[path] = pressedTheme[path];
+        });
+        pending = themeSave ? themeSave.pending(current, sentTheme) : sentTheme;
+        if (!Object.keys(pending).length) { recovered = body; return; }
         if (!current.theme_id) return current;
         return saveFetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
           credentials: 'same-origin', headers: { Accept: 'application/json' }
@@ -6199,11 +6227,9 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         });
       }).then(function (merged) {
         checkTarget();
-        // As it stood at the press. What the automatic write stored since then is no longer in the list, and stays.
-        sentTheme = {};
-        Object.keys(pressedTheme).forEach(function (path) {
-          if (!themeDirtyPaths[path]) return;
-          var value = sentTheme[path] = pressedTheme[path];
+        if (recovered) return accepted({ ok: true, body: recovered }, {});
+        Object.keys(pending).forEach(function (path) {
+          var value = pending[path];
           if (value === null) clearPath(merged, path);
           else setPath(merged, path, value);
         });
@@ -6216,11 +6242,13 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
             if (++tries < 5) return write();
             throw new Error('${CHANGED_ELSEWHERE}');
           }
-          if (confirmTheme) confirmTheme(Object.keys(sentTheme));
-          if (inspector && inspector.acceptFunnelTheme) {
-            inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
+          return accepted(res, merged);
+        }, function (error) {
+          if (themeSave && !(error.status < 500)) {
+            themeSave.lost(merged, pending);
+            refusedTheme = UNSURE;
           }
-          return res;
+          throw error;
         });
       }); }
       return themeTurn(write);

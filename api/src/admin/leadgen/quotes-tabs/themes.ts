@@ -1656,7 +1656,48 @@ ${v2 ? `      // At most twelve words: as many names as fit, short ones first; a
   var pendingEdits = {};
 ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
   function editsFor(pub) {
-    return themeEdits[pub] || (themeEdits[pub] = { latest: {}, confirmed: {} });
+    return themeEdits[pub] || (themeEdits[pub] = { latest: {}, confirmed: {}, unanswered: {} });
+  }
+  // The page Save and the timer share the same edit numbers and the same last unanswered PUT per size.
+  function noteThemePress(pub) {
+    var batch = editsFor(pub), pressed = editNo, generations = Object.assign({}, batch.latest);
+    var sizes = ['button_defaults.min_height', 'button_defaults.radius', 'card_defaults.radius'];
+    var before = {};
+    function pair(theme, path) {
+      var keys = path.split('.'), group = theme[keys[0]] || {};
+      return JSON.stringify([group[keys[1]], group[keys[1] + '_px']]);
+    }
+    function pending(theme, edits) {
+      var left = Object.assign({}, edits);
+      sizes.forEach(function (path) {
+        var last = batch.unanswered[path], now = before[path] = pair(theme, path);
+        var keys = [path, path + '_px'];
+        // Only an unchanged reading can need a resend. Otherwise both keys are settled,
+        // including for a timer still waiting behind this read. Later picks have higher numbers.
+        if (last && (now === last.sent || now !== last.before)) {
+          keys.forEach(function (key) { batch.confirmed[key] = last.through; });
+          delete batch.unanswered[path];
+        }
+        keys.forEach(function (key) {
+          if (generations[key] <= batch.confirmed[key]) delete left[key];
+        });
+      });
+      return left;
+    }
+    function lost(merged, edits) {
+      sizes.forEach(function (path) {
+        if (path in edits || path + '_px' in edits) {
+          batch.unanswered[path] = { before: before[path], sent: pair(merged, path), through: pressed };
+        }
+      });
+    }
+    function confirm(paths) {
+      paths.forEach(function (path) {
+        batch.confirmed[path] = pressed;
+        delete batch.unanswered[path.replace(/_px$/, '')];
+      });
+    }
+    return { generations: generations, pending: pending, lost: lost, confirm: confirm };
   }
 ` : ""}  // P8-1 F1: the funnel that was on screen when the operator made the queued
   // edit. Switching the picker inside the 350ms debounce must not redirect an
@@ -1683,11 +1724,11 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     ${v2 ? `var batch = editsFor(targetFunnel), lastEdit = batch.latest;
-    var generations = Object.assign({}, lastEdit);
+    var press = noteThemePress(targetFunnel);
     themeTurn(function () { var stored = '', tries = 0, asked = '';
     // Save can finish after the timer fires. Check each path when this batch gets its turn.
     Object.keys(edits).forEach(function (path) {
-      if (generations[path] <= batch.confirmed[path]) delete edits[path];
+      if (press.generations[path] <= batch.confirmed[path]) delete edits[path];
     });
     if (!hasAnyKey(edits)) {
       if (editNo === taken) setStatus('');
@@ -1695,7 +1736,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
     }
     ` : ""}setStatus('Applying\\u2026');
     ${v2 ? `// Stored by another window since the reading: read again, and only these edits go on top.
-    function write() { return saveFetch` : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json'${v2 ? ", 'X-Look-Version': '1'" : ""} } })
+    function write() { var pending, recovered; return saveFetch` : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json'${v2 ? ", 'X-Look-Version': '1'" : ""} } })
       .then(function (r) {
 ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
       })
@@ -1703,7 +1744,13 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
         // P8-1 J1 (F-1): fail CLOSED — see themeReadIsReadable above.
         if (!themeReadIsReadable(getRes)) { throw themeWriteAbortError(getRes.body, targetFunnel); }
         var current = getRes.body.theme || {};
-        if (typeof current.theme_id === 'string' && current.theme_id !== '') {
+${v2 ? `        pending = press.pending(current, edits);
+        if (!hasAnyKey(pending)) {
+          if (targetFunnel === targetFunnelPublicId()) { railDraftTheme = null; refreshCanvas(); }
+          recovered = getRes;
+          return;
+        }
+` : ""}        if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
           return presetRecordOrAbort(current.theme_id).then(function (rec) {
@@ -1724,7 +1771,9 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
         }
         return inline;
       })
-      .then(function (baseTheme) {
+      .then(function (baseTheme) {${v2 ? `
+        if (recovered) return recovered;
+        var edits = pending;` : ""}
         var merged = baseTheme || {};
         var k;
         for (k in edits) {
@@ -1745,7 +1794,16 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
           method: 'PUT', credentials: 'same-origin',
           headers: ${v2 ? "Object.assign({ 'content-type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1' }, stored ? { 'If-Match': stored } : {})" : "{ 'content-type': 'application/json', 'Accept': 'application/json' }"},
           body: JSON.stringify({ theme_json: merged })
-        }).then(function (r2) { ${v2 ? "if (r2.status === 412 && ++tries < 5) { return write(); } " : ""}return r2.json().then(function (j2) { return { ok: r2.ok, body: j2${v2 ? ", stale: r2.status === 412, unsure: r2.status >= 500" : ""} }; }); });
+        }).then(function (r2) { ${v2 ? `
+          if (r2.status === 412 && ++tries < 5) return write();
+          if (r2.status >= 500) press.lost(merged, edits);
+          return r2.json().then(function (body) {
+            return { ok: r2.ok, body: body, stale: r2.status === 412, unsure: r2.status >= 500 };
+          }, function (error) {
+            if (r2.ok) press.lost(merged, edits);
+            throw error;
+          });
+        }, function (error) { press.lost(merged, edits); throw error; }` : "return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; }); }"});
       })${v2 ? "; }\n      return write()" : ""}
       .then(function (res) {
         releaseThemeCopy();
@@ -1760,7 +1818,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
           setNotice(${v2 ? `res.stale ? '${CHANGED_ELSEWHERE}' : res.unsure ? 'Save not confirmed. Try again.' : ` : ""}saveRejectionText(res.body));
           return;
         }
-        ${v2 ? "if (editNo === taken) { setStatus(''); }" : "setStatus('');"}
+        ${v2 ? "press.confirm(Object.keys(edits)); if (editNo === taken) { setStatus(''); }" : "setStatus('');"}
         // P8-1 F6 — ONE operator edit, ONE write. quotes-tabs/funnel.ts also
         // records every [data-theme-key]/palette edit (its own delegated
         // listeners cover this rail) and its one-Save chain re-sent them: a
@@ -1824,13 +1882,7 @@ ${v2 ? `    // After a quick Save the picker can move on before the old timer fi
 
   var railEl = byId('lg-theme-rail');
   if (railEl) {
-${v2 ? `    // Only the page's successful theme PUT confirms edits through the press, never a refresh or variant save.
-    railEl.noteThemePress = function (pub) {
-      var pressed = editNo, confirmed = editsFor(pub).confirmed;
-      return function (paths) {
-        paths.forEach(function (path) { confirmed[path] = pressed; });
-      };
-    };
+${v2 ? `    railEl.noteThemePress = noteThemePress;
 ` : ""}    railEl.addEventListener('change', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
