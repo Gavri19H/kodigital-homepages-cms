@@ -1667,13 +1667,25 @@ ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
       var keys = path.split('.'), group = theme[keys[0]] || {};
       return JSON.stringify([group[keys[1]], group[keys[1] + '_px']]);
     }
+    // Only pending() settles a size. A matching step or an empty pixel field
+    // on its own says nothing about whether the whole pick was stored.
+    function byValue(values) {
+      var other = Object.assign({}, values);
+      sizes.forEach(function (path) {
+        delete other[path];
+        delete other[path + '_px'];
+      });
+      return other;
+    }
     function pending(reply, edits) {
       // With a preset reference the funnel's sizes are returned alongside the reference.
       var theme = reply.own || reply.theme || {};
       var left = Object.assign({}, edits);
       sizes.forEach(function (path) {
         var last = batch.unanswered[path], now = before[path] = pair(theme, path);
-        var keys = [path, path + '_px'];
+        var px = path + '_px', keys = [path, px];
+        // Going back to Exact before the step landed leaves the stored fallback step alone.
+        if (generations[px] > generations[path] && typeof left[px] === 'number') delete left[path];
         // Only an unchanged reading can need a resend. Otherwise both keys are settled,
         // including for a timer still waiting behind this read. Later picks have higher numbers.
         if (last && (now === last.sent || now !== last.before)) {
@@ -1704,7 +1716,7 @@ ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
         if (last && last.through <= through) delete batch.unanswered[size];
       });
     }
-    return { generations: generations, pending: pending, lost: lost, confirm: confirm };
+    return { generations: generations, pending: pending, byValue: byValue, lost: lost, confirm: confirm };
   }
 ` : ""}  // P8-1 F1: the funnel that was on screen when the operator made the queued
   // edit. Switching the picker inside the 350ms debounce must not redirect an

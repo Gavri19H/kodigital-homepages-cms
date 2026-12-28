@@ -3452,8 +3452,9 @@ ${inspectorHost ? `  // A read may land while the number has focus. Catch up on 
     if (!cancelled) {
       var press = themePress(), wasDirty = themeDirty;
       if (press) unsaved = press.pending(reply, unsaved);
+      var stored = valuesAt(Object.keys(unsaved), reply.own || reply.theme || {});
       themeDirtyPaths = {};
-      changedSince(valuesAt(Object.keys(unsaved), reply.own || reply.theme || {}), unsaved).forEach(function (path) { themeDirtyPaths[path] = 1; });
+      changedSince(press ? press.byValue(stored) : stored, unsaved).forEach(function (path) { themeDirtyPaths[path] = 1; });
       themeDirty = Object.keys(themeDirtyPaths).length > 0;
       if (wasDirty && !themeDirty) {
         dirty = variantDirty || overridesDirty || frameDirty || !!typedIn;
@@ -6204,7 +6205,11 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
       var stored = '', tries = 0;
       function accepted(res, merged) {
-        if (themeSave) themeSave.confirm(Object.keys(sentTheme));
+        if (themeSave) {
+          themeSave.confirm(Object.keys(sentTheme));
+          // Leave size edits for takeThemeReply to retire by edit number, even on a repeated pick.
+          sentTheme = themeSave.byValue(sentTheme);
+        }
         if (inspector && inspector.acceptFunnelTheme) {
           inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
         }
@@ -6220,11 +6225,12 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         var current = body.theme || {};
         // As at the press, excluding anything the timer has since stored. The GET can itself
         // settle a lost answer without copying a preset or issuing another PUT.
-        sentTheme = {};
+        var selected = {};
         Object.keys(pressedTheme).forEach(function (path) {
-          if (themeDirtyPaths[path]) sentTheme[path] = pressedTheme[path];
+          if (themeDirtyPaths[path]) selected[path] = pressedTheme[path];
         });
-        pending = themeSave ? themeSave.pending(body, sentTheme) : sentTheme;
+        pending = themeSave ? themeSave.pending(body, selected) : selected;
+        sentTheme = pending;
         if (!Object.keys(pending).length) { recovered = body; return; }
         if (!current.theme_id) return current;
         return saveFetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
