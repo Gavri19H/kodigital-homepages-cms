@@ -91,7 +91,8 @@ async function firstPicker(db: D1Database, quoteId: number, variant: number | nu
 // the stored section, and include all sibling candidates before filtering.
 async function previewPicks(db: D1Database, body: Part, draft: Checkout[],
   context: { quote_id: number; variant_id: number | null } | null, pages?: ResolvedFunnelPage[]) {
-  if ((body.studio_preview !== true && body.studio_play !== true) || !draft.some(needsPagePick)) return;
+  if (body.studio_preview !== true && body.studio_play !== true && body.studio_canvas !== true) return;
+  if (!draft.some(needsPagePick)) return;
   const id = body.section_public_id;
   if (body.display_mode === "popup" || !id) return pagePlanPicks(draft);
   // A theme override or a preview with the frame off can omit the frame's page plan.

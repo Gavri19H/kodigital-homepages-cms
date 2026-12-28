@@ -83,7 +83,7 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
-import { SAVE_FETCH } from "./save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
@@ -6760,8 +6760,21 @@ ${ENGINE_WAY_SCRIPT}
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
-        error.textContent = result.unconfirmed ? 'Section saved. Other changes not confirmed. Try again.'
-          : 'Section saved. Other changes not saved. Try again.';
+        var reasons = result.failed.map(function (failure) {
+          var status = failure.status, message = failure.message;
+          if (status === 412) return '${CHANGED_ELSEWHERE}';
+          if (status === 404 || status === 410) return 'The setting was deleted.';
+          if (status >= 400 && status < 500) return 'The server refused the change.';
+          if (message === 'Someone else changed this setting. Save again to use yours.') return message;
+          if (message === 'Not saved. The theme is unchanged.') return 'The theme is unchanged.';
+          if (/Failed to fetch|Load failed|NetworkError when attempting to fetch/.test(message)) {
+            return 'Could not reach the server. Try again.';
+          }
+          return result.unconfirmed ? 'Other changes not confirmed. Try again.'
+            : 'Other changes not saved. Try again.';
+        }).filter(function (reason, i, all) { return all.indexOf(reason) === i; });
+        if (reasons[0] !== '${CHANGED_ELSEWHERE}') reasons[0] = 'Section saved. ' + reasons[0];
+        error.textContent = reasons.join('\\n');
         error.hidden = false;
       }
       markDirty();

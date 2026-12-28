@@ -1103,7 +1103,16 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     var el = byId(id);
     if (!el) return;
     el.textContent = text;${inspectorHost ? `
-    if (id === 'lg-quote-error') el.setAttribute('data-panel-warning', String(!!panelsSaid && !panelsSaid.before && text === panelsSaid.text));` : ""}
+    if (id === 'lg-quote-error') {
+      var retry = text.indexOf('Unsaved changes in ') === 0 ? text.indexOf(UNSURE) : -1;
+      el.setAttribute('data-panel-warning', String(retry >= 0 || !!panelsSaid && !panelsSaid.before && text === panelsSaid.text));
+      if (retry >= 0) {
+        // Keep the retry sentence independently readable within the same alert.
+        var sentence = document.createElement('span');
+        sentence.textContent = UNSURE;
+        el.replaceChildren(text.slice(0, retry), sentence, text.slice(retry + UNSURE.length));
+      }
+    }` : ""}
     if (id === 'lg-quote-error' && text.indexOf('in another tab or by someone else') !== -1) {
       el.textContent = '';
       el.appendChild((${embedFn(reasonLine).replace(/\bconst /g, "var ")})({ text: text }));
@@ -6180,9 +6189,8 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     panelsSaid = { before: panelsSaid.before, rows: rows, text: text };
     if (barSaid) barSaid.text = text;
     if (typingSaid) typingSaid = text;
-    line.textContent = text;
-    line.setAttribute('data-panel-warning', String(!panelsSaid.before && !!rows.length));
-    line.hidden = !text;
+    if (text) showMsg('lg-quote-error', text);
+    else line.hidden = true;
   };
   function pageSave(funnelBase) {
     var generation = themeSaves.generation;
@@ -6228,7 +6236,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (themeDirty || groups.indexOf('theme') !== -1) named(tabName('themes'));
         if (variantDirty) named('Settings');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED && text !== UNSURE) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // These stand beside their fields under Name (board-ab-editor.ts).
       ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });

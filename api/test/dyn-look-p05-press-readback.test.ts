@@ -331,7 +331,7 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     expect.soft(JSON.stringify(own(A)), "funnel A's own record").toBe(before.A);
     expect.soft(JSON.stringify(await theme()), "the saved theme's record").toBe(before.T);
     expect.soft(said.filter(l => /\bSaved\.|^Saved$/.test(l) || /\ball (?:changes )?(?:are )?saved\b/i.test(l)), "nothing claims it is saved").toEqual([]);
-    expect.soft(said).toContain("Section saved. Other changes not saved. Try again.");
+    expect.soft(said).toContain("Section saved. The theme is unchanged.");
   }, TIMEOUT);
 
   it("one save with a toast row and \"Stays for\", and the funnel's half fails → other changes are unconfirmed, and the next Save sends the rest", async () => {
