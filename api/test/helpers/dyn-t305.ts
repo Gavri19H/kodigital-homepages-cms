@@ -28,12 +28,13 @@ export async function redLine(p: Page, line: string, ms = 6000): Promise<string[
 }
 
 /* ---------- answers ---------- */
-export type Way = "right" | "refused" | "lost" | "dropped" | "held";
-/** Writes to the rules: "lost" = stored, no answer; "dropped" = never arrived, no answer; "held" = stored, the answer waits for release(). */
+export type Way = "right" | "refused" | "lost" | "dropped" | "held" | "broken";
+/** Writes to the rules: "lost" = stored, no answer; "dropped" = never arrived, no answer; "held" = stored, the answer waits for release(); "broken" = stored, answered with 500. `down`: no connection at all, readings too. */
 export async function wire(w: World, p: Tab) {
-  const it = { way: "right" as Way, status: 422, top: "" as "" | "server" | "browser", failed: [] as string[], gets: [] as string[], waiting: [] as (() => void)[], release: () => { for (const go of it.waiting.splice(0)) go(); } };
+  const it = { way: "right" as Way, status: 422, down: false, top: "" as "" | "server" | "browser", failed: [] as string[], gets: [] as string[], waiting: [] as (() => void)[], release: () => { for (const go of it.waiting.splice(0)) go(); } };
   await p.route(u => u.origin === EDITOR, async route => {
     const r = route.request(), u = new URL(r.url()), path = u.pathname + u.search; if (!u.pathname.startsWith("/api/") && !/^(fetch|xhr)$/.test(r.resourceType())) return route.fallback();
+    if (it.down) return route.abort("internetdisconnected");
     if (r.method() === "GET") {
       if (/\/rules$/.test(u.pathname)) return route.fallback();
       const reply = await w.s.ask(path, { method: "GET", headers: await r.allHeaders() }), body = await reply.text(), links = carriesLinks(u.pathname, body);
@@ -45,6 +46,7 @@ export async function wire(w: World, p: Tab) {
     if (way === "refused") return route.fulfill({ status: it.status, contentType: "application/json", body: N({ error: "zebra: the rule was not taken" }) });
     if (way === "dropped") return route.abort("connectionreset");
     const reply = await w.s.ask(path, { method: r.method(), headers: await r.allHeaders(), body: r.postData() ?? "" }), body = await reply.text(); // from here on it is stored
+    if (way === "broken") return route.fulfill({ status: 500, contentType: "application/json", body: N({ error: "zebra: the rule was stored, then something broke" }) });
     if (way === "lost") return route.abort("connectionreset");
     await new Promise<void>(done => { it.waiting.push(done); });
     await route.fulfill({ status: reply.status, headers: Object.fromEntries(reply.headers), body }).catch(() => {});
@@ -85,6 +87,19 @@ export async function shot(p: Page, name: string) { await p.mouse.move(2, 2); aw
 /** An auction marked as unsaved: the dot at its name, or the word. */
 export const dirty = async (p: Page) => await p.evaluate(`[...document.querySelectorAll('[title*="nsaved" i], [aria-label*="nsaved" i]')].filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0).length + (/unsaved/i.test(document.body.innerText) ? 1 : 0)`) as number ? ["the auction is marked as unsaved"] : [];
 
+/** The page's own leave guard: would the browser ask before this page is left? */
+export const guarded = (p: Page) => p.evaluate(`(() => { const e = document.createEvent("BeforeUnloadEvent"); e.initEvent("beforeunload", false, true); window.dispatchEvent(e); return e.defaultPrevented || (typeof e.returnValue === "string" && e.returnValue !== ""); })()`) as Promise<boolean>;
+/** Notes when each line comes and goes, in ms after the last press. */
+export const watch = (p: Page, lines: string[]) => p.evaluate(`(() => { const L = ${N(lines)}, on = {}; let t0 = performance.now(); window.t305came = [];
+  document.addEventListener("click", () => { t0 = performance.now(); }, true);
+  const look = () => { const own = new Set([...document.querySelectorAll("body *:not(script):not(style):not(option)")].map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim()));
+    for (const l of L) if (own.has(l) !== !!on[l]) { on[l] = own.has(l); window.t305came.push((on[l] ? "+" : "-") + l + " " + Math.round(performance.now() - t0) + " ms"); } };
+  look(); new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true }); })()`);
+export const came = (p: Page) => p.evaluate("(window.t305came || []).join(', ')") as Promise<string>;
+/** The box of a line of words, never its letters: the element's own box, an inline one has its line height. */
+export const lineBox = (p: Page, words: string) => p.evaluate(`(() => { const e = [...document.querySelectorAll("body *")].find(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !e.closest("option, script, style") && [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim() === ${N(words)});
+  const g = document.createRange(); g.selectNodeContents(e); const r = [...g.getClientRects()].filter(r => r.width > 1), a = r[0], z = r[r.length - 1], h = parseFloat(getComputedStyle(e).lineHeight) || a.height, own = e.getBoundingClientRect();
+  return { ...(getComputedStyle(e).display === "inline" ? { top: (a.top + a.bottom) / 2 - h / 2, bottom: (z.top + z.bottom) / 2 + h / 2 } : { top: own.top, bottom: own.bottom }), window: innerHeight }; })()`) as Promise<{ top: number; bottom: number; window: number }>;
 /** What stands above the list, when no version is picked: this hint once, no Split, no In the funnel. */
 export async function hintFaults(p: Page, hint: string): Promise<string[]> {
   const now = () => p.evaluate(`[...document.querySelectorAll("body *")].filter(e => e.checkVisibility() && !e.closest("select, script")).map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim()).filter(t => /^Pick a /.test(t))`) as Promise<string[]>;

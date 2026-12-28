@@ -2,12 +2,12 @@
 // Written from the page of the order alone, before any product code was read. Every test stands alone in a world of its own.
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { LINE, LONG, inRow, inWindow, lineCount, nameBox, notWhole, reds, row, said, short, until, withEvidence, world, type Page, type World } from "./helpers/dyn-t249";
+import { LINE, LONG, inRow, inWindow, lineCount, nameBox, notWhole, reds, row, said, settle, short, until, withEvidence, world, type Page, type World } from "./helpers/dyn-t249";
 import { rest, tell } from "./helpers/dyn-t257";
 import { kept } from "./helpers/dyn-t262";
 import { FOURTH, middle, redirect, seen } from "./helpers/dyn-t285";
 import { NAMES, SETTINGS, TOOLS, measure, older, open, plantAll, read, top, type State } from "./helpers/dyn-t290";
-import { HINTS, addWinter, EVENING, NEVER, ONLY, REFUSED, UNREAD, UNSURE, answer, check, dirty, foreign, hintFaults, measureNone, page, question, redLine, second, shot, spots, topFaults, type Open, type Way } from "./helpers/dyn-t305";
+import { came, guarded, lineBox, watch, HINTS, addWinter, EVENING, NEVER, ONLY, REFUSED, UNREAD, UNSURE, answer, check, dirty, foreign, hintFaults, measureNone, page, question, redLine, second, shot, spots, topFaults, type Open, type Way } from "./helpers/dyn-t305";
 
 const N = JSON.stringify, FROM = "[S0:OFFER-RULES-WORDS-OLD]";
 async function inWorld(name: string, width: number, run: (w: World, add: (from: string, faults: string[]) => void) => Promise<Page>) {
@@ -100,6 +100,33 @@ const lost = (width: number, way: Way) => trial("2-line-4-" + way, width, async 
     if (what.endsWith("window") && await inWindow(p, "Cancel").count()) await inWindow(p, "Cancel").click(); add(label, await listIs(p, w));
   }
 });
+const UNLIST = "Not loaded. Reload the page.", TWO = [["Disable", "Winter"], ["Duplicate", "No renters"]] as const;
+/** Nothing gets through: the write and the list's reading are cut. Then the connection comes back and the same button is pressed. */
+const gone = (width: number) => trial("2-line-4-gone", width, async (o, w, add) => {
+  const { p } = o; for (const [what, name] of TWO) {
+    o.net.down = false; await o.quick(); const was = rowsOf(w), label = `${what}, no connection`; await watch(p, [UNSURE, REFUSED, UNLIST]); o.net.down = true;
+    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 2500)); await p.waitForTimeout(1500);
+    const n = (await spots(p, UNSURE)).length; if (n !== 1) add(`${label}, 1.5 s later`, [`${N(UNSURE)} stands there ${n} times; the lines: ${await came(p)}`]);
+    if ((await spots(p, UNLIST)).length) add(`${label}, 1.5 s later`, [`${N(UNLIST)} stands there`]); add(`${label}, 1.5 s later`, await foreign(p));
+    if (rowsOf(w) !== was) add(label, [`SET-UP: stored is ${rowsOf(w)}`]); await shot(p, "gone-" + what.toLowerCase());
+    o.net.down = false; const back = `${what}, the connection is back`, sent = o.h.writes().length;
+    for (let i = 1; i <= 2 && o.h.writes().length === sent; i++) {
+      const b = inRow(p, name, what), there = await b.count(); if (there !== 1) { add(back, [`press ${i}: the button stands there ${there} times`]); break; }
+      await middle(b); await b.click(); await rest(o.h, 4000);
+      const shown = rowsOf(w) !== was && !(await listIs(p, w)).length; if (!shown && (await spots(p, UNSURE)).length !== 1) add(back, [`after press ${i} the page is silent: stored is ${rowsOf(w)}, the lines: ${await came(p)}`]);
+    }
+    const out = o.h.writes().length - sent; if (out !== 1) add(back, [`${out} requests went out in at most two presses`]); else if (rowsOf(w) === was) add(back, ["the request went out, nothing is stored"]);
+    tell(`T305 | ${what} ${width} | the lines: ${await came(p)}`); add(back, await listIs(p, w));
+  }
+});
+/** The server answers 500: it may have stored the change or not. */
+const broken = (width: number) => trial("2-line-4-500", width, async (o, w, add) => {
+  const { p } = o; for (const stored of [false, true]) for (const [what, name] of TWO) {
+    o.net.way = "right"; await o.quick(); const was = rowsOf(w), label = `${what}, 500, ${stored ? "stored" : "not stored"}`; o.net.status = 500; o.net.way = stored ? "broken" : "refused";
+    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 2500)); await rest(o.h, 1500);
+    if ((rowsOf(w) !== was) !== stored) add(label, [`SET-UP: stored is ${rowsOf(w)}`]); add(label, await listIs(p, w)); add(label, await redLine(p, UNSURE, 500));
+  }
+});
 const twice = (width: number) => trial("2-twice", width, async (o, w, add) => {
   await o.byHand(); for (const [what, name] of [["Disable", "Winter"], ["Delete", "No renters"]] as const) {
     const n = o.h.writes().length; o.net.way = "held"; add(what, await press(o, what, name, true)); await until(o.p, () => o.net.waiting.length, x => x > 0, 4000); await o.p.waitForTimeout(500);
@@ -109,6 +136,38 @@ const twice = (width: number) => trial("2-twice", width, async (o, w, add) => {
 const elsewhere = (width: number) => trial("2-elsewhere", width, async (o, w, add) => {
   await o.byHand(); const before = await reds(o.p); await w.there({ priority: 2 }); await middle(inRow(o.p, "Winter", "Disable")); await inRow(o.p, "Winter", "Disable").click();
   const no = await said(o.p, LINE, "row", before); if (no) add("changed in another window", [no]); if (w.one(w.winter)?.status !== "active") add("the store", [short(w.one(w.winter))]);
+});
+
+/** The red line stands right above the list and is seen without scrolling. */
+const place = (width: number) => trial("2-line-3-place", width, async (o, w, add) => {
+  const { p } = o, look = async (label: string, pick: () => Promise<string>) => {
+    o.net.way = "right"; await o.quick(); const name = await pick(); o.net.status = 422; o.net.way = "refused"; await press(o, "Disable", name);
+    const n = (await until(p, () => spots(p, REFUSED), l => l.length > 0, 2500)).length; await rest(o.h, 1500); if (n !== 1) return add(label, [`${N(REFUSED)} stands there ${n} times`]);
+    const l = await lineBox(p, REFUSED), list = (await read(p, ["Rules"])).rows[0]!.under; check(list, "SET-UP: the list's box", list); const gap = Math.round((list.top - l.bottom) * 10) / 10;
+    tell(`T305 | place ${width} | ${label}: ${gap} px above ${list.text}, ${N(l)}`);
+    if (gap < 3 || gap > 8) add(label, [`the red line ends ${gap} px above ${list.text}, 3 to 8 are right: ${N(l)}`]);
+    const cut = await notWhole(p.getByText(REFUSED, { exact: true }).filter({ visible: true })); if (cut) add(label, [`the red line isn't seen without scrolling: ${cut}`]); await shot(p, label.replace(/ /g, "-"));
+  };
+  await look("three rules", async () => "Winter"); if (width !== 390) return;
+  const at = (w.s.db.prepare("SELECT v.public_id AS v FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id WHERE r.public_id = ?").get(w.winter) as { v: string }).v;
+  for (let i = 20; i < 30; i++) await w.s.send("POST", `/variants/${at}/rules`, { rule_name: `Rule ${i}`, rule_type: "eligibility", priority: i, status: "active", match_mode: "all", conditions_json: { groups: [] } });
+  await look("the last of thirteen", async () => { const all = await seen(p); check(all.length === 13 && all[12]!.name === "Rule 29", "SET-UP: thirteen rules, Rule 29 the last", all.map(s => s.name)); return "Rule 29"; });
+});
+/** Opening is no change; the leave guard is asked, and proven by a real change on the same page. */
+const guard = (width: number) => trial("1-opening", width, async (o, w, add) => {
+  const { p } = o, clean = async (label: string) => { await p.waitForTimeout(600); if (await guarded(p)) add(label, ["leaving the page is held up, nothing was changed"]); add(label, await dirty(p)); };
+  await o.visit(); await clean("opened plainly"); await o.quick(); await clean("opened by a link with the variant");
+  const tab = p.locator("button, a, [role=tab]").filter({ hasText: /^\s*Auction\s*$/, visible: true }); check(await tab.count() === 2, "SET-UP: Auction in the bar and as this auction's tab", await tab.count()); await tab.last().click(); // the tab stands under the bar
+  check(!await until(p, () => p.locator("#lg-frr-quote").filter({ visible: true }).count(), n => !n, 6000), "SET-UP: the tab Auction is open", p.url()); await rest(o.h, 3000); await clean("the tab Auction");
+  const tried: string[] = []; let armed = false; for (const group of ["", "Settings", "Offers", "Who goes where"]) {
+    if (group) { const b = p.locator(`[data-insp-tab-btn="${group}"]`).filter({ visible: true }); if (!await b.count()) continue; await b.first().click(); await settle(p); }
+    for (const closed = p.locator("details:not([open]) > summary").filter({ visible: true }); await closed.count(); ) await closed.first().click();
+    const fields = p.locator("input[type=text], input[type=number], input:not([type]), textarea").filter({ visible: true }).and(p.locator(":enabled:not([readonly])"));
+    for (let i = 0; !armed && i < Math.min(await fields.count(), 4); i++) { const f = fields.nth(i); tried.push(`${group || "at first"}: ${await f.evaluate((e: any) => e.name || e.id || e.outerHTML.slice(0, 80))}`); await f.click(); await p.keyboard.type("7"); await p.keyboard.press("Tab"); armed = await until(p, () => guarded(p), x => x, 1500); }
+    if (armed) break;
+  }
+  if (!armed) add("a real change", [`the leave guard isn't armed after typing in ${N(tried)}; the page: ${(await p.evaluate("document.body.innerText") as string).replace(/\s+/g, " ").slice(0, 500)}`]);
+  tell(`T305 | guard ${width} | changed ${N(tried)}: guard ${armed}, dot or word ${N(await dirty(p))}`); await shot(p, "guard");
 });
 
 /* ---------- T305.3 ---------- */
@@ -160,6 +219,10 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
   it(`T305.2 line 3: each press refused: ‘${REFUSED}’, no word of the server ${FROM}`, () => refusals(width));
   it(`T305.2 line 4: each press without an answer, nothing stored: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width, "dropped"));
   it(`T305.2 line 4: each press without an answer, but stored: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width, "lost"));
+  it(`T305.2 line 4: no connection at all: ‘${UNSURE}’ stays, back again the same button works ${FROM}`, () => gone(width));
+  it(`T305.2 line 4: an answer of 500, stored or not: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => broken(width));
+  it(`T305.2 line 3: the red line's place: 3 to 8 px above the list, seen without scrolling ${FROM}`, () => place(width));
+  it("T305.1 opening the page never marks the auction as unsaved: the leave guard, proven by a change", () => guard(width));
   it("T305.2 two quick presses on Disable and on the question's Delete send one request [ONE-PAGE 3]", () => twice(width));
   it("T305.2 leave alone: ‘Changed in another window. …’ under the rule's row [T249]", () => elsewhere(width));
   it(`T305.3 line 1: ‘${NEVER}’ whole on one line in its row, Disable stays, no other note ${FROM}`, () => never(width));
