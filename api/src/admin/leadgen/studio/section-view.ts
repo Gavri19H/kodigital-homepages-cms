@@ -179,7 +179,7 @@ ${studioPanel} [data-part-caption]{order:-2;flex:1 1 0;min-width:0;font:600 10.5
 ${studioPanel} [data-here-dot]{order:-2;color:#1B3A5C;margin:0;font-size:9px}
 ${studioPanel} [data-look-input],${studioPanel} [data-look-input]:has([data-look-control=colour]){flex:1 0 100%;min-width:0;max-width:100%}
 ${studioPanel} [data-look-input] select{width:100%}
-${studioPanel} [data-look-input] input::placeholder,${studioPanel} [data-look-key]:not(:has([data-here-dot])) [data-look-input] select{color:#8A93A3}
+${studioPanel} [data-look-input] input::placeholder,${studioPanel} [data-look-key]:not(:has([data-here-dot])) [data-look-input] select,${studioPanel} [data-one-control]:not(:has([data-here-dot]))>select{color:#8A93A3}
 ${studioPanel} [data-look-input] [data-look-control=number] input[type=number]{min-width:0!important;width:55px}
 ${studioPanel} [data-look-control=chips]{flex:1 0 100%}
 ${studioPanel} :is([data-look-key],[data-look-preset]) button[data-look-desktop]{order:-2;margin-left:auto;border:1px solid #E4E8EF;border-radius:7px;padding:0;opacity:1;color:#6B7486;font:600 11.5px/1 var(--insp-font);display:inline-grid;place-items:center}
@@ -509,6 +509,10 @@ ${studioPanel} [data-look-control=chips]+[data-look-input],
 ${studioPanel} [data-look-key]:has([data-part-shortcut=choices]:not([hidden]))>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
 ${studioPanel} [data-look-control=switch]>span:has(>[data-look-control=number]),
 ${studioPanel} [data-look-input] :is([data-insp-form],select)+[data-look-control=number]{display:block;margin-top:var(--control-gap)}
+${studioPanel} [data-one-control]>:is(select,[data-choice-bar]){flex:1 0 100%;min-width:0;max-width:100%;margin:0}
+${studioPanel} [data-one-control]>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
+${studioPanel} [data-one-control]>[data-look-input]:not(:has(>:not([hidden]))){display:none}
+${studioPanel} [data-one-control] [data-look-input] :is([data-look-control=number],:has([data-look-control=number])){margin-top:0}
 ${studioPanel} :is(div:has(>table:last-child),textarea+.form-help,ul+.form-help)+:is(button,.lg-insp-buttons){margin-top:var(--control-gap)}
 ${studioPanel} [data-insp-widget-slot]:has(>button+button):not([data-insp-form],[role],:has(>button:is([aria-pressed],[data-l1-value-button]))){
  display:flex;flex-wrap:wrap;gap:var(--control-gap) var(--action-gap)}

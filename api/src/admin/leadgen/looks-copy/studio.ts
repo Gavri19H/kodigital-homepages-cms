@@ -702,6 +702,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         if (oldColours.has("text.colour") && !/^#[a-f0-9]{6,8}$/i.test(String(display["text.colour"])))
           display["text.colour"] = grey["text.colour"];
       }
+      // A size dragged on the canvas is stored as { custom_px }: its number is what the row shows.
+      if (entry === "part-text") for (const key of ["size.min_height", "size.max_width"]) {
+        const dragged = (display[key] as any)?.custom_px;
+        if (typeof dragged === "number") display[key] = dragged;
+      }
       draw(tabs, {
         role, model, kinds,
         view: { values: display, grey, dots: Object.keys(values) },
@@ -714,7 +719,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
         panel.arrange(home, tabs, { ...data, values, own,
+          // Is it the text's own element? (timingElement leaves the Helper out on purpose.)
+          kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
           // The older field has made the Undo step: what follows in the same press goes into it.
+          oneStep: studio.oneStep,
           join() { step = true; win.setTimeout(() => { step = false; }, 0); } });
         home.oldColours = oldColours;
       }

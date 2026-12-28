@@ -6392,6 +6392,13 @@ ${ENGINE_WAY_SCRIPT}
       lastPushFocus = null; // a finished value is a step, also in the box used before
       inspectorApi.draftInPlace(historyPush, true);
     },
+    // Several older fields written by one press are one step: the first keeps the state from before, the others go.
+    oneStep: function (write) {
+      if (undoStack.length > UNDO_LIMIT - 4) { undoStack.splice(0, undoStack.length - UNDO_LIMIT + 4); }
+      var steps = undoStack.length;
+      write();
+      if (undoStack.length > steps + 1) { undoStack.length = steps + 1; updateHistoryButtons(); }
+    },
     // A part as the panel worked it out from draftSection (its pending edits included), and what still waits after it.
     settle: function (list, qid, part) {
       hereWaiting = list;
