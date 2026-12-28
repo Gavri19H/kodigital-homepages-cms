@@ -1,7 +1,7 @@
 import { ruleFormScript } from "../../../../admin/leadgen/inspector/widgets/r6/p16-bindings";
 import { jsonForScriptTag } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
 import { RULES_BUILDER_SCRIPT, type RulesBuilderField } from "../../../../admin/leadgen/ui-rules-builder";
-import { apiJsonAll, type UiContext } from "../../../../admin/leadgen/ui";
+import { apiJsonAll, useInspectorV2, type UiContext } from "../../../../admin/leadgen/ui";
 import { funnelRuleFields } from "../../../../admin/leadgen/inspector/spec/offer-screens/scr-funnel-offer-rules";
 import { control, enc, field, h, linkHere, read, screens, type PageBody, type Scope } from "./context";
 import { type RuleValues } from "./rule-edit";
@@ -83,8 +83,10 @@ export async function rulesPage(c: UiContext, scope: Scope, only?: string): Prom
     tab: "rules", quote:quote.public_id, version:variant.public_id, back:settings,
   }) : "/admin/leadgen/dyn/r6-p16/" + screen + "?" + new URLSearchParams({quote_id:quote.public_id,variant:variant.public_id});
   const openSettings = settings + "&p16-settings=" + enc(scope.funnel!.public_id) + "#tab=builder";
-  const intro = field(splitControl, h(split?.auction_name ?? "No split selected") + ' <a href="' + h(openSettings) + '">' + h(splitControl.suffix) + "</a>")
-    + field(also, '<a href="' + h(go) + '">' + h(also.options![0]!.label) + "</a>");
+  // T290: short names on the page; the catalogue keeps its own, and so does the older editor (?inspector=1).
+  const short = useInspectorV2(c);
+  const intro = field(short ? { ...splitControl, label:"Split" } : splitControl, h(split?.auction_name ?? "No split selected") + ' <a href="' + h(openSettings) + '">' + h(splitControl.suffix) + "</a>")
+    + field(short ? { ...also, label:"In the funnel" } : also, '<a href="' + h(go) + '">' + h(also.options![0]!.label) + "</a>");
   const table = list("Rules");
   const rows = ruleList.items.map(r => `<tr><td>${r.priority}</td><td>${h(r.rule_name ?? "")}</td><td>${h(funnelRuleFields[rule("Type").id]!.valueMap!.find(o => o.stored === r.rule_type)?.option)}</td>`
     + `<td>${r.status === "disabled" ? "Off" : "On"}</td><td><a href="${h(linkHere(c,{rule:r.public_id}))}">Edit</a></td></tr>`).join("");

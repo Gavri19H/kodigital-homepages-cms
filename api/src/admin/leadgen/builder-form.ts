@@ -78,4 +78,13 @@ export const formStyles = `
     & [data-frr-refused] [role=alert]{position:static;width:auto;max-width:none}
   }
 }
+/* T290: what stands above that list: names 3 above their box, settings 9 apart. Bound to the tab Rules while it is shown: the tab Rule
+   beside it has the same fields, and the window #lg-frr-modal lies inside; both keep their look. */
+[data-builder][data-builder] [data-insp-entry="scr-funnel-offer-rules"] [data-insp-tab="Rules"]:not([hidden]){
+  display:grid;grid-template-columns:minmax(0,1fr);gap:9px;
+  & :is(.form-group,[data-insp-widget-slot]):not(#lg-frr-modal *){margin:0;padding:0}
+  & [data-insp-widget-slot]>.form-group+.form-group:not(#lg-frr-modal *){margin-top:9px}
+  & .form-label:not(#lg-frr-modal *){margin:0 0 3px}
+  & .lg-frr-picker:empty:not(#lg-frr-modal *){margin:0}
+}
 `;
