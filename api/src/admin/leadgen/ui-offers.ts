@@ -1,3 +1,4 @@
+import { CREATE_FETCH, SAVE_FETCH } from "./save-fetch";
 // LeadGen admin UI — Offers tab (contract 03 §9.2 / 04 §10–§11, Phase-4
 // Stage B2). The Offers tab goes LIVE: list + filters + timeframe +
 // after-paint analytics hydration, the §10.1 Create-Offer modal
@@ -1367,6 +1368,7 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
     return true;
   }
 
+  ${native ? SAVE_FETCH + CREATE_FETCH : ''}
   // --- submit: Saving… → redirect to the editor (draft-then-configure) -----------
   form.addEventListener('submit', function (e) {
     e.preventDefault();
@@ -1376,7 +1378,8 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
     if (renderErrors(validateClient(body))) { return; }
     if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
     setStatus('Saving\\u2026');
-    window.lgUi.getJson('POST', '/api/admin/leadgen/offers', body).then(function (res) {
+    ${native ? `createFetch('/api/admin/leadgen/offers', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, status: r.status, body: data }; }); })` : "window.lgUi.getJson('POST', '/api/admin/leadgen/offers', body)"}.then(function (res) {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       if (res.ok && res.body && res.body.public_id) {
         dirty = false;
@@ -1393,7 +1396,7 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
       setStatus('Save failed');
     }).catch(function () {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
-      setTopError('Network error \\u2014 the offer was not saved.');
+      ${native ? "setTopError('Save not confirmed. Try again.');" : `setTopError('Network error \\u2014 the offer was not saved.');`}
       setStatus('Save failed');
     });
   });

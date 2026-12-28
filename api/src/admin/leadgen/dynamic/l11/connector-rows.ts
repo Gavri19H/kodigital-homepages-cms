@@ -588,7 +588,7 @@ export const ROWS_EDIT = String.raw`
   }
   // Every version that may stand on the server: each unanswered field as it was, or as one of its Saves left it.
   function possibleTags() {
-    var versions = [JSON.stringify(savedArea)];
+    var versions = [JSON.stringify(savedArea)].concat(unconfirmed ? unconfirmed.versions : []);
     lostFields.forEach(function (stores) {
       var before = versions;
       stores.forEach(function (store) {

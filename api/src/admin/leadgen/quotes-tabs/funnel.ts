@@ -20,7 +20,7 @@ import { CHIP_NAMES } from "./chip-names";
 import { COLOUR_NAMES } from "../colour-names";
 import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK, TEXT_COLOUR_SCRIPT } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
-import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
+import { CHANGED_ELSEWHERE, CREATE_FETCH, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
@@ -5593,7 +5593,7 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
       if (el.hasAttribute('data-save-activation') || el.hasAttribute('data-deactivate')) {
         var site = publishSites[siteId];
         // Only the busy message expires on the next accepted press.
-        var warned = site.refused || site.unsure || site.sentOn;
+        var warned = site.refused || site.unsure || site.sentOn || site.sentOff || site.unresolved;
         if (publishBusy) {
           if (!warned) {
             siteLine(site, el.hasAttribute('data-deactivate')
@@ -5661,7 +5661,13 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
         }${publish && inspectorHost ? ` else { payload.settings_overrides = null; }
         var request;` : ""}
         ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}${publish && inspectorHost ? `request = { body: JSON.stringify(payload), tag: site.etag };
-        return send();
+        if (!site.sentOff) return send();
+        // Draft may already have turned this site off. Only adopt its exact result.
+        return readSite(siteId).then(function (seen) {
+          var is = seen.row;
+          if (!is.enabled && (is.slug || '') === site.slug && sameSettings(is.settings_overrides_json, siteOverrides[siteId])) request.tag = is.etag;
+          return send();
+        });
         });
         // "stored": the answer that got lost, as the reading before a repeat found it.
         function send(stored) {
@@ -5684,10 +5690,11 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
           // A reason the page can name keeps its words: what blocks going On, or the address.
           var named = res.status === 409 || (res.body && res.body.fields) || (payload.slug || '').trim().toLowerCase() === 'dyn';
           // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
-          site.unsure = site.sentOff = null;
+          if (res.ok || res.status === 412) site.unsure = site.sentOff = null;
+          if (!stored && res.ok || res.status === 412) site.unresolved = false;
           site.refused = res.status === 412 || (site.refused && !res.ok);
           if (res.status === 412) { site.elsewhere = true; }
-          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : (res.ok || named) ? '' : 'Not saved. Try again.');
+          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : ((site.sentOn || site.unresolved || site.sentOff) && !res.ok) ? 'Save not confirmed. Try again.' : (res.ok || named) ? '' : 'Not saved. Try again.');
           if (res.status === 412) { site.sentOn = null; return; }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;
@@ -5723,7 +5730,8 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
           ${publish && inspectorHost ? "if (!named) { return; }\n          " : ""}showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
         }).catch(function () {
           el.disabled = false;
-          ${publish && inspectorHost ? `site.unsure = again;
+          ${publish && inspectorHost ? `site.unresolved = true;
+          site.unsure = again;
           // It may be stored: Deactivate must send, and a switch taken back must turn the site off.
           site.stored = true;
           if (payload.enabled) { site.sentOn = payload; }
@@ -7045,6 +7053,7 @@ ${ENGINE_WAY_SCRIPT}
     if (saved) { saved.hidden = true; } // "Saved." of an earlier save doesn't stand above a refusal
     var p = document.createElement('div');
     p.className = 'lg-board-inline-err';${inspectorHost ? `
+    if (msg === 'Save not confirmed. Try again.') p.style.color = '#8A5A00';
     if (!nearEl && msg === pageConflict) { p.setAttribute('data-page-conflict', ''); }` : ""}
     p.setAttribute('role', 'alert');
     p.appendChild(document.createTextNode(msg));
@@ -7344,17 +7353,38 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
       }
     }
     var ordinal = maxOrdinal + 1;
-    req('POST', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', { funnel_name: 'New funnel ' + ordinal }).then(function (res) {
+    ${inspectorHost ? "createFunnel(API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', { funnel_name: 'New funnel ' + ordinal });" : `req('POST', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', { funnel_name: 'New funnel ' + ordinal }).then(function (res) {
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
+    });`}
+  }
+  ${inspectorHost ? `function createFunnel(url, body) {
+    if (makingFunnel) return;
+    makingFunnel = true;
+    createFetch(url, { method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (reply) {
+      if (!reply.ok) {
+        makingFunnel = false;
+        return reply.json().catch(function () { return {}; }).then(function (error) {
+          showInlineErr(null, reply.status === 400 && Array.isArray(error.problems)
+            ? 'Not duplicated. Pick a saved theme for it first.' : 'Not saved. Try again.');
+        });
+      }
+      makingFunnel = false;
+      reloadPage();
+    }).catch(function () {
+      makingFunnel = false;
+      showInlineErr(null, 'Save not confirmed. Try again.');
     });
   }
-  function duplicateFunnel(pub) {
-    req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {${inspectorHost ? `
+  var makingFunnel = false;
+  ` : ""}function duplicateFunnel(pub) {
+    ${inspectorHost ? "createFunnel(API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {});" : `req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {${inspectorHost ? `
       if (res.status === 400 && res.body && Array.isArray(res.body.problems)) { showInlineErr(null, 'Not duplicated. Pick a saved theme for it first.'); return; }` : ""}
       if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
-    }${noAnswer});
+    }${noAnswer});`}
   }
   ${inspectorHost ? boardSaveScript : `function setDefaultFunnel(pub) {
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/default-funnel', { funnel_id: pub }).then(function (res) {
@@ -7813,10 +7843,11 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
         return;
       }
       ${inspectorHost ? `var target = funnelOfEl(anchor), failuresAtCreation = placementFailures;
-      if (target && (sendingPages || drawingPages || creatingSections.has(target.pub))) return;
+      var sectionKey = target ? target.pub + '/' + (target.model.pages[pageIndexOfEl(anchor)].page_id || pageIndexOfEl(anchor)) : SHARED_TARGET_KEY;
+      if (sendingPages || drawingPages || creatingSections.has(sectionKey)) return;
       ` : ""}anchor.setAttribute('aria-busy', 'true');
       var name = 'New section';
-      ${inspectorHost ? "createBoardSection(target, " : "req('POST', API + '/sections', "}{
+      ${inspectorHost ? "createBoardSection(sectionKey, " : "req('POST', API + '/sections', "}{
         section_name: name, activity: BOARD.activity, vertical: BOARD.vertical,
         headline_text: name, content_json: { components: [{ type: 'ContinueButton', question_id: 'continue' }] }
       }).then(function ${inspectorHost ? "placeCreated" : ""}(res) {
@@ -9329,7 +9360,8 @@ ${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer o
       body: JSON.stringify({ status: status })
     }).then(function (response) {
       return response.json()${inspectorHost ? ".catch(function () { return {}; })" : ""}.then(function (body) {
-${inspectorHost ? `        // 409 names its reason: the sites it is live on.
+${inspectorHost ? `        if (response.ok && ['draft','active','archived'].indexOf(body.status) < 0) throw new Error('Save not confirmed. Try again.');
+        // 409 names its reason: the sites it is live on.
         if (!response.ok) throw new Error((response.status === 409 && body.error) || (response.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.'));
 ` : `        if (!response.ok) throw new Error(body.error || 'Could not change the funnel status.');
 `}        showPublishStatus(body.status);
@@ -9462,7 +9494,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
     hideMsg('lg-quote-ok');
     ${inspectorHost ? "return " : ""}action().catch(function (error) {
       showMsg('lg-quote-error', error.message || 'Could not save. Try again.');
-    }).then(function () { publishBusy = false;${inspectorHost ? " publishPressed = '';" : ""} });
+    }).then(function () { publishBusy = false;${inspectorHost ? " publishPressed = ''; if (Object.keys(publishSites).some(function (id) { return publishSites[id].sentOff; })) showMsg('lg-quote-error', 'Save not confirmed. Try again.');" : ""} });
   }
 
   // Only the top-level Analytics ID belongs to this editor. Keep the other JSON
@@ -9508,7 +9540,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
     var analyticsId = site.analytics && site.analytics.value.trim();
     var analyticsChanged = siteAnalyticsEdited(site.analytics) && analyticsId !== siteAnalyticsId(siteOverrides[id]);
     var slug = (payload.slug || '').trim();
-    if (site.enabled === payload.enabled && (site.slug === (payload.slug || '') || site.slug === slug) && !analyticsChanged) return;
+    if (${inspectorHost ? "!site.sentOff && " : ""}site.enabled === payload.enabled && (site.slug === (payload.slug || '') || site.slug === slug) && !analyticsChanged) return;
     closePublishReview();
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
@@ -9622,7 +9654,7 @@ ${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = fals
             };
             // Kept until a sure answer for this site: the next Draft sends it again as it is.
             var sendOff = publishSites[saved.site_id].sentOff = function () { return sureFetch(path + '/' + encodeURIComponent(saved.site_id), request).then(function (r) {
-              publishSites[saved.site_id].sentOff = null;
+              if (r.ok || r.status === 412) publishSites[saved.site_id].sentOff = null;
               return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j, etag: r.headers.get('ETag') }; });
             })` : "return putJson(path + '/' + encodeURIComponent(saved.site_id), payload)"}.then(function (result) {
 ${inspectorHost ? "              if (result.status === 412) throw new Error('" + CHANGED_ELSEWHERE + "');\n" : ""}              if (!result.ok) throw new Error(${inspectorHost ? "'Not saved. Try again.'" : "result.body.error || 'Could not turn off ' + saved.site_name + '.'"});
@@ -9824,32 +9856,26 @@ function boardPlacementScript(): string {
   // The board is replaced after a placement. Keep the exact POST and its notice
   // here so another funnel's save cannot lose either one.
   var pendingSections = new Map(), creatingSections = new Set();
-  function newSectionId() {
-    var signs = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', time = Date.now(), id = '', i;
-    var chance = window.crypto.getRandomValues(new Uint8Array(16));
-    for (i = 0; i < 10; i++) { id = signs.charAt(time % 32) + id; time = Math.floor(time / 32); }
-    for (i = 0; i < 16; i++) id += signs.charAt(chance[i] % 32);
-    return 'lgs_' + id;
-  }
+${CREATE_FETCH}
   function sectionNotice(pub, message) {
-    var col = placementColumn({ public_id: pub });
+    var col = pub === SHARED_TARGET_KEY ? document.querySelector('[data-shared-col]') : placementColumn({ public_id: pub.split('/')[0] });
     if (!col) return;
-    var old = col.querySelector('[data-section-notice]');
+    var old = col.querySelector('[data-section-notice="' + pub + '"]');
     if (old) old.remove();
     if (!message) return;
     var row = document.createElement('div'), line = document.createElement('div');
-    row.setAttribute('data-section-notice', '');
+    row.setAttribute('data-section-notice', pub);
+    line.style.color = message === 'Save not confirmed. Try again.' ? '#8A5A00' : '#C0392B';
     row.style.cssText = 'flex:none;padding:0 8px 6px;--refusal-gap:0px';
     line.setAttribute('role', 'alert');
     line.textContent = message;
     row.appendChild(line);
     col.insertBefore(row, col.querySelector('[data-funnel-body]'));
   }
-  function createBoardSection(target, body) {
-    if (!target) return req('POST', API + '/sections', body);
-    var pub = target.pub, request = pendingSections.get(pub);
+  function createBoardSection(sectionKey, body) {
+    var pub = sectionKey, request = pendingSections.get(pub);
     if (!request) {
-      body.public_id = newSectionId();
+      body.public_id = 'lgs_' + newCreationId();
       request = { id: body.public_id, body: JSON.stringify(body) };
     }
     creatingSections.add(pub);

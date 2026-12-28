@@ -1,3 +1,4 @@
+import { creation } from "./create-once";
 // LeadGen Sections admin API — the full contract 03 §8.2 Sections block
 // (Phase-5 Stage B). Registered from router.ts, so the Cloudflare Access gate
 // + ADMIN_HOST 404 wall + no-store headers apply unchanged (03 §8.1).
@@ -2102,6 +2103,7 @@ export async function prepareSectionDuplicate(
   name = `${original.section_name} (copy)`,
   requireVariantBump = false,
   own: OwnQuestions | null = null,
+  publicId = mintPublicId("section"),
 ) {
   const src = own?.row ?? original;
   const renamed = (stored: string) => own?.names.get(stored) ?? stored;
@@ -2109,7 +2111,6 @@ export async function prepareSectionDuplicate(
     readAvailableOffers(db, src.id),
     readAnswerMaps(db, src.id),
   ]);
-  const publicId = mintPublicId("section");
   // A scoped copy immediately follows its conditional version bump in the batch.
   // If the page plan changed, reuse the clone constraint to roll back and re-read it.
   const publicIdSql = requireVariantBump ? `CASE WHEN changes() = 1 THEN ${CLONE_PUBLIC_ID_SQL} END` : CLONE_PUBLIC_ID_SQL;
@@ -2294,6 +2295,14 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
     if (forVariant !== undefined && !variant) return c.json({ error: "Funnel version not found." }, 404);
     const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
     if (src === null) return c.json({ error: "Not Found" }, 404);
+    const copy = await creation(c.env.DB, "leadgen_sections", mintPublicId("section"), variant ? c.req.header("X-Creation-Id") : undefined);
+    if (variant && copy.stored) {
+      const prior = await resolveSectionRow(c.env.DB, copy.id);
+      if (!prior || !await c.env.DB.prepare(
+        "SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND section_id = ? LIMIT 1",
+      ).bind(variant.id, prior.id).first()) return c.json({ error: "The page changed." }, 412);
+      return c.json({ public_id: prior.public_id, swapped: { variant_public_id: variant.public_id } });
+    }
     if (variant) {
       const placement = await c.env.DB.prepare(
         "SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND section_id = ? LIMIT 1",
@@ -2314,7 +2323,7 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       if (asks === null) return c.json({ error: "Funnel version not found." }, 404);
       if (asks) own = await withOwnQuestions(c, src, copyId, group);
     }
-    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null, own);
+    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null, own, copy.id);
     let swapped;
     if (variant) {
       // Slice 3.1c: the copy takes the section's place on this version.

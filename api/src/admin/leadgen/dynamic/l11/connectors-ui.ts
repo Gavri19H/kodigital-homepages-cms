@@ -954,7 +954,8 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = ${full ? String.raw`version.then(function (tag) {
       var headers = { 'Content-Type': 'application/json', 'If-Match': tag };
-      unconfirmed = { body: body, tag: tag };
+      var previous = unconfirmed;
+      unconfirmed = { body: body, tag: tag, versions: Array.from(new Set([body].concat(previous ? previous.versions : []))).slice(0, 63), previous: previous };
       return saveFetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
         method: 'PUT', credentials: 'same-origin', headers: headers, body: body
       });
@@ -982,7 +983,7 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
         savedRevision = sentRevision;
         planStored();
       });
-      if (ended(response) === 'refused') unconfirmed = undefined;
+      if (ended(response) === 'refused') unconfirmed = unconfirmed.previous;
       return Promise.resolve(saveEnd(response, submitted)).then(showStatus);` : String.raw`if (response.ok) {
         savedRevision = sentRevision;
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');

@@ -1,3 +1,4 @@
+import { creation } from "./create-once";
 // F27 (migration 0084) — Auction Buckets: the Admin API.
 //
 // OWNER 2026-12-07 (Ido, plan "Auction Buckets"): an Auction can have
@@ -531,6 +532,8 @@ export async function splitOverviewHandler(c: AdminContext): Promise<Response> {
 // into that Bucket's first share, so nothing is lost" — an UPDATE of share_id
 // only, in the same transaction as the inserts.
 export async function createAuctionBucketHandler(c: AdminContext): Promise<Response> {
+  const { id: bucketPublicId, stored: alreadyCreated } = await creation(c.env.DB, "leadgen_auction_buckets", mintPublicId("auction_bucket"), c.req.header("X-Creation-Id"));
+  if (alreadyCreated) return c.json({ public_id: bucketPublicId });
   const db = c.env.DB;
   const auction = await resolveAuctionRow(db, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
@@ -567,7 +570,6 @@ export async function createAuctionBucketHandler(c: AdminContext): Promise<Respo
   const newRow = { conditions_json: JSON.stringify(conditions), enabled: enabled ? 1 : 0 };
   if (lastBucketError(lastLive === undefined ? [newRow] : [...live.slice(0, -1), newRow, lastLive]) !== null) return lastBucketRefused(c);
   const position = lastLive === undefined ? 1 : lastLive.position;
-  const bucketPublicId = mintPublicId("auction_bucket");
   const sharePublicIds = shares.map(() => mintPublicId("auction_share"));
   const now = nowSeconds();
 

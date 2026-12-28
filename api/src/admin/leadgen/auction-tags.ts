@@ -1,3 +1,4 @@
+import { CREATE_FETCH, SAVE_FETCH } from "./save-fetch";
 import { sha256Hex } from "../../leadgen/meta-hash";
 import type { AuctionBucketApi } from "./auction-buckets-handlers";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
@@ -129,6 +130,8 @@ export function withTag(handler: (c: AdminContext, held: Held | null) => Promise
 // In the page: sendTagged takes the place of fetch. One record's requests wait for each other. After a lost answer
 // the next press first asks whether that request was stored; asking writes nothing.
 export const SEND_TAGGED = `
+  ${SAVE_FETCH}
+  ${CREATE_FETCH}
   var tags = {};
   try { tags = JSON.parse(byId('lg-auction-tags').textContent) || {}; } catch (e) { tags = {}; }
   var lostSends = {};
@@ -148,7 +151,7 @@ export const SEND_TAGGED = `
       if (asks) { headers['X-Check-Only'] = '1'; }
       var options = { method: one.method, credentials: 'same-origin', headers: headers };
       if (one.body !== undefined) { options.body = one.body; }
-      return fetch(url, options).then(function (reply) {
+      return (one.method === 'POST' && (url.endsWith('/rules') || url.endsWith('/buckets')) ? createFetch : fetch)(url, options).then(function (reply) {
         var tag = reply.ok && reply.headers && reply.headers.get('ETag');
         if (tag && !one.keepTag) { tags[key] = tag; }
         // Bucket writes normally reload with fresh tags. A cut-off body leaves this page open.
