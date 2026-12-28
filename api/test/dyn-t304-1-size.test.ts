@@ -2,7 +2,7 @@
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 import { expect, it } from "vitest";
 import { dot, gone, line, pressAndHear } from "./helpers/dyn-t304-pieces";
-import { clean, drawn, inWorld, js, one, pick, reload, reset, row, save, says, SLOW, stored, text, type, undo, wait, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
+import { clean, drawn, inWorld, js, one, pick, place, reload, reset, row, save, says, SLOW, stored, text, type, undo, wait, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
 
 const BOTH: Given = { old: { size: "large" }, look: { "text.size": 20 } };
 const SMALL = "The same text stored as small", PLAIN = "The same text with nothing set", LARGE = "The same text stored as large";
@@ -74,6 +74,11 @@ it("T304.1 at 1280: after each press the focus stays in the row the hand was in"
     process.stdout.write(`T304 FOCUS | ${what} | ${at}\n`); if (at !== what.split(",")[0]) saw.push(`${what}: ${at}`); };
   await pick(p, "Size", "Small"); await where("Size, a word by the mouse"); await p.keyboard.press("Space"); await where("Size, the word again by Space");
   await pick(p, "Size", "px"); await where("Size, px"); await p.keyboard.type("24"); await p.keyboard.press("Enter"); await where("Size, a number and Enter");
+  await reset(p, "Size"); await where("Size, Reset");
   for (const [name, word] of [["Weight", "Bold"], ["Font", "Inter"]] as const) { const list = (await row(p, name)).all.find(c => c.kind === "list")!; const at = p.locator(`[data-t304-at="${list.id}"]`); await at.focus(); await at.selectOption({ label: word }); await where(name + ", a word of the list"); }
   expect(saw).toEqual([]);
+}));
+for (const width of WIDTHS) it(`T304.1 at ${width}: a computer value typed over an older word leaves the phone's word as it is`, SLOW, () => inWorld(width, { old: { size: "large" } }, [], async (w, p) => {
+  await place(p, "Size", "computer"); await pick(p, "Size", "px"); await type(p, "Size", "30"); const wide = await row(p, "Size"); await place(p, "Size", "phone"); const r = await row(p, "Size");
+  expect([says(wide), one(r), says(r)]).toEqual(["px 30", "", "Large"]); expect(await save(w)).toBe(200); expect(stored(w.part(), "Size").computer).toBe(30); await reload(w); expect(says(await row(p, "Size"))).toBe("Large");
 }));
