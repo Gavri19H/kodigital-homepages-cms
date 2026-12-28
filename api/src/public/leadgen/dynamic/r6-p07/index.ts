@@ -77,17 +77,18 @@ const tabletColumns: DynOptionGroupDef = {
     : [{ path: "", code: "invalid_tablet_columns", message: "Choose 1 to 4 columns on tablets." }],
   project: value => isTabletColumns(value) ? value : undefined,
   serverAttrs(value): Record<string, string> {
-    return isTabletColumns(value) ? { "data-lg-tablet-cols": String(value) } : {};
-  },
-  markup(value, node, html) {
-    if (!html || !isTabletColumns(value)) return html;
-    // The Tile sizes choice is part of the selector, so two Grids on one page never take each other's rule.
-    const auto = isRecord(node.props) && node.props.sizing === "auto";
-    return `<style>@media(min-width:481px) and (max-width:1023px){` +
-      `.lg-grid-container[data-lg-tablet-cols="${value}"][data-sizing="${auto ? "auto" : "equal"}"]` +
-      `{grid-template-columns:repeat(${value},${auto ? "auto" : "minmax(0,1fr)"})!important}}</style>` + html;
+    return isTabletColumns(value) ? { "data-lg-tablet-cols": String(value), style: `--lg-tablet-cols:${value}` } : {};
   },
 };
+
+/** The page's one rule for such Grids, for the style sheet of a visitor's page, Preview and Play; "" for every other page.
+ * Never a part beside or in the Grid, which would move its neighbours; never on the canvas, which draws Phone and Desktop. */
+export function tabletColumnsCss(html: string): string {
+  if (!html.includes(" data-lg-tablet-cols=")) return "";
+  const grid = (sizing: string, track: string) => `.lg-grid-container[data-lg-tablet-cols][data-sizing="${sizing}"]` +
+    `{grid-template-columns:repeat(var(--lg-tablet-cols),${track})!important}`;
+  return `@media(min-width:481px) and (max-width:1023px){${grid("equal", "minmax(0,1fr)")}${grid("auto", "auto")}}`;
+}
 
 export function register(): void {
   registerDynOptionGroup(displayDetails);
