@@ -5931,14 +5931,17 @@ ${ENGINE_WAY_SCRIPT}
     }
     if (!inspectorApi.acceptSavedParts) return;
     inspectorApi.acceptSavedParts(sent.components);
-    if (storedJson === sentJson) return;
+    // What stands here can hold exactly the stored values with their keys in another order (a setting that was removed and
+    // set again). What is unsaved is told by the text, so the stored order is taken. Any other value stays unsaved.
+    function holdsStored() { return replayJson(state.content) === replayJson(stored); }
+    if (storedJson === sentJson && (JSON.stringify(state.content) === storedJson || !holdsStored())) return;
     var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
     if (collected && collected.changed) {
       var ref = findRef(node.question_id);
       ref.list[ref.index] = collected.record;
     }
     if (merged) state.content = merged;
-    else if (JSON.stringify(state.content) === sentJson) state.content = cloneJson(stored);
+    else if (JSON.stringify(state.content) === sentJson || holdsStored()) state.content = cloneJson(stored);
     else takeStoredParts(state.content.components, sent.components, stored.components);
     inspectorApi.acceptSavedParts(stored.components, state.content);
     if (merged) showStoredParts(sent.components, stored.components);
@@ -23467,6 +23470,7 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
       if (!elsewhere(document.activeElement)) { button.focus({ preventScroll: true }); }
     }
     if (!button.disabled) { back(); return; }
+    if (typeof MutationObserver !== 'function') { return; }
     watch = new MutationObserver(back);
     watch.observe(button, { attributes: true, attributeFilter: ['disabled'] });
     document.addEventListener('focusin', moved, true);
