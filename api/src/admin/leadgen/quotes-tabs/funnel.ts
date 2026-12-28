@@ -8624,7 +8624,7 @@ ${inspectorHost ? `  function sameSettings(a, b) {
     var button = site.row.querySelector('[data-deactivate]');
     if (!button) return;
     var focused = document.activeElement === button;
-    button.hidden = !(site.enabled || site.sentOn || site.elsewhere);
+    button.hidden = !(site.enabled || site.sentOn || site.elsewhere); if (button.hidden) button.style.cssText = 'display:inline-flex !important;visibility:hidden';
     if (!button.hidden || !focused) return;
     // The answer is here, so Save may be pressed again; a disabled button takes no focus.
     site.save.disabled = false;
