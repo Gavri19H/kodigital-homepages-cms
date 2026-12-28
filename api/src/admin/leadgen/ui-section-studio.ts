@@ -5985,17 +5985,18 @@ ${ENGINE_WAY_SCRIPT}
   }
   // A successful write confirms its sent columns. A read can also find a press that never
   // arrived. For each such column start at the opening value, keeping the retry's edits local.
-  function mergeElsewhere(attempt, saved, stored, same, draft, form, reading) {
-    var sent = JSON.parse(attempt.options.body), mapsSent = 'answer_maps' in sent || 'selected_offers' in sent;
+  function mergeElsewhere(sent, saved, stored, same, draft, form, reading) {
+    var mapsSent = 'answer_maps' in sent || 'selected_offers' in sent;
     var there = Object.assign(storedColumns(saved), { content_json: stored });
-    var keys = Object.keys(savedSectionBody).filter(function (key) {
+    // A recovered creation has no opening tag. Compare every column of the original POST.
+    var keys = Object.keys(same ? savedSectionBody : form).filter(function (key) {
       if (!(key in there)) return false;
       if (reading && key in sent && replayColumn(key, sent[key]) !== replayColumn(key, there[key])) {
         if (key !== 'content_json' || !includesPress(JSON.parse(savedSectionBody[key]), JSON.parse(sent[key]), stored)) {
           form[key] = savedSectionBody[key];
         }
       } else if (key in sent || (!draft && mapsSent && mapPath(key))) return false;
-      return (same[key] === false || (draft && !same[key])) &&
+      return (!same || same[key] === false || (draft && !same[key])) &&
         replayColumn(key, there[key]) !== replayColumn(key, form[key], sent.content_json && stored);
     });
     var merged = {}, clash = [];
@@ -6073,40 +6074,29 @@ ${ENGINE_WAY_SCRIPT}
     var sent = JSON.parse(form.content_json), changed = replayJson(sent) !== replayJson(stored);
     if (!changed && !merged.answer_maps && !merged.selected_offers) return;
     [undoStack, redoStack].forEach(function (stack) {
+      var base = { c: sent, m: form.answer_maps, s: form.selected_offers };
+      var taken = { c: stored, m: columns.answer_maps, s: columns.selected_offers };
+      var previous = taken;
       for (var i = stack.length - 1; i >= 0; i--) {
+        if (stack[i] === null) continue;
         var snap = JSON.parse(stack[i]), clash = [];
-        if (snap.rename) continue;
-        if (merged.content_json) snap.c = mergeContent(sent, snap.c, stored, clash, true);
+        if (merged.content_json) snap.c = mergeContent(base.c, snap.c, taken.c, clash, true);
         else if (changed) takeStoredParts(snap.c.components, sent.components, stored.components);
-        if (merged.answer_maps) snap.m = mergeMaps(form.answer_maps, snap.m, columns.answer_maps, clash, snap.c);
-        if (merged.selected_offers) snap.s = mergeSetting(form.selected_offers, snap.s, columns.selected_offers, clash);
-        // Stop at the first unsafe step. If the only undo would remove someone else's
-        // text, the local rename just saved is still reversible on its own.
+        if (merged.answer_maps) snap.m = mergeMaps(base.m, snap.m, taken.m, clash, snap.c);
+        if (merged.selected_offers) snap.s = mergeSetting(base.s, snap.s, taken.s, clash);
         if (clash.length) {
-          stack.splice(0, i + 1);
-          if (!stack.length && stack === undoStack && savedSectionBody.section_name &&
-              savedSectionBody.section_name !== columns.section_name && form.section_name === columns.section_name) {
-            stack.push(JSON.stringify({ rename: [columns.section_name, savedSectionBody.section_name] }));
-          }
-          break;
+          if (stack === redoStack) { stack.splice(0, i + 1); break; }
+          // Consume this Undo without restoring anything. Carry earlier steps across
+          // the skipped edit too, so they keep the card and its newly stored text.
+          base = JSON.parse(stack[i]);
+          taken = previous;
+          stack[i] = null;
+          continue;
         }
         stack[i] = JSON.stringify(snap);
+        previous = snap;
       }
     });
-  }
-  function restoreRename(stack, reverse) {
-    var rename = JSON.parse(stack[stack.length - 1]).rename;
-    if (!rename) return false;
-    stack.pop();
-    var input = sectionInput('section_name');
-    if (input && input.value === rename[0]) {
-      reverse.push(JSON.stringify({ rename: [rename[1], rename[0]] }));
-      input.value = rename[1];
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      markDirty();
-    }
-    updateHistoryButtons();
-    return true;
   }
   function refreshOfferValues() {
     // The Answers table keeps a section record even when switching between answer rows.
@@ -6315,9 +6305,14 @@ ${ENGINE_WAY_SCRIPT}
     window.history.replaceState(window.history.state, '', address + window.location.search + window.location.hash);
     emitStudioEvent('created', saved);
   }
-  // The server's record is the baseline, never the editable form. Return
-  // through the ordinary Save guard before writing anything to this id.
-  function recoverCreation(saved, tag) {
+  function sectionConflict() {
+    uncertainSection = null;
+    replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+    return replayConflict;
+  }
+  // The GET confirms the original insert, but another window may already have
+  // edited it. Join those edits before the ordinary Save guard runs again.
+  function recoverCreation(saved, tag, posted) {
     var content = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
     if (!tag || !tag.trim() || saved.error || saved.public_id !== state.creation_id ||
         !saved.status || !saved.section_name || !content || !Array.isArray(content.components) ||
@@ -6326,8 +6321,20 @@ ${ENGINE_WAY_SCRIPT}
         !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
       throw new Error('Save not confirmed. Try again.');
     }
-    savedSectionBody = Object.assign(storedColumns(saved), { content_json: JSON.stringify(content) });
-    if (typeof rememberDynSection === 'function') rememberDynSection(saved);
+    if (posted) {
+      var form = JSON.parse(posted);
+      delete form.public_id;
+      var merged = mergeElsewhere({}, saved, content, null, null, form);
+      if (!merged) {
+        openCreatedSection(saved, tag);
+        return sectionConflict();
+      }
+      acceptSection(saved, content, form, null, merged);
+    } else {
+      // A POST after a 404 found a competing insert. Our form is still a draft.
+      savedSectionBody = Object.assign(storedColumns(saved), { content_json: JSON.stringify(content) });
+      if (typeof rememberDynSection === 'function') rememberDynSection(saved);
+    }
     uncertainCreation = true;
     openCreatedSection(saved, tag);
     return { resumeSave: true };
@@ -6342,7 +6349,7 @@ ${ENGINE_WAY_SCRIPT}
           return submitInspectorSectionNow(url, options, sendRequest);
         }
         if (reply.status !== 200) throw new Error('Save not confirmed. Try again.');
-        return reply.json().then(function (saved) { return recoverCreation(saved, reply.headers.get('ETag')); });
+        return reply.json().then(function (saved) { return recoverCreation(saved, reply.headers.get('ETag'), uncertainCreation); });
       });
     }
     var sectionEdit = pendingSectionEdit();
@@ -6395,7 +6402,7 @@ ${ENGINE_WAY_SCRIPT}
       var patch = attempt.options.method === 'PATCH';
       function unconfirmed() {
         if (patch) uncertainSection = attempt;
-        else uncertainCreation = true;
+        else uncertainCreation = attempt.options.body;
         throw new Error('Save not confirmed. Try again.');
       }
       var viewOptions = { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } };
@@ -6459,12 +6466,8 @@ ${ENGINE_WAY_SCRIPT}
             if (patch) {
               // A confirmed no-op can return another window's revision. Never lend it to an older draft.
               // Nor write over what another window stored when the same setting was changed here meanwhile.
-              merged = mergeElsewhere(attempt, saved, stored, same, draft, form, reading);
-              if (!merged) {
-                uncertainSection = null;
-                replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
-                return replayConflict;
-              }
+              merged = mergeElsewhere(JSON.parse(attempt.options.body), saved, stored, same, draft, form, reading);
+              if (!merged) return sectionConflict();
               state.revision = tag;
             }
             uncertainCreation = false;
@@ -7280,13 +7283,19 @@ ${inspector ? "    // First: it reads what waits in the panel, which still belon
     refreshAfterHistory();
   }
   function historyUndo() {
-    if (undoStack.length === 0) { return false; }${inspector ? "\n    if (typeof restoreRename === 'function' && restoreRename(undoStack, redoStack)) return true;" : ""}
+    if (undoStack.length === 0) { return false; }${inspector ? `
+    if (undoStack[undoStack.length - 1] === null) {
+      undoStack.pop();
+      lastPushFocus = null;
+      updateHistoryButtons();
+      return true;
+    }` : ""}
     redoStack.push(lastSnapshot);
     restoreSnapshot(undoStack.pop());
     return true;
   }
   function historyRedo() {
-    if (redoStack.length === 0) { return false; }${inspector ? "\n    if (typeof restoreRename === 'function' && restoreRename(redoStack, undoStack)) return true;" : ""}
+    if (redoStack.length === 0) { return false; }
     undoStack.push(lastSnapshot);
     restoreSnapshot(redoStack.pop());
     return true;
