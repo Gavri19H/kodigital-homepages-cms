@@ -1,14 +1,16 @@
 import type { Locator, Page } from "playwright";
 import { noteBreak, type Finding } from "./cms-design";
-import { print, settle, typeIn } from "./dyn-t244-offer";
+import { print, saveButton, settle, typeIn } from "./dyn-t244-offer";
 import { lineCount, middle, notWhole, shot, still } from "./dyn-t258-new-offer";
+import { box as windowBox } from "./dyn-t265-lead";
+import { press, reload, stopFaults, tell, type Lead } from "./dyn-t270";
 
 // T270, own: the design of a refused Fixed price (bid) on the page of a stored lead offer, tab Card.
 // Red is only what is new after the refusal; what was wrong before it is printed as OLD.
 export const BOX = "Fixed price (bid)";
 export interface Card { page: Page; box: Locator; save: Locator; /** The offer's own name. */ name: string }
 export interface Size { width: number; height: number }
-const STOP = 5_000, q = (value: unknown) => JSON.stringify(value);
+const q = (value: unknown) => JSON.stringify(value);
 const mark = (page: Page, which: string) => page.locator(`[data-t270d=${which}]`).first();
 const phone = (page: Page) => page.viewportSize()!.width < 900;
 const key = (f: Finding) => f.rule + ": " + f.says;
@@ -40,15 +42,8 @@ export async function find(c: Card, said: string): Promise<{ under: boolean; atS
     if (atSave) atSave.setAttribute('data-t270d','atsave');
     return { under:!!under, atSave:!!atSave, copies:copies.length, focus:document.activeElement===box, value:box.value }; })()`) as any;
 }
-/** Types the amount key by key, notes the size SAVE has without a line, then presses it. */
+/** The size SAVE has. */
 export async function sizeOf(c: Card): Promise<Size> { await settle(c.page); const r = (await c.save.boundingBox())!; return { width: r.width, height: r.height }; }
-export async function refuse(c: Card, said: string) {
-  await c.save.click();
-  let seen = await find(c, said);
-  for (const end = Date.now() + STOP; !(seen.under && seen.atSave) && Date.now() < end; seen = await find(c, said)) await c.page.waitForTimeout(50);
-  await still(c.box);
-  return find(c, said);
-}
 const inside = (c: Card, all: string[]) => c.page.evaluate(`${q(all)}.filter(n => { const e=document.querySelector('[data-t270d='+n+']'); if (!e) return true; const r=e.getBoundingClientRect(); return r.top<0 || r.left<0 || r.bottom>innerHeight || r.right>innerWidth; })`) as Promise<string[]>;
 const why = async (it: Locator) => { const cut = await it.count() ? await notWhole(it) : ""; return cut ? [...new Set(JSON.parse(cut).by as string[])].join("; ") : ""; };
 /** As the page stands right after the press, nothing scrolled by the test. */
@@ -162,7 +157,8 @@ export async function plantedCard(c: Card, said: string, size: Size, screen: str
   const all = async () => (await measureCard(held, said, size)).map(key), old = await all();
   for (const [rule, what, says, code] of FAULTS) {
     await find(held, said);
-    await page.evaluate(`(() => { ${IN} ${code}; })()`);
+    const hurt = await page.evaluate(`(() => { ${IN} try { ${code}; return ''; } catch (error) { return String(error); } })()`);
+    if (hurt) print(`T270 | planted | ${width} | ${rule}: ${what} | could not be put in: ${hurt}`);
     await settle(page);
     const news = (await all()).filter(one => !old.includes(one)), red = news.find(one => one.startsWith(rule + ": ") && says.test(one))?.slice(rule.length + 2);
     if (red) noteBreak(rule, `${screen} ${width} ${what}`, red); else bad.push(`not noticed: ${rule}, ${what}; new were ${q(news)}`);
@@ -195,4 +191,50 @@ export async function pictureOf(it: Locator, screen: string): Promise<string[]> 
   await shot(page, screen);
   return r.y >= 0 && r.x >= 0 && r.y + r.height <= v.height + 1 && r.x + r.width <= v.width + 1 ? [] : [`picture ${screen}: what it is for is not in it`];
 }
-export { typeIn };
+
+// ---- the page of a stored lead offer: the set-up is the rows' own (dyn-t270.ts)
+export const cardOf = (l: Lead, name = ""): Card => ({ page: l.page, box: windowBox(l.page), save: saveButton(l.page).first(), name });
+/** The stored offer under another name, written past the page; the page is opened anew on Card. */
+export async function rename(l: Lead, name: string) {
+  const said = await l.page.evaluate(`(async () => { const at=${q("/api/admin/leadgen/offers/")}+${q(l.id)}, r=await fetch(at,{cache:'no-store'}), all=await r.json(), it='static_bid_value' in all ? all : all.offer;
+    const key=Object.keys(it).find(k=>/name/.test(k) && /^Lead \\d+$/.test(it[k])); if (!key) return 'no name in '+Object.keys(it).join(', ');
+    const a=await fetch(at,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({[key]:${q(name)}})}); return a.ok ? '' : a.status+' '+(await a.text()).slice(0,300); })()`) as string;
+  if (said) throw new Error("SET-UP: the offer gets no long name: " + said);
+  await reload(l);
+}
+/** One refused amount on Card: old faults told, the landing, one picture, the measures; then, if asked, the planted faults. */
+export async function refusedCard(l: Lead, c: Card, typed: string, said: string, screen: string, plant: boolean): Promise<string[]> {
+  const { page } = l, what = `${screen} ${l.width}`;
+  await typeIn(page, c.box, typed);
+  const size = await sizeOf(c), before = await measureCard(c, "", size);
+  tellOld(what, before);
+  await c.box.focus();
+  const t = await press(l, typed, said), findings = [tell(l, "design " + screen, t, said, stopFaults(t, said))];
+  const seen = await find(c, said);
+  findings.push(...await landed(c, typed, seen), ...await picture(c, screen));
+  const after = await measureCard(c, said, size), told = await lineCounts(page);
+  print(`T270 | ${what} | SAVE without the line ${q(size)}, with it ${q(await sizeOf(c))} | lines ${told}`);
+  findings.push(...fresher(before, after));
+  if (plant) findings.push(...await plantedCard(c, said, size, screen));
+  return findings;
+}
+const lineCounts = async (page: Page) => { const out: string[] = []; for (const which of ["under", "atsave"]) if (await mark(page, which).count()) out.push(`${which} ${await lineCount(mark(page, which))}`); return out.join(", "); };
+/** Another refusal at SAVE than the price's: an emptied price. Only told, never red. */
+export async function otherRefusal(l: Lead): Promise<void> {
+  const { page } = l, c = cardOf(l), said = "Could not save: This offer needs a price.";
+  await typeIn(page, c.box, "7");
+  await page.keyboard.press("Backspace");
+  const size = await sizeOf(c), value = await c.box.inputValue();
+  await c.save.click();
+  const read = () => page.evaluate(`(() => { ${TOOLS} const e=[...document.querySelectorAll('body *')].filter(e=>!e.matches('script,style')&&drawn(e)&&text(e).startsWith(${q(said)})&&![...e.children].some(k=>text(k).startsWith(${q(said)})))[0];
+    if (!e) return null; e.setAttribute('data-t270d','other'); const s=getComputedStyle(e), r=words(e); return {words:text(e),color:s.color,ground:s.backgroundColor,size:s.fontSize,weight:s.fontWeight,left:r.left,right:r.right,top:r.top,bottom:r.bottom}; })()`);
+  let line = await read();
+  for (const end = Date.now() + 5000; !line && Date.now() < end; line = await read()) await page.waitForTimeout(50);
+  await settle(page);
+  line = await read();
+  const save = await c.save.boundingBox(), rows = await lineCount(c.save), own = await mark(page, "other").count() ? await lineCount(mark(page, "other")) : 0;
+  print(`T270 | other refusal | ${l.width} | the box ${q(value)} | line ${q(line)} on ${own} rows | SAVE ${q(save)} on ${rows} rows, without a line ${q(size)} | page ${await page.evaluate("document.documentElement.scrollWidth")} px wide`);
+  if (!line) print(`T270 | other refusal | ${l.width} | no such line; red words: ${q(await page.evaluate(`(() => { ${TOOLS} return plain.filter(isRed).map(text); })()`))}`);
+  await c.save.scrollIntoViewIfNeeded();
+  await shot(page, "price-empty");
+}

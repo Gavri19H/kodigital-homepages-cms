@@ -1,14 +1,16 @@
 import { afterEach, describe, it } from "vitest";
 import { check, judgeAll, keepBreaks, like, LONG, most, print, typeIn, WAIT } from "./helpers/dyn-t244-offer";
 import { BOX, box, create, fresh, look, measure, openWorld, plantedRules, press, stand, stopFaults, tell, win, type World } from "./helpers/dyn-t265-lead";
-import { cuts, fresher, pictureOf, tellOld } from "./helpers/dyn-t270d";
+import { openLead, type Lead } from "./helpers/dyn-t270";
+import { cardOf, cuts, fresher, pictureOf, otherRefusal, refusedCard, rename, tellOld } from "./helpers/dyn-t270d";
 
 // T270, the design of a refused Fixed price (bid): the window Create an Offer and the page of a stored lead offer (DESIGN.md).
 const LIKE = like(BOX), MOST = most(BOX);
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
-  let w: World | undefined;
-  const open = async () => w = await openWorld(width);
+  let w: World | Lead | undefined;
+  const open = async () => { const world = await openWorld(width); w = world; return world; };
+  const lead = async () => { const l = await openLead(width); w = l; return l; };
   afterEach(async () => {
     const old = w;
     w = undefined;
@@ -51,4 +53,23 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await fresh(world);
     end("new-untouched", await pictureOf(box(world.page), "new-untouched"));
   }, LONG);
+
+  it(`T270 design lead-offer-price ${width}`, async () => {
+    const l = await lead(), findings = await keepBreaks(() => refusedCard(l, cardOf(l), "0.299,00", LIKE, "lead-offer-price", true));
+    end("lead-offer-price", findings);
+  }, LONG);
+
+  it(`T270 design fullest ${width}`, async () => {
+    const l = await lead(), name = "Life insurance leads for the long autumn campaign, second partner, evening hours and weekends, all states";
+    await rename(l, name);
+    end("fullest", await refusedCard(l, cardOf(l, name), "90071992547410", MOST, "fullest", false));
+  }, LONG);
+
+  it(`T270 design price-untouched ${width}`, async () => {
+    const l = await lead();
+    end("price-untouched", await pictureOf(cardOf(l).box, "price-untouched"));
+  }, LONG);
+
+  // Only told and pictured: how another refusal than the price's stands at SAVE.
+  it(`T270 design price-empty ${width}`, async () => { await otherRefusal(await lead()); }, LONG);
 });
