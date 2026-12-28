@@ -1,11 +1,26 @@
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 import { SAVE_FETCH } from "../../save-fetch";
 
+// 'Off' closes the forecast's address but stores it: the page's own check goes on asking the closed box.
+export const CLOSED_BOX = String.raw`
+  function refusedOfferBox(empty) {
+    var box = form.elements.payment_forecast_url;
+    var closed = box && box.disabled && form.elements.payment_forecast.value === 'off';
+    if (closed) box.disabled = false;
+    var stopped = refusedBox(form, empty);
+    if (closed) box.disabled = true;
+    // A closed box takes no keyboard: it goes to the choice that opens the box.
+    if (closed && stopped && stopped.target === box) stopped.focus = form.elements.payment_forecast;
+    return stopped;
+  }
+`;
+
 // Inside the saved offer's form script. Keep row references from the press, even when
 // a row disappears or a new row takes its place while the PUT is in flight.
 export const offerSave = String.raw`
   ${SAVE_FETCH}
   ${REFUSED_BOX}
+  ${CLOSED_BOX}
   ${PRICE_BOX}
   var unsure = 'Save not confirmed. Try again.';
   var refused = 'Not saved. Try again.';
@@ -16,7 +31,7 @@ export const offerSave = String.raw`
   form.noValidate = true;
   form.stopAtBox = function () {
     form.querySelectorAll('[data-price-box]').forEach(readPrice);
-    var stopped = refusedBox(form, { regular: 'Enter a regular price.' });
+    var stopped = refusedOfferBox({ regular: 'Enter a regular price.' });
     if (stopped) clearIssues();
     return stopped;
   };
