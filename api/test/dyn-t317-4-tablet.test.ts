@@ -1,4 +1,4 @@
-// T317.1: ‘Columns on tablets’ of a Grid: every width of a tablet, a Grid saved long ago, an unlucky Save, and where the focus stays.
+// T317.1: ‘Columns on tablets’ of a Grid: every width of a tablet (481 to 1023: a phone ends at 480, a desktop starts at 1024), a Grid saved long ago, an unlucky Save, and where the focus stays.
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import { API } from "./helpers/t39-stage";
@@ -18,14 +18,14 @@ it("T317.1 Grid: 2, 3 and 4 pressed stand on phones, tablets and desktop; Reset 
   const s = await stage(); try {
     const on = await put6(s, {}), p = await editor(s, on);
     await press(p, "Columns on phones", "2"); await press(p, "Columns on desktop", "4"); expect(await save(p, on.section)).toBe(200);
-    const before = await counts(s, on, [820]), kept = partOf(s, on.section);
+    const before = await counts(s, on, [481, 820]), kept = partOf(s, on.section);
     await reload(p, "Style"); await find(p, TABLETS); await press(p, TABLETS, "3"); expect(await save(p, on.section)).toBe(200);
-    const page = await counts(s, on, [390, 768, 820, 1023, 1024, 1280]), canvas = { Phone: columns(await snapCanvas(p, at([]), "Phone")), Desktop: columns(await snapCanvas(p, at([]), "Desktop")) };
+    const page = await counts(s, on, [390, 480, 481, 600, 768, 820, 1023, 1024, 1280]), canvas = { Phone: columns(await snapCanvas(p, at([]), "Phone")), Desktop: columns(await snapCanvas(p, at([]), "Desktop")) };
     process.stdout.write(`T317 | tablet | before the press ${N(before)} | page ${N(page)} | canvas ${N(canvas)}\n`);
     await reload(p, "Style"); await find(p, TABLETS); const said = await word(p); await reset(p, TABLETS); await quiet(p); expect(await save(p, on.section)).toBe(200);
-    const after = await counts(s, on, [390, 820, 1280]), left = changed(kept, partOf(s, on.section)); process.stdout.write(`T317 | tablet | after Reset ${N(after)} | left ${N(left)}\n`);
-    expect.soft(page).toEqual({ 390: 2, 768: 3, 820: 3, 1023: 3, 1024: 4, 1280: 4 }); expect.soft(canvas).toEqual({ Phone: 2, Desktop: 4 }); expect.soft(said).toBe("3");
-    expect.soft(after).toEqual({ 390: 2, 820: before[820], 1280: 4 }); expect.soft(left).toEqual({});
+    const after = await counts(s, on, [390, 481, 820, 1280]), left = changed(kept, partOf(s, on.section)); process.stdout.write(`T317 | tablet | after Reset ${N(after)} | left ${N(left)}\n`);
+    expect.soft(page).toEqual({ 390: 2, 480: 2, 481: 3, 600: 3, 768: 3, 820: 3, 1023: 3, 1024: 4, 1280: 4 }); expect.soft(canvas).toEqual({ Phone: 2, Desktop: 4 }); expect.soft(said).toBe("3");
+    expect.soft(after).toEqual({ 390: 2, 481: before[481], 820: before[820], 1280: 4 }); expect.soft(left).toEqual({});
   } finally { await s.close(); } }, T);
 
 /** The part as the visitor's page carries it and every style text of that page, without what is new in every run. */
@@ -39,10 +39,10 @@ async function carried(s: Stage, on: Placed): Promise<{ sha: string; size: strin
 
 it("T317.1 Grid saved earlier with 2 on tablets and never pressed draws as before", async () => {
   const s = await stage(); try {
-    const old = { columnsTablet: 2, columnsDesktop: 4 }, on = await put6(s, old), twin = await put6(s, old), page = await counts(s, on, [390, 820, 1280]);
+    const old = { columnsTablet: 2, columnsDesktop: 4 }, on = await put6(s, old), twin = await put6(s, old), page = await counts(s, on, [390, 480, 481, 820, 1023, 1280]);
     const one = await carried(s, on), two = await carried(s, twin); process.stdout.write(`T317 | fingerprint | ${one.sha}\nT317 | fingerprint size | ${one.size}\n`);
     const p = await editor(s, on), said = await word(p); process.stdout.write(`T317 | saved earlier | page ${N(page)} | the panel says ‘${said}’\n`);
-    expect.soft(two.sha, "the fingerprint of the same Grid made twice").toBe(one.sha); expect.soft(page).toEqual({ 390: 1, 820: 4, 1280: 4 }); expect.soft(said).toBe("4"); expect.soft(partOf(s, on.section).props).toMatchObject(old);
+    expect.soft(two.sha, "the fingerprint of the same Grid made twice").toBe(one.sha); expect.soft(page).toEqual({ 390: 1, 480: 1, 481: 4, 820: 4, 1023: 4, 1280: 4 }); expect.soft(said).toBe("4"); expect.soft(partOf(s, on.section).props).toMatchObject(old);
   } finally { await s.close(); } }, T);
 
 for (const way of ["refused", "lost"] as const) it(`T317.1 Grid ‘Columns on tablets’: ${way === "refused" ? "a refused Save" : "a lost answer"}`, async () => {
