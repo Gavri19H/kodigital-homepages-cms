@@ -1996,7 +1996,7 @@ export function renderTwoButtonYesNo(
     labelLine(node) +
     `<div class="lg-answer-group lg-yesno" role="radiogroup"${hydration(node)}${choiceHeightsAttr(yesStyle?.size !== undefined || noStyle?.size !== undefined)}${answerGroupRootStyle(node, design, ctx, gridCols)}${buttonStyleAttrs(design, { fill: true, layout: true })}${attr("data-card-select", anyMark ? "mark" : undefined)} data-auto-advance="${autoAdvance ? "true" : "false"}">` +
     btn(yes, true, yesStyle, yesMarker) +
-    btn(no, false, noStyle, noMarker) +
+    btn(no, false, yesStyle, noMarker) +
     // CONDUCTOR FIX (P4b regression): the auto error slot nests as the LAST
     // CHILD of the group box, never a card-level sibling — "" is a no-op.
     slot +
