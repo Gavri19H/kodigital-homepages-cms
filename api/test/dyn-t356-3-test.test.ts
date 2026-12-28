@@ -75,7 +75,7 @@ for(const width of widths)describe(width+"px",()=>{
     r.want(before.includes("{response:target}"),"from Test",before);
     const values=root.getByText(/From last reply/).filter({visible:true}).first();
     if(await values.count())await values.click();await settle(p);
-    await waitUntil(p,async()=>!await p.getByText(/^Inserted .* into the click link/).first().isVisible());
+    await waitUntil(p,async()=>!await p.getByText(/^Inserted .* into the click link/).first().isVisible(),4000);
     await design(root,"card-values",r);
     const chip=await chips("Card");
     if(await chip.count()){
@@ -84,4 +84,53 @@ for(const width of widths)describe(width+"px",()=>{
       r.want(after===before+"{response:target}","inserted text",after);r.saw("Click link",after);
     }
   });
+  test("T356.3-6 repair Sample answers fold",async(_w,{p},r)=>{
+    await fix.foldLook(p,"Test",["Sample answers"],r);
+  });
+  test("T356.3-7 repair raw answers name",async(_w,{p},r)=>{
+    await fold(p,"Advanced");
+    const group=visible(panel(p),"details[open]").filter({has:p.locator("summary").filter({hasText:"Advanced"})}).last();
+    const box=visible(group,"textarea");
+    fix.check(await box.count()===1,"one raw box",await group.ariaSnapshot());
+    await fix.toTop(group);await fix.shot(box,"raw-answers");
+    const read=async()=>{
+      const shown=(await words(group)).filter(t=>!t.clipped&&!["SUMMARY","BUTTON","A"].includes(t.tag)).map(t=>t.name);
+      const matches:string[]=[];
+      for(const name of shown)if(await group.getByRole("textbox",{name,exact:true}).and(box).count())matches.push(name);
+      return matches.length===1?"":JSON.stringify({shown,spoken:await box.ariaSnapshot()});
+    };
+    const actual=await read();
+    r.want(!actual,"one matching visible and spoken name",actual);
+    const original=await box.getAttribute("aria-label");
+    await box.evaluate((e:any)=>{e.dataset.wasLabelled=e.getAttribute("aria-labelledby")??"";
+      e.removeAttribute("aria-labelledby");e.setAttribute("aria-label","Wrong spoken name");});
+    await settle(p);
+    const red=await read();
+    r.want(red.includes("Wrong spoken name"),"missed wrong spoken name",red);
+    if(red)fix.repairBreak("Words","Advanced",p,"wrong spoken name",red);
+    await box.evaluate((e:any,was)=>{
+      if(e.dataset.wasLabelled)e.setAttribute("aria-labelledby",e.dataset.wasLabelled);
+      delete e.dataset.wasLabelled;
+      if(was===null)e.removeAttribute("aria-label");else e.setAttribute("aria-label",was);
+    },original);
+  });
+  test("T356.3-8 repair reply buttons",async(_w,{p},r)=>{
+    const root=panel(p);
+    await p.route("**/api/admin/leadgen/offers/*/test",route=>route.fulfill({json:{
+      environment:"staging",method:"POST",endpoint:"https://sample.example/test",
+      response:{status:200,body:{target:"https://sample.example/visit",quote:{amount:17}},latency_ms:15},
+      request:{payload:{},headers:{}},response_field_paths:["target","quote.amount"],test_status_saved:true}}));
+    await visible(root,"button").filter({hasText:/^\s*Send a test\s*$/}).click();
+    const chips=visible(root,"button,[role=button]").filter({hasText:/^\s*(target|quote\.amount)\s*$/});
+    for(const place of ["Test","Card"]){
+      if(place==="Card"){
+        await tab(p,place);await visible(root,"button,a,summary,[role=button]").filter({hasText:/From last reply/}).first().click();
+      }
+      await waitUntil(p,async()=>await chips.count()>=2);await settle(p);
+      r.want(await chips.count()>=2,place+" reply names",await chips.allInnerTexts());
+      await fix.buttonLook(chips,place.toLowerCase()+"-reply-buttons",r);
+    }
+  });
 });
+
+import * as fix from "./helpers/dyn-t356";

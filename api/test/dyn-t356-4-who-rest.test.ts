@@ -151,4 +151,77 @@ for(const width of widths)describe(width+"px",()=>{
     r.want(copy===draft.value,"copy keeps headline",copy);
     r.saw("copied headline",copy);
   }));
+  row(width,"T356.4-10 repair List width and words",r=>saved(width,async p=>{
+    const long="Autumn garden home insurance comparison for returning visitors";
+    await openMenu(p);await entry(p,"Duplicate…").click();await settle(p);
+    const dialog=visible(p,"dialog,[role=dialog]").filter({hasText:"Duplicate offer"}).first();
+    await dialog.getByLabel(/New offer name/i).fill(long);
+    await dialog.getByLabel(/New default placement/i).fill("pl-long");
+    const previous=new URL(p.url()).pathname;
+    await Promise.all([p.waitForURL(url=>url.pathname.includes("/offers/")&&url.pathname!==previous),
+      fix.buttons(dialog,"Create draft").click()]);
+    await filled(p);
+    await tab(p,"List");
+    const root=panel(p),table=visible(p,"table,[role=table],[role=grid]").filter({hasText:long}).first();
+    fix.check(await table.count(),"List with long offer",await root.innerText());
+    await toTop(root);await fix.shot(table,"list-words");
+    const samples=[SHORT,long,"Lead offer"];
+    const read=async()=>{
+      const seen=await table.evaluate((e:any,names)=>{
+        const d=e.ownerDocument,walker=d.createTreeWalker(e,4),found:string[]=[],broken:string[]=[];
+        for(let n;(n=walker.nextNode());){
+          if(!n.parentElement.checkVisibility()||!names.includes(n.data.trim()))continue;
+          found.push(n.data.trim());
+          for(const m of n.data.matchAll(/\S+/g)){
+            const range=d.createRange();range.setStart(n,m.index);range.setEnd(n,m.index+m[0].length);
+            const lines=new Set([...range.getClientRects()].filter(b=>b.width>0).map(b=>b.top)).size;
+            if(lines>1)broken.push(m[0]+" on "+lines+" lines at "+range.getBoundingClientRect().height+"px");
+          }
+        }
+        return {found,broken,width:e.getBoundingClientRect().width};
+      },samples);
+      return samples.every(n=>seen.found.includes(n))&&!seen.broken.length?"":JSON.stringify(seen);
+    };
+    r.saw("table",await table.innerText());
+    const name=table.getByText(SHORT,{exact:true}).filter({visible:true}).first();
+    await fix.prove(name,"Phone and computer","whole words in List",read,
+      {display:"block",width:"8px","max-width":"8px","line-height":"37px","white-space":"normal","word-break":"break-all"},r);
+    if(width===1280){
+      const tabs=visible(p,"[role=tablist]").first();
+      const wide=async()=>{
+        const t=await table.boundingBox(),line=await tabs.boundingBox();
+        // At most a card's 12px inset and 1px border on each side.
+        return t&&line&&Math.abs(t.x-line.x)<=13&&Math.abs(t.x+t.width-line.x-line.width)<=13?"":JSON.stringify({table:t,tabs:line});
+      };
+      await fix.prove(table,"Phone and computer","List as wide as tabs",wide,
+        {width:"230px","max-width":"230px","table-layout":"fixed"},r);
+    }
+  }));
+  row(width,"T356.4-10 repair Filters",r=>saved(width,async p=>{
+    await tab(p,"List");await fold(p,"Filters");
+    const root=panel(p),group=visible(root,"details[open]").filter({has:p.locator("summary").filter({hasText:"Filters"})}).last();
+    fix.check(await group.count(),"open Filters",await root.innerText());
+    await toTop(group);await fix.shot(group,"filters");
+    const choices=visible(group,"button,a,[role=button],select,[role=radio]");
+    const read=async()=>{
+      await group.evaluate((e:any)=>{for(const child of [e,...e.querySelectorAll("*")])child.scrollLeft=0;});
+      const text=await words(group);
+      // A scrollable choice must be whole once brought into view.
+      const bad=text.filter(t=>t.lines!==1||(t.clipped&&!["A","BUTTON"].includes(t.tag)));
+      const cuts:string[][]=[];
+      for(const item of await choices.all()){
+        await item.scrollIntoViewIfNeeded();
+        const problem=await fix.notWhole(item);
+        if(problem)cuts.push([await item.innerText(),problem]);
+      }
+      const names=["Provider","Vertical","Activity","Status","Offer type","Dynamic or static"];
+      const missing=names.filter(name=>!text.some(t=>t.name===name));
+      return await choices.count()&&!missing.length&&!bad.length&&!cuts.length?"":JSON.stringify({missing,bad,cuts});
+    };
+    r.saw("Filters",await group.innerText());
+    await fix.prove(choices.first(),"Phone and computer","Filter names and choices",read,
+      {display:"block",width:"3px","max-width":"3px","min-width":"0",padding:"0",overflow:"hidden","white-space":"nowrap"},r);
+  }));
 });
+
+import * as fix from "./helpers/dyn-t356";
