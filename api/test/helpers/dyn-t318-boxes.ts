@@ -50,14 +50,14 @@ export const CASES: Case[] = [
   { ...plainPart("address", false), rows: [invalid("part-address"),
     { id: "part-address/animation/when-the-lookup-fills-the-boxes", name: "After lookup", path: "props.dyn.answer_motion.lookup_fills_boxes", press: ["None", "One by one", "Fade"], stores: ["none", "one_by_one", "fade"],
       sees: v => [...no(v.a.filled?.n >= 2, `the lookup filled ${N(v.a.filled)}`), ...no(v.a.filled?.apart < 60 && v.a.filled?.faint > .95, `None, and the boxes fill ${N(v.a.filled)}`), ...no(v.b.filled?.apart > 60, `One by one, and the boxes fill ${N(v.b.filled)}`), ...no(v.c.filled?.faint < .7 && v.c.filled?.apart < 60, `Fade, and the boxes fill ${N(v.c.filled)}`)] }] },
-  { ...plainPart("car", false), line: "T318.3 line 3", set: c => { delete c[1]!.props.dyn.field_appearance; delete c[1]!.design_overrides?.columns; }, rows: [invalid("part-car"),
+  { ...plainPart("car", false), line: "T318.3 line 3", set: c => { delete c[1]!.props.dyn.field_appearance; delete c[1]!.design_overrides?.columns; c[1]!.props.vehicle_featured_makes = [448, 474]; }, rows: [invalid("part-car"),
     { id: "part-car/animation/answers-come-in", name: "Answers come in", path: "props.dyn.limit.reveal", press: ["One after another"], stores: ["one_by_one"], sees: second },
     { id: "part-car/animation/when-an-answer-is-picked", name: "On selection", path: "props.dyn.answer_motion.picked", press: ["None", "Pop", "Glow"], stores: ["none", "pop", "glow"],
       sees: v => [...no(v.a.grows < .5 && v.a.shadows < 3, `None, and the picked answer grows ${v.a.grows} px, ${v.a.shadows} shadows`), ...no(v.b.grows >= .5, `Pop, and the picked answer grows ${v.b.grows} px`), ...no(v.c.shadows >= 3, `Glow, and the picked answer has ${v.c.shadows} shadows`)] },
     style("part-car", "On phones", "on-phones", undefined, ["1 per row", "2 per row"], (v, c, w) => w === 390 ? equal("perRow", 1, 2)(v, c) : no(v.a.perRow === v.base.perRow && v.b.perRow === v.base.perRow, `visitor at 1280: ${v.base.perRow} per row became ${v.a.perRow}, ${v.b.perRow}`)),
     style("part-car", "Answer text colour", "more-style/answer-text-colour", look + "text_colour", [PINK, BLUE], equal("choiceInk", PINK, BLUE)),
     style("part-car", "Picked answer looks", "picked-answer-looks", undefined, ["Filled", "Outline"], v => [...no(v.a.pickedFill !== v.a.otherFill, `Filled, and the picked answer's ground is ${v.a.pickedFill}, the others' ${v.a.otherFill}`), ...no(v.b.pickedFill === v.b.otherFill && v.b.pickedLine !== v.b.otherLine, `Outline, and the picked answer has ${v.b.pickedFill}, ${v.b.pickedLine}; the others ${v.b.otherFill}, ${v.b.otherLine}`)])] },
-  { ...plainPart("contact", false), line: "T318.3 line 3", rows: [invalid("part-contact"),
+  { ...plainPart("contact", false), line: "T318.3 line 3", set: c => { delete c[1]!.props.dyn.limit; }, rows: [invalid("part-contact"),
     { id: "part-contact/animation/boxes-come-in", name: "Boxes come in", press: ["One after another"], sees: second },
     style("part-contact", "Direction", "direction", "props.direction", ["Side by side", "Top to bottom"], inBothAt((s, at, w) => no((w === 390 ? s.a.kidRows === 3 : s.a.kidRows < 3) && s.b.kidRows === 3, `${at}: 3 parts stand in ${s.a.kidRows} rows side by side, ${s.b.kidRows} top to bottom`)), ["horizontal", "vertical"])] },
   { key: "pin", line: "T318.4 line 1", part: "part-button", act: "none", set: button({ to: "bottom" }), rows: [
@@ -66,7 +66,7 @@ export const CASES: Case[] = [
   { key: "pinwide", line: "T318.4 line 1", part: "part-button", act: "none", set: button({ to: "bottom" }), rows: [
     style("part-button", "Maximum pinned width", "maximum-pinned-width", btn + "max_width_px", [220, 300], px("width", 220, 300)),
     style("part-button", "White fade", "white-fade-behind-the-button", btn + "fade", [true], inBoth((s, w) => no(!s.base.fade && s.a.fade, `${w}: the ground behind the button is "${s.base.fade}" before, "${s.a.fade}" with the fade`)), [true])] },
-  { key: "waits", line: "T318.4 line 2", part: "part-button", act: "tick", set: c => { button(null)(c); const t = structuredClone(TICK()); t.question_id = "q_t318_tick"; t.internal_field = "field_t318_tick"; delete t.props.dyn.motion; c.splice(1, 0, t); }, rows: [
+  { key: "waits", line: "T318.4 line 2", part: "part-button", act: "tick", set: c => { button(null)(c); const t = structuredClone(TICK()); t.question_id = "q_t318_tick"; t.internal_field = "field_t318_tick"; delete t.props.dyn.motion; delete t.props.defaultValue; c.splice(1, 0, t); }, rows: [
     style("part-button", "Disabled fill", "disabled-fill", btn + "disabled_fill", [PINK, BLUE], v => [...no(v.a.waits, "test: the button doesn't wait"), ...no(v.a.bg === PINK && v.b.bg === BLUE, `waiting it is ${v.a.bg} then ${v.b.bg}, not ${PINK} then ${BLUE} (before ${v.base.bg})`), ...no(v.a.bgOn !== PINK, "turned on it keeps the waiting colour")]),
     { id: "part-button/animation/when-it-turns-on", name: "When enabled", path: "props.dyn.motion.turns", press: ["None", "Pulse once", "Glow"], stores: ["none", "pulse_once", "glow"],
       sees: v => [...no(v.a.grows < 1 && v.a.shadows < 3, `None, and it grows ${v.a.grows} px, ${v.a.shadows} shadows`), ...no(v.b.grows >= 1 && v.b.grewLast < 2500, `Pulse once, and it grows ${v.b.grows} px, last ${v.b.grewLast} ms after`), ...no(v.c.shadows >= 3, `Glow, and it has ${v.c.shadows} shadows`)] }] },
@@ -111,7 +111,8 @@ export type Boxes = Awaited<ReturnType<typeof boxes>>;
 
 /* ---------- what stands on a page: the same reading in the canvas and at the visitor ---------- */
 const READ = `
-  const outer=q=>[...document.querySelectorAll('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]')].find(e=>!e.parentElement.closest('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]')),
+  const outer=q=>{let e=mark(q);if(e?.matches("input,select,textarea"))while(e.parentElement&&e.parentElement!==document.body&&![...e.parentElement.querySelectorAll("[data-question-id],[data-lg-dyn-id],button")].some(x=>(x.getAttribute("data-question-id")??x.getAttribute("data-lg-dyn-id"))!==q))e=e.parentElement;return e},
+    mark=q=>[...document.querySelectorAll('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]')].find(e=>!e.parentElement.closest('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]')),
     R=e=>e.getBoundingClientRect(),seen=e=>e.checkVisibility({checkVisibilityCSS:true})&&R(e).width>1&&R(e).height>1,rnd=(n,k=10)=>Math.round(n*k)/k,
     paint=new OffscreenCanvas(1,1).getContext("2d",{willReadFrequently:true}),
     rgba=c=>{paint.clearRect(0,0,1,1);paint.fillStyle="#000";paint.fillStyle=c;paint.fillRect(0,0,1,1);return [...paint.getImageData(0,0,1,1).data]},
@@ -161,7 +162,8 @@ export async function visit(w: Boxes, c: Case, one: Own, width: W, pic?: string,
     const out = await read(); if (out.gone) throw new Error("the part is not on the visitor's page");
     const since = (m: string) => js<S[]>(p, `__s.filter(s=>s.t>=(__m[${N(m)}]??0))`), start = await since("start"), came = (k: number) => start.find(s => (s.k[k] ?? 0) > .5)?.t ?? NaN, r1 = (n: number) => Math.round(n * 10) / 10;
     out.second = Math.round(came(1) - came(0)); if (pic) await picture(p as never, pic);
-    const fields = part.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio]),textarea").filter({ visible: true });
+    // Some parts carry their id on the box itself.
+    const box = ["input:not([type=hidden]):not([type=checkbox]):not([type=radio])", "textarea"], fields = p.locator(sel(one.q).split(",").flatMap(o => box.flatMap(b => [o + b.replace(/^(input|textarea)(.*)$/, "$2") + `:is(${b.match(/^\w+/)![0]})`, `${o} ${b}`])).join(",")).filter({ visible: true });
     if (c.act !== "none" && c.act !== "tick") {
       if (WRONG[c.act]) await fields.first().fill(WRONG[c.act]!);
       const x = (s: S) => s.i[0]?.[0] ?? s.c[0]?.[0] ?? s.x, was = x((await since("start")).at(-1)!);
@@ -217,15 +219,15 @@ export async function put(p: Ed, one: Own, id: string, value: string | number | 
   } else {
     const all = c.locator("button,[role=radio]").filter({ visible: true }), names = (await all.evaluateAll((l: any[]) => l.map(e => (e.textContent.trim() || e.getAttribute("aria-label") || e.title || "").replace(/\s+/g, " ").toLowerCase()))), v = value.toLowerCase(), list = first("select");
     let k = names.indexOf(v); if (k < 0) k = names.findIndex(n => n && (n.startsWith(v) || v.startsWith(n)));
-    if (k >= 0) await all.nth(k).click(); else if (await list.count()) await list.selectOption({ label: value }); else throw new Error(`no choice ${value}; there stood ${names.join(", ")}; ${await html()}`);
+    if (k >= 0) await all.nth(k).click(); else if (await list.count() && await list.evaluate((e: any, v) => [...e.options].some((o: any) => o.text === v), value)) await list.selectOption({ label: value }); else throw new Error(`no choice ${value}; there stood ${names.join(", ")}; ${await html()}`);
   }
   await p.waitForTimeout(350);
 }
 /** Reset beside the name; false = the row has none. */
 export async function reset(p: Ed, one: Own, id: string): Promise<boolean> {
-  const h = (await (await openRow(p, one, id)).evaluateHandle((e: any) => {
+  const row = await openRow(p, one, id); await row.hover({ timeout: 1500 }).catch(() => {}); const h = (await row.evaluateHandle((e: any) => {
     for (let a = e, n = 0; a && n < 3; a = a.parentElement, n++) { if (n && a.querySelectorAll("[data-insp-control]").length > 1) break; const b = [...a.querySelectorAll("button")].find((b: any) => b.checkVisibility() && (b.matches("[data-look-reset]") || /^reset/i.test(b.textContent.trim() || b.getAttribute("aria-label") || ""))); if (b) return b; } return null; })).asElement() as any;
-  if (!h) return false; await h.click(); await p.waitForTimeout(350); return true;
+  if (!h) { note(`no Reset at ${id}; around it: ` + await js<string>(p, `(()=>{const e=document.querySelector('${panel} [data-insp-control="${id}"]');return [...document.querySelectorAll('${panel} button')].filter(b=>/reset|default|\u21ba/i.test(b.textContent+b.title+b.getAttribute("aria-label"))).map(b=>(b.checkVisibility()?"seen ":"hidden ")+(b.textContent.trim()||b.getAttribute("aria-label")||b.title)).slice(0,6).join(" | ")+" ;; "+e.parentElement.outerHTML.replace(/<svg.*?<\\/svg>/gs,"").replace(/\\s+/g," ").slice(0,260)})()`)); return false; } await h.click(); await p.waitForTimeout(350); return true;
 }
 const leaves = (o: any, path = "", out: Record<string, string> = {}) => { if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) leaves(v, path ? `${path}.${k}` : k, out); else out[path] = N(o); return out; };
 export const node = (w: Boxes, one: Own) => (stored(w.s, one.section).components as Obj[]).find(x => x.question_id === one.q)!;
@@ -255,10 +257,11 @@ export const walk = (w: Boxes, c: Case, width: W) => turn(async () => {
       for (const r of live(now)) try { await put(p, one, r.id, r.press[k]!); } catch (e) { dead.add(r.id); bad(r, `press ${r.press[k]}: ${say(e)}`); }
       await quiet(p); cv[name] = await readCanvas(p, one, width); for (const r of live(now)) shown.set(r.id, await shows(p, one, r.id));
       if (!live(now).length) continue;
-      await save(p as never); const kept = node(w, one);
+      // Nothing new to save: every choice pressed stood there already.
+      if (!await p.locator("#lg-section-save").isDisabled()) await save(p as never); const kept = node(w, one);
       for (const r of live(now)) if (r.path) {
         const got = at(kept, r.path), want = r.stores?.[k] ?? (typeof r.press[k] === "number" ? r.press[k] : got), key = r.path.split(".").pop(), twice = Object.keys(leaves(kept)).filter(x => x.split(".").pop() === key && x !== r.path);
-        if (got === undefined || got !== want) bad(r, `${r.press[k]} saved, the store holds ${N(got)} at ${r.path}; changed: ${differ(was, kept).join("; ").slice(0, 300)}`); if (twice.length) bad(r, `stored a second time at ${twice.join(", ")}`);
+        const stood = got === undefined && shown.get(r.id) === first.get(r.id); if (stood) note(`${width} | ${c.key} | ${r.name} | ${r.press[k]} stood there unset; pressed, nothing is stored`); else if (got === undefined || got !== want) bad(r, `${r.press[k]} saved, the store holds ${N(got)} at ${r.path}; changed: ${differ(was, kept).join("; ").slice(0, 300)}`); if (twice.length) bad(r, `stored a second time at ${twice.join(", ")}`);
       } else if (!leftover(c, r, was, kept).length) bad(r, `${r.press[k]} saved, and nothing changed in the store`);
       await reload(p);
       for (const r of live(now)) { const s = await shows(p, one, r.id).catch(say); if (s !== shown.get(r.id)) bad(r, `${r.press[k]}: the panel showed ${shown.get(r.id)}, after save and reload ${s}`); }
@@ -273,7 +276,7 @@ export const walk = (w: Boxes, c: Case, width: W) => turn(async () => {
       if (await reset(p, one, r.id)) how.set(r.id, "Reset");
       else { const f = first.get(r.id)!, l = r.press[0]; how.set(r.id, `no Reset, back to "${f}"`); await put(p, one, r.id, typeof l === "number" ? "" : typeof l === "boolean" ? false : f || "no choice"); }
     } catch (e) { bad(r, `no Reset and no way back to "${first.get(r.id)}": ${say(e)}`); }
-    await quiet(p); if (live().length) { await save(p as never); const end = node(w, one); for (const r of live()) { const l = leftover(c, r, was, end); if (l.length) bad(r, `${how.get(r.id)}: left in the store ${l.join("; ").slice(0, 300)}`); } }
+    await quiet(p); if (live().length) { if (!await p.locator("#lg-section-save").isDisabled()) await save(p as never); const end = node(w, one); for (const r of live()) { const l = leftover(c, r, was, end); if (l.length) bad(r, `${how.get(r.id)}: left in the store ${l.join("; ").slice(0, 300)}`); } }
     await reload(p); for (const r of live()) { const s = await shows(p, one, r.id).catch(say); if (s !== first.get(r.id)) bad(r, `${how.get(r.id)}, save, reload: the panel shows ${s}, before the first press ${first.get(r.id)}`); }
     v.back = await visit(w, c, one, width); const off = SAME.filter(k => N(v.back[k]) !== N(v.base[k]) && !(typeof v.base[k] === "number" && near(v.back[k], v.base[k]))); if (Math.abs((v.back.shake ?? 0) - (v.base.shake ?? 0)) > 3) off.push("shake");
     if (off.length) stop = "after Reset the visitor's page draws otherwise than before: " + off.map(k => `${k} ${N(v.base[k])} -> ${N(v.back[k])}`).join("; ");
