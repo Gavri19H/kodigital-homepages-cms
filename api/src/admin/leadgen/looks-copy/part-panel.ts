@@ -355,15 +355,23 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             const button = field.querySelector('[data-insp-option="' + word + '"]');
             if (button) buttons.set(option.value, button);
           }
-          if (row.dataset.lookEditing.endsWith("@desktop") || row.querySelector("[data-here-dot]")) return;
-          for (const [value, button] of buttons) if (button.getAttribute("aria-pressed") === "true") select.value = value;
+          if (row.dataset.lookEditing.endsWith("@desktop")) return;
+          if (!row.querySelector("[data-here-dot]")) {
+            for (const [value, button] of buttons) if (button.getAttribute("aria-pressed") === "true") select.value = value;
+          }
           // The choice places the part itself (layout.align), not what stands inside it.
           if (entry === "part-car" || entry === "part-button") return;
           select.addEventListener("change", (event: any) => {
             const button = buttons.get(select.value);
-            if (!button) return;
+            if (!button && select.value) return; // Stretch is the look's own
             event.stopImmediatePropagation();
-            button.click();
+            const held = row.querySelector("[data-look-reset]:not([hidden])");
+            if (button) button.click();
+            // What an older field's Reset does; not every part's field has that button.
+            else doc.defaultView.__LG_INSPECTOR__.clearPaths(["layout.align"], undefined, field.dataset.inspControl);
+            if (!held) return;
+            data.join?.(); // an older choice in the look would win: it goes in the same Undo step
+            held.click();
           }, true);
         };
         row.partSync = sync;
