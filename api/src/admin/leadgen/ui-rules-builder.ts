@@ -4571,7 +4571,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     var rule = ruleIn(items, want.pub);
     if (want.had) {
       return [want.rule, rule].some(function (from) {
-        return !!from && !!storedRule(items, { had: Object.assign({}, want.had, answered), sent: JSON.stringify(Object.assign({}, from, { rule_name: from.rule_name ? from.rule_name + ' (copy)' : '' })) });
+        return !!from && !!storedRule(items, { had: want.had, sent: JSON.stringify(Object.assign({}, from, { rule_name: from.rule_name ? from.rule_name + ' (copy)' : '' })) });
       });
     }
     return want.status ? !!rule && (rule.status === 'disabled') === (want.status === 'disabled') : !rule;
