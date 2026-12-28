@@ -87,29 +87,25 @@ export async function pick(p: Tab, entry: string, id: string) {
   await settle(p);
   if (entry === "part-slides") await slidesNavigation(p);
 }
-// The responsive panel can replace Navigation between opening Style and
-// choosing a value. Locate the live list or bar again at the point of use.
 async function slidesNavigation(p: Tab, value?: string) {
   const area = p.locator(panel);
   const style = area.locator('[data-insp-tab-btn="Style"]:visible').first();
-  const hasText = new RegExp("^" + (value ?? "Tabs") + "$");
-  const list = area.locator("select:visible").filter({ has: p.locator("option").filter({ hasText }) });
-  const button = area.locator("button:visible,[role=radio]:visible").filter({ hasText });
-  for (const end = Date.now() + 10000; Date.now() < end;) {
-    if (await style.getAttribute("aria-selected") !== "true") await style.click();
+  const row = area.locator('[data-insp-control="part-slides/style/move-between-slides-with"]:visible');
+  if (await style.getAttribute("aria-selected") !== "true") await style.click();
+  await row.waitFor({ timeout: 10000 });
+  await row.scrollIntoViewIfNeeded();
+  if (!value) return;
+  const list = row.locator("select:visible");
+  if (await list.isVisible()) {
+    await list.selectOption({ label: value });
     await settle(p);
-    if (await style.getAttribute("aria-selected") !== "true") continue;
-    if (await list.count() === 1) {
-      await list.scrollIntoViewIfNeeded();
-      if (value) await list.selectOption({ label: value });
-    } else if (await button.count() === 1) {
-      await button.scrollIntoViewIfNeeded();
-      if (value) await button.click();
-    } else continue;
-    await settle(p);
+    expect((await list.locator("option:checked").innerText()).trim()).toBe(value);
     return;
   }
-  check(false, "Slides Style and Navigation", [value, await style.getAttribute("aria-selected"), await area.innerText()]);
+  const button = row.getByRole("button", { name: value, exact: true }); // Ignore decorative arrows.
+  await button.click();
+  await settle(p);
+  check(await button.evaluate(el => el.matches('[aria-pressed="true"],[aria-checked="true"]')), "Slides Style and Navigation", value);
 }
 export async function edit(r: Room, id = "first", before?: (p: Tab) => Promise<unknown>) {
   const p = await openAt(r.s, url(r, id), r.width, ready, before);
