@@ -5831,17 +5831,20 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
   }
   function rememberReading(config, shown) {
     config = plainObject(config);
+    heldPaths = {};
     storedReading = { config: config, fields: plainObject(config.fields), shown: shown };
     // Stored behind the first piece, one word without spaces is a path; a reply piece is one anywhere.
     Object.keys(storedReading.fields).forEach(function (field) {
       [].concat(storedReading.fields[field]).forEach(function (stored, n) {
         var piece = trimStr(String(stored));
-        if ((n > 0 && PATH_PIECE.test(piece)) || REPLY_PIECE.test(piece)) { ownPath(field, piece); }
+        if ((n > 0 && PATH_PIECE.test(piece)) || REPLY_PIECE.test(piece)) { (heldPaths[field] = heldPaths[field] || {})[piece] = true; }
       });
     });
   }
-  // The paths of each box that a chip wrote or a stored list holds: they stay pieces of their own.
+  // Pieces of their own, per box. Two memories: a chip's path counts for the whole page, a
+  // stored piece only while it is stored, for it may be half a sentence.
   var ownPaths = {};
+  var heldPaths = {};
   var PATH_PIECE = /^[\\w$-]+([.][\\w$-]+)*$/;
   function ownPath(field, path) { (ownPaths[field] = ownPaths[field] || {})[path] = true; }
   // With an explicit list the parser evaluates each field on a single card.
@@ -5857,6 +5860,7 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
   function splitPaths(text, fixed, field) {
     var parts = text.split(',');
     var own = ownPaths[field] || {};
+    var held = heldPaths[field] || {};
     var list = [];
     var open = -1;
     parts.forEach(function (part) {
@@ -5864,7 +5868,7 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
       if (!fixed) {
         var path = REPLY_PIECE.test(piece) ? piece.replace(/^\\{response:|\\??\\}$/g, '') : '';
         list.push(storedReading && storedReading.shown.fixed && cardPath(path) !== path ? cardPath(path) : part);
-      } else if (own[piece] === true) {
+      } else if (own[piece] === true || held[piece] === true) {
         list.push(piece);
         open = -1;
       } else if (open >= 0) {
