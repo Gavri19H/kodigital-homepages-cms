@@ -24,6 +24,8 @@ export const ROWS: Row[] = [
   { name: "Check for bots", id: "lg-funnel-bot-check", tick: true, at: "funnel", column: "bot_check", from: false, to: true, again: false },
   { name: "Show earlier answers", id: "lg-show-prior-answers", tick: true, at: "funnel", column: "show_prior_answers", from: false, to: true, again: false },
 ];
+/** The rows that go in pairs into two windows. Base visual design isn't among them: the product has one design, so its list has one entry and nothing else can be saved. */
+export const PAIRS = ROWS.filter(r => r.name !== "Base visual design");
 export const row = (name: string) => ROWS.find(r => r.name === name)!;
 
 /** One case: every check prints its line, all run, then the case fails with the wrong ones. */
@@ -83,8 +85,10 @@ export async function win(st: Stage): Promise<Win> {
 }
 export const PANEL = "[data-funnel-settings]", SAVE = `${PANEL} [data-funnel-settings-save]`;
 export async function settings(page: Page) {
-  await page.locator("[data-insp-tab-btn]").filter({ hasText: /^\s*Settings\s*$/ }).filter({ visible: true }).first().click({ timeout: 10000 });
-  await page.locator(SAVE).waitFor({ state: "visible" });
+  const tab = (n: string) => page.locator("[data-insp-tab-btn]").filter({ hasText: new RegExp(`^\\s*${n}\\s*$`) }).filter({ visible: true }).first();
+  await tab("Settings").click({ timeout: 10000 });
+  if (!await page.locator(SAVE).waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { await tab("Pages").click(); await tab("Settings").click(); }
+  if (!await page.locator(SAVE).waitFor({ state: "visible" }).then(() => true, () => false)) throw new Error("FINDING: the tab Settings shows no panel, also after Pages and back");
   for (const fold of ["lander", "tracking"]) {
     const d = page.locator(`${PANEL} [data-fs-fold="${fold}"]`);
     if (await d.getAttribute("open") === null) await d.locator("summary").click();
@@ -100,18 +104,25 @@ export const put = async (page: Page, r: Row, v: string | boolean) => {
 export const get = (page: Page, r: Row): Promise<string | boolean> => page.locator("#" + r.id).evaluate((e: any, tick) => tick ? e.checked : e.value, !!r.tick);
 export const says = (page: Page) => page.evaluate("document.body.innerText") as Promise<string>;
 export const lineIn = async (page: Page) => (await says(page)).includes(LINE);
-/** Press Save in the panel, say Use or Clear when the pixel is asked, and wait until the page rests: a reload, or a line. */
+/** Press Save in the panel, say Use or Clear when the pixel is asked, and wait until the page rests.
+ *  After a stored Save the page isn't loaded again: it draws the funnel anew, the panel is a new one and its folds are closed. The way back is the operator's: the tab Settings, then the fold.
+ *  true = drawn anew and open again, false = a line stands and the panel is the old one. */
 export async function press(w: Win, how: { yes?: boolean; twice?: boolean } = {}) {
-  const { page } = w, before = await page.evaluate("performance.timeOrigin");
+  const { page } = w, origin = await page.evaluate("performance.timeOrigin");
+  await page.evaluate(`document.querySelector('${PANEL}').t327Old = true`);
   await page.locator(SAVE).click(how.twice ? { clickCount: 2 } : {});
   const ask = page.locator("dialog[open]").getByRole("button", { name: /^(Use|Clear)$/ });
-  const end = Date.now() + 9000;
+  const end = Date.now() + 20_000; let busy = Date.now();
   for (;;) {
     if (how.yes !== false && await ask.isVisible().catch(() => false)) await ask.click().catch(() => {});
-    const now = await page.evaluate(`[performance.timeOrigin, document.readyState, document.querySelector('${SAVE}')?.disabled, document.querySelector('${PANEL} [data-fs-error]:not([hidden])')?.textContent || '']`).catch(() => null) as any[] | null;
-    if (now && now[0] !== before && now[1] === "complete") { await settings(page); return true; }
-    if (now && now[0] === before && now[2] === false && now[3] && !await ask.isVisible().catch(() => false)) return false;
-    if (Date.now() > end) return false;
+    const now = await page.evaluate(`(() => { const p = document.querySelector('${PANEL}'); return { origin: performance.timeOrigin, ready: document.readyState === "complete", fresh: !!p && !p.t327Old, off: !!document.querySelector('${SAVE}')?.disabled,
+      line: document.querySelector('${PANEL} [data-fs-error]:not([hidden])')?.textContent || (document.body.innerText.includes(${JSON.stringify(LINE)}) ? "line" : "") }; })()`).catch(() => null) as Obj | null;
+    const asked = await ask.isVisible().catch(() => false);
+    if (now && now.ready && (now.origin !== origin || now.fresh) && !asked) { await settings(page); return true; }
+    if (now && now.line && !now.off && !asked) return false;
+    if (!now || now.off || asked) busy = Date.now();
+    // Nothing runs, no line, and nothing was drawn anew for 3 s: there was nothing to save.
+    if (Date.now() - busy > 3000 || Date.now() > end) { await settings(page); return false; }
     await page.waitForTimeout(80);
   }
 }
@@ -128,11 +139,11 @@ export function between(st: Stage, path: RegExp, other: () => Promise<unknown>) 
 /** The line that stands in the panel or in a message of the page, "" when none does. */
 export const look = (page: Page) => page.evaluate(`[...new Set([...document.querySelectorAll('${PANEL} [data-fs-error], [role=alert], #lg-quote-error')].filter(e => e.checkVisibility() && e.innerText.trim()).map(e => e.innerText.trim()))].join(" | ")`) as Promise<string>;
 
-/** A second version of East with a theme of its own, open at Look, Theme. The version's switch stands on "for this variant" because it has overrides. */
+/** East's version B with a theme of its own (the page lets only a version that isn't the first have one), open at Look, Theme. The version's switch stands on "for this variant" because it has overrides. */
 export async function openTheme(st: Stage) {
   const themes: string[] = [];
   for (const name of ["Harbour", "Meadow", "Night"]) themes.push(String((await st.s.send("POST", "/themes", { name, ...THEME }) as Obj).item.id));
-  const version = String((await st.s.send("POST", `/variants/${st.version}/fork`) as Obj).public_id);
+  const version = await versionB(st);
   await st.s.send("PUT", `/variants/${version}`, { frame_overrides_json: { theme_id: themes[0] } });
   const page = await st.s.open(st.width, st.width === 390 ? 844 : 900) as Page;
   page.setDefaultTimeout(6000);
@@ -157,9 +168,17 @@ export async function openTheme(st: Stage) {
   return { page, version, themes, apply };
 }
 
-/** The funnel live at one.test, and what a visitor's first page says there. */
+/** The newest version of another funnel than East: the copy's. */
+export const copied = (st: Stage) => String((st.s.db.prepare("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id <> ? ORDER BY v.id DESC LIMIT 1").get(st.funnel) as Obj | undefined)?.public_id);
+/** East's version B, as the A/B tab makes it: a running test with half of the visitors each. */
+export async function versionB(st: Stage) {
+  const b = await st.s.send("POST", `/variants/${st.version}/fork`, { arm: { share_bp: 5000, start: true } }) as Obj;
+  return String(b.public_id ?? b.variant?.public_id);
+}
+
+/** The funnel live at one.test with its lander as a pop-up (a page of the new engine shows the Headline only there), and what a visitor's first page says there. */
 export async function visitor(st: Stage) {
-  await st.s.send("PUT", `/variants/${st.version}`, { lander_enabled: true });
+  await st.s.send("PUT", `/variants/${st.version}`, { lander_enabled: true, lander_cta_json: { dynamic_popup: true } });
   st.s.db.prepare("UPDATE leadgen_quotes SET status = 'active' WHERE public_id = ?").run(st.quote);
   st.s.db.prepare("UPDATE leadgen_funnels SET status = 'active' WHERE public_id = ?").run(st.funnel);
   st.s.link("one", st.quote, "cover");

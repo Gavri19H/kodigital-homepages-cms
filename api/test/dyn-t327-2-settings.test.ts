@@ -1,7 +1,7 @@
 // T327.1 lines 3 and 4: a funnel's Settings and a version's theme in two windows. Written from the order, blind to the build.
 import { describe, it } from "vitest";
 import { withEvidence } from "./helpers/dyn-t228";
-import { LINE, LOST, PANEL, PIXEL, PIXEL2, REFUSED, ROWS, SAVE, TRIAL, between, book, get, kept, lineIn, look, open, openTheme, press, put, reload, row, says, visitor, win, type Row, type Stage, type Width, type Win } from "./helpers/dyn-t327-settings";
+import { LINE, LOST, PAIRS, PANEL, PIXEL, PIXEL2, REFUSED, ROWS, SAVE, TRIAL, between, book, copied, get, kept, lineIn, look, open, openTheme, press, put, reload, row, says, versionB, visitor, win, type Row, type Stage, type Width, type Win } from "./helpers/dyn-t327-settings";
 
 type Book = ReturnType<typeof book>;
 const HEAD = row("Headline"), SUB = row("Subheadline"), BOTS = row("Check for bots"), PIX = row("Facebook pixel ID");
@@ -44,7 +44,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
         const at = w.page.locator("#" + r.id), there = await at.count() === 1 && (r.name === "Picture" || await at.isVisible());
         b.say(`control ${r.name}`, there, "there", there ? "there" : "missing");
         const v = await values(w, r);
-        if (r.from === "" && v.from !== "" && r.at === "version") b.say(`another choice of ${r.name}`, v.to !== "", "one more", v.to);
+        if (r.from === "" && v.from !== "" && r.at === "version") r.name === "Base visual design" && v.to === "" ? b.notHere("Base visual design has one entry in its list, so no other can be saved") : b.say(`another choice of ${r.name}`, v.to !== "", "one more", v.to);
       }
       const feet = [await w.page.locator(SAVE).isVisible(), await w.page.locator(`${PANEL} [data-funnel-settings-close]`).isVisible()];
       b.say("Save and Cancel", feet.every(Boolean), [true, true], feet);
@@ -93,23 +93,27 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     });
   });
 
-  for (const [i, own] of ROWS.entries()) for (const moment of ["later", "in the same moment"] as const) {
-    const pair = ROWS[(i + 1) % ROWS.length]!; // the neighbour in the table
-    run("T327.1-4", `${own.name} and ${pair.name} in two windows, ${moment}`, width, async (st, b) => {
-      let there = await win(st), here = await win(st);
-      await seen(here, `pair-${i}-${moment === "later" ? "later" : "moment"}`, async () => {
-        const mine = await values(here, own), other = await values(there, pair);
-        if (mine.to === "" && mine.from === "" || other.to === "" && other.from === "") return b.notHere("this stage has no second choice for " + (mine.to === "" ? own.name : pair.name));
+  // Every pair both ways round: each of the two settings is once the older window's (or the held one). A pair that is right today stays.
+  for (const [i, own] of PAIRS.entries()) for (const moment of ["later", "in the same moment"] as const) {
+    const pair = PAIRS[(i + 1) % PAIRS.length]!; // the neighbour in the table
+    run("T327.1-4", `${own.name} and ${pair.name} in two windows, ${moment}`, width, async (first, b) => { for (const turn of [0, 1]) {
+      const st = turn ? await open(width) : first, says = `${moment}, ${(turn ? pair : own).name} last`;
+      try {
+      const there = await win(st), here = await win(st);
+      await seen(here, `pair-${i}-${moment === "later" ? "later" : "moment"}-${turn}`, async () => {
+        const mine = await values(here, turn ? pair : own), other = await values(there, turn ? own : pair);
+        if (mine.to === "" && mine.from === "" || other.to === "" && other.from === "") return b.notHere("this stage has no second choice for " + (mine.to === "" ? mine : other).name);
         await put(there.page, other, other.to); await put(here.page, mine, mine.to);
         if (moment === "later") { await press(there); await press(here); }
         else {
           const held = between(st, /\/(variants|funnels)\/[^/]+$/, () => press(there));
           await press(here);
-          b.say("set-up: held between its read and its write", held.held, true, held.held);
+          b.say(`${says}: set-up: held between its read and its write`, held.held, true, held.held);
         }
-        await bothOrLine(b, st, other, other.to, mine, mine.to, here, moment);
+        await bothOrLine(b, st, other, other.to, mine, mine.to, here, says);
       });
-    });
+      } finally { if (turn) await st.close(); }
+    } });
   }
   for (const swap of [false, true]) run("T327.1-4", `Headline and Subheadline in the same moment, ${swap ? "Subheadline" : "Headline"} held`, width, async (st, b) => {
     const there = await win(st), here = await win(st), [mine, other] = swap ? [SUB, HEAD] : [HEAD, SUB];
@@ -273,12 +277,13 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     const w = await win(st);
     await seen(w, "copy", async () => {
       await put(w.page, HEAD, "Here"); await put(w.page, SUB, "Under it"); await press(w);
-      const copy = await st.s.send("POST", `/funnels/${st.funnel}/duplicate`, {}) as Record<string, any>, arm = await st.s.send("POST", `/variants/${st.version}/fork`) as Record<string, any>;
-      const id = String(copy.variants?.[0]?.public_id ?? copy.funnel?.variants?.[0]?.public_id);
-      for (const [what, v] of [["copied funnel", id], ["A/B version", String(arm.public_id)]] as const) for (const [r, want] of [[HEAD, "Here"], [SUB, "Under it"]] as const)
+      await st.s.send("POST", `/funnels/${st.funnel}/duplicate`, {});
+      const id = copied(st), arm = await versionB(st);
+      for (const [what, v] of [["copied funnel", id], ["A/B version", arm]] as const) for (const [r, want] of [[HEAD, "Here"], [SUB, "Under it"]] as const)
         b.say(`${what} keeps ${r.name}`, kept(st, r, v) === want, want, kept(st, r, v));
-      await put(w.page, HEAD, "Later"); await press(w);
-      b.say("a later Save leaves the copy alone", kept(st, HEAD, id) === "Here", "Here", kept(st, HEAD, id));
+      await reload(w); await put(w.page, HEAD, "Later"); await press(w);
+      const three = [kept(st, HEAD), kept(st, HEAD, id), kept(st, HEAD, arm)];
+      b.say("a later Save changes its own version alone", JSON.stringify(three) === JSON.stringify(["Later", "Here", "Here"]), ["Later", "Here", "Here"], three);
     });
   });
 });
