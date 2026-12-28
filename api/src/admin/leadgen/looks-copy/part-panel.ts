@@ -360,7 +360,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             for (const [value, button] of buttons) if (button.getAttribute("aria-pressed") === "true") select.value = value;
           }
           // On the element the panel opens on, the choice places the part itself (layout.align). Any other element keeps its own.
-          if (entry === "part-car" || entry === "part-button" || data.role !== data.opens) return;
+          if (entry !== "part-card") return;
           select.addEventListener("change", (event: any) => {
             const button = buttons.get(select.value);
             if (!button && select.value) return; // Stretch is the look's own
