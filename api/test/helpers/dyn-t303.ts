@@ -43,12 +43,12 @@ const READ = `(() => { ${TOOLS}
   if (!save || !card || !test) throw new Error('no Save, Card or Test in sight: '+press.map(words).join(' | '));
   document.querySelectorAll('[data-t303],[data-t303n]').forEach(e=>{ e.removeAttribute('data-t303'); e.removeAttribute('data-t303n'); });
   const page=common(save,card), S=rect(save), row=common(card,test); let n=0;
-  const item=(e,top)=>{ const r=rect(e), s=css(e); e.setAttribute('data-t303n',++n); let pill=e; while (pill!==top && pill.parentElement!==top && clear(css(pill).backgroundColor)) pill=pill.parentElement; if (clear(css(pill).backgroundColor)) pill=e;
-    return { n, text:isDot(e)?'DOT':words(e), press:e.matches(PRESS), x:r.left, y:r.top, r:r.right, b:r.bottom, title:e.title||e.closest('[title]')?.title||'', color:s.color, bg:clear(css(pill).backgroundColor)?'':css(pill).backgroundColor, line:parseFloat(s.borderTopWidth)>0?s.borderTopColor:'', cut:e.scrollWidth>e.clientWidth+1 && s.display!=='inline', dots:s.textOverflow==='ellipsis', on:e.getAttribute('aria-selected')==='true' }; };
+  const item=(e,top)=>{ const r=rect(e), s=css(e); const k=+e.getAttribute('data-t303n')||++n; e.setAttribute('data-t303n',k); let pill=e; while (pill!==top && pill.parentElement!==top && clear(css(pill).backgroundColor)) pill=pill.parentElement; if (clear(css(pill).backgroundColor)) pill=e;
+    return { n:k, text:isDot(e)?'DOT':words(e), press:e.matches(PRESS), x:r.left, y:r.top, r:r.right, b:r.bottom, title:e.title||e.closest('[title]')?.title||'', color:s.color, bg:clear(css(pill).backgroundColor)?'':css(pill).backgroundColor, line:parseFloat(s.borderTopWidth)>0?s.borderTopColor:'', cut:e.scrollWidth>e.clientWidth+1 && s.display!=='inline', dots:s.textOverflow==='ellipsis', on:e.getAttribute('aria-selected')==='true' }; };
   let panel=null; const dup=named('Duplicate…')[0], del=named('Delete…')[0]; if (dup && del) { panel=common(dup,del); while (clear(css(panel).backgroundColor) && panel.parentElement!==document.body) panel=panel.parentElement; panel.dataset.t303='menu'; }
-  const inBand=e=>{ const r=rect(e), m=(r.top+r.bottom)/2; return m>S.top && m<S.bottom; }, line=[...new Set([...things(page),...all.filter(e=>page.contains(e)&&isDot(e))])].filter(e=>inBand(e) && !(panel&&panel.contains(e)) && !row.contains(e) && !e.closest('[role=alert],[role=status],.form-error'));
+  const inBand=e=>{ const r=rect(e), m=(r.top+r.bottom)/2; return m>S.top && m<S.bottom; }, line=[...new Set([...things(page),...all.filter(e=>page.contains(e)&&isDot(e))])].filter(e=>inBand(e) && !(panel&&panel.contains(e)) && !row.contains(e) && (isDot(e) || !e.closest('[role=alert],[role=status],.form-error')));
   const head=line.map(e=>item(e,page)).sort((a,b)=>a.x-b.x); let bar=save; while (bar!==page && !line.every(e=>bar.contains(e))) bar=bar.parentElement; if (bar!==page) bar.dataset.t303='head'; row.dataset.t303='tabs';
-  const tabs=press.filter(e=>row.contains(e) && e!==save && e!==opener && !(panel&&panel.contains(e))).map(e=>item(e,row));
+  const tabs=press.filter(e=>row.contains(e) && e!==save && e!==opener && !(panel&&panel.contains(e))).map(e=>item(e,row)).sort((a,b)=>a.x-b.x);
   const nav=named('Sections')[0]; if (!nav) throw new Error('no row of the LeadGen pages above'); const P=rect(page), strips=[];
   if (!panel) for (const at of [.6,.7]) { let run=0, tone=''; for (let y=Math.ceil(rect(nav).bottom)+1; y<S.top-1; y++) { const hit=document.elementsFromPoint(P.left+P.width*at,y).find(e=>!clear(css(e).backgroundColor)), c=hit?css(hit).backgroundColor:'';
     if (c && c!=='rgb(255, 255, 255)') { run++; tone=c; } } if (run>2) strips.push(run+' px of '+tone); }
@@ -56,8 +56,8 @@ const READ = `(() => { ${TOOLS}
   const G=panel&&rect(panel), wide=e=>{ const r=document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width; };
   return { head, tabs, strip:strips[0]||'', opener:opener?item(opener,page):null, menu:panel?things(panel).map(e=>item(e,panel)).sort((x,y)=>x.y-y.y):null,
     panel:panel?{x:G.left,y:G.top,r:G.right,b:G.bottom,words:Math.max(...things(panel).map(wide))}:null,
-    right:P.right-S.right, wide:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth), row:row.scrollWidth-row.clientWidth, win:[innerWidth,innerHeight], phone:!press.some(e=>words(e)==='Dashboard' && rect(e).right>10),
-    said:all.filter(e=>page.contains(e) && own(e) && (e.closest('[role=alert],[role=status]') || css(e).color==='rgb(192, 57, 43)') && !e.closest(PRESS)).map(words).filter(t=>t&&t!=='*'), under:under?words(under):'' }; })()`;
+    right:P.right-S.right, wide:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth), row:row.scrollWidth-row.clientWidth, win:[innerWidth,innerHeight], phone:innerWidth<=900,
+    said:all.filter(e=>page.contains(e) && own(e) && (e.closest('[role=alert],[role=status]') || css(e).color==='rgb(192, 57, 43)') && !e.closest(PRESS)).map(words).filter(t=>t&&t!=='*'&&t!=='Unsaved changes'), under:under?words(under):'' }; })()`;
 export const read = async (p: Page) => { await settle(p); return p.evaluate(READ) as Promise<Seen>; };
 export const at = (p: Page, it: Item) => p.locator(`[data-t303n="${it.n}"]`);
 const texts = (l: Item[]) => l.map(i => i.text);
@@ -114,7 +114,19 @@ export const opener = (p: Page) => p.locator("button:visible, summary:visible, [
 export const entry = (p: Page, name: string) => p.locator("[data-t303=menu] :is(button, a, [role=menuitem])").filter({ visible: true, hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
 export const tabAt = (p: Page, name: string) => p.locator("[data-t303=tabs] :is(button, a, [role=tab])").filter({ visible: true, hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
 export const saveAt = (p: Page) => p.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).first();
-export async function until(p: Page, good: (r: Seen) => boolean, ms = 4000): Promise<Seen> { let r = await read(p); for (const end = Date.now() + ms; !good(r) && Date.now() < end; r = await read(p)) await p.waitForTimeout(80); return r; }
+/** Reads until it is good or the time is over. While a Save runs the button may have other words: that reading is taken again. */
+export async function until(p: Page, good: (r: Seen) => boolean, ms = 4000): Promise<Seen> {
+  for (const end = Date.now() + ms;; await p.waitForTimeout(80)) { try { const r = await read(p); if (good(r) || Date.now() >= end) return r; } catch (e) { if (Date.now() >= end) throw e; } }
+}
+/** Presses a tab: the row is marked anew first, the pointer goes away after. */
+export async function pressTab(p: Page, name: string) { await read(p); await tabAt(p, name).click(); await p.mouse.move(1, 1); }
+/** Opens a tab from the open menu; the pointer goes away, so nothing under it looks chosen. */
+export async function pressEntry(p: Page, name: string) { await entry(p, name).click(); await p.mouse.move(1, 1); }
+/** The next write breaks on the wire and never arrives; the one after is an ordinary one again. The piece answers() cuts only the words of an answer 200: this page goes by its status. */
+export async function broken(p: Page, mine: (method: string, path: string) => boolean) {
+  const it = { on: true, cut: 0 }; await p.route(u => u.origin === EDITOR, async route => { const r = route.request();
+    if (!it.on || !mine(r.method(), new URL(r.url()).pathname)) return route.fallback(); it.on = false; it.cut++; await route.abort("failed"); }); return it;
+}
 export async function openMenu(p: Page, how: () => Promise<unknown> = () => opener(p).click()): Promise<Seen> { await how(); const r = await until(p, r => !!r.panel); if (!r.panel) throw new Error("the menu doesn't open"); await p.mouse.move(1, 1); return read(p); }
 export const closed = async (p: Page) => (await until(p, r => !r.panel, 2000)).panel ? ["the menu stays open"] : [];
 export async function closeMenu(p: Page) { await p.keyboard.press("Escape"); if ((await until(p, r => !r.panel, 1500)).panel) { await opener(p).evaluate((e: any) => e.click()); await until(p, r => !r.panel, 1500); } }
