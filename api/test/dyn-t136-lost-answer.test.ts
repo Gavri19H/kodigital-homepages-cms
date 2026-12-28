@@ -123,14 +123,12 @@ function good(w: Wire, i: number, keys?: string[]) {
   if (keys) same("PATCH " + i + " " + x.body, Object.keys(JSON.parse(x.body)).sort(), keys.sort());
   return x;
 }
-function replay(w: Wire, i: number, extra?: string[], conflict = false) {
-  const lost = good(w, i), again = w.patches[i + 1];
-  same("reads before replay " + N(w), w.reads, []);
-  same("PATCH count " + N(w), w.patches.length, i + (extra ? 3 : 2));
-  same("same request " + N(w), [again?.url.split("?")[0], again?.body, again?.match, again?.status], [lost.url.split("?")[0], lost.body, lost.match, conflict ? 412 : 200]);
-  if (!conflict) good(w, i + 1);
+function replay(w: Wire, i: number, extra?: string[]) {
+  const lost = good(w, i);
+  same("one section read after loss " + N(w), w.reads.map(path => path.split("?")[0]), [lost.url.split("?")[0]]);
+  same("PATCH count " + N(w), w.patches.length, i + (extra ? 2 : 1));
   if (extra) {
-    same("If-Match of follow-up " + N(w), good(w, i + 2, extra).match, again!.tag);
+    same("If-Match of follow-up " + N(w), good(w, i + 1, extra).match, lost.tag);
     same("no conflict while working alone", w.feedback.filter(t => t.includes(LINE)), []);
   }
 }
@@ -570,6 +568,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await lost(l, { name: "Pond" }, nameOnly);
     await name(p).fill("Brook");
     checkStore(l, { name: "Pond" });
+    same("no read before retry", w.reads, []);
     await save(p);
     await line(p, SAVED);
     replay(w, 0, nameOnly);
@@ -587,6 +586,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await other(l, o => map(o, "State", "Alpha", "city"), stored);
     await map(p, "Travel", "Beta", "travel");
     checkStore(l, stored);
+    same("no read before retry", w.reads, []);
     for (let n = 0; n < 2; n++) {
       await save(p);
       await conflict(l, stored);
@@ -599,11 +599,26 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await name(p).fill(v.name);
     await lost(l, v, nameOnly);
     await other(l, o => answer(o, "Car", "Bus"), stored);
-    await hold(l, async () => {
+    same("no read before retry", w.reads, []);
+    const h = gate();
+    await p.route(url => url.pathname === API + "/sections/" + l.id, async route => {
+      const req = route.request();
+      if (req.method() !== "GET" || h.reached) return route.fallback();
+      const url = new URL(req.url()), path = url.pathname + url.search;
+      w.reads.push(path);
+      const res = await l.s.ask(path, { method: "GET", headers: await req.allHeaders() });
+      h.reached = true;
+      await h.wait;
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    });
+    try {
+      await save(p);
+      await until("section read answered", async () => h.reached, reached => reached);
+      same("no write during read", w.patches.length, 1);
       checkStore(l, stored);
       await answer(p, "Train", "Tram");
       same("typed before release", await answerBox(p, 1).inputValue(), "Tram");
-    });
+    } finally { h.release() }
     for (let n = 0; n < 2; n++) {
       if (n) await save(p);
       await conflict(l, stored);
@@ -631,6 +646,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     same("second If-Match", w.patches[1]!.match, w.patches[0]!.tag);
     await name(p).fill("River");
     checkStore(l, { name: "Brook" });
+    same("no read before retry", w.reads, []);
     await save(p);
     await line(p, SAVED);
     replay(w, 1, nameOnly);
@@ -644,20 +660,22 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await lost(l, v);
     await map(p, "Travel", "Beta", "travel");
     checkStore(l, v);
+    same("no read before retry", w.reads, []);
     await save(p);
     await line(p, SAVED);
     replay(w, 0, ["answer_maps", "selected_offers"]);
     checkStore(l, { ...v, beta: true });
     await mappedTravel(p);
   });
-  row("T136.1 row 6 a competing name returns 412", async l => {
+  row("T136.1 row 6 a competing name conflicts on read", async l => {
     const { p, w } = l;
     await name(p).fill("Pond");
     await lost(l, { name: "Pond" }, nameOnly);
     await other(l, o => name(o).fill("Creek").then(() => { }), { name: "Creek" });
+    same("no read before retry", w.reads, []);
     await save(p);
     await conflict(l, { name: "Creek" });
-    replay(w, 0, undefined, true);
+    replay(w, 0);
     same("own name", await name(p).inputValue(), "Pond");
     await design(p, "save-bar-conflict");
   });

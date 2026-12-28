@@ -1955,16 +1955,19 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     same([stored(p).content.components[0].props.dyn?.spacing,shown.props.dyn.spacing.space_above_below],[undefined,"m"],"Medium rebuilt from the look")
   }
   const writes:Obj[]=[], statuses:number[]=[]
+  let reads=0
   let release!:()=>void
   const gate=new Promise<void>(resolve=>{release=resolve})
   await p.route(url=>url.pathname===path,async route=>{
     const req=route.request()
-    if(req.method()!=="PATCH")return route.fallback()
-    writes.push(req.postDataJSON())
-    if(writes.length>2)return route.fallback()
-    const result=await s.ask(path+new URL(req.url()).search,{method:"PATCH",headers:req.headers(),body:req.postData()})
+    const method=req.method()
+    if(method==="PATCH"){
+      writes.push(req.postDataJSON())
+      if(writes.length>1)return route.fallback()
+    }else if(method!=="GET"||++reads>1)return route.fallback()
+    const result=await s.ask(path+new URL(req.url()).search,{method,headers:req.headers(),body:req.postData()})
     statuses.push(result.status)
-    if(writes.length===1)return route.abort("failed")
+    if(method==="PATCH")return route.abort("failed")
     await gate
     await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body:await result.text()})
   })
@@ -1978,15 +1981,16 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     if(lateEdit)await otherWrite()
     else await name.fill(next)
     const before=stored(p)
+    same(reads,0,"no read before retry")
     await press()
     await expect.poll(()=>statuses.length).toBe(2)
-    same(statuses,[200,200],"confirmed resend")
-    same(writes,[{section_name:first},{section_name:first}],"only the name was sent")
+    same(statuses,[200,200],"name stored and read back")
+    same(writes,[{section_name:first}],"only the name was sent")
     if(!lateEdit){
       const loaded=p.waitForEvent("load")
       release()
       await loaded
-      same(writes[2],{section_name:next},"next name follows the confirmed resend")
+      same([reads,writes],[1,[{section_name:first},{section_name:next}]],"next name follows one read")
       same(stored(p),{...before,section_name:next},"Medium kept")
       return
     }
@@ -1998,7 +2002,7 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     await save.click()
     await line.waitFor()
     await retained()
-    same([writes.length,stored(p)],[2,before],"further Save refused without overwriting the other label")
+    same([reads,writes.length,stored(p)],[1,1,before],"further Save refused without overwriting the other label")
   }finally{release()}
 }
 
