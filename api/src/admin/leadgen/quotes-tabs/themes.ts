@@ -1691,12 +1691,12 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
           // — no PUT, stored theme untouched (see the shared snippet).
           return presetRecordOrAbort(current.theme_id).then(function (rec) {
             var drops = presetCopyDrops(rec);
-            if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"}; }
+            if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "ownOverPreset(rec, getRes.body.own, inlineThemeFromPreset)" : "rec"}; }
             ${v2 ? "asked = drops.join();\n            " : ""}ownsThemeCopy = true;
             themeCopyBusy = true;
             return askThemeCopy(drops).then(function (ok) {
               if (!ok) { throw themeCopyCancelled(); }
-              return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"};
+              return ${v2 ? "ownOverPreset(rec, getRes.body.own, inlineThemeFromPreset)" : "rec"};
             });
           })${v2 ? "" : ".then(inlineThemeFromPreset)"};
         }
@@ -1728,7 +1728,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
           method: 'PUT', credentials: 'same-origin',
           headers: ${v2 ? "Object.assign({ 'content-type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1' }, stored ? { 'If-Match': stored } : {})" : "{ 'content-type': 'application/json', 'Accept': 'application/json' }"},
           body: JSON.stringify({ theme_json: merged })
-        }).then(function (r2) { ${v2 ? "if (r2.status === 412 && ++tries < 5) { return write(); } " : ""}return r2.json().then(function (j2) { return { ok: r2.ok, body: j2${v2 ? ", stale: r2.status === 412" : ""} }; }); });
+        }).then(function (r2) { ${v2 ? "if (r2.status === 412 && ++tries < 5) { return write(); } " : ""}return r2.json().then(function (j2) { return { ok: r2.ok, body: j2${v2 ? ", stale: r2.status === 412, unsure: r2.status >= 500" : ""} }; }); });
       })${v2 ? "; }\n      return write()" : ""}
       .then(function (res) {
         releaseThemeCopy();
@@ -1740,7 +1740,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
             railDraftTheme = previousDraft;
             refreshCanvas();
           }
-          setNotice(${v2 ? `res.stale ? '${CHANGED_ELSEWHERE}' : ` : ""}saveRejectionText(res.body));
+          setNotice(${v2 ? `res.stale ? '${CHANGED_ELSEWHERE}' : res.unsure ? 'Save not confirmed. Try again.' : ` : ""}saveRejectionText(res.body));
           return;
         }
         ${v2 ? "if (editNo === taken) { setStatus(''); }" : "setStatus('');"}
@@ -1770,7 +1770,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
         // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
         // untouched, so say exactly that instead of the generic network line.
-        var msg = ${v2 ? `(err && err.message === '${SAVE_TIMEOUT}') ? err.message : ` : ""}(err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.${v2 ? " Press Save to try again." : ""}';
+        var msg = ${v2 ? `(err && err.message === '${SAVE_TIMEOUT}') ? 'Save not confirmed. Try again.' : ` : ""}(err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.${v2 ? " Press Save to try again." : ""}';
         setNotice(msg);
         // P8-1 J1 (F-1/F-7): a REFUSED edit is page-level news. The rail's
         // status line lives at the top of the canvas column, which was

@@ -2096,7 +2096,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      saveRunning = true; sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
+      allStored = false; saveRunning = true; sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
       pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
       sentVariant = deepClone(collectPayload());
@@ -2111,7 +2111,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         ? putFrame(funnelBase, putJson)
         : Promise.resolve({ ok: true, body: null });`}
       step1.then(function (res1) {
-        if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
+        if (!res1.ok) { ${inspectorHost ? `if (res1.status === 412) { throw new Error('${CHANGED_ELSEWHERE}'); } ` : ""}throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
@@ -2143,7 +2143,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (res3.body !== null) { ${inspectorHost ? `late = changedSince(sentVariant, collectPayload());
           overridesDirty = late.indexOf('frame_overrides_json') !== -1;
           variantDirty = late.length > (overridesDirty ? 1 : 0); page.versionStored(); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
-        dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
+        ${inspectorHost ? "allStored = true;\n        " : ""}dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
         // preflight verdict — refresh the panel + the head publish chip. A
@@ -2154,7 +2154,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       }).catch(function (err) {
         saveBtn.disabled = false;
         showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
-      })${inspectorHost ? ".then(function () { saveRunning = false; if (!byId('lg-quote-ok').hidden) { showStored(); } })" : ""};
+      })${inspectorHost ? ".then(function () { saveRunning = false; if (allStored) { showStored(); } })" : ""};
     });
   }
 
@@ -2298,7 +2298,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
   }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
   var renewFrame = false, unansweredFrame;
-  function putFrame(funnelBase, put) {
+  function putFrame(funnelBase, put${inspectorHost ? ", again" : ""}) {
     var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
     var waiting = root.pendingTheme && root.pendingTheme(target);
     if (waiting) return waiting.then(function () {
@@ -2344,11 +2344,12 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         acceptPageFrame(target, fresh);
         if (reverted.length) populateAllControls();
         if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
-        if (recovered) return putFrame(funnelBase, put);
+        ${inspectorHost ? `// Nothing of this window's was touched there (a theme beside it, another setting): sent once more on the fresh reading.
+        if (recovered || !again) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
         return res;
       }, function (${inspectorHost ? "error" : ""}) { ${inspectorHost ? `if (error && error.message === '${SAVE_TIMEOUT}') throw error; ` : ""}return res; });
     }, function (error) {
-      if (opened === frameState && !error.status) unansweredFrame = sent;
+      if (opened === frameState && ${inspectorHost ? "!(error.status < 500)" : "!error.status"}) unansweredFrame = sent;
       throw error;
     });
   }
@@ -5778,6 +5779,8 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
   ${REFUSAL_SNIPPET}
   var refusedTheme = '';
+  var allStored = false; // every step of the last Save on top was answered with yes, whatever its line says
+  var showLater = false; // what is stored is shown once the field being typed in is left
   var typedIn = null; // a field with text its own change event has not taken yet
   var boxTyped = null; // a window of Connectors with something typed in it
   // What the running save sent, each setting with its value.
@@ -5862,7 +5865,8 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     function other(a, b) { return JSON.stringify(a || {}) !== JSON.stringify(b || {}); }
     inspector.enqueue(function () {
       return Promise.all([read('frame'), read('theme')]).then(function (stored) {
-        if (target !== saveTargetFunnelPublicId() || typedIn) { return; }
+        if (target !== saveTargetFunnelPublicId()) { return; }
+        if (typedIn) { showLater = true; return; }
         if (other(stored[0].frame_config, frameState.frame_config)) {
           acceptPageFrame(target, stored[0]);
           if (root.refreshPageFrame) { root.refreshPageFrame(target, stored[0].frame_config); }
@@ -5907,18 +5911,38 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     }, []) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
     return panelRows.filter(function (row) { return row.unsaved(drafts); });
   }
-  function panelsText(rows) {
+  function panelsText(rows, after) {
     var saving = rows.filter(function (row) { return row.saving(); }), open = rows.filter(function (row) { return saving.indexOf(row) === -1; });
-    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '.' + ' They have a Save of their own.' : '') +
+    var names = open.map(function (row) { return row.name; }).join(', ');
+    return (open.length && (after || open.length > 1) ? ' Unsaved: ' + names + '.' : open.length ? ' Unsaved changes in ' + names + '.' + ' They have a Save of their own.' : '') +
       saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
   }
   // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.
-  var panelsSaid = null;
+  var panelsSaid = null, barSaid = null;
+  var REFUSED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.';
+  // Everything the page's Save stores, as it stands now.
+  function barValues() {
+    var inspector = window.__LG_INSPECTOR__, drafts = [];
+    try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return [change.owner, change.record]; }) : []; } catch (error) { /* half filled */ }
+    return JSON.stringify([dirtyFrame(), dirtyTheme(), collectPayload(), drafts]);
+  }
+  // A refusal goes with the next change of any of them; the places named behind it stay.
+  function barGone() {
+    var line = byId('lg-quote-error');
+    if (!barSaid || saveRunning) return;
+    if (!line || line.hidden || line.textContent !== barSaid.text) { barSaid = null; return; }
+    if (barValues() === barSaid.values) return;
+    barSaid = null;
+    if (panelsSaid) panelsSaid.before = '';
+    else line.hidden = true;
+  }
+  ['input', 'change', 'click'].forEach(function (kind) { document.addEventListener(kind, function () { if (barSaid) window.setTimeout(window.__lgPanelsSaid, 0); }); });
   window.__lgPanelsSaid = function () {
     var line = byId('lg-quote-error');
+    barGone();
     if (!panelsSaid || !line || line.hidden || line.textContent !== panelsSaid.text) { panelsSaid = null; return; }
     var open = openPanels(), rows = panelsSaid.rows.filter(function (row) { return open.indexOf(row) !== -1; });
-    var text = (panelsSaid.before + panelsText(rows)).trim();
+    var text = (panelsSaid.before + panelsText(rows, panelsSaid.before)).trim();
     if (text === panelsSaid.text) return;
     panelsSaid = { before: panelsSaid.before, rows: rows, text: text };
     line.textContent = text;
@@ -5928,7 +5952,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:flow'];
-    var labels = { frame: 'Page frame', 'quote-area:progress': 'Progress', theme: 'Theme', 'funnel-theme': 'Funnel theme',
+    var labels = { frame: tabName('templates'), 'quote-area:progress': 'Progress', theme: tabName('themes'), 'funnel-theme': tabName('themes'),
       'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name' };
     var failed = [];
     var themeConflict = '';
@@ -5943,8 +5967,8 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       return inspector && inspector.unread ? inspector.unread().filter(function (item) { return except.indexOf(item.owner) === -1; }) : [];
     }
     function notice(id, text) {
-      // A lost connection, in the browsers' own words.
-      text = text.replace(/Failed to fetch|Load failed|NetworkError when attempting to fetch resource[.]?/g, '${SAVE_TIMEOUT}');
+      // A lost connection, in the browsers' own words or ours.
+      if (/Failed to fetch|Load failed|NetworkError when attempting to fetch/.test(text) || text === '${SAVE_TIMEOUT}') text = UNSURE;
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
@@ -5961,11 +5985,13 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           var name = labels[change.owner] || 'Settings';
           if (names.indexOf(name) === -1) names.push(name);
         });
-        if (frameDirty) names.push('Templates layout');
-        if (themeDirty) names.push('Templates theme');
-        if (variantDirty || overridesDirty) names.push('Variant');
+        var named = function (name) { if (names.indexOf(name) === -1) names.push(name); };
+        var groups = overridesDirty ? changedSince(storedOverrides, workingOverrides).concat(Object.keys(storedOverrides).filter(function (group) { return !(group in workingOverrides); })) : [];
+        if (frameDirty || groups.some(function (group) { return group !== 'theme'; })) named(tabName('templates'));
+        if (themeDirty || groups.indexOf('theme') !== -1) named(tabName('themes'));
+        if (variantDirty) named('Settings');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length && text !== refusedTheme && text !== refusedPlace) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED && text !== UNSURE) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // These stand beside their fields under Name (board-ab-editor.ts).
       ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });
@@ -5974,7 +6000,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       var open = text === refusedTheme ? [] : openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
       if (open.length) {
         id = 'lg-quote-error';
-        text = (before + panelsText(open)).trim();
+        text = (before + panelsText(open, before)).trim();
       }
       panelsSaid = open.length ? { before: before, rows: open, text: text } : null;
       if (id === 'lg-quote-ok' && window.__lgPagesUnsaved && window.__lgPagesUnsaved()) {
@@ -5982,6 +6008,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         if (!text) return;
       }
       showMsg(id, text);
+      barSaid = before === REFUSED || before === refusedPlace && refusedPlace ? { text: text, values: barValues() } : null;
     }
     function checkTarget() {
       if (funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
@@ -6027,20 +6054,19 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           if (reply.status === 412 && headers) return { ok: false, status: 412, body: saved };
           if (!reply.ok) {
             if (/\\/theme$/.test(url)) {
-              refusedTheme = refusalText(saved) || (reply.status < 500 && saved && saved.error) || 'Not saved. Try again.';
-              var refusal = new Error(refusedTheme);
+              refusedTheme = reply.status < 500 ? refusalText(saved) || REFUSED : '';
+              var refusal = new Error(refusedTheme || UNSURE);
               refusal.status = reply.status;
               throw refusal;
             }
-            var place = /\\/frame$/.test(url) && root.elementRefused ? root.elementRefused(saved) : '';
+            var place = reply.status < 500 && /\\/frame$/.test(url) && root.elementRefused ? root.elementRefused(saved) : '';
             if (place) {
               refusedPlace = place;
               var unsaved = new Error(place);
               unsaved.status = reply.status;
               throw unsaved;
             }
-            var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
-            var error = new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
+            var error = new Error(reply.status < 500 ? REFUSED : UNSURE);
             error.status = reply.status;
             throw error;
           }
@@ -6164,21 +6190,31 @@ ${inspectorHost ? `    typedIn = el;
 ` : ""}    markDirty();
   }
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
-  root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
-${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
+  root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedOut();" : ""} });
+${inspectorHost ? `  function typedOut() {
+    typedIn = null;
+    if (showLater) { showLater = false; showStored(); }
+  }
+  root.addEventListener('focusout', typedOut);
 ` : ""}  ${inspectorHost ? `// Whether anything here is unsaved: the question before leaving and the dot behind the name both ask this.
   function anythingUnsaved() {
     return (window.__lgPagesUnsaved && window.__lgPagesUnsaved()) || saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty || openPanels().length > 0;
   }
   window.__lgUnsaved = anythingUnsaved;
   // Another funnel picked while something is unsaved (Themes, Templates). Leaving loads the page anew on that funnel: nothing of here goes along.
+  // One question is enough: while the page goes, no other part of it asks again (first at the window, so before all of them).
+  // Until it is gone nothing on it can be pressed: what stands here belongs to the funnel before.
   var leaving = false;
+  window.addEventListener('beforeunload', function (e) { if (leaving) { e.stopImmediatePropagation(); } }, true);
   window.__lgLeaveFor = function (funnel) {
     (${confirmEs5})({ title: 'Leave without saving?', body: 'Your changes here are not saved.', confirm: 'Leave', cancel: 'Stay' }).then(function (yes) {
       if (!yes) { return; }
-      leaving = true;
+      var before = lgHashParam('funnel');
+      leaving = document.body.inert = true;
       lgSetHashParam('funnel', funnel);
       window.location.reload();
+      // Still here (the loading was stopped, or no answer): the funnel this page was drawn for, and its question, again.
+      window.setTimeout(function () { leaving = document.body.inert = false; lgSetHashParam('funnel', before); }, 20000);
     });
   };
   ` : ""}window.addEventListener('beforeunload', function (e) {${inspectorHost ? "" : `
