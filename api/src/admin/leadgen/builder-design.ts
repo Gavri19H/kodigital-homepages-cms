@@ -624,7 +624,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
 /* 'Save allocations' says its line with the shares. */
-[data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
+[data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:-2px 0 0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
 @media (max-width:560px){[data-builder] #lg-quote-editor [data-ab-shares-line]{order:0}}
 [data-builder] #lg-quote-editor [data-ab-shares-line][data-good]{color:#1F8A5B!important}
 [data-builder] #lg-quote-editor>#lg-quote-ok .btn{padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}

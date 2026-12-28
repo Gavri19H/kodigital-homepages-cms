@@ -3169,10 +3169,10 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
         .then(function (res) {
           shareSave.disabled = false;
           if (res.ok) { dirty = false; window.location.reload(); return; }
-          showMsg('lg-s-msg', errorText(res.body, 'Save failed.'), false);
+          showMsg('lg-s-msg', errorText(res.body, 'Save failed.'), false);${builder ? "\n          focusBack(shareSave, 0);" : ""}
         }, function () {
           shareSave.disabled = false;
-          showMsg('lg-s-msg', 'Save failed. Check your connection and try again.', false);
+          showMsg('lg-s-msg', 'Save failed. Check your connection and try again.', false);${builder ? "\n          focusBack(shareSave, 0);" : ""}
         });
     });
   }
@@ -3215,10 +3215,10 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
     bkSend(method, path, body).then(function (res) {
       if (res.ok) { goToBuckets(); return; }
       if (btn) { btn.disabled = false; }
-      bkListMsg(errorText(res.body, failText));
+      bkListMsg(errorText(res.body, failText));${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
       if (btn) { btn.disabled = false; }
-      bkListMsg(failText);
+      bkListMsg(failText);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     });
   }
 
