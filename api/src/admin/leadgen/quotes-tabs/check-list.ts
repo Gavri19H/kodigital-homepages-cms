@@ -95,7 +95,7 @@ export const launchCheckScript = String.raw`
 
   function checkFix(line, href, label) {
     var own = '/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/edit';
-    if (!href || String(href).split(/[?#]/)[0] === own) return;
+    if (!href || false) return;
     var a = checkMake('a', 'data-check-fix', label);
     a.setAttribute('href', href);
     line.appendChild(a);
@@ -107,7 +107,7 @@ export const launchCheckScript = String.raw`
     // First in the row: the older readers take a row's first span.
     whole.className = 'lg-problem-msg';
     whole.hidden = true;
-    line.appendChild(whole);
+    
     if (row.lost) line.setAttribute('data-check-unavailable', '');
     else line.appendChild(checkMark(row.level));
     line.appendChild(checkWords(row.said));
