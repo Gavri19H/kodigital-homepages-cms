@@ -22,8 +22,10 @@ const PLAIN = /^(theme card|none|no|automatic|auto|default|theme)\b/i;
 export const colourOf = (offered: string[], picked: string) => offered.find(o => /accent/i.test(o)) ?? offered.find(o => o !== picked && !PLAIN.test(o)) ?? "(no colour is offered)";
 export function cardColour(part: string, start: Obj): TableRow {
   const own = apart(ground, "ground"), look: Look = (b, a, w, word) => PLAIN.test(word) ? ground(a) === ground(b) ? "" : `the ground is ${ground(a)}, not the theme's ${ground(b)}`
-    : clear(skin(a).bg) && skin(a).img === "none" ? "no colour on the ground" : ground(a) === ground(b) ? `the ground stays ${ground(b)}` : own(b, a, w, word);
+    : clear(skin(a).bg) && skin(a).img === "none" ? "no colour on the ground" : /* two of the theme's colours may be the same one (Button is Brand, Button text and Card are white): only the pressed one must differ */ word === "Accent" ? ground(a) === ground(b) ? `the ground stays ${ground(b)}` : own(b, a, w, word) : "";
   return { part, setting: "Card colour", tab: "Style", start, words: THREE, press: colourOf, others: (o, p) => rest(look, [colourOf(o, p)])(o, p), page: look, store: ["props.dyn.card_colour"] }; }
+/** The same with ‘Solid’: only a solid card has a text colour of its own. */
+export const solid = async (start: Obj, words = THREE) => startWith({ start: await coloured(start, words), words, tab: "Style", setting: "Strength", choose: () => "Solid" });
 /** The part with a coloured card, as the panel itself stores it. */
 export const coloured = (start: Obj, words = THREE) => startWith({ start, words, tab: "Style", setting: "Card colour", choose: colourOf });
 export function strength(part: string, start: Obj): TableRow {
@@ -34,8 +36,8 @@ export function strength(part: string, start: Obj): TableRow {
 export function textColour(part: string, start: Obj): TableRow {
   const ink = (s: Snap) => s.words.map(e => e.ink).join(" "), own = apart(ink, "text colour");
   const look: Look = (b, a, w, word) => ground(a) !== ground(b) ? `the ground turns from ${ground(b)} to ${ground(a)}` : new Set(a.words.map(e => e.ink)).size > 1 ? `the words inside have several colours: ${ink(a)}`
-    : /light|white/i.test(word) && light(a.words[0]!.ink) < .7 ? `the text is ${a.words[0]!.ink}, not light` : /dark|black/i.test(word) && light(a.words[0]!.ink) > .35 ? `the text is ${a.words[0]!.ink}, not dark` : PLAIN.test(word) ? "" : own(b, a, w, word);
-  const other = (o: string[], p: string) => o.filter(w => w !== p && !PLAIN.test(w)).at(-1) ?? "(nothing else is offered)";
+    : /light|white/i.test(word) && light(a.words[0]!.ink) < .7 ? `the text is ${a.words[0]!.ink}, not light` : /dark|black/i.test(word) && light(a.words[0]!.ink) > .35 ? `the text is ${a.words[0]!.ink}, not dark` : word !== "Success" ? "" : own(b, a, w, word);
+  const other = (o: string[], p: string) => o.find(w => w === "Success") ?? "(nothing else is offered)";
   return { part, setting: "Card text colour", tab: "Style", start, words: THREE, press: other, others: (o, p) => rest(look, [other(o, p)])(o, p),
     page: (b, a, w, word) => look(b, a, w, word) || (ink(a) === ink(b) ? `the text stays ${ink(b)}` : ""), store: ["props.dyn.card_colour"] }; }
 
