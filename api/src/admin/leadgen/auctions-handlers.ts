@@ -18,7 +18,7 @@
 // carrier_match_json / field_map_json reuse the Stage-A `LeadgenCarrierMatch`
 // (auction-rules.ts) / `LeadgenBannerFieldMap` (banner-default/styles.ts).
 
-import { bannerTag, offersTag, rowUnchanged, ruleTag, settingsTag, takeSettings, unchanged, withTag } from "./auction-tags";
+import { bannerTag, offersTag, rowUnchanged, ruleTag, sentRule, settingsTag, takeSent, takeSettings, unchanged, withTag } from "./auction-tags";
 import { sampleAnswerComputed, sampleAnswerComputedByOffer, sampleVehicleAnswers } from "../../leadgen/sample-computed";
 import { mintPublicId } from "../../leadgen/ids";
 import { capExceeded, effectiveCountBy, readCapStatus, type LeadgenCapOffer } from "../../leadgen/caps";
@@ -2169,7 +2169,7 @@ export const patchAuctionRuleHandler = withTag(async (c, held) => {
   if (held && shown) {
     const stored = existingRow as unknown as Record<string, unknown>;
     const same = Object.entries(value).every(([key, v]) => !(key in stored) || (stored[key] ?? null) === (v ?? null));
-    const done = held.answer(same, shown, { ...auctionRuleRowToApi(existingRow), warnings: [] });
+    const done = held.answer(same, takeSent(held.tag, shown, sentRule(body, value)), { ...auctionRuleRowToApi(existingRow), warnings: [] });
     if (done) return done;
   }
   const shareError =

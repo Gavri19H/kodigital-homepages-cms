@@ -40,9 +40,42 @@ export function offersTag(offers: readonly TaggedOffer[]): Promise<string> {
     .map(o => [o.offer_placement_id, o.static_order ?? null, o.static_bid_override ?? null, o.enabled ? 1 : 0] as const)
     .sort((a, b) => a[0] - b[0]));
 }
-export const ruleTag = (rule: LeadgenAuctionRuleApi): Promise<string> => recordTag(rule);
+
+// A rule and a bucket are refused as a whole, but a Save may send only some of their fields (a switch, a share's settings).
+// So their tag names a part for each field.
+async function namedTag(values: Record<string, unknown>): Promise<string> {
+  const parts = await Promise.all(Object.entries(values).map(async ([key, value]) => `${key}:${(await sha256Hex(JSON.stringify(value ?? null))).slice(0, 16)}`));
+  return `"p-${parts.join(".")}"`;
+}
+export function ruleTag(rule: LeadgenAuctionRuleApi): Promise<string> {
+  const { conditions_hash: _, ...values } = rule;
+  return namedTag(values);
+}
 export const bucketTag = (b: AuctionBucketApi): Promise<string> =>
-  recordTag([b.name, b.conditions_json, b.enabled, b.shares.map(s => [s.public_id, s.name, s.share_pct, s.settings])]);
+  namedTag({
+    name: b.name, conditions: b.conditions_json, enabled: b.enabled, shares: b.shares.map(s => [s.public_id, s.name, s.share_pct]),
+    ...Object.fromEntries(b.shares.map(s => [s.public_id, s.settings])),
+  });
+
+// After 'stored already' a window holds only what it sent as stored now: another window's change of any other field stays foreign to it.
+export function takeSent(held: string, from: string, sent: ReadonlySet<string>): string {
+  const split = (tag: string) => tag.replace(/^(?:W\/)?"p-|"$/g, "").split(".").map(part => part.split(":") as [string, string]);
+  const shown = new Map(split(held));
+  return `"p-${split(from).map(([key, hash]) => `${key}:${sent.has(key) ? hash : shown.get(key) ?? ""}`).join(".")}"`;
+}
+
+const RULE_FIELDS: Record<string, string> = { conditions: "conditions_json", carrier_match: "carrier_match_json", tier_offer_ids: "tiers" };
+export function sentRule(body: Record<string, unknown>, rule: { rule_level: string; action: string }): Set<string> {
+  const sent = new Set(Object.keys(body).filter(key => body[key] !== undefined).map(key => RULE_FIELDS[key] ?? key));
+  if (!sent.has("rule_level") || !sent.has("action")) return sent;
+  // The level and the action empty the fields they have no use for.
+  const waterfall = rule.action === "waterfall";
+  const tier = rule.rule_level === "tier";
+  if (waterfall || tier) sent.add("target_offer_id"); else sent.add("tiers");
+  if (waterfall) sent.add("strictly_override");
+  if (rule.rule_level !== "carrier") sent.add("carrier_match_json");
+  return sent;
+}
 export const bucketOrderTag = (buckets: ReadonlyArray<{ public_id: string }>): Promise<string> => recordTag(buckets.map(b => b.public_id));
 export const bannerTag = (b: { mode: unknown; field_map_json: unknown; banner_config_json: unknown }): Promise<string> =>
   recordTag([b.mode, b.field_map_json, b.banner_config_json]);
