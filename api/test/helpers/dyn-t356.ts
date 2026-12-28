@@ -534,11 +534,15 @@ export async function buttonLook(items:Locator,what:string,r:Report){
   await toTop(items.first());
   await shot(items.first(),what);
   const read=async()=>{
-    const wrong=await items.evaluateAll((es:any[])=>es.map(e=>{
+    const wrong=await items.evaluateAll((es:any[],field:boolean)=>es.map(e=>{
       const c=e.ownerDocument.defaultView.getComputedStyle(e);
-      return {name:e.innerText||e.title,font:c.fontFamily.split(",")[0],size:c.fontSize,weight:c.fontWeight,
+      const sign=field&&/^[⧉↑↓✕]$/.test(e.innerText.trim());
+      const side=parseFloat(c.paddingLeft);
+      const paddingOK=sign?c.paddingTop==="5px"&&c.paddingBottom==="5px"&&
+        c.paddingLeft===c.paddingRight&&side>=5&&side<=12:c.padding==="5px 12px";
+      return {paddingOK,name:e.innerText||e.title,font:c.fontFamily.split(",")[0],size:c.fontSize,weight:c.fontWeight,
         corner:c.borderRadius,inside:c.padding};
-    }).filter(x=>!/^["']?Inter["']?$/.test(x.font)||x.size!=="11.5px"||x.weight!=="600"||x.corner!=="7px"||x.inside!=="5px 12px"));
+    }).filter(x=>!/^["']?Inter["']?$/.test(x.font)||x.size!=="11.5px"||x.weight!=="600"||x.corner!=="7px"||!x.paddingOK),what==="field-buttons");
     return wrong.length?N(wrong):"";
   };
   await prove(items.first(),"Look",what,read,{"font-size":"19px","border-radius":"19px",padding:"1px"},r);

@@ -145,25 +145,183 @@ for(const width of widths)describe(width+"px",()=>{
       const items=visible(group,"button,a,[role=button]");
       fix.check(await items.count()>1,what,await root.innerText());
       await fix.toTop(group);await fix.shot(group,what);
-      const read=async()=>{
-        const places=await items.evaluateAll((es:any[])=>es.map(e=>{
-          const b=e.getBoundingClientRect();
-          return {name:e.innerText,x:b.left,y:b.top+b.height/2,w:b.width};
-        }));
-        const rows:typeof places[]=[];
-        for(const b of places){
-          const row=rows.find(row=>Math.abs(row[0]!.y-b.y)<1);
-          if(row)row.push(b);else rows.push([b]);
-        }
-        const first=rows[0]!;
-        const even=rows.length===1||first.length>=2&&rows.every(row=>row.length===first.length&&
-          row.every((b,i)=>Math.abs(b.x-first[i]!.x)<1&&Math.abs(b.w-first[i]!.w)<1));
-        const cut=(await words(group)).filter(w=>w.clipped||w.lines!==1);
-        return even&&!cut.length?"":JSON.stringify({rows,cut});
-      };
+      const read=()=>actionRows(group,items,true);
       await fix.prove(items.last(),"Phone and computer",what,read,{position:"relative",top:"75px"},r);
     }
   });
 });
 
 import * as fix from "./helpers/dyn-t356";
+
+import type { Locator } from "playwright";
+
+async function actionRows(group:Locator,items:Locator,checkSpacing:boolean){
+  const places=await items.evaluateAll((es:any[])=>es.map(e=>{
+    const b=e.getBoundingClientRect();
+    const spacing=e.ownerDocument.defaultView.getComputedStyle(e).letterSpacing;
+    return {name:e.innerText,spacing,x:b.left,y:b.top+b.height/2,w:b.width};
+  }));
+  const rows:typeof places[]=[];
+  for(const b of places.sort((a,b)=>a.y-b.y)){
+    const row=rows.find(row=>Math.abs(row[0]!.y-b.y)<1);
+    if(row)row.push(b);else rows.push([b]);
+  }
+  for(const row of rows)row.sort((a,b)=>a.x-b.x);
+  const first=rows[0]!;
+  const grid=first.length>=2&&rows.every(row=>row.length===first.length&&
+    row.every((b,i)=>Math.abs(b.x-first[i]!.x)<1&&Math.abs(b.w-first[i]!.w)<1));
+  const below=rows[1];
+  const full=first.length===1&&below&&Math.abs(first[0]!.x-below[0]!.x)<=1&&
+    Math.abs(first[0]!.x+first[0]!.w-Math.max(...below.map(b=>b.x+b.w)))<=1&&
+    rows.slice(1).every(row=>row.length>=2&&row.every(b=>Math.abs(b.w-row[0]!.w)<1));
+  const even=rows.length===1||grid||full;
+  const wrongSpacing=places.filter(b=>checkSpacing&&b.spacing!=="normal"&&b.spacing!=="0px")
+    .map(({name,spacing})=>({name,spacing}));
+  const cut=(await words(group)).filter(w=>w.clipped||w.lines!==1);
+  return even&&!cut.length&&!wrongSpacing.length?"":JSON.stringify({rows,cut,wrongSpacing});
+}
+
+// The flex buttons can paint text into their padding. Judge the actual text
+// rectangle against the inside of the border, not the nominal content width.
+async function fieldLine(line:Locator, name:string, required:boolean) {
+  return line.evaluate((row:any,{name,required})=>{
+    const d=row.ownerDocument, win=d.defaultView, bounds=row.getBoundingClientRect();
+    const faults:string[]=[], parts:{text:string;x:number;y:number;w:number;h:number}[]=[];
+    const walker=d.createTreeWalker(row,4);
+    const visibility={checkOpacity:true,checkVisibilityCSS:true};
+    const controls:any[]=[...row.querySelectorAll("button")].filter(e=>e.checkVisibility(visibility));
+    // A leaf has no disclosure button. Its four actions are always visible when picked.
+    if(controls.length<5)faults.push("missing field actions");
+    const marks:string[]=[];
+    for(let n;(n=walker.nextNode());){
+      const text=n.data.trim(), e=n.parentElement;
+      if(!text||e.closest("svg,button")||!e.checkVisibility(visibility))continue;
+      marks.push(text);
+      if(!controls.includes(e))controls.push(e);
+    }
+    for(const e of controls){
+      const text=e.innerText.trim(), b=e.getBoundingClientRect(), c=win.getComputedStyle(e);
+      const left=b.left+parseFloat(c.borderLeftWidth);
+      const right=b.right-parseFloat(c.borderRightWidth);
+      const range=d.createRange();
+      range.selectNodeContents(e);
+      const ink=range.getBoundingClientRect();
+      const seen={text,x:b.left,y:b.top,w:b.width,h:b.height,room:right-left,textStart:ink.left,textWidth:ink.width};
+      parts.push(seen);
+      if(b.left<bounds.left-1||b.right>bounds.right+1||b.top<bounds.top-1||b.bottom>bounds.bottom+1)
+        faults.push(text+" outside row at x="+b.left+" to "+b.right+", y="+b.top+" to "+b.bottom);
+      if(Math.abs(b.top+b.height/2-bounds.top-bounds.height/2)>3)faults.push(text+" off line");
+      for(const other of parts.slice(0,-1))
+        if(Math.min(other.x+other.w,b.right)-Math.max(other.x,b.left)>=1&&Math.min(other.y+other.h,b.bottom)-Math.max(other.y,b.top)>=1)
+          faults.push(text+" overlaps "+other.text);
+      if(!text)continue;
+      const rects=[...range.getClientRects()].filter(b=>b.width>0);
+      if(rects.some(b=>Math.min(b.bottom,rects[0].bottom)-Math.max(b.top,rects[0].top)<1))faults.push(text+" wraps");
+      if(ink.top<b.top-1||ink.bottom>b.bottom+1)faults.push(text+" cut vertically");
+      let start=ink.left,end=ink.right;
+      if(text===name&&name.length>8&&ink.width>right-left+1){
+        // A centred, clipped string can lose BOTH ends even with text-overflow:
+        // ellipsis. The start and at least eight letters must actually fit.
+        const probe=d.createElement("span");
+        probe.style.cssText="position:absolute;white-space:nowrap;visibility:hidden";
+        probe.textContent=name.match(/^(?:[^a-z]*[a-z]){8}/i)![0]+"…";
+        e.append(probe);range.selectNodeContents(probe);
+        const need=range.getBoundingClientRect().width;
+        probe.remove();
+        if(ink.left<left-1||c.textOverflow!=="ellipsis"||c.overflowX==="visible"||ink.left+need>right-parseFloat(c.paddingRight)+1)
+          faults.push("first eight letters and ellipsis need "+need+"px at "+ink.left+", inside "+left+" to "+right);
+        start=Math.max(left,ink.left);end=right;
+      }else if(ink.width>right-left+1||ink.left<left-1||ink.right>right+1)faults.push(text+" cut");
+      for(const x of [start+1,(start+end)/2,end-1]){
+        const hit=d.elementFromPoint(x,b.top+b.height/2);
+        if(!hit||!e.contains(hit)&&!hit.contains(e))faults.push(text+" covered by "+(hit?.innerText||"nothing"));
+      }
+    }
+    if(!parts.some(b=>b.text===name)||!marks.includes("mapped")||!marks.includes("note")||marks.includes("required")!==required)
+      faults.push("missing name, marks or buttons");
+    return faults.length?JSON.stringify({faults,row:[bounds.left,bounds.right],parts}):"";
+  },{name,required});
+}
+
+async function spaceLetters(items:Locator, spacing:string) {
+  await items.evaluateAll((es:any[],spacing)=>{
+    for(const e of es)e.style.setProperty("letter-spacing",spacing,"important");
+  },spacing);
+  await settle(items.page());
+}
+
+async function required(root:Locator,on:boolean) {
+  const control=visible(root,'[data-pb-field="required"]').or(root.getByRole("switch",{name:"Required",exact:true}))
+    .or(root.getByRole("checkbox",{name:"Required",exact:true})).first();
+  fix.check(await control.count(),"Required switch",await visible(root,'input[type=checkbox],[role=switch], [aria-checked]').evaluateAll((es:any[])=>es.map(e=>e.outerHTML)));
+  const checked=()=>control.evaluate((e:any)=>e.checked??e.getAttribute("aria-checked")==="true");
+  if(await checked()!==on)await control.click();
+  fix.check(await waitUntil(root.page(),async()=>await checked()===on),"Required "+on,await control.evaluate((e:any)=>e.outerHTML));
+  await settle(root.page());
+}
+
+async function checkField(root:Locator,name:string,what:string,r:Report,on=false,wide=false) {
+  const label=fix.buttons(root,name).first();
+  const line=label.locator("xpath=ancestor::*[count(.//button)>1][1]");
+  await toTop(line);
+  if(wide)await spaceLetters(line.locator("*").or(line),"0.3px");
+  await fix.shot(line,what);
+  const read=()=>fieldLine(line,name,on);
+  await fix.prove(label,"Phone and computer",what,read,{"max-width":"5px","min-width":"0",padding:"0",overflow:"hidden"},r);
+  if(name==="zip"&&!on){
+    await fix.prove(fix.line(line,"mapped"),"Phone and computer",what+"-mark",read,{position:"relative",left:"22px"},r);
+    await fix.prove(visible(line,"button").last(),"Phone and computer",what+"-edge",read,{position:"relative",left:"30px"},r);
+  }
+}
+
+for(const width of widths)describe(width+"px",()=>{
+  const sends=(name:string,fn:(w:World,h:Here,r:Report)=>Promise<void>)=>row(width,"T356.1-2 fit "+name,r=>inWorld(width,(w,h)=>fn(w,h,r)));
+  for(const state of ["required","optional","required wider"]){
+    sends("zip "+state,async(_w,{p},r)=>{
+      const root=panel(p);
+      await fix.buttons(root,"zip").first().click();await settle(p);
+      await required(root,true);
+      if(state==="optional")await required(root,false);
+      await checkField(root,"zip","zip-"+state.replace(" ","-"),r,state!=="optional",state==="required wider");
+    });
+  }
+  sends("long field",async(w,h,r)=>{
+    await many(w,h);
+    const root=panel(h.p);
+    await fix.buttons(root,"Address").first().click();
+    fix.check(await waitUntil(h.p,async()=>await h.label.inputValue()==="Address"),"picked Address",await h.label.inputValue());
+    await h.label.clear();await h.label.blur();
+    await fix.buttons(root,LONG).first().waitFor({timeout:20_000});
+    await h.p.mouse.move(1,1);await settle(h.p);
+    await checkField(root,LONG,"long-field",r);
+    // The same path appears again in the checks. Only count the copy between
+    // the selected row and its next sibling in the list.
+    const selected=fix.buttons(root,LONG).first();
+    const list=selected.locator('xpath=ancestor::*[.//button[normalize-space(.)="area0"]][1]');
+    const read=async()=>{
+      const bottom=await selected.evaluate((e:any)=>e.getBoundingClientRect().bottom);
+      const next=await fix.buttons(list,"area0").first().evaluate((e:any)=>e.getBoundingClientRect().top);
+      const paths=(await words(list)).filter(t=>t.y>=bottom&&t.bottom<=next&&t.name===LONG);
+      return paths.some(t=>!t.clipped)?"":JSON.stringify({bottom,next,paths});
+    };
+    await fix.prove(list,"Phone and computer","long-field-path",read,{position:"relative",left:"2000px"},r);
+  });
+  sends("wider action rows",async(_w,{p},r)=>{
+    await fold(p,"Field actions");
+    const root=panel(p);
+    const actions=visible(root,"details[open]").filter({has:p.locator("summary").filter({hasText:"Field actions"})}).last();
+    const save=visible(root,"button").filter({hasText:"Save a new version"});
+    const bar=save.locator("xpath=ancestor::*[count(.//button)>1][1]");
+    for(const [what,group] of [["wide-field-actions",actions],["wide-version-actions",bar]] as const){
+      const items=visible(group,"button,a,[role=button]");
+      fix.check(await items.count()>1,what,await root.innerText());
+      if(group===bar){
+        const names=await items.allInnerTexts();
+        for(const name of ["Save a new version","Copy as code","Open the Test tab"])r.want(names.includes(name),name,names);
+      }
+      await toTop(group);await spaceLetters(items,"0.5px");await fix.shot(group,what);
+      const read=()=>actionRows(group,items,false);
+      await fix.prove(items.last(),"Phone and computer",what,read,{position:"relative",top:"75px"},r);
+    }
+  });
+});
