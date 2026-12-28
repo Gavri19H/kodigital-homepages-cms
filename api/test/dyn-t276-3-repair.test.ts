@@ -44,7 +44,7 @@ const offer = (w: World) => (w.kit.database.prepare("SELECT calls_provider_api A
 /** Bid's box, by the page's own name for it; prints all names once. */
 async function bidField(p: Page): Promise<Field> {
   const all = await p.evaluate(`[...document.querySelectorAll("[data-parse-field]")].map(e => [e.getAttribute("data-parse-field"), e.textContent.replace(/\\s+/g, " ").trim().slice(0, 28)])`) as string[][];
-  console.log(`FIELDS ${N(all)}`); const mine = all.filter(([k, t]) => /^bid/i.test(k!) || /^bid\b/i.test(t!)); check(mine.length === 1, "set-up: one box for Bid", all); return mine[0]![0] as Field;
+  console.log(`FIELDS ${N(all)}`); const mine = all.filter(([k, t]) => k === "bid" || /^Bid$/.test(t!)); check(mine.length === 1, "set-up: one box for Bid", all); return mine[0]![0] as Field;
 }
 /** Box and store say the same: a text as it is, a list with commas between; [] = the same. */
 function apart(boxed: string, stored: unknown, field: Field): string[] {
@@ -81,6 +81,17 @@ async function pressChip(p: Page): Promise<string> {
   const it = p.locator("[data-t276-chip]"), what = await it.evaluate((e: any) => e.cloneNode(false).outerHTML.slice(0, 200) + e.textContent.trim().slice(0, 40)); await it.click(); await settle(p);
   return `${many} chips, pressed ${what}; Headline shows ${N(await (await box(p, "headline")).inputValue())}`;
 }
+/** Leaves for another page of the CMS: a link that stands on the screen is pressed, else its address is opened. Only a page this world really serves; if it serves none, a stand-in page at the first link's address. Says how. */
+async function leave(p: Page, here: string): Promise<string> {
+  const all = await p.evaluate(`(async () => { const out = [], seen = new Set(); for (const a of document.querySelectorAll("a[href]")) { if (a.origin !== location.origin || !a.pathname.startsWith("/admin") || a.pathname === location.pathname || a.target || a.hasAttribute("download") || /logout|export|\\.csv/.test(a.href) || seen.has(a.pathname)) continue; seen.add(a.pathname);
+    const r = await fetch(a.href).catch(() => null), html = r && r.ok && /html/.test(r.headers.get("content-type") || ""), b = a.getBoundingClientRect(), top = a.checkVisibility() && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+    out.push({ href: a.href, served: !!html, said: r ? r.status : "no answer", press: !!top && a.contains(top) }); if (html) a.setAttribute("data-t276-away", a.pathname); } return out; })()`) as { href: string; served: boolean; said: unknown; press: boolean }[];
+  console.log(`LINKS ${N(all.map(a => [new URL(a.href).pathname, a.said, a.press]))}`); check(all.length, "set-up: a link to another page of the CMS", await controls(p));
+  const to = all.find(a => a.served && a.press) ?? all.find(a => a.served) ?? all[0]!, path = new URL(to.href).pathname; let how = "its address opened";
+  if (!to.served) { await p.route(u => u.pathname === path, r => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>Stand-in for another page</title><p>Another page</p>" })); how = "NO other page is served here: a stand-in page opened"; }
+  if (to.served && to.press) { how = "link pressed"; await p.locator(`[data-t276-away="${path}"]`).filter({ visible: true }).first().click({ timeout: 8000 }); } else await p.goto(to.href, { waitUntil: "load" });
+  check(await wait(async () => p.url() !== here, 5000), "set-up: the offer's page is left", p.url()); await p.waitForLoadState("load"); return `${how} (${path})`;
+}
 interface Stage { w: World; h: Here; ask: Ask; wr: Wire; before: Version[] }
 
 for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
@@ -107,10 +118,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
 
   row("F2", "Headline typed and not saved, another page, Back; Small print, READ", "response", async (c, s) => {
     const p = s.h.p, here = p.url(); await typeIn(p, "headline", "Never saved"); await p.evaluate("window.t276alive = true");
-    const href = await p.evaluate(`(() => { const all = [...document.querySelectorAll("a[href]")].filter(a => a.origin === location.origin && a.pathname !== location.pathname && !a.target && !a.hasAttribute("download") && !/logout|export|\\.csv/.test(a.href)), a = all.find(a => a.checkVisibility()) || all[0]; if (a) a.setAttribute("data-t276-away", ""); return a ? a.href : ""; })()`) as string;
-    check(href, "set-up: a link to another page of the CMS", href); const link = p.locator("[data-t276-away]"), away = () => p.url() !== here; let how = "link pressed";
-    if (await link.isVisible()) await link.click({ timeout: 8000 }).catch(e => { how = `link: ${String(e).slice(0, 80)}`; }); if (!await wait(async () => away(), 5000)) { how += "; opened by its address"; await p.goto(href); }
-    await p.waitForLoadState("load"); c.note(`${how}, now on ${new URL(p.url()).pathname} with title ${await p.title()}; asked ${N(s.ask.seen.splice(0))}`);
+    const went = await leave(p, here); c.note(`${went}, now on ${new URL(p.url()).pathname} with title ${N(await p.title())}; asked ${N(s.ask.seen.splice(0))}`);
     await p.goBack({ waitUntil: "load" }); check(await wait(async () => p.url() === here, 5000), "set-up: Back brings the offer's page", p.url()); await openAll(p);
     const alive = await p.evaluate("window.t276alive === true"), now = await shown(p); c.note(`after Back: ${alive ? "THE BROWSER KEPT THE PAGE ALIVE" : "the page loaded anew"}, Headline ${N(now.headline)}`);
     if (!alive) c.is("the boxes after Back", now, SHOWN);
