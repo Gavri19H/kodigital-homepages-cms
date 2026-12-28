@@ -4858,6 +4858,9 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         if (typeof canvasDraftSection === 'function') {
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
+          // studio/preview.ts lays out what the page's scripts would: it reads the parts of this drawing here.
+          var drawnFrame = document.getElementById('lg-studio-canvas-frame');
+          if (drawnFrame) drawnFrame.drawnParts = draft.content.components;
           previewBody.look_read_back = true;
           previewBody.design_overrides = draft.design_overrides || null;
           previewBody.headline = draft.headline_text || '';
