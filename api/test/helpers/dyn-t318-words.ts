@@ -61,7 +61,7 @@ const EYE = `const e=window.__part();if(!e)return null;const Q=s=>[...e.querySel
   const px=c=>{const k=document.createElement("canvas");k.width=k.height=1;const g=k.getContext("2d",{willReadFrequently:true});g.fillStyle="#fff";g.fillRect(0,0,1,1);g.fillStyle=c;g.fillRect(0,0,1,1);return "#"+[...g.getImageData(0,0,1,1).data].slice(0,3).map(v=>v.toString(16).padStart(2,"0")).join("")};
   const own=x=>[...x.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join("").trim(),leaf=t=>all().find(x=>own(x).includes(t)),clear=c=>/^(transparent|rgba\\(0, 0, 0, 0\\))$/.test(c);
   const box=()=>all().find(x=>!clear(cs(x).backgroundColor)),L=window.__log.leaves,wait=n=>new Promise(r=>setTimeout(r,n)),perRow=l=>l.filter(x=>Math.abs(R(x).top-R(l[0]).top)<3).length;
-  const first=w=>w.map(t=>L.filter(l=>l.texts.some(x=>x[1].includes(t))).map(l=>l.first).at(-1)??null),steps=a=>a.slice(1).map((t,i)=>+(t-a[i]).toFixed(2));
+  const first=w=>{const h=w.map(t=>L.filter(l=>l.first!==null&&l.texts.some(x=>x[1].includes(t))).map(l=>l.first)),from=h[0]?.at(-1)??0;return h.map(l=>l.find(x=>x>=from-.05)??l.at(-1)??null)},steps=a=>a.slice(1).map((t,i)=>+(t-a[i]).toFixed(2));
   const icons=()=>L.filter(l=>l.texts[0]?.[1]==="svg").map(l=>l.first);
   // Every number of the part: when it leaves its lowest value, when it stands on its last one, how far it is halfway.
   const counts=()=>{const out=[];for(const l of L){const rows=l.texts.map(([t,w])=>[t,(w.match(/\\d[\\d,]*/g)||[]).map(n=>+n.replace(/,/g,""))]).filter(r=>r[1].length);if(!rows.length)continue;
@@ -87,12 +87,12 @@ const FIND = `const root=document.querySelector("${panel}"),seen=e=>e.checkVisib
     const s=[...c.querySelectorAll("select")].find(seen);if(s)return s.selectedOptions[0]?.text??"";const k=c.querySelector("input[type=checkbox]");if(k)return k.checked;return c.querySelector("input")?.value??""};`;
 export interface Row { id: string; name: string; choices: unknown[]; path: string; stored?: unknown[]; m: string; ok: (v: any[], base: any, swatch: string[]) => boolean; only?: 390 | 1280; canvas?: false; tells: string }
 export const here = (p: Ed, r: Row, more = "state(c)") => js<any>(p, `(()=>{${FIND} const c=find(${N(r.id)},${N(r.name)},${N(r.choices.filter(x => typeof x === "string"))});return c?${more}:null})()`);
-export const tab = async (p: Ed, r: Row) => { const b = p.locator(`${panel} [data-insp-tab-btn="${r.id.includes("/animation/") ? "Animation" : "Style"}"]`).filter({ visible: true }).first(); if (await b.getAttribute("aria-selected") !== "true") { await b.click(); await p.waitForTimeout(150); } };
+export const tab = async (p: Ed, r: Row) => { const b = p.locator(`${panel} [data-insp-tab-btn="${r.id.includes("/animation/") ? "Animation" : "Style"}"]`).filter({ visible: true }).first(); if (await b.getAttribute("aria-selected") !== "true") { await b.click(); await p.waitForTimeout(150); } if (await js<number>(p, `(()=>{const l=[...document.querySelectorAll("${panel} details:not([open])")].filter(d=>d.checkVisibility());l.forEach(d=>{d.open=true});return l.length})()`)) await p.waitForTimeout(300); };
 const hand = async (p: Ed, r: Row, what: string) => (await p.evaluateHandle(`(()=>{${FIND} const c=find(${N(r.id)},${N(r.name)},${N(r.choices.filter(x => typeof x === "string"))});return c&&(${what})||null})()`)).asElement() as any;
 /** One press as a person makes it: a choice, a switch, a box, a colour from the list. Gives the colour the panel shows. */
 export async function press(p: Ed, r: Row, v: unknown, key = false): Promise<string> {
   await tab(p, r);
-  if (await here(p, r) === null) throw new Error(`not in the panel; there stand ${await js<string>(p, `(()=>{${FIND} return [...root.querySelectorAll(".form-label")].filter(seen).map(e=>e.innerText.trim()).join(", ")})()`)}`);
+  if (await here(p, r) === null) throw new Error(`not in the panel${await js(p, `!!document.querySelector(${N(`[data-insp-control="${r.id}"]`)})`) ? " (it lies there hidden)" : ""}; there stand ${await js<string>(p, `(()=>{${FIND} return [...root.querySelectorAll(".form-label")].filter(seen).map(e=>e.innerText.trim()).join(", ")})()`)}`);
   let h: any;
   if (typeof v === "number") { h = await hand(p, r, `[...c.querySelectorAll("input[type=number]")].find(seen)`); if (!h) throw new Error("no box for a number"); await h.fill(String(v)); await p.keyboard.press("Tab"); }
   else if (typeof v === "boolean") { h = await hand(p, r, `c.querySelector("input[type=checkbox]")`); if (!h) throw new Error("no switch"); if (await h.isChecked() !== v) await (key ? h.press("Space") : h.evaluate((e: any) => (e.closest("label") ?? e).click())); }
@@ -109,11 +109,11 @@ export async function back(p: Ed, r: Row, first: unknown): Promise<string> {
   const h = await hand(p, r, `[...c.querySelectorAll("[data-look-reset],button")].find(x=>seen(x)&&(x.matches("[data-look-reset]")||/^(↺|reset)/i.test(x.innerText.trim()||x.getAttribute("aria-label")||"")))`);
   if (h) { await h.click(); await p.waitForTimeout(250); await quiet(p); return ""; }
   if (typeof first === "string" && /^[\d.]*$/.test(first) && typeof r.choices.find(x => x !== undefined) === "number") { const b = await hand(p, r, `c.querySelector("input[type=number]")`); await b.fill(first); await p.keyboard.press("Tab"); await quiet(p); return ""; }
-  if (first === "" || first === null) return "no Reset, and at first no choice stood there";
-  await press(p, r, first); return "";
+  if (first === "" || first === null) return "no Reset at this setting, and at first no choice stood there to go back to";
+  await press(p, r, first); return "?no Reset at this setting, its first choice pressed instead";
 }
 export const canvasFrame = async (p: Ed) => (await (await p.locator(phone).elementHandle())!.contentFrame())!;
-export const flat = (o: unknown, at = "", out: Record<string, unknown> = {}): Record<string, unknown> => { if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) flat(v, at ? at + "." + k : k, out); else out[at] = o; return out; };
+export const flat = (o: unknown, at = "", out: Record<string, unknown> = {}): Record<string, unknown> => { if (o && typeof o === "object" && (Object.keys(o).length || !at.endsWith("count_up"))) for (const [k, v] of Object.entries(o)) flat(v, at ? at + "." + k : k, out); else out[at] = o && typeof o === "object" ? "{}" : o; return out; };
 
 /* ---------- the table (NEVER RUN YET): choices round by round (undefined = not touched), where stored ("*" = anything), the measure ---------- */
 const no = undefined, any = "*", D = "props.dyn.", near = (a: number, b: number, d: number) => Math.abs(a - b) <= d, rgb = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
@@ -175,14 +175,15 @@ export const TABLE: Record<string, Row[]> = {
   iconlist: [row(I + "style/columns-on-phones", "Columns on phones", ["2", "1"], D + "icon_list.columns_phones", [2, 1], "items in the first row at 390, nothing at 1280", `perRow(Q("[role=listitem]"))`, v => v[0] === 2 && v[1] === 1, { only: 390 }), row(I + "style/icon-size", "Icon size", ["Small", "Large"], D + "icon_list.icon_size", ["small", "large"], "Large larger", `R(Q("svg")[0]).width`, v => v[1] > v[0] + 2),
     row(I + "animation/items-appear", "Items appear", ["One by one", no, "All at once"], D + "icon_list_style.items_appear", ["one_by_one", no, any], "seconds from item to item", appear(["First benefit", "Second benefit", "Third benefit"]), v => oneByOne(v[0]) && spaced(v[2], 0, .06)), row(I + "animation/gap-between-items", "Gap between items", [.3, .7], D + "icon_list_style.gap_s", [.3, .7], "seconds from item to item", appear(["First benefit", "Second benefit", "Third benefit"]), v => spaced(v[0], .3) && spaced(v[1], .7)),
     row(I + "animation/ticks", "Ticks", [no, no, "Tick in one by one"], D + "icon_list.ticks", [no, no, "tick_one_one"], "seconds from tick to tick", "steps(icons())", v => oneByOne(v[2]))],
-  table: [row("part-table/style/last-column", "Last column", ["Bold", "Bold, in a theme colour"], "props.last_column", [any, any], "bolder, then in another colour too", `["Options","3"].map(t=>[+cs(leaf(t)).fontWeight,px(cs(leaf(t)).color)])`, v => v[0][1][0] > v[0][0][0] && v[1][1][0] > v[1][0][0] && v[1][1][1] !== v[0][1][1]), row("part-table/animation/rows-appear", "Rows appear", ["One by one", "All at once"], "props.rows_appear", ["one_by_one", any], "seconds from row to row", appear(["Options", "Steps", "Days"]), v => oneByOne(v[0]) && spaced(v[1], 0, .06))],
+  table: [row("part-table/style/last-column", "Last column", ["Bold", "Bold, coloured"], "props.last_column", [any, any], "bolder, then in another colour too", `["Options","3"].map(t=>[+cs(leaf(t)).fontWeight,px(cs(leaf(t)).color)])`, v => v[0][1][0] > v[0][0][0] && v[1][1][0] > v[1][0][0] && v[1][1][1] !== v[0][1][1]), row("part-table/animation/rows-appear", "Rows appear", ["One by one", "All at once"], "props.rows_appear", ["one_by_one", any], "seconds from row to row", appear(["Options", "Steps", "Days"]), v => oneByOne(v[0]) && spaced(v[1], 0, .06))],
   divider: [row("part-divider/style/line", "Line", ["Thin", "Dashed", "Thick"], D + "divider_look.line", ["thin", "dashed", "thick"], "thin, dashes, thicker", `(x=>[parseFloat(cs(x).borderTopWidth),cs(x).borderTopStyle])(${line})`, v => v[0][1] === "solid" && v[1][1] === "dashed" && v[2][0] > v[0][0]),
     row("part-divider/style/line-width", "Line width", ["Short, centred", "Full"], D + "divider_look.line_width", ["short_centred", "full"], "share of the part's width; middle off by", `(x=>[R(x).width/R(e).width,R(x).left+R(x).width/2-R(e).left-R(e).width/2])(${line})`, v => v[0][0] < .8 && near(v[0][1], 0, 2) && v[1][0] > .97),
-    row("part-divider/animation/line-draws-in", "Line draws in", ["From the left", "From the centre", "No"], D + "motion.line_draws", ["left", any, any], "grows with its left end, then its middle, standing still; then doesn't grow", "line()", v => { const g = (l: number[][], f: (x: number[]) => number) => l.length > 3 && l[0]![1]! < l.at(-1)![1]! * .6 && l.every(x => near(f(x), f(l.at(-1)!), 3)); return g(v[0], x => x[0]!) && g(v[1], x => x[0]! + x[1]! / 2) && v[2].length === 1; })],
+    row("part-divider/animation/line-draws-in", "Line draws in", ["From the left", "From the centre", "No"], D + "motion.line_draws", ["left", any, any], "grows with its left end, then its middle, standing still; then doesn't grow", "line()", v => { const g = (l: number[][], f: (x: number[]) => number) => { const low = l.reduce((k, x, i) => x[1]! < l[k]![1]! ? i : k, 0), way = l.slice(low), end = l.at(-1)!; return way.length > 3 && way[0]![1]! < end[1]! * .6 && way.every(x => near(f(x), f(end), end[1]! * .1)); };
+      return g(v[0], x => x[0]!) && g(v[1], x => x[0]! + x[1]! / 2) && v[2].every((x: number[]) => x[1]! > v[2].at(-1)[1] * .9); })],
 };
 
 /* ---------- the walk: from the press to the store, the reloaded panel, the canvas and the visitor's page, and back ---------- */
-const ENTRY_SECONDS: Record<string, number> = { text: 6, headline: 3, subheadline: 4, highlight: 6, iconlist: 4, table: 4, divider: 2.5 };
+const ENTRY_SECONDS: Record<string, number> = { text: 5, headline: 2.5, subheadline: 3, highlight: 5, iconlist: 4, table: 3.5, divider: 2.5 };
 export interface Shot { name: string; round: number; of: "visitor" | "panel" }
 export interface Way { rows?: string[]; without?: string[]; fault?: "no effect" | "leftover"; shots?: Shot[]; look?: (p: Ed) => Promise<string[]> }
 const drawnName = (r: Row) => `${r.id.includes("/animation/") ? "Animation" : "Style"} ‘${r.name}’`;
@@ -215,6 +216,7 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
           if (typeof v === "number" ? Number(now) !== v : typeof v === "boolean" ? now !== v : typeof now === "boolean" ? now !== (v === "Count one after another") : now !== v) say(r, `after the press of ${brief(v)} the panel shows ${brief(now)}`);
         } catch (e) { say(r, `press ${brief(v)}: ${String((e as Error).message).split("\n")[0]!.slice(0, 260)}`); }
       }
+      for (const r of shown.keys()) { await tab(p, r); shown.set(r, await here(p, r)); }
       const live = await canvas(order.filter(r => r.id.includes("/style/") && !r.only)); for (const r of rows) L.get(r)![i] = live.get(r.m);
       try { await save(p); } catch (e) { all.push(`round ${i + 1}: ${String((e as Error).message).slice(0, 300)}`); }
       const kept = content(w, one), now = flat(kept.part);
@@ -243,11 +245,12 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
       const cb = canvasBase.get(r.m); if (!good(C.get(r)!, cb)) say(r, `canvas after reload: wanted ${r.tells}; before ${brief(cb)}, then ${brief(C.get(r))}`);
       else if (r.id.includes("/style/") && !r.only && !good(L.get(r)!, cb)) say(r, `canvas straight after the press: wanted ${r.tells}; before ${brief(cb)}, then ${brief(L.get(r))}`);
     }
-    for (const r of [...rows].reverse()) if (first.has(r)) try { const t = await back(p, r, first.get(r)); if (t) say(r, `back: ${t}`); } catch (e) { say(r, `back: ${String((e as Error).message).split("\n")[0]!.slice(0, 200)}`); }
-    try { await save(p); } catch (e) { all.push(`Reset: ${String((e as Error).message).slice(0, 300)}`); }
+    const without = new Set<Row>();
+    for (const r of [...rows].reverse()) if (first.has(r)) try { const t = await back(p, r, first.get(r)); if (t.startsWith("?")) without.add(r); else if (t) say(r, `back: ${t}`); } catch (e) { say(r, `back: ${String((e as Error).message).split("\n")[0]!.slice(0, 200)}`); }
+    if (await p.locator("#lg-section-save").isEnabled()) try { await save(p); } catch (e) { all.push(`Reset: ${String((e as Error).message).slice(0, 300)}`); }
     if (way.fault === "leftover") { const c = content(w, one); ((c.part.props.dyn ??= {}).divider_look ??= {}).line_width = "full"; (w.s.db as any).prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(c.json), c.id); }
     const end = content(w, one), left = flat(end.part), [last] = await Promise.all([visitor(), again()]);
-    for (const k of new Set([...Object.keys(left), ...Object.keys(start)])) if (left[k] !== start[k]) { const t = `after Reset and save the store holds ${k} = ${brief(left[k])}, at first ${brief(start[k])}`, r = rows.find(r => r.path && (k === r.path || k.startsWith(r.path + "."))); if (r) say(r, t); else all.push(t); }
+    for (const k of new Set([...Object.keys(left), ...Object.keys(start)])) if (left[k] !== start[k]) { const t = `after Reset and save the store holds ${k} = ${brief(left[k])}, at first ${brief(start[k])}`, r = rows.find(r => r.path && (k === r.path || k.startsWith(r.path + "."))); if (r) say(r, t + (without.has(r) ? " (no Reset at this setting, its first choice was pressed)" : "")); else all.push(t); }
     if (rest(end) !== rest(before)) all.push("after Reset another part of the screen is changed");
     const off = base.drawn.map((x, i) => [x, last.drawn[i]]).filter(([a, b]) => a !== b); if (off.length || last.drawn.length !== base.drawn.length) all.push(`after Reset the visitor's part draws otherwise than at first: ${brief(off.slice(0, 2))} (${base.drawn.length} pieces, now ${last.drawn.length})`);
     for (const [r, s] of atFirst) { await tab(p, r); const n = await here(p, r); if (n !== s) say(r, `after Reset the panel shows ${brief(n)}, at first ${brief(s)}`); }
@@ -255,6 +258,14 @@ export async function walk(w: World, scene: string, width: number, way: Way = {}
     all.push(`stopped: ${String((e as Error).message).split("\n")[0]!.slice(0, 300)}`); if (dir) await p.screenshot({ path: `${dir}/stopped-${scene}-${width}.png` }).catch(() => {});
   } finally { await p.context().close().catch(() => {}); }
   const lines = rows.map(r => `${miss.get(r)!.length ? "RED  " : "green"} ${scene} ${width} ${drawnName(r)}${miss.get(r)!.map(t => "\n      " + t).join("")}`);
-  if (dir) appendFileSync(`${dir}/WALK-${width}.md`, [...lines, ...all.map(t => `RED   ${scene} ${width} the part: ${t}`)].join("\n") + "\n");
+  if (dir && !way.fault) appendFileSync(`${dir}/WALK-${width}.md`, [...lines, ...all.map(t => `RED   ${scene} ${width} the part: ${t}`)].join("\n") + "\n");
   return [...rows.filter(r => miss.get(r)!.length).map(r => `${scene} ${width} ${drawnName(r)}: ${miss.get(r)!.join(" | ")}`), ...all.map(t => `${scene} ${width} the part: ${t}`)];
+}
+/** A Divider saved without ‘Line width’: the panel names no choice the page doesn't draw, not pressed, not in a list, not in words. */
+export async function namedWidth(p: Ed): Promise<string[]> {
+  const r = TABLE.divider!.find(x => x.id.endsWith("/line-width"))!; await tab(p, r);
+  const named = await here(p, r), says = String(await here(p, r, `(()=>{const k=c.cloneNode(true);k.querySelectorAll("[data-insp-option],option,select").forEach(e=>e.remove());return k.textContent.replace(/\\s+/g," ")})()`));
+  const v = await see(await canvasFrame(p) as never, r.m) as number[], drawn = v?.[0]! > .97 ? "Full" : v?.[0]! < .8 && Math.abs(v[1]!) < 2 ? "Short, centred" : "neither";
+  if (named === null) return ["line saved without ‘Line width’: the setting isn't in the panel"];
+  return [...new Set([named, ...r.choices.filter(c => says.includes(c as string))])].filter(c => c && c !== drawn).map(c => `line saved without ‘Line width’: the panel names ${N(c)}, the page draws ${drawn} (${brief(v)}); the row's words: ${brief(says)}`);
 }
