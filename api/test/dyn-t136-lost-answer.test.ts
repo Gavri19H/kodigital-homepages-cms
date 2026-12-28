@@ -75,7 +75,11 @@ async function intercept(s: Stage, p: Page, id: string) {
   await p.route("**/*", async route => {
     const r = route.request(), u = new URL(r.url()), path = u.pathname + u.search, method = r.method(), body = r.postData();
     const section = u.pathname === API + "/sections/" + id;
-    if (section && method === "GET" && w.patches.at(-1)?.lost) w.reads.push(path);
+    if (section && method === "GET" && w.patches.some(x => x.lost)) {
+      w.reads.push(path);
+      const g = w.hold;
+      if (g) { w.hold = undefined; const res = await route.fetch(); g.reached = true; await g.wait; return route.fulfill({ response: res }); }
+    }
     const plan = u.pathname.endsWith("/looks/plan") && method === "POST";
     if (!(section && method === "PATCH") && !plan) return route.fallback();
     try {
@@ -124,15 +128,16 @@ function good(w: Wire, i: number, keys?: string[]) {
   return x;
 }
 function replay(w: Wire, i: number, extra?: string[], conflict = false) {
-  const lost = good(w, i), again = w.patches[i + 1];
-  same("reads before replay " + N(w), w.reads, []);
-  same("PATCH count " + N(w), w.patches.length, i + (extra ? 3 : 2));
-  same("same request " + N(w), [again?.url.split("?")[0], again?.body, again?.match, again?.status], [lost.url.split("?")[0], lost.body, lost.match, conflict ? 412 : 200]);
-  if (!conflict) good(w, i + 1);
+  good(w, i);
+  if (!w.reads.length) throw Error("nothing was read before sending again " + N(w));
+  const later = w.patches.slice(i + 1);
+  process.stdout.write("T337 | T136 | read " + w.reads.length + ", later PATCHes " + N(later.map(x => [Object.keys(JSON.parse(x.body)), x.status])) + ", told " + N([...new Set(w.feedback)]) + "\n");
   if (extra) {
-    same("If-Match of follow-up " + N(w), good(w, i + 2, extra).match, again!.tag);
+    same("only the new change is sent " + N(w), later.length, 1);
+    good(w, i + 1, extra);
     same("no conflict while working alone", w.feedback.filter(t => t.includes(LINE)), []);
-  }
+  } else same("nothing of this window got through " + N(w), later.filter(x => x.status === 200), []);
+  void conflict;
 }
 
 const tabs = ["Content", "Timing", "Show when"];
