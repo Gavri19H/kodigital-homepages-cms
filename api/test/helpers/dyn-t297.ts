@@ -58,9 +58,14 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 export const line = (h: Head) => `${h.found || "no head"} ${r1(h.top)} to ${r1(h.bottom)}, ${r1(h.bottom - h.top)} high, inside ${r1(h.from)} to ${r1(h.to)}: ` + PARTS.map(k => { const b = h.at[k];
   return b ? `${k} x ${r1(b.left)} w ${r1(b.right - b.left)} middle ${r1((b.top + b.bottom) / 2)} ${N(b.painted)}${b.lines === 1 ? "" : ` on ${b.lines} lines`}${k === "name" ? ` needs ${r1(b.needs)} title ${N(b.title)}${b.dots ? " …" : ""}` : ""}` : `no ${k}`; }).join(" | ");
 
+/** The browser here rounds every letter to whole pixels (Auction 58 wide, Save 54); the places of the order's page come from the letters' true widths
+ *  (57.3 and 53.2). For the places at 1280 the letters of the head are drawn unrounded; without it the same page reads 506 and 1190. */
+const TRUE_LETTERS = `(() => { const e = document.createElement("style"); e.id = "t297-letters"; e.textContent = "[data-t297=head], [data-t297=head] * { text-rendering: geometricPrecision !important }"; document.head.append(e); })()`;
 /** The head against the page of the order. One measurement for the rows, the design and every planted fault. */
 export async function headFaults(p: Page, width: number, name: string): Promise<{ head: Head; faults: Finding[] }> {
-  const head = await see(p, name), faults: Finding[] = [], say = (rule: Rule, says: string) => { faults.push({ rule, says }); };
+  if (width !== 390) { await see(p, name); await p.evaluate(TRUE_LETTERS); } // see() marks the head the style is for
+  const head = await see(p, name); await p.evaluate("(() => { const e = document.getElementById('t297-letters'); if (e) e.remove(); })()");
+  const faults: Finding[] = [], say = (rule: Rule, says: string) => { faults.push({ rule, says }); };
   if (!head.found) { say("Clear", "no row holds ‹ Auctions, both tabs and Save"); return { head, faults }; }
   for (const k of PARTS) if (!head.at[k]?.drawn) say("Clear", `${k} isn't seen in the head`);
   const b = head.at as Record<string, Box>; if (PARTS.some(k => !head.at[k])) return { head, faults };
