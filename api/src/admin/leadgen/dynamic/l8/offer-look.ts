@@ -74,7 +74,8 @@ ${choiceBarStyles("[data-builder] #l8-offer [data-l8-new]")}
   & .builder-head .btn-primary{flex:none;margin-left:auto;white-space:nowrap}
   & .l8-grid>.form-help{margin-top:-3px}
   & #l8-offer-status{display:block;--refusal-gap:0px}
-  & .l8-status:has(>:not(:empty)){padding:6px 12px;background:white}
+  & .l8-head{background:white}
+  & .l8-status:has(>:not(:empty)){padding:6px 12px}
   & .card{max-width:none;margin:8px 0 0}
   & .card:has(>.builder-more){padding:8px 12px}
   & .card:not(.l8-grid,:has(#l8-labels,#l8-static-labels))>*{max-width:540px}
