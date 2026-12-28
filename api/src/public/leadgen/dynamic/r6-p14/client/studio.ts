@@ -13,7 +13,9 @@ type Inspector = { studio?: Studio; widget(id: string, widget: Widget): void; on
   positionOf(move: unknown, step: number): { x: number; y: number };
   positionText(move: { x: number; y: number }, phones: boolean): string;
   refreshChanges?(): void;
-  accountForm?(): ReturnType<typeof registrationParts>;
+  accountMembers?(): AccountPart[];
+  accountBoxes?(doc: Document): HTMLElement[];
+  accountHeight?(value: unknown, except?: string): boolean;
   openView(entry: string, record: object, target: object): void; on(event: string, fn: () => void): void };
 
 export function installForm(inspector: Inspector, resolve: typeof registrationParts) {
@@ -26,8 +28,48 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
     return (state && state.content && state.content.components) || [];
   }
   function form() { return resolve(studioComponents(inspector)); }
-  // The Height control of the name boxes (m04.ts) asks whether they belong to this form.
-  inspector.accountForm = form;
+  // One height for the form's boxes. The Height control of each box (m04.ts) reads and writes the same members.
+  const members = () => {
+    const fresh = form();
+    return fresh ? [fresh.fullName, fresh.email, fresh.password, fresh.confirm].filter(Boolean) as AccountPart[] : [];
+  };
+  const heightOf = (part: AccountPart) => (part as any).design_overrides?.size?.height;
+  const boxesOf = (doc: Document) => {
+    const boxes: HTMLElement[] = [];
+    for (const part of members()) {
+      const root = doc.querySelector<HTMLElement>('[data-question-id="' + CSS.escape(part.question_id) + '"]');
+      if (root?.tagName === "INPUT") boxes.push(root);
+      else root?.querySelectorAll<HTMLElement>("input:not([type=hidden]):not([type=checkbox])").forEach(input => { boxes.push(input); });
+    }
+    return boxes;
+  };
+  // Writes only; the caller records the Undo step. The name boxes draw dragged pixels only with the mark; pixels stored
+  // without it draw as before.
+  function writeHeight(value: unknown, except?: string) {
+    let changed = false;
+    const marks = !!value && typeof value === "object";
+    for (const part of members()) {
+      const node = part as any;
+      if (part.question_id === except || JSON.stringify(heightOf(node)) === JSON.stringify(value) &&
+        (!marks || node.design_overrides.size.height_shown === true)) continue;
+      changed = true;
+      if (value === undefined) {
+        delete node.design_overrides.size.height;
+        delete node.design_overrides.size.height_shown;
+        if (!Object.keys(node.design_overrides.size).length) delete node.design_overrides.size;
+        if (!Object.keys(node.design_overrides).length) delete node.design_overrides;
+      } else {
+        const size = (node.design_overrides ??= {}).size ??= {};
+        size.height = marks ? { ...(value as object) } : value;
+        if (marks) size.height_shown = true;
+        else delete size.height_shown;
+      }
+    }
+    return changed;
+  }
+  inspector.accountMembers = members;
+  inspector.accountBoxes = boxesOf;
+  inspector.accountHeight = writeHeight;
   function mountEntry() {
     const studio = inspector.studio;
     studio?.on("before-save", save => {
@@ -137,11 +179,6 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
       if (field === "height") {
         // Height of the form's fields: design_overrides.size.height on each input question (the field size
         // language the page already draws). Custom = drag the bottom edge of a field on the canvas.
-        const members = () => {
-          const fresh = form();
-          return fresh ? [fresh.fullName, fresh.email, fresh.password, fresh.confirm].filter(Boolean) as AccountPart[] : [];
-        };
-        const heightOf = (part: AccountPart) => (part as any).design_overrides?.size?.height;
         const current = heightOf(parts.password);
         const choices: [string, unknown][] = [["Auto", undefined], ["Small", "small"], ["Medium", "medium"], ["Large", "large"],
           ["Custom (drag the edge)", "custom"]];
@@ -152,27 +189,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           output.textContent = value && typeof value === "object" ? (value as { custom_px: number }).custom_px + " px" : "";
         };
         function write(value: unknown) {
-          let changed = false;
-          for (const part of members()) {
-            const node = part as any;
-            // The name boxes draw dragged pixels only with this mark; one stored without it draws as before.
-            const marks = node.type === "NameFieldsGroup" && !!value && typeof value === "object";
-            if (JSON.stringify(heightOf(node)) === JSON.stringify(value) &&
-              (!marks || node.design_overrides.size.height_shown === true)) continue;
-            changed = true;
-            if (value === undefined) {
-              delete node.design_overrides.size.height;
-              delete node.design_overrides.size.height_shown;
-              if (!Object.keys(node.design_overrides.size).length) delete node.design_overrides.size;
-              if (!Object.keys(node.design_overrides).length) delete node.design_overrides;
-            } else {
-              const size = (node.design_overrides ??= {}).size ??= {};
-              size.height = value;
-              if (marks) size.height_shown = true;
-              else delete size.height_shown;
-            }
-          }
-          if (changed) studio.afterModelChange();
+          if (writeHeight(value)) studio.afterModelChange();
         }
         const chipRow = slot.appendChild(document.createElement("div"));
         chipRow.className = "studio-segmented lg-insp-chips";
@@ -221,8 +238,10 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
             let px = Math.round(startH);
             const move = (event: PointerEvent) => {
               px = Math.max(4, Math.min(600, Math.round((startH + event.clientY - startY) / 4) * 4));
-              input.style.setProperty("min-height", px + "px", "important");
-              input.style.setProperty("height", px + "px", "important");
+              for (const box of boxesOf(doc)) {
+                box.style.setProperty("min-height", px + "px", "important");
+                box.style.setProperty("height", px + "px", "important");
+              }
               output.textContent = px + " px";
               place();
             };

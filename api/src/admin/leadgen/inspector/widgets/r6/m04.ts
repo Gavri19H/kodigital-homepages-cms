@@ -74,11 +74,15 @@ registerInspectorWidget({
   }
   function m04Marked(slot, value) {
     if (value === undefined) return false;
-    return slot.m04Marks === true || slot.m04Name === true && typeof value === 'object';
+    return slot.m04Marks === true || slot.m04Account === true && typeof value === 'object';
   }
   function m04Edit(slot, value) {
     // The same height picked again is a change where the stored one was never drawn.
-    if (JSON.stringify(value) === JSON.stringify(slot.m04Value) && (!m04Marked(slot, value) || slot.m04Shown)) return false;
+    // Create account: dragged pixels, and the size that takes them away again, are the height of all its boxes. The others
+    // are written first, so the edit below records them in its own Undo step.
+    var others = slot.m04Account && (value && typeof value === 'object' || slot.m04Shown) &&
+      window.__LG_INSPECTOR__.accountHeight(value, slot.m04Id);
+    if (!others && JSON.stringify(value) === JSON.stringify(slot.m04Value) && (!m04Marked(slot, value) || slot.m04Shown)) return false;
     slot.m04Shown = m04Marked(slot, value);
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);
     slot.m04Hint = false;
@@ -118,12 +122,19 @@ registerInspectorWidget({
     if (!el) return null;
     var tick = el.querySelector('.l2-tick-label');
     if (tick) return tick;
-    if (active.slot.m04Name) return el.querySelector('input') || el;
+    if (active.slot.m04Account) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
     if (el.classList.contains('lg-vehicle')) return el.querySelector('input') || el;
     if (M04_ANSWERS[active.type] === 1) return el.querySelector('[data-lg-choice]') || el;
     if (M04_INPUTS[active.type] === 1) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
     if (M04_SELECTS[active.type] === 1) return el.tagName === 'SELECT' ? el : (el.querySelector('select, input') || el);
     return el;
+  }
+  // Every box that takes this height, the measured one first: all of them follow the hand.
+  function m04Boxes(doc, active, el) {
+    var part = m04PartEl(doc, active), all = [];
+    if (active.slot.m04Account) all = window.__LG_INSPECTOR__.accountBoxes(doc);
+    else if (M04_ANSWERS[active.type] === 1 && el.hasAttribute('data-lg-choice')) all = part.querySelectorAll('[data-lg-choice]');
+    return [el].concat(Array.prototype.filter.call(all, function (box) { return box !== el; }));
   }
   function m04Remove() {
     if (m04Handle && m04Handle.parentNode) m04Handle.parentNode.removeChild(m04Handle);
@@ -245,7 +256,8 @@ registerInspectorWidget({
     var startY = event.clientY;
     var startHeight = el.getBoundingClientRect().height;
     var fromTop = el.getAttribute('data-lg-stick-fixed') === 'bottom';
-    var before = { minHeight: el.style.minHeight, boxSizing: el.style.boxSizing };
+    var boxes = m04Boxes(doc, active, el);
+    var before = boxes.map(function (box) { return { minHeight: box.style.minHeight, boxSizing: box.style.boxSizing }; });
     var moved = false;
     m04Dragging = true;
     // Outside the frame the pointer is in the editor's pixels; the canvas may be drawn smaller.
@@ -257,13 +269,17 @@ registerInspectorWidget({
     function heightAt(clientY, viaParent) {
       return m04Snap(startHeight + (fromTop ? -1 : 1) * (frameY(clientY, viaParent) - startY));
     }
-    // The size picked before is drawn on the name boxes by a rule that beats a plain inline height.
-    function paint(px) { el.style.setProperty('min-height', px + 'px', active.slot.m04Name ? 'important' : ''); }
+    // The size picked before is drawn by a rule that beats a plain inline height.
+    function paint(px) {
+      boxes.forEach(function (box) {
+        box.style.boxSizing = 'border-box';
+        box.style.setProperty('min-height', px + 'px', 'important');
+      });
+    }
     function move(ev, viaParent) {
       if (frameY(ev.clientY, viaParent) === startY && !moved) return;
       moved = true;
       // Preview only: the canvas re-renders the saved value from the server after the drop.
-      el.style.boxSizing = 'border-box';
       paint(heightAt(ev.clientY, viaParent));
       if (m04Handle) {
         var rect = el.getBoundingClientRect();
@@ -290,8 +306,13 @@ registerInspectorWidget({
       if (!activeRecord || activeRecord.question_id !== active.qid || !m04Active ||
           m04Active.qid !== active.qid || m04Active.slot !== active.slot ||
           !panel || panel.hidden || !panel.contains(active.slot) || !m04Edit(active.slot, { custom_px: px })) {
-        el.style.minHeight = before.minHeight;
-        el.style.boxSizing = before.boxSizing;
+        boxes.forEach(function (box, i) {
+          box.style.minHeight = before[i].minHeight;
+          box.style.boxSizing = before[i].boxSizing;
+        });
+      } else {
+        // The panel's own row of sizes shows Custom at once.
+        active.slot.dispatchEvent(new Event('m04-dragged'));
       }
       m04Queue();
     }
@@ -335,9 +356,11 @@ registerInspectorWidget({
       slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
       // These parts left a stored height undrawn before; one picked now is marked, and only that one is drawn.
       slot.m04Marks = record.type === 'TwoButtonYesNo' || !!record.props && record.props.choice_source === 'vehicle';
-      // Create account's name: dragged pixels belong to its boxes, not to the group around them.
-      var account = record.type === 'NameFieldsGroup' && window.__LG_INSPECTOR__.accountForm && window.__LG_INSPECTOR__.accountForm();
-      slot.m04Name = !!(account && account.fullName && account.fullName.question_id === record.question_id);
+      // A box of Create account: dragged pixels belong to all the form's boxes.
+      slot.m04Id = record.question_id;
+      slot.m04Account = !!window.__LG_INSPECTOR__.accountMembers && window.__LG_INSPECTOR__.accountMembers().some(function (part) {
+        return part.question_id === record.question_id;
+      });
       slot.m04Shown = !!(size && size.height_shown === true);
       slot.m04Hint = false;
       m04Paint(slot);

@@ -754,6 +754,22 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (preset) {
         const bar = preset.querySelector('[data-look-control="chips"]');
         if (!bar) continue;
+        const height: any = field.querySelector('[data-insp-widget-slot="r6-m04"]');
+        if (height && !bar.heightChips) {
+          bar.heightChips = true;
+          // A size picked over a dragged height takes the drag away first, in the same Undo step. On Create account the
+          // drag stood on every box, so the size goes to every box.
+          bar.addEventListener("click", (event: any) => {
+            const chip = event.target.closest("[data-look-chip]");
+            if (!chip || chip.disabled || !height.m04Value || typeof height.m04Value !== "object" || preset.dataset.lookEditing?.includes("@desktop")) return;
+            const same = height.m04Account && Array.from<any>(field.querySelectorAll("button[data-insp-option]")).find(b => b.dataset.inspOption === chip.dataset.lookChip);
+            if (same) same.click(); else height.setPicturePixels(undefined);
+            data.join?.();
+          }, true);
+          height.addEventListener("m04-dragged", () => {
+            for (const chip of Array.from<any>(bar.children)) chip.partSync?.();
+          });
+        }
         for (const option of field.querySelectorAll("button[data-insp-option]")) {
           const label = option.dataset.inspOption;
           if (Array.from<any>(bar.children).some(b => b.dataset.lookChip === label)) continue;
@@ -777,9 +793,16 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           extra.addEventListener("click", () => {
             // The visible preset owns the minimum and its companion padding.
             // Clearing just the hidden widget would leave those values in the draft.
-            const reset = label === "Auto" && field.querySelector('[data-insp-widget-slot="r6-m04"]') &&
+            const own: any = label === "Auto" && field.querySelector('[data-insp-widget-slot="r6-m04"]');
+            const reset = own &&
               preset.querySelector('[data-look-chip][aria-pressed=true]') && preset.querySelector("[data-look-reset]");
-            if (!reset) { option.click(); return; }
+            if (!reset) {
+              option.click();
+              for (const chip of Array.from<any>(bar.children)) chip.partSync?.();
+              return;
+            }
+            // A height dragged over the saved size stands in the hidden field: both go, in one Undo step.
+            if (own.m04Value !== undefined) { option.click(); data.join?.(); }
             reset.click();
             // The hidden field is repopulated only when the plan returns.
             extra.setAttribute("aria-pressed", "true");
