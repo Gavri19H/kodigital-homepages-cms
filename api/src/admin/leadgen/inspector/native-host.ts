@@ -58,19 +58,25 @@ const NATIVE_STYLE = `<style>
 [data-insp-native-hidden]{display:none!important}
 </style>`;
 
+// Way back, name, unsaved dot, stored state and the menu; leadOfferHeadScript keeps them up to date.
+function leadOfferHead(title: string, state: string): string {
+  const name = escapeHtml(title);
+  return `<div class="offer-head"><a class="builder-crumb lg-top-back" href="/admin/leadgen/offers" title="Offers" aria-label="Back to Offers">‹</a>`
+    + `<b title="${name}">${name}</b><span class="studio-unsaved" role="status" title="Unsaved changes" hidden>Unsaved changes</span>`
+    + `<span class="offer-state" data-state="${escapeHtml(state)}">${escapeHtml(state.charAt(0).toUpperCase() + state.slice(1))}</span>`
+    + `<details class="builder-menu builder-context"><summary title="Offer actions">Offer ⋯</summary><div class="builder-pop"></div></details></div>`;
+}
+
 /** The inspector host drawn on the page. */
-export function renderNativeHost(page: NativePage, title?: string, total: number | null = null): string {
+export function renderNativeHost(page: NativePage, title?: string, total: number | null = null, state = ""): string {
   const [list, href] = {
     "lead-offer": ["Offers", "offers"], "traffic-split": ["Auctions", "auction"],
     "product-offer": ["Product offers", "dyn/l8/offers"], "product-split": ["Auctions", "auction"],
     "offers-list": ["Offers", "offers"],
   }[page];
   const back = `<a class="builder-crumb" href="/admin/leadgen/${href}">‹<span> ${list}</span></a>`;
-  const context = page === "lead-offer" ? `<details class="builder-menu builder-context">
-    <summary title="Offer actions">Offer ⋯</summary><div class="builder-pop">${back}</div>
-  </details>` : back;
   const whole = title && page.endsWith("-split") ? ` title="${escapeHtml(title)}"` : "";
-  const heading = title ? `<b${whole}>${escapeHtml(title)}</b>${context}` : `<h1>${list}</h1>${builderCount(total)}`;
+  const heading = title && page === "lead-offer" ? leadOfferHead(title, state) : title ? `<b${whole}>${escapeHtml(title)}</b>${back}` : `<h1>${list}</h1>${builderCount(total)}`;
   return `<section class="lg-insp-native" data-insp-native="${escapeHtml(page)}" aria-label="Settings">${NATIVE_STYLE}`
     + renderScreenHost({ sectionPublicId: null, quoteId: null, live: false }, NATIVE_SCREEN_ENTRIES[page], { heading }) + `</section>`;
 }
@@ -533,6 +539,58 @@ const leadOfferCard = String.raw`
   }());
 `;
 
+// The head follows the typed name, the stored state and what is unsaved. The page's own hidden inputs hold what is stored
+// (afterRecordWrite). On a phone the tabs without room in the row are entries of the menu; "Who can get it" stays the key.
+const leadOfferHeadScript = String.raw`
+  (function () {
+    var head = host.querySelector('.offer-head');
+    if (!head) return;
+    var title = head.querySelector('b'), dot = head.querySelector('.studio-unsaved'), state = head.querySelector('.offer-state');
+    var name = host.querySelector('[data-insp-control="scr-lead-offer/partner/offer-name"] input');
+    var storedName = document.getElementById('lg-edit-name'), storedState = document.getElementById('lg-edit-status');
+    function paint() {
+      title.textContent = title.title = name && name.value.trim() || storedName.value;
+      var now = storedState.value;
+      state.setAttribute('data-state', now);
+      state.textContent = now.charAt(0).toUpperCase() + now.slice(1);
+      dot.hidden = !inspector.canSave();
+    }
+    if (name) name.addEventListener('input', paint);
+    inspector.on('changes', paint);
+
+    var menu = head.querySelector('.builder-menu'), pop = menu.querySelector('.builder-pop');
+    var tabs = document.createElement('div'), whole = document.createElement('p'), entries = [];
+    tabs.className = 'offer-menu-tabs';
+    tabs.appendChild(whole);
+    ['Request', 'Who can get it', 'Used by', 'Reports', 'List'].forEach(function (key) {
+      var tab = host.querySelector('[data-insp-tab-btn="' + key + '"]');
+      if (!tab) return;
+      if (key === 'Who can get it') tab.textContent = 'Who gets it';
+      tab.setAttribute('data-tab-more', '');
+      var entry = document.createElement('button');
+      entry.type = 'button';
+      entry.textContent = tab.textContent;
+      entry.addEventListener('click', function () { menu.open = false; tab.click(); tab.focus(); });
+      tabs.appendChild(entry);
+      entries.push({ tab: tab, entry: entry });
+    });
+    pop.appendChild(tabs);
+    // Under its button and inside the window.
+    function place() {
+      if (!menu.open) return;
+      var at = menu.getBoundingClientRect();
+      pop.style.left = Math.max(8, Math.min(at.left, document.documentElement.clientWidth - pop.offsetWidth - 8)) - at.left + 'px';
+      pop.style.maxHeight = Math.max(80, window.innerHeight - at.bottom - 13) + 'px';
+    }
+    menu.addEventListener('toggle', function () {
+      whole.textContent = title.textContent;
+      entries.forEach(function (item) { item.entry.hidden = item.tab.hidden; });
+      place();
+    });
+    window.addEventListener('resize', place);
+  }());
+`;
+
 const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
   function leadPrice(control, storedId, noteId) {
     var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
@@ -858,7 +916,7 @@ function nativeAfterHostScript(page: NativePage): string {
   // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
   var ownStatus = document.getElementById('l8-offer-status');
   var hostStatus = document.querySelector('[data-insp-host-status]');
-  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferPartner + leadOfferReading + leadOfferFacebook + leadOfferCard : ""}
+  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice + leadOfferPartner + leadOfferReading + leadOfferFacebook + leadOfferCard + leadOfferHeadScript : ""}
   if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
       // Only Duplicate and Archive still publish through the hidden status.
@@ -910,10 +968,13 @@ function nativeAfterHostScript(page: NativePage): string {
   var pageActions = host.querySelector('[data-insp-control="scr-lead-offer/partner/page-buttons"]');
   if (menu && pageActions) {
     var pop = menu.querySelector('.builder-pop');
-    Array.prototype.forEach.call(pageActions.querySelectorAll('[data-insp-action]'), function (button) {
-      if (button.textContent === 'Save' || button.textContent === '← Offers') return;
+    var actions = Array.prototype.slice.call(pageActions.querySelectorAll('[data-insp-action]'));
+    ['Duplicate…', 'Delete…', 'Archive'].forEach(function (text) {
+      var button = actions.filter(function (action) { return action.textContent === text; })[0];
+      if (!button) return;
       var item = document.createElement('button');
       item.type = 'button';
+      if (text === 'Delete…') item.className = 'danger';
       item.textContent = button.textContent;
       item.addEventListener('click', function () { menu.open = false; button.click(); });
       pop.appendChild(item);
