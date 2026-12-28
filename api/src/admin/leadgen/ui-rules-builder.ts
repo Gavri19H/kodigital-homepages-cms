@@ -4915,7 +4915,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       } else {
         body.redirect_show_seconds = null;
         body.redirect_display = null;
-        body.redirect_url = ${allowFallback ? "redirectUrlEl.value.trim()" : "allowlistedEl.checked && redirectUrlEl.value"} !== '' ? redirectUrlEl.value : null;
+        body.redirect_url = allowlistedEl.checked && redirectUrlEl.value !== '' ? redirectUrlEl.value : null;
         body.redirect_url_allowlisted = allowlistedEl.checked;
       }
     } else {
@@ -4941,8 +4941,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       showModalError('\u201c${allowFallback ? "Seconds" : "Show the offer for (seconds)"}\u201d must be a whole number from 2 to 30.');
       return;
     }
-${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(ADDRESS_OFF); return; }
-    if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
+${allowFallback ? `    if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
 ` : ""}    var url = editingPublicId
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
