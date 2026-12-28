@@ -75,11 +75,42 @@ export async function reveal(p: Tab) {
   await expose(p, control(p, entry!, "look-for-the-whole-funnel"));
   check(await action(p).count() === 1, "Use button", await p.locator(panel + " button:visible").allTextContents());
 }
+// The editor draws its canvas several times while it opens, and each drawing replaces every element in it.
+// Count the page's own requests until their answers are used: a drawing is an answer, painted at once.
+const countRequests = `if (window === top && location.pathname.startsWith("/admin/")) {
+  const send = window.fetch;
+  window.t350Open = 0;
+  window.fetch = function () {
+    let over = false, read = false;
+    const end = () => setTimeout(() => { if (!over) { over = true; window.t350Open--; } });
+    window.t350Open++;
+    return send.apply(this, arguments).then(r => {
+      for (const how of ["json", "text"]) {
+        const own = r[how].bind(r);
+        r[how] = () => { read = true; const p = own(); p.then(end, end); return p; };
+      }
+      setTimeout(() => { if (!read) end(); });
+      return r;
+    }, e => { end(); throw e; });
+  };
+}`;
+// The last drawing is done when the preview's own button is on again, no request is open and no drawing waits.
+// flushCanvas is the editor's own call: it starts a waiting drawing now, and that opens a request.
+async function drawn(p: Page) {
+  await p.waitForFunction(() => {
+    const w = globalThis as any, d = w.document;
+    if (w.t350Open === undefined || !d.querySelector("#lg-studio-canvas-frame")) return true;
+    if (w.t350Open || d.querySelector("[data-preview-open]")?.disabled) return false;
+    w.__LG_INSPECTOR__.studio.flushCanvas();
+    return !w.t350Open;
+  }, undefined, { timeout: 20000 });
+  await settle(p);
+}
 export function trial(name: string, entry: string, width: number, run: (r: Room) => Promise<void>) {
   it(name, T, async () => {
     const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
     const opened: Tab[] = [], open = s.open;
-    s.open = async (...a) => { const p = await open(...a); opened.push(p); return p; };
+    s.open = async (...a) => { const p = await open(...a); opened.push(p); await p.addInitScript(countRequests); return p; };
     try { await run(await setup(s, entry, width)); }
     catch (error) {
       const p = opened.reverse().find(t => !t.isClosed());
@@ -185,7 +216,7 @@ export async function agree(r: Room, p: Tab, twice = false) {
 export const white = "rgb(255, 255, 255)", clear = "rgba(0, 0, 0, 0)";
 export async function sample(button: Locator) {
   // The Themes phone disallows scripts. Wait in the host, then read synchronously.
-  await settle(button.page());
+  await drawn(button.page());
   return button.evaluate((e: any) => {
     const d = e.ownerDocument, w = d.defaultView;
     for (const a of e.getAnimations({ subtree: true })) if (a instanceof w.CSSTransition) a.finish();
@@ -242,6 +273,7 @@ function readable(x: Paint, look: Look, ink?: string, scaled = false) {
 }
 export async function inspect(b: Locator, where: string, look: Look, ink?: string, scaledPhone = false) {
   const p = b.page();
+  await drawn(p);
   await b.waitFor({ state: "visible", timeout: 7000 });
   await b.scrollIntoViewIfNeeded();
   const paints: Paint[] = [];
