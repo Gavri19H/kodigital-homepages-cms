@@ -774,7 +774,7 @@ export async function testOfferHandler(c: AdminContext): Promise<Response> {
   const testStatusSaved = savedTestStatus !== null;
   if (savedTestStatus !== null) {
     await c.env.DB.prepare(
-      "UPDATE leadgen_offers SET last_test_status = ?, last_test_at = ?, last_test_source = 'test', updated_at = unixepoch() WHERE id = ?",
+      "UPDATE leadgen_offers SET last_test_status = ?, last_test_at = ?, last_test_source = 'test', updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?",
     )
       .bind(savedTestStatus, Math.floor(Date.now() / 1000), offer.id)
       .run();
