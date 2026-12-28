@@ -170,7 +170,7 @@ registerInspectorWidget({
       if (!pick) return;
       var val = pick[0] === '' ? undefined : pick[0];
       if (ctx.path === 'props.dyn.field_appearance.icon' && node.props && node.props.icon) writePath(scratch, 'props.icon', undefined);
-      if (use === 'icon-colour') writePath(scratch, 'design_overrides.iconColor', undefined);
+      
       if (use === 'default') writePath(scratch, 'props.default', undefined);
       writePath(scratch, ctx.path, val);
     };
