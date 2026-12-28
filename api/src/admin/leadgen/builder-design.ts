@@ -2256,6 +2256,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
     & .builder-more{margin:0;&>summary{margin:0;overflow:hidden;font-weight:400;color:inherit;&>span{max-width:calc(100% - 15px)}}}
     & .builder-more>div{box-sizing:border-box;width:100cqw;margin:4px 0 0 calc(-6px - var(--plan) - var(--id));padding:0 6px;white-space:normal;overflow-wrap:anywhere;cursor:auto;&>p{margin:0;font:inherit;color:inherit}}
   }
+}
 
 /* T356 — embedded offer controls */
 [data-builder] #lg-offer-editor [data-insp-tab]:not([data-insp-tab=Partner],[data-insp-tab=Request]){
