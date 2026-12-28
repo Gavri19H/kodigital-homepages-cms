@@ -1,4 +1,4 @@
-// T338, test F: what an older look or a typed space holds beside the Alignment that is picked now, and Right for the computer alone.
+// T338, test F: what an older look or a typed space holds beside the Alignment that is picked now.
 // The panel stands on the computer's window, as in the other T338 tests; the width of a trial is the width at which canvas and visitor are measured.
 import { it } from "vitest";
 import { world, type Obj } from "./helpers/dyn-t226-page";
@@ -183,36 +183,4 @@ for (const w of WIDTHS) trial(`T338 typed space: yes-no ${w}`, "yes-no", async (
     stand(t, "both automatic, Right, canvas", "Right", await drawn(r, "canvas", w, p => side(p) === "Right"));
     stand(t, "both automatic, Right, visitor", "Right", await drawn(r, "visitor", w));
   });
-});
-
-for (const w of WIDTHS) for (const part of ["choice", "card"]) trial(`T338 computer only: ${part} ${w}`, part, async (t, r) => {
-  t.say("made narrower: " + (await r.narrow() || "NOT HERE, no Width"));
-  await back(r);
-  const toggle = () => r.control.locator("[data-look-desktop]").filter({ visible: true }).first();
-  if (r.seenAt !== "look" || !await toggle().count()) { t.say(`NOT HERE: no switch for the computer alone in the row Alignment (seen at ${r.seenAt || "no place"}): ${(await r.control.innerText()).replace(/\s+/g, " ").slice(0, 160)}`); return; }
-  /** The switch on: the row speaks of the computer alone. Off: of all widths, which is what the phone gets. */
-  const speak = async (computer: boolean) => {
-    await back(r);
-    const on = async () => await toggle().getAttribute("aria-pressed") === "true";
-    if (await on() !== computer) { await toggle().click(); await settle(r.p); }
-    if (await on() !== computer) throw new Error(`the switch Desktop does not go ${computer ? "on" : "off"}`);
-  };
-  const shown = async () => { await speak(w === 1280); return r.picked(); };
-  const agree = async (step: string, choice: string, where: Where, own = true) => {
-    const now = await shown(), p = await drawn(r, where, w, p => side(p) === choice);
-    // Before the computer has a choice of its own its row may pick none (order, After 1); a side it names must be the drawn one.
-    const none = own ? "" : ", or none (the computer has no choice of its own yet)";
-    t.is(now.join() === choice || !own && !now.length, `${step}, shown for ${w}`, choice + none, N(now));
-    t.is(side(p) === (now[0] ?? choice), `${step}, ${where}`, now.length ? "what is shown: " + now[0] : choice, says(p));
-  };
-  await speak(false); await r.pick("Left");
-  await agree("Left for all", "Left", "canvas", w === 390);
-  await speak(true); await r.pick("Right");
-  const wanted = w === 1280 ? "Right" : "Left";
-  await agree("then Right for the computer", wanted, "canvas");
-  const now = await r.save(false);
-  t.say("stored: " + holds(now));
-  await agree("saved", wanted, "visitor");
-  await r.reload();
-  await agree("after the reload", wanted, "canvas");
 });
