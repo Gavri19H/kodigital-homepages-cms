@@ -2,7 +2,7 @@ import { conditionMet } from "../../../runtime/dependencies";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import {
-  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, TOAST_TICK_STYLE, toastStyle, type AnswerToast,
+  TOAST_APPEAR_FRAMES, TOAST_LEAVE_FRAMES, TOAST_TICK_STYLE, layoutToastRow, toastPartSpace, toastStyle, type AnswerToast,
 } from "../toast-model";
 
 // R6-P11 visitor pack: a question's own answer toast settings (props.dyn.answer_toast). The L2 pack still decides when a
@@ -45,7 +45,11 @@ function remove(animate: boolean): void {
   if (current.timer !== undefined) clearTimeout(current.timer);
   current.watch?.disconnect();
   const leave = current.entry.toast.leave;
-  const done = () => { current.node.remove(); current.restore?.(); };
+  const done = () => {
+    current.node.remove();
+    current.restore?.();
+    current.restore = undefined; // animationend and the fallback timer can both fire.
+  };
   if (animate && (leave === "fade_out" || leave === "drop_down") &&
       !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
     current.node.style.animation = `r6-toast-out-${leave} var(--lg-dyn-motion-ms,.3s) ease-in both`;
@@ -91,12 +95,7 @@ function show(entry: Entry): void {
     if (next) {
       // Side by side with the next part: the toast and that part share one row while the toast shows.
       const before = next.getAttribute("style");
-      next.style.display = "inline-block";
-      next.style.verticalAlign = "middle";
-      next.style.maxWidth = "calc(100% - 12rem)";
-      node.style.display = "inline-flex";
-      node.style.verticalAlign = "middle";
-      node.style.margin = "0 .75rem 0 0";
+      layoutToastRow(node, next);
       next.before(node);
       restore = () => { if (before === null) next.removeAttribute("style"); else next.setAttribute("style", before); };
     } else el.after(node);
@@ -105,7 +104,8 @@ function show(entry: Entry): void {
     node.style.maxWidth = `min(${column.getBoundingClientRect().width}px, calc(100% - 2rem))`;
     root.appendChild(node);
   }
-  node.style.cssText += ";" + toastStyle({ ...toast, position: place });
+  const placed = { ...toast, position: place } as const;
+  node.style.cssText += ";" + toastStyle(placed);
   if (toast.appear) {
     node.style.animation = toast.appear === "none" ? "none"
       : `r6-toast-in-${toast.appear} var(--lg-dyn-motion-ms,.3s) ease-out both`;
@@ -113,6 +113,14 @@ function show(entry: Entry): void {
   hidden = source;
   source.style.setProperty("display", "none", "important");
   source.setAttribute("aria-hidden", "true");
+  const space = toastPartSpace(placed);
+  const section = space && el.closest<HTMLElement>("[data-lg-section]");
+  if (space && section) {
+    node.setAttribute("data-lg-part-space", space);
+    runtime.c("partSpacing", section);
+    // Recompute from the copies still on screen, including a replacement during fade-out.
+    restore = () => runtime.c("partSpacing", section);
+  }
   const current: NonNullable<typeof shown> = { node, source, entry, restore };
   shown = current;
   if (toast.stays_s !== undefined && toast.leave !== "stays") {

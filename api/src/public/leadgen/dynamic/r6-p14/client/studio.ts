@@ -10,6 +10,8 @@ type Context = { controlId: string; config: { field: string }; quoteId: number |
 type Widget = { populate(record: any, slot: HTMLElement, ctx: Context): void;
   collect?(record: any, slot: HTMLElement, ctx: Context): void };
 type Inspector = { studio?: Studio; widget(id: string, widget: Widget): void; onInput(id: string): void;
+  positionOf(move: unknown, step: number): { x: number; y: number };
+  positionText(move: { x: number; y: number }, phones: boolean): string;
   refreshChanges?(): void;
   openView(entry: string, record: object, target: object): void; on(event: string, fn: () => void): void };
 
@@ -298,7 +300,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
   });
 }
 
-type FormSetting = { key: string; label: string; initial?: unknown; choices?: [string, string | null][] };
+type FormSetting = { key: string; label: string; initial?: unknown; choices?: [string, string | true | null][] };
 type SettingSlot = HTMLElement & { editAccount?: (draft: { dyn?: Record<string, any> }) => void };
 
 export function installCanvas(api: Inspector, resolve: typeof registrationParts, draw: typeof drawAccount, css: string,
@@ -716,7 +718,10 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         return config.initial;
       };
       const stored = settings?.[key];
-      const initial = stored ?? legacy();
+      const placement = key === "pull_up" || key === "side_by_side";
+      // These two bars use null for a press that clears the key. A stored null
+      // is a different state, so even a press on None or No must collect.
+      const initial = placement && stored === null ? undefined : stored ?? legacy();
       const shown = key === "width_in_row" && typeof initial === "string" ?
         ({ small: "s", medium: "m", large: "l" } as Record<string, string>)[initial] ?? initial : initial;
       let value = initial;
@@ -752,10 +757,9 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
       if (key === "nudge") {
         const output = document.createElement("output");
         function position() {
-          const xy = value as { x: number; y: number } | undefined;
-          return { x: xy?.x ?? 0, y: xy?.y ?? 0 };
+          return api.positionOf(value ?? undefined, 1);
         }
-        function describe() { const { x, y } = position(); output.textContent = x + " px, " + y + " px"; }
+        function describe() { output.textContent = api.positionText(position(), true); }
         for (const [label, dx, dy] of [["← 4 px", -4, 0], ["→ 4 px", 4, 0], ["↑ 4 px", 0, -4],
           ["↓ 4 px", 0, 4], ["Reset", 0, 0]] as const) {
           button(label).addEventListener("click", () => {
@@ -769,17 +773,24 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
         describe();
         slot.appendChild(output);
       } else if (config.choices) {
+        let custom: HTMLElement | undefined;
         const buttons = config.choices.map(([label, choice]) => {
           const el = button(label);
-          el.setAttribute("data-stored", choice ?? "");
+          el.setAttribute("data-stored", String(choice ?? ""));
           el.setAttribute("aria-pressed", String(shown === choice));
           el.addEventListener("click", () => {
             for (const b of buttons) b.setAttribute("aria-pressed", String(b === el));
-            touch(key === "width_in_row" && choice ?
+            custom?.remove();
+            touch(key === "width_in_row" && typeof choice === "string" ?
               ({ s: "small", m: "medium", l: "large" } as Record<string, string>)[choice] ?? choice : choice);
           });
           return el;
         });
+        if (placement && !config.choices.some(([, choice]) => choice === value)) {
+          custom = slot.appendChild(document.createElement("p"));
+          custom.className = "form-help";
+          custom.textContent = "Custom (kept)";
+        }
         if (key === "side_by_side") {
           // Side by side needs a part after the form on this screen (the visitor page pairs it with that part).
           const list = studioComponents(api);
@@ -788,11 +799,11 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           const lastAt = Math.max(-1, ...ids.map(id => list.findIndex(part => part.question_id === id)));
           if (lastAt >= 0 && lastAt === list.length - 1) {
             const yes = buttons[1]!;
-            if (value !== true) yes.disabled = true;
+            yes.disabled = true;
             const note = slot.appendChild(document.createElement("p"));
             note.className = "form-help";
             note.setAttribute("data-account-last-part", "");
-            note.textContent = "The form is the last part on this screen. Add a part after it to put them side by side.";
+            note.textContent = "Needs a part below";
           }
         }
       } else {

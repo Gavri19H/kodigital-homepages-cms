@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import { all, table, windowPart, shard, withRows, interactions, type Row, type Scene, type Setting, type View, type Box } from "./helpers/dyn-t309-table";
 import { byName, check, line, settle } from "./helpers/dyn-t247-pieces";
-import { text } from "./helpers/t41-stage";
+import { text, visitor } from "./helpers/t41-stage";
 import type { Obj } from "./helpers/dyn-t226-page";
 
 const besideParts = all.filter(k=>!["headline","subheadline","text","picture","group","sticky"].includes(k));
@@ -70,7 +70,7 @@ function positions(r:Row,scene:Scene,choice:string,faults:unknown[]) {
     if(!right) faults.push({where,choice,want:row?"side by side, at most three":"stacked",parts,slots:v.slots});
   }
 }
-const rowKeys=/^(?:place\.)?(?:row|side_by_side|beside)$/;
+const rowKeys=/^(?:place\.)?(?:row|side_by_side|beside|beside_next)$/;
 async function beside(r:Row) {
   const first=await r.scene(), keep=!noKeep.includes(r.part);
   const faults:unknown[]=[];
@@ -236,4 +236,105 @@ if(!shard.index) {
       check(isDeepStrictEqual(before,after),"unchanged section after Save",{before,after});
     });
   },45000);
+}
+
+function between(part:string,body:Obj) {
+  spaceSetting.prepare!(part,body);
+  if(part==="answer-toast") body.content_json.components[1].props.dyn.answer_toast={position:"inline"};
+}
+if(!shard.index) {
+  // Start version, 390 then 1280. Each box is x, y, width, height.
+  const windows=[
+    [28,528,334,35.40625,12,484,366,360,28,620.40625,334,19],
+    [446,286,388,49.90625,430,242,420,360,446,389.90625,388,16],
+  ];
+  for(const [part,title,change,expected] of [
+    ["exit-offer","Exit offer with only a lift","lift",[[12,452,366,360],[430,210,420,360]]],
+    ["exit-offer","Exit offer with only a move","move",[[20,488,366,360],[438,246,420,360]]],
+    ["popup","Pop-up","plain",windows],
+    ["exit-offer","Exit offer","plain",windows],
+    ["answer-toast","Toast between parts","plain",[
+      [21,185.1875,348,102,148.96875,299.1875,92.046875,48,21,359.1875,348,16],
+      [477,281.59375,326,114,593.96875,413.59375,92.046875,48,477,479.59375,326,16],
+    ]],
+    ["create-account","Create account","plain",[
+      [21,93,348,35.40625,21,140.40625,348,120,21,666.1875,348,16],
+      [477,117,326,99.8125,477,234.8125,326,120,477,786.59375,326,16],
+    ]],
+  ] as const) it(title+(change==="plain"?" without any of the four values":"")+" as before",async()=>{
+    await withRows([part],{...spaceSetting,keepToastPosition:true,prepare(part,body){
+      between(part,body);
+      if(change==="lift") (body.dyn.popup_part??={}).pull_up="lg";
+      if(change==="move") (body.dyn.exit_offer??={}).nudge={x:8,y:4};
+    }},async r=>{
+      for(const width of [390,1280]) {
+        const v=await r.visit(width);
+        const boxes=change==="plain"?[v.above,v.part,v.below]:[v.part];
+        expect(boxes.flatMap(b=>[b.x,b.y,b.w,b.h]),title+" "+width).toEqual(expected[width===390?0:1]);
+      }
+    });
+  },60000);
+}
+
+const inlineNone:Setting={...spaceSetting,keepToastPosition:true,prepare(part,body){
+  between(part,body);
+  body.content_json.components[1].props.dyn.answer_toast.space="none";
+}};
+if(!shard.index) {
+  it("T309 after repair 2 inline toast with no space skips a hidden part before Text",async()=>{
+    await withRows(["answer-toast"],inlineNone,async r=>{
+      const base=await r.scene();
+      const cs=r.body.content_json.components;
+      cs.splice(2,0,{...text("hidden_between","Hidden"),conditional:{
+        when:cs[1].internal_field,op:"eq",value:"option_2",
+      }});
+      await r.seed(r.body);
+      await r.reload();
+      const gap=(v:View)=>v.below.y-v.part.y-v.part.h;
+      for(const [where,v] of Object.entries(await r.scene())) {
+        expect(gap(v),where).toBe(gap(base[where]!));
+      }
+    });
+  },60000);
+
+  it("T309 after repair 2 a second toast during fade restores both neighbours with no space",async()=>{
+    await withRows(["answer-toast"],{...inlineNone,prepare(part,body){
+      inlineNone.prepare!(part,body);
+      Object.assign(body.content_json.components[1].props.dyn.answer_toast,{leave:"fade_out",stays_s:0.5});
+    }},async r=>{
+      for(const width of [390,1280]) {
+        const v=await visitor(r.w.s,r.f.slug,width);
+        try {
+          v.setDefaultTimeout(4000);
+          const neighbours=async()=>Promise.all([r.f.q,"neighbour"].map(async id=>{
+            const box=await v.locator(`[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`).filter({visible:true}).first().boundingBox();
+            check(box,"visible neighbour",id);
+            return box;
+          }));
+          await v.evaluate("document.fonts.ready.then(()=>true)");
+          const first=v.getByText("1 m",{exact:true}).filter({visible:true}).first();
+          const second=v.getByText("2 m",{exact:true}).filter({visible:true}).first();
+          await first.waitFor();
+          const before=await neighbours();
+          // Dispatch at animation start in the page so a slow test runner cannot miss the fade.
+          await second.evaluate((answer:any)=>{
+            const doc=answer.ownerDocument;
+            doc.addEventListener("animationstart",(e:any)=>{
+              if(e.animationName==="r6-toast-out-fade_out" && e.target.matches("[data-r6-toast]") &&
+                e.target.textContent.includes("1 m")) answer.click();
+            });
+          });
+          await first.click();
+          const toast=v.locator('[data-r6-toast][data-l2-toast="inline"]');
+          await toast.filter({hasText:"1 m"}).first().waitFor({state:"visible"});
+          await toast.filter({hasText:"2 m"}).first().waitFor({state:"visible"});
+          await v.locator("[data-r6-toast]").first().waitFor({state:"detached"});
+          expect(await neighbours(),String(width)).toEqual(before);
+          // Also cover delayed cleanup after the animationend callbacks.
+          await v.waitForTimeout(1100);
+          expect(await neighbours(),String(width)).toEqual(before);
+        } finally { await v.context().close(); }
+      }
+    });
+  },60000);
 }

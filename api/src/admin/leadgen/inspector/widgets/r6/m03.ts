@@ -208,7 +208,10 @@ const script = `
   }
   function nudgeOf(node) {
     var layout = node && node.layout && typeof node.layout === 'object' ? node.layout : {};
-    return { x: typeof layout.nudge_x === 'number' ? layout.nudge_x : 0, y: typeof layout.nudge_y === 'number' ? layout.nudge_y : 0 };
+    return api.positionOf({ x: layout.nudge_x, y: layout.nudge_y }, 1, true);
+  }
+  function hasNudge(node) {
+    return !!(node && node.layout && (node.layout.nudge_x !== undefined || node.layout.nudge_y !== undefined));
   }
   function actionFields(action) {
     var found = [];
@@ -253,14 +256,16 @@ const script = `
         var caption = button.getAttribute('data-studio-caption') || button.textContent;
         var step = NUDGE_STEPS[caption];
         // An arrow stops at 48 px that way; Reset needs a move to undo.
-        var off = !!reason || (caption === 'Reset' ? !moved.x && !moved.y
-          : !!step && Math.abs(moved[step[0]] + step[1]) > NUDGE_LIMIT);
-        button.disabled = !!off;
+        var off = !!reason || (caption === 'Reset' ? !hasNudge(node)
+          : !!step && moved[step[0]] === (step[1] < 0 ? -NUDGE_LIMIT : NUDGE_LIMIT));
+        // A native disabled button loses focus on the last step and on Reset.
+        // The action below already ignores a press that would not change the value.
+        button.disabled = !!reason;
+        button.setAttribute('aria-disabled', String(off));
         if (reason) button.setAttribute('title', reason); else button.removeAttribute('title');
       });
       var help = placementNote(field);
-      help.textContent = reason || (moved.x || moved.y
-        ? 'Moved ' + moved.x + ' px across, ' + moved.y + ' px down (phones keep it in place).' : 'Not moved.');
+      help.textContent = reason || api.positionText(moved, false);
       help.hidden = false;
     });
   }
@@ -279,7 +284,7 @@ const script = `
     if (!node || ctx.record !== node || !nudgeEligible(node)) { refreshPlacement(); return; }
     var moved = nudgeOf(node);
     if (ctx.caption === 'Reset') {
-      if (!moved.x && !moved.y) return;
+      if (!hasNudge(node)) return;
       keepDraft(node);
       delete node.layout.nudge_x;
       delete node.layout.nudge_y;
@@ -293,6 +298,10 @@ const script = `
       var next = Math.max(-NUDGE_LIMIT, Math.min(NUDGE_LIMIT, moved[step[0]] + step[1]));
       if (next === moved[step[0]]) { refreshPlacement(); return; }
       keepDraft(node);
+      if (moved.custom) {
+        delete node.layout.nudge_x;
+        delete node.layout.nudge_y;
+      }
       stepPlacementNudge(step[0], step[1]);
     }
     refreshPlacement();

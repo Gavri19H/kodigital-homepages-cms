@@ -127,6 +127,18 @@ function cssString(value: string): string {
   return '"' + value.replace(/["\\]/g, "\\$&") + '"';
 }
 
+export function popupOffset(part: PopupPart) {
+  return {
+    x: part.nudge?.x ?? 0,
+    y: (part.nudge?.y ?? 0) - (part.pull_up ? pulls[part.pull_up] : 0),
+  };
+}
+
+export function popupRowCss(target: string): string {
+  return `${target}{display:flex!important;flex-wrap:wrap;gap:var(--lg-space-sm,.5rem);align-items:flex-start}\n` +
+    `${target} > *{flex:1 1 calc(33.333% - var(--lg-space-sm,.5rem));min-width:0}`;
+}
+
 // One pop-up's drawn settings as CSS. `scope` selects the pop-up panel (the visitor dialog's section element, or the
 // Studio canvas section). Shared by the visitor pack, Play (the same pack) and the Studio canvas preview.
 export function popupLookCss(scope: string, part: PopupPart, closing?: string): string {
@@ -140,8 +152,7 @@ export function popupLookCss(scope: string, part: PopupPart, closing?: string): 
   if (width) panel.push(part.width === "full" ? "width:100%!important;max-width:none!important" : `max-width:min(${width},calc(100% - 24px))!important`);
   if (typeof part.height === "number") panel.push(`height:${part.height}px;min-height:0`);
   else if (part.height) panel.push(`height:${heights[part.height]};min-height:0`);
-  const x = part.nudge?.x ?? 0;
-  const y = (part.nudge?.y ?? 0) - (part.pull_up ? pulls[part.pull_up] : 0);
+  const { x, y } = popupOffset(part);
   if (x || y) panel.push(`translate:${x}px ${y}px`);
   if (part.space) panel.push(`padding-block:${spaces[part.space]}!important`);
   if (part.appear === "none") panel.push("animation:none!important");
@@ -152,10 +163,7 @@ export function popupLookCss(scope: string, part: PopupPart, closing?: string): 
     rules.push(`${closing}{animation:lg-r6p09-drop var(--lg-dyn-motion-ms,200ms) ease-in both!important}`,
       "@keyframes lg-r6p09-drop{to{opacity:0;transform:translateY(48px)}}");
   }
-  if (part.side_by_side) {
-    rules.push(`${scope} > .lg-question-card,${scope}[data-r6p09-canvas]{display:flex!important;flex-wrap:wrap;gap:var(--lg-space-sm,.5rem);align-items:flex-start}`,
-      `${scope} > .lg-question-card > *,${scope}[data-r6p09-canvas] > *{flex:1 1 calc(33.333% - var(--lg-space-sm,.5rem));min-width:0}`);
-  }
+  if (part.side_by_side) rules.push(popupRowCss(`${scope} > .lg-question-card`));
   if (part.buttons === "row") {
     rules.push(`${row}{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:var(--lg-space-sm,.5rem)}`,
       `${rowItems}{flex:1 1 0;min-width:0}`);

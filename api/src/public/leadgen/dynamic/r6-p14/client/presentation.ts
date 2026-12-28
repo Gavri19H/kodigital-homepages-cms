@@ -27,10 +27,10 @@ export function drawAccount(root: ParentNode, parts: NonNullable<ReturnType<type
     el.setAttribute(name, value);
     undo.push(() => prior === null ? el.removeAttribute(name) : el.setAttribute(name, prior));
   }
-  function property(el: HTMLElement, name: string, value: string) {
+  function property(el: HTMLElement, name: string, value: string, restores = undo) {
     const prior = el.style.getPropertyValue(name), priority = el.style.getPropertyPriority(name);
     el.style.setProperty(name, value, "important");
-    undo.push(() => prior ? el.style.setProperty(name, prior, priority) : el.style.removeProperty(name));
+    restores.push(() => prior ? el.style.setProperty(name, prior, priority) : el.style.removeProperty(name));
   }
   if (!doc.getElementById("lg-account-form-style")) {
     const style = doc.createElement("style");
@@ -89,14 +89,40 @@ export function drawAccount(root: ParentNode, parts: NonNullable<ReturnType<type
   if (first && last && settings.space_above_below) {
     const spaces = { none: "0px", xs: "var(--lg-space-xs)", s: "var(--lg-space-sm)", m: "var(--lg-space-md)",
       l: "var(--lg-space-lg)", xl: "var(--lg-space-xl)" };
+    const margins: (() => void)[] = [];
+    const clear = () => { for (const restore of margins.splice(0).reverse()) restore(); };
     const edge = (box: HTMLElement, propertyName: string, neighbour: Element | null) => {
       const parent = box.parentElement;
+      // As in L3 placement, the neighbour's facing margin can hold the joint open
+      // even with no row gap. Restore it with the rest of the form on redraw.
+      const above = propertyName === "margin-block-start";
+      while (neighbour && view && view.getComputedStyle(neighbour).display === "none") {
+        neighbour = above ? neighbour.previousElementSibling : neighbour.nextElementSibling;
+      }
+      if (neighbour && !neighbour.hasAttribute("data-lg-part-space")) {
+        const other = neighbour as HTMLElement;
+        const facing = above ? "margin-block-end" : "margin-block-start";
+        if (!other.style.getPropertyValue(facing).startsWith("calc(-1 ")) property(other, facing, "0px", margins);
+      }
       const gap = parent && neighbour && view ? parseFloat(view.getComputedStyle(parent).rowGap) || 0 : 0;
-      property(box, propertyName, "calc(" + spaces[settings.space_above_below!] + " - " + gap + "px)");
+      property(box, propertyName, "calc(" + spaces[settings.space_above_below!] + " - " + gap + "px)", margins);
     };
-    // Pull up sets the block's top edge; the space setting then keeps only the bottom edge.
-    if (!outer || !settings.pull_up) edge(first, "margin-block-start", first.previousElementSibling);
-    edge(last, "margin-block-end", last.nextElementSibling);
+    // A conditional part can appear or go without the form being redrawn.
+    const start = first, end = last;
+    const update = () => {
+      clear();
+      if (!outer || !settings.pull_up) edge(start, "margin-block-start", start.previousElementSibling);
+      edge(end, "margin-block-end", end.nextElementSibling);
+    };
+    update();
+    undo.push(clear);
+    if (view?.MutationObserver) {
+      const observer = new view.MutationObserver(update);
+      for (const parent of [start.parentElement, end.parentElement]) {
+        if (parent) observer.observe(parent, { childList: true, subtree: true, attributeFilter: ["hidden", "class"] });
+      }
+      undo.push(() => observer.disconnect());
+    }
   }
   if (first && view && !view.matchMedia("(prefers-reduced-motion: reduce)").matches &&
       (settings.enter || settings.start || settings.delay_s || settings.loop)) {

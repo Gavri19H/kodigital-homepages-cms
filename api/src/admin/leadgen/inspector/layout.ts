@@ -231,10 +231,13 @@ export const inspectorLayoutScript = `(function () {
         var label = labels[i];
         var short = shortChoice(item, label);
         if (short === label) return;
+        // Dispatch the original option even when the bar shows a shorter caption.
+        if (item.hasAttribute('data-insp-action')) item.setAttribute('data-studio-caption', label);
+        if (label === 'Keep side by side on phones' && item.getAttribute('aria-label') === label) item.setAttribute('aria-label', short);
         if (label === customChoice) {
           item.inspChoiceName = label;
           if (!item.disabled || !item.title) item.title = label;
-        } else if (!item.dataset.inspOption) return;
+        } else if (!item.dataset.inspOption && !item.hasAttribute('data-account-choice')) return;
         if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) {
           if (item.matches('button[data-insp-action]')) item.setAttribute('data-studio-caption', label);
           item.lastChild.data = short;
@@ -813,7 +816,6 @@ export const inspectorLayoutScript = `(function () {
         if (note.closest('[data-insp-control$="/all-bars-take"]') && words.startsWith('s,')) note.textContent = 's';
         else if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
         else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
-        else if (/^Moved [-0-9]+ px/.test(words)) note.textContent = 'Offset ' + words.match(/-?[0-9]+/g).join(' × ') + ' px';
         else if (note.matches('[data-m04-height-note]') && /^[0-9]+ px[.]/.test(words)) note.textContent = words.split('.')[0];
         else if (words === 'Parts with their own look keep it.') note.textContent = 'Custom looks stay';
         if (words.startsWith('Move on at once needs this to be')) note.textContent = 'Needs to be the only question on the screen.';
@@ -863,6 +865,42 @@ export const inspectorLayoutScript = `(function () {
       }
       return !!fold && fold.matches('details');
     }
+    // A widget can replace its slot during populate. Remember the visible control,
+    // never the hidden chip clicked by a mirrored list. Stop on the next navigation.
+    var placementFocus;
+    function forgetPlacement() { placementFocus = null; }
+    function rememberPlacement(event) {
+      var field = event.target.closest('button,select');
+      if (!field || !field.getClientRects().length || !field.closest('[data-builder-studio]')) return;
+      var row = field.closest('[data-look-preset],[data-insp-control]');
+      var id = row && (row.dataset.lookPreset || row.dataset.inspControl);
+      if (!id || !/[/](pull-up-over-the-part-above|fine-tune-position-up-to-48-px-each-way|side-by-side-with-the-next-part|space-above-and-below-overrides-the-section-gap)$/.test(id)) return;
+      placementFocus = { id: id, entry: row.closest('[data-insp-entry]'), field: field,
+        label: field.tagName === 'BUTTON' ? choiceText(field) : null };
+    }
+    function restorePlacement(entry) {
+      var last = placementFocus;
+      if (!last || last.entry !== entry || document.activeElement !== document.body) return;
+      var row = entry.querySelector('[data-look-preset="' + last.id + '"]') ||
+        entry.querySelector('[data-insp-control="' + last.id + '"]');
+      if (!row) return;
+      var next = Array.prototype.find.call(row.querySelectorAll(last.label === null ? 'select' : 'button'), function (field) {
+        return !field.disabled && field.getClientRects().length && (last.label === null || choiceText(field) === last.label);
+      });
+      // Removing a custom option can make a list fit as a bar again.
+      if (!next && last.label === null) next = row.querySelector('[data-insp-form=joined] button[aria-pressed=true]');
+      if (next) {
+        last.field = next;
+        next.focus({ preventScroll: true });
+      }
+    }
+    document.addEventListener('pointerdown', forgetPlacement, true);
+    document.addEventListener('keydown', function (event) { if (event.key === 'Tab') forgetPlacement(); }, true);
+    document.addEventListener('focusin', function (event) {
+      if (placementFocus && placementFocus.field !== event.target) forgetPlacement();
+    }, true);
+    root.addEventListener('click', rememberPlacement, true);
+    root.addEventListener('change', rememberPlacement, true);
     function tidy() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;
@@ -925,6 +963,7 @@ export const inspectorLayoutScript = `(function () {
         entry.querySelectorAll('[data-insp-tab="Show when"] [data-insp-control$="/show-when"]>.form-label').forEach(function (name) {
           if (id !== 'section-settings' && name.textContent !== 'Show') name.textContent = 'Show';
         });
+        restorePlacement(entry);
         // Conditional rows can separate two neighbouring folds in the DOM.
         entry.querySelectorAll('details.lg-insp-group').forEach(function (fold) {
           var prev = fold.previousElementSibling;

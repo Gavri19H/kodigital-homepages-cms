@@ -16,7 +16,7 @@ import { FUNNEL_LOOK_HINT, RESET_CAPTION, USE_CAPTION } from "../../../../../pub
 import { popupPanels } from "../../../../../public/leadgen/dynamic/l7/popups-model";
 import {
   HEIGHT_PX, NUDGE, POPUP_APPEAR, POPUP_BUTTON_LOOKS, POPUP_BUTTONS, POPUP_CLOSE, POPUP_HEIGHTS, POPUP_LOOK_FIELDS,
-  POPUP_SPACES, POPUP_WIDTHS, popupLookCss,
+  POPUP_SPACES, POPUP_WIDTHS, popupLookCss, popupRowCss,
 } from "../../../../../public/leadgen/dynamic/r6-p09/model";
 import { CONDITION_EDITOR_SCRIPT } from "../../../dynamic/l7/condition-editor";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
@@ -42,10 +42,13 @@ const enumFields = {
   buttons: POPUP_BUTTONS, button_look: POPUP_BUTTON_LOOKS, close: POPUP_CLOSE, width: POPUP_WIDTHS, height: POPUP_HEIGHTS,
   space: POPUP_SPACES, appear: POPUP_APPEAR,
 } as const;
+// The canvas can wrap the card or omit it. Its content box owns both the inset and the row.
+const content = ":is(§ .lg-question-card,§:not(:has(.lg-question-card)))";
 for (const [field, values] of Object.entries(enumFields)) {
-  fragments[field] = Object.fromEntries(values.map(value => [value, popupLookCss("§", { [field]: value })]));
+  const target = field === "space" ? content : "§";
+  fragments[field] = Object.fromEntries(values.map(value => [value, popupLookCss(target, { [field]: value })]));
 }
-fragments.side_by_side = { true: popupLookCss("§", { side_by_side: true }) };
+fragments.side_by_side = { true: popupRowCss(content) };
 
 const STYLE = `
 [data-insp-widget-slot^="r6-p09"] .r6p09-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
@@ -850,15 +853,16 @@ const script = String.raw`
           if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') { to(px - 10); event.preventDefault(); }
         });
       } else if (use === 'nudge') {
-        var nudge = { x: (part.nudge && part.nudge.x) || 0, y: (part.nudge && part.nudge.y) || 0 };
+        var nudge = window.__LG_INSPECTOR__.positionOf(part.nudge, nudgeStep, true);
         var row = p09El(slot, 'div', undefined, 'r6p09-row');
         var out = p09El(slot, 'output');
         out.setAttribute('data-r6p09-nudge', '');
-        var show = function () { out.textContent = nudge.x || nudge.y ? 'Moved ' + nudge.x + ' px across, ' + nudge.y + ' px down' : 'Not moved'; };
+        var show = function () { out.textContent = window.__LG_INSPECTOR__.positionText(nudge, true); };
         [['← 4 px', -1, 0], ['→ 4 px', 1, 0], ['↑ 4 px', 0, -1], ['↓ 4 px', 0, 1], ['Reset', 0, 0]].forEach(function (b) {
           var step = p09Button(row, b[0]);
           step.setAttribute('data-r6p09-step', b[0]);
           step.addEventListener('click', function () {
+            delete nudge.custom;
             if (b[0] === 'Reset') nudge = { x: 0, y: 0 };
             else {
               nudge.x = Math.max(-nudgeMax, Math.min(nudgeMax, nudge.x + b[1] * nudgeStep));
@@ -1016,12 +1020,13 @@ const script = String.raw`
       if (part[field] === undefined) return;
       var frag = fragments[field][String(part[field])];
       // The visitor's dialog host spans the viewport, not the page column.
-      if (frag) css.push(field === 'width' ? frag.replace(/100%/g, '100vw') : frag);
+      if (typeof frag === 'string') css.push(field === 'width' ? frag.replace(/100%/g, '100vw') : frag);
     });
     var box = [];
     if (typeof part.height === 'number') box.push('height:' + part.height + 'px;min-height:0;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);overflow:auto');
     var pulls = { sm: 8, md: 16, lg: 32 };
-    var x = (part.nudge && part.nudge.x) || 0, y = ((part.nudge && part.nudge.y) || 0) - (pulls[part.pull_up] || 0);
+    var move = window.__LG_INSPECTOR__.positionOf(part.nudge, nudgeStep, true);
+    var x = move.x, y = move.y - (p09Own(pulls, part.pull_up) ? pulls[part.pull_up] : 0);
     if (x || y) box.push('translate:' + x + 'px ' + y + 'px');
     if (box.length) css.push('§{' + box.join(';') + '}');
     return css.join('\n').split('§').join(scope);
@@ -1039,7 +1044,10 @@ const script = String.raw`
     var part, pickedWidth = false;
     try {
       var session = open && sessions.section;
-      part = session ? p09Part(draftRecord(session)) : undefined;
+      var draft = session && draftRecord(session);
+      part = draft && p09Part(draft);
+      // Exit offers share the window look but keep their own movement on the section.
+      var exit = draft && draft.dyn && draft.dyn.exit_offer;
       // Auto has no stored key. Only an explicit pick previews the default dialog.
       if (session) session.state.touched.forEach(function (id) {
         if (data.bindings[id] && data.bindings[id].path === 'dyn.popup_part.width') pickedWidth = true;
@@ -1063,6 +1071,9 @@ const script = String.raw`
       part = merged;
     }
     if (pickedWidth && !part) part = {};
+    if (exit && exit.nudge && panel.getAttribute('data-insp-entry') === 'part-exit-offer') {
+      part = Object.assign({}, part, { nudge: exit.nudge });
+    }
     p09Painted = !!part;
     var section = p09Section();
     var pid = section && section.public_id;
@@ -1071,7 +1082,7 @@ const script = String.raw`
       try { doc = frame.contentDocument; } catch (_) { return; }
       if (!doc || !doc.getElementById) return;
       // The classic canvas render, or the V2 preview canvas (preview.ts srcdoc: the section element as visitors get it).
-      var scope = doc.getElementById('lg-studio-canvas-render') ? '#lg-studio-canvas-render'
+      var scope = doc.getElementById('lg-studio-canvas-render') ? '#lg-studio-canvas-render .lg-content'
         : pid && doc.querySelector('[data-lg-section][data-lg-section-id="' + pid + '"]')
           ? '[data-lg-section][data-lg-section-id="' + pid + '"]' : null;
       if (!scope) return;

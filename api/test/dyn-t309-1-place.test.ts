@@ -193,3 +193,39 @@ if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge",
   });
   check(!problems.length,"both pins stayed at bottom",problems);
 },110000);
+
+if(!shard.index) {
+  it("T309 after repair 2 Exit offer adds the lift and move on canvas and page",async()=>{
+    await withRows(["exit-offer"],position,async r=>{
+      const base=await r.scene();
+      r.body.dyn.popup_part.pull_up="lg";
+      r.body.dyn.exit_offer.nudge={x:8,y:4};
+      await r.seed(r.body);
+      await r.reload();
+      // Large lifted the unadjusted window by 32px at both widths on the start version.
+      const now=await r.scene();
+      compare(base,now,"8px across and 32px up then 4px down",(_,a,b)=>
+        b.x===a.x+8 && b.y===a.y-32+4 && b.w===a.w && b.h===a.h);
+    });
+  },60000);
+
+  it("T309 after repair 2 Exit offer reads and resets a move saved on popup_part",async()=>{
+    await withRows(["exit-offer"],position,async r=>{
+      const base=await r.scene();
+      r.body.dyn.popup_part.nudge={x:8,y:4};
+      await r.seed(r.body);
+      await r.reload();
+      const saved=await r.f.read();
+      expect(saved.dyn.popup_part.nudge).toEqual({x:8,y:4});
+      expect(saved.dyn.exit_offer?.nudge).toBeUndefined();
+      expect(await note(r)).toMatch(/\b8\s*px\s*(across|right).*\b4\s*px\s*down/i);
+      compare(base,await r.scene(),"old move",(_,a,b)=>b.x===a.x+8 && b.y===a.y+4);
+      await r.press("Reset");
+      expect(store(await r.save(false),moveKey)).toEqual({});
+      await r.reload();
+      expect(store(await r.f.read(),moveKey)).toEqual({});
+      expect(await note(r)).toBe("Not moved.");
+      restored(base,await r.scene());
+    });
+  },60000);
+}

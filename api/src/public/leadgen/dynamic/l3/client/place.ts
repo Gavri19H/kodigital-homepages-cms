@@ -159,18 +159,20 @@ function partMargins(parts: HTMLElement[]) {
   return { "margin-top": margins.top, "margin-bottom": margins.bottom, "row-gap": rowGaps };
 }
 
-const spacedSections = new WeakSet<HTMLElement>();
+const spacedSections = new WeakMap<HTMLElement, () => void>();
 function applyPartSpacing(section: HTMLElement): void {
-  if (spacedSections.has(section) || !section.querySelector("[data-lg-part-space]")) return;
-  spacedSections.add(section);
+  const refresh = spacedSections.get(section);
+  if (refresh) return refresh();
+  if (!section.querySelector("[data-lg-part-space]")) return;
+  spacedSections.set(section, update);
   const prepared = new WeakSet<HTMLElement>();
   const original: { box: HTMLElement; property: string; value: string; priority: string }[] = [];
   function update(): void {
-    if (!section.getClientRects().length) return;
     // Resolve the layout's own margins and gutter afresh at this breakpoint.
     // This also restores the edges of neighbours which have hidden or moved.
     for (const { box, property, value, priority } of original) box.style.setProperty(property, value, priority);
     original.length = 0;
+    if (!section.getClientRects().length) return;
     const parts = Array.from(section.querySelectorAll<HTMLElement>("[data-lg-part-space]"));
     // The server sets the initial margin on the hydration root. From here the
     // visible slot, label or helper owns the edge, including on viewport changes.
@@ -259,7 +261,8 @@ export function drawStepLines(el: HTMLElement, colour = "border"): void {
 }
 
 export const placeHooks: Partial<LgDynHooks> = {
-  decorateSection(_config, el) { applyPartSpacing(el); },
+  decorateSection(_config, el) { if (!spacedSections.has(el)) applyPartSpacing(el); },
+  partSpacing: applyPartSpacing,
   decorateComponent(comp: PlaceComponent, el) {
     const dyn = comp.dyn;
     if (dyn?.corner?.at) placeOnCorner(el, dyn.corner.at);

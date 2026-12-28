@@ -400,26 +400,31 @@ ${savedDestinationScript}
         ['← 4 px', '→ 4 px', '↑ 4 px', '↓ 4 px', 'Reset'].forEach(function (label) {
           var button = p13El(slot, 'button', { type: 'button', 'class': 'btn btn-sm btn-outline', 'data-insp-option': label }, label);
           button.addEventListener('click', function () {
+            view.edited = true;
             var move = moves[label];
             var clamp = function (n) { return Math.max(-48, Math.min(48, n)); };
             view.x = move ? clamp(view.x + move[0]) : 0;
             view.y = move ? clamp(view.y + move[1]) : 0;
-            p13Note(slot, view.x || view.y ? view.x + ' px across, ' + view.y + ' px down' : 'No offset');
+            p13Note(slot, window.__LG_INSPECTOR__.positionText(view, true));
             onInput(ctx.controlId);
           });
         });
       },
       populate: function (record, slot) {
         var stored = readPath(record, 'dyn.exit_offer.nudge');
+        var fallback = stored === undefined;
+        if (fallback) stored = readPath(record, 'dyn.popup_part.nudge');
         var view = slot.p13;
-        view.loaded = stored && typeof stored === 'object' ? { x: stored.x || 0, y: stored.y || 0 } : { x: 0, y: 0 };
+        view.loaded = window.__LG_INSPECTOR__.positionOf(stored, 4, fallback);
+        view.edited = false;
         view.x = view.loaded.x; view.y = view.loaded.y;
-        p13Note(slot, view.x || view.y ? view.x + ' px across, ' + view.y + ' px down' : 'No offset');
+        p13Note(slot, window.__LG_INSPECTOR__.positionText(view.loaded, true));
       },
       collect: function (scratch, slot) {
         var view = slot.p13;
-        if (view.x === view.loaded.x && view.y === view.loaded.y) return;
+        if (!view.edited) return;
         writePath(scratch, 'dyn.exit_offer.nudge', view.x || view.y ? { x: view.x, y: view.y } : undefined);
+        writePath(scratch, 'dyn.popup_part.nudge', undefined);
       }
     },
     'funnel-look': {
