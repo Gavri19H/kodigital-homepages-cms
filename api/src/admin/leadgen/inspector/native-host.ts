@@ -65,7 +65,7 @@ export function renderNativeHost(page: NativePage, title?: string, total: number
     "product-offer": ["Product offers", "dyn/l8/offers"], "product-split": ["Auctions", "auction"],
     "offers-list": ["Offers", "offers"],
   }[page];
-  const back = `<a class="builder-crumb" href="/admin/leadgen/${href}">‹ ${list}</a>`;
+  const back = `<a class="builder-crumb" href="/admin/leadgen/${href}">‹<span> ${list}</span></a>`;
   const context = page === "lead-offer" ? `<details class="builder-menu builder-context">
     <summary title="Offer actions">Offer ⋯</summary><div class="builder-pop">${back}</div>
   </details>` : back;
