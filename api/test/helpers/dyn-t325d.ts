@@ -32,12 +32,13 @@ export interface Want {
   /** The line this task draws, word for word. */ line?: string; /** The press the line stands with. */ at?: string;
   /** The line has to be whole in the window as it stands. */ inWindow?: boolean;
   /** Save on top and the lower Save before the press. */ saves?: { top: Box; lower: Box };
-  /** The word the line has to hold, and one it may not. */ names?: string; never?: string;
+  /** The word the line has to hold, and one it may not. */ names?: string; never?: string[];
   question?: boolean; funnel?: boolean;
+  /** The line has the look of an older task: only its words, whole, once and in sight are asked; the rest is told in old.txt, under this name. */ older?: string;
 }
 
 /** All rules on what this task draws. Each finding: "Rule: what was seen". */
-export const measure = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q(want)}, out=[], say=(r,t)=>out.push(r+': '+t);
+const rules = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q(want)}, out=[], say=(r,t)=>out.push(r+': '+t);
   for (const [n,e] of [['html',document.documentElement],['body',document.body]]) if (e.scrollWidth>innerWidth+1) say('Phone and computer','the page scrolls sideways ('+n+' '+e.scrollWidth+' of '+innerWidth+')');
   const L=W.line ? lines(W.line) : [], l=L[0], seen=b=>W.inWindow || !/not whole in the window/.test(b);
   if (W.line && !l) say('Words','the line is not there: '+W.line);
@@ -53,7 +54,7 @@ export const measure = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q
     if (Math.max(...lefts)-Math.min(...lefts)>1) say('Layout','the rows of the line start at '+lefts.join(' and '));
     const more=plain.filter(e=>!l.contains(e) && !e.contains(l) && css(e).color==='${RED}' && own(e).split(' ').length>3).map(own); if (more.length) say('Words','more red sentences: '+more.slice(0,3).join(' / '));
     if (W.names && !W.line.includes(W.names)) say('Words','the line does not name '+W.names);
-    if (W.never && W.line.includes(W.never)) say('Words','the line speaks of '+W.never);
+    for (const n of W.never||[]) if (W.line.includes(n)) say('Words','the line speaks of '+n);
     if (W.at) {
       const b=named(W.at).sort((a,c)=>Math.abs(rect(a).top-r.top)-Math.abs(rect(c).top-r.top))[0];
       if (!b) say('Layout','no press '+W.at); else {
@@ -71,6 +72,7 @@ export const measure = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q
     for (const [n,e,was] of [['Save on top',S[0],W.saves.top],['the lower Save',low,W.saves.lower]]) { if (!e) { say('Controls',n+' is not there'); continue; } const r=rect(e); if (Math.abs(r.width-was.w)>1 || Math.abs(r.height-was.h)>1) say('Controls',n+' is '+px(r.width)+' by '+px(r.height)+', before the press '+px(was.w)+' by '+px(was.h)); }
     if (S[0]) { const r=rect(S[0]); if (Math.abs(r.left-W.saves.top.x)>1 || Math.abs(r.top-W.saves.top.y)>1) say('Layout','Save on top moved to '+px(r.left)+','+px(r.top)+' from '+px(W.saves.top.x)+','+px(W.saves.top.y)); }
     if (low) for (const x of whole(low)) say('Minimal','the lower Save '+x);
+    if (plain.some(e=>/Connectors/.test(own(e)))) say('Words','the word Connectors stands on the page');
     if (lines('Saved.').length) say('Clear','the page says Saved. while connections are open');
   }
   if (W.funnel) {
@@ -93,18 +95,23 @@ export const measure = (p: Page, want: Want) => inPage<string[]>(p, `const W=${q
     }
   }
   return [...new Set(out)];`);
+const ASKED = /^(Words: the line|One place: |Phone and computer: |SET-UP)/;
+export async function measure(p: Page, want: Want): Promise<string[]> {
+  const all = await rules(p, want); if (!want.older) return all;
+  for (const f of all.filter(f => !ASKED.test(f))) old(want.older, wide(p), f);
+  return all.filter(f => ASKED.test(f));
+}
 
 export const boxes = (p: Page) => inPage<Box[]>(p, "return saves().map(rect).map(r=>({x:r.left,y:r.top,w:r.width,h:r.height}));");
-/** The tab that is open, as it is called on the screen. */
-export const openTabName = (p: Page) => inPage<string>(p, "return press.filter(e=>e.getAttribute('aria-selected')==='true').map(text)[0]||'';");
 /** Every red or status sentence on the page. */
 export const said = (p: Page) => inPage<string[]>(p, `return [...new Set(every.filter(e=>(e.matches('[role=alert],[role=status]') || own(e) && css(e).color==='${RED}') && text(e)).map(e=>text(e).slice(0,160)))].slice(0,8);`);
 
 const dir = () => { const d = process.env.DESIGN_PICS; if (d) mkdirSync(d, { recursive: true }); return d; };
 const wide = (p: Page) => p.viewportSize()!.width;
 export async function calm(p: Page) { await p.evaluate("document.fonts.ready.then(() => 1)"); await p.waitForTimeout(450); }
-export async function shoot(p: Page, screen: string) { await calm(p); await picture(p, `${screen}-${wide(p)}`); print(`T325 | picture | ${screen}-${wide(p)} | the page says ${q(await said(p))}`); }
-export function old(screen: string, width: number, what: string) { const line = `T325 OLD ${what} | ${screen} ${width}`, d = dir(); print(line); if (d) appendFileSync(join(d, "old.txt"), line + "\n"); }
+export async function shoot(p: Page, screen: string) { await calm(p); await picture(p, screen); print(`T325 | picture | ${screen}-${wide(p)} | the page says ${q(await said(p))}`); }
+const told = new Set<string>();
+export function old(screen: string, width: number, what: string) { const line = `T325 OLD ${what} | ${screen} ${width}`, d = dir(); if (told.has(line)) return; told.add(line); print(line); if (d) appendFileSync(join(d, "old.txt"), line + "\n"); }
 
 /** Where words stand on the approved pictures (left edge, middle; read by eye, 3 px); what differs is told with its numbers. */
 type Spot = [words: string, x: number, y: number];
@@ -118,7 +125,11 @@ const APPROVED: Record<string, Spot[]> = {
 };
 export async function beside(p: Page, screen: string) {
   const width = wide(p), spots = APPROVED[`${screen}-${width}`] ?? [];
-  const off = await inPage<string[]>(p, `return ${q(spots)}.flatMap(([w,x,y])=>{ const far=a=>Math.hypot(a[0]-x,a[1]-y), n=every.filter(e=>text(e).toLowerCase()===w.toLowerCase()).map(ink).map(r=>[px(r.left),px((r.top+r.bottom)/2)]).sort((a,b)=>far(a)-far(b))[0]; return !n ? [w+': on the approved picture, not here'] : Math.abs(n[0]-x)>3 || Math.abs(n[1]-y)>3 ? [w+': '+n.join(',')+' here, '+x+','+y+' approved'] : []; });`);
+  const off = await inPage<string[]>(p, `const at=e=>{ const r=ink(e); return [px(r.left),px((r.top+r.bottom)/2)]; }, font=e=>css(e).fontSize+'/'+css(e).fontWeight;
+    return ${q(spots)}.flatMap(([w,x,y])=>{ const far=e=>Math.hypot(at(e)[0]-x,at(e)[1]-y), same=f=>every.filter(e=>f(e).toLowerCase()===w.toLowerCase()).sort((a,b)=>far(a)-far(b))[0], n=same(text)||same(own);
+      if (n) return Math.abs(at(n)[0]-x)>3 || Math.abs(at(n)[1]-y)>3 ? [w+': '+at(n).join(',')+' here in '+font(n)+', '+x+','+y+' approved'] : [];
+      const by=plain.filter(e=>Math.abs(at(e)[1]-y)<8 && Math.abs(at(e)[0]-x)<60).sort((a,b)=>far(a)-far(b))[0];
+      return [w+': at '+x+','+y+' approved, not here'+(by ? ', there stands '+text(by).slice(0,40)+' at '+at(by).join(',')+' in '+font(by) : '')]; });`);
   print(`T325 | beside the approved picture | ${screen} ${width} | ${spots.length} places, ${off.length} differ`);
   for (const one of off) old(screen, width, one);
 }
@@ -149,6 +160,7 @@ export const QUESTION_FAULTS: Fault[] = [
 ];
 export async function planted(p: Page, want: Want, screen: string, faults: Fault[]): Promise<string[]> {
   const bad: string[] = [], width = wide(p), was = await measure(p, want);
+  if (was.some(f => /^Words: the line is not there/.test(f))) { print(`T325 | planted | ${screen} ${width} | none: the line this task draws isn't there`); return bad; }
   for (const [rule, what, says, put] of faults) {
     const no = await p.evaluate(`(() => { ${EYES} ${HANDS} try { ${put(want.line ?? "")}; return ''; } catch (e) { return String(e); } })()`) as string;
     const news = no ? [] : (await measure(p, want)).filter(o => !was.includes(o)), heard = news.find(o => o.startsWith(rule + ": ") && says.test(o.slice(rule.length + 2)))?.slice(rule.length + 2);
@@ -176,8 +188,10 @@ export async function between(p: Page, want: Want, screen: string): Promise<stri
 export const board = async (width: number) => { const w = await startWorld(width, { versions: true }); await enter(w); return w; };
 export async function openTab(w: World, place: string) { await w.page.goto("about:blank"); await w.page.goto(`${w.url}#tab=${place}`, { waitUntil: "domcontentloaded" }); await w.page.locator(`.lg-qpanel[data-panel="${place}"]`).filter({ visible: true }).waitFor({ timeout: 10_000 }); await calm(w.page); }
 export async function pressName(p: Page, name: RegExp) { const it = p.locator("button, a, summary, [role=menuitem]").filter({ hasText: name, visible: true }).first(); await it.click({ timeout: 6000 }); }
+/** The place opened without loading the page anew, so that a change stays (as in the look's recipe g). */
+export async function toTab(p: Page, place: string) { await p.evaluate(`document.querySelector('.lg-qtab[data-tab="${place}"]').click()`); await p.waitForTimeout(900); }
 /** Waits for the sentence; else says what the page says instead. */
 export async function hear(p: Page, line: string): Promise<string[]> {
   const there = await until(p, () => inPage<number>(p, `return lines(${q(line)}).length;`), Boolean, 7000); await calm(p);
-  return there ? [] : [`SET-UP: "${line}" didn't come; the page says ${q(await said(p))}`];
+  return there ? [] : [`Words: "${line}" didn't come in 7 seconds; the page says ${q(await said(p))}`];
 }

@@ -4,7 +4,8 @@ import { judgeAll, keepBreaks, LONG, print, WAIT } from "./helpers/dyn-t244-offe
 import { item, openMenu, type World } from "./helpers/dyn-t133-page";
 import { here, world } from "./helpers/dyn-t249";
 import { EDITOR } from "./helpers/t39-stage";
-import { beside, between, board, boxes, calm, ELSEWHERE, hear, LINE_FAULTS, measure, old, openTab, openTabName, planted, pressName, QUESTION_FAULTS, said, SAVE_FAULTS, shoot, type Want } from "./helpers/dyn-t325d";
+import { C, planStart } from "./helpers/dyn-t129-page";
+import { beside, between, board, boxes, calm, ELSEWHERE, hear, LINE_FAULTS, measure, old, openTab, planted, pressName, QUESTION_FAULTS, said, SAVE_FAULTS, shoot, toTab, type Want } from "./helpers/dyn-t325d";
 
 // T325, the design of what the task draws: the line for another window and its places, Save on top beside a Save of a tab, the question before another funnel.
 // Every picture is taken before a fault is planted. A step the page doesn't allow is told as SET-UP and the picture is taken all the same.
@@ -73,41 +74,46 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     end(screen, findings);
   }, LONG);
 
-  it(`T325 design save-bar ${width}`, async () => {
-    const w = await funnel(), p = w.page, screen = "save-bar";
-    await openTab(w, "dyn-connectors");
-    const label = await openTabName(p), findings = await step("a connection changed", async () => {
-      const panel = p.locator(".lg-qpanel[data-panel='dyn-connectors']");
-      await panel.locator("button, summary").filter({ hasText: /^\s*\+ ?(Add )?connection\s*$/i, visible: true }).first().click();
-      await pressName(p, /^\s*Amplitude\s*$/); await calm(p);
-    });
-    const before = await boxes(p);
-    print(`T325 | save-bar ${width} | the tab is called ${label}; Saves before the press ${JSON.stringify(before)}`);
+  // Both changed places of Data. The line names the word picked in the second row of tabs (decision 14).
+  const saveBar = async (screen: string, name: string, other: string, change: (w: World, p: Page) => Promise<unknown>, faults: typeof SAVE_FAULTS) => {
+    const w = await funnel(), p = w.page, findings = await step(name + " changed", () => change(w, p)), before = await boxes(p);
+    print(`T325 | ${screen} ${width} | Saves before the press ${JSON.stringify(before)}`);
     if (before.length < 2) findings.push(`SET-UP: ${before.length} Save in sight, two were expected`);
     findings.push(...await step("Save on top", async () => { const b = before[0]!; await p.mouse.click(b.x + b.w / 2, b.y + b.h / 2); await p.waitForTimeout(2500); }));
     await shoot(p, screen);
-    // No sentence is given by the page: it has to name the tab as it is called.
-    const spoken = await said(p), line = spoken.find(t => t.includes(label) && label) ?? spoken.find(t => /connect/i.test(t)) ?? spoken[0];
-    if (!line) findings.push("Words: Save on top says nothing about the open connections");
+    // No sentence is given by the page: it has to name the place as its tab is called.
+    const spoken = await said(p), line = spoken.find(t => t.includes(name)) ?? spoken.find(t => /connect|plan/i.test(t)) ?? spoken[0];
+    if (!line) findings.push(`Words: Save on top says nothing about ${name}`);
     if (before.length > 1) {
-      const want: Want = { ...(line && { line }), names: label, never: "Connectors", inWindow: true, funnel: true, saves: { top: before[0]!, lower: before.at(-1)! } };
-      findings.push(...await measure(p, want), ...await wide(p, want, screen), ...await keepBreaks(() => planted(p, want, screen, SAVE_FAULTS)));
+      const want: Want = { ...(line && { line }), names: name, never: ["Connectors", other], inWindow: true, funnel: true, saves: { top: before[0]!, lower: before.at(-1)! } };
+      findings.push(...await measure(p, want), ...await wide(p, want, screen), ...await keepBreaks(() => planted(p, want, screen, faults)));
     }
     end(screen, findings);
-  }, LONG);
+  };
+  it(`T325 design save-bar ${width}`, () => saveBar("save-bar", "Funnel connections", "Event plan", async (w, p) => {
+    await openTab(w, "dyn-connectors"); await pressName(p, /^\s*\+ Connection\s*$/); await pressName(p, /^\s*Google Ads\s*$/);
+    await visible(p, "input[name=name]").fill("Harbour tag"); await visible(p, "input[name=tag_id]").fill("AW-123456"); await pressName(p, /^\s*Done\s*$/); await calm(p);
+  }, SAVE_FAULTS), LONG);
+  it(`T325 design save-bar-plan ${width}`, () => saveBar("save-bar-plan", "Event plan", "Funnel connections", async (w, p) => {
+    // One stored connection, so that only the plan is changed here.
+    const id = (db(w).prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(w.quote) as { id: number }).id;
+    db(w).prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'").run(id);
+    db(w).prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)").run(id, JSON.stringify({ v: 1, connectors: [C.Pine], plan: [], secret_answers: [] }));
+    await openTab(w, "dyn-connectors"); await pressName(p, /^\s*Event plan\s*$/); await p.waitForTimeout(500); await planStart(p); await calm(p);
+  }, SAVE_FAULTS.filter(f => f[0] === "Minimal")), LONG);
 
   it(`T325 design picker-question ${width}`, async () => {
     const w = await funnel(), p = w.page, screen = "picker-question", want: Want = { question: true };
-    await openTab(w, "themes");
-    const panel = p.locator(".lg-qpanel[data-panel='themes']"), picker = panel.locator("select").filter({ visible: true, has: p.locator("option", { hasText: "West" }) }).first();
-    const findings = await step("a theme setting changed, then West picked", async () => {
-      // The first list of the panel that isn't the picker takes another of its choices.
-      const lists = panel.locator("select").filter({ visible: true, hasNot: p.locator("option", { hasText: "West" }) });
-      const value = await lists.first().evaluate((e: any) => [...e.options].find((o: any) => o.value !== e.value && !o.disabled)?.value as string);
-      await lists.first().selectOption(value); await calm(p);
-      const now = await picker.evaluate((e: any) => e.options[e.selectedIndex].text as string);
-      await picker.selectOption({ index: await picker.evaluate((e: any) => [...e.options].findIndex((o: any, i: number) => i !== e.selectedIndex && /East|West/.test(o.text))) });
-      print(`T325 | picker-question ${width} | another funnel picked, before ${now}`);
+    await openTab(w, "templates");
+    const findings = await step("a theme setting changed, then the other funnel picked", async () => {
+      await visible(p, '[data-tplbox-pick="progress"]').first().click(); await p.waitForTimeout(700);
+      const style = visible(p, '[data-insp-entry="theme-progress"] select, [data-tplbox-editor] select').first();
+      await style.selectOption(await style.evaluate((e: any) => [...e.options].map((o: any) => o.value).find(v => v && v !== e.value) as string));
+      await toTab(p, "themes");
+      const all = p.locator("[data-panel=themes] [data-lg-target-funnel]"), i = await all.evaluateAll((l: any[]) => l.findIndex(e => e.tagName === "SELECT" && e.options.length > 1));
+      if (i < 0) throw new Error(`no picker with two funnels among ${await all.count()}`);
+      print(`T325 | picker-question ${width} | unsaved ${await p.evaluate("typeof __lgUnsaved === 'function' ? String(__lgUnsaved()) : 'not told'")}, before ${await all.nth(i).evaluate((e: any) => e.selectedOptions[0].text)}`);
+      await all.nth(i).evaluate((e: any) => { e.value = [...e.options].map((o: any) => o.value).find(v => v && v !== e.value); e.dispatchEvent(new Event("change", { bubbles: true })); });
       return hear(p, "Leave without saving?");
     });
     await shoot(p, screen);
@@ -140,7 +146,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       await visible(p, "button").filter({ hasText: /^\s*Save\s*$/ }).first().click();
     }), ...await hear(p, ELSEWHERE));
     await shoot(p, screen);
-    const want: Want = { line: ELSEWHERE, inWindow: true };
+    const want: Want = { line: ELSEWHERE, inWindow: true, older: screen };
     findings.push(...await measure(p, want), ...await wide(p, want, screen));
     end(screen, findings);
   }, LONG);
@@ -148,16 +154,16 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   it(`T325 design rules-page-refused ${width}`, async () => {
     const { w, p } = await auction(), screen = "rules-page-refused";
     const variant = String((w.s.db.prepare("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnel_rules r ON r.variant_id = v.id LIMIT 1").get() as { public_id: string }).public_id);
-    await p.goto(`${EDITOR}/admin/leadgen/dyn/r6-p16/scr-funnel-offer-rules?quote=${w.quote}&variant=${variant}`); await calm(p);
-    const findings = await step("Winter opened", async () => { await p.getByText("Winter", { exact: true }).filter({ visible: true }).first().waitFor(); await pressName(p, /^\s*Edit\s*$/); await calm(p); });
+    await p.goto(`${EDITOR}/admin/leadgen/dyn/r6-p16/scr-funnel-offer-rules?quote=${w.quote}&version=${variant}`); await calm(p);
+    const findings = await step("Winter opened", async () => { await p.getByText("Winter", { exact: true }).filter({ visible: true }).first().click(); await calm(p); });
     await w.there({ priority: 9 });
     findings.push(...await step("another priority saved", async () => {
-      const box = visible(p, "input[type=number]").first(); await box.fill("5");
-      await visible(p, "button").filter({ hasText: /^\s*Save( rule)?\s*$/ }).last().click();
+      await p.getByLabel(/^Priority/).filter({ visible: true }).first().fill("5");
+      await pressName(p, /^\s*Save( rule| changes)?\s*$/);
     }), ...await hear(p, ELSEWHERE));
     await shoot(p, screen);
     for (const words of await said(p)) old(screen, width, "says " + words);
-    const want: Want = { line: ELSEWHERE, inWindow: true };
+    const want: Want = { line: ELSEWHERE, inWindow: true, older: screen };
     findings.push(...await measure(p, want), ...await wide(p, want, screen));
     end(screen, findings);
   }, LONG);
