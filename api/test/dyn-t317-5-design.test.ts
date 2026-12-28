@@ -46,7 +46,9 @@ function lineFaults(rows: Line[], stored: string[], screen: string): string[] {
 /** What breaks a design rule on these rows: "<Rule>: <what is seen>". */
 async function faults(p: Page, names: string[], stored: string[] = []): Promise<string[]> {
   const out: string[] = [], rows = []; for (const name of names) rows.push(await row(p, name));
-  rows.forEach((r, i) => { const name = names[i]!; if (r.times !== 1 || r.controls > 1 || !r.controls && !r.boxes && !r.all.length && name !== "Different here") out.push(`One place: ‘${name}’ stands ${r.times} times and has ${r.controls} controls`);
+  // a colour's list is the browser's own under the drawn line: one control, which the reader of bars and lists doesn't count
+  const colours = await js<string[]>(p, `${N(names)}.filter(n => { const at = T304.named(n)[0], row = at && (at.closest("[data-insp-control], [data-look-key]") ?? at.parentElement); return row && row.querySelectorAll("[data-studio-colour] select").length === 1; })`);
+  rows.forEach((r, i) => { const name = names[i]!; if (r.times !== 1 || r.controls > 1 || !r.controls && !r.boxes && !r.all.length && name !== "Different here" && !colours.includes(name)) out.push(`One place: ‘${name}’ stands ${r.times} times and has ${r.controls} controls`);
     for (const c of r.all) if ((c.kind === "bar" || c.kind === "list") && c.picked.length !== 1) out.push(`Controls: ‘${name}’ shows ${c.picked.length} choices as picked (${c.picked.join(", ")})`);
     if (r.boxes && r.choices.length && ![...UNITS, "Custom", "Own value"].includes(r.picked)) out.push(`Minimal: ‘${name}’ has ${r.boxes} boxes in sight while ‘${r.picked}’ is picked`);
     for (const c of r.choices) if (c.split(/\s+/).length > 3) out.push(`Words: ‘${c}’ under ‘${name}’ has more than three words`); });
