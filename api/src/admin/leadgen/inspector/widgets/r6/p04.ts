@@ -143,7 +143,8 @@ registerInspectorWidget({
     var use = ctx.config.use;
     if (use === 'icon-colour') {
       choices = [['',ctx.config.inherited]].concat(roles);
-      if (current === undefined) current = readPath(node, 'design_overrides.iconColor');
+      var older = readPath(node, 'design_overrides.iconColor');
+      if (older && (current === undefined || (ctx.config.olderFirst && String(older).charAt(0) !== '#'))) current = older;
     } else if (use === 'icon') {
       var inherited = ctx.path === 'props.dyn.field_appearance.icon' && node.props && node.props.icon;
       current = current === undefined && inherited ? inherited : current;

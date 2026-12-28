@@ -22,6 +22,6 @@ export const fieldLook: ScalarBinding = {
     { option: "Box only", stored: "box" }, { option: "Underline", stored: "underline" },
   ],
 };
-export function fieldInk(absentOption: string): ScalarBinding {
-  return { kind: "scalar", owner: "part", path: "props.dyn.field_appearance.icon_colour", key: "KR6-P03-02", colour: "theme-role", absentOption };
+export function fieldInk(absentOption: string, olderColour?: string): ScalarBinding {
+  return { ...(olderColour && { olderColour }), kind: "scalar", owner: "part", path: "props.dyn.field_appearance.icon_colour", key: "KR6-P03-02", colour: "theme-role", absentOption };
 }

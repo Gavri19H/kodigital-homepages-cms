@@ -789,6 +789,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    var older = binding.olderColour && readPath(record, binding.olderColour);
+    if (older && (stored === undefined || String(older).charAt(0) !== '#')) { stored = value = older; custom = false; }
     if (stored === undefined && binding.older) binding.older.forEach(function (item) {
       if (stored === undefined && readPath(record, item.path) === item.stored) { stored = item.stored; value = item.option; }
     });

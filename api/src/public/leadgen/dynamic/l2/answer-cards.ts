@@ -82,7 +82,8 @@ export function answerCardCss(
       if (["TrustBar", "LogoStrip", "TextBlock"].includes(String(node.type))) {
         css += `${root} :is(.lg-trustbar-icon,.lg-badge-icon,.lg-secure-badge-icon){color:${ink}!important}`;
       } else if (node.type === "NameFieldsGroup" || String(node.type).endsWith("Question")) {
-        css += `.lg-field-box:has(> ${root}) > .lg-field-icon,${root} .lg-field-icon{color:${ink}!important}`;
+        // On the visitor's page the date's box stands deeper beside its icon than in the canvas.
+        css += `.lg-field-box:has(${node.type === "DateQuestion" ? "" : "> "}${root}) > .lg-field-icon,${root} .lg-field-icon{color:${ink}!important}`;
       }
     }
     if (node.type === "ContinueButton") {

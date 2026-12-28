@@ -43,7 +43,7 @@ export const part: EntrySpecPart = {
     [control("kind-of-answer")]: questionTool(control("kind-of-answer"), "kind"),
     [control("icon-in-the-box")]: questionField(control("icon-in-the-box"), "icon", "props.icon"),
     [control("style/look")]: fieldLook,
-    [control("more-style/icon-colour")]: iconColour(control("more-style/icon-colour"), "Theme: Muted text"),
+    [control("more-style/icon-colour")]: iconColour(control("more-style/icon-colour"), "Theme: Muted text", true),
     [control("question-label")]: field("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: field("props.placeholder", "ui-section-studio.ts:515", { absentOption: "" }),
     [control("help-line-under-the-box")]: field("props.helper", "ui-section-studio.ts:515", { absentOption: "" }),

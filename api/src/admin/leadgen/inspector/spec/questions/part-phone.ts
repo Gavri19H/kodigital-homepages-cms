@@ -52,7 +52,7 @@ export const part: EntrySpecPart = {
       covers: [control("countries-offered"), control("country-picker")],
     },
     [control("look")]: fieldLook,
-    [control("icon-colour")]: fieldInk("Theme: Muted text"),
+    [control("icon-colour")]: fieldInk("Theme: Muted text", "design_overrides.iconColor"),
     [control("question-label")]: {
       ...drawnLabel("props.label"), key: "existing:props.label (ui-section-studio.ts:3013)", absentOption: "",
     },

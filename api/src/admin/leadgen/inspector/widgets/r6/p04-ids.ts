@@ -16,7 +16,8 @@ export const fieldLook = {
   ],
 } as const;
 
-export function iconColour(id: string, inherited: string) {
+/** olderFirst: the page draws a colour in the older place over the newer one. */
+export function iconColour(id: string, inherited: string, olderFirst = false) {
   return { ...questionField(id, "icon-colour", "props.dyn.field_appearance.icon_colour", ["design_overrides.iconColor"]),
-    config: { use: "icon-colour", path: "props.dyn.field_appearance.icon_colour", inherited } } as const;
+    config: { use: "icon-colour", path: "props.dyn.field_appearance.icon_colour", inherited, olderFirst } } as const;
 }
