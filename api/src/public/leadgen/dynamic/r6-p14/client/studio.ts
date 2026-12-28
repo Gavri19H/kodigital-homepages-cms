@@ -10,6 +10,7 @@ type Context = { controlId: string; config: { field: string }; quoteId: number |
 type Widget = { populate(record: any, slot: HTMLElement, ctx: Context): void;
   collect?(record: any, slot: HTMLElement, ctx: Context): void };
 type Inspector = { studio?: Studio; widget(id: string, widget: Widget): void; onInput(id: string): void;
+  positionOf(move: unknown, step: number): { x: number; y: number };
   positionText(move: { x: number; y: number }, phones: boolean): string;
   refreshChanges?(): void;
   openView(entry: string, record: object, target: object): void; on(event: string, fn: () => void): void };
@@ -744,8 +745,7 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
       if (key === "nudge") {
         const output = document.createElement("output");
         function position() {
-          const xy = value as { x: number; y: number } | undefined;
-          return { x: xy?.x ?? 0, y: xy?.y ?? 0 };
+          return api.positionOf(value ?? undefined, 1);
         }
         function describe() { output.textContent = api.positionText(position(), true); }
         for (const [label, dx, dy] of [["← 4 px", -4, 0], ["→ 4 px", 4, 0], ["↑ 4 px", 0, -4],

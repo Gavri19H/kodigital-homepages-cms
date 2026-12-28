@@ -113,6 +113,21 @@ function show(entry: Entry): void {
   hidden = source;
   source.style.setProperty("display", "none", "important");
   source.setAttribute("aria-hidden", "true");
+  // The inline copy arrives after section placement. Clear the facing stack
+  // margins only for its lifetime, skipping L2's hidden original.
+  if (place === "inline" && toast.space && !toast.beside_next) {
+    const undo: (() => void)[] = [];
+    const clear = (box: HTMLElement | null, edge: string) => {
+      if (!box || box.hasAttribute("data-lg-part-space")) return;
+      const value = box.style.getPropertyValue(edge), priority = box.style.getPropertyPriority(edge);
+      if (value.startsWith("calc(-1 ")) return;
+      box.style.setProperty(edge, "0px", "important");
+      undo.push(() => box.style.setProperty(edge, value, priority));
+    };
+    if (!toast.pull_up) clear(el, "margin-block-end");
+    clear(nextPart(node), "margin-block-start");
+    restore = () => undo.splice(0).forEach(reset => reset());
+  }
   const current: NonNullable<typeof shown> = { node, source, entry, restore };
   shown = current;
   if (toast.stays_s !== undefined && toast.leave !== "stays") {

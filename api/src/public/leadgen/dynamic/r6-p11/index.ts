@@ -3,7 +3,7 @@ import { escapeHtml } from "../../../../editor/sanitize";
 import { groups as afterAnswerGroups } from "../l2/after-answer";
 import { L2_KEYS, type AfterAnswer } from "../l2/shared/types";
 import { extendDynOptionGroupTypes, registerDynOptionGroup, type DynIssue, type DynOptionGroupDef, type DynPreviewContext } from "../registry";
-import { isFullToastBar, readAnswerToast, TOAST_TICK_STYLE, toastStyle, validateAnswerToast } from "./toast-model";
+import { isFullToastBar, readAnswerToast, TOAST_SPACE_CSS, TOAST_TICK_STYLE, toastStyle, validateAnswerToast } from "./toast-model";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -41,7 +41,10 @@ function previewToast(value: unknown, node: Record<string, unknown>, html: strin
     "box-sizing:border-box;overflow-wrap:anywhere;" +
     `background:${fill};color:var(--lg-dyn-toast-fg,var(--lg-dyn-role-text_primary,#1f2937));` +
     "border:var(--lg-dyn-toast-border,1px solid var(--lg-dyn-role-border,var(--lg-border)));border-radius:var(--lg-dyn-toast-radius,var(--lg-radius-md));box-shadow:var(--lg-dyn-toast-shadow,var(--lg-shadow-sm))";
-  const preview = `<div data-r6-toast-preview="${escapeHtml(position)}" role="note" ` +
+  // Let the canvas resolve the facing margins with its ordinary L3 spacing pass.
+  const space = inline && toast.space && !toast.pull_up && !toast.beside_next
+    ? ` data-lg-part-space="${TOAST_SPACE_CSS[toast.space]}"` : "";
+  const preview = `<div${space} data-r6-toast-preview="${escapeHtml(position)}" role="note" ` +
     `style="${escapeHtml(base + ";" + pin + defaultIcon + toastStyle(placed))}">${tick}${escapeHtml(text)}</div>`;
   // The canvas already pads its column. Give a full pinned bar the same viewport-wide parent it has
   // on the visitor page, while keeping the preview in flow so it won't cover another editable part.

@@ -91,6 +91,17 @@ export function drawAccount(root: ParentNode, parts: NonNullable<ReturnType<type
       l: "var(--lg-space-lg)", xl: "var(--lg-space-xl)" };
     const edge = (box: HTMLElement, propertyName: string, neighbour: Element | null) => {
       const parent = box.parentElement;
+      // As in L3 placement, the neighbour's facing margin can hold the joint open
+      // even with no row gap. Restore it with the rest of the form on redraw.
+      const above = propertyName === "margin-block-start";
+      while (neighbour && view && view.getComputedStyle(neighbour).display === "none") {
+        neighbour = above ? neighbour.previousElementSibling : neighbour.nextElementSibling;
+      }
+      if (neighbour && !neighbour.hasAttribute("data-lg-part-space")) {
+        const other = neighbour as HTMLElement;
+        const facing = above ? "margin-block-end" : "margin-block-start";
+        if (!other.style.getPropertyValue(facing).startsWith("calc(-1 ")) property(other, facing, "0px");
+      }
       const gap = parent && neighbour && view ? parseFloat(view.getComputedStyle(parent).rowGap) || 0 : 0;
       property(box, propertyName, "calc(" + spaces[settings.space_above_below!] + " - " + gap + "px)");
     };
