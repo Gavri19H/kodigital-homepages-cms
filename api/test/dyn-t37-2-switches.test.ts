@@ -78,7 +78,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
   it("row 4: Members, 'Email is already a customer' is Yes: one warning names Members, Eligibility and the field, and says it never matches", async () => {
     await rules(); await t.page.locator("[data-lg-frr-new]").click();
     await t.page.locator("#lg-frr-name").fill("Members"); await t.page.locator("#lg-frr-type").selectOption({ label: "Eligibility" });
-    await t.page.locator("#lg-frr-priority").fill("1"); await t.page.locator("#lg-frr-status").selectOption({ label: "Active" }); await t.page.locator("#lg-frr-match").selectOption("all");
+    await t.page.locator("#lg-frr-priority").fill("1"); await t.page.locator("#lg-frr-modal button:visible", { hasText: /^\s*Match all\s*$/ }).click();
     await t.page.locator("button:visible", { hasText: "+ Add condition" }).last().click();
     await t.page.locator("[aria-label=Field]:visible").selectOption({ label: "Email is already a customer" });
     await t.page.locator("[aria-label=Condition]:visible").selectOption("eq");
@@ -98,7 +98,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
   it("row 5: Members, Status Off: that warning goes", async () => {
     await rules(); await t.page.getByRole("button", { name: /Edit/ }).filter({ visible: true }).first().click();
     expect(await t.page.locator("#lg-frr-name").inputValue()).toBe("Members");
-    await t.page.locator("#lg-frr-status").selectOption({ label: "Disabled" }); await saveRule();
+    await t.page.locator("#lg-frr-modal").getByText("More", { exact: true }).filter({ visible: true }).click(); await t.page.locator("#lg-frr-modal button:visible", { hasText: /^\s*Disabled\s*$/ }).click(); await saveRule();
     const all = await t.list(q); tell("T37.2 row 5", all);
     expect(all.filter(members)).toEqual([]);
   }, 90_000);
