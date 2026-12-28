@@ -1223,20 +1223,18 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows [data-l11-add]{display:none!important}
 .l11-rows{display:block;background:#fff}
 .l11-rows>:is([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]){font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
-[data-builder] #lg-quote-editor .l11-rows >[data-l11-list]{margin:0;padding:0}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-card]{border-bottom:1px solid #EEF1F6}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]{display:flex;justify-content:flex-start;align-items:center;gap:8px;width:100%;height:36px;padding:0 12px;border:0;border-radius:0;background:none;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);text-align:left;white-space:nowrap}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:hover{box-shadow:none}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:focus-visible{outline-offset:-2px}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-name]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:700}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit][aria-expanded=true]{height:auto;min-height:36px;padding-block:6px}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit][aria-expanded=true] [data-l11-name]{white-space:normal;overflow-wrap:anywhere}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-kind]{flex:none;color:var(--a-faint)}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-state]{flex:none;margin-left:auto;color:var(--a-muted);font-weight:600}
+[data-builder] #lg-quote-editor .lg-qpanel:not([data-fo-hosting=scr-connections]) .l11-rows{padding:0;border:0;border-radius:0}
+[data-builder] #lg-quote-editor .lg-qpanel[data-fo-hosting=scr-connections] .l11-rows{margin:10px 12px 12px}
+[data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>thead>tr>:nth-child(n+2){width:25%}
+@media(max-width:640px){[data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>thead>tr>:nth-child(n+2){width:108px}[data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>thead>tr>:nth-child(3){width:98px}}
+[data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>tbody>tr:first-child{cursor:pointer}
+[data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit][aria-expanded]{display:block;max-width:100%;min-height:0;margin:0;padding:0;border:0;border-radius:3px;background:none;color:inherit;font:inherit;text-align:left}
+[data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit][aria-expanded]:hover{box-shadow:none}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-name]{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit][aria-expanded=true] [data-l11-name]{white-space:normal;overflow-wrap:anywhere}
 [data-builder] #lg-quote-editor .l11-rows .is-on{color:#1F8A5B}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]>i{flex:none;width:6px;height:6px;margin:0 3px;border:solid var(--a-faint);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit][aria-expanded=true]>i{transform:rotate(45deg)}
-[data-builder] #lg-quote-editor .l11-rows :is([data-l11-editor],[data-l11-picker]){padding:0 12px 10px;background:#F7F9FC}
+[data-builder] #lg-quote-editor .l11-rows :is([data-l11-editor],[data-l11-picker]){padding:0 12px 10px}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-picker]{background:#F7F9FC}
 [data-builder] #lg-quote-editor .l11-rows .l11-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;align-items:start}
 [data-builder] #lg-quote-editor .l11-rows .l11-wide{grid-column:1/-1;min-width:0}
 [data-builder] #lg-quote-editor .l11-rows .l11-field,[data-builder] #lg-quote-editor .l11-rows .l11-link{min-width:0;margin:0}
@@ -1289,7 +1287,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-remove]{color:#C0392B}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-editor-status]{margin:10px 0 0;color:#A3302A}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 8px;padding:8px 12px}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-add]{margin:0 auto 0 -5px}
+[data-builder] #lg-quote-editor .lg-qpanel[data-fo-hosting=scr-connections] [data-l11-foot]{padding-inline:0}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-add]{margin:0 auto 0 -6px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status]{flex:0 1 auto;margin:0;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad,
 [data-builder] #lg-quote-editor [data-insp-host-status] [data-l11-refused]{color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
@@ -1312,7 +1311,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-picker]{padding-top:4px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-tiles]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0 10px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-tiles]>button{min-height:36px;padding:8px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:var(--a-ink);font:600 11.5px/16px var(--a-font)}
-[data-builder] #lg-quote-editor .l11-rows >[data-l11-site]{margin:0;padding:0 12px 10px}
+[data-builder] #lg-quote-editor .l11-rows >[data-l11-site]{margin:0;padding:0}
 [data-builder] #lg-quote-editor .l11-rows >[data-l11-site]>a{display:inline-block;margin-top:9px}
 [data-builder] #lg-quote-editor .l11-rows .l11-postback{display:flex;justify-content:space-between;gap:8px;max-width:540px;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink)}
 [data-builder] #lg-quote-editor .l11-rows .l11-postback>:last-child{font-weight:600}
@@ -1809,11 +1808,27 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
  [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head{border-right:0;border-bottom:1px solid var(--a-line)}
  [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>[data-insp-root]{border-right:0}
 }
+/* THE ONE TABLE of the CMS (PARTS.md, Table). .one-card is the white card, .one-table the table in it.
+   A line is the upper edge of the row under it, drawn inside each cell: where rows end between two
+   pixels no neighbour can cover it. The heads' line lies over the rows. The last line is one piece at the
+   table's end, over the sticky first cells (2, and later in the page) and under the sticky heads (3).
+   td.one-open is the row under an opened one, with its settings.
+   The unused id only lends its weight against the older table rules. */
+[data-builder] .one-card.one-card:is(*,#one-card){min-width:0;padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white}
+[data-builder] .one-table.one-table:is(*,#one-table){
+  width:100%;margin:0;border:0;border-spacing:0;border-collapse:separate;table-layout:fixed;background:none;
+  &:has(>tbody:not([hidden])>tr:not([hidden])){position:relative;padding-bottom:1px;&::after{content:"";position:absolute;z-index:2;inset:auto 0 0;height:1px;background:#EEF1F6;pointer-events:none}}
+  &>:is(thead,tbody)>tr>:is(td,th){padding:6px;border:0;background:white;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);letter-spacing:normal;text-align:left;text-transform:none;vertical-align:middle;white-space:normal}
+  &>tbody>tr>:is(td,th){box-shadow:inset 0 1px #EEF1F6}
+  &>tbody>tr>:first-child:not([colspan]){font-weight:600}
+  &>thead>tr>th{position:relative;z-index:3;padding:5px 6px;box-shadow:0 1px var(--a-line);color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase}
+  &>tbody>tr>td>.one-arrow{float:right;color:#6B7688;font-size:10px}
+  &>tbody>tr>td.one-open{padding:0;background:#F7F9FC}
+}
 /* T140 */
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{white-space:pre-line}
 #lg-quote-editor .plan-mounted>:is(.studio-tabs,section){display:none!important}
 [data-builder] #lg-quote-editor .plan-mounted .event-plan{
-  min-width:0;padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white;
   color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);
   & .plan-tools,& .tbl th>div,& [data-l11-cell-body]>.table-actions{display:flex;align-items:center;gap:6px;margin:0}
   & .plan-tools{margin-bottom:10px;color:var(--a-muted);font:600 10.5px var(--a-font)}
@@ -1824,15 +1839,17 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-insp-form=joined]>button{font:600 10.5px var(--a-font);padding:5px 4px;border:0;border-radius:0;background:white;color:var(--a-muted)}
   & [data-insp-form=joined]>button[aria-pressed=true]{background:var(--a-navy);color:white}
   & p:empty,& .tbl [role=img]:not(:has(+span)){display:none}
-  & >.table-wrapper{container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
-  & table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
-  & table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
-  & table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}
-  & .tbl{min-width:calc(var(--columns) * 150px)}
+  /* Two pixels of room under the table's last line: it stays whole wherever the area is cut between two pixels.
+     It is the table's own edge, no padding of the area: that would lift an opened event's sticky foot off the area's edge. */
+  & >.table-wrapper{box-sizing:border-box;container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
+  & [data-l11-copy] table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
+  & [data-l11-copy] table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & [data-l11-copy] table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}
+  & .tbl{min-width:calc(var(--columns) * 150px);border-bottom:2px solid transparent}
   & select:has(+[data-choice-bar]){display:none}
   & [data-choice-bar][data-insp-form]{display:flex;margin-top:3px}
   & [data-choice-bar][data-insp-form]>button{min-height:29px}
-  & .tbl th[scope=row]{font-weight:600;text-transform:none;letter-spacing:normal}
+  & .tbl thead th{position:sticky;top:0}
   & .tbl th>div{justify-content:space-between}
   & .tbl thead th>div{flex-wrap:nowrap;gap:4px}
   & .tbl thead th>div>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1856,7 +1873,6 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & td[data-l11-connector]>button{border:none;color:#2A5D93}
   & summary{cursor:pointer;font:600 11.5px/1.45 var(--a-font);color:var(--a-navy)}
   & >details{margin-top:10px}
-  & td:has(>[data-l11-cell]){padding:0;background:#F7F9FC}
   & [data-l11-cell]{position:sticky;left:0;width:100cqw;padding:10px 12px;box-sizing:border-box}
   & [data-l11-cell-body],& [data-l11-cell-field],& [data-l11-cell-body] fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
   & [data-l11-cell-body]>.plan-browser,& [data-l11-cell-body]>*:not(label),& [data-l11-cell-body] fieldset>*,& [data-l11-cell-field]>details{grid-column:1/-1}

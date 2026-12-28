@@ -10,7 +10,7 @@ export const INLINE_PLAN = String.raw`
     if (changeLabels[option.value]) option.textContent = changeLabels[option.value];
   });
   var card = document.createElement('div');
-  card.className = 'event-plan';
+  card.className = 'event-plan one-card';
   var tools = append(card, 'div');
   tools.className = 'plan-tools';
   var wrapper = grid.parentNode;
@@ -94,7 +94,7 @@ export const INLINE_PLAN = String.raw`
     });
     card.setAttribute('data-l11-plan', '');
     grid.removeAttribute('aria-describedby');
-    grid.className = 'tbl';
+    grid.className = 'tbl one-table';
     grid.querySelector('caption').hidden = true;
     var legend = panel.querySelector('#l11-grid-legend');
     if (legend) legend.remove();
@@ -250,13 +250,16 @@ export const INLINE_PLAN = String.raw`
     row.after(line);
     var cell = append(line, 'td');
     cell.colSpan = row.children.length;
+    cell.className = 'one-open';
     cell.appendChild(dialog);
   }
+  // Where the rows begin, one pixel up: a row's upper line then lies under the heads' own, never beside it.
+  function headEnd() { return grid.tHead.getBoundingClientRect().height - 1; }
   function revealMoment(moment, connectorId) {
     var row = grid.querySelector('[data-l11-moment="' + moment + '"]');
     if (!row || row.hidden) return;
     var bounds = wrapper.getBoundingClientRect();
-    var top = bounds.top + grid.tHead.offsetHeight;
+    var top = bounds.top + headEnd();
     var rect = row.getBoundingClientRect();
     if (rect.top < top || rect.bottom > bounds.bottom) wrapper.scrollTop += rect.top - top;
     var column = row.querySelector('[data-l11-connector="' + connectorId + '"]');
@@ -264,9 +267,9 @@ export const INLINE_PLAN = String.raw`
   }
   function revealEditor() {
     wrapper.scrollLeft = 0;
-    var space = wrapper.clientHeight - grid.tHead.offsetHeight - dialog.offsetHeight;
+    var space = wrapper.clientHeight - headEnd() - dialog.offsetHeight;
     var context = Math.max(0, Math.min(space, dialog.closest('tr').previousElementSibling.offsetHeight));
-    wrapper.scrollTop += dialog.getBoundingClientRect().top - wrapper.getBoundingClientRect().top - grid.tHead.offsetHeight - context;
+    wrapper.scrollTop += dialog.getBoundingClientRect().top - wrapper.getBoundingClientRect().top - headEnd() - context;
     var first = dialog.querySelector('input[name=event],select[name=action]');
     first.focus({ preventScroll: true });
   }
