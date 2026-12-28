@@ -47,9 +47,18 @@ const duplicate = groupFields(usage("Duplicate"));
 const remove = groupFields(usage("Delete"));
 const newOffer = groupFields(list("New lead offer"));
 
+// These islands carry their own caption or sit directly under the fold that names them.
+const selfLabelled = new Set([
+  creative("Logo buttons"), sends("Version in use"), field("Name"), test("Sample answers"),
+  visitor("Visit values"), test("Placement"), test("Send to"), test("Result in plain words"),
+  rawAnswers("Typed answers"), who("When capped, show instead"),
+  list("Find an offer"), list("Filters"), newOffer("Offer name"),
+]);
+
 function block(selector: string, owns: readonly string[], first: string, ...others: string[]): Record<string, WidgetBinding> {
+  const config = selfLabelled.has(first) ? { selector, ownLabel: true } : { selector };
   return {
-    [first]: { kind: "widget", widget: "offers-legacy", owner: "offer", config: { selector }, owns, covers: [first, ...others] },
+    [first]: { kind: "widget", widget: "offers-legacy", owner: "offer", config, owns, covers: [first, ...others] },
   };
 }
 
@@ -218,7 +227,7 @@ export const part: EntrySpecPart = {
     // FULL-FN: the test panel draws this note only for an offer the live auction blocks (ui-payload-builder.ts).
     [test("Blocked from the live auction")]: { kind: "widget", widget: "offers-legacy", owner: "offer", owns: [],
       covers: [test("Blocked from the live auction")],
-      config: { selector: "[data-test-eligibility]", absent: "Nothing blocks this offer from the live auction." } },
+      config: { selector: "[data-test-eligibility]", ownLabel: true, absent: "Nothing blocks this offer from the live auction." } },
     ...block("[data-eligibility-banner]", [], who("Ready for the live auction")),
     ...block('[data-lg-tab-panel="region"] .card', ["region_rules"], who("Region rules")),
     // The catalogue supplies no select options here. Keep the existing time zone

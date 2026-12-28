@@ -522,7 +522,7 @@ function renderSourcePicker(): string {
 // §6.1 — the field-editor template (cloned per selected node by the island)
 // ---------------------------------------------------------------------------
 
-function renderEditorTemplate(): string {
+function renderEditorTemplate(builder: boolean): string {
   const typeOptions = [
     { value: "string", label: "Text (string)" },
     { value: "number", label: "Number" },
@@ -568,7 +568,7 @@ function renderEditorTemplate(): string {
     <div class="lg-pb-grid">
       <div><label class="form-label">Name *</label>
         <input type="text" class="form-input" data-pb-field="name" aria-label="Field name" />
-        <span class="form-help">The JSON key. The tree position decides the full path — no dotted paths to type.</span></div>
+        ${builder ? "" : `<span class="form-help">The JSON key. The tree position decides the full path — no dotted paths to type.</span>`}</div>
       <div><label class="form-label">Label</label>
         <input type="text" class="form-input" data-pb-field="label" aria-label="Field label" placeholder="Shown in the tree" /></div>
       <div><label class="form-label">Type</label>
@@ -578,13 +578,13 @@ function renderEditorTemplate(): string {
     <div class="form-group">
       <label data-old-label="Source" class="form-label">Value from</label>
       ${renderSourcePicker()}
-      <p class="form-help" data-pb-source-help></p>
+      ${builder ? "" : `<p class="form-help" data-pb-source-help></p>`}
     </div>
 
     <div data-pb-panel="answer" hidden>
       <label data-old-label="Filled by a funnel question" class="form-label">Filled by</label>
       <div data-pb-answer-mapped></div>
-      <p class="form-help" data-pb-answer-meta></p>
+      ${builder ? "" : `<p class="form-help" data-pb-answer-meta></p>`}
     </div>
 
     <div data-pb-panel="static" hidden>
@@ -601,10 +601,10 @@ function renderEditorTemplate(): string {
       <p class="form-help" data-pb-token-note></p>
     </div>
 
-    <div data-pb-panel="freetext" hidden>
+    ${builder ? '<details class="lg-advanced-drawer" data-pb-more><summary>More</summary>' : ""}<div data-pb-panel="freetext" hidden>
       <label class="form-label lg-pb-required"><input type="checkbox" data-pb-field="free_text" /> Free text (no fixed answer list)</label>
       <p class="form-help">Free text: the value-map table and valid-values chips are off — the visitor's text is sent as typed (trimmed, control characters stripped, coerced to text). Required, default and fallback still apply.</p>
-      <p class="form-help" data-pb-freetext-note hidden>This field is in free-text mode — mapping is disabled.</p>
+      <p class="form-help" data-pb-freetext-note hidden>${builder ? `Text is sent as entered.` : `This field is in free-text mode — mapping is disabled.`}</p>
       <div data-pb-freetext-constraints hidden>
         <div class="lg-pb-grid-2">
           <div><label data-old-label="Max length (optional)" class="form-label">Longest text accepted</label>
@@ -629,7 +629,7 @@ function renderEditorTemplate(): string {
         <thead><tr><th data-old-label="Internal normalized value">Answer value</th><th data-old-label="Provider output value">Sent to the partner</th><th data-old-label="Main choice?">Main choice</th></tr></thead>
         <tbody></tbody>
       </table></div>
-      <p class="form-help" data-pb-valuemap-empty hidden>No mapped values yet — open the editor to add rows, paste many, or import a CSV.</p>
+      <p class="form-help" data-pb-valuemap-empty hidden>${builder ? `No values yet.` : `No mapped values yet — open the editor to add rows, paste many, or import a CSV.`}</p>
       <div class="lg-pb-actions-row">
         <button data-old-label="Open value map editor" type="button" class="btn btn-secondary btn-sm" data-pb-valuemap-open>Open the value list ›</button>
         <span class="lg-pb-chip" data-pb-choice-chips hidden></span>
@@ -654,7 +654,7 @@ function renderEditorTemplate(): string {
         <div><label data-old-label="Try a sample date" class="form-label">Try a date</label><input type="date" class="form-input" data-pb-date-sample aria-label="Sample date input" /></div>
         <div><label class="form-label">Output preview</label><span class="lg-pb-chip" data-pb-date-preview>&#8212;</span></div>
       </div>
-      <p class="form-help" data-pb-date-invalid-note hidden>An invalid or empty date is INVALID at runtime &#8658; the field's fallback is sent instead.</p>
+      <p class="form-help" data-pb-date-invalid-note hidden>${builder ? `Invalid date. The fallback applies.` : `An invalid or empty date is INVALID at runtime &#8658; the field's fallback is sent instead.`}</p>
     </div>
 
     <div data-pb-panel="boolean" hidden>
@@ -717,8 +717,8 @@ function renderEditorTemplate(): string {
         <div><label data-old-label="Try a sample value" class="form-label">Try a value</label><input type="text" inputmode="text" class="form-input" data-pb-outputformat-sample aria-label="Sample input value" /></div>
         <div><label class="form-label">Output preview</label><span class="lg-pb-chip" data-pb-outputformat-preview>&#8212;</span></div>
       </div>
-      <p class="form-help">Sent to the provider as: <span class="lg-pb-chip" data-pb-outputformat-json>&#8212;</span> (exactly these JSON bytes &#8212; quotes mean a string).</p>
-      <p class="form-help" data-pb-outputformat-invalid-note hidden>A sample this format cannot convert is INVALID at runtime &#8658; the field's fallback is sent instead.</p>
+      <p class="form-help">${builder ? `Sent as ` : `Sent to the provider as: `}<span class="lg-pb-chip" data-pb-outputformat-json>&#8212;</span>${builder ? `` : ` (exactly these JSON bytes &#8212; quotes mean a string).`}</p>
+      <p class="form-help" data-pb-outputformat-invalid-note hidden>${builder ? `Invalid value. The fallback applies.` : `A sample this format cannot convert is INVALID at runtime &#8658; the field's fallback is sent instead.`}</p>
     </div>
 
     <div data-pb-panel="object" hidden>
@@ -818,7 +818,7 @@ function renderEditorTemplate(): string {
       <textarea class="form-textarea" rows="2" data-pb-field="notes" aria-label="Field notes" placeholder="Operator notes (saved with the schema)"></textarea>
     </div>
 
-    <details class="lg-advanced-drawer" data-lg-advanced data-pb-advanced>
+    ${builder ? "</details>" : ""}<details class="lg-advanced-drawer" data-lg-advanced data-pb-advanced>
       <summary data-old-label="Advanced raw JSON (this field)">Raw field data</summary>
       <p class="form-help">The stored field object — value_map / transform / conditional included. While this drawer is open the Source list also offers the full Advanced-macro groups. Edits round-trip into the visual editors; anything they cannot represent keeps riding the schema untouched and flags the field advanced-managed.</p>
       <textarea class="form-textarea" rows="8" data-pb-field-raw data-raw-json aria-label="Raw field JSON"></textarea>
@@ -826,12 +826,12 @@ function renderEditorTemplate(): string {
       <div class="modal-actions"><button data-old-label="Apply raw JSON to this field" type="button" class="btn btn-secondary btn-sm" data-pb-field-raw-apply>Apply to this field</button></div>
     </details>
 
-    <div class="lg-pb-editor-actions">
+    ${builder ? '<details class="lg-advanced-drawer"><summary>Field actions</summary>' : ""}<div class="lg-pb-editor-actions">
       <button type="button" class="btn btn-outline btn-sm" data-pb-duplicate>Duplicate</button>
       <button type="button" class="btn btn-outline btn-sm" data-pb-move="up">Move up</button>
       <button type="button" class="btn btn-outline btn-sm" data-pb-move="down">Move down</button>
       <button type="button" class="btn btn-danger btn-sm" data-pb-delete>Delete field</button>
-    </div>
+    </div>${builder ? "</details>" : ""}
   </div>
 </template>`;
 }
@@ -941,12 +941,12 @@ function testChip(offer: PayloadBuilderOffer): { status: string; text: string } 
   return { status: "passed", text: `Test: passed${ts}` };
 }
 
-export function renderPayloadPanel(props: PayloadPanelProps): string {
+export function renderPayloadPanel(props: PayloadPanelProps, builder = false): string {
   const active = props.activeSchema;
   const offer = props.offer;
   const metaText =
     active !== null
-      ? `Active schema: v${active.version} (${active.source})`
+      ? builder ? `Version ${active.version}` : `Active schema: v${active.version} (${active.source})`
       : "No payload schema yet — build one below.";
   const loadErrorHtml = props.loadError
     ? `<p class="alert alert-error" role="alert">${escapeHtml(props.loadError)}</p>`
@@ -956,7 +956,26 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
     active_schema: active,
     schemas_count: props.schemasCount,
     builder_context: offer.builder_context ?? null,
-    error_hints: PAYLOAD_SCHEMA_ERROR_HINTS,
+    error_hints: builder ? {
+      ...PAYLOAD_SCHEMA_ERROR_HINTS,
+      answer_not_mapped: "No question chosen.",
+      answer_legacy_binding_ignored: "Choose the question in Section → Offers.",
+      path_invalid: "Use letters, numbers and underscores.",
+      path_duplicate: "Choose a different name.",
+      path_prefix_conflict: "A group already uses this name.",
+      name_path_mismatch: "Rename the field to match its group.",
+      enum_valid_values_required: "Add an allowed value.",
+      valid_values_invalid: "Check the allowed values.",
+      enum_value_violation: "Choose an allowed value.",
+      value_map_invalid: "Check the values for each answer.",
+      transform_invalid: "Choose another output format.",
+      computed_unknown_key: "Choose a listed value.",
+      macro_unknown: "Choose a listed source.",
+      token_node_invalid: "Use a text field for the token.",
+      conditional_invalid: "Complete the condition.",
+      choice_display_invalid: "Check the main choices.",
+      free_text_constraint_invalid: "Check the length and pattern.",
+    } : PAYLOAD_SCHEMA_ERROR_HINTS,
     blocking_codes: PAYLOAD_BLOCKING_ERROR_CODES,
     computed_options: LEADGEN_COMPUTED_KEYS.map((key) => {
       const v = COMPUTED_REGISTRY[key];
@@ -1012,7 +1031,7 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
         <div id="lg-pb-validation" class="lg-validation-panel" data-pb-validation tabindex="-1">
           <p id="lg-pb-validation-summary" data-pb-validation-summary class="form-help">No issues found yet.</p>
           <div id="lg-pb-validation-list" data-pb-validation-list></div>
-          <details id="lg-pb-validation-codes" class="lg-pb-codes"><summary>Blocking error codes (Save and Test stay blocked while any exists)</summary><ul>${blockingCodes}</ul></details>
+          ${builder ? "" : `<details id="lg-pb-validation-codes" class="lg-pb-codes"><summary>Blocking error codes (Save and Test stay blocked while any exists)</summary><ul>${blockingCodes}</ul></details>`}
         </div>
         <h4 class="form-label">Sample payload</h4>
         <pre id="lg-pb-sample" class="lg-json-pre" data-pb-sample aria-label="Generated sample payload"></pre>
@@ -1056,7 +1075,7 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
       </div>
     </details>
   </div>
-  ${renderEditorTemplate()}
+  ${renderEditorTemplate(builder)}
   ${renderValueMapModal()}
   <script type="application/json" id="lg-payload-data">${blob}</script>
 </section>`;
@@ -1363,6 +1382,7 @@ function renderResponseParsingPanel(activeSchema: PayloadBuilderSchemaInfo | nul
 export function renderTestPanel(
   offer: PayloadBuilderOffer,
   activeSchema: PayloadBuilderSchemaInfo | null,
+  builder = false,
 ): string {
   const prodState = offer.endpoint_production ? "configured" : "not configured";
   const stagingState = offer.endpoint_staging ? "configured" : "not configured";
@@ -1402,22 +1422,25 @@ export function renderTestPanel(
     <div class="card-header"><h3 class="card-title">Test tool</h3></div>
     <p class="form-help">Runs server-side so secrets stay masked ([REDACTED]) in everything echoed below. A 2xx JSON response is persisted as the schema's sample response.</p>
     ${eligibilityNote}
-    <div class="form-group">
+    ${builder ? `<details class="form-group"><summary>Sample answers</summary>
+      ` : `<div class="form-group">
       <h4 data-old-label="Sample answers (generated from the active schema)" class="form-label">Sample answers</h4>
       <p class="form-help">One input per answer field — dropdowns for choice lists, yes/no pairs for booleans, date pickers for dates. Edits are saved as this Offer's draft.</p>
-      <div id="lg-test-form" data-test-form></div>
+      `}<div id="lg-test-form" data-test-form></div>
       <p id="lg-test-form-status" class="form-help" role="status">Loading the answer form&#8230;</p>
       <div class="lg-pb-actions-row">
         <button data-old-label="Regenerate sample answers" type="button" id="lg-test-regenerate" class="btn btn-secondary btn-sm">Start the answers again</button>
         <button type="button" id="lg-test-save-draft" class="btn btn-secondary btn-sm">Save draft</button>
         <span id="lg-test-draft-status" class="form-help" role="status"></span>
       </div>
-    </div>
+    ${builder ? `</details>
+    <div id="lg-test-context" data-test-context>
+      ` : `</div>
     <details id="lg-test-context" class="lg-test-context" data-test-context>
       <summary data-old-label="Simulated visitor context (US defaults)">Pretend visitor (US defaults)</summary>
       <p class="form-help">These values feed the SAME runtime context builder the live auction uses — Test and runtime cannot drift. Blank fields fall back to the request's real values.</p>
-      <div class="lg-pb-grid" data-test-context-grid>${contextInputs}</div>
-    </details>
+      `}<div class="lg-pb-grid" data-test-context-grid>${contextInputs}</div>
+    ${builder ? "</div>" : "</details>"}
     <div class="form-group" id="lg-test-placement-wrap" data-test-placement-count="${placements.length}"${placementHidden}>
       <label for="lg-test-placement" class="form-label">Placement</label>
       <select id="lg-test-placement" class="form-select" aria-label="Test placement">${placementOptions}</select>
@@ -1435,16 +1458,17 @@ export function renderTestPanel(
     <div class="modal-actions"><button data-old-label="Run test" type="button" id="lg-test-run" class="btn btn-primary">Send a test</button></div>
     <div id="lg-test-schema-errors" class="lg-validation-panel" data-test-schema-errors hidden></div>
     <p id="lg-test-error" class="alert alert-error" hidden role="alert"></p>
-    <details class="lg-advanced-drawer" data-lg-advanced id="lg-test-advanced">
+    ${builder ? `<div id="lg-test-advanced">
+      ` : `<details class="lg-advanced-drawer" data-lg-advanced id="lg-test-advanced">
       <summary data-old-label="Advanced raw JSON answers">Raw sample answers</summary>
       <p class="form-help">The generated form is the normal path — this editor round-trips with it: copy the form into JSON, edit, apply back.</p>
-      <div class="lg-pb-actions-row">
+      `}<div class="lg-pb-actions-row">
         <button data-old-label="Copy form &#8594; JSON" type="button" id="lg-test-form-to-json" class="btn btn-outline btn-sm">Copy form &#8594; raw data</button>
         <button data-old-label="Apply JSON &#8594; form" type="button" id="lg-test-json-to-form" class="btn btn-outline btn-sm">Apply raw data &#8594; form</button>
       </div>
       <textarea id="lg-test-answers" class="form-textarea" rows="5" data-raw-json placeholder='{"zip":"10001","homeowner":true}' aria-label="Raw JSON sample answers"></textarea>
       <span id="lg-test-answers-error" class="form-error" hidden></span>
-    </details>
+    ${builder ? "</div>" : "</details>"}
     <div id="lg-test-results" hidden>
       <h4 class="form-label">Status</h4>
       <p id="lg-test-status-line" class="lg-test-status"></p>
@@ -1454,16 +1478,16 @@ export function renderTestPanel(
       <div id="lg-test-context-used" data-test-context-used></div>
       <div class="lg-test-grid">
         <div><h4 data-old-label="Request payload sent" class="form-label">Data sent</h4><pre id="lg-test-request-payload" class="lg-json-pre"></pre></div>
-        <div><h4 data-old-label="Request headers (masked)" class="form-label">Headers sent (hidden values)</h4><pre id="lg-test-request-headers" class="lg-json-pre"></pre></div>
+        <div><h4 data-old-label="Request headers (masked)" class="form-label">${builder ? "Masked headers" : "Headers sent (hidden values)"}</h4><pre id="lg-test-request-headers" class="lg-json-pre"></pre></div>
       </div>
       <h4 data-old-label="Response body" class="form-label">Partner’s reply</h4>
       <pre id="lg-test-response-body" class="lg-json-pre"></pre>
       <h4 data-old-label="Parse errors" class="form-label">Reading problems</h4>
       <div id="lg-test-parse-errors"></div>
-      <h4 data-old-label="Extracted carriers" class="form-label">Cards read from the reply</h4>
+      <h4 data-old-label="Extracted carriers" class="form-label">${builder ? "Cards" : "Cards read from the reply"}</h4>
       <div id="lg-test-carriers"></div>
-      <h4 data-old-label="Response fields (macro chips)" class="form-label">Values from the reply</h4>
-      <p class="form-help">Choose a field to insert its value into the click link. On a page without a click link, choosing a field copies its token.</p>
+      <h4 data-old-label="Response fields (macro chips)" class="form-label">${builder ? "Reply values" : "Values from the reply"}</h4>
+      <p class="form-help">${builder ? "Choose a value for the click link." : "Choose a field to insert its value into the click link. On a page without a click link, choosing a field copies its token."}</p>
       <div id="lg-test-chips" class="macro-chips"></div>
       <div id="lg-test-macro-flags"></div>
     </div>
@@ -1623,7 +1647,9 @@ function payloadBuilderScript(builder: boolean) {
   function isRecordVal(v) { return typeof v === 'object' && v !== null && Object.prototype.toString.call(v) !== '[object Array]'; }
   function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function switchTab(key) {
-    var btn = document.querySelector('[data-lg-tab-btn="' + key + '"]');
+${builder ? `    var tab = document.querySelector('[data-insp-tab-btn="' + (key === 'test' ? 'Test' : 'What it sends') + '"]');
+    if (tab) { tab.click(); return; }
+` : ""}    var btn = document.querySelector('[data-lg-tab-btn="' + key + '"]');
     if (btn) { btn.click(); }
   }
 
@@ -2149,15 +2175,15 @@ function payloadBuilderScript(builder: boolean) {
   // --- validation panel (§6.11) ---------------------------------------------------
   function issueRow(entry, jumpHandler) {
     var row = el('div', 'lg-pb-issue');
-    var pathText = entry.path ? entry.path : '(schema)';
+    var pathText = entry.path ? entry.path : '${builder ? "Field list" : "(schema)"}';
     var item = entry.path ? itemByPath(entry.path) : null;
     var label = item && item.node.label ? String(item.node.label) : (item ? String(item.node.name || '') : '');
     row.appendChild(el('strong', null, pathText));
     if (label && label !== pathText) { row.appendChild(el('span', null, label)); }
-    row.appendChild(el('code', null, entry.code || ''));
+${builder ? `    row.appendChild(el('span', null, errorHints[entry.code] || 'Check this field.'));` : `    row.appendChild(el('code', null, entry.code || ''));
     row.appendChild(el('span', null, entry.message || ''));
     var hint = errorHints[entry.code];
-    if (hint) { row.appendChild(el('span', 'lg-pb-issue-hint', hint)); }
+    if (hint) { row.appendChild(el('span', 'lg-pb-issue-hint', hint)); }`}
     if (entry.path && item) {
       var jump = el('button', 'btn btn-outline btn-sm', 'Jump');
       jump.type = 'button';
@@ -2185,13 +2211,13 @@ function payloadBuilderScript(builder: boolean) {
         summaryBox.className = 'form-help';
         var noteCount = (warningsList || []).length;
         summaryBox.appendChild(document.createTextNode(
-          noteCount === 0
+${builder ? `          noteCount === 0 ? 'No problems.' : 'Ready to save with ' + noteCount + (noteCount === 1 ? ' note.' : ' notes.')` : `          noteCount === 0
             ? '\\u2713 No issues \\u2014 the schema looks good.'
-            : '\\u2713 Nothing blocks the save \\u2014 ' + noteCount + ' note' + (noteCount === 1 ? '' : 's') + ' below.'
+            : '\\u2713 Nothing blocks the save \\u2014 ' + noteCount + ' note' + (noteCount === 1 ? '' : 's') + ' below.'`}
         ));
       } else {
         summaryBox.className = 'form-error';
-        summaryBox.appendChild(document.createTextNode('Schema has ' + entries.length + ' issue' + (entries.length === 1 ? '' : 's') + '.'));
+        summaryBox.appendChild(document.createTextNode(${builder ? `'Fix ' + entries.length + (entries.length === 1 ? ' problem' : ' problems') + ' before saving.'` : `'Schema has ' + entries.length + ' issue' + (entries.length === 1 ? '' : 's') + '.'`}));
       }
     }
   }
@@ -2263,7 +2289,7 @@ function payloadBuilderScript(builder: boolean) {
       if (msg) {
         msg.hidden = false;
         var hint = errorHints[entry.code];
-        msg.textContent = (entry.message || '') + (hint ? ' \\u2014 ' + hint : '');
+${builder ? "        msg.textContent = hint || 'Check this field.';" : `        msg.textContent = (entry.message || '') + (hint ? ' \\u2014 ' + hint : '');`}
       }
       var sel = JUMP_CONTROL[entry.code];
       var control = null;
@@ -2276,7 +2302,7 @@ function payloadBuilderScript(builder: boolean) {
         if (control === null && cands.length > 0) { control = cands[0]; }
       }
       if (control) {
-        control.classList.add('lg-pb-pulse');
+${builder ? "        var more = control.closest('[data-pb-more]'); if (more) { more.open = true; }\n" : ""}        control.classList.add('lg-pb-pulse');
         if (control.focus) { try { control.focus(); } catch (e) { /* non-focusable */ } }
       }
     }
@@ -2382,8 +2408,7 @@ function payloadBuilderScript(builder: boolean) {
       labelBtn.setAttribute('data-pb-select', entry.path);
       labelBtn.title = entry.path;
       row.appendChild(labelBtn);
-      row.appendChild(el('span', 'lg-pb-path-tail', entry.path));
-      if (entry.node && entry.node.required === true) { row.appendChild(el('span', 'lg-pb-badge lg-pb-badge-required', 'required')); }
+${builder ? "" : "      row.appendChild(el('span', 'lg-pb-path-tail', entry.path));\n"}      if (entry.node && entry.node.required === true) { row.appendChild(el('span', 'lg-pb-badge lg-pb-badge-required', 'required')); }
       if (entry.node && entry.node.source === 'answer' && trimStr(entry.node.internal_field) !== '') {
         row.appendChild(el('span', 'lg-pb-badge lg-pb-badge-mapped', 'mapped'));
       }
@@ -2406,7 +2431,7 @@ function payloadBuilderScript(builder: boolean) {
       }
       row.appendChild(actions);
       parentBox.appendChild(row);
-      if (entry.children.length > 0 && !expandedOff[entry.path]) {
+${builder ? "      parentBox.appendChild(el('div', 'lg-pb-path-tail', entry.path));\n" : ""}      if (entry.children.length > 0 && !expandedOff[entry.path]) {
         var box = el('div', 'lg-pb-children');
         box.setAttribute('role', 'group');
         var childIsArray = !!(entry.node && entry.node.type === 'array');
@@ -2799,7 +2824,7 @@ function payloadBuilderScript(builder: boolean) {
     var rows = mappingsForPath(node.path);
     var i, row, line, link;
     if (rows.length === 0) {
-      box.appendChild(el('p', 'alert alert-warning', 'No question maps this field yet \u2014 nothing will be sent for it. Map it in the Section that asks the question: Sections \u2192 open the Section \u2192 Offers tab.'));
+      ${builder ? `box.appendChild(el('p', 'alert alert-warning', 'Choose a question in Section → Offers.'));` : `box.appendChild(el('p', 'alert alert-warning', 'No question maps this field yet \u2014 nothing will be sent for it. Map it in the Section that asks the question: Sections \u2192 open the Section \u2192 Offers tab.'));`}
       if (meta) { meta.textContent = 'Only Sections whose activity + vertical match this Offer can map it.'; }
       return;
     }
@@ -3175,9 +3200,9 @@ function payloadBuilderScript(builder: boolean) {
       var kind = outputFormatKindOf(node);
       typeNote.hidden = kind === '';
       if (kind !== '') {
-        typeNote.textContent = 'This output format sends the value as ' +
+${builder ? `        typeNote.textContent = 'Choose “As entered” to change Type.';` : `        typeNote.textContent = 'This output format sends the value as ' +
           (outputFormatTypeFor(kind) === 'number' ? 'a number' : 'text') +
-          ', so it owns the field Type above \\u2014 pick "As entered" to set the Type yourself.';
+          ', so it owns the field Type above \\u2014 pick "As entered" to set the Type yourself.';`}
       }
     }
     updateOutputFormatPreview(bodyEl, node);
@@ -3720,11 +3745,16 @@ function payloadBuilderScript(builder: boolean) {
     var node = item.node;
     var tpl = document.getElementById('lg-pb-editor-template');
     if (!tpl || !tpl.content) { return; }
-    clearChildren(editorEl);
+${builder ? `    var previous = editorEl.querySelector('[data-pb-more]');
+    var keepMore = previous && previous.open && previous.getAttribute('data-owner') === String(item.uid);
+` : ""}    clearChildren(editorEl);
     editorEl.appendChild(document.importNode(tpl.content, true));
     var bodyEl = editorEl.querySelector('[data-pb-editor-body]');
     if (!bodyEl) { return; }
-    // identity
+${builder ? `    var more = bodyEl.querySelector('[data-pb-more]');
+    more.setAttribute('data-owner', String(item.uid));
+    more.open = !!keepMore;
+` : ""}    // identity
     setVal(bodyEl, '[data-pb-field="name"]', node.name || lastSegment(node.path || ''));
     setVal(bodyEl, '[data-pb-field="label"]', node.label);
     var typeSel = bodyEl.querySelector('[data-pb-field="type"]');
@@ -3759,9 +3789,10 @@ function payloadBuilderScript(builder: boolean) {
     // token note
     var tokenNote = bodyEl.querySelector('[data-pb-token-note]');
     if (tokenNote) {
-      tokenNote.textContent = (offerMeta.api_token_present || offerMeta.api_token_secret_ref)
+${builder ? `      tokenNote.textContent = (offerMeta.api_token_present || offerMeta.api_token_secret_ref)
+        ? 'Token saved.' : 'Add a token in Request.';` : `      tokenNote.textContent = (offerMeta.api_token_present || offerMeta.api_token_secret_ref)
         ? 'An API token is saved \\u2014 it is injected server-side and always masked here.'
-        : 'No API token is saved yet \\u2014 paste it in the Request tab.';
+        : 'No API token is saved yet \\u2014 paste it in the Request tab.';`}
     }
     // panels
     applyEditorVisibility(bodyEl, node);
@@ -4345,7 +4376,9 @@ function payloadBuilderScript(builder: boolean) {
         else { selectedRef = { kind: 'implicit', path: sel.getAttribute('data-pb-select') }; }
         renderTree();
         renderEditor();
-        refreshPreview();
+${builder ? `        var picked = treeEl.querySelector('.lg-pb-selected .lg-pb-node-label');
+        if (picked) { picked.focus({ preventScroll: true }); }
+` : ""}        refreshPreview();
         return;
       }
     });
@@ -4849,7 +4882,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
         activeVersion = landed;
         renameLog = [];
         savedSchemaJson = JSON.stringify(buildSchemaJson());
-        if (metaEl) { metaEl.textContent = 'Active schema: v' + landed + ' (manual)'; }
+        if (metaEl) { metaEl.textContent = ${builder ? "'Version ' + landed" : "'Active schema: v' + landed + ' (manual)'"}; }
         serverErrors = [];
         refreshValidation();
         if (window.showToast) { window.showToast('Saved as v' + landed + ' \\u2014 the response was slow, so this was verified against the server. Do NOT save again.', 'success'); }
@@ -5080,7 +5113,7 @@ ${builder ? "" : `      if (settled) { return; }
       if (res.ok && res.body && res.body.version) {
         activeVersion = res.body.version;
 ${builder ? "" : "        renameLog = []; // the server moved the mapping rows with this version\n"}        savedSchemaJson = ${builder ? `'{"version":' + activeVersion + ',"root":' + sentRoot + '}'` : "JSON.stringify(buildSchemaJson())"};
-${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = ${builder ? "'Version ' + res.body.version" : "'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'"}; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
         if (window.showToast) { window.showToast('Payload schema v' + res.body.version + ' saved', 'success'); }
@@ -5170,7 +5203,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
           selectedRef = null;
           serverErrors = [];
           renderAll();
-          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (auto_from_example)'; }
+          if (metaEl) { metaEl.textContent = ${builder ? "'Version ' + res.body.version" : "'Active schema: v' + res.body.version + ' (auto_from_example)'"}; }
           if (window.showToast) { window.showToast('Schema generated from example', 'success'); }
           return;
         }
@@ -5384,7 +5417,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
     for (i = 0; i < testFields.length; i++) { testForm.appendChild(testFormRow(testFields[i])); }
     if (testFormStatus) {
       testFormStatus.textContent = testFields.length === 0
-        ? 'No answer fields in the active schema \\u2014 save a schema with User-answer fields to generate the form.'
+        ? ${builder ? `'Save a question field to try answers.'` : `'No answer fields in the active schema \\u2014 save a schema with User-answer fields to generate the form.'`}
         : '';
       testFormStatus.hidden = testFields.length > 0;
     }
@@ -5665,7 +5698,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
       return;
     }
     for (var i = 0; i < paths.length; i++) {
-      var chip = el('button', 'macro-chip', '{response:' + paths[i] + '}');
+      var chip = el('button', 'macro-chip', ${builder ? "paths[i]" : "'{response:' + paths[i] + '}'"});
       chip.type = 'button';
       chip.setAttribute('data-response-macro', paths[i]);
       box.appendChild(chip);
@@ -5759,7 +5792,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
       // answers: the generated form is the source of truth; an OPEN Advanced
       // drawer with JSON text wins (round-trip contract, §6.12.7).
       var answers = collectFormAnswers();
-      var advDrawer = document.getElementById('lg-test-advanced');
+      var advDrawer = ${builder ? "document.getElementById('lg-test-advanced')?.closest('details');" : "document.getElementById('lg-test-advanced');"}
       if (advDrawer && advDrawer.open && advTa && trimStr(advTa.value) !== '') {
         var parsed = null;
         try { parsed = JSON.parse(advTa.value); } catch (e) { parsed = null; }
@@ -6050,7 +6083,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
         parseSave.classList.remove('lg-saving');
 ${builder ? "        if (res.lost || res.status === 412) { saidUnderButtons(false, res.lost || ELSEWHERE, parseSave); return; }\n" : ""}        if (res.ok && res.body && res.body.version) {
           activeVersion = res.body.version;
-${builder ? "          rememberReading(built.config, built.shown);\n          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "          rememberReading(built.config, built.shown);\n          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = ${builder ? "'Version ' + res.body.version" : "'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'"}; }
           renderParserSaveErrors([]);
           renderServerOutcome(res.body);
           if (window.showToast) { window.showToast('Response parser saved with schema v' + res.body.version + ' (now active)', 'success'); }
