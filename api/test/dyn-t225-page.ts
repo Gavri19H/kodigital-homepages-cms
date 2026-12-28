@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { it } from "vitest";
 import { judge, noteBreak, picture, twice } from "./helpers/cms-design";
 import { editSection, until, type Obj, type Stage, type Tab } from "./helpers/t39-stage";
+import { valueButtons } from "./helpers/dyn-value-button";
 
 export const WIDTHS = [390, 1280] as const;
 export const T = 90_000;
@@ -57,7 +58,8 @@ export const stored = (stage: Stage, section: string) => String((stage.db.prepar
 /* ---------- the way to the window ---------- */
 
 const outline = (p: Tab) => p.locator("[data-outline-row=part]").filter({ visible: true });
-export const plus = (p: Tab) => p.locator("[data-insp-entry=part-text] button").filter({ hasText: "{+}", visible: true }).first();
+const textPanel = "[data-insp-entry=part-text]";
+export const plus = async (p: Tab) => (await valueButtons(p.locator(textPanel)))[0]!;
 /** Your plan, opened through the funnel, the Text picked in Layers, its tab Content open. */
 export async function openPlan(stage: Stage, w: Walk, width: number, bar?: (p: Tab) => Promise<void>): Promise<Tab> {
   const p = await stage.open(width, HEIGHT[width]);
@@ -65,16 +67,18 @@ export async function openPlan(stage: Stage, w: Walk, width: number, bar?: (p: T
   await p.goto(editSection(w.plan, w.quote));
   await outline(p).filter({ hasText: "Own words" }).first().waitFor({ timeout: 25_000 });
   await phoneShows(p, "Own words");
-  await until(p, plus(p), async () => {
+  const content = p.locator(`${textPanel} [data-insp-tab-btn=Content][aria-selected=true]`).filter({ visible: true }).first();
+  await until(p, content, async () => {
     await outline(p).filter({ hasText: "Own words" }).first().click({ timeout: 2_000 });
-    if (!await plus(p).isVisible()) await p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }).first().click({ timeout: 2_000 });
+    if (!await content.isVisible()) await p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }).first().click({ timeout: 2_000 });
   });
+  await plus(p);
   if (bar) await bar(p);
   await p.waitForTimeout(400);
   return p;
 }
-/** Presses {+} and takes the mouse away from where the window opens. */
-export async function pressPlus(p: Tab): Promise<void> { await plus(p).click(); await p.mouse.move(2, 2); }
+/** Presses Insert value and takes the mouse away from where the window opens. */
+export async function pressPlus(p: Tab): Promise<void> { await (await plus(p)).click(); await p.mouse.move(2, 2); }
 export async function openWindow(p: Tab): Promise<Win> { await pressPlus(p); return seen(p, w => w.rows.length > 0, "the window with its list"); }
 export async function close(p: Tab): Promise<void> {
   await mark(p); await p.locator("[data-t225-close]").first().click(); await p.mouse.move(2, 2);
@@ -91,12 +95,16 @@ export async function pick(p: Tab, name: string): Promise<void> {
   await p.waitForTimeout(400);
 }
 /** What stands in the box Text of the side panel, as a person reads it. */
-export const boxText = (p: Tab) => p.evaluate(`(() => { ${LIB}
-  const plus = [...document.querySelectorAll('[data-insp-entry=part-text] button')].find(e => vis(e) && e.textContent.includes('{+}')); let up = plus;
-  const boxIn = e => [...e.querySelectorAll('textarea, input:not([type=hidden]), [contenteditable=true]')].find(vis);
+export const boxText = async (p: Tab) => (await plus(p)).evaluate((button: any) => {
+  const vis = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+    e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1;
+  const clean = (t: string) => t.replace(/\s+/g, " ").trim();
+  let up = button;
+  const boxIn = (e: any) => [...e.querySelectorAll('textarea, input:not([type=hidden]), [contenteditable=true]')].find(vis);
   while (up && !boxIn(up)) up = up.parentElement;
-  const f = up && boxIn(up), chips = [...document.querySelectorAll('[data-insp-entry=part-text] [data-l1-chip]')].filter(vis).map(e => clean(e.innerText));
-  return f ? [clean(f.value ?? f.innerText), ...chips].join(' + ') : 'no box'; })()`) as Promise<string>;
+  const f = up && boxIn(up), chips = [...button.ownerDocument.querySelectorAll('[data-insp-entry=part-text] [data-l1-chip]')].filter(vis).map(e => clean(e.innerText));
+  return f ? [clean(f.value ?? f.innerText), ...chips].join(' + ') : 'no box';
+});
 /** The words in the phone; it loads itself again, so a frame that is just going is asked once more. */
 export async function canvasText(p: Tab): Promise<string> {
   for (let i = 0; ; i++) try { return await p.frame({ name: "lg-studio-canvas-frame" })!.evaluate("document.body.innerText.replace(/\\s+/g, ' ').trim()") as string; } catch (e) { if (i > 9) throw e; await p.waitForTimeout(200); }
@@ -106,7 +114,7 @@ async function phoneShows(p: Tab, words: string): Promise<void> {
   for (let i = 0; i < 100; i++) { now = await canvasText(p).catch(e => `no phone: ${String(e).slice(0, 80)}`); if (now.includes(words)) return; await p.waitForTimeout(200); }
   throw new Error(`the phone never showed ${words}; it shows ${JSON.stringify(now.slice(0, 200))}`);
 }
-/** The window over a value that was picked: {+} again, and when that is not "over" it, the value in the box is pressed. */
+/** Open Insert value again, then press the value in the box if needed. */
 export async function openOver(p: Tab, name: string): Promise<Win> {
   await pressPlus(p);
   let w = await seen(p, x => x.rows.length > 0, "the window opened again");
@@ -475,7 +483,7 @@ export const windowScrolls = (): [string, string] => {
 /* ---------- a box with a value of its own: the Checkout's Legal line above Pay ---------- */
 
 const LEGAL = '[data-insp-control$="/legal-line-above-pay"]', OWN = ["Site name"];
-const legalPlus = (p: Tab) => p.locator(`${LEGAL} button`).filter({ hasText: /\{\+\}|insert a value/i, visible: true }).first();
+const legalPlus = async (p: Tab) => (await valueButtons(p.locator(LEGAL)))[0]!;
 /** A funnel with a Checkout that sells an offer of its own, its section open, the Checkout picked in Layers, Legal line above Pay in view. */
 export async function openLegal(stage: Stage, width: number): Promise<Tab> {
   const offer = await stage.send("POST", "/dyn/l8/offers", { name: `Four ${++made}`, provider: "paypro", mode: "live", status: "active",
@@ -492,7 +500,7 @@ export async function openLegal(stage: Stage, width: number): Promise<Tab> {
   await p.goto(editSection(String(q.sections[0]), String(q.id)));
   const row = p.locator('[data-outline-qid="till"] [data-outline-row]').filter({ visible: true }).first();
   await row.waitFor({ timeout: 25_000 });
-  await until(p, legalPlus(p), async () => {
+  await until(p, p.locator(LEGAL).filter({ visible: true }), async () => {
     if (!await p.locator('[data-insp-entry=part-checkout]').filter({ visible: true }).count()) await row.click({ timeout: 2_000 });
     const tab = p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }).first();
     if (await tab.isVisible() && await tab.getAttribute("aria-selected") !== "true") await tab.click({ timeout: 2_000 });
@@ -502,13 +510,13 @@ export async function openLegal(stage: Stage, width: number): Promise<Tab> {
     if (dir()) { mkdirSync(join(dir()!, "red"), { recursive: true }); await p.screenshot({ path: join(dir()!, "red", `legal-line-${width}.png`) }).catch(() => {}); }
     const there = await p.evaluate(`(() => { const all = [...document.querySelectorAll(${JSON.stringify(LEGAL)})], e = document.querySelector('[data-insp-entry]:not([hidden])');
       return JSON.stringify({ legal: all.map(x => [x.checkVisibility(), x.outerHTML.slice(0, 700)]), panel: [...document.querySelectorAll('[data-insp-entry]')].filter(x => x.checkVisibility()).map(x => x.getAttribute('data-insp-entry') + ': ' + x.innerText.replace(/\\s+/g, ' ').slice(0, 500)) }); })()`);
-    throw new Error(`no {+} at Legal line above Pay (${String(e).slice(0, 60)}); there stood ${there}`);
+    throw new Error(`no Legal line above Pay (${String(e).slice(0, 60)}); there stood ${there}`);
   });
-  await legalPlus(p).scrollIntoViewIfNeeded();
+  await (await legalPlus(p)).scrollIntoViewIfNeeded();
   await p.waitForTimeout(400);
   return p;
 }
-export async function pressLegalPlus(p: Tab): Promise<void> { await legalPlus(p).click(); await p.mouse.move(2, 2); }
+export async function pressLegalPlus(p: Tab): Promise<void> { await (await legalPlus(p)).click(); await p.mouse.move(2, 2); }
 /** The window without the box's own values and their group: they may stand there all the time. A line that stands right above them is a line, no group. */
 export function besideOwn(w: Win): Win {
   const own = w.rows.filter(r => OWN.includes(r.name)), line = (t: string) => [WAIT, NONE, FAILED].includes(t);
