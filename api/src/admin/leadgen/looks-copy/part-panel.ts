@@ -465,10 +465,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         : key === "text.line_height" ? "Not set" : key === "size.min_height" ? "Auto" : "Full";
       const pick = doc.createElement("select");
       pick.setAttribute("aria-label", name);
+      // Beside the holder, not in it: the bar drawn for this list stays while the shell's own fields in the holder are hidden.
+      holder.before(pick);
+      row.querySelector(':scope > [data-look-control="chips"]')?.remove(); // the preset's words: the same setting again
       const onDesktop = () => row.dataset.lookEditing.includes("@desktop");
       const stored = () => data.values[key + (onDesktop() ? "@desktop" : "")];
       const box = () => holder.querySelector("input");
-      const own = () => Array.from<any>(holder.querySelectorAll("select")).find(s => s !== pick);
+      const own = () => holder.querySelector("select");
       const buttons = () => words ? Array.from<any>(words.querySelectorAll("[data-insp-option]")) : [];
       const custom = (b: any) => b.dataset.inspOption.startsWith("Custom");
       const pressed = () => buttons().find(b => b.getAttribute("aria-pressed") === "true" && b.dataset.inspOption !== first);
@@ -492,7 +495,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         reset.click();
         moving = look = old = false;
       };
-      const unitOf = (option: any) => option.value.startsWith("a:") ? option.textContent.trim() : "";
+      const unitOf = (option: any) => option.value.startsWith("a:") ? option.textContent.trim().replace(/^x$/, "×") : "";
       const counts = () => {
         const word = onDesktop() ? null : pressed(), older = word && !custom(word) ? word.dataset.inspOption : "";
         if (asked) return "unit:" + asked;
@@ -520,7 +523,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         }
       };
       const sync = () => {
-        const drawn = Array.from<any>(holder.children).find(c => c !== pick);
+        const drawn = holder.firstElementChild;
         if (drawn !== seen) { seen = drawn; look = !reset.hidden; } // the shell has just drawn it, for the look alone
         const value = counts(), options: [string, string][] = [["", first]];
         if (!onDesktop() && key !== "text.weight") for (const b of buttons())
@@ -549,10 +552,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           }));
         }
         pick.value = value;
-        if (holder.firstElementChild !== pick) holder.prepend(pick);
         const unit = value.startsWith("unit:"), input = box();
-        for (const child of holder.children) if (child !== pick) child.hidden = !(unit && input && child.contains(input));
-        for (const other of holder.querySelectorAll('select,[data-look-control="chips"]')) if (other !== pick) other.hidden = true;
+        for (const child of holder.children) child.hidden = !(unit && input && child.contains(input));
+        for (const other of holder.querySelectorAll('select,[data-look-control="chips"]')) other.hidden = true;
         if (input) {
           input.hidden = !unit;
           if (unit && !look && !asked && !input.value) {
@@ -606,10 +608,14 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       reset.addEventListener("click", () => { if (!moving) sync(); });
       row.querySelector("[data-look-desktop]")?.addEventListener("click", () => { asked = ""; sync(); });
       row.partSync = sync;
-      restore.push(() => pick.remove());
+      restore.push(() => {
+        const bar = pick.nextElementSibling;
+        if (bar?.hasAttribute("data-choice-bar")) bar.remove();
+        pick.remove();
+      });
       sync();
     }
-    if (entry === "part-text" && data.own) {
+    if (entry === "part-text" && data.kind) {
       oneControl("text.size", "Size", "size", "exact-size");
       oneControl("text.weight", "Weight", "weight", "");
       oneControl("text.font", "Font", "font", "");
