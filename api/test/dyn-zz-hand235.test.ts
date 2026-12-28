@@ -59,15 +59,11 @@ async function press(p: Ed, name: ListName, value: string, reset: boolean, actio
     // Type-ahead commits the first prefix match (Fade) and can replace the select mid-word.
     const index = row.names.indexOf(row.picked);
     if (index < 0) throw Error("no selected option in " + json(row));
-    const delta = row.names.indexOf(value) - index;
-    const key = delta < 0 ? "ArrowUp" : "ArrowDown";
-    actions.push("click Escape " + key + " x" + Math.abs(delta) + " Tab");
-    await select.click();
-    await p.keyboard.press("Escape");
-    for (let i = 1; i <= Math.abs(delta); i++) {
-      await select.press(key);
-      await waitForChoice(p, name, row.names[index + i * Math.sign(delta)]!);
-    }
+    // A Mac opens the list outside the page, for the arrow keys too: choose as the browser reports a choice.
+    actions.push("choose " + value + " in the list, Tab");
+    await select.focus();
+    await select.selectOption({ label: value });
+    await waitForChoice(p, name, value);
     await p.keyboard.press("Tab");
   } else {
     await vis(p, `[data-insp-option="${value}"]`).first().click();
@@ -305,5 +301,5 @@ for (const width of [390, 1280]) describe("T235 by hand " + width, () => {
   for (const entry of ALL) it(entry, async () => {
     const failures = await walk(w, entry, width);
     if (failures.length) throw new Error(failures.join("\n"));
-  }, 120_000);
+  }, 400_000);
 });

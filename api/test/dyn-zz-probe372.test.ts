@@ -171,8 +171,10 @@ for (const [entry, setting, width, changed, original] of [
       await p.route(url => url.origin === editor.origin && url.pathname === editor.pathname, async route => {
         if (route.request().method() !== "GET" || !route.request().isNavigationRequest()) return route.fallback();
         try {
-          const response = await route.fetch();
-          await route.fulfill({ response, body: instrument(await response.text()) });
+          // The test world answers editor.test itself, no server stands there: ask the world, not the network.
+          const url = new URL(route.request().url());
+          const res = await (w.s as any).ask(url.pathname + url.search, { method: "GET", headers: route.request().headers(), body: null });
+          await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: instrument(await res.text()) });
         } catch (error) {
           routeError = error;
           await route.abort();
