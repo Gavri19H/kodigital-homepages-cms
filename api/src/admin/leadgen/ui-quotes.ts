@@ -1042,7 +1042,7 @@ function quoteEditorHtml(
     .join("");
   const checklist = buildChecklistHost(q.public_id, selected.auction_id, inspectorV2);
 
-  const title = `<h2 class="lg-editor-title" id="lg-quote-title"${inspectorV2 ? ` title="${escapeHtml(q.quote_name)}"` : ""}>${escapeHtml(q.quote_name)}</h2>`;
+  const title = `<h2 class="lg-editor-title" id="lg-quote-title">${escapeHtml(q.quote_name)}</h2>`;
   const rename = `<span class="lg-rename-editor lg-hidden" id="lg-quote-rename-editor">
       <input class="form-input" id="lg-quote-rename-input" aria-label="Funnel name" />
       <button type="button" class="btn btn-sm btn-primary" id="lg-quote-rename-save">Save name</button>
