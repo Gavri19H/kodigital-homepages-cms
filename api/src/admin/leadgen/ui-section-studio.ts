@@ -10210,6 +10210,7 @@ ${inspector ? `  function renderBindBanner() {
   // would paint older content and wind the shown revision back, so the
   // canvas stayed "behind" and ignored every click (review 7 F7-1).
   function acceptCanvasPaint(rev) {
+    console.log('ZZ arrive ' + rev + ' model ' + canvasModelRev + ' shown ' + canvasShownRev + ' ' + Math.round(performance.now()));
     if (rev < canvasShownRev${inspector ? " || rev < canvasModelRev" : ""}) { return false; }
     canvasShownRev = rev;
     return true;
@@ -10250,7 +10251,7 @@ ${inspector ? `  function renderBindBanner() {
     // (the disarm stays until the next selection: the refused click still did not select)
   }
   function scheduleCanvasRender() {
-    canvasModelRev += 1;
+    canvasModelRev += 1; console.log('ZZ ask ' + canvasModelRev + ' ' + Math.round(performance.now()) + ' ' + new Error().stack.split('\\n').slice(2, 8).map(function (l) { return l.trim().split(' ')[1]; }).join('<'));
     if (canvasTimer) { clearTimeout(canvasTimer); }
     canvasTimer = setTimeout(function () {
       canvasTimer = null;
