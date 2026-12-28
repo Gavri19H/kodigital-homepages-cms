@@ -2,7 +2,7 @@
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 import { expect, it } from "vitest";
 import { dot, gone, line, pressAndHear } from "./helpers/dyn-t304-pieces";
-import { clean, drawn, inWorld, one, pick, reload, reset, row, save, says, SLOW, stored, text, type, undo, wait, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
+import { clean, drawn, inWorld, js, one, pick, reload, reset, row, save, says, SLOW, stored, text, type, undo, wait, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
 
 const BOTH: Given = { old: { size: "large" }, look: { "text.size": 20 } };
 const SMALL = "The same text stored as small", PLAIN = "The same text with nothing set", LARGE = "The same text stored as large";
@@ -67,4 +67,13 @@ it("T304.1 at 1280: a double press on Save stores it once and right", SLOW, () =
   await p.locator("#lg-section-save").click({ force: true, timeout: 2000 }).catch(e => process.stdout.write("T304 SECOND PRESS not taken: " + String(e).slice(0, 90) + "\n"));
   w.wire.release(); expect(await clean(w)).toBe(""); process.stdout.write(`T304 SECOND PRESS | ${w.wire.asked.length} saves\n`);
   expect(w.wire.asked.every(a => a.status === 200), JSON.stringify(w.wire.asked.map(a => a.status))).toBe(true); expect(stored(w.part(), "Size")).toEqual({ old: "small", look: null, computer: null }); expect(says(await row(p, "Size"))).toBe("Small");
+}));
+it("T304.1 at 1280: after each press the focus stays in the row the hand was in", SLOW, () => inWorld(1280, BOTH, [], async (_w, p) => {
+  const saw: string[] = [], where = async (what: string) => { await p.waitForTimeout(700); const at = await js<string>(p, `(() => { const e = document.activeElement, T = T304; if (!e || !T.side().contains(e)) return "outside the panel: " + (e ? e.tagName : "none");
+    const y = (T.box(e).top + T.box(e).bottom) / 2; for (const n of ["Size", "Weight", "Font"]) { const at = T.named(n)[0]; if (!at) continue; const a = T.area(at), y = (T.box(e).top + T.box(e).bottom) / 2; if (y > a.top && y < a.bottom) return n; } return "another row: " + e.tagName; })()`);
+    process.stdout.write(`T304 FOCUS | ${what} | ${at}\n`); if (at !== what.split(",")[0]) saw.push(`${what}: ${at}`); };
+  await pick(p, "Size", "Small"); await where("Size, a word by the mouse"); await p.keyboard.press("Space"); await where("Size, the word again by Space");
+  await pick(p, "Size", "px"); await where("Size, px"); await p.keyboard.type("24"); await p.keyboard.press("Enter"); await where("Size, a number and Enter");
+  for (const [name, word] of [["Weight", "Bold"], ["Font", "Inter"]] as const) { const list = (await row(p, name)).all.find(c => c.kind === "list")!; const at = p.locator(`[data-t304-at="${list.id}"]`); await at.focus(); await at.selectOption({ label: word }); await where(name + ", a word of the list"); }
+  expect(saw).toEqual([]);
 }));
