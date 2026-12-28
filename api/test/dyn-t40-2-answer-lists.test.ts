@@ -19,12 +19,24 @@ const section = (s: string, classic = false) => page.goto(`https://editor.test/a
 const layer = async (id: string) => { await page.locator(`[data-outline-qid="${id}"] [data-outline-row]`).first().click(); await page.waitForTimeout(900); };
 const NO_PASSWORD = (list: string[]) => list.filter((x) => /password|stored_pin|^lock/i.test(x) && !/set password/i.test(x));
 
-const headline = () => page.locator('[data-insp-control="part-headline/content/headline"]:visible');
-async function openHeadline() {
+// T115: the Title part's box shows the section's own title; its value is added at the Section row's Title, and the
+// formats of the values in it stand on the Title part under More, + Variable.
+async function openSectionTitle() {
+  await section("End");
+  await page.locator("[data-outline-current-section]").click(); await page.waitForTimeout(700);
+  await page.locator("#lg-section-headline:visible").click();
+  await page.keyboard.press("End");
+}
+const titleButton = (kind: "value" | "format") => page.locator(`#lg-section-headline:visible ~ [data-l1-${kind}-button]:visible, :has(> #lg-section-headline) [data-l1-${kind}-button]:visible`).first();
+async function openTitleFormats() {
   await section("End");
   await layer("t_end");
-  await headline().locator("textarea:visible").click();
-  await page.keyboard.press("End");
+  const panel = page.locator('[data-insp-entry="part-headline"]:visible');
+  for (const name of ["More", "+ Variable"]) {
+    const sum = panel.locator("summary:visible").filter({ hasText: new RegExp(`^\\s*${name.replace("+", "\\+")}\\s*$`) }).first();
+    if (!await sum.evaluate((e: any) => e.parentElement.open)) await sum.click();
+    await page.waitForTimeout(300);
+  }
 }
 
 describe("T40.2", () => {
@@ -45,7 +57,7 @@ describe("T40.2", () => {
   it("row 3: both pickers offer Nickname and not Password", async () => {
     supply("answer:primary_goal"); await t.connectors(page, q); await plan(page);
     const goal = await goalPicker(); say("2.3 goal", goal.slice(0, 5));
-    await openHeadline(); await headline().locator("[data-l1-value-button]:visible").click();
+    await openSectionTitle(); await titleButton("value").click();
     const head = await offered(page); say("2.3 headline", head.slice(0, 5));
     for (const list of [goal, head]) expect(list.some((x) => /^Nickname/.test(x))).toBe(true);
     expect({ goal: NO_PASSWORD(goal), headline: NO_PASSWORD(head) }).toEqual({ goal: [], headline: [] }); expect(head.filter((x) => /custom field/i.test(x))).toEqual([]);
@@ -123,10 +135,7 @@ describe("T40.2", () => {
 
   /* The formats of a saved hobbies value, in each of the three places. */
   const PLACES: Record<string, () => Promise<void>> = {
-    "End's headline": async () => {
-      await openHeadline();
-      await headline().locator("[data-l1-format-button]:visible").click();
-    },
+    "End's headline": openTitleFormats,
     "Email's message": async () => { await section("Contact"); await layer("q_email"); const box = page.locator("[data-m07=valid]").filter({ visible: true }); if (!await box.count()) await page.locator("summary:visible", { hasText: "Answer message" }).first().click(); await page.waitForTimeout(700); if (!await page.getByLabel(/Format for Hobbies/).filter({ visible: true }).count() && !/Format for Hobbies/.test(await box.first().innerText())) await box.first().locator(".badge:visible, [data-l1-chip]:visible").first().click(); },
     "the step's name": async () => { await page.goto(q.at + "?inspector=1"); await page.waitForTimeout(500); await page.locator("[data-tab=templates]:visible").click(); await page.waitForTimeout(500); await page.locator("[data-tplbox-pick=progress]").click(); }
   };

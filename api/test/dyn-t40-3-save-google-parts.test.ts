@@ -25,17 +25,17 @@ const refs = (c: Obj) => JSON.stringify(c.fields).match(/"var":"[^"]+"/g)?.map((
 const section = async () => {
   await page.goto(`https://editor.test/admin/leadgen/sections/${q.screens.End}/edit?quote_id=${q.id}`); await page.waitForTimeout(1200);
   await page.locator('[data-outline-qid="q_pay"] [data-outline-row]').first().click(); await page.waitForTimeout(700);
-  // Plan cards puts Timed sale price under More. Open its disclosures outside in.
-  const plans = page.locator('[data-insp-entry="part-plan-cards"]:visible');
-  const list = plans.locator('select[id$="l9-timed-list"]');
-  const closed = list.locator("xpath=ancestor::details[not(@open)]");
-  const count = await closed.count();
-  for (let i = 0; i < count; i++) {
-    await closed.first().locator(":scope > summary").click();
-  }
+  // T238: Checkout puts Price list and Timer under More.
+  const more = page.locator("summary:visible").filter({ hasText: /^\s*More\s*$/ }).first();
+  if (!await more.evaluate((e: any) => e.parentElement.open)) await more.click();
 };
 const field = (label: string) => page.getByLabel(label, { exact: true }).filter({ visible: true }).first();
-const picked = (label: string) => field(label).evaluate((e: any) => ({ picked: e.selectedOptions[0]?.text.trim() as string, options: [...e.options].map((o: any) => o.text.trim() as string) }));
+// T263: a short list may be drawn as one bar of buttons, the pressed one being what is picked.
+const picked = (label: string) => field(label).evaluate((e: any) => {
+  const list = e.tagName === "SELECT", all = [...(list ? e.options : e.querySelectorAll("button"))];
+  const chosen: any = list ? e.selectedOptions[0] : all.find((b: any) => b.getAttribute("aria-pressed") === "true");
+  return { picked: (chosen?.textContent ?? "").trim() as string, options: all.map((o: any) => o.textContent.trim() as string) };
+});
 const checkout = () => t.send("PATCH", "/sections/" + q.screens.End, { content_json: { components: [{ type: "QuestionHeadline", question_id: "t_end", bind: "section_headline" }, { type: "TextBlock", question_id: "e1", props: { role: "body", text: "That is all." } },
   { type: "Checkout", question_id: "q_pay", props: { source: { offer: s.A }, mode: "buy", show: { plans: true, summary: false, payment: false, guarantee: false } } }, { type: "ContinueButton", question_id: "e2", props: { label: "Continue" } }] } });
 const saveForAll = async () => { await page.locator("#lg-section-save").click(); await page.waitForTimeout(900); const all = page.getByRole("button", { name: /^Save for all/ }).filter({ visible: true }); if (await all.count()) await all.first().click(); await page.waitForTimeout(1200); };
@@ -112,7 +112,7 @@ describe("T40.3", () => {
   }, T);
 
   it("row 12: forcing B warns that no checkout can show it", async () => {
-    await checkout(); await page.goto(q.at); await openPlace(page, "dyn-flow"); await page.waitForTimeout(700); await field("Force a product offer").selectOption({ label: "B" }); await page.getByRole("button", { name: "Make a test link" }).filter({ visible: true }).click(); await page.waitForTimeout(1500);
+    await checkout(); await page.goto(q.at); await openPlace(page, "dyn-flow"); await page.waitForTimeout(700); await page.getByText("Test links", { exact: true }).filter({ visible: true }).first().click(); await field("Force a product offer").selectOption({ label: "B" }); await page.getByRole("button", { name: "Make a test link" }).filter({ visible: true }).click(); await page.waitForTimeout(1500);
     const words = await reads(page, /checkout/i); say("3.12", words); // Reading: B is named as "the selected offer", beside the list where B is picked.
     expect(words.some((x) => /no checkout/i.test(x) && /can show (B|the selected offer)/i.test(x))).toBe(true); expect((await picked("Force a product offer")).picked).toBe("B");
   }, T);

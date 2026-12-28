@@ -26,13 +26,17 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
   afterAll(() => t?.close());
 
   async function verticalSpace(value: string) {
-    const row = t.page.locator('[data-insp-entry="part-text"]:visible [data-insp-control$="/space-above-and-below-overrides-the-section-gap"]');
-    await reveal(row);
-    const list = row.locator("select[data-insp-list]:visible");
-    if (await list.count()) await list.selectOption({ label: value });
-    else await row.locator(`[data-insp-option="${value}"]:visible`).click();
+    const id = "part-text/style/more-placement/space-above-and-below-overrides-the-section-gap";
+    await reveal(t.page.locator(`[data-insp-entry="part-text"]:visible [data-insp-control="${id}"]`));
+    // T308: one value in one list, 'Vertical space'; once the part has a space of its own the list stands in a row of its own.
+    await t.page.locator(`[data-insp-control="${id}"] select:visible, [data-look-preset="${id}"] select:visible`).selectOption({ label: value });
   }
 
+  // T138: a page's menu shows while the pointer is over its card.
+  async function pageMenu(section: string, item: string) {
+    await t.page.locator(".lg-page-card").filter({ has: t.page.locator(".lg-sc-name", { hasText: section }) }).hover();
+    await t.op.pageMenu(section, item);
+  }
   async function writeQuestion(role: string) {
     await t.op.add("part-text");
     await t.page.locator('[data-insp-control="part-text/content/role"] select[data-insp-list]:visible').selectOption({ label: role });
@@ -43,7 +47,8 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
   /** Adds a Spacer at the end and moves it up until it stands right above or right below the Text. */
   async function spacer(where: "above" | "below") {
     await t.op.screen(age, q.id); await t.op.add("part-spacer"); await t.op.option("Kind", "Empty space");
-    await t.op.tab("Style"); await t.op.option("Height", "Medium");
+    await t.op.tab("Style"); // T308: one Height, a list.
+    await t.op.setting("Height").locator("select:visible").selectOption({ label: "Medium" });
     const had = parts(), text = had.indexOf("TextBlock"), steps = had.length - (where === "above" ? text : text + 1);
     for (let i = 0; i < steps; i++) { await t.page.locator("[data-studio-act=move-up]:visible").click(); await t.page.waitForTimeout(400); }
     await t.op.saveScreen();
@@ -152,7 +157,7 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
   }, 150_000);
 
   it("row 7: in A, Plans, Move up: one warning says Plans comes before Age in A and after it in B", async () => {
-    await t.op.board(q.id, q.funnel, q.variant); await t.op.pageMenu("Plans", "Move up");
+    await t.op.board(q.id, q.funnel, q.variant); await pageMenu("Plans", "Move up");
     await t.op.board(q.id, q.funnel, q.variant); const a = await t.op.order(); expect(a.slice(-3)).toEqual(["Plans", "Age", "End"]);
     await t.op.board(q.id, q.funnel, b); console.log("T37 | T37.4 row 7 | board opened on B shows", (await t.op.order()).join(" > "));
     const all = await t.list(q); tell("T37.4 row 7", all);
@@ -164,7 +169,7 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
   }, 120_000);
 
   it("row 8 (as corrected): in A, Plans, Move down again: the order warning goes", async () => {
-    await t.op.board(q.id, q.funnel, q.variant); await t.op.pageMenu("Plans", "Move down");
+    await t.op.board(q.id, q.funnel, q.variant); await pageMenu("Plans", "Move down");
     await t.op.board(q.id, q.funnel, q.variant); expect((await t.op.order()).slice(-3)).toEqual(["Age", "Plans", "End"]);
     const all = await t.list(q); tell("T37.4 row 8", all);
     expect(all.filter(order)).toEqual([]);
