@@ -58,7 +58,7 @@ for (const width of WIDTHS) {
     expect([...new Set(saw), ...named]).toEqual([]);
   }));
 }
-it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own reader", SLOW, async () => {
+it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own reader", { timeout: 280_000 }, async () => {
   const el = (id: string) => `document.querySelector('[data-t304-at="${id}"]')`, saw: string[] = [], out = (s: string) => { if (s) saw.push(s); }, off = `document.querySelectorAll("[data-t304-plant]").forEach(e => e.remove())`;
   const put = (e: string, css: string) => `(e => { e.dataset.t304Old = e.getAttribute("style") ?? ""; e.style.cssText += ${JSON.stringify(css)}; })(${e})`, back = (e: string) => `(e => { if (!e) return; /* the bar was drawn anew, the plant went with it */ e.dataset.t304Old ? e.setAttribute("style", e.dataset.t304Old) : e.removeAttribute("style"); delete e.dataset.t304Old; })(${e})`;
   const segment = async (p: Page, word: string) => el(await js<string>(p, `T304.segmentOf("Size", ${JSON.stringify(word)})`));
