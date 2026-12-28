@@ -128,8 +128,8 @@ it("reads a nested selection in stored order and shows the theme in grey without
 });
 
 it.each([ // the paywall's button and the Subtitle; "Pinned bar" is still in the button's list, only not first to open
-  ["ContinueButton", "button", "Button", ["Pinned bar", "Button", "Button text", "Part slot"]],
-  ["Subheadline", "sub_line", "Sub-line", ["Sub-line", "Highlight", "Part slot"]],
+  ["ContinueButton", "button", "Button", ["Pinned bar", "Button", "Button text", "Place on page"]],
+  ["Subheadline", "sub_line", "Sub-line", ["Sub-line", "Highlight", "Place on page"]],
 ])("%s opens on its own look, not on an element drawn beside it", async (partType, role, label, offered) => {
   const { root, calls } = await select("dyn", false, partType);
   const picker = one(root, "data-here-role");
