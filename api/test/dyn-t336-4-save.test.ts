@@ -1,10 +1,11 @@
 import { it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import { API } from "./helpers/t39-stage";
-import { editor, visitor, type Frame, type Page } from "./helpers/t41-stage";
+import { editor, type Frame, type Page } from "./helpers/t41-stage";
 import { phone, type Obj } from "./helpers/dyn-t226-page";
-import { answers, gone, line, pressAndHear, settle, stands } from "./helpers/dyn-t247-pieces";
+import { answers, gone, line, settle, stands } from "./helpers/dyn-t247-pieces";
 import { OWN, pick, picked } from "./helpers/dyn-t333";
+import { confirmAll, drawn, hear, timed, visitPage, WAIT } from "./helpers/dyn-t336-waits";
 import { stablePaint } from "./helpers/dyn-t336";
 import { both, ColourRow, screens, type Report } from "./helpers/dyn-t336-save";
 
@@ -37,22 +38,24 @@ function saved(r: ColourRow, log: Report, writes: () => number, step: string, to
 // are the original and (after Duplicate) its copy, each with one unit or summary.
 async function paint(r: ColourRow, log: Report, step: string, at: Page | Frame, where: string, count: number) {
   const targets = r.isNumber ? [".l2-unit-label"] : ["[data-l9-discount] [data-l9-amount]", "[data-l9-save]"];
-  const first = at.locator(targets[0]!).filter({ visible: true });
-  await first.nth(count - 1).waitFor({ timeout: 4500 }).catch(() => {});
-  for (const css of targets) {
-    const drawn = await stablePaint(at, () => at.locator(css).evaluateAll((nodes: any[]) => {
-      const hosts = new Set();
-      return nodes.filter(e => {
-        const rect = e.getBoundingClientRect();
-        return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && rect.width && rect.height && e.innerText.trim();
-      }).map(e => {
-        const host = e.closest(".l2-number, [data-l9-summary], [data-l9-preview-part=summary]");
-        hosts.add(host);
-        return { text: e.innerText.trim(), colour: e.ownerDocument.defaultView.getComputedStyle(e).color, part: hosts.size };
-      });
-    }));
-    log.check(step + " " + css, where, count + " drawn in " + OWN.drawn, drawn,
-      drawn.length === count && drawn.every((e, i) => e.part === i + 1 && e.colour === OWN.drawn),
+  const read = (css: string) => at.locator(css).evaluateAll((nodes: any[]) => {
+    const hosts = new Set();
+    return nodes.filter(e => {
+      const rect = e.getBoundingClientRect();
+      return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && rect.width && rect.height && e.innerText.trim();
+    }).map(e => {
+      const host = e.closest(".l2-number, [data-l9-summary], [data-l9-preview-part=summary]");
+      hosts.add(host);
+      return { text: e.innerText.trim(), colour: e.ownerDocument.defaultView.getComputedStyle(e).color, part: hosts.size };
+    });
+  });
+  const matches = (labels: Awaited<ReturnType<typeof read>>) =>
+    labels.length === count && labels.every((e, i) => e.part === i + 1 && e.colour === OWN.drawn);
+  const values = await stablePaint(at, log.id + " " + step + " " + where + " expected " + count + " in " + OWN.drawn,
+    () => Promise.all(targets.map(read)), groups => groups.every(matches));
+  for (const [index, css] of targets.entries()) {
+    const drawn = values[index]!;
+    log.check(step + " " + css, where, count + " drawn in " + OWN.drawn, drawn, matches(drawn),
       drawn.length ? "wrong number or colour of labels" : "nothing of it is drawn");
   }
 }
@@ -67,7 +70,7 @@ async function canvas(r: ColourRow, log: Report, step: string, count = 1) {
       return win && (win.innerWidth >= 900) === desktop &&
         !!win.document.querySelector(`[data-question-id="${q}"],[data-lg-dyn-id="${q}"]`);
     }, { phone, desktop, q: r.f.q });
-    await settle(r.p);
+    await drawn(r.p);
     await paint(r, log, step, await r.frame(), where, count);
   });
 }
@@ -75,7 +78,7 @@ async function canvas(r: ColourRow, log: Report, step: string, count = 1) {
 async function visit(r: ColourRow, log: Report, step: string, count = 1, arm?: string) {
   const where = "visitor " + log.width;
   await log.tryStep(step, where, async () => {
-    const p = await visitor(r.w.s, r.f.slug, log.width, { still: true });
+    const p = await visitPage(r.w.s, r.f.slug, log.width);
     try {
       if (arm) log.check(step + " assigned version", where, arm, await p.locator("#lg-funnel-root").getAttribute("data-funnel-variant-id"));
       await paint(r, log, step, p, where, count);
@@ -88,7 +91,7 @@ async function firstSave(r: ColourRow, log: Report, writes: () => number, way: "
   const { p, replies } = r;
   replies.way = way;
   await log.tryStep("first Save", "panel", async () => {
-    const fault = await pressAndHear(p, r.saveButton, r.mine, line(p, words));
+    const fault = await hear(r, line(p, words));
     log.check("first Save stays", "panel", words, fault || words, !fault, "missing or fleeting message");
   });
   log.check("first Save " + way, "store", [way === "lost" ? 200 : 422], replies.asked.map(a => a.status));
@@ -106,7 +109,7 @@ async function firstSave(r: ColourRow, log: Report, writes: () => number, way: "
 const nextLabel = "Continue from another window";
 const buttonLabel = (r: ColourRow) => sections(r).find(c => c.type === "ContinueButton")?.props.label;
 async function changeButton(r: ColourRow, log: Report, writes: () => number) {
-  const other = await editor(r.w.s, log.width);
+  const other = timed(await editor(r.w.s, log.width));
   try {
     await other.goto(r.f.edit);
     const status = await other.evaluate(async ({ path, label }) => {
@@ -125,7 +128,7 @@ async function changeButton(r: ColourRow, log: Report, writes: () => number) {
 
 async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused", total = 1) {
   await log.tryStep("retry", "panel", () => press(r));
-  const goneNow = await gone(line(r.p, way === "lost" ? lost : refused));
+  const goneNow = await gone(line(r.p, way === "lost" ? lost : refused), WAIT);
   log.check("retry clears message", "panel", "gone", goneNow || "gone");
   log.check("all Save requests", "store", way === "lost" ? [200] : [422, 200],
     r.replies.asked.map(a => a.status), undefined, "missing or repeated Save");
@@ -136,30 +139,30 @@ async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost
 async function press(r: ColourRow, twice = false) {
   const { p, replies } = r;
   const start = replies.asked.length;
-  const all = p.locator("[data-insp-save-all]").filter({ visible: true });
+  const all = p.locator("[data-insp-save-all]");
   const result = p.locator("#lg-section-error:visible").or(line(p, "Saved.")).first();
   const previousError = await p.locator("#lg-section-error:visible").isVisible();
   if (twice) replies.way = "late";
   try {
     if (twice) await r.saveButton.dblclick({ delay: 25 });
     else await r.saveButton.click();
-    for (let i = 0; i < 120 && replies.asked.length === start; i++) {
-      if (await all.isVisible()) { await all.click(); break; }
-      if (await (previousError ? line(p, "Saved.").first() : result).isVisible()) break;
-      await p.waitForTimeout(50);
-    }
+    const outcome = previousError ? line(p, "Saved.").first() : result;
+    await confirmAll(all, async () => replies.asked.length !== start || await outcome.isVisible());
     if (twice) {
-      for (let i = 0; i < 100 && replies.asked.length === start; i++) await p.waitForTimeout(50);
+      const end = Date.now() + WAIT;
+      while (replies.asked.length === start && Date.now() < end) await p.waitForTimeout(50);
       await p.waitForTimeout(350);
     }
   } finally { if (twice) replies.release(); }
-  await result.waitFor({ timeout: 12000 }).catch(() => {});
+  // On retry the previous error may still be visible while this Save is being read.
+  if (previousError) await p.waitForFunction(() => !(globalThis as any).t336Open);
+  await result.waitFor({ timeout: WAIT }).catch(() => {});
   await p.waitForTimeout(600);
   await settle(p);
 }
 
 async function concurrent(r: ColourRow, log: Report) {
-  const other = await editor(r.w.s, log.width);
+  const other = timed(await editor(r.w.s, log.width));
   const slug = r.isNumber ? "live-value-colour" : "summary-look";
   const want = r.isNumber ? "success" : "lines";
   const read = () => r.isNumber ? original(r).props.dyn.field_appearance.live_value_colour : original(r).props.summary_look.summary_look;
@@ -174,7 +177,10 @@ async function concurrent(r: ColourRow, log: Report) {
     await row.open();
     if (r.isNumber) await pick(row, want);
     else if (await row.control.locator("select").count()) await row.control.locator("select").selectOption({ label: "Lines" });
-    else await row.press("Lines");
+    else {
+      await row.control.getByText("Lines", { exact: true }).filter({ visible: true }).first().waitFor();
+      await row.press("Lines");
+    }
     await press(row);
     log.check("other window Save", "store", [200], row.replies.asked.map(x => x.status));
     log.check("other window changes " + slug, "store", want, read(), before !== want && read() === want, "other change missing");
@@ -285,7 +291,7 @@ for (const screen of screens) for (const [i, title] of cases.entries()) {
     await canvas(r, log, "after Save");
     await visit(r, log, "after Save");
     if (title === "Duplicate and A/B") await copies(r, log);
-  }), 300_000);
+  }), 240_000);
 }
 
 const confirmation = (p: Page) => p.locator("[data-insp-save-status]:visible").filter({ hasText: /^Saved\.$/ });
@@ -293,7 +299,7 @@ const unsaved = (p: Page) => p.locator("[data-studio-topbar] .studio-unsaved:vis
 
 async function checkHead(r: ColourRow, log: Report, step: string) {
   const { p } = r;
-  const fault = await stands(confirmation(p));
+  const fault = await stands(confirmation(p), WAIT);
   const errors = [...await messages(p), ...p.asked].filter(s => /changed in another window|try again/i.test(s));
   log.check(step, "panel", { status: "Saved.", errors: [], dirty: false },
     { status: fault || "Saved.", errors, dirty: !!await unsaved(p).count() });
@@ -356,7 +362,7 @@ it(scaleId + " lost with a setting the server writes in its own form", () => bot
   storedMedium(r, log, "another Save");
   await r.open();
   log.check("another Save colour", "panel", "success", await picked(r));
-}), 300_000);
+}), 240_000);
 
 const backId = "T336-save-panel-8";
 it(backId + " lost, then taken back", () => both(backId, "panel", async (r, log) => {
@@ -404,4 +410,4 @@ it(backId + " lost, then taken back", () => both(backId, "panel", async (r, log)
     log.check(step, "panel", "Try again", words, words.some(s => /try again/i.test(s)) &&
       !words.some(s => /changed in another window|^Saved\.$/i.test(s)), "missing retry or misleading answer");
   }
-}), 300_000);
+}), 240_000);

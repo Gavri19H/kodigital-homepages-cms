@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
 import { panel, phone, picsDir } from "./helpers/dyn-t226-page";
 import { settle, toTop } from "./helpers/dyn-t247-pieces";
+import { drawn } from "./helpers/dyn-t336-waits";
 import { both, screens, type ColourRow, type Report } from "./helpers/dyn-t336-save";
 
 const focus = "[data-t336-focus]";
@@ -60,7 +61,17 @@ async function layout(r: ColourRow): Promise<string[]> {
 
 const canvasTarget = (r: ColourRow) => r.isNumber ? ".l2-unit-label" : "[data-l9-preview-part=summary], [data-l9-summary]";
 
+async function readyCanvas(r: ColourRow) {
+  await drawn(r.p);
+  await r.p.waitForFunction(({ phone, target }) => {
+    const d = (globalThis as any).document.querySelector(phone)?.contentDocument;
+    return d && [...d.querySelectorAll(target)].some(e =>
+      e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height);
+  }, { phone, target: canvasTarget(r) });
+}
+
 async function canvas(r: ColourRow): Promise<string[]> {
+  await readyCanvas(r);
   return r.p.locator(phone).evaluate((f: any, target) => {
     const d = f.contentDocument, bad: string[] = [];
     const seen = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height;
@@ -116,6 +127,7 @@ async function design(r: ColourRow, log: Report, screen: string) {
   await log.tryStep("picture", "panel", async () => {
     const dir = picsDir(), name = screen + "-" + log.width + ".png";
     // Keep the evidence even when the shared font or canvas check rejects it.
+    await readyCanvas(r);
     try { await picture(p, screen); }
     catch (error) {
       if (dir) await p.screenshot({ path: join(dir, name) });

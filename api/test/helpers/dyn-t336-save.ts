@@ -4,7 +4,8 @@ import { editor } from "./t41-stage";
 import { world, type Obj } from "./dyn-t226-page";
 import { settle } from "./dyn-t247-pieces";
 import { carrier, setup } from "./dyn-t309-table";
-import { IconRow, node } from "./dyn-t333";
+import { TimedRow } from "./dyn-t336-waits";
+import { node } from "./dyn-t333";
 import { studioControl } from "./part-style";
 
 export const screens = ["panel", "checkout"] as const;
@@ -71,7 +72,7 @@ export async function both(id: string, screen: typeof screens[number], run: (r: 
   if (wrong.length) throw new Error(wrong.join("\n"));
 }
 
-export class ColourRow extends IconRow {
+export class ColourRow extends TimedRow {
   override get controlId() { return `part-${this.part}/style/${this.setting.slug}`; }
   get isNumber() { return this.part === "number"; }
   async spacing(change = false) {

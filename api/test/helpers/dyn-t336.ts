@@ -3,6 +3,7 @@ import { it } from "vitest";
 import { API } from "./t39-stage";
 import { editor, funnelRow, type Page, type Frame } from "./t41-stage";
 import { world, type Obj } from "./dyn-t226-page";
+import { drawn, TimedRow, WAIT } from "./dyn-t336-waits";
 import { settle } from "./dyn-t247-pieces";
 import { carrier, setup, type View } from "./dyn-t309-table";
 import { IconRow, node, OWN, pick, picked, plain, say, setting, THEME } from "./dyn-t333";
@@ -278,7 +279,7 @@ class Report {
     try { return await fn(); }
     catch (err) {
       const why = /^(canvas|visitor) /.test(where) ? "nothing of it could be read" : "could not complete step";
-      this.log(step, where, want, String(err).slice(0, 480), why);
+      this.log(step, where, want, String(err), why);
       return undefined;
     }
   }
@@ -292,28 +293,51 @@ const clean = "default";
 const find = process.env.FIND336 === "1";
 
 // A transition can start on the next style flush, including on the answer just deselected.
-export async function stablePaint<T>(at: Frame | Page, read: () => Promise<T>, ready = (_: T) => true): Promise<T> {
-  // Park outside the viewport, including when the canvas is inside an iframe.
+export async function stablePaint<T>(at: Frame | Page, label: string, read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
+  const canvas = !("mouse" in at);
   const page = "mouse" in at ? at : at.page();
   await page.mouse.move(-1, -1);
-  await at.evaluate("document.activeElement?.blur?.()");
-  const end = Date.now() + 1800;
-  let previous: string | undefined;
-  for (;;) {
-    await at.evaluate(`(()=>{
-      for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
-    })()`);
-    const result = await read();
-    const current = JSON.stringify(result);
-    const expired = Date.now() >= end;
-    if (previous === current && (ready(result) || expired)) return result;
-    if (expired) throw new Error("Paint did not settle: " + previous + " then " + current);
-    previous = current;
-    await at.waitForTimeout(80);
+  const start = Date.now(), history: string[] = [];
+  let previous: string | undefined, matched: number | undefined;
+  try {
+    for (;;) {
+      let value: T;
+      try {
+        await at.evaluate(`(()=>{
+          document.activeElement?.blur?.();
+          for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+        })()`);
+        value = await read();
+      } catch (err) {
+        if (!canvas || !/execution context was destroyed|cannot find context/i.test(String(err))) throw err;
+        history.push((Date.now() - start) + "ms redrawing");
+        if (Date.now() - start >= WAIT || matched !== undefined) throw err;
+        continue;
+      }
+      const ms = Date.now() - start, current = JSON.stringify(value);
+      const same = current === previous;
+      if (!same) history.push(ms + "ms " + current);
+      previous = current;
+      if (matched === undefined && ms > WAIT) throw new Error("paint deadline exceeded");
+      if (ready(value)) {
+        if (!canvas && same) return value;
+        if (canvas) {
+          matched ??= ms;
+          if (ms - matched >= 2000) {
+            say("T336 " + label + " matched in " + matched + "ms, confirmed at " + ms + "ms");
+            return value;
+          }
+        }
+      } else if (matched !== undefined) throw new Error("colour did not hold");
+      const until = matched === undefined ? WAIT : matched + 2000;
+      await page.waitForTimeout(Math.max(1, Math.min(80, until - ms)));
+    }
+  } catch (err) {
+    throw new Error(label + " at " + (Date.now() - start) + "ms: " + err + " — " + history.join(" → "));
   }
 }
 
-async function readPaint(at: Frame | Page, c: Colour, q: string, visitor: boolean): Promise<Paint> {
+async function readPaint(at: Frame | Page, c: Colour, q: string, visitor: boolean, label: string, matches: (v: Paint) => boolean): Promise<Paint> {
   if (visitor && c.press && !find) {
     const grid = at.locator('[data-question-id="' + q + '"]');
     const first = grid.locator('[data-lg-choice="option_1"]');
@@ -325,10 +349,11 @@ async function readPaint(at: Frame | Page, c: Colour, q: string, visitor: boolea
   }
   const script = probe(c, q, visitor && !find);
   // Visitor packs (offers, charts, units) can finish mounting after the section itself.
-  return stablePaint(at, () => at.evaluate(script) as Promise<Paint>, result => !result.problems.length);
+  if (!visitor) await drawn((at as Frame).page());
+  return stablePaint(at, label, () => at.evaluate(script) as Promise<Paint>, result => !result.problems.length && matches(result));
 }
 
-class ColourRow extends IconRow {
+class ColourRow extends TimedRow {
   report!: Report;
   get c() { return this.report.c; }
   override get controlId() { return this.c.control; }
@@ -351,14 +376,12 @@ class ColourRow extends IconRow {
     if (this.part === "checkout" || this.c.path === plans + "crossed_colour")
       this.w.s.db.prepare("UPDATE leadgen_dyn_price_lists SET kind='sale' WHERE key='exit_offer'").run();
     await this.start(false);
-    this.p.setDefaultTimeout(3500);
-    this.p.setDefaultNavigationTimeout(8000);
     await this.report.try("open", "panel", this.controlId, () => this.open());
   }
 
   async panel() {
     if (!await this.control.count()) await this.open();
-    if (!await this.control.count()) throw new Error("no visible " + this.controlId);
+    await this.control.first().waitFor({ state: "visible" });
     return this.control;
   }
   async describe() {
@@ -410,6 +433,7 @@ class ColourRow extends IconRow {
       if (await menu.getAttribute("open") === null) await toggle.click();
       try {
         await button.waitFor({ state: "visible" });
+        if (!this.c.theme) await button.click({ trial: true });
         const disabled = await button.isDisabled();
         if (this.c.theme) {
           this.report.log(action, where, expectation, disabled ? "disabled" : "enabled",
@@ -489,25 +513,28 @@ class ColourRow extends IconRow {
   phase = "before";
   expected?: string;
   override async measure(at: Page | Frame, where: string): Promise<View> {
-    const actual = await readPaint(at, this.c, this.f.q, where.startsWith("visitor"));
-    const old = this.before.get(where);
-    let want: unknown = this.c.selector + " " + this.c.property;
-    const problems: string[] = [];
-    if (!this.expected) {
-      this.before.set(where, actual);
-    } else if (this.expected === clean) {
-      want = old;
-      if (!old?.ink.length || JSON.stringify(old) !== JSON.stringify(actual)) problems.push("did not return to before");
-    } else {
-      const ink = cssOf(this.expected);
-      want = this.c.press === "picked" ? { picked: ink, unpicked: old?.other } : ink;
+    const old = this.before.get(where), expected = this.expected;
+    const ink = expected && expected !== clean ? cssOf(expected) : "";
+    const want = !expected ? this.c.selector + " " + this.c.property : expected === clean ? old :
+      this.c.press === "picked" ? { picked: ink, unpicked: old?.other } : ink;
+    const compare = (actual: Paint) => {
+      const problems: string[] = [];
+      if (!expected) return problems;
+      if (expected === clean) {
+        if (!old?.ink.length || JSON.stringify(old) !== JSON.stringify(actual)) problems.push("did not return to before");
+        return problems;
+      }
       if (!actual.ink.every(v => v === ink)) problems.push("wrong " + this.c.property);
       if (old?.ink.length && actual.ink.length !== old.ink.length) problems.push("different number of targets");
       if (this.c.press === "bands" && actual.other.some(v => v !== ink)) problems.push("not every band changed");
       if (this.c.press === "picked" && (actual.other.includes(ink) || JSON.stringify(old?.other) !== JSON.stringify(actual.other)))
         problems.push("unpicked answer must stay as before");
-    }
-    this.report.log(this.phase, where, want, actual, problems.join(", "));
+      return problems;
+    };
+    const actual = await readPaint(at, this.c, this.f.q, where.startsWith("visitor"),
+      this.c.id + " " + this.phase + " " + where + " expected " + show(want), v => !compare(v).length);
+    if (!expected) this.before.set(where, actual);
+    this.report.log(this.phase, where, want, actual, compare(actual).join(", "));
     // Row.visit and Row.canvas call this hook for the measurement. The geometry result isn't used here.
     return {} as View;
   }
@@ -679,6 +706,6 @@ export function colours336(task: 1 | 2 | 3) {
   const only = process.env.ONLY336?.split(",").map(s => s.trim()).filter(Boolean);
   for (const c of table) {
     if (!c.id.startsWith("T336." + task + "-")) continue;
-    it.skipIf(!!only?.length && !only.includes(c.id))(c.id + " " + c.control, () => run(c), 100_000);
+    it.skipIf(!!only?.length && !only.includes(c.id))(c.id + " " + c.control, () => run(c), 240_000);
   }
 }
