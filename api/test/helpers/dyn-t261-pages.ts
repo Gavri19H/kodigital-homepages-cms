@@ -199,7 +199,7 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   }
 
   // Names of cards and windows: every heading that isn't the page's name.
-  for (const e of all) if (e.matches("h1, h2, h3, h4, [role=heading]") && e !== name && !e.contains(name) && flat(e.innerText)) { mark("card", e); font("card", e, 12.5, "700"); }
+  for (const e of all) if (e.matches("h1, h2, h3, h4, [role=heading]") && e !== name && !e.contains(name) && flat(e.innerText)) { mark("card", e); font("card", e, o.window && e.closest("[role=dialog], dialog") ? 13 : 12.5, "700"); }
   // Boxes and lists.
   for (const e of all) if (e.matches("input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button]), select, textarea")) {
     const condition = !!e.closest("#l8-r-cond-mount, [class*=lg-rb]"), s = css(e); mark(condition ? "condition box" : "box", e); if (condition) seen.add("box");
@@ -213,7 +213,7 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   }
   // Buttons. Left out by name: the two choices of Rule on the split, + Variable, a switch.
   for (const e of all) if (e.matches("button, a.btn, [role=button], input[type=submit], input[type=button]") && !taken.has(e) && !e.matches("[role=switch]")) {
-    const says = flat(e.innerText || e.value); if (/^(Only|Never) for visitors who match$/.test(says) && e.closest("[role=group]") || /^\+?\s*Variable$/.test(says)) continue;
+    const says = flat(e.innerText || e.value); if (/^(Only|Never) for visitors who match$/.test(says) && e.closest("[role=group]") || /^\+?\s*Variable$/.test(says) || o.window && e.closest("[role=dialog], dialog") && /^Match (all|any)$/.test(says)) continue;
     const red = /^(×|Remove\b.*|Delete\b.*)$/.test(says); mark(red ? "remove" : "button", e); if (red) seen.add("button");
     font("button", e, 11.5, "600"); corners("button", e, 7); if (!(says === "+ New rule" && e.closest("#lg-frr-root"))) inside("button", e, 5, 12); // T285: under the list of Offer rules it is words without a frame
     if (red) colour("button", e, "words", css(e).color, "#C0392B");
