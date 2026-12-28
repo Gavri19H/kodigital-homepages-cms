@@ -5848,9 +5848,9 @@ ${ENGINE_WAY_SCRIPT}
     function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
     if (same(base, here) || same(here, there)) return there;
     if (same(base, there)) return here;
-    // Only history can undo an already stored answer field. Concurrent Saves still guard the whole list.
-    if (history === true && field === 'choices' && [base, here, there].every(Array.isArray)) {
-      return undoChoices(base, here, there, clash);
+    // Only overlay edits to already stored answers. Concurrent Saves still guard the whole list.
+    if ((history === true || history === 'retry') && field === 'choices' && [base, here, there].every(Array.isArray)) {
+      return overlayChoices(base, here, there, clash);
     }
     if (![base, here, there].every(function (v) { return v == null || plain(v); }) ||
         ![base, here, there].some(plain)) {
@@ -5867,23 +5867,28 @@ ${ENGINE_WAY_SCRIPT}
     });
     return out;
   }
-  function undoChoices(base, here, there, clash) {
-    if (here.length !== base.length) { clash.push('choices'); return there; }
-    // A value or an analytics ID can itself be the edit. Match by what stayed unique on both sides.
-    function match(choice, list) {
-      for (var key of ['analytics_id', 'value', 'label']) {
-        if (choice[key] == null || choice[key] === '') continue;
-        var agrees = function (row) { return row[key] === choice[key]; };
-        var found = list.filter(agrees);
-        if (found.length === 1 && base.filter(agrees).length === 1) return found[0];
-      }
+  // Check the local edit in place. Across windows require the full identity of
+  // the stored side of that edit, wherever it moved. Any one field can be reused.
+  function editedChoice(before, after, i, source, stored) {
+    var old = before[i], next = after[i], choice = source[i];
+    if (!old || !next || !choice.label || choice.value == null || choice.value === '') return;
+    var keys = ['label', 'value', 'analytics_id'];
+    if (keys.filter(function (key) {
+      return old[key] != null && old[key] !== '' && old[key] === next[key];
+    }).length < 2) return;
+    function matches(row) {
+      return keys.every(function (key) { return row[key] === choice[key]; });
     }
-    var result = there.slice(), used = new Set();
+    var found = stored.filter(matches);
+    if (found.length === 1 && source.filter(matches).length === 1) return found[0];
+  }
+  function overlayChoices(base, here, there, clash) {
+    if (here.length !== base.length) { clash.push('choices'); return there; }
+    var result = there.slice();
     base.forEach(function (choice, i) {
       if (replayJson(choice) === replayJson(here[i])) return;
-      var stored = match(choice, there);
-      if (!stored || used.has(stored) || match(choice, here) !== here[i]) { clash.push('choices'); return; }
-      used.add(stored);
+      var stored = editedChoice(base, here, i, base, there);
+      if (!stored) { clash.push('choices'); return; }
       result[there.indexOf(stored)] = mergeSetting(choice, here[i], stored, clash);
     });
     return result;
@@ -5921,7 +5926,7 @@ ${ENGINE_WAY_SCRIPT}
     function order(parent) {
       var old = was.rows.get(parent), mine = now.rows.get(parent), other = is.rows.get(parent);
       // Undo of an insertion only removes its own parts. Keep the saved order of all surviving siblings.
-      if (history && old && mine && other && mine.length < old.length &&
+      if (history === true && old && mine && other && mine.length < old.length &&
           replayJson(old.filter(function (id) { return now.parts.has(id); })) === replayJson(mine)) {
         return other.filter(function (id) { return merged.has(id); });
       }
@@ -5987,7 +5992,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   // On a read-back, a later edit can sit beside the lost press. Count that press as stored
   // only if every change is present. Never infer an answer's identity from its position alone.
-  function includesPress(base, sent, stored) {
+  function includesPress(base, sent, stored, field) {
     if (replayJson(base) === replayJson(sent) || replayJson(sent) === replayJson(stored)) return true;
     if (!sent || !stored || typeof sent !== 'object' || typeof stored !== 'object') return false;
     if (Array.isArray(sent)) {
@@ -5998,31 +6003,30 @@ ${ENGINE_WAY_SCRIPT}
         var byId = new Map(stored.map(function (part) { return [part.question_id, part]; }));
         return sent.every(function (part, i) { return includesPress(base[i], part, byId.get(part.question_id)); });
       }
-      return sent.length === stored.length &&
-        sent.every(function (item, i) {
-          var old = base[i], other = stored[i];
-          if (!old || !item || !other) return false;
-          // A second label may have changed since our label was stored. A move or a new value/ID is ambiguous.
-          return item.value !== undefined && ['value', 'analytics_id'].every(function (key) {
-            return old[key] === item[key] && item[key] === other[key];
-          }) && (replayJson(old) === replayJson(item) || replayJson(item) === replayJson(other));
-        });
+      return field === 'choices' && sent.every(function (item, i) {
+        return replayJson(base[i]) === replayJson(item) ||
+          includesPress(base[i], item, editedChoice(base, sent, i, sent, stored));
+      });
     }
     if (Array.isArray(stored)) return false;
     return Object.keys(Object.assign({}, base, sent)).every(function (key) {
-      return includesPress(base == null ? undefined : base[key], sent[key], stored[key]);
+      return includesPress(base == null ? undefined : base[key], sent[key], stored[key], key);
     });
   }
   // A successful write confirms its sent columns. A read can also find a press that never
   // arrived. For each such column start at the opening value, keeping the retry's edits local.
   function mergeElsewhere(sent, saved, stored, same, draft, form, reading) {
     var mapsSent = 'answer_maps' in sent || 'selected_offers' in sent;
+    var retry, unconfirmed = Object.create(null);
     var there = Object.assign(storedColumns(saved), { content_json: stored });
     // A recovered creation has no opening tag. Compare every column of the original POST.
     var keys = Object.keys(same ? savedSectionBody : form).filter(function (key) {
       if (!(key in there)) return false;
       if (reading && key in sent && replayColumn(key, sent[key]) !== replayColumn(key, there[key])) {
-        if (key !== 'content_json' || !includesPress(JSON.parse(savedSectionBody[key]), JSON.parse(sent[key]), stored)) {
+        if (key === 'content_json' && includesPress(JSON.parse(savedSectionBody[key]), JSON.parse(sent[key]), stored)) {
+          retry = 'retry';
+        } else {
+          unconfirmed[key] = form[key];
           form[key] = savedSectionBody[key];
         }
       } else if (key in sent || (!draft && mapsSent && mapPath(key))) return false;
@@ -6038,13 +6042,22 @@ ${ENGINE_WAY_SCRIPT}
       var base = form[key];
       if (key === 'content_json') {
         base = JSON.parse(base);
-        merged[key] = mergeContent(base, here.content, stored, clash);
-        if (draft) draft[key] = JSON.stringify(mergeContent(base, JSON.parse(draft[key]), stored, clash));
+        merged[key] = mergeContent(base, here.content, stored, clash, retry);
+        if (draft) {
+          var pressed = JSON.parse(draft[key]), next = mergeContent(base, pressed, stored, clash, retry);
+          // Falling back to the opening version must not discard a value typed back since the lost press.
+          if (key in unconfirmed && !includesPress(JSON.parse(unconfirmed[key]), pressed, next)) clash.push(key);
+          draft[key] = JSON.stringify(next);
+        }
         if (waitingClashes(base.components, stored.components)) clash.push(key);
       } else {
         var join = key === 'answer_maps' ? mergeMaps : mergeSetting;
         merged[key] = join(base, here[key] === undefined ? base : here[key], there[key], clash, here.content);
-        if (draft) draft[key] = join(base, draft[key], there[key], clash, here.content);
+        if (draft) {
+          var value = join(base, draft[key], there[key], clash, here.content);
+          if (key in unconfirmed && !includesPress(unconfirmed[key], draft[key], value)) clash.push(key);
+          draft[key] = value;
+        }
       }
     });
     return clash.length ? null : merged;
@@ -6106,7 +6119,6 @@ ${ENGINE_WAY_SCRIPT}
     [undoStack, redoStack].forEach(function (stack) {
       var base = { c: sent, m: form.answer_maps, s: form.selected_offers };
       var taken = { c: stored, m: columns.answer_maps, s: columns.selected_offers };
-      var previous = taken;
       for (var i = stack.length - 1; i >= 0; i--) {
         if (stack[i] === null) continue;
         var snap = JSON.parse(stack[i]), clash = [];
@@ -6114,17 +6126,14 @@ ${ENGINE_WAY_SCRIPT}
         else if (changed) takeStoredParts(snap.c.components, sent.components, stored.components);
         if (merged.answer_maps) snap.m = mergeMaps(base.m, snap.m, taken.m, clash, snap.c);
         if (merged.selected_offers) snap.s = mergeSetting(base.s, snap.s, taken.s, clash);
+        // Reconcile one step at a time. A skipped step leaves the preceding result intact.
+        base = JSON.parse(stack[i]);
         if (clash.length) {
-          if (stack === redoStack) { stack.splice(0, i + 1); break; }
-          // Consume this Undo without restoring anything. Carry earlier steps across
-          // the skipped edit too, so they keep the card and its newly stored text.
-          base = JSON.parse(stack[i]);
-          taken = previous;
           stack[i] = null;
           continue;
         }
         stack[i] = JSON.stringify(snap);
-        previous = snap;
+        taken = snap;
       }
     });
   }
@@ -6352,7 +6361,11 @@ ${ENGINE_WAY_SCRIPT}
       throw new Error('Save not confirmed. Try again.');
     }
     if (posted) {
-      var form = JSON.parse(posted);
+      if (posted.ambiguous) {
+        openCreatedSection(saved, tag);
+        return sectionConflict();
+      }
+      var form = JSON.parse(posted.body);
       delete form.public_id;
       var merged = mergeElsewhere({}, saved, content, null, null, form);
       if (!merged) {
@@ -6371,14 +6384,12 @@ ${ENGINE_WAY_SCRIPT}
   }
   function submitInspectorSectionNow(url, options, sendRequest, firstPost) {
     if (replayConflict) return Promise.resolve(replayConflict);
-    if (uncertainCreation && options.method === 'POST') {
+    if (uncertainCreation && !firstPost && options.method === 'POST') {
       return saveFetch(url + '/' + encodeURIComponent(state.creation_id) + '?look_view=1',
         { credentials: 'same-origin', cache: 'no-store' }).then(function (reply) {
         if (reply.status === 404) {
           // The first insert can still land before our retry. Keep its body as the merge base.
-          firstPost = uncertainCreation;
-          uncertainCreation = false;
-          return submitInspectorSectionNow(url, options, sendRequest, firstPost);
+          return submitInspectorSectionNow(url, options, sendRequest, uncertainCreation);
         }
         if (reply.status !== 200) throw new Error('Save not confirmed. Try again.');
         return reply.json().then(function (saved) { return recoverCreation(saved, reply.headers.get('ETag'), uncertainCreation); });
@@ -6434,7 +6445,10 @@ ${ENGINE_WAY_SCRIPT}
       var patch = attempt.options.method === 'PATCH';
       function unconfirmed() {
         if (patch) uncertainSection = attempt;
-        else uncertainCreation = attempt.options.body;
+        else {
+          uncertainCreation = firstPost || { body: attempt.options.body };
+          if (uncertainCreation.body !== attempt.options.body) uncertainCreation.ambiguous = true;
+        }
         throw new Error('Save not confirmed. Try again.');
       }
       var viewOptions = { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } };
@@ -7327,7 +7341,13 @@ ${inspector ? "    // First: it reads what waits in the panel, which still belon
     return true;
   }
   function historyRedo() {
-    if (redoStack.length === 0) { return false; }
+    if (redoStack.length === 0) { return false; }${inspector ? `
+    if (redoStack[redoStack.length - 1] === null) {
+      redoStack.pop();
+      lastPushFocus = null;
+      updateHistoryButtons();
+      return true;
+    }` : ""}
     undoStack.push(lastSnapshot);
     restoreSnapshot(redoStack.pop());
     return true;
