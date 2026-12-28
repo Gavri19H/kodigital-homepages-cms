@@ -46,9 +46,23 @@ export class SaveRow extends SizeRow {
   /** Every request of the editor to the section, in order, with the status it got (0 = never got there). "GET" is the reading of
    *  the section itself; a reading below its address carries the rest of the address in its name. */
   log: { method: string; status: number; body: string }[] = [];
+  /** Everything the page itself asks for, with its address (no ids). `ok` = no fault stood in its way. */
+  seen: { says: string; patch: boolean; reads: boolean; ok: boolean }[] = [];
+  private mark = 0; private loads = 0;
+  /** Before the last PATCH: what the page asked for since the answer before it, and since the press. */
+  before = { read: false, says: "nothing" };
+  /** Where the hand was after the last press, before this test opens the panel again. */
+  hand = { at: "", off: false, anew: false };
   /** Registered after start(), so it is asked before the answers of T309's row. */
   async wire() {
     const { p } = this;
+    p.on("load", () => { this.loads++; });
+    p.on("request", r => {
+      if (!["fetch", "xhr", "document"].includes(r.resourceType())) return;
+      const u = new URL(r.url()), home = API + this.section, own = u.pathname === home, ok = this.fault !== "500" && this.fault !== "no connection";
+      const path = u.pathname.replace(this.section, "/sections/<section>").replace(/\b[a-z]{2,5}_[0-9A-Za-z]{16,}/g, "<id>");
+      this.seen.push({ says: r.method() + " " + path + (ok ? "" : " (failed)"), patch: own && r.method() === "PATCH", reads: own && r.method() === "GET", ok });
+    });
     await p.route(u => u.pathname.startsWith("/api/") || u.pathname.startsWith(API), async route => {
       const r = route.request(), path = new URL(r.url()).pathname, home = API + this.section, own = path === home, patch = own && r.method() === "PATCH";
       const one = { method: r.method() + (own ? "" : path.slice(home.length)), status: 0, body: r.postData() ?? "" };
@@ -79,12 +93,31 @@ export class SaveRow extends SizeRow {
     if (this.at.kind === "number") return this.control.locator("input").first().inputValue();
     return (await this.control.locator("button[aria-pressed=true]").allInnerTexts()).map(s => s.trim()).join("+");
   }
+  /** A stored Save loads the page anew: waits for the end of that, at most 15 s, and opens the part again where it isn't open. */
+  private async calm(was: number, stored: boolean) {
+    const { p } = this, end = Date.now() + 15_000;
+    while (stored && this.loads === was && Date.now() < end) await p.waitForTimeout(50);
+    const anew = this.loads !== was;
+    if (stored && !anew) say(`T337 | ${this.at.part} ${this.at.name} | after a stored Save the page did not load anew within 15 s`);
+    if (anew) {
+      await p.waitForLoadState("load");
+      await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached", timeout: 15_000 });
+      while (await line(p, "Loading preview…").count() && Date.now() < end) await p.waitForTimeout(100);
+      await p.waitForTimeout(700);
+    } else await p.waitForTimeout(1500);
+    await settle(p);
+    this.hand = { at: await this.focus(), off: await this.saveButton.isDisabled(), anew };
+    if (!await this.control.count()) await this.open();
+  }
   async stored(): Promise<string> { return sizeOf(bodyOf(await this.f.read()), this.at); }
   /** Presses Save and, where the page asks, 'Save for all'; waits for the answer. */
   async hit(how: (b: any) => Promise<unknown> = b => b.click()) {
-    const { p } = this, from = this.log.length;
+    const { p } = this, from = this.log.length, pressed = this.seen.length, was = this.loads, lost = this.fault === "lost";
     for (let i = 0; i < 40 && await this.saveButton.isDisabled(); i++) await p.waitForTimeout(50);
-    if (await this.saveButton.isDisabled()) return "Save can't be pressed";
+    if (await this.saveButton.isDisabled()) {
+      this.before = { read: false, says: "Save can't be pressed" }; this.hand = { at: await this.focus(), off: true, anew: false };
+      return "Save can't be pressed";
+    }
     await how(this.saveButton);
     const all = p.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true });
     let asked = false;
@@ -96,7 +129,13 @@ export class SaveRow extends SizeRow {
       if (i > 60 && !sent.length) break;
       await p.waitForTimeout(50);
     }
-    await p.waitForTimeout(1500); await settle(p);
+    const stored = !lost && this.patches(from).some(x => x.status >= 200 && x.status < 300);
+    const at = this.seen.findIndex((x, i) => i >= pressed && x.patch), until = at < 0 ? this.seen.length : at;
+    const list = (a: number, z: number) => [...new Set(this.seen.slice(a, z).map(x => x.says))].join(", ") || "nothing";
+    this.before = { read: this.seen.slice(this.mark, until).some(x => x.reads && x.ok),
+      says: `since the answer before: ${list(this.mark, pressed)}; from the press to ${at < 0 ? "the end, no PATCH" : "the PATCH"}: ${list(pressed, until)}` };
+    this.mark = this.seen.map(x => x.patch).lastIndexOf(true) + 1;
+    await this.calm(was, stored);
     return this.log.slice(from).map(x => x.method + " " + x.status).join(" > ") + (asked ? " (after 'Save for all')" : "") || "nothing sent";
   }
   async said(): Promise<string[]> {

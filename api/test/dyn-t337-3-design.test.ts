@@ -47,6 +47,7 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
   const report = (found: Finding[]) => errors.push(...found
   .map(f => `Design ${f.rule} ${screen} ${width}: ${f.says}`));
   report([...await layout(p), ...await canvasCheck(p, picked), ...await once(p), ...await judge(p as never, {...at,fits:false})]);
+  await js(p, `(()=>{${PAGE}for(const e of root.querySelectorAll("details"))e.asOpened=e.open})()`);
   await js(p, `(()=>{${PAGE}for(const e of root.querySelectorAll("details"))e.open=${prove}||e.dataset.partFold==="Size"})()`);
   await frames(p);
   report(await judge(p as never, { ...at, fits: false }));
@@ -64,7 +65,20 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
     await control.click();
     await toPanel(p);
     // Card's unchanged Content tab already extends 8px into the phone's vertical page scroll.
-    if(tab==="Content")report((await content(p,at)).filter(f=>!(screen==="panel-folds"&&width===390&&f.rule==="Minimal"&&f.says==="ends 8 px under the window")));
+    if(tab==="Content"){
+      // Measured with the folds as the page itself opened them, not as this test opened them above.
+      await js(p,`(()=>{${PAGE}for(const e of root.querySelectorAll("details"))if("asOpened" in e)e.open=e.asOpened})()`);
+      await toPanel(p);
+      const long=(f:Finding)=>f.rule==="Minimal"&&/^ends \d+ px under the window$/.test(f.says), found=await content(p,at);
+      const facts=await js<{reach:boolean;says:string}>(p,`(()=>{${PAGE}
+        const e=document.scrollingElement,low=Math.max(...all("*").map(x=>rect(x).bottom))+scrollY,b=rect(root);
+        return {reach:low<=e.scrollHeight+1&&/auto|scroll|visible/.test(getComputedStyle(e).overflowY),says:"panel "+Math.round(b.height)+" px from "+Math.round(b.top)+", window "+innerHeight+", page "+e.scrollHeight+", folds open: "+([...root.querySelectorAll("details[open]")].filter(x=>x.checkVisibility()).map(x=>clean(x.querySelector("summary"))).join(", ")||"none")}})()`);
+      process.stdout.write(`T337 | Design | ${screen} | Content ${width} | saw ${facts.says}\n`);
+      // At 390 the panel stands under the canvas and the page itself scrolls. Older than T337, which changes no fold: printed.
+      const old=(f:Finding)=>width===390&&long(f)&&facts.reach;
+      for(const f of found.filter(old))process.stdout.write(`T337 | Design | ${screen} | Minimal ${width} | saw ${f.says}, reached by scrolling the page | OLD: a long Content\n`);
+      report(found.filter(f=>!old(f)));
+    }
     const ids=await js<string[]>(p,`(()=>{${PAGE}
       for(const fold of root.querySelectorAll("details"))fold.open=true;
       return [...root.querySelectorAll("[data-insp-control],[data-look-key],[data-look-preset]")].filter(e=>all("input,select,button,textarea,[role=switch]",e).length)

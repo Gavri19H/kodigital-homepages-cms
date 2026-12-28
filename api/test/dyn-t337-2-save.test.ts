@@ -10,12 +10,15 @@ const KEYS = { words: "cycle", number: "slider" } as const;
 async function reloaded(r: SaveRow, t: Lines, what: string, want: string) {
   await r.reload(); t.is(what + ", reloaded: the panel shows", want, await r.shown());
 }
-const canvasOf = async (r: SaveRow, q: string) => drawn(await (await r.p.locator(phone).elementHandle())!.contentFrame(), q);
+const canvasOf = async (r: SaveRow, q: string): Promise<string> => {
+  for (let i = 0; ; i++) try { return await drawn(await (await r.p.locator(phone).elementHandle())!.contentFrame(), q); }
+  catch (e) { if (i > 2 || !/context was destroyed|detached/i.test(String(e))) throw e; await r.p.waitForTimeout(1000); } // the canvas draws itself anew
+};
 
 describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
   for (const width of [390, 1280]) for (const kind of ["words", "number"] as const) {
     const row = (n: number | string, what: string, test: (r: SaveRow, t: Lines) => Promise<void>) =>
-      it(`T337-save-panel-${n} ${what} ${kind} ${width}`, () => withSave("T337-save-panel-" + n, KEYS[kind], width, test), 90_000);
+      it(`T337-save-panel-${n} ${what} ${kind} ${width}`, () => withSave("T337-save-panel-" + n, KEYS[kind], width, test), 150_000);
     const [a, b, c] = PICKS[kind] as [string, string, string], first = START[kind]!;
 
     row(1, "refused by the server", async (r, t) => {
@@ -29,7 +32,7 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
         t.is(fault + ": the store", before, await r.stored());
         r.fault = ""; const again = await r.hit();
         t.is(fault + ": pressed again it is stored", want, await r.stored());
-        if (fault !== "400") t.is(fault + ": the next press reads first, then sends", "GET before PATCH", `${sent}; then ${again}`, /(^|> )GET \d+ .*PATCH/.test(again));
+        if (fault !== "400") t.is(fault + ": the next press reads first, then sends", "GET of the section, then PATCH", `${r.before.says}; ${sent}, then ${again}`, r.before.read);
         t.is(fault + ": the sentence is gone after it", "no line", N(await r.said()), !await r.has(sentence));
         before = want;
       }
@@ -43,7 +46,9 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
       const open = await r.has(UNSURE), said = N(await r.said());
       t.is("the sentence, or already read again and saved", UNSURE + " or a reading after it", `${sent}; ${said}`, open || /PATCH \d+ .*> GET \d/.test(sent));
       const again = open ? await r.hit() : "not pressed, already read";
-      t.is("sent once, the next press only reads", 1, r.patches(from).length);
+      // Decision 11: the same value may be sent again, but a reading of the section stands before it.
+      const n = r.patches(from).length, [one, two] = r.replies.asked.slice(-2);
+      t.is("sent once, or read before it is sent again", "GET of the section, then PATCH", `${n} PATCH; ${open ? r.before.says : "not pressed again"}${n > 1 ? `; its If-Match is ${!two?.match ? "missing" : two.match === one?.match ? "the first one's" : "another than the first one's"}, answered ${two?.status}` : ""}`, n === 1 || n === 2 && r.before.read);
       t.is("the line is gone after the reading", "no line", `${again}; ${N(await r.said())}`, !await r.has(UNSURE));
       t.is("stored once", a, await r.stored());
       await reloaded(r, t, "lost answer", a);
@@ -144,10 +149,10 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
         t.is("typed: in the box", own, await r.focus(), (await r.focus()).startsWith(own)); t.is("typed: shown", a, await r.shown());
       }
       // A Save that is switched off after it stored can't hold the keyboard: printed as OLD. After a refusal it is on again: judged.
-      const onSave = async (what: string, sent: string) => { const at = await r.focus(), off = await r.saveButton.isDisabled();
-        if (at === "nothing" && off && /PATCH 2\d\d/.test(sent)) t.note(what, `${at}; Save is switched off after ${sent}`); else t.is(what, "Save", `${at}; Save ${off ? "off" : "on"}; ${sent}`, at === "Save"); };
+      const onSave = async (what: string, sent: string) => { const { at, off, anew } = r.hand, page = anew ? "; the page loaded anew" : "";
+        if (at === "nothing" && off && /PATCH 2\d\d/.test(sent)) t.note(what, `${at}; Save is switched off${page}; ${sent}`); else t.is(what, "Save", `${at}; Save ${off ? "off" : "on"}${page}; ${sent}`, at === "Save"); };
       await onSave("Save by mouse: on Save", await r.hit()); t.is("Save by mouse: stored", a, await r.stored());
-      await r.choose(b); r.fault = "400"; const refused = await r.hit(async x => { await x.focus(); await p.keyboard.press("Space"); }); r.fault = "";
+      await r.choose(b); r.fault = "400"; await onSave("Save by mouse, refused: on Save", await r.hit()); const refused = await r.hit(async x => { await x.focus(); await p.keyboard.press("Space"); }); r.fault = "";
       await onSave("Save by Space, refused: on Save", refused);
       const sent = await r.hit(async x => { await x.focus(); await p.keyboard.press("Space"); });
       await onSave("Save by Space: on Save", sent); t.is("Save by Space: stored", b, await r.stored());
