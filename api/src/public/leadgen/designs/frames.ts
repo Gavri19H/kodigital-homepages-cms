@@ -292,6 +292,9 @@ export interface FrameProgressConfig {
   label_active?: FunnelColour;
   label_upcoming?: FunnelColour;
   show_label: boolean;
+  // Named steps have a switch of their own: only a stored false hides their names. show_label did nothing for that
+  // style, so what older funnels hold there says nothing about the names. OPTIONAL + absent from defaults.
+  show_step_names?: boolean;
   // Round-4 P5a (10D): optional alignment of the progress unit within its width
   // band. OPTIONAL + absent from defaults → pre-P5a configs stay byte-identical
   // (frame.ts falls back to "center").
@@ -1298,6 +1301,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       label_active: role,
       label_upcoming: role,
       show_label: bool,
+      show_step_names: bool,
       align: oneOf(FRAME_PROGRESS_ALIGNS), // Round-4 P5a (10D)
       icon: oneOf(FRAME_PROGRESS_ICONS), // R2 P7 — which mark rides the track
       sticky: bool, // Gap-fix G2 row 2 — "Stick progress row"
@@ -2539,7 +2543,7 @@ export const TEMPLATE_REGION_SUPPORT: Record<FrameTemplateId, ReadonlySet<FrameS
 // Everything NOT listed here is operator content/policy and rides verbatim.
 const SWITCH_LAYOUT_FIELDS: Record<string, readonly string[]> = {
   header: ["logo_source", "logo_size", "logo_align", "sticky"],
-  progress: ["style", "position", "thickness", "width", "show_label", "sticky"],
+  progress: ["style", "position", "thickness", "width", "show_label", "show_step_names", "sticky"],
   back: ["style", "position"],
   disclosure: ["location"],
   footer: [], // no geometry fields — links/copy/scheduling are operator data

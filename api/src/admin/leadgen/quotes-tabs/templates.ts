@@ -1022,6 +1022,7 @@ function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string 
   ${segmentedControl("Width", "progress.width", FRAME_PROGRESS_WIDTHS.map((w) => [w, w === "content" ? "Content width" : "Full width"] as readonly [string, string]))}
   ${frameControl("Color", renderRoleStrip("progress.color_role"))}
   <div id="lg-tpl-progress-showlabel-row">${toggleControl("Show label", "progress.show_label", 'A visitor sees "Step 2 of 5" beside the bar, or "40%" on Percent.')}</div>
+  ${styles.some(style => style.key === "dyn_sections") ? `<div id="lg-tpl-progress-stepnames-row" class="lg-hidden">${toggleControl("Show label", "progress.show_step_names", "A visitor sees the names of the steps above the bars.").replace('type="checkbox"', 'type="checkbox" data-frame-default-on')}</div>` : ""}
   ${toggleControl("Stick progress row", "progress.sticky", "Keeps the progress row at the top of the screen while the visitor scrolls, with or without a header.")}
   <p class="lg-region-note lg-hidden" id="lg-tpl-progress-numbered-note">Numbered steps always show the step label &mdash; that is what makes them numbered.</p>
   <p class="lg-region-note">Progress counts the sections of this funnel variant automatically.</p>
@@ -3130,7 +3131,7 @@ ${builder ? `        var had = qa(list, '[data-footer-pick-row]').map(function (
     var rows = [
       ['lg-tpl-progress-icon-row', style === 'icon_on_track'],
       ['lg-tpl-progress-icon-media-row', style === 'icon_on_track' && icon === 'custom'],
-      ['lg-tpl-progress-showlabel-row', style !== 'numbered'],
+      ['lg-tpl-progress-showlabel-row', style !== 'numbered'${hasControls ? " && style !== 'dyn_sections'" : ""}],${hasControls ? "\n      ['lg-tpl-progress-stepnames-row', style === 'dyn_sections']," : ""}
       ['lg-tpl-progress-numbered-note', style === 'numbered']
     ];
     var i;
