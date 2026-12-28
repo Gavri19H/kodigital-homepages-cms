@@ -71,6 +71,7 @@ import { readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/des
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
 } from "../../public/leadgen/designs/theme-dyn";
+import { storyPhotoCss } from "../../public/leadgen/dynamic/story/photo-colours";
 import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 // §8.5 layout containers: question/mapping/ZIP walks consume the canonical
 // flattened projection; ONLY the renderer receives the full tree (it recurses).
@@ -2895,7 +2896,7 @@ function previewDynRoleCss(
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
   if (decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
     previewOverride: page.previewOverride }) !== "dyn") return "";
-  const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) +
+  const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) + storyPhotoCss(flattenComponents(nodes), roles) +
     (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
   if (!looks) return css;
   const { levels, parts, design, at } = looks;

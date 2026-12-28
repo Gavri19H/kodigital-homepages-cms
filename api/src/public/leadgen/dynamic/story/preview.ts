@@ -51,9 +51,10 @@ ${item}>[data-lg-story-preview-bars]{bottom:calc(100% + var(--lg-space-xs,.25rem
 ${item}>[data-lg-story-preview-dots]{top:calc(100% + .5em)}`;
   }
   if (looks) {
+    // The canvas's sheet carries the visitor's choice of shade and ink (photo-colours.ts).
     // The card can't clip its bars and dots, so its picture gets the corners. A visitor's screen is mostly 40rem high or more.
     css += `${storyLookCss}
-${item}[data-lg-story-look]{overflow:visible;--lg-story-photo-shade:${roleColour("text_primary")};--lg-story-photo-ink:${roleColour("page_background")}}
+${item}[data-lg-story-look]{overflow:visible;--lg-story-photo-shade:var(--lg-story-canvas-shade,${roleColour("text_primary")});--lg-story-photo-ink:var(--lg-story-canvas-ink,${roleColour("page_background")})}
 ${item}[data-lg-story-look="full_screen_photo"]{min-height:40rem}
 ${item}[data-lg-story-look="card"]>img{border-radius:var(--lg-radius-lg) var(--lg-radius-lg) 0 0}`;
   }
