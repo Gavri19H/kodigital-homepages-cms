@@ -111,7 +111,7 @@ export const valueCanvasScript = String.raw`
           '[data-p06-compare-preview] [data-lg-compare-chips]{position:absolute;bottom:.5em;max-width:45%;display:flex;flex-wrap:wrap;gap:.2em}' +
           '[data-lg-compare-chips=left]{left:.4em}[data-lg-compare-chips=right]{right:.4em;justify-content:flex-end}' +
           '[data-lg-compare-chips]>span{background:var(--lg-dyn-role-card_background,#fff);border-radius:1em;padding:.15em .45em;overflow-wrap:anywhere}' +
-          '[data-lg-compare-rows]{display:grid;gap:.5em;padding:0;list-style:none}' +
+          '[data-lg-compare-rows]{display:grid;gap:var(--lg-space-sm,.5rem);margin:var(--lg-space-sm,.5rem) 0 0;padding:0;list-style:none}' +
           '[data-lg-compare-rows]>li{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25em .75em;text-align:start;overflow-wrap:anywhere}' +
           '[data-lg-compare-rows]>li>strong{grid-column:1/-1}[data-lg-compare-value=right]{justify-self:end;text-align:end}' +
           '[data-lg-compare-value][role=img]:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.15em;width:min(100%,5em)}' +
@@ -120,7 +120,7 @@ export const valueCanvasScript = String.raw`
       }
       function paintComparison(host, comparison) {
         var custom = host.hasAttribute('data-lg-compare-custom');
-        if (!comparison || !comparison.right || !custom && !comparison.spans && !comparison.rows_under_pictures) return;
+        if (!comparison || !comparison.right) return;
         var left = host.querySelector('img.lg-image-block-img');
         if (!left) return;
         css();
