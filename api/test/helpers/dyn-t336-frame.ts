@@ -121,3 +121,8 @@ export async function badSave(w: World, place: string, name: RegExp, option: str
   const all = await until(w.page, () => says(w.page), t => t.some(x => x.includes(words)), 5000), wrong: string[] = []; if (!all.some(x => x.includes(words))) wrong.push(`the page doesn't say "${words}" but ${all.filter(x => /sav|try/i.test(x)).join(" / ").slice(0, 200)}`);
   c = await control(w.page, name, /colour/); if (c.opts[c.on] !== option) wrong.push(`the pick is gone: ${c.opts[c.on]}`); say("Background", `Save answered ${as}`, wrong.length ? "WRONG: " + wrong.join("; ") : "ok"); clean("Save " + as, wrong);
 }
+/** The theme's colour changes; the part with a colour of its own is drawn as before. */
+export async function ownStays(w: World, place: string, name: RegExp, option: string, t: Thing) {
+  const read = async () => [short(await meet(w, 390, t)), short(await meet(w, 1280, t))].join(" and "), was = await read(), store = JSON.stringify(stored(w)); await go(w, place); const c = await control(w.page, name, /colour/); await put(w, c, c.opts.indexOf(option)); await w.page.waitForTimeout(300); await save(w);
+  const now = await read(), wrong = [...(/NOT|no colour/.test(was) ? ["before: " + was] : []), ...(now !== was ? [`it changed from ${was} to ${now}`] : []), ...(JSON.stringify(stored(w)) === store ? ["store: nothing new"] : [])]; say("own colour", String(name), wrong.length ? "WRONG: " + wrong.join("; ") : `ok, stays ${now}`); clean("own colour", wrong);
+}
