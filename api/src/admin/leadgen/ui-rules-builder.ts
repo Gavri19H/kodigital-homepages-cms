@@ -96,6 +96,7 @@ import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
 import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
 import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
+import { confirmEs5 } from "./studio/messages";
 
 // ---------------------------------------------------------------------------
 // Types + operator metadata (single source for SSR, island mirror, and tests)
@@ -4210,7 +4211,9 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var UNSAVED = 'Network error saving the rule.';
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
   var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
-  var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.';
+  var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
+  var copying = {}; // the rules whose Duplicate is on its way
+  var confirmStep = ${confirmEs5};
 ` : ""}
   var quoteSel = byId('lg-frr-quote');
   var funnelSel = byId('lg-frr-funnel');
@@ -4307,7 +4310,13 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
     if (emptyMsg) { emptyMsg.hidden = on; }
   }
 
-  function onQuoteChange() {${withVersion ? "\n    var request = ++latestQuoteRequest;" : ""}
+${allowFallback ? `  // After every change of a picker, by hand or by the link: the hint asks for what is missing, and what else speaks of the variant follows (r6/p16.ts).
+  function picked() {
+    txt(emptyMsg, !quoteSel.value ? 'Pick a quote, funnel and variant.' : !funnelSel.value ? 'Pick a funnel and variant.' : 'Pick a variant.');
+    if (currentVariantPub) { emptyMsg.hidden = true; }
+    document.dispatchEvent(new CustomEvent('lg-frr-picked'));
+  }
+` : ""}  function onQuoteChange() {${withVersion ? "\n    var request = ++latestQuoteRequest;" : ""}
     ${allowFallback ? "unread = false; " : ""}showTopError('');
     currentFunnel = null;
     currentVariantPub = '';
@@ -4315,7 +4324,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
     showBody(false);
     resetSelect(funnelSel, '— pick a quote first —');
     resetSelect(variantSel, '— pick a funnel first —');
-    currentQuotePub = quoteSel.value;
+    currentQuotePub = quoteSel.value;${allowFallback ? "\n    picked();" : ""}
     if (currentQuotePub === '') { return; }
     loadQuote(currentQuotePub, function (entry) {
       if (!entry${withVersion ? " || request !== latestQuoteRequest" : ""}) { return; }
@@ -4341,7 +4350,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
     showBody(false);
     resetSelect(variantSel, '— pick a funnel first —');
     var funnelPub = funnelSel.value;
-    currentFunnel = null;
+    currentFunnel = null;${allowFallback ? "\n    picked();" : ""}
     if (funnelPub === '') { return; }
     var entry = quoteCache[currentQuotePub];
     var funnels = entry ? entry.funnels : [];
@@ -4367,7 +4376,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   }
   function onVariantChange() {
     ${allowFallback ? "unread = false; " : ""}showTopError('');
-    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; listed = false;" : ""}
+    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; listed = false; picked();" : ""}
     if (currentVariantPub === '') { showBody(false); return; }
     loadVariantFields(currentVariantPub, function () {});
     refetchRules();
@@ -4379,7 +4388,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // browser restoring the field on reload) — load its funnels now. Only a
   // 'change' event used to do that, so the Funnel picker stayed "pick a quote
   // first" until the operator re-picked the quote already shown.
-  if (quoteSel && quoteSel.value !== '') { onQuoteChange(); }
+  if (quoteSel && quoteSel.value !== '') { onQuoteChange(); }${allowFallback ? " else { picked(); }" : ""}
 
   // ---- rules list + table -----------------------------------------------------
 
@@ -4411,7 +4420,7 @@ ${allowFallback ? "  // Gives the rules it read, also when a newer reading draws
 ${allowFallback ? `  // ---- a rule changed in another window ----------------------------------------
   ${SAVE_FETCH}
   function held(rule, variant) {
-    return { pub: rule.public_id, etag: rule.etag, sent: null, lost: false,
+    return { pub: rule.public_id, name: rule.rule_name, etag: rule.etag, sent: null, lost: false,
       url: API + '/variants/' + encodeURIComponent(variant || currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id) };
   }
   // The answer is saved, refused or, with neither, not sure.
@@ -4467,21 +4476,33 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     var left = bodyWrap.scrollLeft;
     qs(lines[pub], '[role=alert]').scrollIntoView({ block: 'nearest' }); bodyWrap.scrollLeft = left;
   }
-  function changeRow(rule, method, body, broken) {
-    var mine = held(rule);
+  // Refused or not sure, above the list and in sight.
+  function refuseTop(msg) { showTopError(msg); topError.scrollIntoView({ block: 'nearest' }); }
+  // The CMS question before a Delete, with the rule's own name.
+  function askDelete(name) {
+    name = (name || '').trim();
+    return confirmStep({ title: name ? 'Delete \\u201c' + name + '\\u201d?' : 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' });
+  }
+  function changeRow(rule, method, body) {
+    var mine = held(rule), variant = currentVariantPub;
     if (rowBusy[mine.pub]) { return; }
     rowBusy[mine.pub] = true; showTopError('');
     sendRule(mine, method, body).then(function (res) {
       delete rowBusy[mine.pub];
+      if (variant !== currentVariantPub) { return; } // never over another variant's list
       if (res.saved) { refetchRules(); }
       else if (res.status === 412) { refuseRow(mine.pub); }
-      else { showTopError(res.body ? fieldsErrorText(res.body) : broken); }
+      else {
+        refuseTop(res.refused ? NOT_SAVED : UNSURE);
+        if (!res.refused || res.status === 404) { readAgain(mine.pub); }
+      }
     });
   }
   // One request of a rule at a time, from its window or its row. now is the draft of a Save, null for a Delete.
   // A Delete after a Save without an answer: that Save goes once more, then the Delete with the revision it left. Only a 412 or no answer stops it.
   function changeWindow(mine, now) {
     if (rowBusy[mine.pub]) { return; }
+    var variant = currentVariantPub;
     rowBusy[mine.pub] = true; if (!lateLine) { showTopError(''); } if (win === mine) { showModalError(''); }
     var write = now === null && !mine.sent ? sendRule(mine, 'DELETE') : writeRule(mine, now || mine.sent);
     if (now === null && mine.sent) { write = write.then(function (res) { return res.saved || (res.refused && res.status !== 412) ? sendRule(mine, 'DELETE') : res; }); }
@@ -4492,11 +4513,14 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
         mine.sent = null; mine.lost = false;
         if (open && (now === null || JSON.stringify(collectBody()) === now)) { closeModal(); } // else typed while it was saved
         refetchRules();
-      } else if (res.status === 412 && !open) { refuseRow(mine.pub); }
+      } else if (!open && variant !== currentVariantPub) { return; } // never over another variant's list
+      else if (res.status === 412 && !open) { refuseRow(mine.pub); }
       else {
-        (open ? showModalError : showTopError)(res.status === 412 ? ELSEWHERE : mine.sent ? UNSURE :
-          res.body || now !== null ? fieldsErrorText(res.body) : 'Network error deleting the rule.');
-        if (!open && mine.lost) { readAgain(mine.pub); }
+        var unsure = now === null && !res.refused;
+        (open ? showModalError : showTopError)(res.status === 412 ? ELSEWHERE : mine.sent || unsure ? UNSURE :
+          now === null ? NOT_SAVED : fieldsErrorText(res.body));
+        if (!open && (mine.lost || unsure)) { readAgain(mine.pub); }
+        else if (unsure) { refetchRules(); } // the list behind the window
       }
     });
   }
@@ -4568,7 +4592,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     tr.setAttribute('data-rule-public-id', rule.public_id);
     tr.appendChild(txt(el('td'), rule.priority));
     var nameTd = el('td'); txt(nameTd, (rule.rule_name && rule.rule_name.replace(/^\\s+|\\s+$/g, '') !== '') ? rule.rule_name : '(unnamed rule)'); tr.appendChild(nameTd);${allowFallback ? "\n    if (rule.rule_name && rule.rule_name.trim()) { nameTd.title = rule.rule_name; }" : ""}
-    if (redirectNeverLands(rule)) { nameTd.appendChild(txt(el('div', 'form-help'), 'Never redirects: its offer has no URL of its own. Pick an offer that has one, or disable the rule.')); }
+    if (redirectNeverLands(rule)) { nameTd.appendChild(txt(el('div', 'form-help'), ${allowFallback ? "'Never redirects. Pick an offer with a link.'" : "'Never redirects: its offer has no URL of its own. Pick an offer that has one, or disable the rule.'"})); }
     var typeTd = txt(el('td'), RULE_TYPE_LABEL(rule.rule_type));
     var chip = redirectChipText(rule);
     if (chip) { typeTd.appendChild(document.createElement('br')); typeTd.appendChild(txt(el('span', 'lg-frr-chip'), chip));${allowFallback ? " typeTd.lastChild.title = chip;" : ""} }
@@ -4636,7 +4660,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       if (!tr) { return; }
       var pub = tr.getAttribute('data-rule-public-id');
       var rule = ruleByPub(pub);
-      if (!rule) { return; }${allowFallback ? "\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { showTopError(''); readAgain(pub); } return; }" : ""}
+      if (!rule) { return; }${allowFallback ? "\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { showTopError(''); readAgain(pub); } return; }" : ""}
       if (hasAttr(ev.target, 'data-frr-edit')) { openModal(rule); return; }
       if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(pub); return; }
       if (hasAttr(ev.target, 'data-frr-toggle')) { toggleRule(rule); return; }
@@ -4648,16 +4672,29 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
 
   if (newBtn) { newBtn.addEventListener('click', function () { openModal(null); }); }
 
-  function duplicateRule(pub) {
+${allowFallback ? `  function duplicateRule(pub) {
+    if (copying[pub]) { return; }
+    var variant = currentVariantPub, status = 0;
+    copying[pub] = true; showTopError('');
+    saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' })
+      .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
+      .then(function (body) {
+        if (variant !== currentVariantPub) { return; } // never over another variant's list
+        var refused = status >= 400 && status < 500;
+        if (refused || status < 200 || status >= 300 || !body) { refuseTop(refused ? NOT_SAVED : UNSURE); }
+        if (!refused || status === 404) { return refetchRules(); }
+      }).then(function () { delete copying[pub]; });
+  }
+` : `  function duplicateRule(pub) {
     fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error duplicating the rule.'); });
   }
-${allowFallback ? `  function deleteRule(rule) {
-    if (window.confirm('Delete this rule?')) { changeRow(rule, 'DELETE', null, 'Network error deleting the rule.'); }
+`}${allowFallback ? `  function deleteRule(rule) {
+    askDelete(rule.rule_name).then(function (yes) { if (yes) { changeRow(rule, 'DELETE', null); } });
   }
   function toggleRule(rule) {
-    changeRow(rule, 'PATCH', JSON.stringify({ status: rule.status === 'disabled' ? 'active' : 'disabled' }), 'Network error updating the rule.');
+    changeRow(rule, 'PATCH', JSON.stringify({ status: rule.status === 'disabled' ? 'active' : 'disabled' }));
   }
 ` : `  function deleteRule(pub) {
     if (!window.confirm('Delete this rule?')) { return; }
@@ -4868,10 +4905,14 @@ ${allowFallback ? `    if (win) { (win.isNew ? createRule : changeWindow)(win, J
   }
   function deleteFromModal() {
     if (!editingPublicId) { closeModal(); return; }
-${allowFallback ? `    if (win && rowBusy[win.pub]) { return; }
+${allowFallback ? `    if (win) {
+      if (rowBusy[win.pub]) { return; }
+      var mine = win;
+      askDelete((ruleByPub(mine.pub) || { rule_name: mine.name }).rule_name).then(function (yes) { if (yes && win === mine) { changeWindow(mine, null); } });
+      return;
+    }
 ` : ""}    if (!window.confirm('Delete this rule?')) { return; }
-${allowFallback ? `    if (win) { changeWindow(win, null); return; }
-` : ""}    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId), { method: 'DELETE' })
+    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId), { method: 'DELETE' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) { if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; } closeModal(); refetchRules(); }, function () { showModalError('Network error deleting the rule.'); });
   }

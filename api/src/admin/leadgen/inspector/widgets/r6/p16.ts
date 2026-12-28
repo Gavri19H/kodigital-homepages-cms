@@ -1,6 +1,7 @@
 import { registerInspectorWidget } from "../../adapter";
 import { CATALOGUE } from "../../catalogue.generated";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
+import { SAVE_FETCH } from "../../../save-fetch";
 import { P16_FORMS } from "./p16-es5.generated";
 import { pickerChange } from "./p16-bindings";
 import { IDS } from "./p16-ids";
@@ -17,7 +18,7 @@ registerInspectorWidget({
       var select = document.getElementById('lg-frr-' + name);
       return select && select.value ? select.value : '';
     });
-    if (!picked[0] || typeof URLSearchParams !== 'function') return null;
+    if (!picked[0] || (part !== 'Rule' && !picked[2]) || typeof URLSearchParams !== 'function') return null;
     var params = new URLSearchParams();
     params.set('quote_id', picked[0]);
     if (picked[1]) params.set('funnel', picked[1]);
@@ -92,12 +93,22 @@ registerInspectorWidget({
       bindForms(slot, data, currentUrl, navigate);
     }
   }
+  ${SAVE_FETCH}
+  // Split and In the funnel on an auction's own page: they speak of the picked variant alone.
+  function ofVariant(item) {
+    return item.id === 'scr-funnel-offer-rules' && item.tab !== 'Rule' && !!document.getElementById('lg-frr-root')
+      && !document.getElementById('lg-section-editor') && !document.getElementById('lg-quote-editor');
+  }
   function load(item, url) {
     var slot = item.slot;
     var ticket = ++item.revision;
     item.url = url;
     if (item.map && item.tab === 'Mapping') paintMapping(slot, {});
     slot.textContent = '';
+    if (ofVariant(item)) {
+      slot.hidden = !url;
+      if (!url) { item.origin = null; slot.removeAttribute('aria-busy'); return; }
+    }
     var status = document.createElement('div');
     status.setAttribute('role', 'status');
     status.className = 'form-help';
@@ -116,7 +127,7 @@ registerInspectorWidget({
       if (item.map) mapping.url = next.href;
       load(item, next.href);
     }
-    fetch(url, { credentials:'same-origin', headers:{Accept:'application/json'} }).then(function (reply) {
+    (ofVariant(item) ? saveFetch : fetch)(url, { credentials:'same-origin', headers:{Accept:'application/json'} }).then(function (reply) {
       return reply.json().then(function (result) {
         if (!reply.ok || typeof result.html !== 'string') throw new Error(result.error || 'Could not load this panel.');
         if (ticket !== item.revision) return;
@@ -134,6 +145,15 @@ registerInspectorWidget({
       if (ticket !== item.revision) return;
       slot.removeAttribute('aria-busy');
       slot.textContent = '';
+      if (ofVariant(item)) {
+        var line = document.createElement('p'), again = document.createElement('button');
+        line.setAttribute('role', 'alert'); line.textContent = 'Not loaded. ';
+        again.type = 'button'; again.className = 'btn btn-sm btn-outline'; again.textContent = 'Retry';
+        again.setAttribute('data-look-retry', '');
+        again.addEventListener('click', function () { navigate(url); });
+        line.appendChild(again); slot.appendChild(line);
+        return;
+      }
       status.setAttribute('role', 'alert'); status.textContent = error.message;
       slot.appendChild(status);
       var retry = document.createElement('button');
@@ -224,6 +244,9 @@ ${pickerChange}
   document.addEventListener('change', function (event) {
     if (!event.target.closest || !event.target.closest('.lg-frr-picker')) return;
     panels.forEach(function (item) { if (item.id === 'scr-funnel-offer-rules') refresh(item); });
+  });
+  document.addEventListener('lg-frr-picked', function () {
+    panels.forEach(function (item) { if (ofVariant(item)) refresh(item); });
   });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openFunnelSettings, {once:true});
   else openFunnelSettings();

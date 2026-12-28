@@ -79,7 +79,8 @@ export async function rulesPage(c: UiContext, scope: Scope, only?: string): Prom
   const settings = "/admin/leadgen/quotes/" + enc(quote.public_id) + "/edit?variant=" + enc(variant.public_id);
   const splitControl = list("This version uses split (set in Funnel settings, read-only here)");
   const also = list("Also opens from the funnel (same rules)");
-  const go = split ? "/admin/leadgen/auction/" + enc(split.public_id) + "/edit?" + new URLSearchParams({
+  // T305: an auction's own page is the one this link leaves, so there it opens the variant's Funnel rules.
+  const go = split && !(only === "intro" && useInspectorV2(c)) ? "/admin/leadgen/auction/" + enc(split.public_id) + "/edit?" + new URLSearchParams({
     tab: "rules", quote:quote.public_id, version:variant.public_id, back:settings,
   }) : "/admin/leadgen/dyn/r6-p16/" + screen + "?" + new URLSearchParams({quote_id:quote.public_id,variant:variant.public_id});
   const openSettings = settings + "&p16-settings=" + enc(scope.funnel!.public_id) + "#tab=builder";
