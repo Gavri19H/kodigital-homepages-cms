@@ -135,8 +135,8 @@ export type Look = Awaited<ReturnType<typeof look>>;
 export function unlike(what: string, is: Look, as: Look, keys: (keyof Look)[]): string[] {
   return keys.flatMap(k => { const a = is[k], b = as[k]; return a === b || typeof a === "number" && Math.abs(a - Number(b)) <= 1 ? [] : [`${what}, ${k}: ${a}, not ${b}`]; }); }
 /** A text line drawn once at this place: under a box, or beside / below a button. */
-export async function under(p: Page, words: string, box: Locator, name: string): Promise<string[]> { const it = line(p, words), n = await it.count();
+export async function under(p: Page, words: string, box: Locator, name: string, gap = [-1, 14]): Promise<string[]> { const it = line(p, words), n = await it.count();
   if (n !== 1) return [`‘${words}’ under ${name}: stands ${n} times`]; const a = await look(it), b = await look(box);
-  return a.y >= b.bottom - 1 && a.y - b.bottom <= 14 && Math.abs(a.x - b.x) <= 14 ? [] : [`‘${words}’ isn't under ${name}: line ${a.x},${a.y}, box ${b.x},${b.bottom}`]; }
+  return a.y - b.bottom >= gap[0]! && a.y - b.bottom <= gap[1]! && Math.abs(a.x - b.x) <= 14 ? [] : [`‘${words}’ isn't under ${name}: line ${a.x},${a.y}, box ${b.x},${b.bottom}`]; }
 /** Waits until the write that is held back has reached the server: only then can it be let go. */
 export async function reached(p: Page, a: { asked: unknown[] }) { for (let i = 0; i < 100 && !a.asked.length; i++) await p.waitForTimeout(40); check(a.asked.length, "the first press sent something", a.asked.length); await p.waitForTimeout(150); }
