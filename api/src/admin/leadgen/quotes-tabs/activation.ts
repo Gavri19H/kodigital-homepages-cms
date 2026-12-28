@@ -142,7 +142,7 @@ function renderPreflightPanelBody(preflight: ActivationPreflight | null): string
 
 // blocked ⇔ the activation PUT would 409: blocks OR any error-severity
 // problem (C2 LIVE); warnings never block.
-function preflightStateAttr(preflight: ActivationPreflight | null): string {
+export function preflightStateAttr(preflight: ActivationPreflight | null): string {
   if (preflight === null) return "unknown";
   const hasErrorProblems = (preflight.problems ?? []).some((p) => p.severity === "error");
   return preflight.ok && !hasErrorProblems ? "pass" : "blocked";
@@ -344,11 +344,13 @@ export function renderActivationPanel(activation: ActivationBody | null, publish
 </div>`,
     )
     .join("");
-  return `<div class="lg-qpanel" data-panel="activation">
+  // The builder's list stands under Check (ui-quotes.ts publishControls) and is drawn by check-list.ts alone.
+  const check = builder && publishControls ? "" : `
   <div class="card">
-    <h3>Activation preflight</h3>
-    <div id="lg-preflight-panel" data-preflight-state="${preflightStateAttr(preflight)}">${renderPreflightPanelBody(preflight)}</div>
-  </div>
+    <h3>${builder ? "Check" : "Activation preflight"}</h3>
+    <div id="lg-preflight-panel"${builder ? ` class="studio-check" data-check-list` : ""} data-preflight-state="${preflightStateAttr(preflight)}">${builder ? "" : renderPreflightPanelBody(preflight)}</div>
+  </div>`;
+  return `<div class="lg-qpanel" data-panel="activation">${check}
   <div class="card">
     <h3>Site activation</h3>
     <p class="form-help">At most one enabled root (blank slug) per site. Activating a second root while one is enabled is rejected — disable it or set a slug.</p>

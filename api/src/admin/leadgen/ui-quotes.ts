@@ -132,7 +132,7 @@ import { renderBuilderPanel, QUOTE_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT, QUOTE_E
 import { renderTemplatesTabPanel } from "./quotes-tabs/templates";
 import { renderThemesTabPanel } from "./quotes-tabs/themes";
 import { renderAbPanel } from "./quotes-tabs/ab";
-import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
+import { preflightStateAttr, publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { flowEditorScript } from "./dynamic/l12/flow-editor";
@@ -935,7 +935,7 @@ async function originalActivationJson(db: D1Database, quoteId: number): Promise<
   return original;
 }
 
-function publishControls(status: string, activation: ActivationBody | null, originalOverrides: Record<string, string>): string {
+function publishControls(status: string, activation: ActivationBody | null, originalOverrides: Record<string, string>, builder: boolean): string {
   const preflight = activation?.activation_preflight ?? null;
   const { errors, warnings } = publishChipCounts(preflight);
   const blocked = preflight && (!preflight.ok || errors > 0);
@@ -959,7 +959,9 @@ function publishControls(status: string, activation: ActivationBody | null, orig
   <section class="card"><h3>Status</h3>
     <div class="form-group"><span class="form-label">Check</span>
       <div id="lg-publish-check"><output>${check}</output>
-        <button type="button" class="btn btn-sm btn-outline" data-publish-fix-tab="activation" data-publish-fix-sel="#lg-preflight-panel">Open check ›</button>
+        ${builder ? `<button type="button" data-check-toggle aria-expanded="false" aria-controls="lg-preflight-panel">Open check ›</button>
+        <div id="lg-preflight-panel" class="studio-check" data-check-list data-preflight-state="${preflightStateAttr(preflight)}" hidden></div>`
+      : `<button type="button" class="btn btn-sm btn-outline" data-publish-fix-tab="activation" data-publish-fix-sel="#lg-preflight-panel">Open check ›</button>`}
       </div>
     </div>
     <div class="form-group"><span class="form-label">Funnel status</span>
@@ -1123,7 +1125,7 @@ function quoteEditorHtml(
   ) : "")}
   ${renderThemesTabPanel(selectedIsControl, sites, inspectorV2)}
   ${renderAbPanel(structure, selected, inspectorV2)}
-  ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "", inspectorV2)}${inspectorV2 ? "" : renderSiteBranding(activation)}
+  ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides, inspectorV2) : "", inspectorV2)}${inspectorV2 ? "" : renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
   <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation, inspectorV2)}</script>

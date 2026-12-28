@@ -103,6 +103,7 @@ import {
   renderFrameList,
   renderSiteSelect,
 } from "./shared";
+import { launchCheckScript } from "./check-list";
 
 
 // ============================================================================
@@ -1196,6 +1197,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // The check's findings stand under Activation's Status.
     var statusTab = sel === '#lg-preflight-panel' && document.querySelector('[data-insp-entry="fn-publish"] [data-insp-tab-btn="Status"]');
     if (statusTab) { statusTab.click(); }
+    if (sel === '#lg-preflight-panel') { standAtLaunchCheck(); return true; }
     // The board is being drawn again: show the control there too, once it stands.
     if (tab === 'builder' && window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { revealPublishFixTarget(tab, sel); }; }` : ""}
     if (node.scrollIntoView) { node.scrollIntoView({ block: 'center', inline: 'nearest' }); }
@@ -1298,7 +1300,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
   }
 
-  function preflightFixLink(href, label) {
+${inspectorHost ? "" : `  function preflightFixLink(href, label) {
     var a = document.createElement('a');
     a.className = 'btn btn-sm btn-secondary';
     a.setAttribute('href', href);
@@ -1329,7 +1331,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     return card;
   }
 
-  // 14 14.2 (C2 LIVE): the fix-link label derives from the server fix_url —
+`}  // 14 14.2 (C2 LIVE): the fix-link label derives from the server fix_url —
   // the SAME rule as the SSR problemFixLabel.
   function problemFixLabel(url) {
     var u = String(url || '');
@@ -1345,7 +1347,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     return 'Fix';
   }
 
-  function problemRowNode(p, overlap) {
+${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     var row = document.createElement('div');
     row.className = 'lg-problem-row';
     row.setAttribute('data-problem-severity', p.severity || '');
@@ -1438,7 +1440,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     for (i = 0; i < blocks.length; i++) { panel.appendChild(preflightBlockCard(blocks[i])); }
     appendProblemGroups(panel, problems);
   }
-  // T11: the board island (a separate IIFE below) repaints the publish chip,
+`}  // T11: the board island (a separate IIFE below) repaints the publish chip,
   // the head-bar reasons and the board markers through this after each save.
   window.__lgRenderPreflight = renderPreflight;
 
@@ -2026,7 +2028,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // the rendered column just as we do after a board save.
     renderPreflight(lgData.preflight);
   } else {
-    syncBoardBlockMarkers(lgData.preflight || null);
+    syncBoardBlockMarkers(lgData.preflight || null);${inspectorHost ? `
+    if (byId('lg-preflight-panel')) { drawLaunchCheck(byId('lg-preflight-panel'), lgData.preflight || null); }` : ""}
   }
   var frameState = lgData.frame || { frame_config: null, effective_frame: null, template_defaults: {}, problems: [] };
   var themeState = lgData.theme || { theme: null, effective_tokens: {}, problems: [] };
@@ -5350,7 +5353,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           // preflight panel (operator copy), never raw JSON.
           if (res.status === 409 && res.body && res.body.error === 'quote_activation_blocked') {
             renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });${publish ? "\n            openPublishCheck();" : ""}
-            showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');
+            ${inspectorHost ? "checkRefused = true;\n            showMsg('lg-quote-error', 'Not published. Fix the errors below.');" : `showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');`}
             return;
           }
           showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
@@ -8473,14 +8476,14 @@ ${inspectorHost ? "    var siteRow = control.closest('details[data-site-id]');\n
 
   var publishCheckAsked = false;
   // "retry" does the press again. When a check couldn't run and nothing else is wrong, the server is asked once more first.
-  function checkAllowsPublish(retry) {
+  function checkAllowsPublish(retry${inspectorHost ? ", siteSave" : ""}) {
     var check = byId('lg-preflight-panel');
     if (check && check.getAttribute('data-preflight-state') === 'pass') return true;
     if (publishCheckAsked) return false;
     var errors = check ? Array.prototype.slice.call(check.querySelectorAll('[data-problem-severity="error"]')) : [];
     if (!errors.length || check.querySelector('.lg-preflight-block') || !errors.every(function (row) {
       return row.getAttribute('data-problem-path').indexOf('activation.check.unavailable') === 0;
-    })) { openPublishCheck(); return false; }
+    })) { openPublishCheck();${inspectorHost ? " if (siteSave && checkRefused) showMsg('lg-quote-error', 'Not published. Fix the errors below.');" : ""} return false; }
     publishCheckAsked = true;
     fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation', { credentials: 'same-origin' }).then(function (response) {
       if (!response.ok) throw new Error();
@@ -8670,7 +8673,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
     if (!payload.enabled) { publishWrite(submit); return; }
-    if (!checkAllowsPublish(function () { site.save.click(); })) return;
+    if (!checkAllowsPublish(function () { site.save.click(); }${inspectorHost ? ", true" : ""})) return;
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
@@ -8705,7 +8708,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
         showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
         return;
       }
-      if (!checkAllowsPublish(function () { site.save.click(); })) return;
+      if (!checkAllowsPublish(function () { site.save.click(); }${inspectorHost ? ", true" : ""})) return;
       publishWrite(function () {
         return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
       });

@@ -527,6 +527,18 @@ export const PREFLIGHT_PASS_CHECKS: ReadonlyArray<{ id: string; label: string }>
   { id: "participating_offers_eligible", label: "All participating dynamic offers eligible for live auction" },
 ];
 
+/** The same checks in the words of Launch, Status (check-list.ts). */
+export const LAUNCH_PASSES: ReadonlyArray<{ id: string; label: string }> = [
+  { id: "section_mappings_complete", label: "Offers mapped" },
+  { id: "required_provider_fields_mapped", label: "Required fields mapped" },
+  { id: "no_orphaned_provider_fields", label: "No mapped field is gone" },
+  { id: "type_conversions_valid", label: "Answer types fit" },
+  { id: "payload_schema_versions_present", label: "Offers have a field list" },
+  { id: "dependencies_resolve", label: "Conditions fit" },
+  { id: "auction_config_valid", label: "Auction set up" },
+  { id: "participating_offers_eligible", label: "Offers can join the auction" },
+];
+
 
 // ---------------------------------------------------------------------------
 // v2.5 09 §9.1 — semantic role metadata (label + "Used by", verbatim from the
