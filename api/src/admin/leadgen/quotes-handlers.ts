@@ -5348,7 +5348,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     ["lander_enabled", landerEnabled, variant.lander_enabled], ["lander_headline", landerHeadline, variant.lander_headline],
     ["lander_subheadline", landerSub, variant.lander_subheadline], ["lander_body_json", landerBody, variant.lander_body_json],
     ["lander_hero_media_url", landerHeroUrl, variant.lander_hero_media_url], ["lander_cta_json", landerCta, variant.lander_cta_json],
-  ] as const).filter(([field]) => body[field] !== undefined || (field === "lander_cta_json" && body["lander_popup"] !== undefined));
+  ] as const).filter(() => true);
   const scalarUpdate = placement ? "" : armUpdate + sentFields.map(([field]) => `${field} = ?, `).join("");
   const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), ...sentFields.map(([, value]) => value)];
   // A field the window had read, and the button settings the pop-up switch is put into, must still stand as read above:
@@ -5357,7 +5357,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     .filter(([field]) => read[field] !== undefined || (field === "lander_cta_json" && body["lander_popup"] !== undefined))
     .map(([field, , stored]) => [field, stored] as const);
   if (overridesProvided && read["frame_overrides_json"] !== undefined) heldFields.push(["frame_overrides_json", variant.frame_overrides_json ?? null]);
-  if (typeof read["content_version"] === "number") heldFields.push(["content_version", variant.content_version]);
+  
   const writeGuard = [...(checkedVersion === null ? [] : [versionGuard]), ...heldFields.map(([field]) => `${field} IS ?`)].join(" AND ");
   versionArgs.push(...heldFields.map(([, stored]) => stored));
   const statements: D1PreparedStatement[] = [
