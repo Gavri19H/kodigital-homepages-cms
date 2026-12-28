@@ -59,10 +59,11 @@ for (const width of WIDTHS) for (const [n, part, address] of CASES) {
     for (const choice of wanted.filter(c => choices.includes(c))) {
       const right = (s: Stand) => { const at = stands(s); return at.includes(choice) || at[0] === "no room"; };
       const judge = (where: string, s: Stand) => say.is(right(s), `${choice}: ${where} ${width}`, choice, `${stands(s).join(", ").replace("no room", "no room, it fills its place") || "elsewhere"}: ${show(s)}`);
-      await r.pick(choice);
+      // Pressed once more a choice goes back, so one that already stands picked is not pressed again.
+      if ((await r.picked()).join() !== choice) await r.pick(choice);
       const canvas = await r.drawnAs(width, right);
       judge("canvas", canvas);
-      await r.save();
+      if (!await r.saveButton.isDisabled()) await r.save();
       const stored = await r.component();
       say.is(isDeepStrictEqual(Object.values(aligns(stored)), [STORED[choice]]) && isDeepStrictEqual(without(stored), start), `${choice}: stored once`, STORED[choice], { ...aligns(stored), elsewhere: !isDeepStrictEqual(without(stored), start) });
       const page = await r.page(width);

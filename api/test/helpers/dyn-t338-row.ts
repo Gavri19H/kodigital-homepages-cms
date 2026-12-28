@@ -124,7 +124,7 @@ export class Placed extends Row {
       const span = (list: any[]) => { const x = Math.min(...list.map(b => b.x)); return { x, w: Math.max(...list.map(b => b.x + b.width)) - x }; };
       const lines = (e: any) => { const r = d.createRange(); r.selectNodeContents(e); return [...r.getClientRects()].filter((b: any) => b.width > 0); };
       let part_: { x: number; w: number } = { x: box(top).x, w: box(top).width };
-      if (part === "trust") {
+      if (part === "trust" && !(textForm && place.w - part_.w > 1)) {
         // Its content: the items inside, against the part's place.
         let e = self;
         while (kids(e).length === 1) e = kids(e)[0];
@@ -132,7 +132,7 @@ export class Placed extends Row {
         for (let t = walk.nextNode(); t; t = walk.nextNode()) if (t.textContent.trim()) words.push(...lines(t));
         const items = textForm ? words : kids(e).length ? kids(e).map(box) : lines(e);
         if (items.length) part_ = span(items); how = "its content";
-        place = slot ? inner(slot) : inner(self);
+        place = slot && !textForm ? inner(slot) : inner(self);
       } else if (place.w - part_.w <= 1) {
         // As wide as its place: the first narrower box inside, unless the wide box itself is drawn.
         for (let e = self; ;) {
