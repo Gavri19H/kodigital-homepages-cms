@@ -624,7 +624,7 @@ const fieldScript = String.raw`
     if (line && line.textContent === text && line.title === date) return;
     status.textContent = date ? '' : text;
     if (!date) return;
-    var more = document.createElement('details');
+    var more = document.createElement('span');
     more.className = 'builder-more';
     line = document.createElement('summary');
     line.textContent = text;
