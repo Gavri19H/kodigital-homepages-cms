@@ -1984,17 +1984,18 @@ export function renderTwoButtonYesNo(
   // X07: the Yes / No buttons take the element's Answer text the same way a
   // choice group does; yesStyle/noStyle.align (their Style pop-ups) win.
   const textFamily: ChoiceTextFamily = isCard ? "tscard" : "button";
+  const shown = shownHeight(node, ctx);
   const btn = (label: string, value: boolean, cs: LeadgenChoiceStyle | undefined, marker: LeadgenSelectedMarker): string => {
     const tp = choiceTextPlan(node, cs, design, ctx);
     return (
-      `<button type="button" class="lg-btn lg-btn-answer${isCard ? " lg-tscard" : ""}" role="radio" aria-checked="false"${choiceItemStyle(node, design, ctx, cs, undefined, choiceTextItemEntries(tp, textFamily, design))}` +
+      `<button type="button" class="lg-btn lg-btn-answer${isCard ? " lg-tscard" : ""}" role="radio" aria-checked="false"${choiceItemStyle(node, design, ctx, cs, shown === undefined ? undefined : { "min-height": shown }, choiceTextItemEntries(tp, textFamily, design))}` +
       // 03 §3.3: data-lg-choice mirrors data-value (the stored boolean).
       ` data-value="${value ? "true" : "false"}" data-lg-choice="${value ? "true" : "false"}">${buttonInnerContent(isCard, marker, label, undefined, undefined, choiceTextLabelStyle(tp, textFamily, design))}</button>`
     );
   };
   return (
     labelLine(node) +
-    `<div class="lg-answer-group lg-yesno" role="radiogroup"${hydration(node)}${choiceHeightsAttr(yesStyle?.size !== undefined || noStyle?.size !== undefined)}${answerGroupRootStyle(node, design, ctx, gridCols)}${buttonStyleAttrs(design, { fill: true, layout: true })}${attr("data-card-select", anyMark ? "mark" : undefined)} data-auto-advance="${autoAdvance ? "true" : "false"}">` +
+    `<div class="lg-answer-group lg-yesno" role="radiogroup"${hydration(node)}${shown === undefined ? "" : ' data-lg-height-shown=""'}${choiceHeightsAttr(yesStyle?.size !== undefined || noStyle?.size !== undefined)}${answerGroupRootStyle(node, design, ctx, gridCols)}${buttonStyleAttrs(design, { fill: true, layout: true })}${attr("data-card-select", anyMark ? "mark" : undefined)} data-auto-advance="${autoAdvance ? "true" : "false"}">` +
     btn(yes, true, yesStyle, yesMarker) +
     btn(no, false, noStyle, noMarker) +
     // CONDUCTOR FIX (P4b regression): the auto error slot nests as the LAST
@@ -2609,6 +2610,17 @@ const VEHICLE_TEXT_PLACEHOLDER: Record<VehicleSourceConfig["asks"], string> = {
   model: "Type your car's model",
 };
 
+// T335.3: the height of a part whose drawing left it out before (a car's typed box, Yes / No buttons with their own Size, the
+// tick box's row). Only a height picked since then carries the mark; without it these draw as they always did.
+function shownHeight(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx | undefined): string | undefined {
+  if (node.design_overrides?.size?.height_shown !== true) return undefined;
+  const own = sizeStyleEntries(node, ctx).height;
+  if (own !== undefined) return own;
+  // Small / Medium / Large of a car can be saved as the answers' look instead of the old field.
+  const look = (node as { look?: { answer_card?: Record<string, unknown> } }).look?.answer_card?.["size.min_height"];
+  return typeof look === "number" && Number.isFinite(look) ? `${look}px` : undefined;
+}
+
 // The typed-answer box (Q6): a short text box saving to the question's own
 // field (its data-lg-input records through the root's data-lg-field). In a
 // "Go to next" Section (continue_mode auto_advance — no Continue button, and
@@ -2631,7 +2643,10 @@ function vehicleTextInput(
   const dragged = !VEHICLE_CARD_TYPES.has(node.type) && typeof node.design_overrides?.size?.width === "object"
     ? sizeStyleEntries(node, ctx).width : undefined;
   const align = node.layout?.align;
-  const width = dragged === undefined ? "" : style({ width: dragged, "max-width": widthCap(dragged), ...(hidden
+  const shown = shownHeight(node, ctx);
+  const pad = shown === undefined ? undefined : fieldPaddingBlockForPx(Number.parseFloat(shown));
+  const sized = shown === undefined ? {} : { "min-height": shown, "padding-top": pad, "padding-bottom": pad, "box-sizing": "border-box" };
+  const width = dragged === undefined ? style(sized) : style({ ...sized, width: dragged, "max-width": widthCap(dragged), ...(hidden
     ? { "margin-left": align === "start" ? "0" : `max(0px,(100% - ${dragged})${align === "end" ? "" : "/2"})` }
     : widthCenteringEntries(dragged, { block: true, align })) });
   return (

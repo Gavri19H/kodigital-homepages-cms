@@ -246,6 +246,13 @@ export const hooks: Partial<LgDynHooks> = {
     caption.textContent = raw;
     rememberText(caption, comp, links, raw);
     label.append(input, caption);
+    // A height picked for the part: the row gets it, its box and words in the middle.
+    if (el.hasAttribute("data-lg-height-shown") && yes.style.minHeight) {
+      Object.assign(label.style, {
+        minHeight: yes.style.minHeight, boxSizing: "border-box",
+        display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", alignContent: "center",
+      });
+    }
     yes.before(label);
     yes.style.display = no.style.display = "none";
     el.removeAttribute("role");

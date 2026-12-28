@@ -612,6 +612,8 @@ const SIZE_HEIGHT_PRESET_SET: ReadonlySet<string> = new Set(LEADGEN_SIZE_HEIGHT_
 export interface LeadgenSizeOverride {
   width?: LeadgenSizeWidthPreset | { custom_px: number; exact?: true };
   height?: LeadgenSizeHeightPreset | { custom_px: number; exact?: true };
+  /** The height was picked since a car's typed box, Yes / No and the tick box draw it (T335.3). Goes with the height. */
+  height_shown?: true;
 }
 
 // §7.1 bullet 3 (binding): "stored value = the drag's measured content-box
@@ -2368,6 +2370,7 @@ function validateSizeOverride(
     return;
   }
   for (const key of Object.keys(value)) {
+    if (key === "height_shown" && value[key] === true) continue;
     if (key !== "width" && key !== "height") {
       push(
         "invalid_size_override",

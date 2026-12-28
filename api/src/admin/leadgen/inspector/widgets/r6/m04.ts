@@ -73,13 +73,16 @@ registerInspectorWidget({
     note.hidden = !text;
   }
   function m04Edit(slot, value) {
-    if (JSON.stringify(value) === JSON.stringify(slot.m04Value)) return false;
+    // The same height picked again is a change where the stored one was never drawn.
+    if (JSON.stringify(value) === JSON.stringify(slot.m04Value) && (value === undefined || !slot.m04Marks || slot.m04Shown)) return false;
+    slot.m04Shown = value !== undefined && slot.m04Marks === true;
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);
     slot.m04Hint = false;
     m04Paint(slot);
     onInput(slot.m04ControlId);
     m04Siblings(slot).forEach(function (other) {
       other.m04Value = slot.m04Value === undefined ? undefined : cloneRecord(slot.m04Value);
+      other.m04Shown = slot.m04Shown;
       other.m04Hint = false;
       m04Paint(other);
     });
@@ -109,6 +112,9 @@ registerInspectorWidget({
   function m04SizedEl(doc, active) {
     var el = m04PartEl(doc, active);
     if (!el) return null;
+    var tick = el.querySelector('.l2-tick-label');
+    if (tick) return tick;
+    if (el.classList.contains('lg-vehicle')) return el.querySelector('input') || el;
     if (M04_ANSWERS[active.type] === 1) return el.querySelector('[data-lg-choice]') || el;
     if (M04_INPUTS[active.type] === 1) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
     if (M04_SELECTS[active.type] === 1) return el.tagName === 'SELECT' ? el : (el.querySelector('select, input') || el);
@@ -320,6 +326,9 @@ registerInspectorWidget({
       slot.m04ControlId = ctx.controlId;
       var size = m04Size(record);
       slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
+      // These parts left a stored height undrawn before; one picked now is marked, and only that one is drawn.
+      slot.m04Marks = record.type === 'TwoButtonYesNo' || !!record.props && record.props.choice_source === 'vehicle';
+      slot.m04Shown = !!(size && size.height_shown === true);
       slot.m04Hint = false;
       m04Paint(slot);
     },
@@ -328,6 +337,8 @@ registerInspectorWidget({
       var next = size ? cloneRecord(size) : {};
       if (slot.m04Value === undefined) delete next.height;
       else next.height = cloneRecord(slot.m04Value);
+      if (slot.m04Value !== undefined && slot.m04Shown) next.height_shown = true;
+      else delete next.height_shown;
       // Auto removes the height; an emptied size is removed too (an empty size draws the theme height).
       writePath(scratch, 'design_overrides.size', Object.keys(next).length ? next : undefined);
     }
