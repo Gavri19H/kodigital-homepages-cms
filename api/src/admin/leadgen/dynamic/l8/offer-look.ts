@@ -79,6 +79,15 @@ ${choiceBarStyles("[data-builder] #l8-offer [data-l8-new]")}
   & .card:has(>.builder-more){padding:8px 12px}
   & .card:not(.l8-grid,:has(#l8-labels,#l8-static-labels))>*{max-width:540px}
   & [data-l8-pricelist]>.l8-grid{grid-template-columns:minmax(0,1fr)}
+  & .l8-header+.l8-grid{margin-top:9px}
+  & .builder-more>.form-group:last-child,& .builder-more>.l8-entry:last-child>.form-group:last-child{margin-bottom:0}
+  & label.l8-choice:has(>[type=checkbox]):has(+.l8-issue){border-bottom:0}
+  & label.l8-choice+.l8-issue{--refusal-gap:0px;padding:0 0 5px!important;border-bottom:1px solid #EEF1F6!important;border-radius:0!important}
+  & .l8-grid>label.l8-choice+.l8-issue{--refusal-gap:-9px}
+  & summary{border-radius:6px}
+  & summary:hover{box-shadow:none;outline:1px solid #91A4BA;outline-offset:2px}
+  & summary:focus-visible{outline:2px solid #8CA9CE;outline-offset:2px!important}
+  & ::placeholder{color:var(--a-faint);opacity:1}
   & .form-label{position:relative}
   & .l8-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
