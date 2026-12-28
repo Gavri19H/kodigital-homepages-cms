@@ -178,6 +178,11 @@ function compactAnswerRow(row, part, choice) {
     if (field !== 'label' && field !== 'emoji' && !child.classList.contains('studio-choice-reorder')) more.appendChild(child);
   });
   row.appendChild(more);
+  var thumb = more.querySelector('[data-choice-thumb]');
+  if (thumb && label) {
+    thumb.alt = 'Change picture';
+    row.insertBefore(thumb, row.firstChild);
+  }
   var emoji = row.querySelector('[data-choice-cell="emoji"]');
   if (!emoji) return;
   var panel = emoji.querySelector('.lg-choice-emoji-palette');

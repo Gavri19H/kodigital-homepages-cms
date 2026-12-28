@@ -1191,6 +1191,17 @@ registerInspectorWidget({
       var row = document.createElement('li');
       row.className = 'studio-pair';
       var caption = document.createElement('span');
+      var layer = Array.from(document.querySelectorAll('[data-outline-qid]')).find(function (line) {
+        return line.getAttribute('data-outline-qid') === child.question_id;
+      });
+      var handle = layer && layer.querySelector('[data-outline-handle]');
+      if (handle) {
+        var icon = document.createElement('span');
+        icon.setAttribute('data-part-icon', '');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = handle.textContent;
+        row.appendChild(icon);
+      }
       caption.setAttribute('data-part-name', '');
       caption.textContent = caption.title = name;
       row.appendChild(caption);
@@ -1207,7 +1218,7 @@ registerInspectorWidget({
     if ((record.type === 'CardPanel' || record.type === 'Stack') && studio) {
       var inside = document.querySelector('[data-part-where="inside"]');
       var search = document.querySelector('[data-part-search]');
-      if (inside && search) button(host, 'Add a part inside', 'Add a part inside', function () {
+      if (inside && search) button(host, '+ Add part', 'Add a part inside', function () {
         if (studio.selected() !== record && record.question_id) studio.select(record.question_id);
         var add = document.querySelector('[data-rail-tab="add"]');
         if (add) add.click(); // the list of parts stands behind this tab

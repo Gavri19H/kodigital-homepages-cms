@@ -486,7 +486,7 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
     else parent.appendChild(el);
   }
   function valueLabel(button, format) {
-    button.textContent = '{+}';
+    button.textContent = '+ Value';
     button.setAttribute('aria-label', 'Insert value');
     button.setAttribute('data-l1-value-button', '');
     if (button.l1Format) return;
@@ -531,7 +531,7 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
     style.setAttribute('data-l1-pair-style', '');
     style.textContent = '.lg-choice-cell:has(> [data-l1-format-button]){flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:4px}'
       + '.lg-choice-cell:has(> [data-l1-format-button]) > :not([data-l1-value-button]):not([data-l1-format-button]){flex:1 1 100%}'
-      + '.lg-choice-cell > [data-l1-value-button],.lg-choice-cell > [data-l1-format-button]{flex:0 1 auto;width:auto;max-width:100%;min-width:0;white-space:normal}';
+      + '.lg-choice-cell > [data-l1-value-button],.lg-choice-cell > [data-l1-format-button]{flex:0 1 auto;width:auto;max-width:100%;min-width:0;white-space:nowrap}';
     host.appendChild(style);
   }
 

@@ -237,7 +237,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
       'Ring starts full, only the number counts':'Ring starts full',
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
-      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
+      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show', 'One of several options':'One of several',
       'Custom (drag the edge)': 'Custom', 'Yes (up to 3 in a row)': 'Yes',
       'Keep side by side on phones': 'Keep on phones', 'Keep side by side': 'Side by side',
       'When the answers on this screen are valid': 'Answers are valid', 'When a part finishes': 'A part finishes',
@@ -311,6 +311,12 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
         });
         return;
       }
+      if (!group.hidden && list.length === 1 && owner && owner.dataset.inspControl === 'part-yes-no/content/saved-as') {
+        var fixed = document.createElement('span');
+        fixed.textContent = choiceText(list[0]);
+        group.after(fixed);
+        group.hidden = true;
+      }
       if (list.length < 2) {
         mirror(group, list, false);
         group.removeAttribute('data-insp-form');
@@ -330,7 +336,8 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
+      var loop = group.closest('[data-insp-control$="/animation/keeps-drawing-attention"],[data-look-editing^="motion.loop.effect"]');
+      var form = !loop && fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
         var short = shortChoice(item, label);
@@ -624,6 +631,14 @@ ${choiceBarScript}    function shape(group) {
     function studioWords(entry) {
       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
       var state = studio && studio.state && studio.state();
+      if (entry.dataset.inspEntry === 'part-number') {
+        var hint = entry.querySelector('[data-l2=units-hint]');
+        var unit = hint && !hint.hidden && hint.querySelector('[data-unit-label=a]');
+        entry.querySelectorAll('[data-insp-control$="/lowest"] input + .form-help,[data-insp-control$="/highest"] input + .form-help').forEach(function (suffix) {
+          var text = unit ? unit.textContent : '';
+          if (suffix.textContent !== text) suffix.textContent = text;
+        });
+      }
       var palette = state && state.design_overrides && state.design_overrides.palette || {};
       entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
       if (entry.matches('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer]')) messageLabels(entry);
@@ -759,7 +774,6 @@ ${choiceBarScript}    function shape(group) {
       // Keep those actions on the same pair used by other value boxes.
       entry.querySelectorAll('[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
         if (button.textContent === '+ Value') {
-          button.textContent = '{+}';
           button.setAttribute('aria-label', 'Insert value');
         } else if (button.textContent === 'Format of a value…') {
           button.textContent = 'Format';
@@ -860,7 +874,7 @@ ${choiceBarScript}    function shape(group) {
         if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words)
           && !el.closest('[data-insp-control$="/look-for-the-whole-funnel"]'))) return;
         var names = { 'Take out of the row':'Leave the row', 'Move on 0.1 s after the answer':'Wait 0.1 s', 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
-          'Open in outline':'Outline', 'Move to the right column':'Move right', 'Move to the left column':'Move left',
+          'Open in outline':'Settings ›', 'Move to the right column':'Move right', 'Move to the left column':'Move left',
           'Create with AI':'AI image', 'Pick from saved reviews':'Saved reviews', 'Save these for other funnels':'Save set', 'Funnel layout':'Layout', 'Auction rules':'Rules',
           'Follows the theme':'Theme' };
         var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];

@@ -81,14 +81,15 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker>[data-dyn-var-dialog-preview]{grid-row:6}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker h2{font:700 13px/1.45 var(--a-font)}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px}
-body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--a-navy)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;white-space:normal;overflow-wrap:anywhere;height:auto;color:var(--a-navy)}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-list] button:has(.var-screen){display:flex}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker [data-dyn-var-list] button:hover{background:var(--a-tint)}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker button>span{min-width:40px;overflow:hidden;text-overflow:ellipsis}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker .var-screen{flex-shrink:1000;font-size:11.5px;font-weight:400}
-body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker fieldset{margin-top:10px}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker :is(fieldset,details){margin-top:10px;min-width:0}
+#lg-dyn-var-picker details>summary{cursor:pointer;margin-bottom:4px}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker fieldset:first-child{margin-top:4px}
-body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker legend{font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase;color:var(--a-faint)}
+body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker :is(legend,summary){font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase;color:var(--a-faint)}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker :is(input,select){font:400 11.5px/1.45 var(--a-font);padding:6px 8px;color:var(--a-ink);background-color:white;border:1px solid #E1E6EE;border-radius:7px;box-shadow:none}
 body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-picker select{margin-top:3px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--a-faint) 50%),linear-gradient(135deg,var(--a-faint) 50%,transparent 50%);
   background-position:calc(100% - 12px) 50%,calc(100% - 8px) 50%;background-repeat:no-repeat;background-size:4px 4px;padding-right:24px;text-overflow:ellipsis}
@@ -281,7 +282,8 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder-studio] .studio-topbar [data-preview-show],
 [data-builder-studio] .studio-topbar #lg-section-save{flex:none;height:29px;padding:5px 12px;border-radius:7px;font:var(--bar-chip);white-space:nowrap}
 [data-builder-studio] .studio-topbar [data-preview-show]{border-color:var(--a-line)}
-[data-builder-studio] .studio-topbar .builder-context .builder-pop{left:auto;right:0}
+[data-builder-studio] .studio-topbar .builder-context .builder-pop{left:auto;right:0;padding:4px;gap:4px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 64px);overflow:auto}
+[data-builder-studio] .studio-topbar .builder-context .builder-pop :is(a,button):not([data-studio-tools] button){display:flex;align-items:center;text-align:left;justify-content:flex-start;font:400 11.5px/1.45 var(--a-font);padding:4px 7px;border-radius:6px;white-space:nowrap}
 [data-builder-studio] .studio-topbar .builder-pop>label:has(input){display:flex;align-items:center;gap:6px}
 [data-builder-studio] .studio-topbar .builder-pop>label:has([data-preview-frame]){justify-content:space-between;font:400 11.5px/17px var(--a-font);padding:4px 7px;color:var(--a-ink);border-bottom:1px solid #EEF1F6}
 [data-builder-studio] .studio-topbar .builder-pop input[data-preview-frame]{margin:0;width:26px;height:15px;box-sizing:border-box}
@@ -425,13 +427,14 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] .builder-pair{display:grid;align-items:center;gap:4px 6px;grid-template-columns:minmax(0,1fr) 32px}
 [data-builder-studio] .builder-pair label{grid-column:1/-1;text-transform:uppercase}
 [data-builder-studio] .builder-pair select{width:100%;min-height:32px}
-[data-builder-studio] .builder-pair button{padding:4px;min-height:32px;font-size:16px;line-height:1;background:var(--a-tint)}
+[data-builder-studio] .builder-pair button{padding:4px;min-height:32px;font-size:16px;line-height:1;background:white;border:1px solid var(--a-line)}
 [data-builder-studio] :is([data-maps-strip-chip],[data-vehicle-headline-tip]){font-size:11px;color:var(--a-muted)}
 [data-builder-studio] [data-answer-status]{font-size:12px;justify-content:flex-start}
 [data-builder-studio] :is([data-builder-scope],[data-toolbar-cluster],[data-studio-breadcrumb]){display:flex;gap:3px;flex-wrap:wrap;align-items:center}
 [data-builder-studio] [data-studio-selection-toolbar] button{font:600 11.5px/1.4 var(--a-font);padding:5px 12px;border-radius:7px;white-space:nowrap}
 [data-builder-studio] [data-builder-scope]{margin:4px 0}
 [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice] button{padding:5px 12px}
+[data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice] button[data-choice-act=delete]{color:#C0392B}
 [data-builder-studio] .studio-canvas-controls [data-answer-more]>summary{font:600 11.5px/1.4 var(--a-font);padding:5px 6px;border-radius:7px}
 [data-builder-studio] .studio-canvas-controls .builder-menu .builder-pop{
   position:absolute;inset:calc(100% + 5px) 0 auto auto;margin:0;width:max-content;display:grid;grid-template-columns:1fr;

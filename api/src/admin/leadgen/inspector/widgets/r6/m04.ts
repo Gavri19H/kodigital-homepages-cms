@@ -121,7 +121,7 @@ registerInspectorWidget({
     if (!doc || !active || !active.qid || !doc.querySelectorAll) return null;
     var found = null;
     Array.prototype.forEach.call(doc.querySelectorAll('[data-question-id],[data-lg-dyn-id]'), function (el) {
-      if (!found && (el.getAttribute('data-question-id') || el.getAttribute('data-lg-dyn-id')) === active.qid) found = el;
+      if (!found && (!el.getClientRects || el.getClientRects().length) && (el.getAttribute('data-question-id') || el.getAttribute('data-lg-dyn-id')) === active.qid) found = el;
     });
     return found;
   }
@@ -131,10 +131,15 @@ registerInspectorWidget({
     if (!el) return null;
     var tick = el.querySelector('.l2-tick-label');
     if (tick) return tick;
-    if (active.slot.m04Account) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
+    if (active.slot.m04Account) return el.tagName === 'INPUT' ? el : (el.querySelector('input:not([type=hidden])') || el);
     if (el.classList.contains('lg-vehicle')) return el.querySelector('input') || el;
     if (M04_ANSWERS[active.type] === 1) return el.querySelector('[data-lg-choice]') || el;
-    if (M04_INPUTS[active.type] === 1) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
+    if (M04_INPUTS[active.type] === 1) {
+      if (el.tagName === 'INPUT') return el;
+      return Array.prototype.find.call(el.querySelectorAll('input'), function (box) {
+        return box.type !== 'hidden' && (!box.getClientRects || box.getClientRects().length);
+      }) || el;
+    }
     if (M04_SELECTS[active.type] === 1) return el.tagName === 'SELECT' ? el : (el.querySelector('select, input') || el);
     return el;
   }
@@ -193,6 +198,15 @@ registerInspectorWidget({
           rows.push(r.top - 14, r.bottom + 2);
         });
       }
+    }
+    if (doc.createTreeWalker && doc.querySelectorAll) {
+      Array.prototype.forEach.call(doc.querySelectorAll('img,svg,canvas,hr,video,button,input,textarea,select,[role=button],[data-lg-choice]'), function (el) {
+        if (el.closest('[data-selection-wrap],[data-canvas-name],[data-container-chip]')) return;
+        var r = el.getBoundingClientRect();
+        if (!r.width || !r.height || r.bottom < rect.top - 16 || r.top > rect.bottom + 16) return;
+        words.push(r);
+        rows.push(r.top - 14, r.bottom + 2);
+      });
     }
     rows.sort(function (a, b) { return Math.abs(a-y) - Math.abs(b-y); });
     rows.push(rect.bottom + 2, rect.top - 14);
