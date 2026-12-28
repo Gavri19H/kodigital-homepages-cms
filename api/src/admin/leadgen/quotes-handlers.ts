@@ -2568,6 +2568,18 @@ export async function getFunnelHandler(c: AdminContext): Promise<Response> {
     ...(liveSites !== undefined && { live_sites: liveSites }) });
 }
 
+// `read` = per field sent, what the window had read. The same field stored anew by another window (and not as this save
+// wants it) refuses the save; a change of another field never does. Each side is compared as it is stored.
+function changedElsewhere(read: Record<string, unknown>, fields: readonly (readonly [field: string, was: unknown, stored: unknown, next: unknown])[]): boolean {
+  return fields.some(([field, was, stored, next]) => read[field] !== undefined && was !== stored && next !== stored);
+}
+
+// The row's own number, as the window had read it in `read`. It moves up at every write, so a late save doesn't fit again
+// when a field was changed and set back. `moved` tells the page: none of its own fields, read again and send once more.
+function numberMoved(read: Record<string, unknown>, field: "content_version" | "updated_at", stored: number): boolean {
+  return typeof read[field] === "number" && read[field] !== stored;
+}
+
 export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   const existing = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
@@ -2621,6 +2633,13 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
+  const read = isRecord(body["read"]) ? body["read"] : {};
+  if (changedElsewhere(read, [
+    ["meta_pixel_id", trimmedString(read["meta_pixel_id"]), priorPixel, metaPixelId],
+    ["bot_check", asToggle(read["bot_check"]) ? 1 : 0, priorBotCheck, botCheck],
+    ["show_prior_answers", asToggle(read["show_prior_answers"]) ? 1 : 0, priorShow, showPrior],
+  ])) return staleRecord(c);
+  if (numberMoved(read, "updated_at", existing.updated_at)) return staleRecord(c, { moved: true });
   // INT-F12a (owner: "saving without a change never changes a live page"): a
   // save that repeats the stored values writes nothing and purges nothing.
   if (funnelName === existing.funnel_name && status === existing.status && metaPixelId === priorPixel && botCheck === priorBotCheck && showPrior === priorShow) {
@@ -2639,13 +2658,20 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   const nameRead = guarded ? [existing.funnel_name] : [];
   const where = `WHERE id = ?${guarded ? " AND funnel_name = ?" : ""}`;
   const funnelWrite = c.env.DB.prepare(
-    `UPDATE leadgen_funnels SET ${renames ? "funnel_name = ?, " : ""}${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch() ${where}`,
+    `UPDATE leadgen_funnels SET ${renames ? "funnel_name = ?, " : ""}${body["status"] === undefined ? "" : "status = ?, "}updated_at = MAX(updated_at + 1, unixepoch()) ${where}`,
   ).bind(...(renames ? [funnelName] : []), ...(body["status"] === undefined ? [] : [status]), existing.id, ...nameRead); // a rename never writes back a status read earlier
   let written: D1Result | undefined;
   if (metaPixelId !== priorPixel || botCheck !== priorBotCheck || showPrior !== priorShow) {
     // Publish the shell's pixel / bot check / the setting and its legacy cache version together.
     // The name goes last: until then every write still finds the name it asks for.
-    written = (await c.env.DB.batch([
+    // First of all: a field stored anew since the read above fails the whole batch (no value = NOT NULL), then it is read again.
+    const held: (readonly [field: string, stored: string | number | null])[] = ([["meta_pixel_id", existing.meta_pixel_id ?? null], ["bot_check", existing.bot_check ?? null],
+      ["show_prior_answers", existing.show_prior_answers ?? null]] as const).filter(([field]) => body[field] !== undefined && read[field] !== undefined);
+    if (typeof read["updated_at"] === "number") held.push(["updated_at", existing.updated_at]);
+    const batch = [
+      ...(held.length > 0
+        ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET status = CASE WHEN ${held.map(([field]) => `${field} IS ?`).join(" AND ")} THEN status END WHERE id = ?`)
+          .bind(...held.map(([, value]) => value), existing.id)] : []),
       ...(metaPixelId !== priorPixel
         ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET meta_pixel_id = ? ${where}`).bind(metaPixelId, existing.id, ...nameRead)] : []),
       ...(botCheck !== priorBotCheck
@@ -2654,7 +2680,13 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
         ? [c.env.DB.prepare(`UPDATE leadgen_funnels SET show_prior_answers = ? ${where}`).bind(showPrior, existing.id, ...nameRead)] : []),
       activeVariantVersionBump(c.env.DB, [existing.id], guarded ? existing.funnel_name : undefined),
       funnelWrite,
-    ])).at(-1);
+    ];
+    try {
+      written = (await c.env.DB.batch(batch)).at(-1);
+    } catch (error) {
+      if (held.length === 0 || !/NOT NULL constraint failed: leadgen_funnels\.status\b/.test(String(error))) throw error;
+      return patchFunnelHandler(c);
+    }
   } else {
     written = await funnelWrite.run();
   }
@@ -2879,13 +2911,13 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
   }
   if (guarded) {
     const written = await c.env.DB.prepare(
-      `UPDATE leadgen_funnels SET display_order = (SELECT key + 1 FROM json_each(?2) WHERE value = leadgen_funnels.id), updated_at = unixepoch()
+      `UPDATE leadgen_funnels SET display_order = (SELECT key + 1 FROM json_each(?2) WHERE value = leadgen_funnels.id), updated_at = MAX(updated_at + 1, unixepoch())
        WHERE quote_id = ?1 AND ${STORED_ORDER} = ?3`,
     ).bind(quote.id, JSON.stringify(orderedIds), before).run();
     if (!written.meta.changes) return staleRecord(c);
   } else await c.env.DB.batch(
     orderedIds.map((id, idx) =>
-      c.env.DB.prepare("UPDATE leadgen_funnels SET display_order = ?, updated_at = unixepoch() WHERE id = ?").bind(idx + 1, id),
+      c.env.DB.prepare("UPDATE leadgen_funnels SET display_order = ?, updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?").bind(idx + 1, id),
     ),
   );
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.funnel.reorder" });
@@ -5243,6 +5275,23 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     }
   }
 
+  const read = isRecord(body["read"]) ? body["read"] : {};
+  const popupOf = (cta: string | null): boolean => { const value = parseJsonColumn(cta); return isRecord(value) && value["dynamic_popup"] === true; };
+  const overridesOf = (value: unknown): string => isRecord(value) && Object.keys(value).length > 0 ? JSON.stringify(value) : ""; // null and {}: none
+  if (changedElsewhere(read, [
+    ["lander_enabled", asToggle(read["lander_enabled"]) ? 1 : 0, variant.lander_enabled, landerEnabled],
+    ["lander_popup", read["lander_popup"] === true, popupOf(variant.lander_cta_json), popupOf(landerCta)],
+    ["lander_headline", trimmedString(read["lander_headline"]), variant.lander_headline, landerHeadline],
+    ["lander_subheadline", trimmedString(read["lander_subheadline"]), variant.lander_subheadline, landerSub],
+    ["lander_hero_media_url", trimmedString(read["lander_hero_media_url"]), variant.lander_hero_media_url, landerHeroUrl],
+    ["funnel_design_id", getFunnelDesign(trimmedString(read["funnel_design_id"]) ?? "default").id,
+      getFunnelDesign(variant.funnel_design_id).id, getFunnelDesign(designId).id],
+    ["auction_id", asIntOrNull(read["auction_id"]), variant.auction_id, auctionId],
+    ...(overridesProvided ? [["frame_overrides_json", overridesOf(read["frame_overrides_json"]),
+      overridesOf(parseJsonColumn(variant.frame_overrides_json ?? null)), overridesOf(parseJsonColumn(overridesJson))] as const] : []),
+  ])) return staleRecord(c);
+  if (numberMoved(read, "content_version", variant.content_version)) return staleRecord(c, { moved: true });
+
   // INT-F12a (owner: "saving without a change never changes a live page"): a
   // settings save that repeats every stored value writes nothing, bumps no
   // content_version and purges nothing.
@@ -5294,15 +5343,27 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   const armFields = ([["variant_label", variantLabel], ["traffic_allocation_bp", trafficBp]] as const).filter(([field]) => body[field] !== undefined);
   const armUpdate = armFields.map(([field]) => `${field} = CASE WHEN ${field} = ? OR status <> 'active'
          OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, `).join("");
-  const scalarUpdate = placement ? "" : `${armUpdate}funnel_design_id = ?, auction_id = ?,
-         lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
-         lander_hero_media_url = ?, lander_cta_json = ?, `;
-  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), designId, auctionId,
-    landerEnabled, landerHeadline, landerSub, landerBody, landerHeroUrl, landerCta];
+  // So too every other setting: [column, the value to store, as read above], only what this save sent.
+  const sentFields = ([["funnel_design_id", designId, variant.funnel_design_id], ["auction_id", auctionId, variant.auction_id],
+    ["lander_enabled", landerEnabled, variant.lander_enabled], ["lander_headline", landerHeadline, variant.lander_headline],
+    ["lander_subheadline", landerSub, variant.lander_subheadline], ["lander_body_json", landerBody, variant.lander_body_json],
+    ["lander_hero_media_url", landerHeroUrl, variant.lander_hero_media_url], ["lander_cta_json", landerCta, variant.lander_cta_json],
+  ] as const).filter(([field]) => body[field] !== undefined || (field === "lander_cta_json" && body["lander_popup"] !== undefined));
+  const scalarUpdate = placement ? "" : armUpdate + sentFields.map(([field]) => `${field} = ?, `).join("");
+  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), ...sentFields.map(([, value]) => value)];
+  // A field the window had read, and the button settings the pop-up switch is put into, must still stand as read above:
+  // else the save fails as a whole (no value = NOT NULL) and retryChangedPagePlan reads and compares again.
+  const heldFields: (readonly [field: string, stored: string | number | null])[] = sentFields
+    .filter(([field]) => read[field] !== undefined || (field === "lander_cta_json" && body["lander_popup"] !== undefined))
+    .map(([field, , stored]) => [field, stored] as const);
+  if (overridesProvided && read["frame_overrides_json"] !== undefined) heldFields.push(["frame_overrides_json", variant.frame_overrides_json ?? null]);
+  if (typeof read["content_version"] === "number") heldFields.push(["content_version", variant.content_version]);
+  const writeGuard = [...(checkedVersion === null ? [] : [versionGuard]), ...heldFields.map(([field]) => `${field} IS ?`)].join(" AND ");
+  versionArgs.push(...heldFields.map(([, stored]) => stored));
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      `UPDATE leadgen_funnel_variants SET ${scalarUpdate}content_version = ${checkedVersion === null
-           ? "content_version + 1" : `CASE WHEN ${versionGuard} THEN content_version + 1 END`}
+      `UPDATE leadgen_funnel_variants SET ${scalarUpdate}content_version = ${writeGuard === ""
+           ? "content_version + 1" : `CASE WHEN ${writeGuard} THEN content_version + 1 END`}
        WHERE id = ?`,
     ).bind(...scalarArgs, ...versionArgs, variant.id),
   ];
