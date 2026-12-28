@@ -232,7 +232,10 @@ export const inspectorLayoutScript = `(function () {
           item.inspChoiceName = label;
           if (!item.disabled || !item.title) item.title = label;
         } else if (!item.dataset.inspOption) return;
-        if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
+        if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) {
+          if (item.matches('button[data-insp-action]')) item.setAttribute('data-studio-caption', label);
+          item.lastChild.data = short;
+        }
       });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       if (form === 'joined' && list.some(function (item) {
