@@ -618,7 +618,7 @@ const fieldScript = String.raw`
     var info = own || shared;
     status.setAttribute('role', 'status');
     if (!info) { if (status.textContent !== 'Not set') status.textContent = 'Not set'; return; }
-    var text = (own ? 'Set' : 'Shared key') + p17KeySetStatus(info);
+    var text = 'Set' + p17KeySetStatus(info);
     var date = info.updated_at ? 'Updated ' + info.updated_at : '';
     var line = status.querySelector('summary');
     if (line && line.textContent === text && line.title === date) return;
