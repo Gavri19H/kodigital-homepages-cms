@@ -62,7 +62,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await browser?.close(); });
 
-async function open(width: number, scratch: boolean) {
+async function open(width: number, scratch: boolean, target?: Pattern) {
   const db = createDb(), bindings = Object.assign(env(db), { CACHE: memoryKv(), CLOUDFLARE_CF_FETCH_ENABLED: "false",
     LEADGEN_OFFER_TOKEN_KEY: crypto.randomUUID(), LEADGEN_CONFIG_SIGNING_KEY: crypto.randomUUID() });
   db.prepare("INSERT INTO media(filename,storage_key,mime_type) VALUES (?,?,'image/svg+xml')").run(tree, tree);
@@ -102,7 +102,9 @@ async function open(width: number, scratch: boolean) {
   await screen("Welcome", "Welcome to Oak", ...(scratch ? [] : [question("EmailInputQuestion", "email", "string", { label: "Email" })]));
   if (scratch) {
     await screen("Prize", "Your prize", { type: "Stack", question_id: "cover",
-      props: { dyn: { scratch: { cover: "accent", text: "Try", under_cover: "text" } } },
+      props: { dyn: { scratch: { cover: "accent", text: "Try", under_cover: "text",
+        // Plain is the absent default. Start it on Stripes so Save must change the stored cover.
+        ...(target === "Plain" ? { cover_pattern: "stripes" } : {}) } } },
       children: [{ type: "TextBlock", question_id: "gift", props: { role: "body", text: "You win" } }] });
   } else {
     const offer = await api("POST", "/dyn/l8/offers", {
@@ -555,16 +557,19 @@ for (const width of [390, 1280]) {
 
   describe.sequential("T80.2 Prize " + width, () => {
     async function prize(pattern: Pattern, scratch: boolean) {
-      const lab = await open(width, true);
+      const lab = await open(width, true, pattern);
       try {
         const p = lab.editor;
         await lab.edit("Prize");
         await selectPart(p, "cover", "Style");
-        await option(p, pattern).click();
+        const cover = p.locator('[data-insp-control="part-scratch/style/cover-pattern"]:visible');
+        const choice = cover.locator(`[data-insp-option="${pattern}"]:visible`);
+        expect(await choice.getAttribute("aria-pressed")).toBe("false");
+        await choice.click();
         await saveSection(lab);
         await lab.ready();
         await selectPart(p, "cover", "Style");
-        expect(await option(p, pattern).getAttribute("aria-pressed")).toBe("true");
+        expect(await choice.getAttribute("aria-pressed")).toBe("true");
         const {tab, preview} = await play(p);
         const visitor = await lab.visit();
         for (const view of [preview, visitor]) await checkCover(view, pattern);

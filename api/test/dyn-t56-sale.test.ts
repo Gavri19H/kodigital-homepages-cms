@@ -76,6 +76,10 @@ async function draftWithPixel(shop: Store): Promise<Draft> {
       const editor = browser.contexts().find(c => !previous.has(c))?.pages()[0];
       if (editor) {
         const question = editor.getByRole("dialog", {name:"Use Facebook pixel " + pixel + "?", exact:true});
+        await question.waitFor({ state: "visible" });
+        // T229.3 no longer consumes draft()'s once-only native accept.
+        // Disarm it before Use lets draft() install the connection listener.
+        await editor.removeAllListeners("dialog");
         await question.getByRole("button", {name:"Use", exact:true}).click();
         return;
       }

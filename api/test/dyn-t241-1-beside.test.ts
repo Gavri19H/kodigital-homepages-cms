@@ -272,11 +272,12 @@ async function readRegions(p: Page, regions: Region[], photo?: string, held: Hel
         const label = line(p.locator(r.root), "Used in 1 funnel");
         if (await label.count() === 1 && await label.evaluate((e: any) => {
           const s = e.ownerDocument.defaultView.getComputedStyle(e);
-          return e.matches("button[data-studio-usage]") && s.fontSize === "9.5px" && s.fontWeight === "700";
+          return e.matches("button[data-studio-usage]") && s.fontSize === "10.5px" && s.fontWeight === "600" && s.padding === "2px 8px";
         })) {
           take("Words", "menu entry of 4 words: Used in 1 funnel", "S0:USED-IN-LABEL-SIZE");
-          take("Look", "menu entry in 9.5px/700 instead of 11.5px/600: Used in 1 funnel", "S0:USED-IN-LABEL-SIZE");
-        }
+          take("Look", "menu entry in 10.5px/600 instead of 11.5px/600: Used in 1 funnel", "S0:USED-IN-LABEL-SIZE");
+          take("Look", "menu entry inside 2px 8px instead of 4px 7px: Used in 1 funnel", "T263");
+        } else all.push(issue("Look", "T263 usage label expected 10.5px/600 and 2px 8px", await label.allInnerTexts()));
       }
       all.push(...seen);
     }
@@ -427,7 +428,7 @@ async function breaks(p: Page, name: string, gap: number) {
   for (const [rule, what, change] of [
     ["Look", "pink button", 'e.style.setProperty("background-color","magenta","important");e.style.setProperty("font-size","29px","important")'],
     ["Words", "long label", 'const l=document.createElement("label");l.textContent="This is a very long label with far too many words";e.parentElement.append(l);window.__added=l'],
-    ["Controls", "range slider", 'const l=document.createElement("input");l.type="range";e.parentElement.append(l);window.__added=l'],
+    ["Controls", "range slider", 'const l=document.createElement("input");l.type="range";l.style.cssText="display:block!important;position:absolute;width:100px!important;height:20px!important";(e.closest("[data-test-panel]")||e.parentElement).append(l);window.__added=l'],
     ["Phone and computer", "button outside the window", 'e.style.setProperty("position","relative","important");e.style.setProperty("left","3000px","important")'],
   ] as const) {
     // This panel scrolls. Measure its specific bar against the column even when the tab is offscreen.
@@ -591,7 +592,7 @@ function designCases(width: number) {
           if (cut) out.push(issue("Minimal", "Save for all", cut));
         }
         if (!dialog) await mark(p);
-        const regions = dialog ? [{ root: "[data-insp-live-notice]" }] : [...canvasRegions, panelRegion];
+        const regions = dialog ? [{ root: 'dialog.studio-confirm[open][aria-label="Save for every funnel?"]' }] : [...canvasRegions, panelRegion];
         await toTop(p.locator(top));
         const findings = await readRegions(p, regions, studio + "-" + state, held);
         for (const finding of findings) {
@@ -657,7 +658,28 @@ function designCases(width: number) {
       const lost = await pressAndHear(p, saveButton(p), f.mine, line(p, "Save not confirmed. Try again."));
       await snap("lost");
       if (lost) out.push(issue("Words", "uncertain", lost));
+      // T336 first checks the server. A matching revision and name confirm
+      // this lost reply without sending a duplicate PATCH.
+      const count = a.asked.length;
+      const read = (method: string, path: string) => method === "GET" && f.mine("PATCH", path);
+      const checked = await pressAndHear(p, saveButton(p), read, line(p, "Saved."));
+      const stored = () => (s.db.prepare("SELECT section_name FROM leadgen_sections WHERE public_id=?").get(f.id) as Obj).section_name;
+      check(!checked && a.asked.length === count && stored() === "Later",
+        "read confirms Later without another write", { checked, requests: a.asked, name: stored() });
+
+      // Also require byte-for-byte replay when the read lacks its revision.
+      await rename(p, "Replay");
+      a.way = "lost";
+      const again = await pressAndHear(p, saveButton(p), f.mine, line(p, "Save not confirmed. Try again."));
+      check(!again && stored() === "Replay", "second answer lost after storage", { again, name: stored() });
       const pending = a.asked.at(-1)!;
+      await p.route(u => read("GET", u.pathname) && u.searchParams.get("look_view") === "1", async route => {
+        const u = new URL(route.request().url());
+        const response = await s.ask(u.pathname + u.search, { method: "GET", headers: route.request().headers() });
+        const headers = new Headers(response.headers);
+        headers.delete("etag");
+        await route.fulfill({ status: response.status, headers: Object.fromEntries(headers), body: await response.text() });
+      }, { times: 1 });
       const replayed = await pressAndHear(p, saveButton(p), f.mine, line(p, "Saved."));
       const retry = a.asked.at(-1)!;
       check(!replayed && retry !== pending && retry.match === pending.match && retry.body === pending.body,

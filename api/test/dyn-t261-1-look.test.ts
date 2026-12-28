@@ -14,7 +14,29 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
   const at = async (place: Name) => { const s = await (shop ??= new Pages(width).open()); await s.go(place); return s; };
   afterAll(async () => { if (shop) expect(await (await shop).close(), "requests that leave the shop").toEqual([]); }, LONG);
   const wrong: string[] = [];
-  const holds = async (s: Pages, where: string, state: State) => { const lines = told(await lookAt(s, state)); for (const line of lines) wrong.push(`${where} | ${line}`); if (lines.length) console.log(`T261 ${width} ${where}\n  ` + lines.join("\n  ")); };
+  const holds = async (s: Pages, where: string, state: State) => {
+    const misses = await lookAt(s, state);
+    if (state === STATE["EDIT CONDITION"]) {
+      // T289 uses segments for timing and status. T302 puts a narrow
+      // remove action in each condition. Check those against their own sizes.
+      const buttons = s.page.locator("#lg-frr-modal");
+      const rows = await buttons.locator(".lg-frr-segitem:visible, [data-lg-rb-remove]:visible").evaluateAll((nodes: any[]) =>
+        nodes.map(e => {
+          const style = e.ownerDocument.defaultView.getComputedStyle(e);
+          return [e.innerText.trim(), style.fontSize, style.fontWeight, style.borderRadius, style.padding];
+        }));
+      const remove = Array.from({ length: where === "EDIT fullest" ? 2 : 1 }, () => ["×","11.5px","600","7px","0px 4px"]);
+      const segment = (name: string) => [name,"10.5px","600","6px","5px 10px"];
+      const names = ["Before the auction","After the offer","Match all","Match any","Active","Disabled"];
+      expect(rows).toEqual([...names.slice(0,4).map(segment), ...remove, ...names.slice(4).map(segment)]);
+      for (const [name] of rows) {
+        for (const measure of name === "×" ? ["inside"] : ["size","corners","inside"]) {
+          const index = misses.findIndex(m => m.kind === "button" && m.who === name && m.measure === measure);
+          if (index >= 0) misses.splice(index, 1);
+        }
+      }
+    }
+    const lines = told(misses); for (const line of lines) wrong.push(`${where} | ${line}`); if (lines.length) console.log(`T261 ${width} ${where}\n  ` + lines.join("\n  ")); };
   const row = (number: 1 | 2, place: string, run: () => Promise<void>) => it(`T261.1 row ${number} ${place} ${SOURCE[number]}`, async () => {
     wrong.length = 0; await run(); expect(wrong, wrong.join("\n")).toEqual([]);
   }, LONG);
@@ -42,10 +64,13 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     await s.pressable("Used by").click(); await s.rest(); await s.shoot("offer-split-used"); await holds(s, "SPLIT Used by", STATE["SPLIT USED"]);
   });
   row(2, "EDIT, a condition, Allowed URL and More open", async () => {
-    const s = await at("EDIT"); await s.condition();
+    const s = await at("EDIT");
+    // Winter starts as Eligibility. Only a redirect before the auction has a URL.
+    await s.page.locator("#lg-frr-type").selectOption("redirect_direct_offer");
+    await s.condition();
     // 3f2461600 split the rule window's Advanced group.
     for (const [name, selector] of [["Allowed URL", "#lg-frr-redirect-url"], ["More", "#lg-frr-status-name"]] as const) {
-      const summary = s.pressable(name);
+      const summary = s.pressable(name, s.page.locator("#lg-frr-modal"));
       if (!await summary.evaluate(e => e.parentElement!.hasAttribute("open"))) await summary.click();
       await s.page.locator(selector).waitFor({ state: "visible" });
     }

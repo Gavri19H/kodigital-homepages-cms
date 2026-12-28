@@ -7,8 +7,10 @@ import { check, line, settle, toTop } from "./helpers/dyn-t252-pieces";
 import { UNREAD, isRead, overFaults, press, readOver, startTrial, toEnd, toStatus, type Trial } from "./helpers/dyn-t260";
 import { BLOCK_WHOLE, CHECK, LANDER, NOTHING, NO_PAGE, REFUSED, SHARED, answer, oldRead, refuseOnce, setState, ways, type Line, type Problem, type State } from "./helpers/dyn-t272-kinds";
 import {
-  FIX_FAULTS, GONE_FAULTS, LIST_FAULTS, STATUS_FAULTS, design, gone, isOpen, listFaults, passed, planted, say, standIn, takeOut, view, type Fault, type Finding, type View, type WantList,
+  FIX_FAULTS, GONE_FAULTS, LIST_FAULTS, STATUS_FAULTS, isOpen, passed, say, takeOut, type Fault, type Finding, type View, type WantList,
 } from "./helpers/dyn-t272";
+
+import { design, gone, listFaults, planted, standIn, view } from "./helpers/dyn-t272-launch";
 
 const PANEL = '[data-panel="activation"]:visible', ERRORS = "Blocked · 3 errors";
 const alone = (no: number, level: Line["level"], text: string, fix = ""): Line => ({ no, level, text, fix, offer: "" });
@@ -32,9 +34,9 @@ async function step(t: Trial, name: string, judge: (v: View) => string[] | Promi
   say(t.place, t.width, name, v, over, sent.map(s => `${s.method} …${s.path.slice(-18)} -> ${s.status}`).join("; "), west(t), bad); t.faults.push(...bad.map(x => `${name}: ${x}`)); return v;
 }
 const pressCheck = async (t: Trial) => {
-  const b = t.r.page.locator("button, a, summary, [role=button]").filter({ visible: true, hasText: /^\s*Open check/ }).first();
-  if (!await b.count()) { t.faults.push("no Open check › to press"); return; }
-  await b.click({ timeout: 3000 }).catch(e => { t.faults.push("Open check › could not be pressed: " + String(e).split("\n")[0]); }); await t.r.page.waitForTimeout(300); await settle(t.r.page);
+  const b = t.r.page.locator("button, a, summary, [role=button]").filter({ visible: true, hasText: /^\s*(?:Open check ›|Close check)\s*$/ }).first();
+  if (!await b.count()) { t.faults.push("no Check toggle to press"); return; }
+  await b.click({ timeout: 3000 }).catch(e => { t.faults.push("Check toggle could not be pressed: " + String(e).split("\n")[0]); }); await t.r.page.waitForTimeout(300); await settle(t.r.page);
 };
 /** Presses the row of a fold by its words. */
 async function pressFold(t: Trial, text: string): Promise<void> {

@@ -2,7 +2,7 @@
 // each check. One case per screen and width: it sets up a funnel of its own, opens the screen, takes its picture and measures all rules there.
 import { describe, expect, it } from "vitest";
 import type { Page } from "playwright";
-import { judge } from "./helpers/dyn-data-design";
+import { judge as cms } from "./helpers/cms-design";
 import { breakIt, labels, noteBreak, twice, type Region } from "./helpers/cms-design";
 import { EDITOR } from "./helpers/t02-nothing-lost";
 import { inPlace, js, keep, look, openStart, refusedSettings, shoot, until, W60, type Arrow, type Place, type Setup } from "./helpers/dyn-t227-page";
@@ -20,6 +20,28 @@ async function plus(p: Page) { await p.locator("[data-l11-add]").filter({ visibl
 /** A person's own names and the ordered arrows (#6B7688, read on their own in the loop) aren't judged. */
 const marks = (p: Page) => js(p, `(() => { document.querySelectorAll("[data-t227-name]").forEach(e => e.removeAttribute("data-t227-name")); for (const e of document.querySelectorAll('${PANEL} *')) if (e.children.length === 0 && (/^(Spring|Pine|Fern|Moss|Adler|Loom|Oak|Post|Rose|Shop|Start|Red|Blue|W{60})$/.test(e.textContent.trim()) || /^[\\u25B8\\u25BE]$/.test(e.textContent.trim()))) e.setAttribute("data-t227-name", ""); })()`);
 const arrowCry = (f: { rule: string; says: string }) => f.rule === "Look" && /6B7688|107, 118, 136/i.test(f.says);
+// T229 puts Data navigation in the panel's own header. Here the panel is
+// already the root, so looking for a second panel inside it misses both tabs.
+async function judge(p: Page, region: Region) {
+  const findings = await cms(p, region);
+  if (region.root !== PANEL) return findings;
+  const tabs = await p.locator(PANEL).locator("[data-insp-host] > .builder-head > .lg-insp-screens > [data-insp-screen]:visible")
+    .evaluateAll(items => items.map((item: any) => ({
+      id: item.getAttribute("data-insp-screen"), name: item.textContent.trim(),
+      radius: item.ownerDocument.defaultView.getComputedStyle(item).borderTopLeftRadius,
+      active: item.getAttribute("aria-pressed"),
+    })));
+  if (tabs.map(t => t.id).join("|") !== "scr-connections|scr-event-plan" ||
+      tabs.map(t => t.name).join("|") !== "Funnel connections|Event plan" ||
+      tabs.some(t => t.radius !== "999px") || tabs.filter(t => t.active === "true").length !== 1) {
+    findings.push({ rule: "Controls", says: "Data navigation: " + JSON.stringify(tabs) });
+  } else {
+    const pair = findings.findIndex(f => f.rule === "Controls" &&
+      f.says === "round loose choices instead of a bar: Funnel connections, Event plan");
+    if (pair >= 0) findings.splice(pair, 1);
+  }
+  return findings;
+}
 async function measure(p: Page, region: Region): Promise<string[]> {
   // The shared check takes the arrow at the end of a row for the start of the column State; State's own edge is read in the loop.
   const arrows = await js<(Arrow | null)[]>(p, `T227.arrows("connections")`), ofArrow = (says: string) => { const at = /^head STATE at [\d.]+, column at ([\d.]+)/i.exec(says); return !!at && arrows.some(a => a && Math.abs(a.left - Number(at[1])) <= 1); };

@@ -1,10 +1,11 @@
 // T72. Real editor and visitor routers over the same local store. No answer on
 // the measured screen is pressed. Geometry is in the inner document's CSS px.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sectionControl } from "./dyn-section-control";
 import { png } from "./helpers/media-browser";
 import { EDITOR, editSection, yesNo } from "./helpers/t39-stage";
 import {
-  THEME, WIDTHS, canvas, closePreview, editor, go, go_on, openStage, option,
+  THEME, WIDTHS, canvas, closePreview, editor, go, go_on, openStage,
   pick, preview, stored, tab, tapNext, text, unfold, visitor,
   type Frame, type Locator, type Obj, type Stage, type Tab,
 } from "./helpers/t41-stage";
@@ -27,8 +28,19 @@ const question = (a: Scene): Obj => stored(s, a.section).components.find((q: Obj
   q.type === (a.part === PIC ? "ImageCardAnswerGrid" : "TwoButtonYesNo"));
 const theme = async (a: Scene) => (await s.send("GET", "/themes/" + a.theme)).item;
 const control = (id: string) => p.locator(`[data-insp-control="${id}"]:visible`).first();
-const selected = (id: string) => control(id).locator('[data-insp-option][aria-pressed="true"]')
-  .evaluateAll((buttons: any[]) => buttons.map(b => b.getAttribute("data-insp-option")));
+// T115 folds secondary controls and mirrors long groups as a select.
+async function selected(id: string) {
+  await unfold(p, id);
+  const list = control(id).locator("select[data-insp-list]:visible");
+  if (await list.count()) return list.evaluate((e: any) => Array.from(e.selectedOptions, (o: any) => o.label));
+  return control(id).locator('[data-insp-option][aria-pressed="true"]:visible')
+    .evaluateAll((buttons: any[]) => buttons.map(b => b.getAttribute("data-insp-option")));
+}
+async function option(page: Tab, id: string, name: string) {
+  await unfold(page, id);
+  await sectionControl(control(id), name);
+  await page.waitForTimeout(200);
+}
 async function fill(field: Locator, value: string) {
   // The list of answers can be drawn again by the press into the box: type like an operator, and look.
   await field.click();
@@ -139,7 +151,9 @@ async function fresh(a: Scene) {
     await option(p, PIC + "/style/answers-per-row", "2");
     await option(p, PIC + "/style/tile-size", "Fill the row");
     expect(await selected(PIC + "/style/look")).toEqual(["Photo with label bar"]);
-    await option(p, PIC + "/style/look", "Photo with label bar");
+    const look = PIC + "/style/look";
+    // Plain tile is the list's equivalent of pressing the selected tile again.
+    await option(p, look, await control(look).locator("select[data-insp-list]").isVisible() ? "Plain tile" : "Photo with label bar");
     await option(p, PIC + "/style/picture-shape", "Square");
     await option(p, PIC + "/style/label-style", "Pill");
   } else await option(p, YN + "/style/order", "No first");

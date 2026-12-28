@@ -75,11 +75,19 @@ const plan = (s: Stage, variant: string) => {
 };
 type Ask = { list:List; at:number; status:number; body:string; delivered:boolean };
 type Answer = "real" | "fail" | "hold first templates";
-async function visit(width: number, answer: Answer = "real") {
+async function visit(width: number, answer: Answer = "real", designBoard = false) {
   const s = await openStage({runtimeAssets:true, seedOffers:false, hasTouch:width===390, usVisitor:true});
   const close = async () => { try { await s.close(); } finally { s.db.close(); } };
   try {
     const cover = await seed(s);
+    // T223 leaves an unassigned template blank. Only the second funnel is
+    // seeded with the default. Give both columns a real name to measure.
+    if (designBoard) {
+      const result = s.db.prepare(`UPDATE leadgen_funnels SET frame_template_id =
+        (SELECT frame_template_id FROM leadgen_funnels WHERE public_id = ?)
+        WHERE id = (SELECT funnel_id FROM leadgen_funnel_variants WHERE public_id = ?)`).run(cover.funnel, cover.east);
+      same(result.changes, 1, "set-up: East's template");
+    }
     const p = await s.open(width, width===390 ? 844 : 900);
     p.setDefaultTimeout(5000);
     p.setDefaultNavigationTimeout(10000);
@@ -276,6 +284,7 @@ async function assignmentDesign(menu: Locator, funnel: string): Promise<Finding[
   }
   if (all.length===2 && (Math.abs(all[0]!.right-all[1]!.right)>1 || Math.abs(all[1]!.y-all[0]!.bottom-8)>0.5))
     say("Phone and computer","right aligned in successive rows with 8 px between",all);
+  if (funnel==="East" && JSON.stringify(names)!==JSON.stringify(["Default theme","Centered card"])) say("Words","assignments after a save",names);
   if (funnel==="West" && JSON.stringify(names)!==JSON.stringify(NAMES)) say("Words","assignments after a save",names);
   return out;
 }
@@ -390,7 +399,7 @@ function design(width: number) {
     let v: Visit;
     const hand: Hand = width===390 ? "touch" : "mouse";
     beforeAll(async () => {
-      v = await visit(width);
+      v = await visit(width, "real", true);
       await named(v.p,NAMES);
       await addPage(v,hand);
       await v.p.mouse.move(0,0);

@@ -3,8 +3,9 @@ import { noteBreak, type Finding } from "./cms-design";
 import { print, saveButton, settle } from "./dyn-t244-offer";
 import { lineCount, middle, notWhole, shot, still } from "./dyn-t258-new-offer";
 import { fresher, rename, tellOld } from "./dyn-t270d";
-import type { Lead } from "./dyn-t270";
-import { BOX, clickInput, press, q, showClick, standRight, stopFaults, tell, typeIn } from "./dyn-t277";
+import { BOX as PRICE_BOX } from "./dyn-t265-lead";
+import { cardBox, CLICK, PRICE, showCard, state, stored, write, type Trial, type Lead } from "./dyn-t270";
+import { boxFaults, reload, savedFaults, widthFaults, widthOf, BOX, clickInput, press, q, showClick, standRight, stopFaults, tell, typeIn } from "./dyn-t277";
 
 // T277, the design of a refused Fixed value per click (DESIGN.md) on the page of a stored lead offer, tab Partner.
 // Red is only what is new after the refusal; what was wrong before it is printed as OLD.
@@ -137,7 +138,16 @@ async function measure(c: Part, said: string, was: Shape): Promise<Finding[]> {
 }
 
 // ---- planted faults: everything put in is taken out again by OUT
-const IN = `const by=n=>document.querySelector('[data-t277='+n+']'), box=by('box'), save=by('save'), undo=window.__t277dUndo=[];
+// T312 restores the live status on mutation. Substitute an identical
+// element with the bad prefix, then put the untouched live node back.
+const PREFIX = `const prefixRefusal=e=>{
+  const copy=e.cloneNode(true);
+  copy.textContent='Could not save: '+e.textContent;
+  e.replaceWith(copy);
+  undo.push(()=>copy.replaceWith(e));
+};`;
+const IN = `${PREFIX}
+const by=n=>document.querySelector('[data-t277='+n+']'), box=by('box'), save=by('save'), undo=window.__t277dUndo=[];
   const hard=(e,k,v)=>{const s=e.getAttribute('style'); undo.push(()=>s===null?e.removeAttribute('style'):e.setAttribute('style',s)); e.style.setProperty(k,v,'important');};
   const all=(e,o)=>{for (const k in o) hard(e,k,o[k]);}, reword=(e,t)=>{const old=[...e.childNodes]; undo.push(()=>e.replaceChildren(...old)); e.replaceChildren(t);};
   const down=(e,px)=>all(e,{display:'block',transform:'translateY('+px+'px)'}), top=e=>{const r=document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().top;};`;
@@ -148,7 +158,7 @@ const FAULTS: [rule: string, what: string, says: RegExp, put: string][] = [
   ["Layout", "the unit 60 px lower", /no unit stands beside the box|the unit beside the box moved/, "down(by('unit'),60)"],
   ["Layout", "the line at SAVE over SAVE's row (at 1280: 60 px under it)", /no row of its own|px under it/, "const e=by('atsave'), s=save.getBoundingClientRect(); down(e, innerWidth<900 ? s.top-top(e) : s.bottom+60-top(e))"],
   ["One place", "a second Fixed value per click", /stands there 2 times/, "const e=document.createElement('div'); e.textContent='Fixed value'; let g=by('caption'); while (!g.contains(box)) g=g.parentElement; g.after(e); undo.push(()=>e.remove())"],
-  ["Words", "Could not save at SAVE", /could not save/i, "const e=by('atsave'); reword(e,'Could not save: '+e.textContent)"],
+  ["Words", "Could not save at SAVE", /could not save/i, "const e=by('atsave'); prefixRefusal(e)"],
   ["Controls", "the box as a slider", /is INPUT range/, "const t=box.type, v=box.value; undo.push(()=>{box.type=t; box.value=v}); box.type='range'"],
   ["Look", "the line under the box in magenta", /under the box in rgb\(255, 0, 255\)/, "hard(by('under'),'color','#ff00ff')"],
   ["Look", "the line under the box on a pink ground", /under the box has a ground/, "hard(by('under'),'background','#ffe0e0')"],
@@ -217,4 +227,75 @@ export async function refusedClick(l: Lead, name: string, typed: string, said: s
   if (!seen.under || !seen.atSave) { print(`T277 | planted | ${l.width} | on lines of the test's own`); await standRight(l, typed, said); }
   findings.push(...await planted(c, said, was, screen));
   return findings;
+}
+
+const ROW_IN = `const by=n=>document.querySelector('[data-t270='+n+']'), box=by('box'), undo=window.__t277undo=[];
+  const hard=(e,k,v)=>{const s=e.getAttribute('style'); undo.push(()=>s===null?e.removeAttribute('style'):e.setAttribute('style',s)); e.style.setProperty(k,v,'important');};
+  ${PREFIX}
+  const quiet=()=>{const hush=e=>e.stopImmediatePropagation(), kinds=['blur','focusout','focus','focusin','change','toggle']; for (const k of kinds) window.addEventListener(k,hush,true);
+    undo.push(()=>{for (const k of kinds) window.removeEventListener(k,hush,true)}); undo.push(()=>box.focus({preventScroll:true}));};
+  const button=()=>[...document.querySelectorAll('button[data-insp-host-save]')].find(e=>e.checkVisibility());`;
+const ROW_OUT = "(async () => { for (const back of window.__t277undo.reverse()) { back(); await new Promise(done => setTimeout(done, 30)); } window.__t277undo = []; })()";
+const STOPS = (said: string): [what: string, words: RegExp, put: string][] => [
+  ["the line under the box gone", /no line under the box/, "hard(by('under'),'display','none')"],
+  ["the line at SAVE gone", /no line at SAVE/, "hard(by('save'),'display','none')"],
+  ["“Could not save: ” before the line at SAVE", /Could not save/, `prefixRefusal(by('save'))`],
+  ["the focus elsewhere", /no focus/, "quiet(); box.blur()"],
+  ["SAVE closed though the value is refused", /SAVE is closed/, "const b=button(); undo.push(()=>{b.disabled=false}); b.disabled=true"],
+  ["the fold closed", /not in sight/, "quiet(); const d=box.closest('details'); if (d) { undo.push(()=>{d.open=true}); d.open=false; } else hard(box.parentElement,'display','none')"],
+  ["the refusal of Fixed price (bid) under the box too", /another refusal stands there too/, `const e=by('under').cloneNode(true); e.removeAttribute('data-t270'); e.textContent='${PRICE_BOX}: enter a price like 1299.00.'; by('under').after(e); undo.push(()=>e.remove())`],
+];
+/** Each fault must be seen by the very judges of the rows; what they did not see comes back. t = a press of `typed` that should have stopped. */
+export async function plantedFaults(l: Lead, t: Trial, said: string): Promise<string[]> {
+  const { page } = l, bad: string[] = [], own = stopFaults(t, said).length > 0;
+  if (own) await standRight(l, t.typed, said);
+  await clickInput(page).evaluate((e: any) => e.setAttribute("data-t277-mine", ""));
+  const at = page.locator("[data-t277-mine]"), before = await stored(l), text = () => page.locator("body").innerText();
+  const now = async (count = l.sent.length) => stopFaults(await state(l, t.typed, said, count, before, at), said);
+  const seen = (what: string, words: RegExp, all: string[]) => {
+    const hit = all.find(one => words.test(one));
+    print(`T277 | planted | ${l.width} | ${what} | ${hit ? "red: " + hit.slice(0, 200) : "NOT NOTICED: " + q(all)}`);
+    if (!hit) bad.push(`not noticed: ${what}; the judge said ${q(all)}`);
+  };
+  const clean = await now(), words = await text();
+  print(`T277 | planted | ${l.width} | on ${own ? "lines of the test's own" : "the page's own lines"} | ${clean.length ? q(clean) : "clean"}`);
+  if (clean.length) return ["SET-UP: nothing clean to plant in: " + q(clean)];
+  for (const [what, hit, code] of STOPS(said)) {
+    await page.evaluate(`(() => { ${ROW_IN} ${code}; })()`);
+    seen(what, hit, await now());
+    await page.evaluate(ROW_OUT);
+    await middle(at);
+    const back = await now();
+    if (back.length || await text() !== words) return [...bad, `SET-UP: the planted fault “${what}” was not taken out: ${q(back)}`];
+  }
+  const count = l.sent.length;
+  await write(l, { clickout_meta_value: CLICK + 1 });
+  const wrote = await now(count);
+  seen("a request although it stopped", /1 requests instead of none/, wrote);
+  seen("another value stored although it stopped", /Fixed value per click 8.5 instead of/, wrote);
+  // The judge of a right SAVE; a dot is taken by every version.
+  await reload(l, CLICK + 1);
+  await typeIn(page, clickInput(page), "29.99");
+  const first = l.sent.length, good = await press(l, clickInput(page), "29.99", ""), wrong = savedFaults(good, PRICE, 29.99);
+  if (wrong.length) return [...bad, "SET-UP: 29.99 is not stored: " + q(wrong)];
+  seen("an emptied value still stored", /29.99 instead of none/, savedFaults(good, PRICE, null));
+  await write(l, { clickout_meta_value: 2999 });
+  seen("a wrong amount stored, 100 times too much", /per click 2999 instead of 29.99/, savedFaults(await state(l, "29.99", "", first, good.before, clickInput(page)), PRICE, 29.99));
+  await reload(l, 2999);
+  seen("another amount in the box", /shows "2999" instead of 29.99/, await boxFaults(l, 29.99));
+  await typeIn(page, clickInput(page), "19.99");
+  // T327 retries stale writes. Plant the extra request after the real
+  // Save so the fixture cannot change the revision under that Save.
+  const start = l.sent.length;
+  const one = await press(l, clickInput(page), "19.99", "");
+  if (one.requests !== 1) return [...bad, "SET-UP: expected one Save before planting, saw " + one.requests];
+  await write(l, { static_bid_value: PRICE });
+  const two = await state(l, "19.99", "", start, one.before, clickInput(page));
+  seen("a second request", /2 requests instead of one/, savedFaults(two, PRICE, 19.99));
+  await showCard(l);
+  const wide = await widthOf(cardBox(page));
+  await cardBox(page).evaluate((e: any) => { e.style.setProperty("min-width", "0", "important"); e.style.setProperty("width", "60px", "important"); e.style.setProperty("flex", "none", "important"); });
+  await still(cardBox(page));
+  seen("Fixed price (bid) narrower", /px wide beside its red line/, widthFaults(wide, await widthOf(cardBox(page))));
+  return bad;
 }
