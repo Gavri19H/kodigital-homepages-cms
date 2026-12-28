@@ -6111,6 +6111,11 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         throw new Error('The selected funnel changed. Review your changes and save again.');
       }
     }
+    // Templates > Layout has settings the inspector stores (Progress > Width): refused or unsure is said as for all others.
+    function layoutSaid(failure) {
+      if (['frame', 'quote-area:progress'].indexOf(failure.owner) === -1 || !failure.status || failure.status === 412) return failure.message;
+      return failure.status < 500 ? REFUSED : UNSURE;
+    }
     function saveOwners(skip) {
       if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
       return inspector.saveOwners({ except: skip, press: press }).then(function (report) {
@@ -6127,7 +6132,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           }
           return true;
         });
-        if (errors.length) throw new Error(errors.map(function (failure) { return inspector.lookRefused && inspector.lookRefused(failure) ? 'Not saved. Try again.' : failure.message; }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
+        if (errors.length) throw new Error(errors.map(function (failure) { return inspector.lookRefused && inspector.lookRefused(failure) ? 'Not saved. Try again.' : layoutSaid(failure); }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
         if (themeConflict || (report.saved || []).some(function (owner) { return owner === 'theme' || owner === 'funnel-theme'; })) renewFrame = true;
         checkTarget();
       });
