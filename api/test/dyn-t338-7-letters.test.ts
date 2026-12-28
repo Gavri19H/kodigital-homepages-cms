@@ -1,7 +1,7 @@
 // T338, test D: what no live page may lose by a letter. A Headline or Subheadline without an own width, and a Text, are drawn as on the
 // start version: the markup with its style attributes and every computed style that decides the place are compared as text, not within a pixel.
 import { toTop } from "./helpers/dyn-t247-pieces";
-import { body, openWith, register, show, stands, STORED, WIDTHS, type Job, type Placed } from "./helpers/dyn-t338-row";
+import { body, openWith, register, show, stands, standsStill, STORED, WIDTHS, type Job, type Placed } from "./helpers/dyn-t338-row";
 import { MARKUP, PLACED } from "./helpers/dyn-t338-letters";
 import type { Obj } from "./helpers/dyn-t226-page";
 
@@ -29,7 +29,8 @@ async function letters(r: Placed, width: number): Promise<{ markup: string; plac
       return `[${n(b.x)},${n(b.y - outer.y)} ${n(b.width)}x${n(b.height)}] ` + styles.map((s: string) => `${s}:${c.getPropertyValue(s)}`).join(";"); };
     return { markup: [...chain.slice(1).reverse().map(tag), self.outerHTML].join("\n"), placed: chain.reverse().map(place).join("\n") };
   }, { own, styles: STYLES });
-  // The last drawing: the same twice in a row.
+  // The last drawing: it stands still, and reads the same twice in a row.
+  await standsStill(page);
   let last = await read();
   for (let i = 0; i < 12; i++) { await page.waitForTimeout(200); const now = await read(); if (JSON.stringify(now) === JSON.stringify(last)) break; last = now; }
   return { markup: last.markup.replaceAll(r.f.q, "THE-PART").replace(MADE_UP, "$1_MADE-UP-ID"), placed: last.placed };
