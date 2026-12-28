@@ -251,7 +251,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
         <h1 id="l8-offer-title">New product offer</h1>
         <button type="submit" class="btn btn-primary">Save offer</button>
       </div>
-      <span id="l8-offer-status" role="status"></span` : ""}>
+      <div class="l8-status"><span id="l8-offer-status" role="status"></span></div` : ""}>
       <div class="card l8-grid">
         ${input("Offer name", "offer_name", doc.name)}
         ${radios("Provider", "provider", providers, doc.provider)}
