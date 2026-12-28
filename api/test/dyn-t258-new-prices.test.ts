@@ -3,6 +3,7 @@ import { check, judgeAll, keepBreaks, least, like, LONG, most, print, twoDecimal
 import {
   addProduct, box, fresh, holdPost, look, madeFaults, measure, NAMES, openWorld, planted, press, RULES, save, stopFaults, tell, whole, type Name, type World,
 } from "./helpers/dyn-t258-new-offer";
+import { setFold } from "./helpers/dyn-t282";
 
 // T258: a new product offer is stored with the prices that were typed, or Save offer stops at the box (S0:PRICE-COMMA-NEW).
 const REFUSED: [typed: string, said: (box: string) => string][] = [
@@ -64,14 +65,17 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     }
     // Afresh when an offer was made; the other box is Cache seconds, at most 3600.
     if (await box(page, name, 1).count()) await typeIn(page, box(page, name, 1), "9.99");
+    await setFold(page, "Value forecast", true); // T282: it stands in a closed fold
     await typeIn(page, box(page, "Cache seconds"), "99999");
     const count = world.sent.length;
     await save(page).click();
     const bubbles = () => page.evaluate("window.__t258.filter(([n]) => n === 'cache_seconds').length") as Promise<number>;
-    for (const end = Date.now() + 3000; !await bubbles() && world.sent.length === count && Date.now() < end;) await page.waitForTimeout(40);
+    // T282: the browser's bubble, or the box's own red line with nothing sent.
+    const ownLine = async () => world.sent.length === count && (await look(box(page, "Cache seconds"), "")).red.some(words => !/price/i.test(words));
+    for (const end = Date.now() + 3000; !await bubbles() && !await ownLine() && world.sent.length === count && Date.now() < end;) await page.waitForTimeout(40);
     await page.waitForTimeout(400);
     const red = (await look(box(page, name), "")).red.filter(words => /price:/i.test(words));
-    findings.push(tell(world, "row 2 other box", "Cache seconds", "99999", [...await bubbles() ? [] : ["SET-UP: Cache seconds did not stop the press"], ...red.length ? [`red words are left: ${JSON.stringify(red)}`] : []]));
+    findings.push(tell(world, "row 2 other box", "Cache seconds", "99999", [...await bubbles() || await ownLine() ? [] : ["SET-UP: Cache seconds did not stop the press"], ...red.length ? [`red words are left: ${JSON.stringify(red)}`] : []]));
     judgeAll(findings);
   }, LONG);
 
