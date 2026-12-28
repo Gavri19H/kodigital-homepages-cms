@@ -17,7 +17,7 @@ it("T317.1 Columns ‘Space between parts’", async () => { expect(await table(
 it("T317.1 Columns ‘Columns appear’", async () => { expect(await table([appear("Columns", "Columns appear", COLUMNS, TWO)])).toEqual([]); }, T);
 it("T317.1 Columns ‘Sit on a corner of the part above’", async () => { expect(await table([corner("Columns", COLUMNS)])).toEqual([]); }, T);
 it("T317.1 Grid ‘Columns on phones’", async () => { expect(await table([grid("Columns on phones", {}, "2", ["3", "1"], count(w => w < 768), "props.columnsMobile")])).toEqual([]); }, T);
-it("T317.1 Grid ‘Columns on tablets’", async () => { expect(await table([grid("Columns on tablets", { columnsDesktop: 4 }, "3", ["1", "2", "4"], count(w => w >= 768 && w < 1024), "props.columnsTablet",
+it("T317.1 Grid ‘Columns on tablets’", async () => { expect(await table([grid("Columns on tablets", { columnsDesktop: 4 }, "3", ["1", "2", "4"], count(w => w >= 481 && w < 1024), "props.dyn.tablet_columns",
   { widths: [390, 820, 1280], canvas: "the canvas has a phone and a desktop, no tablet", rest: (word, page, w) => w !== 820 || word === String(columns(page)) ? "" : `the panel says ‘${word}’, the page draws ${columns(page)}` })])).toEqual([]); }, T);
 it("T317.1 Grid ‘Columns on desktop’", async () => { expect(await table([grid("Columns on desktop", {}, "4", ["2", "5", "3"], count(w => w >= 1024), "props.columnsDesktop")])).toEqual([]); }, T);
 it("T317.1 Grid ‘Space between tiles’", async () => { expect(await table([gap("Grid", "Space between tiles", GRID, SIX, ["props.gap"])])).toEqual([]); }, T);
