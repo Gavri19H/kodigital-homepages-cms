@@ -32,8 +32,8 @@ export type Way = "right" | "refused" | "lost" | "dropped" | "held";
 /** Writes to the rules: "lost" = stored, no answer; "dropped" = never arrived, no answer; "held" = stored, the answer waits for release(). */
 export async function wire(w: World, p: Tab) {
   const it = { way: "right" as Way, status: 422, top: "" as "" | "server" | "browser", failed: [] as string[], gets: [] as string[], waiting: [] as (() => void)[], release: () => { for (const go of it.waiting.splice(0)) go(); } };
-  await p.route(u => u.origin === EDITOR && u.pathname.startsWith("/api/"), async route => {
-    const r = route.request(), u = new URL(r.url()), path = u.pathname + u.search;
+  await p.route(u => u.origin === EDITOR, async route => {
+    const r = route.request(), u = new URL(r.url()), path = u.pathname + u.search; if (!u.pathname.startsWith("/api/") && !/^(fetch|xhr)$/.test(r.resourceType())) return route.fallback();
     if (r.method() === "GET") {
       if (/\/rules$/.test(u.pathname)) return route.fallback();
       const reply = await w.s.ask(path, { method: "GET", headers: await r.allHeaders() }), body = await reply.text(), links = carriesLinks(u.pathname, body);
@@ -59,7 +59,8 @@ export type Wire = Awaited<ReturnType<typeof wire>>;
 /** B: a version of its own rule, bound to a second auction. A: no split, the rules of dyn-t249. */
 export async function second(w: World) {
   const { s } = w, a = s.db.prepare("SELECT v.public_id AS v, f.public_id AS f FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE r.public_id = ?").get(w.winter) as { v: string; f: string };
-  await s.send("POST", `/funnels/${a.f}/variants`, {});
+  const state = (to: string) => s.db.prepare("UPDATE leadgen_funnel_variants SET status = ? WHERE public_id = ?").run(to, a.v), was = (s.db.prepare("SELECT status FROM leadgen_funnel_variants WHERE public_id = ?").get(a.v) as { status: string }).status;
+  state("archived"); try { await s.send("POST", `/funnels/${a.f}/variants`, {}); } finally { state(was); } // the CMS makes a second one only for a test of versions
   const b = (s.db.prepare("SELECT v.public_id AS v FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? AND v.public_id <> ? ORDER BY v.id DESC").get(a.f, a.v) as { v: string }).v;
   const auction = String((await s.send("POST", "/auctions", { auction_name: EVENING, quote_id: s.rowId("leadgen_quotes", w.quote), status: "active" })).public_id);
   s.db.prepare("UPDATE leadgen_funnel_variants SET auction_id = ? WHERE public_id = ?").run(s.rowId("leadgen_auctions", auction), b);
@@ -67,13 +68,17 @@ export async function second(w: World) {
   await s.send("POST", `/variants/${b}/rules`, { rule_name: ONLY, rule_type: "eligibility", priority: 1, status: "active", match_mode: "all", conditions_json: { groups: [] } });
   return { a: a.v, b, auction };
 }
+const versionOf = (w: World) => (w.s.db.prepare("SELECT v.public_id AS v FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id WHERE r.public_id IN (?, ?)").get(w.winter, w.renters) as { v: string }).v; // one of them may be deleted by now
+export const addWinter = (w: World) => w.s.send("POST", `/variants/${versionOf(w)}/rules`, { rule_name: "Winter", rule_type: "eligibility", priority: 1, status: "active", match_mode: "all", conditions_json: { groups: [] } });
 export async function page(w: World, width: number) {
   let net!: Wire; const h = await here(w, width, async p => { net = await wire(w, p); }), { p } = h;
   p.on("requestfailed", r => { const path = new URL(r.url()).pathname; for (const e of h.log) if (!e.status && e.path === path && e.method === r.method()) e.status = -1; });
   const visit = async (more = "") => { await p.goto(`${EDITOR}/admin/leadgen/auction/${w.auction}/edit?tab=rules&screen=scr-funnel-offer-rules${more}`); await p.locator("#lg-frr-quote").filter({ visible: true }).waitFor(); await rest(h, 4000); };
   const choose = async (what: "quote" | "funnel" | "variant", option: string | { label: string }) => { await p.locator("#lg-frr-" + what).selectOption(option); await rest(h, 4000); };
   const byHand = async (label = "A") => { await visit(); await choose("quote", w.quote); await choose("funnel", { label: "Fresh start" }); await choose("variant", { label }); };
-  return { h, p, net, visit, choose, byHand };
+  /** A picked by the link that names it. */
+  const quick = async () => { await visit(`&quote=${w.quote}&version=${versionOf(w)}`); check(await until(p, () => p.locator("[data-frr-row]").filter({ visible: true }).count(), n => n > 0, 4000), "SET-UP: the rules of A by its link", await p.locator("#lg-frr-variant").inputValue()); };
+  return { h, p, net, visit, choose, byHand, quick };
 }
 export type Open = Awaited<ReturnType<typeof page>>;
 export async function shot(p: Page, name: string) { await p.mouse.move(2, 2); await settle(p); await picture(p, name); }

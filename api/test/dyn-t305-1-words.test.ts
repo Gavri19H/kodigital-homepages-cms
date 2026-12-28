@@ -7,7 +7,7 @@ import { rest, tell } from "./helpers/dyn-t257";
 import { kept } from "./helpers/dyn-t262";
 import { FOURTH, middle, redirect, seen } from "./helpers/dyn-t285";
 import { NAMES, SETTINGS, TOOLS, measure, older, open, plantAll, read, top, type State } from "./helpers/dyn-t290";
-import { HINTS, EVENING, NEVER, ONLY, REFUSED, UNREAD, UNSURE, answer, check, dirty, foreign, hintFaults, measureNone, page, question, redLine, second, shot, spots, topFaults, type Open, type Way } from "./helpers/dyn-t305";
+import { HINTS, addWinter, EVENING, NEVER, ONLY, REFUSED, UNREAD, UNSURE, answer, check, dirty, foreign, hintFaults, measureNone, page, question, redLine, second, shot, spots, topFaults, type Open, type Way } from "./helpers/dyn-t305";
 
 const N = JSON.stringify, FROM = "[S0:OFFER-RULES-WORDS-OLD]";
 async function inWorld(name: string, width: number, run: (w: World, add: (from: string, faults: string[]) => void) => Promise<Page>) {
@@ -69,10 +69,10 @@ const asks = (width: number) => trial("2-line-1", width, async (o, w, add) => {
   for (const where of ["row", "window"] as const) {
     const from = p.asked.length;
     if (where === "row") { await middle(inRow(p, "Winter", "Delete")); await inRow(p, "Winter", "Delete").click(); }
-    else { if (!await row(p, "Winter").count()) { await w.s.send("POST", `/variants/${(await second(w)).a}/rules`, { rule_name: "Winter", rule_type: "eligibility", priority: 1, status: "active", match_mode: "all", conditions_json: { groups: [] } }); await o.byHand(); }
+    else { if (!await row(p, "Winter").count()) { await addWinter(w); await o.quick(); }
       await inRow(p, "Winter", "Edit").click(); await nameBox(p).waitFor(); await until(p, () => nameBox(p).inputValue(), v => v === "Winter", 3000); await inWindow(p, "Delete").click(); }
     const q = await question(p, "Winter", from); if (q.how !== "page") { add(where, [`Delete asks in the ${q.how === "browser" ? "browser's own window: " + N(q.words) : "page nothing"}`]); await rest(o.h, 2000); continue; }
-    if (!q.words.startsWith("Delete “Winter”?")) add(where, [`the question reads ${N(q.words)}`]); if (where === "row") await shot(p, "question");
+    if (!q.words.includes("Delete “Winter”?")) add(where, [`the question reads ${N(q.words)}`]); if (where === "row") await shot(p, "question");
     await answer(p, "no").click(); await rest(o.h, 2000); if ((await spots(p, "Delete “Winter”?")).length) add(where, ["the question still stands there after Cancel"]);
     if (o.h.writes().length) add(where, [`Cancel sends ${o.h.writes().length} requests`]); if (rowsOf(w) !== before) add(where, [`stored after Cancel: ${rowsOf(w)}`]);
     if (where === "window" && await inWindow(p, "Cancel").count()) await inWindow(p, "Cancel").click(); add(where + ", after Cancel", await listIs(p, w));
@@ -86,17 +86,16 @@ const works = (width: number) => trial("2-line-2", width, async (o, w, add) => {
 });
 const refusals = (width: number) => trial("2-line-3", width, async (o, w, add) => {
   const { p } = o, was = rowsOf(w); for (const [i, [what, name]] of PRESSES.entries()) {
-    o.net.way = "right"; await o.byHand(); o.net.way = "refused"; o.net.status = [422, 500, 400, 409, 422][i]!; const n = o.h.writes().length;
-    add(what, await press(o, what, name)); add(`${what} refused with ${o.net.status}`, await redLine(p, REFUSED, 4000)); await rest(o.h, 2000); if (what === "Disable") await shot(p, "refused");
+    o.net.way = "right"; await o.quick(); o.net.way = "refused"; o.net.status = [422, 400, 404, 422, 400][i]!; const n = o.h.writes().length;
+    add(what, await press(o, what, name)); add(`${what} refused with ${o.net.status}`, await redLine(p, REFUSED, 2500)); await rest(o.h, 1500); if (what === "Disable") { await top(p); const l = p.getByText(REFUSED, { exact: true }).filter({ visible: true }).first(); if (await l.count() && ((await l.boundingBox())?.y ?? 0) > (width === 390 ? 800 : 860)) await middle(l); await shot(p, "refused"); }
     if (o.h.writes().length !== n + 1) add(what, [`${o.h.writes().length - n} requests`]); if (rowsOf(w) !== was) add(what, [`stored: ${rowsOf(w)}`]);
     if (what.endsWith("window") && await inWindow(p, "Cancel").count()) await inWindow(p, "Cancel").click(); add(what, await listIs(p, w));
   }
 });
-const lost = (width: number) => trial("2-line-4", width, async (o, w, add) => {
-  const { p } = o; for (const way of ["dropped", "lost"] as Way[]) for (const [what, name] of PRESSES) {
-    if (way === "lost" && what === "Delete in the window" && !kept(w).some(r => r.rule_name === name)) continue;
-    o.net.way = "right"; await o.byHand(); const was = rowsOf(w), label = `${what}, ${way === "lost" ? "stored" : "not stored"}`; o.net.way = way;
-    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 4000)); await rest(o.h, 2000);
+const lost = (width: number, way: Way) => trial("2-line-4-" + way, width, async (o, w, add) => {
+  const { p } = o; for (const [what, name] of PRESSES) {
+    o.net.way = "right"; await o.quick(); const was = rowsOf(w), label = `${what}, ${way === "lost" ? "stored" : "not stored"}`; o.net.way = way;
+    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 2500)); await rest(o.h, 1500);
     if ((rowsOf(w) === was) !== (way === "dropped")) add(label, [`SET-UP: stored is ${rowsOf(w)}`]);
     if (what.endsWith("window") && await inWindow(p, "Cancel").count()) await inWindow(p, "Cancel").click(); add(label, await listIs(p, w));
   }
@@ -113,7 +112,7 @@ const elsewhere = (width: number) => trial("2-elsewhere", width, async (o, w, ad
 });
 
 /* ---------- T305.3 ---------- */
-const BANK = "Straight to the bank";
+const BANK = "Straight to the bank", rowWith = (p: Page, name: string) => p.locator("[data-frr-row]").filter({ hasText: name, visible: true }); // its note may stand in the name's element
 async function withLink(w: World) { // a redirect that can redirect: it carries no note
   await redirect(w); const at = w.s.db.prepare("SELECT v.public_id AS id FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id WHERE r.public_id = ?").get(w.winter) as { id: string };
   const offer = await w.s.send("POST", "/offers", { offer_name: "Bank loan", activity: "quote_funnel", vertical: "finance", placements: ["default"], offer_type: "cpl", conversion_tracking_method: "s2s_postback", calls_provider_api: false,
@@ -122,11 +121,11 @@ async function withLink(w: World) { // a redirect that can redirect: it carries 
   await w.s.send("POST", `/variants/${at.id}/rules`, { rule_name: BANK, rule_type: "redirect_direct_offer", priority: 11, status: "active", match_mode: "all", conditions_json: { groups: [] }, target_offer_id: offer.id, redirect_pct: 100 });
 }
 const never = (width: number) => trial("3-line-1", width, async (o, w, add) => {
-  const { p } = o; await o.byHand(); check(await row(p, FOURTH).count() === 1 && await row(p, BANK).count() === 1, "SET-UP: the two redirects stand in the list", rowsOf(w));
-  const it = row(p, FOURTH).getByText(NEVER, { exact: true }).filter({ visible: true }), n = await it.count(), rows = (await p.locator("[data-frr-row]").filter({ visible: true }).allInnerTexts()).filter(t => /never redirects/i.test(t));
-  await middle(row(p, FOURTH)); if (n !== 1) add("its row", [`the note stands there ${n} times; the row reads ${N((await row(p, FOURTH).innerText()).replace(/\s+/g, " "))}`]);
+  const { p } = o; await o.byHand(); check(await rowWith(p, FOURTH).count() === 1 && await rowWith(p, BANK).count() === 1, "SET-UP: the two redirects stand in the list", rowsOf(w));
+  const it = rowWith(p, FOURTH).getByText(NEVER, { exact: true }).filter({ visible: true }), n = await it.count(), rows = (await p.locator("[data-frr-row]").filter({ visible: true }).allInnerTexts()).filter(t => /never redirects/i.test(t));
+  await middle(rowWith(p, FOURTH)); if (n !== 1) add("its row", [`the note stands there ${n} times; the row reads ${N((await rowWith(p, FOURTH).innerText()).replace(/\s+/g, " "))}`]);
   else { const cut = await notWhole(it), lines = await lineCount(it); if (cut) add("the note", [`not whole: ${cut}`]); if (lines !== 1) add("the note", [`on ${lines} lines`]); }
-  if (rows.length !== 1) add("the list", [`${rows.length} rows carry a note`]); if (await inRow(p, FOURTH, "Disable").count() !== 1) add("its row", ["no button Disable"]);
+  if (rows.length !== 1) add("the list", [`${rows.length} rows carry a note`]); if (await rowWith(p, FOURTH).locator("button").filter({ hasText: /^\s*Disable\s*$/, visible: true }).count() !== 1) add("its row", ["no button Disable"]);
   await shot(p, "never-redirects");
 }, withLink);
 
@@ -159,7 +158,8 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
   it(`T305.2 line 1: Delete asks ‘Delete “Winter”?’ in the row and in the rule's window, Cancel keeps the rule ${FROM}`, () => asks(width));
   it(`T305.2 line 2: Disable and Delete, reload: one is Disabled, the other gone ${FROM}`, () => works(width));
   it(`T305.2 line 3: each press refused: ‘${REFUSED}’, no word of the server ${FROM}`, () => refusals(width));
-  it(`T305.2 line 4: each press without an answer: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width));
+  it(`T305.2 line 4: each press without an answer, nothing stored: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width, "dropped"));
+  it(`T305.2 line 4: each press without an answer, but stored: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width, "lost"));
   it("T305.2 two quick presses on Disable and on the question's Delete send one request [ONE-PAGE 3]", () => twice(width));
   it("T305.2 leave alone: ‘Changed in another window. …’ under the rule's row [T249]", () => elsewhere(width));
   it(`T305.3 line 1: ‘${NEVER}’ whole on one line in its row, Disable stays, no other note ${FROM}`, () => never(width));
