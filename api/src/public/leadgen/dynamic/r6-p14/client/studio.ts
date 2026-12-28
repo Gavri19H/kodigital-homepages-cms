@@ -44,12 +44,13 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
     return boxes;
   };
   // Writes only; the caller records the Undo step. The name boxes draw dragged pixels only with the mark; pixels stored
-  // without it draw as before.
+  // without it draw as before. With `except` (one box's own panel) undefined takes only a drag away: a size picked stays.
   function writeHeight(value: unknown, except?: string) {
     let changed = false;
     const marks = !!value && typeof value === "object";
     for (const part of members()) {
       const node = part as any;
+      if (except !== undefined && value === undefined && node.design_overrides?.size?.height_shown !== true) continue;
       if (part.question_id === except || JSON.stringify(heightOf(node)) === JSON.stringify(value) &&
         (!marks || node.design_overrides.size.height_shown === true)) continue;
       changed = true;
@@ -213,17 +214,17 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
         function dragEdge() {
           const frame = document.getElementById("lg-studio-canvas-frame") as HTMLIFrameElement | null;
           const doc = frame?.contentDocument;
-          const target = members()[0];
-          const box = target && doc?.querySelector<HTMLElement>('[data-question-id="' + CSS.escape(target.question_id) + '"]');
-          const input = box && (box.tagName === "INPUT" ? box : box.querySelector<HTMLElement>("input"));
-          if (!doc || !input) { output.textContent = "Open the canvas to drag the field's edge."; return; }
+          if (!doc || !boxesOf(doc)[0]) { output.textContent = "Open the canvas to drag the field's edge."; return; }
           doc.querySelector("[data-account-height-handle]")?.remove();
           const handle = doc.createElement("div");
           handle.setAttribute("data-account-height-handle", "");
           handle.title = "Drag to set the field height";
           handle.style.cssText = "position:absolute;height:10px;cursor:ns-resize;background:rgba(37,99,235,.35);border-radius:4px;z-index:2147483647";
+          // The canvas can be drawn anew at any time: the box is looked up each time, never kept.
           const place = () => {
-            const rect = input.getBoundingClientRect();
+            const first = boxesOf(doc)[0];
+            if (!first) return;
+            const rect = first.getBoundingClientRect();
             const win = doc.defaultView!;
             handle.style.left = rect.left + win.scrollX + "px";
             handle.style.width = rect.width + "px";
@@ -231,10 +232,15 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           };
           doc.body.appendChild(handle);
           place();
+          const view = doc.defaultView!;
+          const follow = () => { if (handle.isConnected) place(); else view.removeEventListener("resize", follow); };
+          view.addEventListener("resize", follow);
           output.textContent = "Drag the blue edge under the first field.";
           handle.addEventListener("pointerdown", down => {
             down.preventDefault();
-            const startY = down.clientY, startH = input.getBoundingClientRect().height;
+            const first = boxesOf(doc)[0];
+            if (!first) return;
+            const startY = down.clientY, startH = first.getBoundingClientRect().height;
             let px = Math.round(startH);
             const move = (event: PointerEvent) => {
               px = Math.max(4, Math.min(600, Math.round((startH + event.clientY - startY) / 4) * 4));

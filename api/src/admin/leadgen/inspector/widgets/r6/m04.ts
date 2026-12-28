@@ -78,10 +78,10 @@ registerInspectorWidget({
   }
   function m04Edit(slot, value) {
     // The same height picked again is a change where the stored one was never drawn.
-    // Create account: dragged pixels, and the size that takes them away again, are the height of all its boxes. The others
-    // are written first, so the edit below records them in its own Undo step.
+    // Create account: dragged pixels are the height of all its boxes. A size picked over them is this box's alone, and the
+    // drag goes from the others too. They are written first, so the edit below records them in its own Undo step.
     var others = slot.m04Account && (value && typeof value === 'object' || slot.m04Shown) &&
-      window.__LG_INSPECTOR__.accountHeight(value, slot.m04Id);
+      window.__LG_INSPECTOR__.accountHeight(value && typeof value === 'object' ? value : undefined, slot.m04Id);
     if (!others && JSON.stringify(value) === JSON.stringify(slot.m04Value) && (value === undefined && slot.m04Marks ? !slot.m04Shown : !m04Marked(slot, value) || slot.m04Shown)) return false;
     slot.m04Shown = m04Marked(slot, value);
     slot.m04Value = value === undefined ? undefined : cloneRecord(value);

@@ -782,13 +782,12 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         const height: any = field.querySelector('[data-insp-widget-slot="r6-m04"]');
         if (height && !bar.heightChips) {
           bar.heightChips = true;
-          // A size picked over a dragged height takes the drag away first, in the same Undo step. On Create account the
-          // drag stood on every box, so the size goes to every box.
+          // A size picked over a dragged height takes the drag away first, in the same Undo step. On Create account it
+          // goes from every box (m04.ts), and the size is this box's alone.
           bar.addEventListener("click", (event: any) => {
             const chip = event.target.closest("[data-look-chip]");
             if (!chip || chip.disabled || !height.m04Value || typeof height.m04Value !== "object" || preset.dataset.lookEditing?.includes("@desktop")) return;
-            const same = height.m04Account && Array.from<any>(field.querySelectorAll("button[data-insp-option]")).find(b => b.dataset.inspOption === chip.dataset.lookChip);
-            if (same) same.click(); else height.setPicturePixels(undefined);
+            height.setPicturePixels(undefined);
             data.join?.();
           }, true);
           // These sizes are written into the look, past the older field.
