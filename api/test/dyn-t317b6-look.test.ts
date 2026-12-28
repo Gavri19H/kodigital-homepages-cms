@@ -5,7 +5,7 @@ const log = (...a: unknown[]) => { for (const x of a.map(x => typeof x === "stri
 const text = (id: string, t: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text: t } });
 const AT = ["top_right", "top_left", "bottom_right", "bottom_left"];
 it("T317 look 6", async () => {
-  const own = ["part-card", "part-columns", "part-group", "part-grid"], names = [...own, ...PARTS.filter(e => !own.includes(e) && /^part-/.test(e))].slice(0, 13);
+  const own = ["part-card", "part-columns", "part-group", "part-grid"], names = [...own, ...PARTS.filter(e => !own.includes(e) && /^part-/.test(e))].slice(0, 14);
   log("names", names);
   const w = await world(names), db = w.s.db as any;
   const rows = () => db.prepare("SELECT rowid AS r, content_json FROM leadgen_sections").all() as any[];
@@ -26,6 +26,7 @@ it("T317 look 6", async () => {
     const id = (q: string, i: number) => i ? "c" + i + "_" + n : q;
     fill(e, type + " under " + kind, q => AT.flatMap((at, i) => [above(kind, "ab" + i + "_" + n), corner(type, id(q, i), at)]), q => AT.map((_, i) => id(q, i))); }
   if (names[12]) fill(names[12], "two in a row under card", q => [above("card", "ab_two"), corner("CardPanel", q, "top_right"), corner("Columns", "second_two", "bottom_right")], q => [q, "second_two"]);
+  if (names[13]) fill(names[13], "CardPanel turned under text", q => [...AT].reverse().flatMap((at, i) => [above("text", "ab" + i + "_14"), corner("CardPanel", i ? "c" + i + "_14" : q, at)]), q => [0, 1, 2, 3].map(i => i ? "c" + i + "_14" : q));
   // Widths: part / the nearest part above that is not itself on a corner.
   const widths = (ids: string[], doc: string) => `(()=>{const d=${doc},o=[],up=q=>{const h=d.querySelector('[data-question-id="'+q+'"],[data-lg-dyn-id="'+q+'"]');return h};for(const q of ${N(ids)}){const h=up(q);if(!h){o.push("none");continue}const i=${N(ids)}.indexOf(q);let a=null;for(const x of d.querySelectorAll('[data-question-id^="ab"]')){if(/^ab(\\d|_two)?(_\\d+|_two)?$/.test(x.getAttribute("data-question-id"))&&(x.compareDocumentPosition(h)&4)&&!x.contains(h)&&!x.parentElement.closest('[data-question-id^="ab"]'))a=x}const r=x=>x?Math.round(x.getBoundingClientRect().width*10)/10:"?";o.push(r(h)+"/"+r(a))}return o.join("  ")})()`;
   const canvas = 'document.getElementById("lg-studio-canvas-frame").contentDocument';
@@ -40,7 +41,8 @@ it("T317 look 6", async () => {
     const p = await openEditor(w.s, P(c.e), 1280);
     for (const d of ["Phone", "Desktop"]) { await js(p, count); await device(p, d); await p.waitForTimeout(500); await quiet(p); const moved = await js(p, read), sheets = await js(p, count), a = await js(p, widths(c.ids, canvas));
       await p.waitForTimeout(3000); const b = await js(p, widths(c.ids, canvas)); log("CANVAS", c.what, d, a, N(a) === N(b) ? "SAME" : "GREW " + b, "sheets", N(sheets), "writes on switch", N(moved), "in 3 s", N(await js(p, read)));
-      if (/card/.test(c.what)) await pic(p, `canvas-${c.what.replace(/ /g, "-")}-${d}`); }
+      if (/^CardPanel .*text|two/.test(c.what)) log("WHY", c.what, d, await js(p, `(()=>{const d=${canvas};const f=e=>e.tagName+"#"+(e.getAttribute("data-question-id")||"")+"."+(e.className+"").slice(0,24)+"="+Math.round(e.getBoundingClientRect().width)+" "+getComputedStyle(e).display+" "+getComputedStyle(e).boxSizing;return ${N(c.ids)}.slice(-2).map(q=>{let h=d.querySelector('[data-question-id="'+q+'"]'),o=[];for(let i=0;h&&i<5;i++,h=h.parentElement)o.push(f(h)+" prev "+(h.previousElementSibling?f(h.previousElementSibling):"-"));return o.join(" < ")}).join(" ## ")+" SHEET "+(window.__s?window.__s.textContent.slice(-700):"")})()`));
+      if (/card|CardPanel .*text/.test(c.what)) await pic(p, `canvas-${c.what.replace(/ /g, "-")}-${d}`); }
     await p.context().close();
   } catch (e) { log("STOPPED", c.what, String(e).slice(0, 400)); } } finally { await w.close(); }
 }, 1500000);
