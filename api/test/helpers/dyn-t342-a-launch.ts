@@ -59,10 +59,22 @@ export async function warned(t) { setState(t.r, "warned"); await t.r.reload(); a
 /** West's Save is answered with every kind of finding (dyn-t272-kinds). */
 export async function errors(t, own) { await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); const used = refuseOnce(t.r, own); await save(t.r, "West", { once: true }); if (!used.used()) throw new Error("SET-UP: West's Save was not refused"); await toStatus(t); if ((await read(t.p)).toggle?.text !== CLOSES && !(await read(t.p)).rows.length) await pressCheck(t.p); }
 export const versions = t => t.r.w.kit.database.prepare("SELECT v.id, v.public_id, v.variant_label AS label, v.auction_id, f.public_id AS funnel, f.funnel_name AS name FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id ORDER BY v.id").all();
+/** The pages of version `from`, saved for version `to` through the server's own route: only the auction of `to` is broken then. */
+async function samePages(t, from, to) {
+  const { kit } = t.r.w, own = kit.database.prepare("SELECT s.public_id AS id FROM leadgen_funnel_variant_sections x JOIN leadgen_sections s ON s.id = x.section_id WHERE x.variant_id = ? ORDER BY x.position").all(from.id).map(x => x.id); if (!own.length) throw new Error("SET-UP: the first version has no sections");
+  await kit.send("PUT", `/variants/${to.public_id}`, { pages: own.map((section_id, i) => ({ name: `Page ${i + 1}`, slots: [{ kind: "fixed", section_id }] })) });
+}
+/** Version B, made by the server's own create as in dyn-t305 (it makes a second one only while the first is archived), with A's pages and A's good auction. */
+async function versionB(t, a) {
+  const { kit } = t.r.w, db = kit.database, state = to => db.prepare("UPDATE leadgen_funnel_variants SET status = ? WHERE id = ?").run(to, a.id), was = db.prepare("SELECT status FROM leadgen_funnel_variants WHERE id = ?").get(a.id).status;
+  state("archived"); try { await kit.send("POST", `/funnels/${a.funnel}/variants`, {}); } finally { state(was); }
+  const b = versions(t).filter(x => x.funnel === a.funnel && x.id !== a.id).at(-1); if (!b) throw new Error("SET-UP: version B isn't stored");
+  await samePages(t, a, b); db.prepare("UPDATE leadgen_funnel_variants SET variant_label = 'B', status = ?, auction_id = ? WHERE id = ?").run(was, a.auction_id, b.id); return versions(t).find(x => x.id === b.id);
+}
 /** The version names an auction whose row is gone. `second`: a second version B of the same funnel is the broken one. */
 export async function broken(t, second) {
   const db = t.r.w.kit.database; db.exec("PRAGMA foreign_keys = OFF"); let v = versions(t)[0];
-  if (second) { const all = db.prepare("SELECT * FROM leadgen_funnel_variants WHERE id = ?").get(v.id); delete all.id; Object.assign(all, { public_id: "lgn_t342b", variant_label: "B", is_control: 0 }); const k = Object.keys(all); db.prepare(`INSERT INTO leadgen_funnel_variants (${k.join()}) VALUES (${k.map(() => "?").join()})`).run(...k.map(x => all[x])); v = versions(t).find(x => x.public_id === "lgn_t342b"); }
+  if (second) v = versions(t).find(x => x.funnel === v.funnel && x.label === "B") ?? await versionB(t, v);
   db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v;
 }
 /** A real publish: the server itself refuses it. */
@@ -107,10 +119,15 @@ export async function landed(t, label, v) {
   for (const x of saw) process.stdout.write(`T342 | ${t.screen} | ${t.name} ${t.width} | ${label} | after ${x}\n`.slice(0, 1100)); step(t, label, `the box Auction of ${v.name}, version ${v.label}, in sight, the keyboard in it`, s, miss); return !miss.length;
 }
 /** A second funnel of the same quote, stored through the set-up's own send; its version is the broken one. */
-export async function secondFunnel(t) { const { kit, id } = t.r.w; const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: "Second way" }), db = kit.database; db.exec("PRAGMA foreign_keys = OFF"); const v = versions(t).find(x => x.public_id === f.variants[0].public_id); if (!v) throw new Error("SET-UP: the second funnel isn't stored"); db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v; }
+export async function secondFunnel(t) { const { kit, id } = t.r.w; const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: "Second way" }), db = kit.database; db.exec("PRAGMA foreign_keys = OFF"); const v = versions(t).find(x => x.public_id === f.variants[0].public_id); if (!v) throw new Error("SET-UP: the second funnel isn't stored"); await samePages(t, versions(t)[0], v); db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v; }
 export const mend = (t, v) => t.r.w.kit.database.prepare("UPDATE leadgen_funnel_variants SET auction_id = ? WHERE id = ?").run(v.auction_id, v.id);
-/** Presses West's Save once more, without a reload. */
-export async function again(t) { await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }); return t.r.stored("West").on; }
+/** Presses West's Save once more, without a reload, and 'Publish anyway' whenever the question stands there, until the page's write is answered. */
+export async function again(t) {
+  const { p, r } = t, { see, set } = await import("./dyn-t234-rig"); await toSites(p); await set(p, "West", { on: true, address: "west1" }); const from = r.sent.length, seen = []; if (!await see(p, `T234.mark(T234.button("West", "Save"), "save")`)) throw new Error("SET-UP: no Save in West's row; " + await words(p));
+  await p.locator("[data-t234-save]").click(); const yes = p.getByRole("button", { name: "Publish anyway", exact: true }).filter({ visible: true }).first();
+  for (const end = Date.now() + 20_000; Date.now() < end; await p.waitForTimeout(100)) { const L = r.sent.slice(from); if (L.length && L.every(s => s.status)) break; if (await yes.count() && await yes.isEnabled().catch(() => false)) { seen.push("asked"); r.questions.push("Publish anyway?"); await yes.click({ timeout: 1500 }).catch(() => {}); await yes.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {}); } }
+  if (r.sent.length === from) throw new Error(`SET-UP: West's Save sent nothing in 20 s, asked ${seen.length} times; ${await words(p)}`); await p.waitForTimeout(1400); await settle(p); return r.stored("West").on;
+}
 const TYPED = "123456789012345";
 /** Types into a settings box near Auction; which one is printed. Nothing is saved. */
 export async function type(t) {
