@@ -9198,7 +9198,7 @@ ${inspectorHost ? `  function sameSettings(a, b) {
     return saveFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(id), {
       method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'If-Match': tag }
     }).then(function (reply) {
-      if (reply.status !== 412 || row) return { reply: reply, row: row };
+      return { reply: reply, row: row };
       return readSite(id).then(function (seen) { return switchOff(id, seen.row.etag, seen.row); });
     });
   }
