@@ -3333,7 +3333,6 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
       var panel = window.__LG_INSPECTOR__;
       if (panel && panel.tookOffer) { panel.tookOffer(Object.assign.apply(null, [{}].concat(lostOffers, sent || [])), stored || {}); }
       lostOffers = [];
-      archivedOver = null;
       offerTag = tag || offerTag;
       statusRead = (stored && stored.status) || statusRead;
     };
@@ -3350,7 +3349,6 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         panel.overtake('lead-offer', 'status', 'archived');
         panel.refreshChanges(true);
       }
-      archivedOver = null; // taken over, also when the answer could not be read
     };
     saveBtn.lgArchiveOpen = function () { return archivedOver !== null; };
     saveBtn.lgArchiveSent = function () { return { status: 'archived', read: { status: statusRead } }; };
@@ -3392,7 +3390,6 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
       if (answer && answer.status) {
         var panel = window.__LG_INSPECTOR__;
         statusRead = answer.status;
-        archivedOver = null; // answered: from here on Active is the operator's own choice
         // Stored is what the form shows: no Status sent before stands open.
         if (answer.status === fieldValue('status') && panel && panel.tookOffer) { panel.tookOffer({ status: 1 }, {}); }
       }
