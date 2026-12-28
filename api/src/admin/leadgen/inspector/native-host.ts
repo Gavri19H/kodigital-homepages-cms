@@ -843,9 +843,12 @@ function nativeAfterHostScript(page: NativePage): string {
   }
   // The lead offer's row is written by the panel and by the older form. Edited in both, it is one request: the form
   // collects while its own inputs hold the panel's edits, and gets them back at once, so a refusal leaves no trace.
-  inspector.saveWithPageForm = function (owner, body) {
+  // What it sends can be refused after the row is stored: then the inputs and the panel take what was sent as stored.
+  inspector.saveWithPageForm = function (owner, body, paths) {
     var form = owner === 'lead-offer' && legacyDirty && document.querySelector(formSelector);
     if (!form) return null;
+    var button = legacySave();
+    if (button) button.lgStored = false;
     var before = Array.prototype.map.call(form.querySelectorAll('input, select, textarea'), function (el) {
       return { el: el, value: el.value, checked: el.checked };
     });
@@ -856,7 +859,13 @@ function nativeAfterHostScript(page: NativePage): string {
       if (was.el.value !== was.value) was.el.value = was.value;
       if (was.el.checked !== was.checked) was.el.checked = was.checked;
     });
-    return sent;
+    return sent && sent.catch(function (error) {
+      if (button.lgStored) {
+        inspector.afterRecordWrite(owner, body, paths);
+        error.stored = { record: body, paths: paths };
+      }
+      throw error;
+    });
   };
   function say(text) {
     if (!hostStatus) return;
