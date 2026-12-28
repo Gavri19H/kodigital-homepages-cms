@@ -745,6 +745,8 @@ const DRAWN_CONTENT: Readonly<Record<string, readonly string[]>> = {
   "part-plan-cards": ["offer-from", "plans-shown", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
   "part-addon-offer": ["offer-from", "visitor-picks"],
 };
+// "After" of these parts holds only their Action rows; what Content does not draw stands before it, and part-panel.ts folds it into More.
+const AFTER_IS_ACTION: readonly string[] = ["part-checkout"];
 const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
 const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "part-scratch/action/when-revealed": "After reveal", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
@@ -779,7 +781,10 @@ function partTabs(entry: CatalogueEntry, stored: (tab: string) => readonly Catal
       return message ? [message, { ...control, items: control.items!.filter(item => item !== message) }] : [control];
     });
     items = drawn.flatMap(key => all.filter(control => lastPart(control) === key));
-    after.splice(0, after.length, ...all.filter(control => !items.includes(control)));
+    const rest = all.filter(control => !items.includes(control));
+    const more = AFTER_IS_ACTION.includes(entry.id) ? rest.filter(control => !after.includes(control) && control.t !== "note") : [];
+    items.push(...more);
+    after.splice(0, after.length, ...rest.filter(control => !more.includes(control)));
   }
   // One closed group at the end: "Advanced" stands in it, last.
   const advanced = [...items, ...after].filter(control => lastPart(control) === "advanced");

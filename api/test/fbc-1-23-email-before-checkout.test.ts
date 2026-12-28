@@ -243,17 +243,17 @@ it.each(["part-checkout", "part-plan-cards"])("renders the selected %s's finding
   const field = document.querySelector(`[data-insp-control="${control}"]`)!;
   inspector.populate(entry, club!);
   // INT-M19 gate fix (43180cc9 L9b-25): each placed offer's never-checked provider IDs add one warning row apiece.
-  const unchecked = (name: string) => [
-    `Price “price_four_weeks” has not been checked yet (offer ${name}, plan Four weeks)Fix ›`,
-    `Plan “four_weeks” has not been checked yet (offer ${name}, plan Four weeks)Fix ›`,
-  ];
+  // T238: they are one row, the last; its title names each id.
+  const unchecked = ["!2 ids not checkedFix ›"];
+  const ids = () => field.querySelectorAll("li").at(-1)?.querySelector("[data-check-said]")?.getAttribute("title");
   const rows = () => field.querySelectorAll("li").map(li => li.textContent);
-  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(4));
-  expect(rows().filter(text => text.includes("has not been checked yet"))).toEqual(unchecked("Club"));
+  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(3));
+  expect(rows().slice(-1)).toEqual(unchecked);
+  expect(ids()).toBe("Not checked: price_four_weeks, four_weeks");
   expect(field.querySelector(".form-label")?.textContent).toBe("Warnings");
-  expect(field.querySelector('[aria-label="Warnings on this part"]')?.querySelectorAll("li")).toHaveLength(4);
-  const row = field.querySelectorAll("li").find(li => li.querySelector("strong")?.textContent === message)!;
-  expect(row.querySelector(".form-help")?.textContent).toBe("No screen before this one asks for an email · Add an Email part on an earlier screen ›");
+  expect(field.querySelector('[aria-label="Warnings on this part"]')?.querySelectorAll("li")).toHaveLength(3);
+  const row = field.querySelectorAll("li").find(li => li.querySelector("[data-check-said]")?.textContent === "No email question before it")!;
+  expect(row.textContent).toBe("!No email question before itFix ›");
   expect(row.querySelector("a")?.getAttribute("href")).toBe(`/admin/leadgen/sections/${pay.public_id}/edit?q=club&tab=content`);
   expect(field.querySelector("[data-raw-edit]")).toBeNull();
   const rawField = document.querySelector(`[data-insp-control="${raw}"]`)!;
@@ -262,14 +262,12 @@ it.each(["part-checkout", "part-plan-cards"])("renders the selected %s's finding
   expect(inspector.collect(club!).changed).toBe(false);
   await shared(await section("Contact", [email, next]));
   saved();
-  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(3));
-  expect(field.textContent).toContain("Checkout offer has no payment keys (Club)");
-  expect(field.textContent).not.toContain(message);
-  expect(rows().filter(text => text.includes("has not been checked yet"))).toEqual(unchecked("Club"));
+  await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(2));
+  expect(rows()).toEqual(["!No payment keys: ClubFix ›", ...unchecked]);
   selected = pass!;
   inspector.populate(entry, selected);
   // Pass has its keys and asks for email itself: only its never-checked provider IDs remain (L9b-25).
-  await vi.waitFor(() => expect(rows()).toEqual(unchecked("Pass")));
+  await vi.waitFor(() => expect(rows()).toEqual(unchecked));
   expect(read.mock.calls.every(([path, init]) => path === prefix + "/dyn/check/section/" + pay.public_id
     && (init.method ?? "GET") === "GET")).toBe(true);
 });

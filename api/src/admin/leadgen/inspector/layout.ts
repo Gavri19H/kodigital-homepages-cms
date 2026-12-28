@@ -73,8 +73,7 @@ export const inspectorLayoutScript = `(function () {
       }
       select.inspButtons = buttons;
       var words = buttons.map(function (item) {
-        var word = choiceText(item);
-        return Object.hasOwn(listNames, word) ? listNames[word] : word;
+        return shortName(group, choiceText(item));
       });
       // A second press clears Picture cards' tile style. A select cannot
       // reselect its current option, so expose that same action explicitly.
@@ -120,6 +119,19 @@ export const inspectorLayoutScript = `(function () {
       'Keep side by side on phones': 'Keep side by side',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
     };
+    // Checkout's own short names, only in the four settings they belong to.
+    var checkoutNames = {
+      'part-checkout/style/width': { 'Narrow card on desktop':'Narrow card' },
+      'part-checkout/style/messages-show': { 'Under the Pay button':'Below Pay', 'In a box above the form':'Above the form' },
+      'part-checkout/animation/while-paying': { 'Spinner in the button':'Button spinner' },
+      'part-checkout/animation/when-the-total-changes': { 'Count to the new price':'Count' }
+    };
+    function shortName(el, word) {
+      var row = el.closest('[data-insp-entry=part-checkout] [data-insp-control]');
+      var own = row && checkoutNames[row.dataset.inspControl];
+      if (own && Object.hasOwn(own, word)) return own[word];
+      return Object.hasOwn(listNames, word) ? listNames[word] : word;
+    }
     function choiceText(item) {
       return item.getAttribute('data-insp-option') || (item.type === 'radio' ? item.parentElement : item).textContent.trim();
     }
@@ -189,10 +201,10 @@ export const inspectorLayoutScript = `(function () {
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
+      var form = fits(labels.map(function (label) { return shortName(group, label); }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
-        var label = labels[i];
-        if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) item.lastChild.data = listNames[label];
+        var label = labels[i], short = shortName(group, label);
+        if (item.dataset.inspOption && short !== label && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
       });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       if (form === 'joined' && list.some(function (item) {
@@ -711,7 +723,8 @@ export const inspectorLayoutScript = `(function () {
           group.firstSetting = first;
         }
         var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
-        var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && caption.textContent.trim() === heading;
+        var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && (caption.textContent.trim() === heading ||
+          (first.dataset.inspControl || '').startsWith('part-checkout/content/busy-please-wait'));
         if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
         if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
         group.repeatLabel = repeat ? caption : null;
@@ -747,7 +760,7 @@ export const inspectorLayoutScript = `(function () {
       entry.querySelectorAll('[data-insp-widget-slot] p:has(a)').forEach(function (line) {
         if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren('No sign-up connected. ', line.querySelector('a'));
       });
-      entry.querySelectorAll('[aria-label="Warnings on this part"] li>strong,[data-insp-widget-slot]:not(:has(*)),' +
+      entry.querySelectorAll('[data-insp-widget-slot]:not(:has(*)),' +
         'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
@@ -755,8 +768,6 @@ export const inspectorLayoutScript = `(function () {
         if (words === 's (funnel default 2 to 10)') note.textContent = 's (2–10)';
         if (words === 's from screen entry' || entry.dataset.inspEntry === 'part-line-chart' && words.startsWith('s,')) note.textContent = 's';
         if (words === 'px, up to the row width') note.textContent = 'px';
-        var payment = words.match(/^Checkout offer has no payment keys(?: [(](.*)[)])?$/);
-        if (payment && !note.children.length) note.textContent = 'No payment keys' + (payment[1] ? ': ' + payment[1] : '');
         if (words.startsWith('Saved before this setting:')) note.textContent = 'Older setting kept.';
         if (note.closest('[data-insp-control$="/all-bars-take"]') && words.startsWith('s,')) note.textContent = 's';
         else if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
@@ -802,6 +813,14 @@ export const inspectorLayoutScript = `(function () {
     }
     root.addEventListener('error', thumbnailState, true);
     root.addEventListener('load', thumbnailState, true);
+    // Is the last thing one sees of this fold a closed fold: itself, or the last one inside it?
+    function endsClosed(fold) {
+      while (fold && fold.matches('details[open]')) {
+        fold = fold.lastElementChild;
+        while (fold && !fold.getBoundingClientRect().height) fold = fold.previousElementSibling;
+      }
+      return !!fold && fold.matches('details');
+    }
     function tidy() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;
@@ -867,7 +886,9 @@ export const inspectorLayoutScript = `(function () {
         entry.querySelectorAll('details.lg-insp-group').forEach(function (fold) {
           var prev = fold.previousElementSibling;
           while (prev && !prev.getBoundingClientRect().height) prev = prev.previousElementSibling;
-          fold.toggleAttribute('data-after-setting', !!prev && !prev.matches('details:not([open]),summary'));
+          var closed = id === 'part-checkout' && endsClosed(prev);
+          fold.toggleAttribute('data-after-closed', closed);
+          fold.toggleAttribute('data-after-setting', !!prev && !closed && !prev.matches('details:not([open]),summary'));
         });
       }
     }
