@@ -1524,7 +1524,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-publish-answers]{display:flex;justify-content:flex-end;gap:6px}
   & [data-publish-answers]>button{flex:none;width:auto;min-height:0;margin:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
   & [data-publish-cancel]{background:#fff;color:var(--a-navy)}
-  & button[data-publish-anyway]{border-color:var(--a-navy);background:var(--a-navy);color:#fff}
+  & [data-publish-anyway]{border-color:var(--a-navy);background:var(--a-navy);color:#fff}
 }
 [data-builder] #lg-quote-editor [data-publish-empty]{margin:0;color:var(--a-muted);font:400 11.5px/17px var(--a-font)}
 [data-builder] #lg-quote-editor :has(>#lg-publish-confirm:not([hidden]))>[data-publish-empty]{display:none}
