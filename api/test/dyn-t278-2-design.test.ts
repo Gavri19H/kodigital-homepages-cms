@@ -1,19 +1,19 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import {
-  A, ANSWER, DECIMALS, NEEDS, STOP, WAIT, add, addRate, address, appId, check, choice, decimals, display, doubled, field, fold, form,
-  groups, judge, look, noteBreak, openShop, paint, picture, plans, saveButton, showPayment, showPlans, toTop, until, visible, words,
-  type Finding, type OfferEditor, type Shop,
+  STOP, WAIT, check, doubled, form, groups, judge, paint, picture, toTop, until, type Finding,
 } from "./helpers/dyn-t242-offer";
 
-// T278, CMS DESIGN: the five screens of a refused Save on a saved product offer, each brought about by a real refusal.
-const CHECK = "Check this value and try again.";
-const screens = ["offer-extra-refused", "offer-plan-more", "offer-plans", "offer-payment-rates", "offer-payment"] as const;
-type Name = typeof screens[number] | "state-a12-refused";
-type Refused = { box: Locator; label: string; sentence: string; left: number; other: string[][] };
+// T278, CMS DESIGN: a product offer refused because another window changed it. T242's design file for the same page, adapted.
+// Red is only what the refusal brought: every rule reads the same screen before the press and after it.
+const LINE = "Changed in another window. Copy your change, reload, then save again.";
 const RULES = ["Layout", "One place", "Minimal", "Words", "Controls", "Look", "Clear", "Phone and computer"] as const;
 type Rule = typeof RULES[number];
-const PLANT = "t242-plant";
+type Tab = "plans" | "prices";
+type Place = "a" | "c" | "d";
+const PLANT = "__t278d-plant";
+/** Typed by this test: no words of the page. */
+const TYPED = ["Here", "There", "Plan Here", "Sale", "Shop", "Plan A"];
 
 /** Shared by the readings below; runs inside the page. */
 const LIB = `
@@ -22,19 +22,7 @@ const LIB = `
   const rect = e => e.getBoundingClientRect();
   const painted = e => { const r=document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
   const named = e => e.id==='${PLANT}' ? '${PLANT}' : e.tagName.toLowerCase()+(e.className && typeof e.className==='string' ? '.'+e.className.split(' ')[0] : '');
-  // The nearest painted text with exactly this name above the box.
-  const labelOf = (box,name) => {
-    const b=rect(box), found=[], walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT), range=document.createRange();
-    for (let n; n=walker.nextNode();) {
-      if (n.data.replace(/\\s+/g,' ').trim()!==name || !n.parentElement || n.parentElement.closest('select,option,script,style')) continue;
-      range.selectNodeContents(n);
-      const r=range.getBoundingClientRect();
-      if (r.width>1 && r.bottom<=b.top+3 && b.top-r.bottom<=30 && r.left<b.right && r.right>b.left) found.push({e:n.parentElement,r});
-    }
-    return found.sort((a,c)=>c.r.bottom-a.r.bottom)[0];
-  };
   const copiesOf = said => [...document.querySelectorAll('body *')].filter(e=>!e.matches('script,style,option') && drawn(e) && text(e)===said && ![...e.children].some(c=>text(c)===said));
-  const lineOf = (box,said) => copiesOf(said).map(e=>({e,r:painted(e)})).filter(l=>l.r.top>=rect(box).bottom-1).sort((a,c)=>a.r.top-c.r.top)[0];
   // Whole: inside the window and nothing over its corners and its middle.
   const cut = (what,at) => {
     if (!at) return what+' does not stand there';
@@ -46,268 +34,229 @@ const LIB = `
     }
     return '';
   };
-  // The lower edge of the CMS's own bar.
-  let top=document.elementFromPoint(innerWidth*.6,3);
-  while (top?.parentElement && rect(top.parentElement).height<120) top=top.parentElement;
-  const bar = top && rect(top).height<120 ? Math.max(0,rect(top).bottom) : 0;
+  const lines = r => new Set([...r.getClientRects()].filter(q=>q.width>0).map(q=>Math.round(q.top))).size;
+  const saveBar = () => [...document.querySelectorAll('button[data-insp-host-save]')].find(drawn);
+  const tabRow = () => [...document.querySelectorAll('[data-insp-tab-btn]')].filter(drawn);
 `;
 const inside = <T>(page: Page, body: string) => page.evaluate(`(() => { ${LIB} ${body} })()`) as Promise<T>;
+const asRule = (rule: Rule, says: string[]): Finding[] => says.map(one => ({ rule, says: one }));
+
+/** LINE itself: once, an alert, its look, its row between bar and tabs, whole, one line at 1280 and two at 390. */
+const lineItself = (page: Page, left: number) => inside<Finding[]>(page, `
+  const out=[], bad=(rule,says)=>out.push({rule,says}), all=copiesOf(${JSON.stringify(LINE)}), save=saveBar(), tabs=tabRow();
+  if (all.length!==1) bad('One place','LINE stands '+all.length+' times instead of once');
+  if (!save || !tabs.length) bad('Layout','no Save or no tabs');
+  if (!all.length || !save || !tabs.length) return out;
+  const e=all[0], r=painted(e), css=getComputedStyle(e), s=rect(save), t=Math.min(...tabs.map(x=>rect(x).top));
+  const range=document.createRange(); range.selectNodeContents(e);
+  const alerts=[...document.querySelectorAll('[role=alert]')].filter(a=>drawn(a) && text(a)===${JSON.stringify(LINE)});
+  if (alerts.length!==1) bad('Clear','LINE stands in '+alerts.length+' alerts instead of one');
+  if (!/^["']?Inter\\b/.test(css.fontFamily) || Math.abs(parseFloat(css.fontSize)-11.5)>.05 || css.fontWeight!=='600' || css.color!=='rgb(192, 57, 43)')
+    bad('Look','LINE in '+css.fontFamily.split(',')[0]+' '+css.fontSize+'/'+css.fontWeight+' '+css.color+' instead of Inter 11.5px/600 #C0392B');
+  for (let a=e; a && !a.contains(save) && !a.contains(tabs[0]); a=a.parentElement) {
+    const c=getComputedStyle(a);
+    if (!/^(transparent|rgba\\(.*, 0\\))$/.test(c.backgroundColor) || c.backgroundImage!=='none' || c.boxShadow!=='none' || ['Top','Right','Bottom','Left'].some(q=>parseFloat(c['border'+q+'Width'])>0 && c['border'+q+'Style']!=='none'))
+      bad('Look','LINE has a ground or a frame of its own: '+named(a)+' '+c.backgroundColor+' '+c.border+' '+c.boxShadow);
+  }
+  if (r.top<s.bottom-1 || r.bottom>t+1) bad('Look','LINE has no row between bar ('+Math.round(s.bottom)+') and tabs ('+Math.round(t)+'), it stands at '+Math.round(r.top)+'-'+Math.round(r.bottom));
+  const off=Math.round((r.left-${left})*10)/10;
+  if (Math.abs(off)>1) bad('Look','LINE starts '+off+' px from the left edge of the box Offer name');
+  const beside=[...document.querySelectorAll('[data-builder] *')].filter(x=>drawn(x) && !x.contains(e) && !e.contains(x) &&
+    (x.matches('input,select,button,a') || [...x.childNodes].some(n=>n.nodeType===3 && n.data.trim())) && Math.min(rect(x).bottom,r.bottom)-Math.max(rect(x).top,r.top)>1);
+  if (beside.length) bad('Look','beside LINE: '+beside.map(x=>text(x)||named(x)).join(', '));
+  const rows=lines(range), want=innerWidth<900 ? 2 : 1;
+  if (rows!==want) bad('Phone and computer','LINE on '+rows+' lines instead of '+want);
+  const c=cut('LINE',{e,r}); if (c) bad('Clear',c);
+  return out;`);
+
+/** LINE where Save left the page, before anything scrolls. */
+const lineInSight = (page: Page) => inside<string[]>(page, `
+  const e=copiesOf(${JSON.stringify(LINE)})[0], c=cut('LINE as Save left the page',e && {e,r:painted(e)}); return c ? [c] : [];`);
+
+type Spot = { key: string; left: number; top: number; width: number; form: boolean };
+/** Every painted text, box, button and icon with its place; LINE is left out. The tabs' own top comes first. */
+const spots = (page: Page) => inside<{ tabs: number; all: Spot[] }>(page, `
+  const tabs=Math.min(...tabRow().map(e=>rect(e).top)), all=[], count={};
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.matches('script,style,option') || e.id==='${PLANT}' || !drawn(e) || e.closest('svg') && !e.matches('svg')) continue;
+    const own=[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(' ').replace(/\\s+/g,' ').trim();
+    if (text(e)===${JSON.stringify(LINE)} || !own && !e.matches('input,select,textarea,button,summary,svg,img')) continue;
+    const name=[e.tagName.toLowerCase(),e.getAttribute('name')||e.getAttribute('aria-label')||'',e.matches('select,textarea') ? '' : own.slice(0,60)].filter(Boolean).join(' ');
+    count[name]=(count[name]||0)+1;
+    const r=rect(e); all.push({key:name+' #'+count[name],left:r.left,top:r.top,width:r.width,form:!!e.closest('[data-builder]')});
+  }
+  return {tabs,all};`);
+function moved(before: Awaited<ReturnType<typeof spots>>, after: Awaited<ReturnType<typeof spots>>, height: number): string[] {
+  const row = after.tabs - before.tabs, out: string[] = [], now = new Map(after.all.map(s => [s.key, s] as const));
+  if (row < -1 || row > height + 16) out.push(`the tabs moved ${Math.round(row)} px for a LINE of ${Math.round(height)} px`);
+  for (const old of before.all) {
+    const s = now.get(old.key);
+    now.delete(old.key);
+    if (!s) { out.push(`gone after the press: ${old.key}`); continue; }
+    const down = s.top - old.top, want = old.top >= before.tabs - 1 ? [row] : [0];
+    if (!old.form) want.push(0, row);
+    if (!want.some(w => Math.abs(down - w) <= 1) || Math.abs(s.left - old.left) > 1 || Math.abs(s.width - old.width) > 1)
+      out.push(`moved: ${old.key} by ${Math.round(s.left - old.left)}/${Math.round(down)} px, width ${Math.round(old.width)} to ${Math.round(s.width)}, LINE's row is ${Math.round(row)} px`);
+  }
+  for (const key of now.keys()) out.push(`new after the press: ${key}`);
+  return out;
+}
+
+/** Boxes and buttons in the window that something else lies on, and what reaches past the window's side. */
+const covered = (page: Page) => inside<Finding[]>(page, `
+  const out=[];
+  for (const e of document.querySelectorAll('[data-builder] :is(input:not([type=hidden]):not([type=radio]):not([type=checkbox]),select,textarea,button,summary,a)')) {
+    if (!drawn(e)) continue;
+    const r=rect(e), x=(r.left+r.right)/2, y=(r.top+r.bottom)/2, name=e.getAttribute('aria-label')||e.name||text(e).slice(0,40)||named(e);
+    if (r.right>innerWidth+1 || r.left<-1) out.push({rule:'Phone and computer',says:name+' reaches past the window, '+Math.round(r.left)+'-'+Math.round(r.right)+' of '+innerWidth});
+    if (y<0 || y>innerHeight || x<0 || x>innerWidth) continue;
+    const over=document.elementFromPoint(x,y);
+    if (over && over!==e && !e.contains(over) && !over.contains(e) && !e.labels?.[0]?.contains(over)) out.push({rule:'Clear',says:name+' is covered by '+named(over)});
+  }
+  const wide=Math.max(document.documentElement.scrollWidth,document.body.scrollWidth,...[...document.querySelectorAll('*')].filter(e=>e.contains(document.querySelector('[data-builder]')) && /auto|scroll/.test(getComputedStyle(e).overflowX)).map(e=>e.scrollWidth-e.clientWidth+innerWidth));
+  if (wide>innerWidth+1) out.push({rule:'Phone and computer',says:'the page is '+Math.round(wide)+' px wide in a window of '+innerWidth});
+  return out;`);
+
+/** Prices: from the top of the page to the box Badge text on Sale's card, message lines taken away. */
+const pricesInReach = (page: Page) => inside<Finding[]>(page, `
+  const box=document.querySelector('[data-__t278d-box]'), e=copiesOf(${JSON.stringify(LINE)})[0];
+  if (!box || !drawn(box)) return [{rule:'Minimal',says:'the box Badge text is not there'}];
+  const end=rect(box).bottom-(e ? rect(e).height : 0);
+  return end>innerHeight+1 ? [{rule:'Minimal',says:'the box Badge text ends at '+Math.round(end)+' px, outside the window of '+innerHeight}] : [];`);
 async function mark(box: Locator) {
-  await box.evaluate((el, name) => {
-    const all = (el as unknown as { ownerDocument: { querySelectorAll(q: string): Iterable<{ removeAttribute(n: string): void }> } }).ownerDocument.querySelectorAll(`[${name}]`);
-    for (const old of all) old.removeAttribute(name);
-    (el as unknown as { setAttribute(n: string, v: string): void }).setAttribute(name, "");
-  }, "data-t242");
+  await box.evaluate(el => {
+    const all = (el as unknown as { ownerDocument: { querySelectorAll(q: string): Iterable<{ removeAttribute(n: string): void }> } }).ownerDocument.querySelectorAll("[data-__t278d-box]");
+    for (const old of all) old.removeAttribute("data-__t278d-box");
+    (el as unknown as { setAttribute(n: string, v: string): void }).setAttribute("data-__t278d-box", "");
+  });
+}
+async function toEnd(page: Page) {
+  let still = 0;
+  await until(page, async () => {
+    const more = await page.evaluate(`[document.scrollingElement,...document.querySelectorAll('*')].filter(e=>e.contains(document.querySelector('[data-builder]')) && e.scrollHeight>e.clientHeight+1)
+      .map(e=>{const at=e.scrollTop; e.scrollTo({top:e.scrollHeight,behavior:'instant'}); return Math.abs(e.scrollTop-at)>1;}).some(Boolean)`);
+    return still = more ? 0 : still + 1;
+  }, n => n >= 5, STOP);
 }
 
-/** What of label, box and line isn't whole in sight now; with its product's name where all of it fits under the bar. */
-async function sight(page: Page, { box, label, sentence }: Refused, product: "no" | "if it fits" | "always"): Promise<string[]> {
-  await mark(box);
-  return inside(page, `
-    const box=document.querySelector('[data-t242]'), line=lineOf(box,${JSON.stringify(sentence)}), own=labelOf(box,${JSON.stringify(label)});
-    const said=[cut(${JSON.stringify(`label ${label}`)},own),cut('box',{e:box,r:rect(box)}),cut('line',line)];
-    const name=${product !== "no"} && box.closest('[data-l8-product]')?.querySelector('[name=product_name]');
-    if (name) {
-      const top=labelOf(name,'Product name');
-      if (${product === "always"} || !top || !line || line.r.bottom-top.r.top<=innerHeight-bar) said.push(cut('label Product name',top),cut('box Product name',{e:name,r:rect(name)}));
-    }
-    return said.filter(Boolean);`);
+/** The same words with other numbers are the same fault. */
+const kind = (f: Finding) => f.rule + "|" + f.says.replace(/-?\d+(\.\d+)?/g, "#");
+/** What stands in "after" more often than before. */
+function fresh(before: Finding[], after: Finding[]): Finding[] {
+  const left = new Map<string, number>();
+  for (const f of before) left.set(kind(f), (left.get(kind(f)) ?? 0) + 1);
+  return after.filter(f => { const n = left.get(kind(f)) ?? 0; left.set(kind(f), n - 1); return n < 1; });
 }
+const short = (says: string) => says.replace(/\s+/g, " ").slice(0, 420);
 
-/** The line at Save: a row of its own between bar and tabs, its first letter at the left edge of the box Offer name. */
-async function atSave(page: Page, { sentence, left }: Refused): Promise<Finding[]> {
-  return inside(page, `
-    const save=[...document.querySelectorAll('button[data-insp-host-save]')].find(drawn), tabs=[...document.querySelectorAll('[data-insp-tab-btn]')].filter(drawn);
-    if (!save || !tabs.length) return [{rule:'Look',says:'no Save or no tabs'}];
-    const s=rect(save), t=Math.min(...tabs.map(e=>rect(e).top));
-    const all=copiesOf(${JSON.stringify(sentence)}).map(e=>({e,r:painted(e)})), line=all.find(l=>l.r.top>=s.bottom-1 && l.r.bottom<=t+1);
-    if (!line) return [{rule:'Look',says:'the line at Save has no row between bar ('+Math.round(s.bottom)+') and tabs ('+Math.round(t)+'), copies at '+all.map(l=>Math.round(l.r.top)+'-'+Math.round(l.r.bottom)).join(', ')}];
-    const out=[], off=Math.round((line.r.left-${left})*10)/10;
-    if (Math.abs(off)>1) out.push({rule:'Look',says:'the line at Save starts '+off+' px from the left edge of the box Offer name'});
-    const beside=[...document.querySelectorAll('[data-builder] *')].filter(e=>drawn(e) && !e.contains(line.e) && !line.e.contains(e) &&
-      (e.matches('input,select,button,a') || [...e.childNodes].some(n=>n.nodeType===3 && n.data.trim())) && Math.min(rect(e).bottom,line.r.bottom)-Math.max(rect(e).top,line.r.top)>1);
-    if (beside.length) out.push({rule:'Look',says:'beside the line at Save: '+beside.map(e=>text(e)||named(e)).join(', ')});
-    return out;`);
-}
-
-/** From the first setting's name to the end of the last, message lines and their gaps taken away. */
-async function span(page: Page, settings: readonly (readonly [string, string])[], fromTop: boolean): Promise<Finding[]> {
-  return inside(page, `
-    const messages=[...document.querySelectorAll('[data-builder] :is([role=alert],.form-error,[data-insp-host-status])')].filter(e=>drawn(e) && /\\.$/.test(text(e)) && !e.querySelector('input,select,button'));
-    const old=messages.map(e=>e.getAttribute('style'));
-    for (const e of messages) e.style.setProperty('display','none','important');
-    const tops=[], ends=[], missing=[];
-    for (const [name,css] of ${JSON.stringify(settings)}) {
-      const e=[...document.querySelectorAll(css)].find(drawn), l=e && labelOf(e,name);
-      if (!e) { missing.push(name); continue; }
-      tops.push(l ? l.r.top : rect(e).top); ends.push(rect(e).bottom);
-    }
-    messages.forEach((e,i)=>old[i]===null ? e.removeAttribute('style') : e.setAttribute('style',old[i]));
-    const start=Math.min(...tops), end=Math.max(...ends), out=[];
-    if (missing.length) out.push({rule:'Minimal',says:'not there: '+missing.join(', ')});
-    const needs=${fromTop} ? end : end-start, room=${fromTop} ? innerHeight : innerHeight-bar;
-    if (needs>room+1) out.push({rule:'Minimal',says:'the common settings need '+Math.round(needs)+' px, there are '+Math.round(room)});
-    return out;`);
-}
-const MORE = [["Billing period", "[name=count]"], ["Period unit", "[role=group][aria-label='Period unit']"], ["Price ID", "[name=provider_ref]"], ["App plan ID", "[name=app_plan_id]"]] as const;
-const PAYMENT = [["Plan source", "[role=group][aria-label='Plan source']"], ["Buyer identity", "[role=group][aria-label='Buyer identity']"],
-  ["App address", "[aria-label='App address']"], ["Apple Pay", "[name=apple_pay]"], ["Google Pay", "[name=google_pay]"], ["PayPal", "[name=paypal]"]] as const;
-
-/** One planted fault: what is put in, and the words its message must hold. */
+/** One planted fault: what is put in, how it is taken out, and the words its message must hold. */
 type Fault = { rule: Rule; what: string; put: string; undo?: string; says: RegExp };
 const plant = (style: string, inner = "") => `(() => { const e=document.createElement('div'); e.id='${PLANT}'; e.style.cssText=${JSON.stringify(style)}; e.innerHTML=${JSON.stringify(inner)}; return e; })()`;
 const inBuilder = (style: string, inner: string) => `document.querySelector('[data-builder]').append(${plant(style, inner)})`;
-const REMOVE = `document.querySelectorAll('#${PLANT}').forEach(e=>e.remove())`;
-const seenFirst = (css: string) => `[...document.querySelectorAll(${JSON.stringify(css)})].find(e=>e.checkVisibility() && e.getBoundingClientRect().height>1)`;
-const TALL: Record<typeof screens[number], string> = {
-  "offer-extra-refused": "[data-l8-product]:has([data-t242]) [name=product_name]", "offer-plan-more": "[name=provider_ref]", "offer-plans": "[name=product_name]",
-  "offer-payment-rates": "[data-t242]", "offer-payment": "[role=group][aria-label='Buyer identity']",
-};
-/** The line at Save, wherever it stands: the first copy on the page. */
-const faults = (screen: typeof screens[number], sentence: string): Fault[] => [
+const REMOVE = `document.querySelectorAll('[id="${PLANT}"]').forEach(e=>e.remove())`;
+const PUT_IN = `document.getElementById('${PLANT}')`;
+const faults = (tab: Tab): Fault[] => [
   { rule: "Layout", what: "Back taken away", says: /Back.* missing/,
-    put: `document.querySelectorAll('[data-builder] :is(a,button)').forEach(e=>{ if (/Back to Product offers/.test([e.innerText,e.title,e.getAttribute('aria-label')].join(' '))) { e.dataset.t242Back=''; e.style.setProperty('display','none','important'); } })`,
-    undo: "document.querySelectorAll('[data-t242-back]').forEach(e=>{ e.style.removeProperty('display'); delete e.dataset.t242Back; })" },
-  { rule: "One place", what: "a setting a second time", says: /stands there 2 times/,
-    put: `(() => { const e=${seenFirst("[aria-label='Offer name'],[aria-label='App address']")}, c=e.cloneNode(); c.id='${PLANT}'; e.after(c); })()` },
+    put: `document.querySelectorAll('[data-builder] :is(a,button)').forEach(e=>{ if (/Back to Product offers/.test([e.innerText,e.title,e.getAttribute('aria-label')].join(' '))) { e.id ||= '${PLANT}'; e.setAttribute('data-__t278d-back',''); e.style.setProperty('display','none','important'); } })`,
+    undo: `document.querySelectorAll('[data-__t278d-back]').forEach(e=>{ e.style.removeProperty('display'); if (e.id==='${PLANT}') e.removeAttribute('id'); e.removeAttribute('data-__t278d-back'); })` },
+  { rule: "One place", what: "a setting a second time", says: /stands there \d+ times/,
+    put: `(() => { const e=document.querySelector('[data-__t278d-box]'), c=e.cloneNode(); c.removeAttribute('data-__t278d-box'); c.id='${PLANT}'; e.after(c); })()` },
   { rule: "Words", what: "a name of six words", says: /label of 6 words/, put: inBuilder("display:block!important", "<label style='display:block'>One name with far too many</label>") },
   { rule: "Controls", what: "the browser's file box", says: /not an approved control: file/, put: inBuilder("display:block!important", "<input type='file' style='display:block!important'>") },
   { rule: "Look", what: "words in a colour of their own", says: /#ff00ff/, put: inBuilder("display:block!important;color:#ff00ff!important", "<span style='color:#ff00ff!important'>Pink words</span>") },
-  { rule: "Look", what: "the line at Save moved 7 px", says: /line at Save starts/,
-    put: `(() => { ${LIB} const e=copiesOf(${JSON.stringify(sentence)}).sort((a,b)=>rect(a).top-rect(b).top)[0]; e.dataset.t242Line=''; e.style.setProperty('position','relative','important'); e.style.setProperty('left','7px','important'); })()`,
-    undo: "document.querySelectorAll('[data-t242-line]').forEach(e=>{ e.style.removeProperty('position'); e.style.removeProperty('left'); delete e.dataset.t242Line; })" },
-  { rule: "Minimal", what: "a hole of 900 px between the settings", says: /./,
-    put: `(${seenFirst(TALL[screen])}).after(${plant("display:block!important;flex:none!important;width:100%!important;height:900px!important")})` },
-  { rule: "Phone and computer", what: "a row wider than the window", says: /./, put: inBuilder("display:block!important;width:2000px!important;white-space:nowrap!important", "A row far wider than the window") },
-  { rule: "Clear", what: "the refusal's line covered", says: new RegExp(PLANT),
-    put: `(() => { ${LIB} const b=document.querySelector('[data-t242]'), r=lineOf(b,${JSON.stringify(sentence)}).r, e=${plant("position:fixed!important;z-index:2147483647!important;background:#fff!important")};
+  { rule: "Look", what: "LINE moved 7 px", says: /^LINE starts/,
+    put: `(() => { ${LIB} const e=copiesOf(${JSON.stringify(LINE)})[0]; e.setAttribute('data-__t278d-line',''); e.style.setProperty('position','relative','important'); e.style.setProperty('left','7px','important'); })()`,
+    undo: "document.querySelectorAll('[data-__t278d-line]').forEach(e=>{ e.style.removeProperty('position'); e.style.removeProperty('left'); e.removeAttribute('data-__t278d-line'); })" },
+  { rule: "Minimal", what: "a hole of 900 px above the changed box", says: /outside/,
+    put: tab === "plans"
+      ? `[...document.querySelectorAll('[name=product_name]')].find(e=>e.checkVisibility()).after(${plant("display:block!important;flex:none!important;width:100%!important;height:900px!important")})`
+      : `document.querySelector('[data-__t278d-box]').before(${plant("display:block!important;flex:none!important;width:100%!important;height:900px!important")})` },
+  { rule: "Phone and computer", what: "a row wider than the window", says: /wide|outside|past|px/, put: inBuilder("display:block!important;width:2000px!important;white-space:nowrap!important", "A row far wider than the window") },
+  { rule: "Clear", what: "LINE covered", says: new RegExp(PLANT),
+    put: `(() => { ${LIB} const r=painted(copiesOf(${JSON.stringify(LINE)})[0]), e=${plant("position:fixed!important;z-index:2147483647!important;background:#fff!important")};
       e.style.left=r.left-2+'px'; e.style.top=r.top-2+'px'; e.style.width=r.width+4+'px'; e.style.height=r.height+4+'px'; document.body.append(e); })()` },
 ];
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
-  let shop: Shop | undefined, editor: OfferEditor, page: Page;
-  afterEach(async () => {
-    const unknown = [...shop?.unknown ?? []];
-    await shop?.close();
-    shop = undefined;
-    check(unknown, [], "unexpected requests");
-  }, WAIT);
+  let page: Page;
+  // The rows' set-up (helpers/dyn-t278.ts) is joined here: until then every case falls with these words.
+  type Screen = { box: Locator; other: string[][]; left: number };
+  const missing = async (what: string): Promise<never> => { throw new Error(`the rows' set-up isn't joined yet: ${what}`); };
+  const untouched = (tab: Tab): Promise<Screen> => missing(tab);
+  const typed = (tab: Tab, place: Place, full: boolean): Promise<Screen> => missing(`${tab} ${place} ${full}`);
+  const conflict = (place: Place): Promise<void> => missing(place);
 
-  async function saved(why: string) {
-    await saveButton(page).click();
-    const text = await until(page, () => words(page), t => /(^|\s)Saved\./.test(t) && !/Saving/.test(t), ANSWER);
-    check(/(^|\s)Saved\./.test(text), true, `${why} is saved; the page says ${text.slice(0, 400)}`);
-    await editor.reload();
-  }
-  async function pick(at: Page | Locator, name: string, value: string) {
-    const list = visible(at.getByRole("combobox", { name, exact: true }));
-    if (await list.count()) await list.selectOption({ label: value });
-    else await at.getByRole("group", { name, exact: true }).getByText(value, { exact: true }).click();
-    await choice(at, name, value, "chosen");
-  }
-  const planA = () => plans(page).first();
-  async function showDecimals() {
-    await showPayment(page);
-    if (!await decimals(page).count()) await display(page).click();
-    await decimals(page).waitFor();
-  }
-
-  /** Opens the offer, enters the wrong value, closes its folds, leaves its tab and presses Save: refused. */
-  async function refuse(name: Name): Promise<Refused> {
-    shop = await openShop({ priceRepair: { width, withAppId: false, save: (_body, _match, handle) => handle() } });
-    editor = await shop.offerEditor("stripe");
-    page = editor.page;
-    await saveButton(page).waitFor();
-    const left = (await field(page, "Offer name").boundingBox())!.x;
-    let box: Locator, label: string, sentence = CHECK, other: string[][] = [];
-    // The settings of the other tab, for "no setting appears twice".
-    const payment = async () => { await showPayment(page); other = await groups(page); await showPlans(page); };
-    if (name === "offer-extra-refused" || name === "offer-plan-more") {
-      await editor.type("Plan A", "App plan ID", A);
-      await editor.planSource("App account");
-      await saved("App account pricing");
-      await payment();
-      if (name === "offer-extra-refused") await add(editor);
-      else {
-        await fold(planA(), true);
-        await appId(planA()).fill("");
-      }
-      [box, label, sentence] = [appId(name === "offer-extra-refused" ? plans(page).last() : planA()), "App plan ID", NEEDS];
-    } else if (name === "offer-plans") {
-      await payment();
-      await fold(planA(), false);
-      await pick(planA(), "Kind", "One-time");
-      [box, label] = [planA().getByRole("group", { name: "Kind", exact: true }), "Kind"];
-    } else if (name === "offer-payment-rates") {
-      await showPayment(page);
-      const visitors = page.locator('label:visible:has(input[name="show_prices"][value="visitor"])');
-      if (!await addRate(page).count() && !await visitors.count()) await display(page).click();
-      await addRate(page).or(visitors).first().waitFor();
-      if (!await addRate(page).count()) await visitors.click();
-      await addRate(page).click();
-      for (const [at, value] of [["Country", "GB"], ["Currency", "GBP"], ["Rate", "0.8"], ["Decimals", "2"]] as const) await field(page, at).fill(value);
-      await saved("the rate");
-      await showDecimals();
-      await decimals(page).fill("5");
-      await display(page).click();
-      await decimals(page).waitFor({ state: "hidden" });
-      await showPlans(page);
-      [box, label, sentence] = [decimals(page), "Decimals", DECIMALS];
-    } else if (name === "offer-payment") {
-      await showPayment(page);
-      await address(page).fill("ftp://app.example.com");
-      await showPlans(page);
-      [box, label] = [address(page), "App address"];
-    } else {
-      await fold(planA(), true);
-      const names = planA().locator("[name=label_name]:visible");
-      for (let n = 1; n <= 12; n++) {
-        await planA().locator("button:visible").filter({ hasText: /^\s*Add product label\s*$/ }).click();
-        await expect.poll(() => names.count(), { timeout: STOP }).toBe(n);
-        await names.last().fill("a" + n);
-        await planA().locator("[name=label_value]:visible").last().fill("value " + n);
-      }
-      await saved("twelve product labels");
-      await fold(planA(), true);
-      const stored = await names.evaluateAll(all => all.map(one => (one as unknown as { value: string }).value));
-      check([...stored].sort(), Array.from({ length: 12 }, (_, n) => "a" + (n + 1)).sort(), "stored labels");
-      [box, label] = [names.nth(stored.indexOf("a12")), "Label name"];
-      await box.fill("");
-      await fold(planA(), false);
-      await showPayment(page);
-    }
-    if (name.startsWith("offer-payment")) other = await groups(page);
-    await saveButton(page).click();
-    const seen = await until(page, () => look(page, box, sentence), s => s.under && s.atSave, ANSWER);
-    check([seen.under, seen.atSave], [true, true], `${name}: "${sentence}" under the box and at Save, saw ${JSON.stringify(seen)}`);
-    // The page may still be scrolling to the refused box: wait until it has stood still for ten frames.
-    let last = NaN, still = 0;
-    await until(page, async () => {
-      const now = (await box.boundingBox())?.y ?? NaN;
-      still = now === last ? still + 1 : 0;
-      last = now;
-      return still;
-    }, n => n >= 10, STOP);
-    return { box, label, sentence, left, other };
-  }
-
-  const asRule = (rule: Rule, says: string[]): Finding[] => says.map(one => ({ rule, says: one }));
-
-  /** As Save leaves the page, nothing scrolled. */
-  async function asLeft(screen: typeof screens[number], it: Refused): Promise<Finding[]> {
-    const extra = screen === "offer-extra-refused";
-    return [...asRule("Clear", await sight(page, it, extra ? "no" : "if it fits")),
-      ...extra ? asRule("Minimal", await sight(page, it, "always")) : []];
-  }
-  /** Everything else, from the top of the page. */
-  async function fromTop(screen: typeof screens[number], it: Refused): Promise<Finding[]> {
+  /** The eight rules on the whole screen, from the top of the page. */
+  async function read(tab: Tab, other: string[][]): Promise<Finding[]> {
     await toTop(page);
-    const kind = screen.startsWith("offer-payment") ? "offer-payment-rates" : "offer-plans";
-    const seen = (await form(page, kind, it.sentence)).filter(f => f.rule !== "Minimal" || screen === "offer-plans");
-    seen.push(...await atSave(page, it), ...doubled(await groups(page), it.other));
-    if (screen === "offer-plan-more") seen.push(...await span(page, MORE, false));
-    if (screen === "offer-payment") seen.push(...await span(page, PAYMENT, true));
+    // form() looks for T242's two copies of its sentence and for the settings of its two tabs: LINE and Prices have readings of their own.
+    const seen = (await form(page, "offer-plans", LINE)).filter(f => !/^the refusal /.test(f.says) && (f.rule !== "Minimal" || tab === "plans"));
+    if (tab === "prices") seen.push(...await pricesInReach(page));
+    seen.push(...doubled(await groups(page), other), ...await covered(page));
     seen.push(...await judge(page, { root: "[data-builder]", tables: true, panelSpacing: true }));
-    if (screen === "offer-payment-rates") {
-      await it.box.evaluate(el => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: "center", behavior: "instant" }));
-      await paint(page);
-      seen.push(...asRule("Minimal", await sight(page, it, "no")));
-    }
-    return seen.filter(f => !/\bLeadGen\b/.test(f.says));
+    return seen.filter(f => f.rule !== "Words" || !TYPED.some(t => new RegExp(`["'“‘]${t}["'”’]`).test(f.says)));
   }
-  /** Puts the fault in, up to three times, and hears the same reading name it. */
-  async function notices(fault: Fault, read: () => Promise<Finding[]>, where: string) {
-    const before = (await read()).map(f => f.says);
-    let after: Finding[] = [], red: Finding | undefined;
+  const old = (found: Finding[]) => { for (const f of found) console.log(`T278 OLD ${f.rule} | ${width} | ${short(f.says)}`); };
+  const shoot = async (name: string, found: Finding[]) => { await picture(page, name).catch(error => found.push({ rule: "Look", says: String(error) })); };
+
+  /** Puts the fault in, up to three times, hears the same reading name it, and sees the page as before afterwards. */
+  async function notices(fault: Fault, look: () => Promise<Finding[]>, where: string) {
+    const before = (await look()).map(f => f.rule + "|" + f.says);
+    let after: Finding[] = [], red: Finding | undefined, stood = "never put in";
     for (let go = 0; go < 3 && !red; go++) {
-      await page.evaluate(`{ ${fault.put} }`);
-      after = (await read()).filter(f => f.rule === fault.rule);
+      const problem = await page.evaluate(`{ ${fault.put} }`).then(() => "", error => String(error).slice(0, 200));
+      const there = await page.evaluate(`!!(${PUT_IN} || document.querySelector('[data-__t278d-line],[data-__t278d-back]'))`);
+      stood = problem || (there ? "" : "nothing stands in the page");
+      if (!stood) after = (await look()).filter(f => f.rule === fault.rule);
       await page.evaluate(`{ ${fault.undo ?? REMOVE} }`);
-      red = after.find(f => !before.includes(f.says) && fault.says.test(f.says));
+      if (!stood) red = after.find(f => !before.includes(f.rule + "|" + f.says) && fault.says.test(f.says));
     }
-    expect.soft(!!red, `${where}: ${fault.rule} notices "${fault.what}"; it says ${JSON.stringify(after)}`).toBe(true);
-    if (red) noteBreak(fault.rule, `${where}: ${fault.what}`, red.says);
+    expect.soft(stood, `${where}: the fault "${fault.what}" could be put in`).toBe("");
+    expect.soft(!!red, `${where}: ${fault.rule} notices "${fault.what}"; it says ${JSON.stringify(after).slice(0, 900)}`).toBe(true);
+    console.log(red ? `T278 PLANT ${fault.rule} | ${width} | ${short(red.says)}` : `T278 PLANT ${fault.rule} | ${width} | NOT NOTICED: ${fault.what}`);
+    check((await look()).map(f => f.rule + "|" + f.says), before, `${where}: the page reads as before after "${fault.what}"`);
   }
 
-  for (const screen of screens) it(`CMS DESIGN ${screen} at ${width}`, async () => {
-    const it = await refuse(screen), where = `${screen} ${width}`, found = await asLeft(screen, it);
-    if (screen === "offer-payment" || screen === "offer-plans") await toTop(page);
-    await picture(page, screen).catch(error => found.push({ rule: "Look", says: String(error) }));
-    const all = faults(screen, it.sentence), early = (f: Fault) => f.rule === "Clear" || f.rule === "Minimal" && screen === "offer-extra-refused";
-    if (screen === "offer-payment" || screen === "offer-plans") await it.box.scrollIntoViewIfNeeded();
-    for (const fault of all.filter(early)) await notices(fault, () => asLeft(screen, it), where);
-    found.push(...await fromTop(screen, it));
+  async function refused(name: string, tab: Tab, place: Place, full: boolean) {
+    const where = `${name} ${width}`, { box, other, left } = await typed(tab, place, full);
+    await mark(box);
+    const value = await box.inputValue();
+    let endBefore: Finding[] = [];
+    if (full) { await toEnd(page); endBefore = await covered(page); }
+    const before = await read(tab, other), stood = await spots(page);
+    old(before);
+    await conflict(place);
+    await mark(box);
+    const found = asRule("Clear", await lineInSight(page));
+    await toTop(page);
+    const now = await spots(page), height = await inside<number>(page, `const e=copiesOf(${JSON.stringify(LINE)})[0]; return e ? painted(e).height : 0;`);
+    await shoot(name, found);
+    const after = await read(tab, other);
+    found.push(...fresh(before, after), ...await lineItself(page, left), ...asRule("Layout", moved(stood, now, height)));
+    if (await box.inputValue() !== value) found.push({ rule: "Clear", says: `what was typed, ${value}, reads ${await box.inputValue()} after the press` });
+    if (full) {
+      await toEnd(page);
+      const end = await covered(page);
+      if (tab === "plans") await shoot(`${name}-end`, found);
+      found.push(...fresh(endBefore, end).map(f => ({ ...f, says: "at the page's end: " + f.says })));
+    }
     for (const rule of new Set<string>([...RULES, ...found.map(f => f.rule)]))
-      expect.soft(found.filter(f => f.rule === rule).map(f => f.says), `${where}: ${rule}`).toEqual([]);
-    for (const fault of all.filter(f => !early(f))) await notices(fault, () => fromTop(screen, it), where);
-  }, WAIT * 2);
+      expect.soft(found.filter(f => f.rule === rule).map(f => f.says), `${where}: ${rule}, new through the refusal`).toEqual([]);
+    if (full) return;
+    for (const fault of faults(tab)) await notices(fault, async () => [...await read(tab, other), ...await lineItself(page, left)], where);
+  }
 
-  it(`CMS DESIGN state-a12-refused at ${width}`, async () => {
-    const it = await refuse("state-a12-refused"), where = `state-a12-refused ${width}`;
-    const found = await sight(page, it, "if it fits");
-    await picture(page, "state-a12-refused").catch(error => found.push(String(error)));
-    expect.soft(found, `${where}: label, box and line whole in sight`).toEqual([]);
-    const cover = faults("offer-plan-more", it.sentence).find(f => f.rule === "Clear")!;
-    await notices(cover, async () => asRule("Clear", await sight(page, it, "no")), where);
-  }, WAIT * 2);
+  const design = (name: string, run: () => Promise<void>) => it(`T278 design ${name} ${width}`, run, WAIT * 2);
+  design("offer-plans-refused", () => refused("offer-plans-refused", "plans", "a", false));
+  design("offer-prices-refused", () => refused("offer-prices-refused", "prices", "d", false));
+  design("offer-plans-fullest", () => refused("offer-plans-fullest", "plans", "c", true));
+  design("offer-prices-fullest", () => refused("offer-prices-fullest", "prices", "d", true));
+  for (const tab of ["plans", "prices"] as const) design(`offer-${tab}-untouched`, async () => {
+    const { box, other } = await untouched(tab), found: Finding[] = [];
+    await mark(box);
+    await toTop(page);
+    await shoot(`offer-${tab}-untouched`, found);
+    old(await read(tab, other));
+    check(found, [], `offer-${tab}-untouched ${width}: the picture`);
+  });
 });
