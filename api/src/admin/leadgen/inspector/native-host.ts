@@ -508,8 +508,9 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     });
     if (inspector.on) inspector.on('changes', function () { if (!priceWrong()) clearPriceNote(); });
     var canSavePrice = inspector.canSave;
+    // A refused price can be the stored number (1.300 over 1.3), no change to the panel: Save opens, to stop at the box.
     inspector.canSave = function () {
-      return canSavePrice() || (priceEdited() && isNaN(Number(priceBox.value)) && boxShown(priceView, priceBox));
+      return canSavePrice() || priceWrong() || (priceEdited() && isNaN(Number(priceBox.value)) && boxShown(priceView, priceBox));
     };
     var savePrice = inspector.hostSave;
     inspector.hostSave = function () {
