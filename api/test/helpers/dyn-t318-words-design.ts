@@ -46,8 +46,10 @@ const gaps = (p: Ed) => js<Finding[]>(p, `(()=>{${PAGE}
 /** Clear: the name of each setting stands above its box or in one line with it, and is a word a person can read. */
 const clear = (p: Ed) => js<Finding[]>(p, `(()=>{${PAGE}
   const out=[],bad=says=>out.push({rule:"Clear",says}),boxes="button,select,input,textarea,[role=switch]";
-  for(const c of all("[data-insp-control]").filter(e=>!e.querySelector("[data-insp-control]"))){
-    const box=all(boxes,c)[0]??all("label",c)[0];if(!box)continue;const id=c.dataset.inspControl,g=c.closest(".form-group")??c,b=rect(box);
+  // Not every setting carries the mark of a control: a group with a box, and a list that stands alone, count too.
+  const free=e=>!e.closest("[data-insp-control]")&&!e.querySelector("[data-insp-control]"),groups=all(".form-group").filter(e=>free(e)&&!e.querySelector(".form-group")&&all(boxes,e).length);
+  for(const c of [...all("[data-insp-control]").filter(e=>!e.querySelector("[data-insp-control]")),...groups,...all("select").filter(e=>free(e)&&!groups.some(g=>g.contains(e)))]){
+    const box=c.matches("select")?c:all(boxes,c)[0]??all("label",c)[0];if(!box)continue;const id=c.dataset.inspControl??(c.getAttribute("aria-label")||c.name||c.id||"a setting without a mark"),g=c.closest(".form-group")??c,b=rect(box);
     const only=a=>all("[data-insp-control]",a).every(x=>g.contains(x)||x.contains(g));let wide=g;for(let n=0;n<4&&wide.parentElement&&wide.parentElement!==document.querySelector("${panel}")&&only(wide.parentElement);n++)wide=wide.parentElement;
     const names=all("label,legend,summary,.form-label,span",wide).filter(e=>/[a-z]{3}/i.test(own(e))&&!e.closest("button,select,option,[data-insp-option]")).filter(e=>{const r=rect(e);return r.bottom<=b.top+3&&b.top-r.bottom<20||Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>4});
     if(!names.length)bad(id+": no name above or beside its box; there stands "+JSON.stringify(clean(g).slice(0,60))+" in "+(()=>{const l=[];for(let a=box,n=0;a&&n<7;a=a.parentElement,n++)l.push(a.tagName.toLowerCase()+"."+String(a.className).split(" ").slice(0,2).join("."));return l.join(" < ")})()+", above it "+all("*",g.parentElement).filter(e=>own(e)&&rect(e).bottom<=b.top+3).slice(-2).map(e=>e.tagName+"."+e.className+" "+own(e)).join(", "))}
@@ -66,7 +68,7 @@ export async function design(w: World, width: number): Promise<string[]> {
       try { await picture(p as never, screen); } catch (e) { errors.push(`Design Look ${screen} ${width}: ${String(e).split("\n")[0]}`); }
       for (const f of await found()) { const t = `Design ${f.rule} ${screen} ${width}: ${f.says}`; if (!OLDER.some(o => o.test(t))) errors.push(t); else old(t); }
     }
-    if (width !== 390) return errors; // the planted faults: one screen, one width
+    if (width !== 1280) return errors; // the planted faults: one screen, one width
     const where = `panel-animation ${width}`, put = (html: string) => `document.querySelector("${panel}").insertAdjacentHTML("afterbegin",${N(`<div id="f318">${html}</div>`)})`, gone = `document.querySelector("#f318")?.remove()`;
     for (const [rule, what, html] of [["Look", "words in magenta", '<div style="color:#ff00ff!important">Ink</div>'], ["Words", "a label of six words", "<label>Choose when this part starts here</label>"],
       ["Controls", "a slider of the browser", '<input type="range" style="display:block!important">'], ["Phone and computer", "a word past the edge", '<div style="position:fixed!important;right:-30px!important;top:200px!important">Outside</div>'],
@@ -80,7 +82,7 @@ export async function design(w: World, width: number): Promise<string[]> {
     await own("One place", "a setting named twice", put("<label>Repeated</label><label>Repeated</label>"), gone, () => once(p));
     await own("Layout", "Save missing", `document.querySelector("#lg-section-save").style.setProperty("display","none","important")`, `document.querySelector("#lg-section-save").style.removeProperty("display")`, () => layout(p));
     const name = `[...document.querySelectorAll('${panel} *')].filter(e=>!e.closest("select,button")&&/^entrance/i.test([...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join("").trim()))`;
-    const why = async () => N(await js(p, `(()=>{${PAGE}const h=${name};return [h.map(e=>e.tagName+"."+e.className+" "+clean(e)),all("[data-insp-control]").map(e=>e.dataset.inspControl+": "+clean(e).slice(0,40))]})()`));
+    const why = async () => N(await js(p, `(()=>{${PAGE}const h=${name};return [h.length+" found, in sight "+h.filter(e=>all("*").includes(e)).map(e=>{const l=[];for(let a=e,n=0;a&&n<5;a=a.parentElement,n++)l.push(a.tagName+"."+a.className);return l.join(" < ")}),all("[data-insp-control],.form-group,select").map(e=>(e.dataset.inspControl??e.tagName)+": "+clean(e).slice(0,40))]})()`));
     await own("Clear", "the name of ‘Entrance’ hidden", `${name}.forEach(e=>e.style.setProperty("visibility","hidden","important"))`, `${name}.forEach(e=>e.style.removeProperty("visibility"))`, () => clear(p)); if (errors.some(e => /unnoticed: Clear/.test(e))) errors.push(`the names and settings there: ${(await why()).slice(0, 900)}`);
   } catch (e) { errors.push(`design ${width} stopped: ${String(e).split("\n")[0]}`); } finally { keep(); await p.context().close().catch(() => {}); }
   return errors;
