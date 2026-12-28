@@ -193,6 +193,7 @@ import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { withPreviewProgress } from "./dynamic/l6/preview-progress";
 import { guardRecord, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
+import { SITE_LINK_IS_HISTORY } from "../../leadgen/site-link";
 import {
   invalidateOnQuoteActivation,
   evictVariantPublishKv,
@@ -2012,11 +2013,7 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
 // analytics mirror (leadgen_analytics_quote, 0037 — keyed by quote_public_id).
 // ONE check feeds both the DELETE guard below and quoteUsageHandler's
 // delete_eligibility, so the two can never disagree about "in use."
-// Draft makes an off row for every site: one that was never on (both dates alike, see deleteActivationHandler) and
-// holds no address or settings is not history. The guard and the usage list both read this.
-const SITE_LINK_IS_HISTORY = `(sq.enabled = 1 OR sq.updated_at > sq.created_at
-  OR sq.slug IS NOT NULL OR sq.settings_overrides_json IS NOT NULL)`;
-
+// An off row that only Draft made does not count: SITE_LINK_IS_HISTORY, read by the guard and the usage list.
 interface QuoteLiveHistory {
   site_activations: number;
   analytics_rows: number;
@@ -7609,7 +7606,8 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
   // tenant-host preview URL.
   const result = await c.env.DB.prepare(
     `SELECT s.id AS site_id, s.name AS site_name, s.domain AS domain,
-            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json, sq.created_at AS created_at, sq.updated_at AS updated_at
+            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json, sq.created_at AS created_at, sq.updated_at AS updated_at,
+            ${SITE_LINK_IS_HISTORY} AS activated
      FROM sites s
      LEFT JOIN leadgen_site_quotes sq ON sq.site_id = s.id AND sq.quote_id = ?
      ORDER BY s.id ASC`,
@@ -7618,13 +7616,15 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     .all<{
       site_id: string; site_name: string; domain: string | null;
       sq_id: number | null; enabled: number | null; slug: string | null; settings_overrides_json: string | null; created_at: number | null; updated_at: number | null;
+      activated: number | null;
     }>();
 
   const sites = await Promise.all((result.results ?? []).map(async (r) => ({
     site_id: r.site_id,
     site_name: r.site_name,
     domain: r.domain,
-    activated: r.sq_id !== null,
+    activated: r.activated === 1,
+    stored: r.sq_id !== null,
     enabled: r.enabled === 1,
     slug: r.slug,
     settings_overrides_json: parseJsonColumn(r.settings_overrides_json),

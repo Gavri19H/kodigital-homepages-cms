@@ -287,6 +287,8 @@ export interface ActivationSite {
   site_name: string;
   domain: string | null;
   activated: boolean;
+  /** A row exists, also one that only Draft made (then `activated` is false). */
+  stored?: boolean;
   enabled: boolean;
   slug: string | null;
   settings_overrides_json?: unknown;
@@ -1432,7 +1434,7 @@ export function quoteDataBlob(
     sites,
     site_overrides: Object.fromEntries((activation?.sites ?? []).map(site => [site.site_id, site.settings_overrides_json ?? null])),
     // The newer editor saves a site only over the state this page shows.
-    ...(siteTags ? { site_tags: Object.fromEntries((activation?.sites ?? []).map(site => [site.site_id, { etag: site.etag, stored: site.activated }])) } : {}),
+    ...(siteTags ? { site_tags: Object.fromEntries((activation?.sites ?? []).map(site => [site.site_id, { etag: site.etag, stored: site.stored }])) } : {}),
     overrides: selected.frame_overrides_json,
     preflight: activation?.activation_preflight ?? null,
   };

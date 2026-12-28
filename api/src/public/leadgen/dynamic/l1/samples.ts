@@ -1,5 +1,6 @@
 import type { RuleBuilderField } from "../../../../admin/leadgen/rule-fields";
 import type { FieldSpec } from "../../../../leadgen/answers";
+import { SITE_LINK_IS_HISTORY } from "../../../../leadgen/site-link";
 import type { LeadgenComponentNode } from "../../components/content-schema";
 import { dynReadyVariables, type DynReadyVariable } from "../registry";
 import type { Units } from "../l2/shared/types";
@@ -243,7 +244,8 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
 
 async function pagePath(db: D1Database, quoteId: number): Promise<string> {
   try {
-    const row = await db.prepare("SELECT slug FROM leadgen_site_quotes WHERE quote_id = ? ORDER BY enabled DESC, id LIMIT 1")
+    const row = await db.prepare(`SELECT sq.slug FROM leadgen_site_quotes sq WHERE sq.quote_id = ? AND ${SITE_LINK_IS_HISTORY}
+      ORDER BY sq.enabled DESC, sq.id LIMIT 1`)
       .bind(quoteId).first<{ slug: string | null }>();
     return row?.slug ? "/lg/" + encodeURIComponent(row.slug) : "/lg";
   } catch (error) {

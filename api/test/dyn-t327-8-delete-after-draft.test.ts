@@ -205,6 +205,14 @@ async function usageThenDelete(env: Env, quote: string): Promise<string> {
   return `sites listed ${listed}, can be deleted ${body.usage.delete_eligibility.eligible}, DELETE ${del.status}${error ? ` "${error}"` : ""}`;
 }
 
+/** What the activation list says of each site. */
+async function listed(env: Env, quote: string): Promise<string> {
+  const read = await admin.request(`${API}/quotes/${quote}/activation`, {}, env);
+  expect(read.status, await read.clone().text()).toBe(200);
+  const { sites } = (await read.json()) as { sites: Array<{ site_id: string; activated: boolean; enabled: boolean; slug: string | null; preview_url: string }> };
+  return sites.map((s) => `${s.site_id} activated ${s.activated}, on ${s.enabled}, address ${s.slug}, ${s.preview_url}`).join("; ");
+}
+
 const offRows = (sdb: SqliteDb, quoteId: number): number =>
   (sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_site_quotes WHERE quote_id = ? AND enabled = 0").get(quoteId) as { n: number }).n;
 
@@ -237,5 +245,16 @@ describeDb("T327.1: delete after Draft", () => {
     line("T327.3", "off with an address of its own, Draft, then deleted",
       `Draft 200,200, off rows 2, sites listed 1, can be deleted false, DELETE 409 "${HISTORY}"`,
       `Draft ${pressed}, off rows ${offRows(sdb, quote.id)}, ${await usageThenDelete(env, quote.public_id)}`);
+  });
+
+  it("4. never on: after Draft the activation list says the same as before it", async () => {
+    const { sdb, env } = newHarness();
+    const quote = await newFunnel(env);
+    const before = await listed(env, quote.public_id);
+    expect(before.match(/activated false/g)).toHaveLength(2);
+    const pressed = await draft(env, quote.public_id);
+    line("T327.1-3", "never on, the activation list after Draft",
+      `Draft 200,200, off rows 2, ${before}`,
+      `Draft ${pressed}, off rows ${offRows(sdb, quote.id)}, ${await listed(env, quote.public_id)}`);
   });
 });
