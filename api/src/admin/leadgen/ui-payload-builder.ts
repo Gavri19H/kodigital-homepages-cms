@@ -4931,11 +4931,23 @@ ${builder ? `  // The version this page has read. Save a new version sends it ba
     }
     showElsewhere(line);
   }
-` : ""}  function saveSchemaVersion(done) {
+  // The reading of the reply as the newest stored version holds it. Save on top stores it with the fields when it differs.
+  var savedReading = null;
+  function readingUnsaved() { return savedReading !== null && JSON.stringify(buildParseConfig().config) !== savedReading; }
+  function unsaved() { return window.lgPayloadBuilder.dirty() || readingUnsaved(); }
+` : ""}  function saveSchemaVersion(done${builder ? ", onTop" : ""}) {
     function finish(ok${builder ? ", words" : ""}) { if (typeof done === 'function') { done(ok${builder ? ", words" : ""}); } }
 ${builder ? `    clearElsewhere();
     // Another version of this page's own is on its way: its answer brings the tag this Save needs.
-    if (versionBusy) { versionBusy.then(function () { saveSchemaVersion(done); }); return; }
+    if (versionBusy) {
+      versionBusy.then(function () {
+        if (!onTop) { saveSchemaVersion(done); return; }
+        // One turn later that answer has been read: the same may be stored by now.
+        window.setTimeout(function () { if (unsaved()) { saveSchemaVersion(done, true); } else { finish(true); } }, 0);
+      });
+      return;
+    }
+    if (onTop) { renderParserSaveErrors([]); }
 ` : ""}    serverErrors = [];
     var split = refreshValidation();
     if (split.blocking.length > 0) {
@@ -4943,7 +4955,14 @@ ${builder ? `    clearElsewhere();
       finish(false);
       return;
     }
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
+${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig() : null;
+    if (reading && reading.mapped === 0) {
+      var none = 'Map at least one canonical Carrier field before saving (\\u00a711.7).';
+      renderParserSaveErrors([{ message: none }]);
+      finish(false, none);
+      return;
+    }
+` : ""}    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
     var versionBefore = activeVersion;
     var settled = false;
     var timer = window.setTimeout(function () {
@@ -4952,7 +4971,7 @@ ${builder ? `    clearElsewhere();
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       verifyAfterLostResponse(versionBefore, finish);
     }, SAVE_TIMEOUT_MS);
-    ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, { schema_json: buildSchemaJson(), renamed_paths: renameLog }${builder ? ", true" : ""}).then(function (res) {
+    ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, { schema_json: buildSchemaJson(), renamed_paths: renameLog${builder ? ", carrier_parse_json: reading ? reading.config : undefined" : ""} }${builder ? ", true" : ""}).then(function (res) {
       if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
@@ -4961,7 +4980,7 @@ ${builder ? `    clearElsewhere();
         activeVersion = res.body.version;
         renameLog = []; // the server moved the mapping rows with this version
         savedSchemaJson = JSON.stringify(buildSchemaJson());
-        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "        if (reading) { savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
         if (window.showToast) { window.showToast('Payload schema v' + res.body.version + ' saved', 'success'); }
@@ -4997,7 +5016,7 @@ ${builder ? "      if (res.status === 412) { finish(false, ELSEWHERE); return; }
         if (savedSchemaJson === null) { return false; }
         return JSON.stringify(buildSchemaJson()) !== savedSchemaJson;
       },
-      save: function (done) { saveSchemaVersion(done); }${builder ? ",\n      elsewhere: ELSEWHERE, showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
+      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      elsewhere: ELSEWHERE, showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
     };
   }
   var copyBtn = document.getElementById('lg-schema-copy');
@@ -5822,7 +5841,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
         parseSave.classList.remove('lg-saving');
         if (res.ok && res.body && res.body.version) {
           activeVersion = res.body.version;
-          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
           renderParserSaveErrors([]);
           renderServerOutcome(res.body);
           if (window.showToast) { window.showToast('Response parser saved with schema v' + res.body.version + ' (now active)', 'success'); }
@@ -5857,7 +5876,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
     }
     renderAll();
     savedSchemaJson = JSON.stringify(buildSchemaJson());
-  }
+${builder ? "    savedReading = JSON.stringify(buildParseConfig().config);\n" : ""}  }
   if (testForm) { loadTestForm(); }
   void testBootstrap;
   void testFields;

@@ -3321,7 +3321,7 @@ ${builder ? `          // With changes under What it sends the corner waits for 
             window.showToast('Offer saved', 'success');
             if (sendOnlyWarning) { window.showToast(sendOnlyWarning, 'warning', 6000); }
           };
-          if (!window.lgPayloadBuilder || !window.lgPayloadBuilder.dirty()) { told(); }
+          if (!window.lgPayloadBuilder || !window.lgPayloadBuilder.unsaved()) { told(); }
 ` : `          window.showToast('Offer saved', 'success');
           if (sendOnlyWarning) { window.showToast(sendOnlyWarning, 'warning', 6000); }
 `}          // THE PAYLOAD TREE GOES WITH IT. This handler used to PATCH the offer
@@ -3332,7 +3332,7 @@ ${builder ? `          // With changes under What it sends the corner waits for 
           // the reload waits for it. A payload save that FAILS keeps the page
           // exactly as it is, so nothing is lost and the reason is on screen.
           var pb = window.lgPayloadBuilder;
-          if (pb && pb.dirty()) {
+          if (pb && pb.${builder ? "unsaved" : "dirty"}()) {
             setStatus('Saving payload schema\\u2026');
             return new Promise(function (done) {
               pb.save(function (ok) {
