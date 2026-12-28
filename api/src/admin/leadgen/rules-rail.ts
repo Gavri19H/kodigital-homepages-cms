@@ -500,6 +500,7 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
     if (mine.isNew) {
       return body.status !== 'active' || Object.keys(send).some(function (key) {
         var is = key === 'target_funnel_id' && body[key] != null ? funnelPublicById(body[key]) : body[key];
+        if (key === 'match_mode' && is === null) { is = 'all'; }
         return key !== 'conditions_json' && JSON.stringify(is == null ? null : is) !== JSON.stringify(send[key]);
       });
     }

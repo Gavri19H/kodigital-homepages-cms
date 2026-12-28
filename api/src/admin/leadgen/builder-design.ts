@@ -680,7 +680,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>button{margin-block:-5px}
 @media(max-width:640px){
   [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save:has(>[role=alert]:not([hidden])){display:contents}
-  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>[role=alert]:not([hidden]){order:1;flex:1 0 100%;text-align:left}
+  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>[role=alert]:not([hidden],:has([data-l11-refused])){order:1;flex:1 0 100%;text-align:left}
 }
 [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-screens>[data-insp-screen],
 [data-builder] #lg-quote-editor :is(.lg-qrow .lg-qtab,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab){
