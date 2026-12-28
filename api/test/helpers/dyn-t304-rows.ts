@@ -71,7 +71,7 @@ const EYES = String.raw`window.T304 = (() => {
     while (chain.at(-1).parentElement && text(chain.at(-1).parentElement) === words) chain.push(chain.at(-1).parentElement);
     const solid = chain.filter(x => x.ownerDocument.defaultView.getComputedStyle(x).display !== "inline"), size = parseFloat(s.fontSize);
     return { times: all.length, size, weight: Number(s.fontWeight), family: s.fontFamily, line: s.lineHeight === "normal" ? 0 : Math.round(parseFloat(s.lineHeight) * 100) / 100, width: Math.min(...solid.map(x => x.offsetWidth)), height: Math.max(...solid.map(x => x.offsetHeight)), minHeights: solid.map(x => x.ownerDocument.defaultView.getComputedStyle(x).minHeight), maxWidths: solid.map(x => x.ownerDocument.defaultView.getComputedStyle(x).maxWidth) }; };
-  const handle = () => { const e = walk(document.querySelector(${N(CANVAS)})).find(e => e.matches('[data-fr-wside="right"][data-fr-hside="bottom"]') && e.checkVisibility()); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(), f = e.ownerDocument.defaultView.frameElement; let x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; if (f) { const b = f.getBoundingClientRect(), z = b.width / f.offsetWidth; x = b.left + x * z; y = b.top + y * z; } return { x, y }; };
+  const handle = () => { const e = walk(document.querySelector(${N(CANVAS)})).find(e => e.matches("[data-m04-height-handle]") && e.checkVisibility()); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(), f = e.ownerDocument.defaultView.frameElement; let x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; if (f) { const b = f.getBoundingClientRect(), z = b.width / f.offsetWidth; x = b.left + x * z; y = b.top + y * z; } return { x, y }; };
   return { handle, seen, own, text, box, side, names, named, heads, row, area, screenOf, toolOf, segmentOf, mark, drawn, leaf, tag };
 })()`;
 
@@ -106,7 +106,7 @@ export async function place(p: Page, name: string, where: "phone" | "computer") 
   const r = await row(p, name); if (r.computer === null) throw new Error(`‘${name}’ has no screen button`); if (r.computer === (where === "computer")) return;
   await at(p, await js<string>(p, `T304.screenOf(${N(name)})`)).click(); const now = await wait(() => row(p, name), v => v.computer === (where === "computer")); if (now.computer !== (where === "computer")) throw new Error(`‘${name}’ doesn't go to the ${where}: ${await js(p, `document.querySelector('[data-t304-at="' + T304.screenOf(${N(name)}) + '"]')?.outerHTML.slice(0, 300)`)}`); await settle(p); }
 /** The canvas as a phone or as a computer. */
-export async function canvas(p: Page, as: "Phone" | "Desktop") { await p.locator("[data-canvas-viewport]").filter({ hasText: as, visible: true }).first().click(); await p.waitForTimeout(500); await settle(p); }
+export async function canvas(p: Page, as: "Phone" | "Desktop") { await p.locator(`[data-canvas-switch="${as === "Phone" ? "mobile" : "desktop"}"]`).filter({ visible: true }).first().click(); await p.waitForTimeout(500); await settle(p); }
 
 /** The text under test, as a person reads it on the canvas, and unchanged neighbours to compare it with. */
 export const WORDS = "A short plan for every day and for each person who lives with you this winter";
