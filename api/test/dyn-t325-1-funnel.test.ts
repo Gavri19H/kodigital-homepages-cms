@@ -1,6 +1,6 @@
 // T325.1 After 1, 2 and 4 and the page behind 'Funnel rules': two windows on the funnel. Written from the page of the order alone.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { both, EDITOR, funnelMenu, heard, hit, lost, nap, note, older, open, planted, refused, REFUSED, LINE, LOST, rest, survey, tap, together, trial, world, yes, type Pair, type Row, type World } from "./helpers/dyn-t325";
+import { answersDone, both, EDITOR, funnelMenu, heard, hit, lost, nap, note, older, open, planted, quick, refused, REFUSED, LINE, LOST, rest, survey, tap, together, trial, underShares, world, yes, type Pair, type Row, type World } from "./helpers/dyn-t325";
 
 let w: World;
 beforeAll(async () => { w = await world(); }, 120_000);
@@ -18,11 +18,11 @@ const rules = async (w: World) => { for (const [n, t, p] of [["Winter", "eligibi
 const versions = (w: World) => w.rows("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.funnel_name = 'East' ORDER BY v.variant_label").map(x => String(x.public_id));
 const half = (w: World) => { const [a, b] = versions(w); return w.s.send("PUT", `/funnels/${funnels(w)[0]}/traffic`, { shares: { [a!]: 5000, [b!]: 5000 } }); };
 const base = (w: World) => `/variants/${w.q.variant}/rules`;
-const shares: Row = { name: "Save allocations", url: w => w.q.edit, tables: VERSIONS, place: '.lg-qpanel.active[data-panel="ab"]', beside: p => ab(p).locator("#lg-save-allocations"), last: /^Save allocations$/, reset: half,
+const shares: Row = { name: "Save allocations", url: w => w.q.edit, tables: VERSIONS, place: '.lg-qpanel.active[data-panel="ab"]', beside: p => ab(p).locator("#lg-save-allocations"), under: underShares, last: /^Save allocations$/, reset: half,
   ready: async p => { await tap(p, "Launch"); await rest(p); await tap(p, "A/B"); await rest(p); await ab(p).locator("[data-alloc-input]").nth(1).waitFor(); },
   type: async (p, n) => { const a = [0, 70, 60, 55, 45, 35, 40][n]!, i = ab(p).locator("[data-alloc-input]"); await i.nth(0).fill(String(a)); await i.nth(1).fill(String(100 - a)); return i.nth(0); }, press: p => tap(p, "Save allocations") };
-const makeDefault: Row = { ...board, name: "Make default", tables: ["leadgen_quotes"], reset: w => w.s.send("PUT", `/quotes/${w.q.id}/default-funnel`, { funnel_id: funnels(w)[0] }), press: (p, n) => funnelMenu(p, [, "West", "North", "East", "West", "North", "North"][n]!, "Make default"), last: /^Make default$/ };
-const order: Row = { ...board, name: "Move left and Move right", tables: ["leadgen_funnels"], reset: w => w.s.send("PUT", `/quotes/${w.q.id}/funnel-order`, { order: funnels(w) }), last: /^Move (left|right)$/, press: (p, n) => n === 6 ? funnelMenu(p, "North", "Move left") : funnelMenu(p, "West", n % 2 ? "Move right" : "Move left") };
+const makeDefault: Row = { ...board, exact: true, name: "Make default", tables: ["leadgen_quotes"], reset: w => w.s.send("PUT", `/quotes/${w.q.id}/default-funnel`, { funnel_id: funnels(w)[0] }), press: (p, n) => funnelMenu(p, [, "West", "North", "East", "West", "North", "North"][n]!, "Make default"), last: /^Make default$/ };
+const order: Row = { ...board, exact: true, name: "Move left and Move right", tables: ["leadgen_funnels"], reset: w => w.s.send("PUT", `/quotes/${w.q.id}/funnel-order`, { order: funnels(w) }), last: /^Move (left|right)$/, press: (p, n) => n === 6 ? funnelMenu(p, "North", "Move left") : funnelMenu(p, "West", n % 2 ? "Move right" : "Move left") };
 const change: Row = { ...second("eligibility"), name: "second rules page, change", type: async (p, n) => { const f = p.locator("#p16-rule [name=priority]"); await f.fill(String(10 + n)); return f; }, place: "[role=status], [role=alert]", last: /^Save rule$/, reset: async w => { await rules(w); await w.s.send("PATCH", `${base(w)}/${rule(w, "eligibility")}`, { priority: 1 }); }, press: p => hit(p.locator("#p16-rule"), /^Save rule$/),
   there: w => w.s.send("PATCH", `${base(w)}/${rule(w, "eligibility")}`, { priority: 40 + Math.floor(Math.random() * 50) }) };
 const remove: Row = { ...second("disqualification"), name: "second rules page, delete", once: true, place: "[role=status], [role=alert]", reset: rules, press: async p => { await hit(p.locator("#p16-rule"), /^Delete( rule)?$/); await yes(p, /^(Delete|Yes)/); }, there: w => w.s.send("PATCH", `${base(w)}/${rule(w, "disqualification")}`, { priority: 70 + Math.floor(Math.random() * 900) }) };
@@ -62,6 +62,28 @@ const sum = async (width: number, add: (what: string, bad: unknown) => void) => 
   add("one sentence about 100 %", said.length === 1 || (await ab(p).innerText()).slice(0, 700)); add("60 and 30 stay typed", await i.nth(0).inputValue() + "/" + await i.nth(1).inputValue() === "60/30"); add("nothing is stored", JSON.stringify(SHARES(w)) === was);
   for (const words of [REFUSED, LOST, LINE]) if (await heard(p, words, 100)) add("another line for a wrong sum", words); await p.close(); };
 
+/** Three presses, no waiting: a log in the database says what was stored on the way. */
+const three = async (width: number, item: string, add: (what: string, bad: unknown) => void) => { const moves = item === "Move right"; await order.reset!(w); await makeDefault.reset!(w);
+  w.s.db.exec("DROP TABLE IF EXISTS temp.t325_log; CREATE TEMP TABLE t325_log(n INTEGER); DROP TRIGGER IF EXISTS temp.t325_default; CREATE TEMP TRIGGER t325_default AFTER UPDATE OF default_funnel_id ON leadgen_quotes BEGIN INSERT INTO t325_log VALUES (NEW.default_funnel_id); END");
+  const x = await open(w, width, w.q.edit); try { await board.ready(x.p); await quick(x.p, moves ? [["East", item], ["East", item], ["West", item]] : [["West", item], ["North", item], ["East", item]]); await answersDone(x); await nap(1500); await answersDone(x);
+    const name = (id: unknown) => w.rows("SELECT funnel_name FROM leadgen_funnels WHERE id = ?", id)[0]?.funnel_name, saw = moves ? w.rows("SELECT funnel_name FROM leadgen_funnels ORDER BY display_order, id").map(f => f.funnel_name) : w.rows("SELECT n FROM t325_log ORDER BY rowid").map(l => name(l.n));
+    const want = moves ? "North West East" : "West North East"; add("three presses, what is stored", saw.join(" ") === want || saw.join(" ") + ", wanted " + want); if (!moves) add("the default at the end", name(DEFAULT(w)[0]!.default_funnel_id) === "East");
+    if (x.a.asked.some(q => q.status >= 300)) add("their answers", x.a.asked.map(q => q.status)); if (await heard(x.p, LINE, 500)) add("an own press", "is called another window's");
+  } finally { await x.p.close(); w.s.db.exec("DROP TRIGGER IF EXISTS temp.t325_default"); } };
+/** A routing rule of its own: Enabled without an answer, then Delete. */
+const lostDelete = async (width: number, add: (what: string, bad: unknown) => void) => { const name = "Autumn " + width, now = () => w.rows("SELECT * FROM leadgen_quote_routing_rules WHERE rule_name = ?", name)[0];
+  await w.s.send("POST", `/quotes/${w.q.id}/routing-rules`, { rule_name: name, priority: 2, conditions_json: { groups: [{ field: "utm_source", op: "eq", value: "tiktok" }] }, feed_name: "autumn" });
+  const x = await open(w, width, w.q.edit), menu = async (item: RegExp) => { await x.p.getByText(name, { exact: true }).filter({ visible: true }).first().click(); await nap(300); await hit(x.p, item); };
+  try { await board.ready(x.p); const was = now()!.status; x.a.way = "lost"; await menu(/^Enabled/); await answersDone(x); add("SET-UP: Enabled is off", now()!.status !== was || was); await x.p.keyboard.press("Escape");
+    await menu(/^Delete/); await yes(x.p, /^(Delete|Yes)/); await answersDone(x); const left = now(); add("the rule is deleted", !left || left.deleted_at != null || left); if (await heard(x.p, LINE, 500)) add("nobody else was there", "the sentence about another window stands"); note("then.txt", width + " Enabled, Delete | " + JSON.stringify(x.a.asked.map(q => [q.path.slice(-30), q.status, !!q.match])));
+  } finally { await x.p.close(); } };
+const NUMBER = "Enter a number between 0 and 100.";
+const empty = async (width: number, add: (what: string, bad: unknown) => void) => { await half(w); const x = await open(w, width, w.q.edit);
+  try { await shares.ready(x.p, w); const i = ab(x.p).locator("[data-alloc-input]"), was = JSON.stringify(SHARES(w)); await i.nth(0).fill(""); await i.nth(1).fill("100"); await shares.press(x.p, 1, w); await answersDone(x);
+    const n = await heard(x.p, NUMBER); add("the sentence stands once", n === 1 || `${n} times; there stands: ` + (await ab(x.p).innerText()).slice(0, 500)); if (n === 1) { const it = x.p.getByText(NUMBER, { exact: true }).filter({ visible: true }); add("it stands with the shares", await it.evaluate((e: any, css) => !!e.closest(css), shares.place!)); add("its place", await underShares(it, width)); }
+    add("nothing is stored", JSON.stringify(SHARES(w)) === was); add("what was typed", await i.nth(0).inputValue() + "/" + await i.nth(1).inputValue() === "/100"); for (const words of [REFUSED, LOST, LINE]) if (await heard(x.p, words, 100)) add("another line for an empty share", words);
+  } finally { await x.p.close(); } };
+
 for (const width of [390, 1280]) describe(width + "px", () => {
   it("opens every screen of the funnel", () => trial("open funnel " + width, async (_add, step) => {
     for (const [table, sql] of [["funnels", "SELECT * FROM leadgen_funnels"], ["versions", "SELECT id, public_id, variant_label, status, traffic_allocation_bp FROM leadgen_funnel_variants"], ["buckets", "SELECT * FROM leadgen_auction_buckets"], ["auction", "SELECT * FROM leadgen_auctions"]])
@@ -83,6 +105,9 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   it("After 4: routing rules after a lost answer", () => trial("After 4 " + width, (add, step) => after4(width, add, step)), 170_000);
   for (const x of PAIRS) it("both stored: " + x.name, () => trial(`both ${x.name} ${width}`, add => both(w, width, x, add)), 170_000);
   for (const r of [shares, makeDefault, order, change]) it("refused: " + r.name, () => trial(`refused ${r.name} ${width}`, add => refused(w, width, r, add)), 170_000);
+  for (const item of ["Move right", "Make default"]) it("three quick presses: " + item, () => trial(`quick ${item} ${width}`, add => three(width, item, add)), 170_000);
+  it("After 4: Enabled lost, then Delete", () => trial("lost Enabled, Delete " + width, add => lostDelete(width, add)), 170_000);
+  it("refused: an empty share", () => trial("refused empty share " + width, add => empty(width, add)), 170_000);
   it("refused: 60 and 30", () => trial("refused 60 and 30 " + width, add => sum(width, add)), 170_000);
   for (const [r, after] of [[shares, "After 1"], [makeDefault, "After 2 (default)"], [order, "After 2 (order)"], [change, "After 3 (second rules page, change)"], [remove, "After 3 (second rules page, delete)"]] as const) it("planted: " + r.name, () => planted(w, width, r, after), 170_000);
   it("planted: After 4", async () => { const saw: string[] = []; await after4(width, (what, bad) => { if (bad !== true && bad !== "") saw.push(what + ": " + JSON.stringify(bad).slice(0, 160)); }, async (_n, go) => { await go().catch(e => saw.push("STEP " + String(e).slice(0, 200))); }, true);

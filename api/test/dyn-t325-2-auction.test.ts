@@ -1,6 +1,6 @@
 // T325.1 After 3: two windows on one auction. Written from the page of the order alone.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { both, EDITOR, hit, lost, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type World } from "./helpers/dyn-t325";
+import { both, EDITOR, hit, lost, lostThen, onPressed, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type Then, type World } from "./helpers/dyn-t325";
 
 let w: World;
 beforeAll(async () => { w = await world(); }, 120_000);
@@ -19,14 +19,14 @@ const inPanel = (p: Page) => p.locator('[role=tabpanel], .insp-panel, main').fil
 const settings: Row = { ...A, name: "settings", place: SAVE, last: /^Save$/, reset: fresh, tables: ["leadgen_auctions"], ready: tab("Settings"), press: saveTop,
   type: async (p, n) => { const f = inPanel(p).locator('input[type=number], input[type=text], input:not([type]), textarea').filter({ visible: true }).first(); await f.fill(await f.getAttribute("type") === "number" ? String(salt + n) : "Leads split " + (salt + n)); return f; } };
 const offers: Row = { ...A, name: "offers", place: SAVE, reset: twoOffers, tables: ["leadgen_auction_offers"], once: true, ready: tab("Offers"), press: saveTop, type: async (p, n) => { await hit(p, /^(Remove|✕|×)|^Remove/, n === 1 ? 0 : 1); } };
-const bucket: Row = { ...A, name: "bucket, change", place: "#lg-bk-form", last: /^Save( bucket)?$/, reset: three, tables: BUCKETS, ready: async p => { await tab("Who goes where")(p); await p.locator("[data-bucket-edit]").filter({ visible: true }).first().click(); await p.locator("#lg-bk-name").waitFor(); },
+const bucket: Row = { ...A, exact: true, name: "bucket, change", place: "#lg-bk-form", last: /^Save( bucket)?$/, reset: three, tables: BUCKETS, ready: async p => { await tab("Who goes where")(p); await p.locator("[data-bucket-edit]").filter({ visible: true }).first().click(); await p.locator("#lg-bk-name").waitFor(); },
   type: async (p, n) => { if (!await p.locator("#lg-bk-name").isVisible()) await bucket.ready(p, w); await p.locator("#lg-bk-name").fill("Owners " + (salt + n)); return p.locator("#lg-bk-name"); }, press: p => hit(p.locator("#lg-bk-form"), /^Save( bucket)?$/) };
 const share: Row = { ...bucket, name: "a share of a bucket", type: async (p, n) => { if (!await p.locator("#lg-bk-name").isVisible()) await bucket.ready(p, w); const s = p.locator("[data-bk-share-pct]").filter({ visible: true }); await s.nth(0).fill(String(10 + (salt + n) % 70)); await s.nth(1).fill(String(90 - (salt + n) % 70)); return s.nth(0); } };
 /** The settings of a share stand on its own page, behind 'Open' in the bucket's form. The page saves with the Save on top. */
 const firstShare = (w: World) => w.rows("SELECT s.public_id FROM leadgen_auction_bucket_shares s WHERE s.bucket_id = ? AND s.deleted_at IS NULL ORDER BY s.position, s.id", list(w)[0]!.id)[0]!.public_id;
-const shareSettings: Row = { ...A, name: "a share's settings", url: w => `${edit(w)}?share=${firstShare(w)}`, tables: BUCKETS, last: /^Save$/, reset: three, ready: async p => { await p.locator("#lg-s-floor-value").waitFor(); }, press: saveTop,
+const shareSettings: Row = { ...A, exact: false, name: "a share's settings", url: w => `${edit(w)}?share=${firstShare(w)}`, tables: BUCKETS, last: /^Save$/, reset: three, ready: async p => { await p.locator("#lg-s-floor-value").waitFor(); }, press: saveTop,
   type: async (p, n) => { const f = p.locator("#lg-s-floor-value"); await f.fill(String(20 + (salt + n) % 60)); return f; } };
-const inBuckets = (name: string, what: RegExp, there: Record<string, unknown>, nth = 0): Row => ({ ...A, name, tables: BUCKETS, once: true, reset: three, ready: tab("Who goes where"), press: async p => { await hit(p, what, nth); await yes(p, /^(Delete|Yes|Turn off|Disable|Switch off)/); },
+const inBuckets = (name: string, what: RegExp, there: Record<string, unknown>, nth = 0): Row => ({ ...A, exact: true, name, tables: BUCKETS, once: true, reset: three, ready: tab("Who goes where"), press: async p => { await hit(p, what, nth); await yes(p, /^(Delete|Yes|Turn off|Disable|Switch off)/); },
   there: async w => { const b = list(w); if (there.order) return w.s.send("PUT", `/auctions/${w.auction}/buckets/order`, { order: [b[2], b[0], b[1], ...b.slice(3)].map(x => x!.public_id) }); return w.s.send("PATCH", `/auctions/${w.auction}/buckets/${b[0]!.public_id}`, { name: "Elsewhere " + Math.floor(Math.random() * 1000) }); } });
 const look: Row = { ...A, name: "card look", tables: ["leadgen_auctions", "leadgen_auction_banners"], place: SAVE, last: /^Save$/, reset: fresh, ready: tab("Card look"), press: saveTop, type: async (p, n) => { const f = inPanel(p).locator('input[type=text], input:not([type]), textarea').filter({ visible: true }).first(); await f.fill("Look " + (salt + n)); return f; } };
 const inRules = (name: string, button: RegExp, change: boolean): Row => ({ name, auction: true, once: !change, reset: allRules, ...(change ? { place: "#lg-frr-modal", last: /^Save/ } : {}), tables: ["leadgen_funnel_rules"], url: w => edit(w) + "?tab=rules&screen=scr-funnel-offer-rules",
@@ -49,6 +49,22 @@ const PAIRS: Pair[] = [
   { name: "two buckets", here: bucket, there: secondBucket, mine: BUCKET(0), theirs: BUCKET(1) }, { name: "settings here, a bucket there", here: { ...settings, reset: three }, there: secondBucket, mine: SET, theirs: BUCKET(1) },
   { name: "two rules", here: ruleForm, there: secondRule, mine: RULES("eligibility"), theirs: RULES("disqualification") }];
 
+const winter = "SELECT * FROM leadgen_funnel_rules WHERE variant_id = 1 AND rule_type = 'eligibility'", winterPath = (w: World) => `/variants/${w.q.variant}/rules/${w.rows(winter)[0]!.public_id}`;
+const winterRow = (p: Page) => p.locator("[data-frr-row]").filter({ hasText: "Winter", visible: true }).first(), owners = (w: World) => w.rows("SELECT * FROM leadgen_auction_buckets WHERE id = ?", at(w, 0))[0]!, rename = (w: World) => w.s.send("PATCH", `${auction(w)}/buckets/${owners(w).public_id}`, { name: "Elsewhere " + ++salt });
+const THEN: Then[] = [
+  { name: "a rule's switch, then its name", at: inRules("rule, switch", /^(Disable|Enable)$/, false), reset: async w => { await allRules(w); await w.s.send("PATCH", winterPath(w), { rule_name: "Winter", priority: 1, status: "active" }); },
+    first: w => w.rows(winter)[0]!.status, one: async p => { await hit(winterRow(p), /^(Disable|Enable)$/); await yes(p, /^(Yes|Disable|Turn off)/); }, there: w => w.s.send("PATCH", winterPath(w), { priority: 2 }), theirs: w => w.rows(winter)[0]!.priority,
+    two: async p => { await hit(winterRow(p), /^Edit$/); await p.locator("#lg-frr-name").waitFor(); await rest(p); note("then.txt", "Priority in the form: " + await p.locator("#lg-frr-modal input[type=number]").evaluateAll((es: any[]) => es.map(e => e.id + "=" + e.value).join(" "))); await p.locator("#lg-frr-name").fill("Winter own"); await hit(p.locator("#lg-frr-modal"), /^Save/); }, mine: w => w.rows(winter)[0]!.rule_name },
+  { name: "a bucket's switch, then its name", at: inBuckets("bucket, switch", /^Turn off$/, {}), reset: async w => { await three(w); await w.s.send("PATCH", `${auction(w)}/buckets/${owners(w).public_id}`, { name: "Owners", enabled: true }); },
+    first: w => owners(w).enabled, one: async p => { await hit(p, /^Turn off$/); await yes(p, /^(Yes|Turn off|Disable|Switch off)/); }, there: w => w.s.send("PATCH", `${auction(w)}/buckets/${owners(w).public_id}`, { shares: w.rows("SELECT public_id, name FROM leadgen_auction_bucket_shares WHERE bucket_id = ? AND deleted_at IS NULL ORDER BY position", owners(w).id).map((s, i) => ({ public_id: s.public_id, name: s.name, share_pct: i ? 70 : 30 })) }),
+    theirs: w => w.rows("SELECT share_pct FROM leadgen_auction_bucket_shares WHERE bucket_id = ? AND deleted_at IS NULL ORDER BY position", owners(w).id), two: async p => { await p.locator("[data-bucket-edit]").filter({ visible: true }).first().click(); await p.locator("#lg-bk-name").waitFor(); await p.locator("#lg-bk-name").fill("Owners own"); await hit(p.locator("#lg-bk-form"), /^Save( bucket)?$/); }, mine: w => owners(w).name },
+  { name: "a share's settings, then again", at: shareSettings, reset: async w => { await three(w); w.s.db.prepare("UPDATE leadgen_auction_bucket_shares SET floor_value = 10, show_at_most = 5").run(); }, first: w => w.rows("SELECT floor_value FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)), there: rename, theirs: w => owners(w).name,
+    one: async p => { await p.locator("#lg-s-floor-value").fill("33"); await saveTop(p); }, two: async p => { await p.locator("#lg-s-show").fill("4"); await saveTop(p); }, mine: w => w.rows("SELECT show_at_most FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)) }];
+/** Ruling 18 for presses on a bucket that are stored. */
+const bucketFocus = async (width: number, add: (what: string, bad: unknown) => void) => { await three(w); for (const id of list(w).map(b => b.public_id)) await w.s.send("PATCH", `${auction(w)}/buckets/${id}`, { enabled: true });
+  const x = await open(w, width, edit(w)); try { await tab("Who goes where")(x.p); for (const what of [/^↓$/, /^Turn off$/]) { const was = JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id")); await hit(x.p, what); await yes(x.p, /^(Yes|Turn off|Disable|Switch off)/); await rest(x.p); await rest(x.p);
+    add(`SET-UP: ${what} is stored`, JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id")) !== was); add(`${what}, the focus`, await onPressed(x.p)); } } finally { await x.p.close(); } };
+
 for (const width of [390, 1280]) describe(width + "px", () => {
   it("opens every screen of the auction", () => trial("open auction " + width, async (_add, step) => {
     const { p } = await open(w, width, `${EDITOR}/admin/leadgen/auction/${w.auction}/edit`);
@@ -66,5 +82,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   for (const x of PAIRS) it("both stored: " + x.name, () => trial(`both ${x.name} ${width}`, add => both(w, width, x, add)), 170_000);
   for (const r of ROWS) it("older window: " + r.name, () => trial(`older ${r.name} ${width}`, (add, step) => older(w, width, r, add, step)), 170_000);
   for (const r of [settings, bucket, look]) it("lost answers: " + r.name, () => trial(`lost ${r.name} ${width}`, (add, step) => lost(w, width, r, add, step)), 170_000);
+  for (const x of THEN) for (const other of [true, false]) it(`lost, then another press: ${x.name}${other ? ", another window between" : ""}`, () => trial(`then ${x.name}${other ? ", another window" : ""} ${width}`, (add, step) => lostThen(w, width, x, other, add, step)), 170_000);
+  it("focus: a bucket's buttons, stored", () => trial("focus bucket " + width, add => bucketFocus(width, add)), 170_000);
   it("the same moment: settings", () => trial("moment settings " + width, add => together(w, width, settings, add)), 170_000);
 });
