@@ -1446,8 +1446,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>b{overflow-wrap:anywhere}
 body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 @media(max-width:640px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{padding:10px}[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex-basis:100%}}
-/* T148 — saved product offer */
-[data-builder] #l8-offer [data-insp-native=product-offer]{
+/* T148 — saved product offer; T282 — the new one, [data-l8-new] */
+[data-builder] #l8-offer :is([data-insp-native=product-offer],[data-l8-new]){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
@@ -1497,7 +1497,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & :is([data-l8-settings],[data-lg-quote-id])>.card:has(>.builder-more){padding:8px 12px}
   & [data-lg-quote-id]>.form-help{margin:4px 0 9px}
   & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"])>.form-label,
-  & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
+  &[data-insp-native] label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}
   & .l8-choices:has(input[type=checkbox]){display:block}
   & label.l8-choice:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
@@ -1509,7 +1509,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px}
 }
 @media(max-width:900px){
-  [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+  [data-builder] #l8-offer :is([data-insp-native=product-offer],[data-l8-new]) .lg-top-back>span{display:none}
 }
 
 `;

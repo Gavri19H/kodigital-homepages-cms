@@ -36,6 +36,13 @@ const newOfferCheck = String.raw`
     }
     return { target: target, message: message };
   }
+  // The rest of a caption: heard, and read by refusedBox(), not seen.
+  function said(words) {
+    var rest = document.createElement('span');
+    rest.className = 'l8-said';
+    rest.textContent = words;
+    return rest;
+  }
   // After a refusal: the topmost box with a line.
   function focusRefused() {
     var box = form.querySelector(':is(input,select,textarea)[aria-errormessage^="l8-issue-"]');
@@ -173,7 +180,9 @@ function offerEditorScript(searchIds: boolean, newOffer = false): string {
       // Reuse the inputs so a product rename keeps both unsaved price fields.
       var pair = pairs[product.key] || host.appendChild(template('price'));
       pair.setAttribute('data-l8-price-for', product.key);
-${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = product.name;
+${newOffer ? `      pair.querySelector('[data-l8-price-plan]').textContent = product.name;
+      field(pair, 'price').parentNode.querySelector('.form-label').replaceChildren('Price', said(' for ' + product.name));
+      field(pair, 'item_ref').parentNode.querySelector('.form-label').replaceChildren('Coupon or ', said('price '), 'ID', said(' for ' + product.name));` : searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = product.name;
       field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price';
       field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or ID';` : `      field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price for ' + product.name;
       field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or price ID for ' + product.name;`}
@@ -800,6 +809,12 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
             label = label.parentElement.querySelector('[name=first]').closest('label');
           }
           label.after(note);
+        } else ` : newOffer ? `// Two boxes in one row: the line goes across the row under the pair, after a line that stands there.
+        var pairEnd = { regular: 'first', first: 'first', count: 'unit', unit: 'unit' }[target.name];
+        if (pairEnd) {
+          var above = field(target.closest('[data-l8-product]'), pairEnd).closest('label');
+          while (above.nextElementSibling && above.nextElementSibling.matches('.l8-issue')) above = above.nextElementSibling;
+          above.after(note);
         } else ` : ""}host.appendChild(note);
         target.setAttribute('aria-invalid', 'true');
         target.setAttribute('aria-errormessage', noteId);

@@ -7,6 +7,7 @@ import {
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
 import { listOfferFunnels } from "./offers-handlers";
+import { newOfferLookScript, newOfferStyles, offerLookScript, offerLookStyles } from "./offer-look";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { PRICE_BOX_ATTRS } from "../../box-limits";
 import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_NEW, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
@@ -238,15 +239,19 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
   const rules = planDescriptions(doc.products, doc, builder);
-  const heading = builder ? (doc.id ? "" : `<div class="builder-head">
-    <h1 id="l8-offer-title">New product offer</h1>
-    <a href="${offersPath}" class="builder-crumb">‹ Product offers</a>
-  </div>`) : `<a href="${offersPath}">Product offers</a>
+  const isNew = builder && !doc.id;
+  const heading = builder ? "" : `<a href="${offersPath}">Product offers</a>
   <h1 class="l8-header" id="l8-offer-title">${doc.id ? "Edit product offer" : "New product offer"}</h1>
 `;
   return `${heading}  <form id="l8-offer" ${builder && doc.id ? 'aria-label="Product offer"' : 'aria-labelledby="l8-offer-title"'} method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
         data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}">
-    <fieldset class="l8-fields" id="l8-fields">
+    <fieldset class="l8-fields" id="l8-fields"${isNew ? ` data-l8-new data-insp-entry>
+      <div class="builder-head">
+        <a href="${offersPath}" class="builder-crumb lg-top-back" aria-label="Back to Product offers">‹<span> Product offers</span></a>
+        <h1 id="l8-offer-title">New product offer</h1>
+        <button type="submit" class="btn btn-primary">Save offer</button>
+      </div>
+      <span id="l8-offer-status" role="status"></span` : ""}>
       <div class="card l8-grid">
         ${input("Offer name", "offer_name", doc.name)}
         ${radios("Provider", "provider", providers, doc.provider)}
@@ -271,10 +276,10 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
       ${renderOfferSettings(controls, doc.settings, doc.provider)}
       ${payment}
       ${keys}
-      <div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
+      ${isNew ? "" : `<div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
         <span id="l8-offer-status" role="status">${doc.id ? "Saved" : ""}</span>
         ${doc.id ? button("Duplicate offer", "duplicate") : ""}
-        ${canArchive ? button("Archive", "archive") : ""}</div>
+        ${canArchive ? button("Archive", "archive") : ""}</div>`}
       ${canArchive ? `<div id="l8-archive-confirm" role="group" aria-labelledby="l8-archive-question" hidden>
         <p id="l8-archive-question">Save any edits and archive this offer? It will be removed from checkout choices.</p>
         <div class="l8-actions">${button("Cancel", "cancel-archive")}${button("Confirm archive", "confirm-archive")}</div>
@@ -285,7 +290,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   <template id="l8-pricelist-template">${priceListCard([], builder)}</template>
   <template id="l8-sale-dates-template">${saleDates()}</template>
   <template id="l8-code-template">${codeRow([])}</template>
-  <template id="l8-price-template">${pricePair("", "", builder && !!doc.id, builder)}</template>
+  <template id="l8-price-template">${pricePair("", "", builder, builder)}</template>
   ${offerSettingsTemplates(controls)}`;
 }
 
@@ -328,7 +333,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     const v2Script = String.raw`
 ;(function () {
   var form = document.getElementById('l8-offer');
-  var head = form.querySelector('.builder-head');
+${offerLookScript}  var head = form.querySelector('.builder-head');
   var title = head.querySelector('b');
   var back = head.querySelector('.builder-crumb');
   back.classList.add('lg-top-back');
@@ -347,63 +352,20 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   title.title = title.textContent;
   name.maxLength = 80;
   name.addEventListener('input', refreshName);
-  var app = form.querySelector('[data-insp-control$="/payment/app-api-base-url"]');
-  app.querySelector('.form-label').textContent = 'App address';
-  app.querySelector('input').setAttribute('aria-label','App address');
-  app.querySelector('input').type = 'url';
+  shortWords(form.querySelector('[data-insp-control$="/payment/app-api-base-url"]'));
   var payment = form.querySelector('[data-insp-tab="Payment"]');
   ['app-api-base-url','buyer-identity','plan-source'].forEach(function (key) {
     payment.prepend(payment.querySelector('[data-insp-control$="/payment/' + key + '"]'));
   });
   var domain = payment.querySelector('[data-insp-group$="/apple-pay-domain-file-per-site"] > summary');
   if (domain) domain.textContent = 'Apple Pay domains';
-  function fold(card) {
-    var heading = card.querySelector('h2');
-    var details = document.createElement('details');
-    details.className = 'builder-more';
-    var summary = document.createElement('summary');
-    summary.textContent = heading.textContent;
-    details.appendChild(summary);
-    heading.hidden = true;
-    while (card.firstChild) details.appendChild(card.firstChild);
-    card.appendChild(details);
-  }
   form.querySelectorAll('[data-l8-settings] > section:not([data-l8-issue-path="settings.wallets"]),[data-l8-issue-path="label_settings"]').forEach(fold);
   var settings = form.querySelector('[data-l8-issue-path="payment_settings"]');
   var test = settings.querySelector('[name=test_user_ids]').parentElement;
-  test.querySelector('span').textContent = 'Test user IDs';
-  test.nextElementSibling.textContent = 'PayPro Test only allows listed IDs. No real charges.';
   settings.before(test, test.nextElementSibling);
   fold(settings);
-  form.querySelector('[name=methods_layout][value=choice]').parentElement.lastChild.textContent = 'As a choice';
-  form.querySelector('[data-l8-issue-path="settings.wallets"] .form-help').textContent = 'PayPal requires Stripe support.';
   var prices = form.querySelector('[data-insp-tab="Prices"]');
-  prices.querySelector('[name=from_link]').parentElement.lastChild.textContent = 'Link codes';
-  prices.querySelector('[name=promo_from_link]').parentElement.lastChild.textContent = 'Any promo code';
-  prices.querySelector('[data-l8-codes-help]').textContent = 'Any promo code needs Link codes and Stripe.';
   prices.querySelector('[data-insp-control$="/prices/other-offers-in-the-same-traffic-split"] > .form-label').textContent = 'Same traffic split';
-  function planLabels(scope) {
-    scope.querySelectorAll('[data-l8-product]').forEach(function (row) {
-      var more = row.querySelector('details .l8-grid');
-      // Keep the common fields first in both the visual and keyboard order.
-      ['app_plan_id','provider_ref','unit','count'].forEach(function (key) {
-        more.prepend(more.querySelector('[name="' + key + '"]').parentElement);
-      });
-    });
-    [['provider_ref','Price ID'],['intro_provider_ref','Intro price ID']].forEach(function (pair) {
-      scope.querySelectorAll('[data-l8-product] [name="' + pair[0] + '"]').forEach(function (input) {
-        var label = input.parentElement.querySelector('.form-label');
-        input.setAttribute('aria-label', label.textContent);
-        label.textContent = pair[1];
-      });
-    });
-    scope.querySelectorAll('[data-l8-action="open-id-lists"]').forEach(function (button) {
-      button.textContent = 'Browse IDs';
-    });
-  }
-  planLabels(form);
-  planLabels(document.getElementById('l8-product-template').content);
-  planLabels(document.getElementById('l8-id-lists-template').content);
   var prefix = '#l8-pricelists=';
   if (!location.hash.startsWith(prefix)) return;
   var key;
@@ -424,13 +386,12 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     return;
   }
 }());`;
-    const offerStyles = `<style>${editorFontFaces}
-      [data-builder] #l8-offer [data-insp-native=product-offer] :is([data-l8-product],[data-l8-pricelist]) .builder-more[open]>summary{margin-bottom:9px}
-      [data-builder] #l8-offer [data-insp-native=product-offer] .l8-group:has([name=show_prices]){margin-top:0}
-    </style>`;
+    const offerStyles = `<style>${editorFontFaces}${offerLookStyles("[data-insp-native=product-offer]", ":has([name=show_prices])")}</style>`;
     return c.html(shell(c, offerStyles + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
-  // Only New product offer gets here in the newer editor.
-  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT_NEW + newOfferLeaveScript : OFFER_EDITOR_SCRIPT, true));
+  // Only New product offer gets here in the newer editor. Its look moves boxes, so it runs before the leaving script's first look.
+  return c.html(useInspectorV2(c)
+    ? shell(c, newOfferStyles + page, OFFER_EDITOR_SCRIPT_NEW + newOfferLookScript + newOfferLeaveScript, true)
+    : shell(c, page, OFFER_EDITOR_SCRIPT, true));
 }
