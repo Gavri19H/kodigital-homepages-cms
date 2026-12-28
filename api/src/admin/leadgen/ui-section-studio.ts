@@ -6192,7 +6192,8 @@ ${ENGINE_WAY_SCRIPT}
         headers: { 'Accept': 'application/json' } }).then(function (reply) {
         return reply.status === 200 ? reply.json().then(function (saved) {
           if (!saved || saved.public_id !== state.public_id) return unread();
-          var sent = JSON.parse(attempt.options.body), stored = storedColumns(saved);
+          var sent = JSON.parse(attempt.options.body);
+          var stored = Object.assign(storedColumns(saved), { content_json: saved.content_json });
           function plain(key, value) { return replayJson(key === 'content_json' && typeof value === 'string' ? JSON.parse(value) : value); }
           return Object.keys(sent).every(function (key) { return plain(key, sent[key]) === plain(key, stored[key]); }) ?
             { status: 200, headers: reply.headers, json: function () { return Promise.resolve(saved); } } : null;
@@ -23451,20 +23452,25 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
   // unless the person went on to something else meanwhile.
   function focusSaveAgain() {
     var button = document.getElementById('lg-section-save'), watch;
+    if (focusSaveAgain.stop) { focusSaveAgain.stop(); }
+    function elsewhere(at) { return !!at && !at.contains(button) && !at.disabled && at.getClientRects().length > 0; }
+    // Another press alone ends nothing: only the focus on another control does.
+    function moved(event) { if (elsewhere(event.target)) { stop(); } }
     function stop() {
       if (watch) { watch.disconnect(); }
-      ['pointerdown', 'keydown'].forEach(function (name) { document.removeEventListener(name, stop, true); });
+      document.removeEventListener('focusin', moved, true);
+      focusSaveAgain.stop = null;
     }
     function back() {
       if (button.disabled) { return; }
       stop();
-      var at = document.activeElement;
-      if (!at || at === document.body || at.disabled || !at.getClientRects().length) { button.focus({ preventScroll: true }); }
+      if (!elsewhere(document.activeElement)) { button.focus({ preventScroll: true }); }
     }
     if (!button.disabled) { back(); return; }
     watch = new MutationObserver(back);
     watch.observe(button, { attributes: true, attributeFilter: ['disabled'] });
-    ['pointerdown', 'keydown'].forEach(function (name) { document.addEventListener(name, stop, true); });
+    document.addEventListener('focusin', moved, true);
+    focusSaveAgain.stop = stop;
   }
 ` : ""}  var saveBtn = document.getElementById('lg-section-save');
   if (saveBtn) {
