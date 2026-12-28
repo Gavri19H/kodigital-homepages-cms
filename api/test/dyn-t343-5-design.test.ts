@@ -36,7 +36,8 @@ async function places(p: Tab): Promise<Places> {
   const at = (n: string) => p.locator(`[data-t343p="${n}"]`).first(), back = await rect(at("back"));
   return { bar: await at("bar").count() ? await rect(at("bar")) : back, "‹": back, card: await rect(at("card")), "first box": await rect(at("box")) };
 }
-const KEYS: Record<keyof Places, (keyof Look)[]> = { bar: ["x", "right", "y", "high"], "‹": ["x", "right", "y", "high", "font", "color"], card: ["x", "right", "y", "back", "edge", "round"], "first box": ["x", "right", "y", "high", "font", "back", "edge", "round"] };
+// ‹ has a word of its own on each page (‘‹ Funnels’, ‘‹ Offers’), so its width and right edge aren't compared.
+const KEYS: Record<keyof Places, (keyof Look)[]> = { bar: ["x", "right", "y", "high"], "‹": ["x", "y", "high", "font", "color", "back", "round"], card: ["x", "right", "y", "back", "edge", "round"], "first box": ["x", "right", "y", "high", "font", "back", "edge", "round"] };
 const placeFaults = (is: Places, as: Places) => (Object.keys(KEYS) as (keyof Places)[]).flatMap(k => unlike(`${k} against New product offer`, is[k], as[k], KEYS[k]));
 const controls = (p: Tab) => p.evaluate(`[...document.querySelectorAll("main button, main input, main select, main a, main h1, main label")].filter(e => e.checkVisibility()).map(e => e.tagName.toLowerCase() + ":" + (e.innerText || e.ariaLabel || e.placeholder || e.name || e.id || "").replace(/\\s+/g, " ").trim().slice(0, 40)).join(" | ").slice(0, 1200)`) as Promise<string>;
 /** Two of the verticals that are there, by chip or, on the older page, in its list. */
