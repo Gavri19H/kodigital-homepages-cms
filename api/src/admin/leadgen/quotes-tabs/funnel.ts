@@ -2150,7 +2150,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (res3.body !== null) { ${inspectorHost ? `late = changedSince(sentVariant, collectPayload());
           overridesDirty = late.indexOf('frame_overrides_json') !== -1;
           variantDirty = late.length > (overridesDirty ? 1 : 0); page.versionStored(); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
-        ${inspectorHost ? "allStored = true;\n        " : ""}dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
+        ${inspectorHost ? "allStored = page.allTaken();\n        " : ""}dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
         // preflight verdict — refresh the panel + the head publish chip. A
@@ -5786,7 +5786,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
   ${REFUSAL_SNIPPET}
   var refusedTheme = '';
-  var allStored = false; // every step of the last Save on top was answered with yes, whatever its line says
+  var allStored = false; // every step of the last Save on top was answered with yes, none left out, whatever its line says
   var showLater = false; // what is stored is shown once the field being typed in is left
   var typedIn = null; // a field with text its own change event has not taken yet
   var boxTyped = null; // a window of Connectors with something typed in it
@@ -5879,6 +5879,9 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           if (root.refreshPageFrame) { root.refreshPageFrame(target, stored[0].frame_config); }
           populateAllControls();
         }
+        // A change waiting here belongs to the theme it was made on, never to the one another window put in its place.
+        var moved = ((stored[1].theme || {}).theme_id || '') !== ((targetThemeState.theme || {}).theme_id || '');
+        if (moved && (themeDirty || pageDrafts().some(function (item) { return item.owner === 'theme' || item.owner === 'funnel-theme'; }))) { return; }
         if (other(stored[1].theme, targetThemeState.theme)) {
           takeThemeReply(stored[1]);
           if (inspector.acceptFunnelTheme) { inspector.acceptFunnelTheme(target, stored[1].theme); }
@@ -5925,7 +5928,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
   }
   // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.
-  var panelsSaid = null, barSaid = null;
+  var panelsSaid = null, barSaid = null, typingSaid = '';
   var REFUSED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.';
   // Everything the page's Save stores, as it stands now.
   function barValues() {
@@ -5943,22 +5946,41 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     if (panelsSaid) panelsSaid.before = '';
     else line.hidden = true;
   }
-  ['input', 'change', 'click'].forEach(function (kind) { document.addEventListener(kind, function () { if (barSaid) window.setTimeout(window.__lgPanelsSaid, 0); }); });
+  var OWN_SAVE = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:flow'];
+  function pageDrafts() {
+    var inspector = window.__LG_INSPECTOR__;
+    try { return inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).filter(function (item) { return OWN_SAVE.indexOf(item.owner) === -1; }) : []; } catch (error) { return [error]; }
+  }
+  // The field is left and holds nothing unsaved: neither does the line, the dot or the question before leaving.
+  function typingGone() {
+    var line = byId('lg-quote-error');
+    if (!typingSaid || typedIn || saveRunning) return;
+    if (!line || line.hidden || line.textContent !== typingSaid) { typingSaid = ''; return; }
+    if (frameDirty || themeDirty || variantDirty || overridesDirty || pageDrafts().length) return;
+    typingSaid = '';
+    dirty = false;
+    if (panelsSaid) panelsSaid.before = '';
+    else line.hidden = true;
+  }
+  ['input', 'change', 'click', 'focusout'].forEach(function (kind) { document.addEventListener(kind, function () { if (barSaid || typingSaid) window.setTimeout(window.__lgPanelsSaid, 0); }); });
   window.__lgPanelsSaid = function () {
     var line = byId('lg-quote-error');
     barGone();
+    typingGone();
     if (!panelsSaid || !line || line.hidden || line.textContent !== panelsSaid.text) { panelsSaid = null; return; }
     var open = openPanels(), rows = panelsSaid.rows.filter(function (row) { return open.indexOf(row) !== -1; });
     var text = (panelsSaid.before + panelsText(rows, panelsSaid.before)).trim();
     if (text === panelsSaid.text) return;
     panelsSaid = { before: panelsSaid.before, rows: rows, text: text };
+    if (barSaid) barSaid.text = text;
+    if (typingSaid) typingSaid = text;
     line.textContent = text;
     line.hidden = !text;
   };
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
-    var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:flow'];
+    var except = OWN_SAVE;
     var labels = { frame: tabName('templates'), 'quote-area:progress': 'Progress', theme: tabName('themes'), 'funnel-theme': tabName('themes'),
       'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name' };
     var failed = [];
@@ -6015,6 +6037,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         if (!text) return;
       }
       showMsg(id, text);
+      typingSaid = id === 'lg-quote-error' && text.indexOf('the field you are typing in') !== -1 ? text : '';
       barSaid = before === REFUSED || before === refusedPlace && refusedPlace ? { text: text, values: barValues() } : null;
     }
     function checkTarget() {
@@ -6170,7 +6193,9 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       return inspector && inspector.enqueue ? inspector.enqueue(write) : write();
     }
     function versionStored() { if (overridesNow) takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
-    return { settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
+    // The theme step is left out when another window put the funnel on another theme.
+    function allTaken() { return !themeConflict; }
+    return { allTaken: allTaken, settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
   }
   ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
