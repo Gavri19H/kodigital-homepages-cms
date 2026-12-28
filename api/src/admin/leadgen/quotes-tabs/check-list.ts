@@ -132,15 +132,15 @@ export const launchCheckScript = String.raw`
   }
 
   function checkFold(key, text, open, level) {
-    var line = checkMake('li', 'data-check-fold'), fold = checkMake('details'), head = checkMake('summary');
+    var line = checkMake('li', 'data-check-fold'), fold = checkMake('details'), head = checkMake('summary'), rows = checkMake('ul');
     fold.setAttribute('data-check-key', key);
     fold.open = open.indexOf(key) >= 0;
     if (level) { line.setAttribute('data-level', level); head.appendChild(checkMark(level)); }
     head.appendChild(checkWords(text));
     fold.appendChild(head);
-    fold.appendChild(checkMake('ul'));
+    fold.appendChild(rows);
     line.appendChild(fold);
-    return line;
+    return { line: line, rows: rows };
   }
 
   // Draws the last answer whole. The list stays open or closed as it is, and so does each fold that is still there.
@@ -171,8 +171,8 @@ export const launchCheckScript = String.raw`
       order.forEach(function (key) {
         var count = folds[key].lines.length;
         var fold = checkFold(key, '“' + folds[key].name + '”: ' + count + ' unchecked id' + (count === 1 ? '' : 's'), open);
-        folds[key].lines.forEach(function (line) { fold.querySelector('ul').appendChild(checkRow(line)); });
-        list.appendChild(fold);
+        folds[key].lines.forEach(function (line) { fold.rows.appendChild(checkRow(line)); });
+        list.appendChild(fold.line);
       });
       if (!blocked) {
         // The refusal goes with its errors. Any other sentence stays.
@@ -183,9 +183,9 @@ export const launchCheckScript = String.raw`
           var line = checkMake('li');
           line.setAttribute('data-preflight-check', check.id);
           line.appendChild(checkWords(check.label));
-          passed.querySelector('ul').appendChild(line);
+          passed.rows.appendChild(line);
         });
-        list.appendChild(passed);
+        list.appendChild(passed.line);
       }
     }
     clearChildren(panel);
