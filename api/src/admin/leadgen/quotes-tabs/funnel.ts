@@ -6992,7 +6992,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     var here = fsettings && fsettings.variant === version, kept = !here && settingsUnsaved();
     if (!here && !kept) { openFunnelSettings(f.public_id, version); }
     showSettingsTab();
-    if (kept) { fsSay('Save or cancel these settings first.'); fsettingsEl.querySelector('[data-funnel-settings-save]').focus(); return; }
+    if (kept) { fsSay('Save or cancel these settings first.'); return; }
     var auction = fsById('lg-auction-id');
     if (!auction) { return; }
     auction.scrollIntoView({ block: 'center', inline: 'nearest' });
