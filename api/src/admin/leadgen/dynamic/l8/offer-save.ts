@@ -9,6 +9,8 @@ export const CLOSED_BOX = String.raw`
     if (closed) box.disabled = false;
     var stopped = refusedBox(form, empty);
     if (closed) box.disabled = true;
+    // A closed box takes no keyboard: it goes to the choice that opens the box.
+    if (closed && stopped && stopped.target === box) stopped.focus = form.elements.payment_forecast;
     return stopped;
   }
 `;

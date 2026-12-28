@@ -19,7 +19,7 @@ const newOfferCheck = String.raw`
     // The browser passes over a box in a closed fold: showIssues() opens its folds, and it gets the line.
     if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details'))) {
       showIssues([stopped]);
-      stopped.target.focus();
+      (stopped.focus || stopped.target).focus();
       return stopped.message;
     }
     // Another box stops first: the bubble must not move on to a price. The next press reads it again.
@@ -244,7 +244,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
       note.parentNode.removeChild(note);
     });
   }
-  function showIdRow(row) {
+${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     var input = savedIssueTargets[row.path];
     var matchesSavedId = input && input.closest('#l8-offer') === form && input.value === row.id;
     var where = row.path;
@@ -261,7 +261,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     if (row.status === 'not_found') result = 'not found in ' + (row.kind === 'app_plan' ? 'the app' : 'Stripe');
     var tr = document.createElement('tr');
     tr.setAttribute('data-l8-id-path', row.path);
-    [where, row.id, result].forEach(function (text) { ${searchIds ? "var td = tr.appendChild(document.createElement('td')); td.textContent = td.title = text;" : "tr.appendChild(document.createElement('td')).textContent = text;"} });
+    [where, row.id, result].forEach(function (text) { ${searchIds ? "var td = tr.appendChild(document.createElement('td')); td.textContent = td.title = text;" : "tr.appendChild(document.createElement('td')).textContent = text;"} });${searchIds ? "\n    idResultLine(tr.children[2], row.status === 'found' && row.name);" : ""}
     checkBody.appendChild(tr);
     if (!matchesSavedId) return;
     var note = document.createElement('span');
@@ -285,7 +285,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     checkStatus.setAttribute('role', 'status'); checkStatus.textContent = 'Checking saved IDs...';
     readIds('id-check').then(function (check) {
       if (version !== checkVersion) return;
-      check.rows.forEach(showIdRow);
+      check.rows.forEach(showIdRow);${searchIds ? "\n      fitIdRows();" : ""}
       var verdicts = { ok: 'Every saved ID was found.', problems: 'Some saved IDs were not found.', unchecked: 'Some saved IDs could not be checked.' };
       checkStatus.textContent = check.rows.length ? verdicts[check.verdict] : 'No saved IDs to check.';
       button.disabled = false;
@@ -923,6 +923,58 @@ ${newOffer ? newOfferCheck : ""}  form.addEventListener('submit', function (even
 }());
 `;
 }
+
+// The saved offer's ID check: one line per result. Cut words open whole under it, over the table's width.
+const ID_ROWS = String.raw`  // The name gives way first: the word that says the result stays in sight.
+  function idResultLine(cell, name) {
+    var line = document.createElement('span');
+    line.setAttribute('data-l8-id-line', '');
+    (name ? [name, ' found'] : [cell.title]).forEach(function (text) {
+      line.appendChild(document.createElement('span')).textContent = text;
+    });
+    cell.textContent = '';
+    cell.appendChild(line);
+  }
+  function fitIdRows() {
+    if (!checkBody.offsetWidth) return;
+    var range = document.createRange();
+    function words(node) { range.selectNodeContents(node); return range.getBoundingClientRect().width; }
+    function room(cell) {
+      var style = getComputedStyle(cell);
+      return cell.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) + .05;
+    }
+    all(checkBody, 'tr').forEach(function (tr) {
+      var cell = tr.children[2], line = cell.querySelector('[data-l8-id-line]'), more = cell.querySelector('details');
+      var parts = Array.prototype.slice.call(line.children);
+      var cut = [tr.children[0], tr.children[1]].filter(function (td) { return words(td) > room(td); });
+      var long = parts.reduce(function (sum, part) { return sum + words(part); }, 0) > room(cell);
+      if (!cut.length && !long) {
+        if (more) { cell.appendChild(line); cell.removeChild(more); }
+        return;
+      }
+      if (!more) {
+        more = document.createElement('details');
+        more.className = 'builder-more';
+        more.appendChild(document.createElement('summary')).appendChild(line);
+        more.appendChild(document.createElement('div'));
+        cell.appendChild(more);
+      }
+      // The arrow takes room too.
+      if (long || parts.some(function (part) { return words(part) > part.getBoundingClientRect().width + .05; })) cut.push(cell);
+      var whole = cut.map(function (td) { return td.title; });
+      if (more.idWords === whole.join('\n')) return;
+      more.idWords = whole.join('\n');
+      more.lastChild.textContent = '';
+      whole.forEach(function (text) { more.lastChild.appendChild(document.createElement('p')).textContent = text; });
+    });
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fitIdRows).observe(checkBody.closest('table'));
+  // The whole line opens it, not only the result. Marking words to copy them is no press.
+  checkBody.addEventListener('click', function (event) {
+    var tr = event.target.closest('tr'), more = tr && tr.querySelector('details');
+    if (more && !more.contains(event.target) && getSelection().isCollapsed) more.open = !more.open;
+  });
+`;
 
 export const OFFER_EDITOR_SCRIPT = offerEditorScript(false);
 export const OFFER_EDITOR_SCRIPT_NEW = offerEditorScript(false, true);
