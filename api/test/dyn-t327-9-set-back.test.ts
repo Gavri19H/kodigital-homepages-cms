@@ -35,12 +35,12 @@ async function catchAll(page: Page): Promise<Caught[]> {
   });
   return caught;
 }
-/** The caught request, unchanged, straight at the server: no control and no script of the page takes part. That it arrives as it left is checked, not believed. */
+/** The caught request, unchanged, straight at the server: no control and no script of the page takes part. Back come the status and the words of `error`. That it arrives as it left is checked, not believed. */
 async function arrive(page: Page, c: Caught): Promise<{ status: number; says: string }> {
   const came: Caught[] = [], hear = (r: any) => { if (isWrite(r.method(), r.url())) came.push({ method: r.method(), url: r.url(), path: "", headers: r.headers(), body: r.postData() ?? "" }); };
   page.on("request", hear);
   try {
-    const [status, says] = await page.evaluate(`(async () => { const r = await fetch(${N(c.url)}, { method: ${N(c.method)}, headers: ${N(c.headers)}, body: ${N(c.body)} || undefined }); return [r.status, (await r.text()).slice(0, 160)]; })()`) as [number, string];
+    const [status, says] = await page.evaluate(`(async () => { const r = await fetch(${N(c.url)}, { method: ${N(c.method)}, headers: ${N(c.headers)}, body: ${N(c.body)} || undefined }); const e = (await r.json().catch(() => null))?.error; return [r.status, typeof e === "string" ? e : String(e?.message ?? "")]; })()`) as [number, string];
     const own = (h: Record<string, string>) => N(Object.entries(h).filter(([k]) => /^(if-|x-|content-type$|idempotency)/.test(k)).sort());
     const it = came[0];
     if (came.length !== 1 || it!.method !== c.method || it!.url !== c.url || it!.body !== c.body || own(it!.headers) !== own(c.headers))
@@ -59,7 +59,8 @@ const setting = (name: string, values: Values): Kind => ({ what: `Settings, ${na
   try { await body({ ...values, stored: () => String(kept(st, r)), window: () => settingsWindow(st, r), other: await settingsWindow(st, r) }); } finally { await st.close(); }
 } });
 
-/** A window of its own at Look, Theme of this version, as openTheme opens its one. */
+/** A window of its own at Look, Theme of version B, as openTheme opens its one. The list Preset only offers themes to apply: it opens on "Choose a preset" whatever is stored.
+ *  So what the page opened with is read where the page itself reads it: the version's own overrides in its data. */
 async function themeWindow(st: Stage, version: string, themes: readonly string[]): Promise<Window> {
   const page = await st.s.open(st.width, st.width === 390 ? 844 : 900) as Page, select = page.locator("#lg-theme-preset-select"), apply = page.locator("#lg-theme-preset-apply");
   page.setDefaultTimeout(6000);
@@ -73,10 +74,11 @@ async function themeWindow(st: Stage, version: string, themes: readonly string[]
     const own = page.locator('[data-override-group="theme"][value="override"]');
     await unfold('[data-override-group="theme"][value="override"]');
     if (await own.count() && !await own.isChecked()) await own.evaluate((e: any) => e.click());
+    if (await own.count() && !await own.isChecked()) throw new Error("SET-UP: the page gives this version no theme of its own");
   };
   const load = async () => { await page.goto(`${EDITOR}/admin/leadgen/quotes/${st.quote}/edit?variant=${version}`, { timeout: 15_000 }); await ready(); };
   await load();
-  return { page, type: async v => { await select.selectOption(v); }, box: () => select.inputValue(), line: () => lineIn(page), reload: load,
+  return { page, type: async v => { await select.selectOption(v); }, box: () => page.evaluate(`String(JSON.parse(document.getElementById("lg-quote-data").textContent).overrides?.theme_id ?? "")`) as Promise<string>, line: () => lineIn(page), reload: load,
     async save() {
       const before = await page.evaluate("performance.timeOrigin"); await apply.click();
       await page.waitForFunction(`(performance.timeOrigin !== ${before} && document.readyState === "complete") || !document.getElementById("lg-theme-preset-apply").disabled`, undefined, { timeout: 9000 }).catch(() => {});
@@ -98,7 +100,7 @@ const theme: Kind = { what: "the theme of a version", row: "T327.1-9", async on(
   } finally { await st.close(); }
 } };
 
-const leadWindow = (d: Desk): Window => ({ page: d.p as Page, type: v => fill(d, "Placement label", v), save: () => pressLead(d, "Save"), box: async () => (await box(d, "Placement label")).inputValue(),
+const leadWindow = (d: Desk): Window => ({ page: d.p as Page, type: async v => { await fill(d, "Placement label", v); }, save: () => pressLead(d, "Save"), box: async () => (await box(d, "Placement label")).inputValue(),
   line: async () => await lines(d, LINE) > 0, reload: () => d.go() });
 const label: Kind = { what: "a lead offer's Placement label", row: "T327.1-5", on: (width, body) => atDesk(width, null, async d =>
   body({ old: "Old", here: "Here", there: "There", own: ["One", "Two"], mark: '"Here"', stored: () => placement(d.w), window: async () => leadWindow(await second(d)), other: leadWindow(d) })) };
@@ -178,7 +180,7 @@ const setBack = async (s: Awaited<ReturnType<typeof steps>>, t: Thing) => {
   if (!await s.store(t.other, t.there, "step 2, another window saves")) throw new Error("SET-UP: the other window's value is not stored");
   if (!await s.store(t.other, t.old, "step 3, it is set back")) throw new Error("SET-UP: the value is not set back");
   const got = await s.late(list), mine = got.filter(g => g.mine), now = await t.stored();
-  s.tell("step 4, the caught Save arrives", mine.every(g => g.status >= 400 && g.status <= 499), "refused, 400 to 499", got.map(g => `${g.status}${g.mine ? "" : " (without the value)"} ${g.says}`));
+  s.tell("step 4, the caught Save arrives", mine.every(g => g.status >= 400 && g.status <= 499), "refused, 400 to 499", got.map(g => `${g.status}${g.mine ? "" : " (without the value)"} ${g.says}`.trim()));
   s.tell("step 4, the store", now === t.old, `still ${t.old}`, now);
   await t.other.reload(); const shown = await t.other.box();
   s.tell("after a reload the page shows", shown === t.old, t.old, shown);
