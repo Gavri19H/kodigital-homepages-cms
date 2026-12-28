@@ -740,8 +740,11 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     var id = window.location.pathname.match(/\/offers\/([^/]+)/);
     if (together || owner !== 'lead-offer' || !id) return together;
     return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
-      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, body: JSON.stringify(body) }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (json) {
+        // The page's form goes on from what this stored (ui-offers.ts).
+        var form = document.getElementById('lg-editor-save');
+        if (res.ok && form && form.lgTook) form.lgTook(json);
         if (res.ok) return json;
         var fields = json && json.fields || {};
         throw new Error(inspector.boxRefused(fields) || Object.keys(fields).map(function (key) { return fields[key]; }).join(' ') ||
