@@ -23569,8 +23569,11 @@ ${inspector ? `        saveRunning = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
       })${inspector ? `.then(function (res) {
         saveRunning = false;
+        // A switched-off button loses the focus: it comes back, unless the hand went on.
+        if (held && document.activeElement === document.body) saveBtn.focus();
         if (res && res.resumeSave) saveBtn.click();
       });
+      var held = document.activeElement === saveBtn;
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
