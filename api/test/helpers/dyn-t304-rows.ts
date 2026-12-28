@@ -134,13 +134,15 @@ export async function world(width: number, given: Given, more: Obj[] = []): Prom
 export async function openText(w: World, qid = "p_text", tab = "Style") {
   await w.page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().click(); await openTab(w.page, SIDE + " [role=tab], " + SIDE + " [data-insp-tab-btn]", tab); if (tab === "Style") await openFold(w.page); }
 export async function reload(w: World, qid = "p_text") { await w.page.reload(); await w.page.locator("[data-outline-current-section]").filter({ visible: true }).first().waitFor(); await settle(w.page); await openText(w, qid); }
+/** Waits until nothing is unsaved; the screen may load itself anew after a Save. */
+export const clean = (w: World): Promise<string> => dot(w.page, false, 5000).catch(async e => { if (!/context was destroyed/.test(String(e))) throw e;
+  await w.page.locator("[data-outline-current-section]").filter({ visible: true }).first().waitFor(); await settle(w.page); await openText(w); return dot(w.page, false, 5000); });
 /** Presses Save and waits for its answer and for the dot to go. */
 export async function save(w: World): Promise<number> {
   const heard = w.page.waitForResponse(r => w.mine(r.request().method(), new URL(r.url()).pathname), { timeout: 10_000 }); await w.page.locator("#lg-section-save").click();
   const all = w.page.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true }); // a section of a live funnel asks first
   let done = false; void heard.catch(() => {}).then(() => { done = true; }); while (!done) { if (await all.count()) { await all.click(); break; } await w.page.waitForTimeout(50); }
-  const status = (await heard).status(); if (status === 200) { const seen = await dot(w.page, false, 5000).catch(async e => { // the screen may load itself anew after a Save
-    if (!/context was destroyed/.test(String(e))) throw e; await w.page.locator("[data-outline-current-section]").filter({ visible: true }).first().waitFor(); await settle(w.page); await openText(w); return dot(w.page, false, 5000); }); if (seen) throw new Error("after Save: " + seen); } return status; }
+  const status = (await heard).status(); if (status === 200) { const seen = await clean(w); if (seen) throw new Error("after Save: " + seen); } return status; }
 /** Where a row is stored: [older field, look], for the phone and for the computer. */
 const OLD: Record<string, (c: any) => unknown> = { Size: c => c.props?.dyn?.text_look?.size ?? c.props?.dyn?.text_look?.size_px, Weight: c => c.props?.dyn?.text_look?.weight, Font: c => c.props?.dyn?.text_look?.font, "Line height": c => c.props?.dyn?.text_look?.line_height_pct, "Minimum height": c => c.design_overrides?.size?.height, "Maximum width": c => c.design_overrides?.size?.width };
 const KEY: Record<string, string> = { Size: "text.size", Weight: "text.weight", Font: "text.font", "Line height": "text.line_height", "Minimum height": "size.min_height", "Maximum width": "size.max_width" };
