@@ -58,14 +58,15 @@ describe("a part let go on a mark of the selection", () => {
   }, [x, y] as const);
 
   it.each(devices.flatMap(([device]) => (["top", "bottom"] as const).map(edge => [device, edge] as const)))("%s: let go on the %s handle of the chosen part", async (device, edge) => {
-    const frame = await open(device, 1440), start = await at(frame, `[data-question-id="${mail}"]`);
-    await editor.page.mouse.click(start.left + 12 * start.scale, start.top + start.height / 2);
+    const frame = await open(device, 1440);
+    // Pick in Layers after the viewport redraw, independent of the field's animated position.
+    await editor.page.locator(`[data-outline-qid="${mail}"] [data-outline-row]`).first().evaluate((row: any) => row.click());
+    const from = await at(frame, `[data-question-id="${second}"]`);
     // T118 slides grips along their edge and hides those without room. A corner
     // on the requested edge is also a real resize handle.
     const handles = frame.locator(`[data-field-resize-handle="${mail}"][data-fr-hside="${edge}"]:visible`);
-    await handles.first().waitFor();
+    const before = await order();
     expect(await ids()).toEqual([mail, first, second]);
-    const from = await at(frame, `[data-question-id="${second}"]`);
     const target = () => handles.evaluateAll((nodes: any[]) => {
       for (const el of nodes) {
         const h = el.getBoundingClientRect(), x = h.left + h.width / 2, y = h.top + h.height / 2;
@@ -73,11 +74,12 @@ describe("a part let go on a mark of the selection", () => {
       }
       return null;
     });
-    await expect.poll(target).not.toBeNull();
+    await expect.poll(target, { timeout: 10_000 }).not.toBeNull();
     const seen = (await target())!;
     expect(await top(frame, seen.x, seen.y), "the handle lies there, or this case says nothing").toBe("mark");
     await press(from.left + from.width / 2, from.top + from.height / 2, [from.canvas.left + seen.x * from.scale, from.canvas.top + seen.y * from.scale]);
     expect(await ids()).toEqual(edge === "top" ? [second, mail, first] : [mail, second, first]);
+    expect((await order()).sort()).toEqual(before.sort());
   }, 180_000);
 
   it.each(devices.map(([device]) => device))("%s: let go on the blank canvas goes to the end", async device => {

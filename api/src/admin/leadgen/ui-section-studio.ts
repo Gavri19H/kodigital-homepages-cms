@@ -11055,7 +11055,22 @@ ${inspector ? `  function hideCanvasPreviewError() { drawingArrived('canvas'); }
       clearDropClasses();
       dropHint = null;
       var over = doc.elementFromPoint(fx, fy);${inspector ? `
-      // The selection's own marks (its handles, the height handle of m04.ts) lie over the parts: what is under them decides.
+      // The full editor lifts the handles outside the part. A top/bottom grip
+      // still belongs to that part even over a gap or after sliding to a corner.
+      var grip = over && over.closest && over.closest('[data-field-resize-handle][data-fr-hside]');
+      var edge = grip && grip.getAttribute('data-fr-hside');
+      var layer = edge && grip.closest('[data-selection-wrap]');
+      var owner = layer && layer.studioTarget;
+      if (owner && owner.isConnected && owner.getAttribute('data-question-id') === grip.getAttribute('data-field-resize-handle')) {
+        var ownerId = owner.getAttribute('data-question-id');
+        if (ownerId !== qid) {
+          var mode = edge === 'top' ? 'before' : 'after';
+          dropHint = { qid: ownerId, mode: mode };
+          owner.className = withoutClasses(owner.className, DROP_CLASSES) + ' studio-drop-' + mode;
+        }
+        return;
+      }
+      // For other marks, use the part underneath.
       var marks = '[data-selection-chrome],[data-m04-height-handle]';
       if (over && over.closest && over.closest(marks)) {
         over = Array.prototype.filter.call(doc.elementsFromPoint(fx, fy), function (el) { return !el.closest(marks); })[0] || null;
