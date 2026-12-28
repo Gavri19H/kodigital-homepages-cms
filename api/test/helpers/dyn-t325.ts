@@ -56,6 +56,10 @@ export async function open(w: World, width: number, url: string, mine?: (m: stri
 export const rest = async (p: Page) => { await p.waitForLoadState("load"); await p.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {}); await nap(300); await settle(p); };
 export const wire = (a: { asked: Asked[] }, from = 0) => a.asked.slice(from).map(x => ({ path: x.path.slice(API.length), status: x.status, tag: x.match, body: x.body.slice(0, 160) }));
 
+/** Whether the page loads again after a press: the mark stands on the window, a fresh page has none. Both widths wait equally long. */
+export const mark = (p: Page) => p.evaluate("window.t325Mark = 1");
+export async function anew(p: Page, ms = 3000) { for (const end = Date.now() + ms; Date.now() < end; await nap(100)) if (!await p.evaluate("window.t325Mark === 1").catch(() => false)) { await rest(p); return true; } return false; }
+
 /** Everything one can press or fill in, as it is called on the screen. */
 export const inventory = (p: Page) => p.evaluate(`(() => { const d = document, clean = t => (t || "").replace(/\\s+/g, " ").trim(), out = [];
   for (const e of d.querySelectorAll("button, a, summary, input, select, textarea, [role=button], [role=tab], [role=menuitem]")) {
@@ -155,7 +159,8 @@ export async function lost(w: World, width: number, r: Row, add: Say, step: Step
   await r.reset?.(w);
   const here = await window(w, width, r);
   try {
-    await step("stored, its answer lost", async () => { await r.type?.(here.p, 1, w); const was = stored(w, r); here.a.way = "lost"; await act(r, w, here, 1, true); const kept = stored(w, r); await focus(here.p, add, r.name + ", a lost answer", r.auction && !r.exact, r.exact); if (kept === was) add("SET-UP: nothing was stored", wire(here.a));
+    await step("stored, its answer lost", async () => { await r.type?.(here.p, 1, w); const was = stored(w, r); here.a.way = "lost"; await mark(here.p); await act(r, w, here, 1, true); const kept = stored(w, r);
+      if (r.auction && r.exact) console.log(`LOST ${width} ${r.name}: the page ${await anew(here.p) ? "loaded again" : "stood"}`); await focus(here.p, add, r.name + ", a lost answer", r.auction && !r.exact, r.exact); if (kept === was) add("SET-UP: nothing was stored", wire(here.a));
       if (!r.auction) { await line(here.p, r, LOST, add, "stored, its answer lost"); const from = here.a.asked.length; await act(r, w, here, 1, true).catch(() => []);
         if (stored(w, r) !== kept) add("the next press after a lost answer changes the store", differs(kept, stored(w, r))); if (here.a.asked.length > from) add("sent twice", wire(here.a, from)); if (await heard(here.p, LOST, 200)) add("the next press", "‘Save not confirmed’ still stands though it is stored"); } });
     await step("lost, then the other window", async () => { await r.reset?.(w); await reload(here, r, w); here.a.way = "lost"; await act(r, w, here, 1);
@@ -217,11 +222,11 @@ export async function funnelMenu(p: Page, funnel: string, item: string) { const 
 
 /** A press whose answer is lost after it was stored; then another window (or none); then a second press of another kind in the same window. */
 export interface Then { name: string; at: Row; reset: (w: World) => Promise<unknown>; /** The stored value the first press changes. */ first: (w: World) => unknown; one: (p: Page) => Promise<unknown>;
-  there: (w: World) => Promise<unknown>; theirs: (w: World) => unknown; /** Fills in the second wish; `save` presses. */ two: (p: Page) => Promise<unknown>; save: (p: Page) => Promise<unknown>; mine: (w: World) => unknown;
+  there: (w: World) => Promise<unknown>; theirs: (w: World) => unknown; /** Fills in the second wish; `save` presses. */ two: (p: Page) => Promise<unknown>; save: (p: Page) => Promise<unknown>; mine: (w: World) => unknown; /** The page may load again after the first press: wait for it. */ anew?: boolean;
   /** Whether the page shows the other window's value; `after`: it is no field of this form, so what stands there after the Save counts too. */ shows: (p: Page, w: World) => Promise<boolean>; after?: boolean }
 export async function lostThen(w: World, width: number, x: Then, other: boolean, add: Say, step: Step) {
   await x.reset(w); const here = await window(w, width, { ...x.at, reset: undefined }), first = () => N(x.first(w)), theirs = () => N(x.theirs(w)), mine = () => N(x.mine(w));
-  try { await step("the first press, its answer lost", async () => { const was = first(), from = here.a.asked.length; here.a.way = "lost"; await x.one(here.p); await answered(here, from); if (first() === was) add("SET-UP: the first press stored nothing", wire(here.a)); });
+  try { await step("the first press, its answer lost", async () => { const was = first(), from = here.a.asked.length; here.a.way = "lost"; await mark(here.p); await x.one(here.p); await answered(here, from); if (x.anew) console.log(`THEN ${width} ${x.name}: the page ${await anew(here.p) ? "loaded again" : "stood"} after the lost answer`); if (first() === was) add("SET-UP: the first press stored nothing", wire(here.a)); });
     const before = theirs(); if (other) { await x.there(w); if (theirs() === before) add("SET-UP: the other window stored nothing", x.name); }
     const held = theirs(), own = mine(), one = first(), from = here.a.asked.length; let seen = false;
     await step("the second press", async () => { await x.two(here.p); seen = await x.shows(here.p, w); await x.save(here.p); await answered(here, from); }); note("then.txt", `${width} ${x.name}${other ? ", another window" : ""} | ` + N(wire(here.a)));
