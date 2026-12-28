@@ -64,7 +64,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   async function lose(why: string, status: number) {
     if (status === NEVER) await offlineNext(); else two!.loseNext();
     const sent = await press(two!, `${why}, the lost Save`, LOST);
-    if (sent.length !== 1 || !sent[0].lost) throw new Error("SET-UP: the first Save was not cut: " + JSON.stringify(two!.asked));
+    if (sent.length !== 1 || !sent[0]?.lost) throw new Error("SET-UP: the first Save was not cut: " + JSON.stringify(two!.asked));
     judged(statusWrong(sent, status), `${why}, the lost Save, its request`);
   }
   async function again(why: string, says: typeof LINE | typeof SAVED) {
@@ -106,7 +106,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   /** Really stored: Plan Here twice, then Plan Here as a new plan. */
   async function plantPlan(row: string) {
     const page1 = (o: Whole) => { let had = false; o.products = (o.products as Whole[]).filter(p => p.name !== "Plan Here" || !had && (had = true)); };
-    const anew = (o: Whole, key: string) => { const p = copy(plansHere(o)[0]); delete p.id; p.key = key; p.app_plan_id = "app_plan_c"; return p; };
+    const anew = (o: Whole, key: string) => { const p = copy(plansHere(o)[0]!); delete p.id; p.key = key; p.app_plan_id = "app_plan_c"; return p; };
     const good = await two!.store(page1, "plants: the right state"), kept = plansHere(good)[0], want = copy(good);
     if (!kept) { judged(["Plan Here is not stored, its plants can't be made"], row); return; }
     want.products = (want.products as Whole[]).filter(p => p.name !== "Plan Here");
