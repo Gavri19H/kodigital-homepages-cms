@@ -416,8 +416,12 @@ it(backId + " lost, then taken back", () => both(backId, "panel", async (r, log)
       !words.some(s => /changed in another window|^Saved\.$/i.test(s)), "missing retry or misleading answer");
   }
   for (const step of ["after retry", "after reload"]) {
-    if (step === "after reload") await r.reload();
-    await checkHead(r, log, step);
+    if (step === "after reload") {
+      await r.reload();
+      const errors = [...await messages(p), ...p.asked].filter(s => /changed in another window|try again|save not confirmed/i.test(s));
+      log.check(step, "panel", { errorLines: 0, errors: [], dirty: false },
+        { errorLines: await p.locator("#lg-section-error:visible").count(), errors, dirty: !!await unsaved(p).count() });
+    } else await checkHead(r, log, step);
     await checkDraft(step + " opening colour");
     const part = original(r);
     log.check(step + " opening colour", "store", undefined, r.ink(part));
