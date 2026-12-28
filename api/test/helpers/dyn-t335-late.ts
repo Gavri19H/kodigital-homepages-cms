@@ -89,7 +89,7 @@ export function changes(a: any, b: any, path = ""): string[] {
   if ((a == null || typeof a === "object") && (b == null || typeof b === "object")) return [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].flatMap(k => changes(a?.[k], b?.[k], path + "." + k));
   return [path + " " + N(a) + "→" + N(b)];
 }
-export const HEIGHT = /\.(?:height|height_px|min_height|box_height)$/, WITH = /\.(?:size\.box_sizing|size\.pad_y|box\.pad\.(?:top|bottom))$/;
+export const HEIGHT = /\.(?:height|height_px|min_height|box_height|height\.custom_px)$/, WITH = /\.(?:size\.box_sizing|size\.height_shown|size\.pad_y|box\.pad\.(?:top|bottom))$/;
 export const heights = (o: unknown) => changes({}, o).filter(x => HEIGHT.test(x.split(" ")[0]!));
 /** Presses Save with the mouse and answers "Save for all" once. */
 export async function press(p: Ed, sent: () => number) {

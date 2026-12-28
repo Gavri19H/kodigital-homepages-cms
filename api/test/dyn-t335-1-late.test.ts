@@ -100,7 +100,7 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
       if (!heights(was.content_json.components[1]).length) throw Error("no height stored on the name boxes " + at(was));
       await style(p, next); await pull(p, { ...one, entry: "part-button", q: next }, width, next); await save(p);
       const is = await stored(w, one), after = await seen(w, one, width);
-      if (!heights(button(is)).some(x => !N(was).includes(x) && /\d+(px)?"?$/.test(x))) red.push("the drag elsewhere was not stored " + N(heights(button(is))));
+      if (!heights(button(is)).some(x => !N(was).includes(x) && /\d+(px)?"?$/.test(x))) red.push("the drag elsewhere was not stored " + N(changes(was, is)).slice(0, 600));
       if (at(was) !== at(is)) red.push("the stored heights changed " + at(was) + " " + at(is));
       if (!near(before.height, after.height)) red.push(`the name box was ${before.height}, is ${after.height}`);
     } finally { await p.context().close(); }
