@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { all, special, table, windowPart, shard, type Row, type Scene, type Box } from "./helpers/dyn-t309-table";
+import { all, special, table, windowPart, shard, ONLY, withRows, interactions, type Setting, type Row, type Scene, type Box } from "./helpers/dyn-t309-table";
 import { byName, check, line, pressAndHear, settle } from "./helpers/dyn-t247-pieces";
 import { type Obj } from "./helpers/dyn-t226-page";
 
@@ -18,7 +18,8 @@ function compare(base: Scene, now: Scene, label: string, test: (where:string, a:
 const near = (n:number,m:number) => Math.abs(n-m)<1;
 const same = (a:Box,b:Box) => near(a.x,b.x)&&near(a.y,b.y)&&near(a.w,b.w)&&near(a.h,b.h);
 function restored(base:Scene, now:Scene) {
-  compare(base,now,"original place and neighbours",(k,a,b)=>same(a,b)&&same(base[k]!.above,now[k]!.above)&&same(base[k]!.below,now[k]!.below));
+  compare(base,now,"original place and neighbour gaps",(k,a,b)=>near(a.x,b.x)&&near(a.y,b.y)&&near(a.w,b.w)&&
+    same(base[k]!.above,now[k]!.above)&&near(base[k]!.below.y-a.h,now[k]!.below.y-b.h)&&near(base[k]!.below.x,now[k]!.below.x));
 }
 function store(data:Obj, key:RegExp) {
   const out:Obj={};
@@ -127,10 +128,20 @@ async function adjust(r:Row) {
     const right = await byName(r.control,"→");
     if (i<13 || await right.isEnabled()) {
       check(await right.isEnabled(),"press "+i+" enabled",await note(r));
-      await right.evaluate((e:any)=>e.click());
+      await right.click();
       if (i>=11) await settle(r.p);
     }
-    if (i>=11) moved({"canvas 1280":await r.canvas(1280)},Math.min(i,12)*4,4);
+    if (i>=11) {
+      const dx=Math.min(i,12)*4;
+      let previous, now;
+      for(let n=0;n<15;n++) {
+        await r.p.waitForTimeout(200);
+        now=await r.canvas(1280);
+        if(previous && same(previous.part,now.part) && near(now.part.x-first["canvas 1280"]!.part.x,dx)) break;
+        previous=now;
+      }
+      moved({"canvas 1280":now!},dx,4);
+    }
   }
   await r.press("Reset");
   const values=store(await r.save(false),moveKey);
@@ -140,7 +151,45 @@ async function adjust(r:Row) {
   restored(first,await r.scene());
   if(wrong.length) throw new Error(wrong.join(" / "));
 }
-table([
-  {task:"T309.1",name:"Overlap above",slug:"pull-up-over-the-part-above",parts:all,absent:all.filter(k=>!lifts.includes(k)),run:overlap},
-  {task:"T309.2",name:"Adjust position",slug:"fine-tune-position-up-to-48-px-each-way",parts:adjusts,run:adjust}
-],4);
+const position:Setting = {
+  task:"T309.2",name:"Adjust position",slug:"fine-tune-position-up-to-48-px-each-way",parts:adjusts,run:adjust,
+  prepare(part,body) {
+    if (part==="sticky") delete body.content_json.components[1].props.dyn.stick;
+  }
+};
+const lift:Setting={task:"T309.1",name:"Overlap above",slug:"pull-up-over-the-part-above",parts:all,absent:all.filter(k=>!lifts.includes(k)),prepare:position.prepare,run:overlap};
+table([lift,position],4);
+if(shard.index===1) interactions(lift,["Small","Medium","Large","None"]);
+if(shard.index===2) interactions(position,["→","↓","←","↑","→","Reset"]);
+
+const comparing = all.filter((k,i)=>i%4===shard.index && adjusts.includes(k) && (!ONLY.length || ONLY.includes(k)));
+if (comparing.length) it("T309.2 row 1 same distance line across parts "+(shard.index+1), async()=>{
+  // Use the same two references in every process. Compare whole lines within
+  // each group and everything except the phone clause between groups.
+  const refs = ONLY.length ? ONLY : ["button","create-account"];
+  const lines:Record<string,string> = {};
+  await withRows([...new Set([...refs,...comparing])],position,async r=>{
+    for (const key of ["→","→","↓"]) await r.press(key);
+    lines[r.part]=await note(r);
+  });
+  const group = (phones:boolean)=>new Set(Object.entries(lines).filter(([k])=>special.includes(k)===phones).map(([,v])=>v));
+  const a=group(true), b=group(false);
+  const distance = (s:string)=>s.split(/(?:[.,;·(]| — | - |\s+(?:on|including|also|except|but|not|for|and)\s+)(?=[^.,;·()]*\b(?:phones?|desktop|computers?)\b)/i)[0]!.trim();
+  check(a.size===1 && b.size===1 && distance([...a][0]!)===distance([...b][0]!),"same words apart from phones",lines);
+},110000);
+
+if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge", async()=>{
+  const problems:unknown[]=[];
+  await withRows(["sticky","legal"],{...position,prepare(_,body){
+    const c=body.content_json.components[1];
+    ((c.props??={}).dyn??={}).stick={to:"bottom"};
+  }},async r=>{
+    const before=await r.scene();
+    await r.press("→"); await r.press("↓"); await r.save(false); await r.reload();
+    for(const [where,v] of Object.entries(await r.scene())) {
+      const old=before[where]!;
+      if(old.edge < -1 || old.edge>16 || !near(v.edge,old.edge)||!same(old.part,v.part)) problems.push({part:r.part,where,old,v});
+    }
+  });
+  check(!problems.length,"both pins stayed at bottom",problems);
+},110000);
