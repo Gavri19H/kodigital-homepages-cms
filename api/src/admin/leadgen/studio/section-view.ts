@@ -489,7 +489,7 @@ ${studioPanel} [data-look-input] :is([data-insp-form],select)+[data-look-control
 ${studioPanel} [data-one-control]>:is(select,[data-choice-bar]){flex:1 0 100%;min-width:0;max-width:100%;margin:0}
 ${studioPanel} [data-one-control]>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
 ${studioPanel} [data-one-control]>[data-look-input]:not(:has(>:not([hidden]))){display:none}
-${studioPanel} [data-one-control] [data-look-input] [data-look-control=number]{margin-top:0}
+${studioPanel} [data-one-control] [data-look-input] :is([data-look-control=number],:has([data-look-control=number])){margin-top:0}
 ${studioPanel} :is(div:has(>table:last-child),textarea+.form-help,ul+.form-help)+:is(button,.lg-insp-buttons){margin-top:var(--control-gap)}
 ${studioPanel} [data-insp-widget-slot]:has(>button+button):not([data-insp-form],[role],:has(>button:is([aria-pressed],[data-l1-value-button]))){
  display:flex;flex-wrap:wrap;gap:var(--control-gap) var(--action-gap)}

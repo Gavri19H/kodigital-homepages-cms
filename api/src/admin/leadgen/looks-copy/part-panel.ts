@@ -2,6 +2,36 @@
 // widget slots) in their original tab. A disclosure belongs to the entry, so
 // neither a plan reply nor a widget redraw replaces its open state.
 export function partPanel(doc: any, captions: Readonly<Record<string, string>>) {
+  // The last press in a row with one control. The panel may be drawn anew after it, and the focus belongs back in that row.
+  let press: { key: string; at: number; row: any } | null = null;
+  const gone = (event: any) => { if (press && !press.row.contains(event.target)) press = null; };
+  doc.addEventListener?.("focusin", gone, true);
+  doc.addEventListener?.("pointerdown", gone, true);
+  const keepFocus = (key: string, row: any, pick: any) => {
+    if (press?.key !== key || Date.now() - press.at > 10000) return;
+    const mine = press, frame = doc.defaultView?.requestAnimationFrame?.bind(doc.defaultView);
+    if (!frame) return;
+    mine.row = row;
+    let left = 8;
+    const look = () => {
+      if (press !== mine || mine.row !== row || !row.isConnected) return;
+      left--;
+      const active = doc.activeElement;
+      // Reset hides itself while it still has the focus.
+      const lost = !active || active === doc.body || row.contains(active) && !!active.closest("[hidden]");
+      if (lost) {
+        // The bar is drawn from the list a moment later; a row without one keeps the list itself.
+        const next = pick.nextElementSibling, bar = next?.hasAttribute("data-choice-bar") ? next : null;
+        const target = bar ? bar.querySelector('[aria-pressed="true"],[aria-checked="true"]') : left < 4 ? pick : null;
+        if (target) {
+          target.focus({ preventScroll: true });
+          if (doc.activeElement === target) return;
+        }
+      }
+      if (left > 0) frame(look);
+    };
+    frame(look);
+  };
   const order = ["Size", "Colour", "Corners", "Border", "Shadow", "Spacing", "Position", "More"];
   function category(name: string) {
     if (/shadow/i.test(name)) return "Shadow";
@@ -477,7 +507,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const pressed = () => buttons().find(b => b.getAttribute("aria-pressed") === "true" && b.dataset.inspOption !== first);
       const olderBox = () => (number || words)?.querySelector('input[type="number"]');
       const olderNumber = () => number ? olderBox().value : pressed() && custom(pressed()) ? olderBox()?.value || "" : "";
-      // The look's value may only be read out of the older field.
+      // The look's value may only be read out of the older field. That is the phone's: a change on the computer leaves it.
       let old = data.sources?.[key]?.from === "old", look = false, moving = false, asked = "", seen: any = null;
       const fire = (field: any, value: string) => {
         field.value = value;
@@ -514,7 +544,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (!look && !old && !asked) return;
         moving = true;
         reset.click();
-        moving = look = old = false;
+        moving = look = false;
+        if (!onDesktop()) old = false;
       };
       const unitOf = (option: any) => option.value.startsWith("a:") ? option.textContent.trim().replace(/^x$/, "×") : "";
       const counts = () => {
@@ -588,8 +619,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         mark();
       };
       pick.addEventListener("input", (event: any) => event.stopPropagation());
+      const pressedHere = () => {
+        press = { key, at: Date.now(), row };
+        keepFocus(key, row, pick);
+      };
       pick.addEventListener("change", (event: any) => {
         event.stopPropagation();
+        pressedHere();
         const value = pick.value, at = value.indexOf(":"), kind = value.slice(0, at), word = value.slice(at + 1);
         if (kind === "unit") {
           asked = word;
@@ -603,9 +639,11 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           return;
         }
         if (kind === "look") {
-          if (!onDesktop()) olderTakes(first);
+          if (!onDesktop()) {
+            olderTakes(first);
+            old = false;
+          }
           asked = "";
-          old = false;
           fire(own() || box(), word);
         } else {
           if (!onDesktop()) olderTakes(kind ? word : first);
@@ -618,18 +656,23 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       row.addEventListener("change", (event: any) => {
         const input = event.target;
         if (input !== box() || direct || !input.value || !input.checkValidity()) return;
-        if (!onDesktop()) olderTakes(first);
-        old = false;
+        if (!onDesktop()) {
+          olderTakes(first);
+          old = false;
+        }
         asked = "";
       }, true);
       reset.addEventListener("click", () => {
         if (moving) return;
+        pressedHere();
         asked = "";
-        if (!onDesktop()) olderTakes(first);
-        old = false;
+        if (!onDesktop()) {
+          olderTakes(first);
+          old = false;
+        }
       }, true);
       reset.addEventListener("click", () => { if (!moving) sync(); });
-      row.querySelector("[data-look-desktop]")?.addEventListener("click", () => { asked = ""; sync(); });
+      row.querySelector("[data-look-desktop]")?.addEventListener("click", () => { pressedHere(); asked = ""; sync(); });
       row.partSync = sync;
       restore.push(() => {
         const bar = pick.nextElementSibling;
@@ -637,6 +680,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         pick.remove();
       });
       sync();
+      keepFocus(key, row, pick);
     }
     if (entry === "part-text" && data.kind) {
       oneControl("text.size", "Size", "size", "exact-size");
