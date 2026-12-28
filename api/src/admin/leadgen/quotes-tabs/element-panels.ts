@@ -155,6 +155,9 @@ function brandLogos(): string {
     + fold("Trust logos", under("Show trust logos", key("trust_strip.enabled"), bar("Logos from", "trust_strip.source", { site_logo_set: "Site settings", manual: "Brand logos" })));
 }
 
+/** For the Save and the preview alike: a colour picked for the page is drawn on phones too, one saved before is not. */
+export const PAGE_COLOUR_PICK = "if (el.getAttribute('data-frame-key') === 'background.role' && el.hasAttribute('data-el-colour') && el.value !== '') { return 'phone_' + el.value; }";
+
 /** For the Save and the preview alike. An image saved before stands in the centre whatever its align says: the panel names
  *  that, and its align and caption go back as they were until another is picked or typed. */
 export const IMAGE_PLACE_SCRIPT = `

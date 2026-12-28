@@ -22,7 +22,7 @@
 //     (shape-checked here; its meaning and KV lookup belong to the theme /
 //     handler layers).
 
-import { isFunnelColour, type FunnelColour } from "./colour";
+import { isFunnelColour, isPhoneColour, pageColour, type FunnelColour } from "./colour";
 import { funnelTokenRoleLabelList, THEME_RECORD_FONT_NAMES } from "./theme";
 import type { Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
@@ -511,7 +511,7 @@ export interface FrameBenefitBarConfig {
 }
 
 export interface FrameBackgroundConfig {
-  role: FunnelColour;
+  role: FunnelColour; // or a PhoneColour ("phone_" before it): read it with pageColour()
   image_media_id: string | null;
   style: (typeof FRAME_BACKGROUND_STYLES)[number]; // brand/gradient resolve via roles — no raw CSS
 }
@@ -1402,7 +1402,12 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
   background: {
     label: "background",
     fields: {
-      role: role,
+      role: {
+        kind: "custom",
+        validate: (value, path, label, push) => {
+          if (!isPhoneColour(value)) validateField(value, role, path, label, push);
+        },
+      },
       image_media_id: { kind: "media_id_or_null" },
       style: oneOf(FRAME_BACKGROUND_STYLES),
     },
@@ -3115,7 +3120,7 @@ export function computeTemplateApply(
   const bg = changed.get("background.style");
   if (bg !== undefined) confirmations.push(`The page background changes from ${humanize(String(bg.from))} to ${humanize(String(bg.to))}.`);
   const bgRole = changed.get("background.role");
-  if (bgRole !== undefined) confirmations.push(`The page background colour becomes ${humanize(String(bgRole.to))}.`);
+  if (bgRole !== undefined) confirmations.push(`The page background colour becomes ${humanize(pageColour(String(bgRole.to) as FunnelColour))}.`);
 
   // The honesty line I1 requires: an operator who customised a leaf is TOLD
   // it is being replaced. Counted from the real diff, never a fixed promise.

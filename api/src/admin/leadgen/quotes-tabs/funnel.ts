@@ -18,7 +18,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { COLOUR_NAMES } from "../colour-names";
-import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT } from "./element-panels";
+import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
 import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
@@ -2637,7 +2637,7 @@ ${inspectorHost ? `  // Emptied in Templates > Layout: a look goes back as null,
     if (el.type === 'checkbox') { return el.checked; }
     var v = el.value;
     if (v === '' && NOT_NULLABLE_TEXT_KEYS[key] === 1) { return ''; }
-${inspectorHost ? "    if (el.type === 'number' && v !== '') { return Number(v); }\n" : ""}    return v === '' ? null : v;
+${inspectorHost ? "    if (el.type === 'number' && v !== '') { return Number(v); }\n    " + PAGE_COLOUR_PICK + "\n" : ""}    return v === '' ? null : v;
   }
   root.addEventListener('change', function (ev) {
     var el = ev.target;
@@ -3321,6 +3321,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
       if (el.type === 'checkbox') { el.checked = val === true; }
       else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { ${inspectorHost ? `if (el.hasAttribute('data-el-own')) { val = getPath(workingOverrides, el.getAttribute('data-frame-key')) || getPath(workingFrame, el.getAttribute('data-frame-key')); }
+        if (el.hasAttribute('data-el-colour') && val) { val = String(val).replace(/^phone_/, ''); }
         if (el.type === 'select-one' && val && !selectHasOption(el, String(val))) { keepOption(el, String(val)); }
         ` : ""}el.value = val === null || val === undefined ? '' : String(val); }
     }

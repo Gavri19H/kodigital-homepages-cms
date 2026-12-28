@@ -69,7 +69,7 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { isFunnelColour, ownColourHex, ownColourInk } from "./colour";
+import { isFunnelColour, ownColourHex, ownColourInk, pageColour } from "./colour";
 import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
@@ -841,7 +841,7 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
   if (followTheme(tokens)) {
     // Even in_card is outside the question card. The frame's background
     // layer shows through unless the containing region paints its own fill.
-    const role = background.style === "flat" ? background.role : "brand_primary";
+    const role = background.style === "flat" ? pageColour(background.role) : "brand_primary";
     const backgrounds = [baseTokenForRole(design, role)];
     if (back.position === "beside_progress" && progress.style !== "hidden" && progress.sticky) {
       backgrounds.push(design.page.backgroundColor);
@@ -1031,10 +1031,11 @@ function renderBackgroundRegion(bg: FrameBackgroundConfig): string {
   }
   // An own colour is a rule like the theme colours', so the phone rule and a screen's own background still win.
   // It sits inside the layer because the editor copies the layer into its Play.
-  const own = bg.style === "flat" ? ownColourHex(bg.role) : undefined;
-  const rule = own ? `<style>.lg-frame-background.lg-frame-bg-role-${bg.role}{background:${own}}</style>` : "";
+  const role = pageColour(bg.role);
+  const own = bg.style === "flat" ? ownColourHex(role) : undefined;
+  const rule = own ? `<style>.lg-frame-background.lg-frame-bg-role-${role}{background:${own}}</style>` : "";
   return (
-    `<div class="lg-frame-background lg-frame-bg-role-${bg.role} lg-frame-bg-style-${bg.style}"` +
+    `<div class="lg-frame-background lg-frame-bg-role-${role} lg-frame-bg-style-${bg.style}"` +
     ` data-frame-region="background" aria-hidden="true">${rule}${img}</div>`
   );
 }

@@ -70,7 +70,7 @@
 
 import { CHIP_NAMES } from "./chip-names";
 import { builderDevices, builderDeviceScript } from "../builder-design";
-import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT } from "./element-panels";
+import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK } from "./element-panels";
 import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { confirmEs5 } from "../studio/messages";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -2487,7 +2487,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
   // top-of-file "Scope boundary" note for what this deliberately excludes. --
   function controlValueOf(el) {
     if (el.type === 'checkbox') { return el.checked; }
-    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }${builder ? "\n    if (el.type === 'number' && el.value !== '') { return Number(el.value); }" : ""}
+    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }${builder ? "\n    if (el.type === 'number' && el.value !== '') { return Number(el.value); }\n    " + PAGE_COLOUR_PICK : ""}
     return el.value === '' ? null : el.value;
   }
   ${FUNNEL_LOGO_PICK_SCRIPT}
