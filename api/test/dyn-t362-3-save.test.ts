@@ -3,64 +3,75 @@ import { isDeepStrictEqual } from "node:util";
 import { API } from "./helpers/t39-stage";
 import { editor, type Frame, type Page } from "./helpers/t41-stage";
 import { phone, type Obj } from "./helpers/dyn-t226-page";
-import { answers, gone, line, settle, stands } from "./helpers/dyn-t247-pieces";
-import { OWN, pick, picked } from "./helpers/dyn-t333";
+import { answers, dot, gone, line, settle, stands } from "./helpers/dyn-t247-pieces";
 import { confirmAll, drawn, hear, timed, visitPage, WAIT } from "./helpers/dyn-t336-waits";
-import { stablePaint } from "./helpers/dyn-t336";
-import { both, ColourRow, screens, type Report } from "./helpers/dyn-t336-save";
+import { both, fields, SizeRow, sizes, type Report } from "./helpers/dyn-t362-save";
 
+const conflict = "Changed in another window. Copy your change, reload, then save again.";
 const refused = "Not saved. Try again.", lost = "Save not confirmed. Try again.";
-const sections = (r: ColourRow) => r.stored().components as Obj[];
-const original = (r: ColourRow) => sections(r).find(c => c.question_id === r.f.q)!;
+const sections = (r: SizeRow) => r.stored().components as Obj[];
+const original = (r: SizeRow) => sections(r).find(c => c.question_id === r.f.q)!;
 const messages = async (p: Page) => (await p.locator("#lg-section-error, [data-insp-save-status], [role=alert], [role=status], .form-success")
   .filter({ visible: true }).allInnerTexts()).filter(Boolean);
 
-async function choice(r: ColourRow, log: Report, step: string) {
+async function choice(r: SizeRow, log: Report, step: string) {
   await log.tryStep(step, "panel", async () => {
-    log.check(step, "panel", OWN.own, await picked(r), undefined, "colour choice lost");
+    for (const [i, slug] of fields.entries()) {
+      const box = await r.number(slug).reveal();
+      log.check(step + " " + slug, "panel", String(sizes[i]), await box.inputValue(), undefined, "typed size lost");
+    }
   });
 }
 
-function unchanged(r: ColourRow, log: Report, before: Obj) {
+function unchanged(r: SizeRow, log: Report, before: Obj) {
   const after = r.record();
   const same = isDeepStrictEqual(before, after);
   log.check("section unchanged", "store", "unchanged", same ? "unchanged" : { before, after }, same, "stored document changed");
 }
 
-function saved(r: ColourRow, log: Report, writes: () => number, step: string, total = 1) {
+function saved(r: SizeRow, log: Report, writes: () => number, step: string, total = 1) {
   const part = original(r);
   log.check(step + " writes", "store", total, writes());
-  log.check(step + " " + r.key, "store", OWN.own, r.ink(part));
-  log.check(step + " copies of colour on part", "store", 1, JSON.stringify(part).split(JSON.stringify(OWN.own)).length - 1);
+  storedOnce(r, log, step, part);
 }
 
-// Keep the two drawings independent. On these pages the only parts of this type
-// are the original and (after Duplicate) its copy, each with one unit or summary.
-async function paint(r: ColourRow, log: Report, step: string, at: Page | Frame, where: string, count: number) {
-  const targets = r.isNumber ? [".l2-unit-label"] : ["[data-l9-discount] [data-l9-amount]", "[data-l9-save]"];
-  const read = (css: string) => at.locator(css).evaluateAll((nodes: any[]) => {
-    const hosts = new Set();
-    return nodes.filter(e => {
-      const rect = e.getBoundingClientRect();
-      return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && rect.width && rect.height && e.innerText.trim();
-    }).map(e => {
-      const host = e.closest(".l2-number, [data-l9-summary], [data-l9-preview-part=summary]");
-      hosts.add(host);
-      return { text: e.innerText.trim(), colour: e.ownerDocument.defaultView.getComputedStyle(e).color, part: hosts.size };
+function storedOnce(r: SizeRow, log: Report, step: string, part: Obj) {
+  log.check(step + " card and picture widths", "store", sizes, r.widths(part));
+  for (const px of sizes) {
+    let copies = 0;
+    JSON.stringify(part, (_, value) => {
+      if (value === px || value === String(px)) copies++;
+      return value;
     });
-  });
-  const matches = (labels: Awaited<ReturnType<typeof read>>) =>
-    labels.length === count && labels.every((e, i) => e.part === i + 1 && e.colour === OWN.drawn);
-  const values = await stablePaint(at, log.id + " " + step + " " + where + " expected " + count + " in " + OWN.drawn,
-    () => Promise.all(targets.map(read)), groups => groups.every(matches));
-  for (const [index, css] of targets.entries()) {
-    const drawn = values[index]!;
-    log.check(step + " " + css, where, count + " drawn in " + OWN.drawn, drawn, matches(drawn),
-      drawn.length ? "wrong number or colour of labels" : "nothing of it is drawn");
+    log.check(step + " copies of " + px + " on part", "store", 1, copies);
   }
 }
 
-async function canvas(r: ColourRow, log: Report, step: string, count = 1) {
+// The two answers must each carry a picture, including on the duplicate.
+async function paint(r: SizeRow, log: Report, step: string, at: Page | Frame, where: string, count: number) {
+  const read = () => at.locator(".lg-card-grid[data-question-id]:visible").evaluateAll((grids: any[]) => grids.map(grid =>
+    [...grid.querySelectorAll(":scope > button[data-lg-choice]")].map(card => {
+      const width = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+        e.getBoundingClientRect().height ? e.getBoundingClientRect().width : 0;
+      return [width(card), ...[...card.querySelectorAll(":scope > .lg-card-img, :scope > [data-l2-media=picture] img")].map(width)];
+    })));
+  const wanted = Array.from({ length: count }, () => [sizes, sizes]);
+  const end = Date.now() + WAIT;
+  let seen = await read();
+  while (!isDeepStrictEqual(seen, wanted) && Date.now() < end) {
+    await r.p.waitForTimeout(100);
+    seen = await read();
+  }
+  log.check(step + " every card and picture", where, wanted, seen);
+  const until = Date.now() + (where.startsWith("canvas") ? 2000 : 150);
+  do {
+    await r.p.waitForTimeout(100);
+    seen = await read();
+  } while (isDeepStrictEqual(seen, wanted) && Date.now() < until);
+  log.check(step + " settled widths", where, wanted, seen);
+}
+
+async function canvas(r: SizeRow, log: Report, step: string, count = 1) {
   const where = "canvas " + log.width;
   await log.tryStep(step, where, async () => {
     const desktop = log.width === 1280;
@@ -75,7 +86,7 @@ async function canvas(r: ColourRow, log: Report, step: string, count = 1) {
   });
 }
 
-async function visit(r: ColourRow, log: Report, step: string, count = 1, arm?: string) {
+async function visit(r: SizeRow, log: Report, step: string, count = 1, arm?: string) {
   const where = "visitor " + log.width;
   await log.tryStep(step, where, async () => {
     const p = await visitPage(r.w.s, r.f.slug, log.width);
@@ -86,7 +97,7 @@ async function visit(r: ColourRow, log: Report, step: string, count = 1, arm?: s
   });
 }
 
-async function firstSave(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused") {
+async function firstSave(r: SizeRow, log: Report, writes: () => number, way: "lost" | "refused") {
   const before = r.record(), words = way === "lost" ? lost : refused;
   const { p, replies } = r;
   replies.way = way;
@@ -102,13 +113,14 @@ async function firstSave(r: ColourRow, log: Report, writes: () => number, way: "
     unchanged(r, log, before);
     log.check("no writes", "store", 0, writes());
   } else saved(r, log, writes, "before retry");
+  log.check("still dirty", "panel", "", await dot(p, true));
   const still = await stands(line(p, words), 100);
   log.check("before retry", "panel", words, still || words, !still, "message disappeared");
 }
 
 const nextLabel = "Continue from another window";
-const buttonLabel = (r: ColourRow) => sections(r).find(c => c.type === "ContinueButton")?.props.label;
-async function changeButton(r: ColourRow, log: Report, writes: () => number) {
+const buttonLabel = (r: SizeRow) => sections(r).find(c => c.type === "ContinueButton")?.props.label;
+async function changeButton(r: SizeRow, log: Report, writes: () => number) {
   const other = timed(await editor(r.w.s, log.width));
   try {
     await other.goto(r.f.edit);
@@ -122,16 +134,17 @@ async function changeButton(r: ColourRow, log: Report, writes: () => number) {
     }, { path: API + r.section, label: nextLabel });
     log.check("other window Save", "store", 200, status);
     log.check("other window button", "store", nextLabel, buttonLabel(r));
-    saved(r, log, writes, "other window keeps colour", 2);
+    saved(r, log, writes, "other window keeps sizes", 2);
   } finally { await other.context().close(); }
 }
 
-async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused" | "conflict") {
-  await log.tryStep("retry", "panel", () => press(r));
+async function retry(r: SizeRow, log: Report, writes: () => number, way: "lost" | "refused" | "conflict") {
+  await log.tryStep("retry", "panel", () => press(r, false, way));
   const goneNow = await gone(line(r.p, way === "refused" ? refused : lost), WAIT);
   log.check("retry clears message", "panel", "gone", goneNow || "gone");
   if (way === "conflict") {
-    log.check("retry conflict", "panel", ["Changed in another window. Copy your change, reload, then save again."],
+    await choice(r, log, "after conflicting retry");
+    log.check("retry conflict", "panel", [conflict],
       await r.p.locator("#lg-section-error:visible").allInnerTexts());
     log.check("retry shows no other Save result", "panel", [],
       await r.p.getByText("Save not confirmed").or(line(r.p, "Saved.")).filter({ visible: true }).allInnerTexts());
@@ -143,51 +156,53 @@ async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost
 }
 
 // A shared screen may ask for Save for all before sending the section PATCH.
-async function press(r: ColourRow, twice = false) {
+async function press(r: SizeRow, twice = false, retry?: "lost" | "refused" | "conflict") {
   const { p, replies } = r;
   const start = replies.asked.length;
-  const all = p.locator("[data-insp-save-all]");
-  const result = p.locator("#lg-section-error:visible").or(line(p, "Saved.")).first();
-  const previousError = await p.locator("#lg-section-error:visible").isVisible();
+  const result = retry === "conflict" ? line(p, conflict) : retry ? confirmation(p)
+    : p.locator("#lg-section-error:visible").or(confirmation(p)).first();
   if (twice) replies.way = "late";
-  try {
-    if (twice) await r.saveButton.dblclick({ delay: 25 });
-    else await r.saveButton.click();
-    const outcome = previousError ? line(p, "Saved.").first() : result;
-    await confirmAll(all, async () => replies.asked.length !== start || await outcome.isVisible());
-    if (twice) {
-      const end = Date.now() + WAIT;
-      while (replies.asked.length === start && Date.now() < end) await p.waitForTimeout(50);
-      await p.waitForTimeout(350);
-    }
-  } finally { if (twice) replies.release(); }
-  // On retry the previous error may still be visible while this Save is being read.
-  if (previousError) await p.waitForFunction(() => !(globalThis as any).t336Open);
-  await result.waitFor({ timeout: WAIT }).catch(() => {});
-  await p.waitForTimeout(600);
-  await settle(p);
+  let heard = false;
+  const answer = p.waitForResponse(res => {
+    const url = new URL(res.url()), method = res.request().method();
+    return r.mine(method, url.pathname) || retry === "lost" && method === "GET" &&
+      url.pathname === API + r.section && url.searchParams.get("look_view") === "1";
+  }).then(res => { heard = true; return res; });
+  const send = async () => {
+    try {
+      if (twice) await r.saveButton.dblclick({ delay: 25 });
+      else await r.saveButton.click();
+      await confirmAll(p.locator("[data-insp-save-all]"), async () => heard || replies.asked.length !== start);
+      if (twice) {
+        const end = Date.now() + WAIT;
+        while (replies.asked.length === start && Date.now() < end) await p.waitForTimeout(50);
+        if (replies.asked[start]?.way !== "late") throw new Error("no Save held after double press");
+        await p.waitForTimeout(350);
+        if (!await r.saveButton.isDisabled()) throw new Error("Save still enabled with an answer held");
+      }
+    } finally { if (twice) replies.release(); }
+  };
+  const [res] = await Promise.all([answer, send()]);
+  await res.finished();
+  const fault = await stands(result, WAIT);
+  if (fault) throw new Error(fault);
 }
 
-async function concurrent(r: ColourRow, log: Report) {
+async function concurrent(r: SizeRow, log: Report, writes: () => number) {
   const other = timed(await editor(r.w.s, log.width));
-  const slug = r.isNumber ? "live-value-colour" : "summary-look";
-  const want = r.isNumber ? "success" : "lines";
-  const read = () => r.isNumber ? original(r).props.dyn.field_appearance.live_value_colour : original(r).props.summary_look.summary_look;
+  const slug = "exact-tile-height", want = 89;
+  const read = () => original(r).props.dyn.answer_media?.tile_height;
   const before = read();
   try {
     // Open the very same section without Row.start(), which would seed it again.
-    const row = new ColourRow(r.w, r.part, { ...r.setting, slug }, r.f, other);
+    const row = new SizeRow(r.w, r.part, { ...r.setting, slug }, r.f, other);
     row.body = r.body;
     row.replies = await answers(r.w.s, other, row.mine);
     await other.setViewportSize(r.p.viewportSize()!);
     await other.goto(r.f.edit);
     await row.open();
-    if (r.isNumber) await pick(row, want);
-    else if (await row.control.locator("select").count()) await row.control.locator("select").selectOption({ label: "Lines" });
-    else {
-      await row.control.getByText("Lines", { exact: true }).filter({ visible: true }).first().waitFor();
-      await row.press("Lines");
-    }
+    await row.type(slug, want);
+    log.check("other window dirty", "panel", "", await dot(other, true));
     await press(row);
     log.check("other window Save", "store", [200], row.replies.asked.map(x => x.status));
     log.check("other window changes " + slug, "store", want, read(), before !== want && read() === want, "other change missing");
@@ -195,19 +210,25 @@ async function concurrent(r: ColourRow, log: Report) {
   await press(r);
   const words = [...await messages(r.p), ...r.p.asked];
   const status = r.replies.asked.map(a => a.status);
-  const merged = r.ink(original(r)) === OWN.own && read() === want;
-  const warned = words.some(s => /another window|changed elsewhere|conflict|newer version/i.test(s));
-  log.check("first window Save", "panel", "both changes stored or explicit conflict", { status, words },
-    merged || warned, "no merge and no conflict warning");
+  const merged = isDeepStrictEqual(r.widths(original(r)), sizes) && read() === want;
+  const guarded = !!r.replies.asked[0]?.match;
+  log.check("first window Save", "panel", guarded ? "both stored or explicit conflict" : "both stored",
+    { status, words }, merged || guarded && words.includes(conflict), "other edit lost or no conflict warning");
+  log.check("first window reply", "store", [merged || !guarded ? 200 : 412], status);
+  if (merged) saved(r, log, writes, "merged", 2);
+  else if (guarded) {
+    log.check("conflict no extra write", "store", 1, writes());
+    log.check("conflict keeps dirty mark", "panel", "", await dot(r.p, true));
+  }
   log.check("preserve " + slug, "store", want, read());
-  if (!merged) log.check("conflict leaves colour unsaved", "store", undefined, r.ink(original(r)));
+  if (guarded && !merged) log.check("conflict leaves sizes unsaved", "store", [undefined, undefined], r.widths(original(r)));
   if (!await r.control.isVisible()) await r.open();
-  await choice(r, log, merged ? "merged" : "conflict");
+  await choice(r, log, merged ? "merged" : "after concurrent edit");
   await canvas(r, log, "my choice");
   if (merged) await visit(r, log, "merged");
 }
 
-async function leave(r: ColourRow, log: Report, writes: () => number) {
+async function leave(r: SizeRow, log: Report, writes: () => number) {
   const { p } = r, url = p.url(), asked: string[] = [];
   // A real gesture gives the page the user activation required for beforeunload.
   await p.keyboard.press("Tab");
@@ -219,11 +240,12 @@ async function leave(r: ColourRow, log: Report, writes: () => number) {
   log.check("cancel leaving", "panel", "stayed", navigation, navigation === "stayed" && p.url() === url, "page left");
   log.check("no Save", "store", [0, 0], [r.replies.asked.length, writes()]);
   unchanged(r, log, before);
+  log.check("still dirty after staying", "panel", "", await dot(p, true));
   await choice(r, log, "after staying");
   await canvas(r, log, "after staying");
 }
 
-async function copies(r: ColourRow, log: Report) {
+async function copies(r: SizeRow, log: Report) {
   const { p, w, f } = r;
   const type = original(r).type;
   const checkParts = (step: string, parts: Obj[]) => {
@@ -231,7 +253,7 @@ async function copies(r: ColourRow, log: Report) {
     const ids = rows.map(c => c.question_id);
     log.check(step + " distinct identities", "store", "original and new part", ids,
       ids.length === 2 && ids.every(Boolean) && ids.includes(f.q) && new Set(ids).size === 2);
-    log.check(step + " colours", "store", [OWN.own, OWN.own], rows.map(c => r.ink(c)));
+    for (const c of rows) storedOnce(r, log, step + " " + c.question_id, c);
   };
   await log.tryStep("Duplicate", "panel", async () => {
     const row = await r.outlineRow();
@@ -269,177 +291,71 @@ async function copies(r: ColourRow, log: Report) {
 }
 
 const cases = ["refused", "lost", "another window", "pressed twice", "leave and stay", "Duplicate and A/B"] as const;
-for (const screen of screens) for (const [i, title] of cases.entries()) {
-  const id = `T336-save-${screen}-${i + 1}`;
-  it(id + " " + title, () => both(id, screen, async (r, log) => {
-    const writes = r.countWrites();
-    log.check("no starting colour", "store", undefined, r.ink(original(r)));
-    await pick(r, OWN.own);
-    await choice(r, log, "pick colour");
-    if (title === "another window") return concurrent(r, log);
-    if (title === "leave and stay") return leave(r, log, writes);
-    const other = title === "lost" && r.isNumber;
-    if (title === "refused" || title === "lost") {
-      await firstSave(r, log, writes, title);
-      if (other) await changeButton(r, log, writes);
-      await retry(r, log, writes, other ? "conflict" : title);
-      if (other) log.check("retry keeps other window button", "store", nextLabel, buttonLabel(r));
-    } else {
-      const twice = title === "pressed twice";
-      await log.tryStep(title, "panel", () => press(r, twice));
-      log.check(twice ? "two rapid presses" : "Save before Duplicate", "store", [200], r.replies.asked.map(a => a.status));
-      saved(r, log, writes, "Save");
-    }
-    await log.tryStep("reload saved choice", "panel", async () => {
-      await r.reload();
-      await choice(r, log, "after reload");
-      if (other) {
-        saved(r, log, writes, "after reload", 2);
-        log.check("reload keeps other window button", "store", nextLabel, buttonLabel(r));
-        log.check("after reload", "panel", { errors: [], dirty: false },
-          { errors: await r.p.locator("#lg-section-error:visible").allInnerTexts(), dirty: !!await unsaved(r.p).count() });
-        const label = (await r.frame()).locator(".lg-continue .lg-btn-label:visible");
-        log.check("reload shows other window button", "canvas", nextLabel, await label.innerText());
+for (const [i, title] of cases.entries()) {
+  const id = `T362-save-panel-${i + 1}`;
+  it(id + " " + title, async () => {
+    const run = (variant: string) => both(id, async (r, log) => {
+      const other = variant === "intervening edit";
+      if (variant === "plain text" || variant === "empty body") {
+        r.replies = await answers(r.w.s, r.p, r.mine,
+          () => new Response(variant === "plain text" ? "x".repeat(200) : null, { status: 422 }));
       }
-    });
-    await canvas(r, log, "after Save");
-    await visit(r, log, "after Save");
-    if (title === "Duplicate and A/B") await copies(r, log);
-  }), 240_000);
+      const writes = r.countWrites();
+      log.check("no starting widths", "store", [undefined, undefined], r.widths(original(r)));
+      for (const [j, slug] of fields.entries()) await r.type(slug, sizes[j]!);
+      await choice(r, log, "type sizes");
+      log.check("typed sizes dirty", "panel", "", await dot(r.p, true));
+      if (title === "another window") return concurrent(r, log, writes);
+      if (title === "leave and stay") return leave(r, log, writes);
+      if (title === "refused" || title === "lost") {
+        await firstSave(r, log, writes, title);
+        if (title === "refused" && variant !== "ordinary") return;
+        if (other && r.replies.asked[0]?.match) await changeButton(r, log, writes);
+        else if (other) return;
+        await retry(r, log, writes, other ? "conflict" : title);
+        if (other) log.check("retry keeps other window button", "store", nextLabel, buttonLabel(r));
+      } else {
+        const twice = title === "pressed twice";
+        await log.tryStep(title, "panel", () => press(r, twice));
+        log.check(twice ? "two rapid presses" : "Save before Duplicate", "store", [200], r.replies.asked.map(a => a.status));
+        saved(r, log, writes, "Save");
+      }
+      if (!other) await checkHead(r, log, "confirmed Save");
+      await log.tryStep("reload saved sizes", "panel", async () => {
+        await r.reload();
+        await choice(r, log, "after reload");
+        if (!other) saved(r, log, writes, "after reload");
+        if (other) {
+          saved(r, log, writes, "after reload", 2);
+          log.check("reload keeps other window button", "store", nextLabel, buttonLabel(r));
+          log.check("after reload", "panel", { errors: [], dirty: false },
+            { errors: await r.p.locator("#lg-section-error:visible").allInnerTexts(), dirty: !!await unsaved(r.p).count() });
+          const label = (await r.frame()).locator(".lg-continue .lg-btn-label:visible");
+          log.check("reload shows other window button", "canvas", nextLabel, await label.innerText());
+        }
+      });
+      await canvas(r, log, "after Save");
+      await visit(r, log, "after Save");
+      if (title === "Duplicate and A/B") await copies(r, log);
+    }, variant);
+    const failures: string[] = [];
+    const variants = title === "lost" ? ["intervening edit"] : title === "refused" ? ["plain text", "empty body"] : [];
+    for (const variant of ["ordinary", ...variants]) {
+      try { await run(variant); }
+      catch (error) { failures.push(String(error)); }
+    }
+    if (failures.length) throw new Error(failures.join("\n"));
+  }, 300_000);
 }
 
 const confirmation = (p: Page) => p.locator("[data-insp-save-status]:visible").filter({ hasText: /^Saved\.$/ });
 const unsaved = (p: Page) => p.locator("[data-studio-topbar] .studio-unsaved:visible").filter({ hasText: "Unsaved changes" });
 
-async function checkHead(r: ColourRow, log: Report, step: string) {
+async function checkHead(r: SizeRow, log: Report, step: string) {
   const { p } = r;
   const fault = await stands(confirmation(p), WAIT);
+  log.check(step + " dirty mark gone", "panel", "", await dot(p, false));
   const errors = [...await messages(p), ...p.asked].filter(s => /changed in another window|try again/i.test(s));
   log.check(step, "panel", { status: "Saved.", errors: [], dirty: false },
     { status: fault || "Saved.", errors, dirty: !!await unsaved(p).count() });
 }
-
-function storedMedium(r: ColourRow, log: Report, step: string) {
-  const part = original(r);
-  const pairs = Object.values<Obj>(part.look ?? {}).filter(role => "place.above" in role || "place.below" in role)
-    .map(role => [role["place.above"], role["place.below"]]);
-  log.check(step + " Medium under look", "store", [["md", "md"]], pairs);
-  log.check(step + " no raw spacing", "store", undefined, part.props.dyn.spacing?.space_above_below);
-}
-
-const scaleId = "T336-save-panel-7";
-it(scaleId + " lost with a setting the server writes in its own form", () => both(scaleId, "panel", async (r, log) => {
-  const writes = r.countWrites();
-  log.check("no starting colour", "store", undefined, r.ink(original(r)));
-  const start = await r.spacing();
-  log.check("starting spacing", "panel", "different from Medium", start, !start.includes("Medium"));
-  log.check("pick Medium", "panel", ["Medium"], await r.spacing(true));
-  await r.open();
-  await pick(r, OWN.own);
-  await choice(r, log, "pick colour");
-  await firstSave(r, log, writes, "lost");
-  storedMedium(r, log, "before retry");
-  const view = await r.w.s.send("GET", r.section + "?look_view=1");
-  const shown = view.content_json.components.find((c: Obj) => c.question_id === r.f.q);
-  log.check("Medium rebuilt from look", "store", "m", shown.props.dyn.spacing?.space_above_below);
-  // A successful Save navigates. Keep evidence of even a brief conflict on the old page.
-  await r.p.evaluate(`(()=>{
-    const observer = new MutationObserver(() => {
-      for (const el of document.querySelectorAll('#lg-section-error,[data-insp-save-status],[role=alert]')) {
-        if (el.checkVisibility() && /Changed in another window/i.test(el.innerText))
-          sessionStorage.setItem('t336-conflict',el.innerText);
-      }
-    });
-    observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
-  })()`);
-  const requests: string[] = [];
-  const record = (request: { method(): string; url(): string }) => {
-    const url = new URL(request.url());
-    const method = request.method();
-    if (url.pathname === API + r.section || r.mine(method, url.pathname)) {
-      requests.push(method === "GET" && url.searchParams.get("look_view") === "1"
-        ? "GET look_view=1" : method + " " + url.pathname + url.search);
-    }
-  };
-  r.p.on("request", record);
-  await retry(r, log, writes, "lost");
-  r.p.off("request", record);
-  log.check("retry reads section before sending", "store", ["GET look_view=1"], requests);
-  await checkHead(r, log, "after retry");
-  log.check("no conflict during retry", "panel", null, await r.p.evaluate("sessionStorage.getItem('t336-conflict')"));
-  for (const step of ["after retry", "after reload"]) {
-    if (step === "after reload") await r.reload();
-    else await r.open();
-    await choice(r, log, step);
-    log.check(step + " Medium", "panel", ["Medium"], await r.spacing());
-    storedMedium(r, log, step);
-    if (step === "after reload") saved(r, log, writes, step);
-  }
-  await canvas(r, log, "after reload");
-  await visit(r, log, "after reload");
-  await r.open();
-  await pick(r, "success");
-  log.check("another colour", "panel", "success", await picked(r));
-  await press(r);
-  await checkHead(r, log, "another Save");
-  log.check("another Save requests", "store", [200, 200], r.replies.asked.map(a => a.status));
-  log.check("another Save writes", "store", 2, writes());
-  log.check("another Save colour", "store", "success", r.ink(original(r)));
-  storedMedium(r, log, "another Save");
-  await r.open();
-  log.check("another Save colour", "panel", "success", await picked(r));
-}), 240_000);
-
-const backId = "T336-save-panel-8";
-it(backId + " lost, then taken back", () => both(backId, "panel", async (r, log) => {
-  const { p } = r, writes = r.countWrites(), path = API + r.section;
-  const old = await r.w.s.ask(path + "?look_view=1", { method: "GET" });
-  const body = await old.text();
-  log.check("opening read", "store", 200, old.status);
-  log.check("no starting colour", "store", undefined, r.ink(original(r)));
-  const list = r.control.locator("select").first();
-  const opening = await list.inputValue();
-  const checkDraft = async (step: string) => {
-    if (!await r.control.isVisible()) await r.open();
-    log.check(step, "panel", [opening, 1], [await list.inputValue(), await list.locator("option:checked[data-insp-absent]").count()]);
-  };
-  await checkDraft("opening colour");
-  await pick(r, OWN.own);
-  await choice(r, log, "pick colour");
-  await firstSave(r, log, writes, "lost");
-  await list.selectOption({ value: opening });
-  await settle(p);
-  await checkDraft("taken back");
-
-  // Only the first confirmation read is stale. Later reads and the reload reach the real store.
-  let stale = 0;
-  await p.route(url => url.pathname === path && url.searchParams.get("look_view") === "1", async route => {
-    if (route.request().method() !== "GET" || stale) return route.fallback();
-    stale++;
-    await route.fulfill({ status: old.status, headers: Object.fromEntries(old.headers), body });
-  });
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const step = "retry " + attempt;
-    await press(r);
-    log.check(step + " old copy served", "store", 1, stale);
-    if (await confirmation(p).count() || attempt === 2) break;
-    await checkDraft(step + " keeps draft");
-    log.check(step + " dirty", "panel", 1, await unsaved(p).count());
-    const words = await messages(p);
-    log.check(step, "panel", "Try again", words, words.some(s => /try again/i.test(s)) &&
-      !words.some(s => /changed in another window|^Saved\.$/i.test(s)), "missing retry or misleading answer");
-  }
-  for (const step of ["after retry", "after reload"]) {
-    if (step === "after reload") {
-      await r.reload();
-      const errors = [...await messages(p), ...p.asked].filter(s => /changed in another window|try again|save not confirmed/i.test(s));
-      log.check(step, "panel", { errorLines: 0, errors: [], dirty: false },
-        { errorLines: await p.locator("#lg-section-error:visible").count(), errors, dirty: !!await unsaved(p).count() });
-    } else await checkHead(r, log, step);
-    await checkDraft(step + " opening colour");
-    const part = original(r);
-    log.check(step + " opening colour", "store", undefined, r.ink(part));
-    log.check(step + " copies of picked colour on part", "store", 0,
-      JSON.stringify(part).split(JSON.stringify(OWN.own)).length - 1);
-  }
-}), 240_000);
