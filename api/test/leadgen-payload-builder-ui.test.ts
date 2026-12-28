@@ -3292,16 +3292,16 @@ describeDb("payload builder — a note is not an error, and Save saves the tree"
     // have missed setSource(), the one mutator the operator actually used.
     expect(script).toContain("JSON.stringify(buildSchemaJson()) !== savedSchemaJson");
     expect(script).toContain("savedSchemaJson = JSON.stringify(buildSchemaJson())");
-    expect(script).toContain("save: function (done) { saveSchemaVersion(done); }");
+    expect(script).toContain("save: function (done) { saveSchemaVersion(done, true); }");
   });
 
   it("the offer editor's Save saves the payload schema FIRST and only then reloads", async () => {
     const { html } = await richEditorPage();
     const script = extractScripts(html).find((s) => s.includes("lg-editor-save"))!;
     expect(script).toContain("window.lgPayloadBuilder");
-    expect(script).toContain("pb.dirty()");
+    expect(script).toContain("pb.unsaved()");
     // the reload lives INSIDE the payload-save callback, never before it
-    const saveBlock = script.slice(script.indexOf("pb.dirty()"), script.indexOf("pb.dirty()") + 700);
+    const saveBlock = script.slice(script.indexOf("pb.unsaved()"), script.indexOf("pb.unsaved()") + 700);
     expect(saveBlock).toContain("pb.save(function (ok)");
     expect(saveBlock).toContain("window.location.reload()");
     // a FAILED payload save keeps the page (and the operator's work) intact

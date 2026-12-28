@@ -323,6 +323,8 @@ const shared = String.raw`
   inspector.action(A.offerSchema, function (ctx) {
     var caption = (ctx.caption || '').trim();
     var selector = caption === 'Save a new version' ? '#lg-schema-save' : caption === 'Copy as code' ? '#lg-schema-copy' : '[data-pb-open-test]';
+    var own = document.querySelector(selector);
+    if (own && own.disabled) return; // off while a version is stored: never another page
     if (p17Click(selector)) return;
     return p17Id(p17OfferId(ctx.record), 'offer').then(function (id) {
       if (id) p17Go('/admin/leadgen/offers/' + encodeURIComponent(id) + '/edit?tab=' + (selector === '[data-pb-open-test]' ? 'test' : 'payload'));

@@ -58,7 +58,7 @@ import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
-import { staleRecord } from "./record-etag";
+import { guardRecord, recordTag, staleRecord } from "./record-etag";
 import {
   inferSchemaFromExample,
   splitPayloadSchemaErrors,
@@ -3024,11 +3024,18 @@ async function createSchemaVersion(
   return created ?? null;
 }
 
+// What an offer sends, as one record: the version in use. None yet is a value of its own.
+const versionInUse = (id: number | null | undefined): string | null => id == null ? null : String(id);
+export const payloadVersionTag = (id: number | null | undefined): Promise<string> => recordTag(versionInUse(id));
+
 export async function createPayloadSchemaHandler(c: AdminContext): Promise<Response> {
   const row = await resolveOfferRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+
+  const guarded = await guardRecord(c, versionInUse(row.active_payload_schema_id));
+  if (guarded instanceof Response) return guarded;
 
   const rawSchema = body["schema_json"];
   if (rawSchema === undefined) {
@@ -3095,7 +3102,7 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
   const remapped = await rewriteAnswerMapPaths(c.env.DB, row.id, body["renamed_paths"]);
   // Additive B7 field: ALWAYS present (empty when clean) so the §6.11 panel
   // footer reads one stable shape.
-  return c.json({ ...schemaRowToApi(created), warnings, remapped_answer_maps: remapped }, 201);
+  return c.json({ ...schemaRowToApi(created), warnings, remapped_answer_maps: remapped, etag: await payloadVersionTag(created.id) }, 201);
 }
 
 // §11.2 automatic generation: paste an example provider payload → inferred
@@ -3106,6 +3113,9 @@ export async function createPayloadSchemaFromExampleHandler(c: AdminContext): Pr
   if (row === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+
+  const guarded = await guardRecord(c, versionInUse(row.active_payload_schema_id));
+  if (guarded instanceof Response) return guarded;
 
   let example = body["example"];
   if (example === undefined) {
@@ -3149,7 +3159,7 @@ export async function createPayloadSchemaFromExampleHandler(c: AdminContext): Pr
     "auto_from_example",
   );
   if (created === null) return c.json({ error: "Insert failed" }, 500);
-  return c.json(schemaRowToApi(created), 201);
+  return c.json({ ...schemaRowToApi(created), etag: await payloadVersionTag(created.id) }, 201);
 }
 
 // ---------------------------------------------------------------------------

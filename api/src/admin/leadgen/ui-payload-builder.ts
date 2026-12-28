@@ -62,6 +62,7 @@ import type {
   LeadgenOfferHeaderApi,
   LeadgenOfferPlacementApi,
 } from "./db-types";
+import { CHANGED_ELSEWHERE } from "./save-fetch";
 
 // Embedded-JSON hardening: `<` can never terminate the carrier <script> tag.
 export function jsonForScriptTag(value: unknown): string {
@@ -4865,16 +4866,105 @@ function payloadBuilderScript(builder: boolean) {
       finish(false);
     });
   }
-  function saveSchemaVersion(done) {
-    function finish(ok) { if (typeof done === 'function') { done(ok); } }
-    serverErrors = [];
+${builder ? `  // The version this page has read. Save a new version sends it back; every answer that makes a version brings the next.
+  // Forgotten after a lost, cut or unreadable answer: the next Save then goes without.
+  var ELSEWHERE = '${CHANGED_ELSEWHERE}';
+  var versionTag = root.getAttribute('data-version-tag') || '';
+  var versionBusy = null; // open until the request before is answered, at the latest after SAVE_TIMEOUT_MS
+  var storing = false; // a version with these fields is on its way: Save a new version is off
+  function setStoring(on) {
+    storing = on;
+    var button = document.querySelector('[data-insp-control="scr-lead-offer/what-it-sends/save"] [data-insp-action]');
+    if (button) { button.disabled = on; }
+  }
+  function postVersion(path, body, guarded) {
+    if (versionBusy) { return versionBusy.then(function () { return postVersion(path, body, guarded); }); }
+    var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+    if (guarded && versionTag) { headers['If-Match'] = versionTag; }
+    var text = JSON.stringify(body), free = null;
+    versionBusy = new Promise(function (resolve) { free = resolve; });
+    function over(tag) {
+      if (!free) { return; }
+      window.clearTimeout(timer);
+      versionTag = tag;
+      versionBusy = null;
+      if (storing) { setStoring(false); }
+      free();
+      free = null;
+    }
+    var timer = window.setTimeout(function () { over(''); }, SAVE_TIMEOUT_MS);
+    if (path === '/payload-schemas') { setStoring(true); }
+    return new Promise(function (resolve) {
+      resolve(fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: text }));
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
+        function () { return { ok: r.ok, status: r.status, body: null }; });
+    }).then(function (res) {
+      if (res.ok) { over((res.body && res.body.etag) || ''); }
+      else { over(res.status === 412 || (res.body && res.status < 500) ? versionTag : ''); }
+      return res;
+    }, function (error) { over(''); throw error; });
+  }
+  // The sentence stands at the button just pressed and goes at the next press, wherever that is.
+  function clearElsewhere() {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-elsewhere]'), function (line) {
+      line.removeAttribute('data-elsewhere');
+      line.textContent = '';
+      line.hidden = true;
+    });
+  }
+  function showElsewhere(line) {
+    line.setAttribute('role', 'alert');
+    line.setAttribute('data-elsewhere', '');
+    line.textContent = ELSEWHERE;
+    line.hidden = false;
+    line.scrollIntoView({ block: 'nearest' });
+  }
+  function saidUnderButtons(ok, words) {
+    var field = words && document.querySelector('[data-insp-control="scr-lead-offer/what-it-sends/save"]');
+    if (!field) { return; }
+    var line = field.querySelector('[data-version-line]');
+    if (!line) {
+      line = document.createElement('p');
+      line.setAttribute('data-version-line', '');
+      field.appendChild(line);
+    }
+    showElsewhere(line);
+  }
+  // The reading of the reply as the newest stored version holds it. Save on top stores it with the fields when it differs.
+  var savedReading = null;
+  function readingUnsaved() { return savedReading !== null && JSON.stringify(buildParseConfig(fixedPrice()).config) !== savedReading; }
+  function unsaved() { return window.lgPayloadBuilder.dirty() || readingUnsaved(); }
+` : ""}  function saveSchemaVersion(done${builder ? ", onTop" : ""}) {
+    function finish(ok${builder ? ", words" : ""}) { if (typeof done === 'function') { done(ok${builder ? ", words" : ""}); } }
+${builder ? `    clearElsewhere();
+    // Save on top has stored the offer itself, with its price way, by now.
+    if (onTop) { fixedStored = fixedPrice(); }
+    // Another version of this page's own is on its way: its answer brings the tag this Save needs.
+    if (versionBusy) {
+      versionBusy.then(function () {
+        if (!onTop) { saveSchemaVersion(done); return; }
+        // One turn later that answer has been read: the same may be stored by now.
+        window.setTimeout(function () { if (unsaved()) { saveSchemaVersion(done, true); } else { finish(true); } }, 0);
+      });
+      return;
+    }
+    if (onTop) { renderParserSaveErrors([]); }
+` : ""}    serverErrors = [];
     var split = refreshValidation();
     if (split.blocking.length > 0) {
       if (window.showToast) { window.showToast('Save is blocked \\u2014 fix the ' + split.blocking.length + ' schema issue' + (split.blocking.length === 1 ? '' : 's') + ' first', 'error'); }
       finish(false);
       return;
     }
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
+${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixedPrice()) : null;
+    if (reading && reading.mapped === 0) {
+      var none = 'Map at least one canonical Carrier field before saving (\\u00a711.7).';
+      renderParserSaveErrors([{ message: none }]);
+      finish(false, none);
+      return;
+    }
+` : ""}    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
     var versionBefore = activeVersion;
     var settled = false;
     var timer = window.setTimeout(function () {
@@ -4883,7 +4973,7 @@ function payloadBuilderScript(builder: boolean) {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       verifyAfterLostResponse(versionBefore, finish);
     }, SAVE_TIMEOUT_MS);
-    getJson('POST', apiBase + '/payload-schemas', { schema_json: buildSchemaJson(), renamed_paths: renameLog }).then(function (res) {
+    ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, { schema_json: buildSchemaJson(), renamed_paths: renameLog${builder ? ", carrier_parse_json: reading ? reading.config : undefined" : ""} }${builder ? ", true" : ""}).then(function (res) {
       if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
@@ -4892,7 +4982,7 @@ function payloadBuilderScript(builder: boolean) {
         activeVersion = res.body.version;
         renameLog = []; // the server moved the mapping rows with this version
         savedSchemaJson = JSON.stringify(buildSchemaJson());
-        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
         if (window.showToast) { window.showToast('Payload schema v' + res.body.version + ' saved', 'success'); }
@@ -4900,7 +4990,7 @@ function payloadBuilderScript(builder: boolean) {
         finish(true);
         return;
       }
-      renderServerOutcome(res.body);
+${builder ? "      if (res.status === 412) { finish(false, ELSEWHERE); return; }\n" : ""}      renderServerOutcome(res.body);
       if (serverErrors.length === 0 && res.body && res.body.error) {
         serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
         refreshValidation();
@@ -4917,7 +5007,7 @@ function payloadBuilderScript(builder: boolean) {
     });
   }
   if (saveBtn && builderActive) {
-    saveBtn.addEventListener('click', function () { saveSchemaVersion(null); });
+    saveBtn.addEventListener('click', function () { ${builder ? "if (storing) { return; } " : ""}saveSchemaVersion(${builder ? "saidUnderButtons" : "null"}); });
   }
   // The bridge the offer editor's Save uses: it saves the payload tree too, and
   // only reloads once this has landed (ui-offers.ts). One visible Save, one
@@ -4928,7 +5018,7 @@ function payloadBuilderScript(builder: boolean) {
         if (savedSchemaJson === null) { return false; }
         return JSON.stringify(buildSchemaJson()) !== savedSchemaJson;
       },
-      save: function (done) { saveSchemaVersion(done); }
+      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      elsewhere: ELSEWHERE, showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
     };
   }
   var copyBtn = document.getElementById('lg-schema-copy');
@@ -4974,7 +5064,7 @@ function payloadBuilderScript(builder: boolean) {
         return;
       }
       exampleBtn.disabled = true;
-      getJson('POST', apiBase + '/payload-schemas/from-example', { example: raw }).then(function (res) {
+${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas/from-example'" : "getJson('POST', apiBase + '/payload-schemas/from-example'"}, { example: raw }).then(function (res) {
         exampleBtn.disabled = false;
         if (res.ok && res.body && res.body.schema_json) {
           activeVersion = res.body.version || activeVersion;
@@ -5676,13 +5766,21 @@ function payloadBuilderScript(builder: boolean) {
       if (!chip) { return; }
       var path = chip.getAttribute('data-parse-chip') || '';
       if (lastParseInput) {
-${builder ? `        // With an explicit list the parser evaluates each field on a single
-        // card. Sample chips always start at the response root.
-        var listInput = document.getElementById('lg-parse-carriers-path');
-        var listPath = listInput && trimStr(listInput.value);
-        if (listPath && path.indexOf(listPath + '.') === 0) {
-          path = path.slice(listPath.length + 1).replace(/^[0-9]+[.]/, '');
+${builder ? `        var field = lastParseInput.closest('.lg-parse-row').getAttribute('data-parse-field');
+        // A fixed price is read from the response root, list or no list, and
+        // takes the first usable piece: the reply goes before a plain text.
+        if (fixedStored && fixedPrice()) {
+          var pieces = splitPaths(lastParseInput.value, true, field).map(trimStr).filter(Boolean);
+          var at = 0;
+          while (at < pieces.length && REPLY_PIECE.test(pieces[at])) { at++; }
+          pieces.splice(at, 0, '{response:' + path + '}');
+          ownPath(field, '{response:' + path + '}');
+          lastParseInput.value = pieces.join(', ');
+          lastParseInput.focus();
+          return;
         }
+        path = cardPath(path);
+        ownPath(field, path);
 ` : ""}        var current = trimStr(lastParseInput.value);
         lastParseInput.value = current === '' ? path : current + ', ' + path;
         lastParseInput.focus();
@@ -5703,15 +5801,100 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
   }
   // { carriers_path?, fields } — a comma-separated row becomes the §11.7
   // first-wins fallback array; a single path stays a string.
-  function buildParseConfig() {
-    var fields = {};
+${builder ? `  // What a person didn't touch stays as it is stored: storedReading is the
+  // reading of the last good answer, with the boxes as they stood at its press
+  // and the price way (a fixed price or not) their text was cut by.
+  var storedReading = null;
+  var REPLY_PIECE = /^\\{response:[^{}]+\\}$/;
+  // The way picked on the page, or the one the page was opened with.
+  function fixedPrice(opened) {
+    var modes = document.querySelectorAll('input[name="auction_mode"]');
+    var i;
+    for (i = 0; i < modes.length; i++) {
+      if (opened ? modes[i].defaultChecked : modes[i].checked) { return modes[i].value !== 'request_dynamic_bid'; }
+    }
+    return false;
+  }
+  // The offer's stored way: Save the reading doesn't store the way, so it cuts by this one.
+  var fixedStored = fixedPrice(true);
+  function plainObject(v) { return Object.prototype.toString.call(v) === '[object Object]' ? v : {}; }
+  function shownReading(fixed) {
+    var rows = {};
+    var rowEls = parseRowsBox ? parseRowsBox.querySelectorAll('.lg-parse-row') : [];
+    var where = document.getElementById('lg-parse-carriers-path');
+    var i, input;
+    for (i = 0; i < rowEls.length; i++) {
+      input = rowEls[i].querySelector('[data-parse-input]');
+      rows[rowEls[i].getAttribute('data-parse-field')] = input ? input.value : '';
+    }
+    return { rows: rows, where: where ? where.value : '', fixed: fixed };
+  }
+  function rememberReading(config, shown) {
+    config = plainObject(config);
+    heldPaths = {};
+    storedReading = { config: config, fields: plainObject(config.fields), shown: shown };
+    // Stored behind the first piece, one word without spaces is a path; a reply piece is one anywhere.
+    Object.keys(storedReading.fields).forEach(function (field) {
+      [].concat(storedReading.fields[field]).forEach(function (stored, n) {
+        var piece = trimStr(String(stored));
+        if ((n > 0 && PATH_PIECE.test(piece)) || REPLY_PIECE.test(piece)) { (heldPaths[field] = heldPaths[field] || {})[piece] = true; }
+      });
+    });
+  }
+  // Pieces of their own, per box. Two memories: a chip's path counts for the whole page, a
+  // stored piece only while it is stored, for it may be half a sentence.
+  var ownPaths = {};
+  var heldPaths = {};
+  var PATH_PIECE = /^[\\w$-]+([.][\\w$-]+)*$/;
+  function ownPath(field, path) { (ownPaths[field] = ownPaths[field] || {})[path] = true; }
+  // With an explicit list the parser evaluates each field on a single card.
+  // Sample chips always start at the response root.
+  function cardPath(path) {
+    var where = document.getElementById('lg-parse-carriers-path');
+    var list = where ? trimStr(where.value) : '';
+    return list !== '' && path.indexOf(list + '.') === 0 ? path.slice(list.length + 1).replace(/^[0-9]+[.]/, '') : path;
+  }
+  // A fixed price: the visitor's parser takes the first plain text, so that
+  // text keeps its commas. Asking the partner: every comma parts two paths,
+  // and a reply piece of the fixed price becomes the path inside one card.
+  function splitPaths(text, fixed, field) {
+    var parts = text.split(',');
+    var own = ownPaths[field] || {};
+    var held = heldPaths[field] || {};
+    var list = [];
+    var open = -1;
+    parts.forEach(function (part) {
+      var piece = trimStr(part);
+      if (!fixed) {
+        var path = REPLY_PIECE.test(piece) ? piece.replace(/^\\{response:|\\??\\}$/g, '') : '';
+        list.push(storedReading && storedReading.shown.fixed && cardPath(path) !== path ? cardPath(path) : part);
+      } else if (own[piece] === true || held[piece] === true) {
+        list.push(piece);
+        open = -1;
+      } else if (open >= 0) {
+        list[open] += ',' + part;
+      } else {
+        list.push(part);
+        if (piece !== '' && !REPLY_PIECE.test(piece)) { open = list.length - 1; }
+      }
+    });
+    return list;
+  }
+` : ""}  function buildParseConfig(${builder ? "fixed" : ""}) {
+    var fields = ${builder ? "storedReading ? JSON.parse(JSON.stringify(storedReading.fields)) : " : ""}{};
     var mapped = 0;
     var rowEls = parseRowsBox ? parseRowsBox.querySelectorAll('.lg-parse-row') : [];
     var i, j, key, input, parts, list, piece;
     for (i = 0; i < rowEls.length; i++) {
       key = rowEls[i].getAttribute('data-parse-field');
       input = rowEls[i].querySelector('[data-parse-input]');
-      parts = String(input ? input.value : '').split(',');
+${builder ? `      // From a fixed price to asking the partner a text with a comma or a reply piece becomes paths.
+      if (input && storedReading && input.value === storedReading.shown.rows[key] &&
+          (fixed || !storedReading.shown.fixed || !/,|\\{response:/.test(input.value))) {
+        if (/[^\\s,]/.test(input.value)) { mapped++; }
+        continue;
+      }
+` : ""}      parts = ${builder ? "splitPaths(String(input ? input.value : ''), fixed, key)" : "String(input ? input.value : '').split(',')"};
       list = [];
       for (j = 0; j < parts.length; j++) {
         piece = trimStr(parts[j]);
@@ -5719,13 +5902,20 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
       }
       if (list.length === 1) { fields[key] = list[0]; mapped++; }
       else if (list.length > 1) { fields[key] = list; mapped++; }
-    }
+${builder ? "      else { delete fields[key]; }\n" : ""}    }
     var cpEl = document.getElementById('lg-parse-carriers-path');
     var carriersPath = cpEl ? trimStr(cpEl.value) : '';
-    var config = { fields: fields };
+${builder ? `    var shown = shownReading(fixed);
+    var config = storedReading ? JSON.parse(JSON.stringify(storedReading.config)) : {};
+    config.fields = fields;
+    if (!storedReading || shown.where !== storedReading.shown.where) {
+      if (carriersPath !== '') { config.carriers_path = carriersPath; } else { delete config.carriers_path; }
+    }
+    return { config: config, mapped: mapped, shown: shown };
+` : `    var config = { fields: fields };
     if (carriersPath !== '') { config.carriers_path = carriersPath; }
     return { config: config, mapped: mapped };
-  }
+`}  }
   var parseSave = document.getElementById('lg-parse-save');
   if (parseSave) {
     parseSave.addEventListener('click', function () {
@@ -5738,14 +5928,14 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
           return;
         }
       }
-      var built = buildParseConfig();
+      var built = buildParseConfig(${builder ? "fixedStored" : ""});
       if (built.mapped === 0) {
         renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);
         return;
       }
       parseSave.disabled = true;
       parseSave.classList.add('lg-saving');
-      getJson('POST', apiBase + '/payload-schemas', {
+${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, {
         schema_json: buildSchemaJson(),
         carrier_parse_json: built.config
       }).then(function (res) {
@@ -5753,7 +5943,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
         parseSave.classList.remove('lg-saving');
         if (res.ok && res.body && res.body.version) {
           activeVersion = res.body.version;
-          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "          rememberReading(built.config, built.shown);\n          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
           renderParserSaveErrors([]);
           renderServerOutcome(res.body);
           if (window.showToast) { window.showToast('Response parser saved with schema v' + res.body.version + ' (now active)', 'success'); }
@@ -5788,7 +5978,12 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
     }
     renderAll();
     savedSchemaJson = JSON.stringify(buildSchemaJson());
-  }
+${builder ? `    // A text the browser filled back in is not stored: the boxes start as the server wrote them.
+    var boxes = parseRowsBox ? Array.prototype.slice.call(parseRowsBox.querySelectorAll('[data-parse-input]')) : [];
+    boxes.concat(document.getElementById('lg-parse-carriers-path') || []).forEach(function (box) { box.value = box.defaultValue; });
+    rememberReading(bootstrap.active_schema && bootstrap.active_schema.carrier_parse, shownReading(fixedStored));
+    savedReading = JSON.stringify(buildParseConfig(fixedStored).config);
+` : ""}  }
   if (testForm) { loadTestForm(); }
   void testBootstrap;
   void testFields;

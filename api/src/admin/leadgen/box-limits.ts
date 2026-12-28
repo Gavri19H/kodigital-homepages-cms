@@ -6,8 +6,8 @@ export const NUMBER_BOX_ATTRS = PRICE_BOX_ATTRS + '="number"';
 export const PRICE_ABOVE_ZERO = 'data-price-above-zero';
 
 // Reads price boxes for the whole page, rows added later too: a comma or a dot before one or two
-// digits is the decimal sign, and groups of three count only where the other sign ends them. What it
-// takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
+// digits is the decimal sign, and groups of three count only where the other sign ends them and the
+// first begins with 1 to 9. What it takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
 // plainNumber() reads a number that is no price, for these boxes and for the rule window: a dot or a
 // comma alone is the decimal sign, but 1,299 can be read two ways and is refused.
 export const PRICE_BOX = String.raw`
@@ -34,7 +34,7 @@ export const PRICE_BOX = String.raw`
       box.setCustomValidity(plain.says);
       return;
     }
-    var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.)|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
+    var parts = /^(\d+|[1-9]\d{0,2}(?:,\d{3})+(?=\.)|[1-9]\d{0,2}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
     if (parts) {
       text = parts[1].replace(/[.,]/g, '') + (parts[2] ? '.' + parts[2] : '');
       // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).
