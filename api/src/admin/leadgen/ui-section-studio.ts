@@ -23578,11 +23578,12 @@ ${inspector ? `        saveRunning = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
       })${inspector ? `.then(function (res) {
         saveRunning = false;
-        // A switched-off button loses the focus: it comes back, unless the hand went on.
-        if (held && document.activeElement === document.body) saveBtn.focus();
+        // The focus ends on Save, also when the press itself didn't move it there (Safari), unless the hand went on or types.
+        var now = document.activeElement;
+        if (now === document.body || now === held && !now.matches('input,textarea,select')) saveBtn.focus();
         if (res && res.resumeSave) saveBtn.click();
       });
-      var held = document.activeElement === saveBtn;
+      var held = document.activeElement;
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
