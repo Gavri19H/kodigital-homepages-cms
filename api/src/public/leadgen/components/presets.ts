@@ -1816,6 +1816,7 @@ function answerGroupRootStyle(
     // display:block needed). {} for full/unauthored → byte-identical. P3a: a
     // node's authored layout.align overrides the default centering (start/end).
     ...widthCenteringEntries(width, { align: node.layout?.align }),
+    ...yesNoSide(node),
   });
 }
 
@@ -3155,6 +3156,15 @@ function widthCenteringEntries(
     "margin-left": align === "start" ? "0" : "auto",
     "margin-right": align === "end" ? "0" : "auto",
   };
+}
+
+// Yes / No: its Width also stores automatic side margins in the look, and those win over the inline ones. Alignment
+// takes the place of such automatic margins alone: with a Left or Right space typed by hand the part stays where it is.
+function yesNoSide(node: LeadgenComponentNode): Record<string, string> {
+  const side = ({ start: "left", end: "right" } as Record<string, string>)[node.layout?.align ?? ""];
+  if (!side || node.type !== "TwoButtonYesNo") return {};
+  const stored = Object.entries(node.look?.answer_list ?? {}).filter(([key]) => /^place\.(left|right)(@|$)/.test(key)).map(([, v]) => v);
+  return stored.length && stored.every(v => v === "auto") ? { [`margin-${side}`]: "0 !important" } : {};
 }
 
 // A field's width stored as the part's own look: the look sheet draws it
@@ -5811,6 +5821,8 @@ export function renderCardPanel(
       "box-shadow": cardPanelShadowValue(design, propStr(node, "shadow")),
       "border-radius": node.props?.round_corners === "top" ? `${corner} ${corner} 0 0` : corner,
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
+      "margin-left": node.layout?.align === "start" ? "0" : undefined,
+      "margin-right": node.layout?.align === "end" ? "0" : undefined,
     }) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
@@ -6223,7 +6235,9 @@ function withOwnWidth(node: DynamicComponentNode, html: string): string {
   if (leaf.type === "NameFieldsGroup" && leaf.look?.input?.["size.width"] !== undefined) return html;
   const width = sizeAxisCssValue(resolveFieldSize({ width: leaf.design_overrides.size.width }, DEFAULT_SIZE_THEME_CONTROLS).width, "width");
   if (width === undefined || width === "100%") return html;
-  const css = `max-width:${width};margin-inline:auto`;
+  // Alignment places the part itself. A Text's Alignment is its lines' (textLookField), and a Picture has its own renderer.
+  const align = /^(QuestionHeadline|Subheadline|NumberRangeQuestion)$/.test(leaf.type) ? leaf.layout?.align : undefined;
+  const css = `max-width:${width};margin-inline:${align === "start" ? "0 auto" : align === "end" ? "auto 0" : "auto"}`;
   return html.replace(/<[a-z][^<>]* data-component-type="[^"]+"[^<>]*>/, tag => / style="/.test(tag)
     ? tag.replace(/ style="([^"]*)"/, (_all, current: string) => ` style="${mergePartAttr("style", current, css)}"`)
     : tag.slice(0, -1) + ` style="${css}">`);
