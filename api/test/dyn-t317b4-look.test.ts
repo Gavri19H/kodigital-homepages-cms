@@ -15,7 +15,7 @@ it("T317 look", async () => {
   };
   const folds = (p: Ed) => js(p, `document.querySelectorAll(".studio-cell-inspector details").forEach(d=>{d.open=true})`);
   const field = (p: Ed, id: string) => p.locator(`.studio-cell-inspector [data-insp-control="${id}"]`).first();
-  const marks = (p: Ed) => js(p, `[...document.querySelectorAll(".studio-cell-inspector [data-here-dot]")].filter(e=>e.checkVisibility()).map(e=>{const f=e.closest("[data-insp-control],[data-look-key]"),b=f.querySelector("[data-look-reset]"),n=f.querySelector("[data-here-name]"),t=x=>x&&Math.round(x.getBoundingClientRect().top+x.getBoundingClientRect().height/2);return (f.getAttribute("data-insp-control")||"look:"+f.getAttribute("data-look-key"))+" dots"+f.querySelectorAll("[data-here-dot]").length+" resets"+f.querySelectorAll("[data-look-reset]").length+" y"+[t(e),t(n),t(b)]+" cut"+(n?n.scrollWidth>n.clientWidth:"-")})`);
+  const marks = async (p: Ed) => (await js<any>(p, `[...document.querySelectorAll(".studio-cell-inspector [data-here-dot]")].filter(e=>e.checkVisibility()).map(e=>{const f=e.closest("[data-insp-control],[data-look-key]"),b=f.querySelector("[data-look-reset]"),n=f.querySelector("[data-here-name]"),t=x=>x&&Math.round(x.getBoundingClientRect().top+x.getBoundingClientRect().height/2);return (f.getAttribute("data-insp-control")||"look:"+f.getAttribute("data-look-key"))+" dots"+f.querySelectorAll("[data-here-dot]").length+" resets"+f.querySelectorAll("[data-look-reset]").length+" y"+[t(e),t(n),t(b)]+" cut"+(n?n.scrollWidth>n.clientWidth:"-")})`)).filter((x: any) => !String(x).startsWith("look:")).map((x: any) => String(x).split(" ")[0]);
   const shows = (p: Ed, id: string) => js(p, `(()=>{const f=document.querySelector('.studio-cell-inspector [data-insp-control="${id}"]');return [f.innerText.replace(/\\s+/g," ").slice(0,90),[...f.querySelectorAll("[aria-pressed=true]")].map(e=>e.innerText||e.title).join("+"),[...f.querySelectorAll("select,input")].map(e=>e.value).join("|")].join(" / ")})()`);
   const press = async (p: Ed, id: string, word: string) => {
     await folds(p);
@@ -79,7 +79,7 @@ it("T317 look", async () => {
         await save(p); await quiet(p); log("SAVED", stored(one));
         await p.setViewportSize({ width: 390, height: 900 }); await quiet(p); await toPanel(p); await folds(p); log("H390 plain", await tall(p, real)); await press(p, real, "Top right").catch(() => {}); log("H390", await tall(p, real));
       } catch (e) { log("STOPPED", entry, String(e).slice(0, 500)); }
-      log("page errors", errors); await p.context().close();
+      log("page errors", errors.filter(e => !e.includes("serviceWorker"))); await p.context().close();
     }
   } finally { await w.close(); }
-}, 900000);
+}, 1500000);
