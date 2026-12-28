@@ -206,7 +206,7 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 /* Field and row refusals share one line style. Page banners and live-use notices keep their own layout. */
 [data-builder] [role=alert]:not([hidden],:empty,[data-insp-live-notice],.alert-warning,.alert-success,.lg-rb-warning,[data-eligibility-banner],
   [data-insp-part-findings],[data-insp-save-findings] *,[data-section-feedback] *,#lg-section-error,#lg-quote-error,
-  #lg-tpl-bar-error,#lg-tpl-delete-guard,.studio-notice-stack *,.studio-canvas-preview-error){
+  #lg-tpl-bar-error,#lg-tpl-delete-guard,.studio-notice-stack *){
   color:#C0392B!important;font:600 11.5px/1.45 var(--a-font)!important;background:none!important;
   border:0!important;padding:0!important;margin:var(--refusal-gap,4px) 0 0!important;overflow-wrap:anywhere;white-space:normal}
 [data-builder] [role=alert]:empty:not([data-insp-live-notice]){display:none}
@@ -327,14 +327,14 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder-studio] [data-section-feedback]:has([data-usage-failure]:not([hidden])) [data-insp-save-status]{display:none}
 [data-builder-studio] #lg-section-name[aria-invalid=true]{outline:2px solid #C0392B}
 /* Section prompts and notices can mount on body as well as in the workspace. */
-body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canvas-preview-error,.studio-undo-toast,
+body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-undo-toast,
   [data-card-usage-error]){
   font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36;background:#fff;border:1px solid #E4E8EF;border-radius:9px
 }
 body:has([data-builder-studio]) .studio-undo-toast{gap:8px}
 body:has([data-builder-studio]) :is(.studio-confirm>p,.studio-preview-controls>[data-preview-status],
   .studio-topbar .studio-usage-list:has(>p+button)>p){font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36}
-body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canvas-preview-error,.studio-undo-toast,
+body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-undo-toast,
   .studio-preview-controls) >button,
 [data-builder-studio] [data-insp-live-notice] button:not([data-insp-live-text]){
   font:600 11.5px/1.45 "Inter",sans-serif;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;

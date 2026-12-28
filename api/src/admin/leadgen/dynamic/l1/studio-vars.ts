@@ -109,6 +109,25 @@ const CANVAS_CHIPS = `
     Promise.resolve().then(bindCanvas);
   }`;
 
+// T156: the canvas title follows each key until the regular redraw. Drawn chips may be replaced; highlighted words and
+// value tokens need the server's markup and wait for that redraw. v2 only (the classic Studio keeps its bytes).
+const CANVAS_TITLE = `
+  function mirrorCanvasTitle() {
+    var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
+    if (!canvasRoot || !studio || !studio.titleText || inlineEditing) return;
+    var node = findBoundNode('section_headline');
+    if (!node || node.props && node.props.dyn && node.props.dyn.highlight) return;
+    var heading = Array.from(canvasRoot.querySelectorAll('h1.lg-headline')).find(function (el) {
+      return el.getAttribute('data-question-id') === node.question_id;
+    });
+    if (!heading || heading.querySelector(':not([data-l1-chip])')) return;
+    var text = studio.titleText('headline_text') || '';
+    if (text.match(tokenPattern) || /\\{(make|year)\\}/.test(text) || heading.textContent === text && !heading.firstElementChild) return;
+    heading.textContent = text;
+    heading.style.whiteSpace = text.indexOf('\\n') === -1 ? '' : 'pre-line';
+  }
+  document.addEventListener('input', function () { Promise.resolve().then(mirrorCanvasTitle); });`;
+
 // FIX-Z3 (review M7; catalogue: a value shows "as a chip, never as code"). The Studio's visible canvas is the read-only
 // preview frame (studio/preview.ts: a srcdoc page, redrawn on every paint), not the edit frame CANVAS_CHIPS decorates.
 // Its value tokens become the same chips there: the value's name, or its sample answer while Play › "Use sample
@@ -793,7 +812,7 @@ ${v2 && key === "vars_section" ? `    // Words of their own can give way, so the
     });
   }
 
-  ${key === "vars_section" ? CANVAS_CHIPS + (v2 ? PREVIEW_CHIPS : "") : ""}
+  ${key === "vars_section" ? CANVAS_CHIPS + (v2 ? CANVAS_TITLE + PREVIEW_CHIPS : "") : ""}
 
   // The unit names a visitor can choose come from the quote's Variables catalogue.
   var unitCatalogues = new Map();
