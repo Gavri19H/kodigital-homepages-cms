@@ -3347,7 +3347,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     };
     var sendOffer = function (body, again) {
       var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
-      if (offerTag) { headers['If-Match'] = offerTag; }
+      
       return fetch(apiUrl, { method: 'PATCH', credentials: 'same-origin', headers: headers,
         body: JSON.stringify(offerTag && lostOffers.length ? Object.assign({}, body, { lost: lostOffers }) : body) }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
