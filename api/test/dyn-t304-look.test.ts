@@ -75,7 +75,7 @@ for (const width of [1280, 390]) describe("T304 look " + width, () => {
     if (width === 1280) {
       const W = "size.max_width", H = "size.min_height";
       const canvas = async (id) => say("CANVAS " + await p.evaluate(q => { const out = []; const look = (d) => { for (const e of d.querySelectorAll('[data-question-id="' + q + '"],[data-qid="' + q + '"]')) { const c = (e.ownerDocument.defaultView || window).getComputedStyle(e); out.push(e.tagName + " " + Math.round(e.getBoundingClientRect().width) + "x" + Math.round(e.getBoundingClientRect().height) + " max " + c.maxWidth + " min-h " + c.minHeight); } for (const f of d.querySelectorAll("iframe")) if (f.contentDocument) look(f.contentDocument); }; look(document); return out.slice(0, 4).join(" ; "); }, id));
-      const keep = async (what) => { await canvas("t_plain"); await save(); say("STORED " + what + ": " + saved("t_plain")); await open("t_plain"); await read("REOPENED " + what); };
+      const keep = async (what) => { await canvas("t_plain"); await p.waitForTimeout(4000); say("4 s later"); await canvas("t_plain"); await save(); say("STORED " + what + ": " + saved("t_plain")); await open("t_plain"); await read("REOPENED " + what); say("CANVAS reopened"); await canvas("t_plain"); };
       await step("R fresh", async () => { put(); await open("t_plain"); });
       await step("R1 width", async () => { await choose(W, "Small"); await keep("1a width Small"); await choose(W, "px"); await type(W, "200"); await read("200 typed"); await keep("1b then px 200"); });
       await step("R1 percent", async () => { await choose(W, "Small"); await keep("1c Small again"); await choose(W, "%"); await type(W, "50"); await keep("1d then % 50"); });
@@ -84,6 +84,9 @@ for (const width of [1280, 390]) describe("T304 look " + width, () => {
       await step("R3 height", async () => { await choose(H, "Small"); await read("Small picked after Large"); await keep("3 height Small"); });
       await step("R4 width", async () => { await choose(W, "Large"); await keep("4a width Large"); await choose(W, "Small"); await keep("4b width Small"); });
       await step("R5 reset", async () => { await reset(H); await reset(W); await read("both reset"); await keep("5 Reset"); });
+      await step("R7 numbers only", async () => { await choose(W, "px"); await type(W, "210"); await keep("7a px 210"); await type(W, "250"); await keep("7b px 250 over 210, no older word"); await reset(W); await keep("7c reset"); });
+      await step("R8 computer words", async () => { const seed = JSON.parse(JSON.stringify(PARTS)); seed[0].look = { headline: { [H + "@desktop"]: "large", [W + "@desktop"]: "s" } };
+        db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: seed }), w.pieces); await open("t_plain"); await desktop(H); await read("computer height large"); await desktop(H); await desktop(W); await read("computer width small"); await reset(W); await read("computer width reset"); await desktop(W); await keep("8 computer width reset, height kept"); put(); await open("t_plain"); });
       await step("R6 Full", async () => { await choose(W, "Medium"); await keep("6a width Medium"); await choose(W, "Full"); await keep("6b width Full"); });
     }
     expect(1).toBe(1);
