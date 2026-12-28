@@ -6589,7 +6589,7 @@ function wrapRowMember(
   });
   return (
     `<div class="lg-el"` + slotScope(node) +
-    attr("data-align", isPlacementAlign(layout.align) ? layout.align : undefined) +
+    attr("data-align", undefined) +
     attr("data-el-basis", fixedW !== undefined || basis !== undefined ? "1" : undefined) +
     attr("data-el-leaf", isLayoutContainerType(node.type) ? undefined : "1") +
     styleAttr +
