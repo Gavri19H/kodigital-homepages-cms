@@ -758,6 +758,9 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     // Another way to get the price ends "send the lead only" in the same write.
     if (stored.send_only_json === null && ('bid_source' in body || 'calls_provider_api' in body)) offerRead.send_only_json = null;
   };
+  inspector.unsureOffer = function (body) {
+    Object.keys(body).forEach(function (key) { (unsure[key] = unsure[key] || []).push(body[key]); });
+  };
   // The panel's own PATCH of the lead offer (as p17.ts sends it), here because a refusal names its boxes.
   var withPageForm = inspector.saveWithPageForm;
   inspector.saveWithPageForm = function (owner, body, paths) {
@@ -785,7 +788,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
           return { ok: res.ok, status: res.status, json: json || {} };
         });
       }).catch(function () {
-        keys.forEach(function (key) { (unsure[key] = unsure[key] || []).push(body[key]); });
+        inspector.unsureOffer(body);
         if (form && form.lgAlone) form.lgAlone(sent);
         throw new Error('Save not confirmed. Try again.');
       }).then(function (res) {

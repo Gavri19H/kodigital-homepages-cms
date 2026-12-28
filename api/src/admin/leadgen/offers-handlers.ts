@@ -39,12 +39,14 @@ import {
 } from "../../env";
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 // The offer API-token vault: the operator pastes a token, we seal it here and
-// store only ciphertext. Nothing in this module ever reads a token back out.
+// store only ciphertext. Only offerHolds opens one, to compare it.
 import {
   OFFER_API_TOKEN_VALUE_MAX,
   offerApiTokenVaultAvailable,
+  resolveOfferApiToken,
   sealOfferApiToken,
 } from "../../leadgen/offer-api-token";
+import { timingSafeEqualBytes } from "../../public/leadgen/attempt";
 import { readCapStatus, capExceeded } from "../../leadgen/caps";
 import {
   CLICKOUT_META_DATASET_RE,
@@ -1685,9 +1687,9 @@ function offerRecordSql(row: LeadgenOfferRow, more = "", before?: ReadonlyMap<st
       FROM leadgen_offer_placements p WHERE p.offer_id = o.id)) AS record${more} FROM leadgen_offers o WHERE o.id = ?`;
 }
 // With the row's running number: every write of the offer moves updated_at up, also twice in one second.
-interface OfferRecord { record: string; number: number }
+interface OfferRecord { record: string; number: number; status: string }
 const readOfferRecord = (db: D1Database, row: LeadgenOfferRow): D1PreparedStatement =>
-  db.prepare(offerRecordSql(row, ", o.updated_at AS number")).bind(row.id);
+  db.prepare(offerRecordSql(row, ", o.updated_at AS number, o.status AS status")).bind(row.id);
 const offerRecordTag = (read: OfferRecord | null | undefined): Promise<string> => numberedTag(read?.record ?? null, read?.number ?? 0);
 
 // For the editor page, which asks before it reads the values it shows: a change in between makes the tag the older one.
@@ -1696,11 +1698,16 @@ export async function offerFormTag(db: D1Database, id: string): Promise<string> 
   return row === null ? "" : offerRecordTag(await readOfferRecord(db, row).first<OfferRecord>());
 }
 
-// Is all that this Save writes stored already (its answer was lost)? A pasted token can't be compared.
-async function offerHolds(db: D1Database, id: number, body: Record<string, unknown>): Promise<boolean> {
+// Is all that this Save writes stored already (its answer was lost)? A pasted token is compared here and goes nowhere.
+async function offerHolds(env: Env, id: number, body: Record<string, unknown>): Promise<boolean> {
+  const db = env.DB;
   const row = await resolveOfferRow(db, String(id));
-  if (row === null || body["api_token_clear"] === true) return false;
-  if (typeof body["api_token_value"] === "string" && body["api_token_value"].trim() !== "") return false;
+  if (row === null || (body["api_token_clear"] === true && row.api_token_cipher)) return false;
+  const pasted = typeof body["api_token_value"] === "string" ? body["api_token_value"].trim() : "";
+  if (pasted !== "") {
+    const token = await resolveOfferApiToken(env, row);
+    if (token.kind !== "stored" || !timingSafeEqualBytes(new TextEncoder().encode(pasted), new TextEncoder().encode(token.value))) return false;
+  }
   const errors: FieldErrors = {};
   const stored = row as unknown as Record<string, unknown>;
   for (const [column, value] of collectScalarUpdates(body, errors, row.static_order)) {
@@ -1734,7 +1741,7 @@ async function offerHolds(db: D1Database, id: number, body: Record<string, unkno
 async function ownSettingsOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<string, unknown>[]): Promise<boolean> {
   const undo: Record<string, unknown> = {};
   for (const { read, ...sent } of lost) {
-    if (isRecord(read) && await offerHolds(c.env.DB, row.id, sent)) Object.assign(undo, read);
+    if (isRecord(read) && await offerHolds(c.env, row.id, sent)) Object.assign(undo, read);
   }
   const before: ReadonlyMap<string, unknown> = collectScalarUpdates(undo, {}, row.static_order);
   if (before.size === 0) return false;
@@ -1753,9 +1760,9 @@ async function settingsRefused(c: AdminContext, row: LeadgenOfferRow, body: Reco
   const own: Record<string, unknown> = {};
   for (const [field, next] of Object.entries(body)) {
     if (read[field] === undefined || JSON.stringify(read[field]) === JSON.stringify(now[field] ?? null)) continue;
-    if (await offerHolds(c.env.DB, row.id, { [field]: next })) continue;
+    if (await offerHolds(c.env, row.id, { [field]: next })) continue;
     let mine = false;
-    for (const sent of lost) mine ||= sent[field] !== undefined && await offerHolds(c.env.DB, row.id, { [field]: sent[field] });
+    for (const sent of lost) mine ||= sent[field] !== undefined && await offerHolds(c.env, row.id, { [field]: sent[field] });
     if (!mine) return staleRecord(c);
     own[field] = now[field] ?? null;
   }
@@ -1785,13 +1792,13 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     if (before === null) return c.json({ error: "Not Found" }, 404);
     const guarded = await guardNumbered(c, before.record, before.number);
     if (guarded instanceof Response) {
-      if (await offerHolds(c.env.DB, existing.id, body)) {
+      if (await offerHolds(c.env, existing.id, body)) {
         return c.json({ ...await offerDetailJson(c.env.DB, existing), etag: await offerRecordTag(before) });
       }
       let own = false;
-      for (const sent of lost) own ||= !isRecord(sent["read"]) && await offerHolds(c.env.DB, existing.id, sent);
+      for (const sent of lost) own ||= !isRecord(sent["read"]) && await offerHolds(c.env, existing.id, sent);
       own ||= await ownSettingsOnly(c, existing, lost);
-      return own ? guardNumbered(c, before.record, before.number, true) as Promise<Response> : guarded;
+      return own ? staleRecord(c, { moved: true, etag: await offerRecordTag(before), status: before.status }) : guarded;
     }
     if (guarded) checked = before;
   }
