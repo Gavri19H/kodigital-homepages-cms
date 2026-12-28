@@ -1174,6 +1174,15 @@ export const module: StudioModule = {
             // Rules and target content come from the same quote as the preview.
             // The real l7 packs decide where, when and how often a rule fires.
             var quote = {}, vars = quoteVariables(settings[1].settings);
+            // Preview of one screen: only the pop-ups its own buttons open come along.
+            var opened = new Set();
+            if (options.alone) (function walk(nodes) {
+              (nodes || []).forEach(function (node) {
+                var action = node && node.props && node.props.dyn && node.props.dyn.button_action;
+                if (action && action.do === 'popup_open' && action.popup) opened.add(action.popup);
+                if (node && node.children) walk(node.children);
+              });
+            })(draft.content && draft.content.components);
             // The progress pack counts the omitted screens once for both the bar and counter.
             if (reply.play_header) Object.assign(quote, reply.play_header);
             if (reply.play_backgrounds) {
@@ -1187,8 +1196,8 @@ export const module: StudioModule = {
             if (Object.keys(vars).length) quote.variables = vars;
             var previewed = !fromStart && draft.display_mode === 'popup' ? editedId : null;
             var rules = settings[0].rules.filter(function (rule) {
-              if (options.alone) return false;
               if (previewed && rule.popup === previewed) return false;
+              if (options.alone) return rule.trigger.kind === 'manual' && opened.has(rule.popup);
               return !rule.where.length || rule.where.some(function (id) { return ids.indexOf(id) !== -1; });
             });
             // FULL-FD (step 16): the previewed pop-up opens with its own rule (Shape, Panel colour, …), as visitors see
@@ -1201,12 +1210,16 @@ export const module: StudioModule = {
               if (found) rules.push(found);
               if (rules.length) quote.popups = { rules: rules };
               var popups = new Set();
-              sections.forEach(function (s) { if (s.display_mode === 'popup') popups.add(s.section_public_id); });
+              sections.forEach(function (s) { if (s.display_mode === 'popup' && (!options.alone || opened.has(s.section_public_id))) popups.add(s.section_public_id); });
               // Like resolver.ts:2050-2064, append only existing active pop-ups.
               // The settings route puts every rule target first in its picker.
               var active = new Set(settings[0].popups.map(function (row) { return row.section_public_id; }));
               rules.forEach(function (rule) { if (active.has(rule.popup)) popups.add(rule.popup); });
+              opened.forEach(function (id) { if (active.has(id)) popups.add(id); });
               ids.forEach(function (id) { popups.delete(id); });
+              var opens = options.alone && popups.size > 0;
+              // The pop-up pack comes along also for a pop-up without a rule of its own.
+              if (opens && !quote.popups) quote.popups = { rules: [] };
               ids = ids.concat(Array.from(popups));
               // Questions on the funnel's screens that are not played: sample answers stand in for them.
               var others = [], asked = [];
@@ -1258,6 +1271,8 @@ export const module: StudioModule = {
               }
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
+                // Preview lets presses through on such a page only (preview-overlay.ts).
+                if (opens) units[0].doc.documentElement.setAttribute('data-preview-opens', '');
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
                   reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css, mode === 'sample' && !options.alone,
                   reply.page_margin && (!frameToggle || frameToggle.checked));

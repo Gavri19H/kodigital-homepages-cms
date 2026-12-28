@@ -16,6 +16,9 @@ export function quoteThemeName(funnel: Row | undefined, version: Row | undefined
  * The visitor page as one of the overlay's two pages. The page is drawn whole, so its frame grows to the content:
  * viewport heights are fixed to the device first, or the page would grow with its own frame. The policy matches Play's
  * (studio/play.ts playShell): nothing is sent, and no form leaves the page.
+ * A page whose buttons open pop-ups (data-preview-opens, studio/play.ts) takes presses: only answering, opening and
+ * dismissing pass, and the screen never moves on. Its frame stays as high as the device, where a pop-up opens in sight,
+ * and the page scrolls inside without a scroll bar, which would narrow it.
  */
 export function overlayDocument(html: string, height: number): string {
   function px(css: string) {
@@ -29,9 +32,25 @@ export function overlayDocument(html: string, height: number): string {
     "var c=e&&getComputedStyle(e).backgroundColor;if(!bg&&c&&!/, 0\\)$/.test(c))bg=c});" +
     "parent.postMessage({type:'lg-overlay-height',height:h,backdrop:bg},'*')}" +
     "new ResizeObserver(send).observe(document.body);addEventListener('load',send,true);send()})();";
+  var presses = "(function(){var d=document,does={},data=d.getElementById('lg-config'),config=JSON.parse(data.textContent);(function walk(v){if(!v||typeof v!=='object')return;" +
+    "var a=v.dyn&&v.dyn.button_action;if(a)[v.question_id,v.dyn_id].forEach(function(id){if(id)does[id]=a.do});if(a)delete a.then_screen;" +
+    // Its "Then go to" screen is not in this page: the engine, which starts after this, would say it is unavailable.
+    "Object.keys(v).forEach(function(k){walk(v[k])})})(config.sections);data.textContent=JSON.stringify(config);" +
+    "function passes(e){var t=e.target;if(!t.closest)return false;var q=t.closest('[data-lg-question],input,select,textarea,label');" +
+    // The second press of a quick pair lands on the pop-up that the first one opened.
+    "if(e.detail>1&&!q)return false;" +
+    "for(var p=t;p;p=p.parentElement){var a=does[p.getAttribute('data-question-id')]||does[p.getAttribute('data-lg-dyn-id')];" +
+    "if(a==='popup_open'||a==='popup_close')return true;if(a&&a!=='continue')return false}" +
+    "if(t.closest('a[href],area[href],[data-lg-back]'))return false;if(t.closest('.lg-dyn-popup-host'))return true;" +
+    "return !!q&&!t.closest('[data-lg-continue],[data-lg-vgo]')}" +
+    "addEventListener('click',function(e){if(passes(e))return;e.preventDefault();e.stopImmediatePropagation()},true);" +
+    "addEventListener('keydown',function(e){if(e.key!=='Escape'||d.querySelector('[data-lg-dyn-popup-open]'))return;" +
+    "e.preventDefault();parent.postMessage({type:'lg-overlay-escape'},'*')},true);" +
+    "window.__LG_DYN__.register('preview-hold',{beforeNext:function(){return false}})})();";
+  var opens = /<html[^>]* data-preview-opens/.test(html), script = (opens ? presses : "") + report;
   return html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, px).replace(/ style="[^"]*"/g, px)
-    .replace("<head>", function () { return '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">'; })
-    .replace(/<\/body>(?![\s\S]*<\/body>)/, function () { return "<script>" + report + "</script></body>"; });
+    .replace("<head>", function () { return '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">' + (opens ? "<style>html{scrollbar-width:none}</style>" : ""); })
+    .replace(/<\/body>(?![\s\S]*<\/body>)/, function () { return "<script>" + script + "</script></body>"; });
 }
 
 const overlaySizeButton = (key: string, label: string) =>
@@ -45,7 +64,7 @@ export const previewOverlayHtml = `<div class="studio-pv" data-preview-overlay r
       <button type="button" class="studio-chip-fit studio-pv-replay" data-overlay-replay title="Replay">↻ Replay</button>
       <button type="button" class="studio-pv-close" data-overlay-close aria-label="Close" title="Close">×</button>
     </div>
-    <p class="studio-pv-note" data-overlay-note role="status" hidden></p>
+    <div class="studio-pv-note" data-overlay-note hidden><p role="alert"></p></div>
     <div class="studio-pv-pages" data-overlay-pages data-show="both">
       <div class="studio-pv-phone" data-overlay-page="phone"></div>
       <div class="studio-pv-desktop" data-overlay-page="desktop"><div class="studio-pv-chrome" aria-hidden="true"><i></i><i></i><i></i></div></div>
@@ -53,20 +72,25 @@ export const previewOverlayHtml = `<div class="studio-pv" data-preview-overlay r
   </div>`;
 
 export const previewOverlayCss = `
-    [data-builder-studio] .studio-pv{position:fixed;inset:12px;z-index:60;overflow:auto;background:#1a2130;color:#fff;border-radius:12px;padding:10px;font-size:12px;box-shadow:0 0 0 100vmax rgba(20,28,46,.42)}
-    [data-builder-studio] .studio-pv-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
-    [data-builder-studio] .studio-pv-name{opacity:.7;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    [data-builder-studio] .studio-pv-space{flex:1}
-    [data-builder-studio] .studio-pv-bar label{display:flex;align-items:center;gap:6px;min-width:0;color:#fff;font-size:12px;font-weight:400}
-    [data-builder-studio] .studio-pv-bar label select:not([multiple]){border:0;border-radius:7px;background-color:#fff;color:#1a2130;font-size:12px;min-height:27px;padding:3px 24px 3px 8px;min-width:0;max-width:300px}
-    [data-builder-studio] .studio-pv-seg{display:flex;width:190px;border-radius:7px;overflow:hidden}
-    [data-builder-studio] .studio-pv-seg button.studio-chip-fit{flex:1;height:27px;padding:0 4px;border:0;border-radius:0;background:#273144;color:#c9d3e3;font-size:11.5px;font-weight:600;white-space:nowrap}
-    [data-builder-studio] .studio-pv-seg button.studio-chip-fit[aria-pressed=true]{background:#fff;color:#1a2130}
-    [data-builder-studio] .studio-pv-replay.studio-chip-fit{height:25px;padding:0 12px;border:1px solid #e4e8ef;border-radius:7px;background:#fff;color:#1b3a5c;font-size:11.5px;font-weight:600;white-space:nowrap}
+    [data-builder-studio] .studio-pv{position:fixed;inset:12px;z-index:60;overflow:auto;background:#1a2130;color:#fff;border-radius:12px;padding:10px;font-size:12.5px;box-shadow:0 0 0 100vmax rgba(20,28,46,.42)}
+    [data-builder-studio] .studio-pv-bar{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+    [data-builder-studio] .studio-pv-bar>*{flex:none}
+    [data-builder-studio] .studio-pv-bar b{font-size:13px}
+    [data-builder-studio] .studio-pv-bar>.studio-pv-name{flex:0 1 auto;opacity:.7;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    [data-builder-studio] .studio-pv-bar>.studio-pv-space{flex:1 0 0}
+    [data-builder-studio] .studio-pv-bar label{display:flex;align-items:center;gap:6px;min-width:0;color:#fff;font:600 10.5px/1.45 var(--a-font)}
+    [data-builder-studio] .studio-pv-bar label select:not([multiple]){border:0;border-radius:7px;background-color:#fff;color:#1a1f36;font-size:11.5px;min-height:27px;padding:3px 24px 3px 8px;min-width:0;max-width:300px}
+    [data-builder-studio] .studio-pv-seg{display:flex;border:1px solid #e4e8ef;border-radius:7px;overflow:hidden;background:#fff}
+    [data-builder-studio] .studio-pv-seg button.studio-chip-fit{min-height:0;padding:5px 10px;border:0;border-radius:0;background:#fff;color:#1a1f36;font:600 10.5px/15px var(--a-font);white-space:nowrap}
+    [data-builder-studio] .studio-pv-seg button.studio-chip-fit+button{border-left:1px solid #e4e8ef}
+    [data-builder-studio] .studio-pv-seg button.studio-chip-fit[aria-pressed=true]{background:#1b3a5c;color:#fff}
+    [data-builder-studio] .studio-pv .studio-pv-bar button:is([aria-pressed=true],.studio-pv-close):focus-visible{outline-color:#fff}
+    [data-builder-studio] .studio-pv-replay.studio-chip-fit{min-height:0;padding:5px 12px;border:1px solid #e4e8ef;border-radius:7px;background:#fff;color:#1a1f36;font:600 11.5px/15px var(--a-font);white-space:nowrap}
     [data-builder-studio] .studio-pv button.studio-pv-close{width:27px;height:27px;padding:0;border:0;border-radius:7px;background:none;color:#fff;font-size:18px;line-height:1}
-    [data-builder-studio] .studio-pv-note{margin:0 0 10px}
+    [data-builder-studio] .studio-pv-note{--refusal-gap:0px;margin:0 0 10px;padding:5px 8px;border-radius:7px;background:#fff}
     [data-builder-studio] .studio-pv-pages{display:flex;align-items:flex-start;justify-content:center;gap:14px;padding:14px;border-radius:9px;background:#eaf0f6}
-    [data-builder-studio] .studio-pv .studio-pv-pages iframe{display:block;max-width:none;border:0;background:#fff;transform-origin:0 0;pointer-events:none}
+    [data-builder-studio] .studio-pv .studio-pv-pages iframe{display:block;max-width:none;border:0;background:#fff;transform-origin:0 0}
+    [data-builder-studio] .studio-pv .studio-pv-pages iframe[inert]{pointer-events:none}
     [data-builder-studio] .studio-pv-phone{flex:0 0 262px;border:7px solid #0b0f18;border-radius:28px;overflow:hidden;background:#fff}
     [data-builder-studio] .studio-pv-desktop{flex:0 1 560px;min-width:0;border:1px solid #c8d1de;border-radius:8px;overflow:hidden;background:#fff}
     [data-builder-studio] .studio-pv-chrome{display:flex;gap:4px;padding:6px;background:#e7ebf1}
@@ -74,11 +98,12 @@ export const previewOverlayCss = `
     [data-builder-studio] .studio-pv-pages[data-show=phone] .studio-pv-desktop,[data-builder-studio] .studio-pv-pages[data-show=desktop] .studio-pv-phone{display:none}
     @media(max-width:700px){
       [data-builder-studio] .studio-pv{inset:6px}
-      [data-builder-studio] .studio-pv-bar .studio-pv-space{flex:0 0 100%;height:0;margin-top:-8px}
-      [data-builder-studio] .studio-pv-name{max-width:calc(100% - 110px)}
-      [data-builder-studio] .studio-pv-bar label{flex:0 0 100%}
+      [data-builder-studio] .studio-pv-bar{flex-wrap:wrap}
+      [data-builder-studio] .studio-pv-bar>.studio-pv-space{flex:0 0 100%;height:0;margin-top:-6px}
+      [data-builder-studio] .studio-pv-bar>.studio-pv-name{max-width:calc(100% - 92px)}
+      [data-builder-studio] .studio-pv-bar>label{flex:0 0 100%}
       [data-builder-studio] .studio-pv-bar label select:not([multiple]){flex:1;max-width:none}
-      [data-builder-studio] .studio-pv button.studio-pv-close{position:absolute;top:8px;right:8px}
+      [data-builder-studio] .studio-pv button.studio-pv-close{position:absolute;top:6px;right:8px}
       [data-builder-studio] .studio-pv-pages{flex-direction:column;align-items:center;padding:10px;gap:12px}
       [data-builder-studio] .studio-pv-pages .studio-pv-phone{flex:none;width:262px}
       [data-builder-studio] .studio-pv-pages .studio-pv-desktop{flex:none;width:100%}
@@ -98,15 +123,15 @@ export const previewOverlayScript = `
       var pagesBox = overlay.querySelector('[data-overlay-pages]');
       var sizes = { phone: { device: 'mobile', width: 390, height: 844 }, desktop: { device: 'desktop', width: 1280, height: 800 } };
       var keys = Object.keys(sizes);
-      var looks = [], request;
+      var looks = [], request, opening = 0;
       function box(key) { return overlay.querySelector('[data-overlay-page="' + key + '"]'); }
-      function say(text) { note.textContent = text; note.hidden = !text; }
+      function say(text) { note.firstChild.textContent = text; note.hidden = !text; }
       function fit(key) {
         var page = sizes[key];
         if (!page.frame) return;
         var room = box(key).clientWidth;
         if (!room) return;
-        var scale = room / page.width, height = Math.max(page.height, page.content || 0);
+        var scale = room / page.width, height = Math.max(page.height, page.frame.inert && page.content || 0);
         page.frame.style.width = page.width + 'px';
         page.frame.style.height = height + 'px';
         page.frame.style.transform = 'scale(' + scale + ')';
@@ -130,8 +155,11 @@ export const previewOverlayScript = `
         var frame = document.createElement('iframe');
         frame.setAttribute('title', key === 'phone' ? 'Phone page' : 'Desktop page');
         frame.setAttribute('sandbox', 'allow-scripts');
-        frame.setAttribute('tabindex', '-1');
-        frame.setAttribute('inert', '');
+        // Only a page whose buttons open pop-ups takes presses.
+        if (!/<html[^>]* data-preview-opens/.test(page.html)) {
+          frame.setAttribute('tabindex', '-1');
+          frame.setAttribute('inert', '');
+        }
         frame.setAttribute('srcdoc', page.html);
         if (page.frame) box(key).replaceChild(frame, page.frame);
         else box(key).appendChild(frame);
@@ -147,9 +175,11 @@ export const previewOverlayScript = `
           sizes[key].content = 0;
         });
       }
+      function nameList() { list.title = list.selectedOptions[0].textContent; }
       function draw() {
         var look = looks[Number(list.value)];
         if (!look) return;
+        nameList();
         if (request) request.abort();
         var controller = request = new AbortController();
         overlay.setAttribute('aria-busy', 'true');
@@ -164,7 +194,10 @@ export const previewOverlayScript = `
           keys.forEach(put);
           say('');
         }).catch(function () {
-          if (request === controller) say('Could not load the preview. Close it and try again.');
+          if (request !== controller) return;
+          clear();
+          request = controller;
+          say('Could not load the preview. Close it and try again.');
         }).then(function () { if (request === controller) overlay.removeAttribute('aria-busy'); });
       }
       function version(funnel, id) {
@@ -215,17 +248,22 @@ export const previewOverlayScript = `
         overlay.hidden = false;
         holdPages();
         var field = document.getElementById('lg-section-name');
-        overlay.querySelector('[data-overlay-name]').textContent = (field && field.value.trim()) || 'New section';
+        var name = overlay.querySelector('[data-overlay-name]'), turn = ++opening;
+        name.title = name.textContent = (field && field.value.trim()) || 'New section';
         overlay.focus();
         overlay.setAttribute('aria-busy', 'true');
         Promise.all([choicesLoaded, read('/themes')]).then(function (loaded) {
-          if (overlay.hidden) return;
+          if (overlay.hidden || turn !== opening) return;
           fill(loaded[0][0], loaded[0][1], loaded[1].items);
           draw();
         }).catch(function () {
-          if (overlay.hidden) return;
+          if (overlay.hidden || turn !== opening) return;
           overlay.removeAttribute('aria-busy');
-          say('Could not load the saved quotes and themes. Close this and try again.');
+          looks = [];
+          list.textContent = '';
+          list.appendChild(document.createElement('option')).textContent = 'Unavailable';
+          nameList();
+          say('Could not load themes. Close and retry.');
         });
       }
       function closeOverlay() {
@@ -255,14 +293,17 @@ export const previewOverlayScript = `
             event.stopPropagation();
             if (event.key !== 'Tab') return;
             // Tab goes round: the browser would leave for the Studio after the last control and before the first.
-            var stops = Array.prototype.filter.call(overlay.querySelectorAll('button,select'), function (el) { return !el.disabled && el.offsetParent !== null; });
+            var stops = Array.prototype.filter.call(overlay.querySelectorAll('button,select,iframe:not([inert])'), function (el) { return !el.disabled && el.offsetParent !== null; });
             var at = stops.indexOf(document.activeElement), end = event.shiftKey ? 0 : stops.length - 1;
             if (stops.length && (at === end || (at < 0 && event.shiftKey))) { event.preventDefault(); stops[stops.length - 1 - end].focus(); }
           }
         }, true);
+        // Tab out of a page that takes presses would land in the Studio behind.
+        document.addEventListener('focusin', function (event) { if (!overlay.hidden && !overlay.contains(event.target)) overlay.focus(); });
         window.addEventListener('resize', fitAll);
         window.addEventListener('message', function (event) {
           var data = event.data;
+          if (data && data.type === 'lg-overlay-escape' && keys.some(function (key) { return sizes[key].frame && event.source === sizes[key].frame.contentWindow; })) return closeOverlay();
           if (!data || data.type !== 'lg-overlay-height') return;
           keys.forEach(function (key) {
             if (!sizes[key].frame || event.source !== sizes[key].frame.contentWindow) return;
