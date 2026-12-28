@@ -3,7 +3,6 @@ import { it } from "vitest";
 import { API } from "./t39-stage";
 import { editor, funnelRow, type Page, type Frame } from "./t41-stage";
 import { world, type Obj } from "./dyn-t226-page";
-import { openParents } from "./part-style";
 import { settle } from "./dyn-t247-pieces";
 import { carrier, setup, type View } from "./dyn-t309-table";
 import { IconRow, node, OWN, pick, picked, plain, say, setting, THEME } from "./dyn-t333";
@@ -553,24 +552,26 @@ class ColourRow extends IconRow {
   async checkThemeReturn(value: string) {
     await this.choose("pick before local reset", value, 1280);
     // Make a separate part edit after checking history. Leave it unsaved throughout.
-    const textColour = this.entryBox.locator('[data-insp-control="part-picture-answers/style/more-style/answer-text-colour"]');
-    await openParents(textColour);
-    const list = textColour.locator("select").first();
+    const textColour = new class extends IconRow {
+      override get controlId() { return "part-picture-answers/style/more-style/answer-text-colour"; }
+    }(this.w, this.part, this.setting, this.f, this.p);
+    await textColour.open();
+    const list = textColour.control.locator("select").first();
     const stored = () => get(component(this.storedBody()), "props.choice_text.text_color_role");
     const before = stored();
-    const initial = await list.inputValue();
+    const initial = await picked(textColour);
     const offered: string[] = await list.locator("option:enabled:not([data-insp-absent])")
       .evaluateAll((options: any[]) => options.map(option => String(option.value)));
     const change = offered.find(role => Object.hasOwn(themeRGB, role) &&
       role !== initial && role !== before && role !== value);
     if (!change) throw new Error("no alternate answer text colour in " + show(offered));
-    await list.selectOption({ value: change });
-    await settle(this.p);
-    if (await list.inputValue() !== change || stored() !== before) throw new Error("need an unsaved answer text colour");
+    await pick(textColour, change);
+    if (await picked(textColour) !== change || stored() !== before) throw new Error("need an unsaved answer text colour");
+    await this.open();
     await this.checkPanel("before local reset", value);
     await this.choose("local reset", clean, 1280);
-    await openParents(textColour);
-    const actual = { panel: await list.inputValue(), stored: stored() };
+    await textColour.open();
+    const actual = { panel: await picked(textColour), stored: stored() };
     this.report.log("local reset", "part answer text colour", { panel: change, stored: before }, actual,
       actual.panel === change && actual.stored === before ? "" : "unsaved part change lost or saved");
   }
