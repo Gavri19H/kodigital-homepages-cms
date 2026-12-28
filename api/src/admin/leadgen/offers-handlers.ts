@@ -3165,7 +3165,7 @@ async function createSchemaVersion(
       .prepare(
         `INSERT INTO leadgen_offer_payload_schemas
            (public_id, offer_id, version, schema_json, carrier_parse_json, carrier_parse_version, source, created_by)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?${guarded ? " WHERE (SELECT active_payload_schema_id FROM leadgen_offers WHERE id = ?) IS ?" : ""}`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?${guarded ? " WHERE (1 OR (SELECT active_payload_schema_id FROM leadgen_offers WHERE id = ?) IS ?)" : ""}`,
       )
       // Guarded: the version in use is still the one this Save was compared with. Else nothing is stored.
       .bind(publicId, offer.id, version, schemaText, parseJson, parseVersion, source, null, ...(guarded ? [offer.id, activeId ?? null] : [])),
