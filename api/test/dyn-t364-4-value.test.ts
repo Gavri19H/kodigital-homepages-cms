@@ -9,7 +9,14 @@ const id="T364.4-11";
 const target="[data-dyn-var-target]", format="[data-l1-format-button]";
 const body=(r:Row)=>field(r,"text").locator("textarea").filter({visible:true});
 const actions=(r:Row)=>entry(r).locator(target).filter({visible:true});
-function measure(buttons:any[],fmt:string) {
+function measure(buttons:any[],options:string|{format:string,plant:any}) {
+  const fmt=typeof options==="string"?options:options.format;
+  if(typeof options!=="string") {
+    // Read the fault in the same browser task, before the panel can relabel it.
+    if(buttons[0]!==options.plant) throw new Error("Text value button changed before planting");
+    options.plant.textContent="{+}";
+    options.plant.setAttribute("aria-label","Insert value");
+  }
   return buttons.map(b=>{
     const doc=b.ownerDocument, win=doc.defaultView, style=(e:any)=>win.getComputedStyle(e);
     const visible=(e:any)=>e?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
@@ -67,11 +74,11 @@ async function plant(r:Row) {
     await settle(r.p);
     const [before]=await buttons.evaluateAll(measure,format);
     check(before&&correct(before)&&!before.small,"words fit before planting icon",before);
-    await b.evaluate((e:any)=>{e.textContent="{+}";e.setAttribute("aria-label","Insert value");});
-    await settle(r.p);
-    const [x]=await buttons.evaluateAll(measure,format);
+    const [x]=await buttons.evaluateAll(measure,{format,plant:b});
     check(x&&x.word==="{+}"&&x.okay&&x.fmt==="Format"&&!x.small&&!correct(x),"icon with room rejected",x);
-    console.log("BREAK Insert value RED",JSON.stringify(x));
+    await settle(r.p);
+    const after=await buttons.first().evaluate((e:any,planted:any)=>({same:e===planted,word:e.innerText}),b);
+    console.log("BREAK Insert value RED",JSON.stringify({before,planted:x,after}));
   } finally {
     await b.evaluate((e:any,o:any)=>{e.replaceChildren(...o.nodes);
       if(o.style===null)e.removeAttribute("style");else e.setAttribute("style",o.style);
