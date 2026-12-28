@@ -153,8 +153,23 @@ for (const width of [390,1280]) describe(width + "px", () => {
     await history(p,"Undo");
     const local = await shown(p);
     await picture(p, "T371.2-2");
+    same("card and text visible after Undo", local, expected);
     same("Undo has not written yet", stored(), expected);
-    await t.confirm();
+    // The card matches storage. Only the section name can still differ.
+    const dirty = await name(p).inputValue() !== t.section().section_name;
+    same("unsaved indicator after Undo", await bar.dot(p, dirty), "");
+    if (await bar.save(p).isEnabled()) {
+      if (dirty) await t.confirm();
+      else {
+        const before = t.a.asked.length;
+        await bar.save(p).click();
+        same("clean Save stays clean", await bar.dot(p, false), "");
+        if (t.a.asked.length > before) {
+          same("clean Save response", await bar.stands(bar.line(p, bar.SAVED)), "");
+          await bar.feedback(p, bar.SAVED);
+        }
+      }
+    }
     const saved = stored();
     await refresh(p);
     same("card after Undo, Save and reload", [local,saved,await shown(p),stored()], [expected,expected,expected,expected]);
