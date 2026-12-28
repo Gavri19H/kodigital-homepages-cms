@@ -85,9 +85,9 @@ select.lg-dropdown:is([data-lg-field-look="arrow"],[data-lg-field-look="arrow"] 
 }
 [data-lg-car-marker="filled"] button:is(.lg-selected,[data-selected="true"],[aria-checked="true"]) {background:var(--lg-dyn-role-brand_primary,var(--lg-primary))!important}
 [data-lg-car-marker="tick"] button:is(.lg-selected,[data-selected="true"],[aria-checked="true"])::after {content:"✓"}
-[data-lg-field-ink][data-lg-vehicle] .lg-card-icon {color:var(--lg-p04-ink)}
+
 [data-lg-field-ink][data-lg-vehicle] button:is([data-lg-choice],[data-lg-vslot]):not(:has(.lg-card-icon))::before {
-  content:"";display:inline-block;width:1.1em;height:1.1em;background-color:var(--lg-p04-ink);
+  content:"";display:inline-block;width:1.1em;height:1.1em;background-color:currentColor;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M3 12l2-6h14l2 6v6H3zM3 12h18M6 15h2m8 0h2M5 18v3m14-3v3'/%3E%3C/svg%3E") center/contain no-repeat
 }
 [data-lg-car-subtitles="hide"] :is(.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub) {display:none}
