@@ -7,8 +7,8 @@ import { dot } from "./helpers/dyn-t304-pieces";
 import { canvas, drawn, inWorld, js, KINDS, one, openText, pick, place, reload, row, save, says, SIX, SLOW, stored, text, type, wait, WIDTHS, WORDS, type Given, type Kind, type World } from "./helpers/dyn-t304-rows";
 import type { Page } from "./helpers/t39-stage";
 
-const ALL: Given = { old: { size_px: 37, weight: "bold", font: "system_sans", line_height_pct: 150 }, look: { "text.weight": 300, "text.weight@desktop": 900, "text.size@desktop": 41, "text.font@desktop": "Roboto", "size.max_width": 260 }, size: { width: "medium", height: "small" } };
-const SET: Given = { old: { size: "large", weight: "bold", font: "system_sans" }, look: { "text.size": 20, "text.weight": 300, "text.line_height": "1.8x" }, size: { width: "medium" } };
+const ALL: Given = { old: { size_px: 37, weight: "bold", font: "system_sans", line_height_pct: 150 }, look: { "text.weight": 300, "text.weight@desktop": 900, "text.size@desktop": 41, "text.font@desktop": "Roboto", "size.max_width": 260 }, size: { width: "m", height: "small" } };
+const SET: Given = { old: { size: "large", weight: "bold", font: "system_sans" }, look: { "text.size": 20, "text.weight": 300, "text.line_height": "1.8x" }, size: { width: "m" } };
 const LIKE = { Role: "The same text with nothing set", Small: "The same text stored as small", Medium: "The same text stored as medium", Large: "The same text stored as large" };
 const NEIGHBOURS = Object.entries(LIKE).map(([word, words]) => text("p_" + word.toLowerCase(), words, word === "Role" ? {} : { old: { size: word.toLowerCase() } }));
 const OTHERS = ["Row width", "Element width", "Element height"];
