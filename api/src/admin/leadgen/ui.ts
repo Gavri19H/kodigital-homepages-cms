@@ -1,4 +1,5 @@
 import { listScript, listStyles } from "./builder-list";
+import { formStyles } from "./builder-form";
 import { builderContent, builderStyles, editorFontFaces } from "./builder-design";
 // LeadGen admin UI shell routes (contract 01 §5 / 03 §9).
 //
@@ -245,6 +246,7 @@ export const LEADGEN_STYLES = `
 // (+17px), all with title=null and no way to read the rest.
 export function leadgenPageShell(options: {
   list?: boolean;
+  form?: boolean;
   builder?: boolean;
   activePath: string;
   userEmail?: string;
@@ -263,9 +265,14 @@ export function leadgenPageShell(options: {
     activePath: options.activePath,
     userEmail: options.userEmail,
     conversionsUiEnabled: options.conversionsUiEnabled,
+<<<<<<< HEAD
     ownTopRow,
     content: options.builder ? `<div data-builder>${menuFirst(builderContent(options.content))}</div>` : options.content,
     styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
+=======
+    content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : "") + (options.builder && options.form ? editorFontFaces + formStyles : ""),
+>>>>>>> c0c67bf46
     scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }

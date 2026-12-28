@@ -87,6 +87,13 @@ export const productOfferHost = String.raw`
     root.drawIssues(left);
   }
   inspector.on('changes', paintOffer);
+  // Typing is compared one turn later, so it is compared here first.
+  window.addEventListener('beforeunload', function (event) {
+    legacyCheck();
+    // A typed key has its own Save key, so it lights nothing here. A saved one empties its box.
+    var typedKey = Array.from(document.querySelectorAll('[data-l8-key] input')).some(function (box) { return box.value !== ''; });
+    if (pending || inspector.canSave() || typedKey) { event.preventDefault(); event.returnValue = ''; }
+  });
   function capture() {
     var press = root.captureOffer();
     if (!press) return null;
