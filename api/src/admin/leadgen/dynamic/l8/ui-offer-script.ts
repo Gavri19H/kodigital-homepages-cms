@@ -1,10 +1,11 @@
-import { offerSave } from "./offer-save";
+import { CLOSED_BOX, offerSave } from "./offer-save";
 import { varPickerScript } from "../var-picker";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 
 // Only in the newer editor's new offer: a refused price or a box in a fold gets its line here, every other box the browser's bubble.
 const newOfferCheck = String.raw`
   ${REFUSED_BOX}
+  ${CLOSED_BOX}
   ${PRICE_BOX}
   form.noValidate = true;
   // Returns why the press stops, or ''.
@@ -14,7 +15,7 @@ const newOfferCheck = String.raw`
     status.textContent = '';
     var prices = all(form, '[data-price-box]');
     prices.forEach(readPrice);
-    var stopped = refusedBox(form, {});
+    var stopped = refusedOfferBox({});
     // The browser passes over a box in a closed fold: showIssues() opens its folds, and it gets the line.
     if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details'))) {
       showIssues([stopped]);
@@ -260,7 +261,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     if (row.status === 'not_found') result = 'not found in ' + (row.kind === 'app_plan' ? 'the app' : 'Stripe');
     var tr = document.createElement('tr');
     tr.setAttribute('data-l8-id-path', row.path);
-    [where, row.id, result].forEach(function (text) { tr.appendChild(document.createElement('td')).textContent = text; });
+    [where, row.id, result].forEach(function (text) { ${searchIds ? "var td = tr.appendChild(document.createElement('td')); td.textContent = td.title = text;" : "tr.appendChild(document.createElement('td')).textContent = text;"} });
     checkBody.appendChild(tr);
     if (!matchesSavedId) return;
     var note = document.createElement('span');
@@ -395,7 +396,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     var name = row.getAttribute('data-l8-key');
     var input = row.querySelector('input[type="password"]');
     var message = row.querySelector('[data-l8-key-status]');
-    if (!save && !window.confirm('Remove the key \u201c' + row.querySelector('label').textContent.trim() + '\u201d for good? What uses it stops working until you enter it again.')) return;
+    if (!save && !window.confirm('Remove the key \u201c' + row.querySelector('label').textContent.trim() + ${searchIds ? "(/^(test|live)_/.test(name) ? ' (' + name.slice(0, 4) + ')' : '') + " : ""}'\u201d for good? What uses it stops working until you enter it again.')) return;
     var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
     var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
     if (save) {
@@ -421,7 +422,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
       return response.json();
     }).then(function (entries) {
       var info = entries.filter(function (entry) { return entry.name === name; })[0];
-      message.textContent = info && info.last4 ? 'Set \u00b7 ends in ' + info.last4 + ' \u00b7 updated ' + info.updated_at : info ? 'Set' : 'Not set';
+      message.textContent = info && info.last4 ? 'Set \u00b7 ends in ' + info.last4${searchIds ? "" : " + ' \\u00b7 updated ' + info.updated_at"} : info ? 'Set' : 'Not set';
       fields.disabled = false;
     }).catch(function () {
       message.setAttribute('role', 'alert'); message.textContent = failure;
@@ -488,7 +489,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
       refreshCodeLists();
     }
     if (name === 'variable_quote') event.target.closest('[data-lg-quote-id]').setAttribute('data-lg-quote-id', event.target.value);
-    if (name === 'payment_forecast') field(form, 'payment_forecast_url').disabled = !event.target.value;
+    if (name === 'payment_forecast') field(form, 'payment_forecast_url').disabled = ${searchIds || newOffer ? "event.target.value !== 'on'" : "!event.target.value"};
     if (name === 'paypro_delivery') {
       field(form, 'paypro_page_template').disabled = !event.target.value;
       field(form, 'paypro_parent_domain').disabled = !event.target.value;
