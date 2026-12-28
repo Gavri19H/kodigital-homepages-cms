@@ -483,10 +483,28 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         field.value = value;
         field.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
       };
+      const slotName = '[data-insp-widget-slot="r6-m05"]';
+      const widthSlot: any = key === "size.max_width" && words
+        ? words.closest(slotName) || words.querySelector(slotName) : null;
+      // At Save the older field's word moves into the look, which then holds that word and no number.
+      const lookWord = () => {
+        if (key !== "size.min_height" && key !== "size.max_width" || box()?.value) return "";
+        const value = stored(), list = own(), option = list?.selectedOptions[0];
+        if (typeof value !== "string" || list?.value && list.value !== value && !unitOf(option)) return "";
+        const words: Record<string, string> = { s: "Small", small: "Small", m: "Medium", medium: "Medium",
+          l: "Large", large: "Large", full: "Full", auto: "Auto" };
+        return Object.hasOwn(words, value) ? words[value] : "";
+      };
       // The older field takes a word, or gives back what it holds. What the look then writes is the same Undo step.
       const olderTakes = (word: string) => {
         const write = () => {
           if (number && olderBox().value) { fire(olderBox(), ""); data.join?.(); }
+          if (widthSlot && word === first) {
+            // Its own word Full would be stored, and win over the look at Save: the field is emptied instead.
+            const held = widthSlot.r6m05;
+            if (held.width !== undefined || held.edge) { widthSlot.setPicturePixels(undefined); data.join?.(); }
+            return;
+          }
           const button = buttons().find(b => b.dataset.inspOption === word);
           if (button && button.getAttribute("aria-pressed") !== "true") { button.click(); data.join?.(); }
         };
@@ -503,6 +521,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         const word = onDesktop() ? null : pressed(), older = word && !custom(word) ? word.dataset.inspOption : "";
         if (asked) return "unit:" + asked;
         if (look && !(old && older && !onDesktop())) {
+          const held = lookWord();
+          if (held) return held === first ? "" : "older:" + held;
           if (key === "text.size" || key === "size.min_height") return "unit:px";
           const list = own(), option = list?.selectedOptions[0];
           if (!direct && option && unitOf(option)) return "unit:" + unitOf(option);
