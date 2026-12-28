@@ -56,10 +56,20 @@ it("T304.1 at 1280: a refused Save keeps the choice", SLOW, () => inWorld(1280, 
   expect(JSON.stringify(w.part())).toBe(before); const r = await row(p, "Size"); expect(one(r)).toBe(""); expect(says(r)).toBe("px 22"); expect(await dot(p, true)).toBe("");
   expect(await save(w)).toBe(200); expect(stored(w.part(), "Size")).toEqual({ old: null, look: 22, computer: null });
 }));
-it("T304.1 at 1280: a lost answer keeps the choice, a second press saves it once", SLOW, () => inWorld(1280, { old: { size: "large" } }, [], async (w, p) => {
+it("T304.1 at 1280: a lost answer keeps the choice, a second press confirms the single write", SLOW, () => inWorld(1280, { old: { size: "large" } }, [], async (w, p) => {
   await pick(p, "Size", "px"); await type(p, "Size", "22"); w.wire.way = "lost"; const lost = line(p, "Save not confirmed. Try again.");
   expect(await pressAndHear(p, p.locator("#lg-section-save"), w.mine, lost)).toBe(""); const r = await row(p, "Size"); expect(one(r)).toBe(""); expect(says(r)).toBe("px 22");
-  expect(await save(w)).toBe(200); expect(await gone(lost)).toBe(""); expect(await dot(p, false)).toBe(""); expect(w.wire.asked.length).toBe(2);
+  // T337 reads back the section first. The cut response hid a successful PATCH.
+  expect(w.wire.asked).toMatchObject([{ way: "lost", status: 200 }]);
+  const [confirmation] = await Promise.all([
+    p.waitForResponse(reply => {
+      const url = new URL(reply.url());
+      return reply.request().method() === "GET" && url.pathname === w.wire.asked[0]!.path && url.searchParams.get("look_view") === "1";
+    }, { timeout: 10_000 }),
+    p.locator("#lg-section-save").click(),
+  ]);
+  expect(confirmation.status()).toBe(200); expect(await clean(w)).toBe("");
+  expect(await gone(lost)).toBe(""); expect(await dot(p, false)).toBe(""); expect(w.wire.asked.length).toBe(1);
   expect(stored(w.part(), "Size")).toEqual({ old: null, look: 22, computer: null }); await reload(w); expect(says(await row(p, "Size"))).toBe("px 22");
 }));
 it("T304.1 at 1280: a double press on Save stores it once and right", SLOW, () => inWorld(1280, BOTH, [], async (w, p) => {

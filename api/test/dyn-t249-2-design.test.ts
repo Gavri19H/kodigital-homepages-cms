@@ -2,6 +2,7 @@
 // rest only that Back, the name and Save stand on top. Everything else keeps its old look (S0:EDITORS-OLD-LOOK). From the page of the order alone.
 import { describe, expect, it } from "vitest";
 import type { Tab } from "./helpers/t39-stage";
+import { SHORT as ROW_CONFLICT } from "./helpers/dyn-t342-a";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { noteBreak } from "./helpers/cms-design";
 import { AUCTION, LINE, LOST, answers, check, here, inRow, inWindow, lineCount, look, mark, nameBox, notWhole, picture, planted, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
@@ -71,7 +72,7 @@ type State = { screen: string; window: boolean; full?: boolean; lost?: boolean; 
 async function visit(state: State, width: number) {
   const w = await world({ full: state.full }); let a: Awaited<ReturnType<typeof answers>> | undefined;
   try {
-    const h: Here = await here(w, width, state.lost ? async (p: Tab) => { a = await answers(w.s, p, (m, path) => m === "PATCH" && /\/rules\//.test(path)); } : undefined), { p } = h, line = state.lost ? LOST : LINE;
+    const h: Here = await here(w, width, state.lost ? async (p: Tab) => { a = await answers(w.s, p, (m, path) => m === "PATCH" && /\/rules\//.test(path)); } : undefined), { p } = h, line = state.lost ? LOST : state.window ? LINE : ROW_CONFLICT;
     await withEvidence(p, state.screen, async () => {
       await h.load();
       if (state.window) {
