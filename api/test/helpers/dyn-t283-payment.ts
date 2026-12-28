@@ -12,7 +12,7 @@ export type Fold = typeof FOLDS[number];
 export const IDS_HINT = "PayPro Test only allows listed IDs. No real charges.", QUOTE_HINT = "Adds a quote’s answers to the variable pickers.";
 export const REFUSED = "Payment forecast address: enter a full address with https://.";
 const TOOLS = `const rect=e=>e.getBoundingClientRect(), text=e=>(e.innerText||'').replace(/\\s+/g,' ').trim(), root=document.querySelector('[data-builder]');
-  const drawn=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&rect(e).height>1;
+  const drawn=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&rect(e).height>1&&rect(e).width>1&&!/^inset\\((?:50|100)%\\)$/.test(getComputedStyle(e).clipPath)&&getComputedStyle(e).clip!=='rect(0px, 0px, 0px, 0px)';
   const own=e=>[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(' ').replace(/\\s+/g,' ').trim();
   const says=[...root.querySelectorAll('*')].filter(e=>!e.matches('option,script,style,select,button,input,textarea')&&drawn(e)&&own(e)).map(e=>({t:own(e),e}));
   const named=t=>(says.find(s=>s.t===t)||{}).e, titles=[...root.querySelectorAll('summary')].filter(drawn), title=t=>titles.find(e=>text(e).replace(/^[▸▾]\\s*/,'').startsWith(t));
@@ -55,11 +55,11 @@ export const tabNow = (page: Page) => ask<Tab>(page, `const wanted=${N([...COMMO
     folds: titles.map(text), open: titles.filter(e=>e.parentElement.open).map(text), ids: boxes.some(e=>e.name==='test_user_ids')||!!named('Test user IDs'),
     hint: says.map(s=>s.t).filter(t=>/PayPro Test|listed IDs|real charge/i.test(t)) };`);
 
-/** Row 2: words, kinds and gaps, box to box. The words of a bar are no names. */
+/** Row 2: words, kinds and gaps, box to box. The words of a bar are no names. The select a bar keeps behind it is 14 px high, a list is 30. */
 export interface Settings { names: string[]; first: [string, number] | null; bar: { words: string[]; rows: number } | null; list: string[] | null; under: number | null; hints: string[]; quote: [string, number][] }
 export const settingsNow = (page: Page) => ask<Settings>(page, `const head=title('Payment settings'), f=head.parentElement, r1=n=>Math.round(n*10)/10;
   const inside=says.filter(s=>f.contains(s.e)&&!head.contains(s.e)&&!s.e.closest('[role=group]')).sort((a,b)=>rect(a.e).top-rect(b.e).top), top=inside[0];
-  const t=says.find(s=>head.contains(s.e)&&/Payment settings/.test(s.t)), g=boxes.find(e=>e.matches('[role=group]')&&e.getAttribute('aria-label')==='PayPro delivery'), l=boxes.find(e=>e.name==='paypro_delivery'&&e.matches('select'));
+  const t=says.find(s=>head.contains(s.e)&&/Payment settings/.test(s.t)), g=boxes.find(e=>e.matches('[role=group]')&&e.getAttribute('aria-label')==='PayPro delivery'), l=boxes.find(e=>e.name==='paypro_delivery'&&e.matches('select')&&rect(e).height>=20);
   const b=g&&[...g.querySelectorAll('button,label')].filter(drawn), box=boxes.find(e=>e.name==='test_user_ids'), q=boxes.find(e=>e.name==='variable_quote'), hint=named(${N(IDS_HINT)});
   return { names: inside.map(s=>s.t), first: top&&t ? [top.t, r1(rect(top.e).top-rect(t.e).bottom)] : null, bar: b ? {words:b.map(text),rows:new Set(b.map(e=>Math.round(rect(e).top))).size} : null,
     list: l ? [...l.options].map(o=>o.text.trim()) : null, under: box&&hint ? r1(rect(hint).top-rect(box).bottom) : null, hints: says.map(s=>s.t).filter(t=>/PayPro Test|listed IDs|real charge/i.test(t)),
@@ -75,9 +75,9 @@ export async function refuse(w: World, close: boolean): Promise<number> {
   await within(async () => (await redLines(page)).length || w.sent.length > before, 6000); await new Promise(done => setTimeout(done, 600));
   return w.sent.length - before;
 }
-/** Scrolls an element to the upper or lower edge of the window, with a little room, and lets it stand still. */
+/** Scrolls an element to the upper or lower edge of the window, with a little room and clear of the bar LeadGen, and lets it stand still. */
 export async function edge(at: Locator, block: "start" | "end") {
-  await at.evaluate((e: any, block) => { e.style.scrollMargin = "16px"; e.scrollIntoView({ block, behavior: "instant" }); e.style.scrollMargin = ""; }, block); await settle(at.page());
+  await at.evaluate((e: any, block) => { e.style.scrollMargin = "76px 0 44px"; e.scrollIntoView({ block, behavior: "instant" }); e.style.scrollMargin = ""; }, block); await settle(at.page());
 }
 export { N, redLines, showPayment, within };
 
@@ -100,6 +100,9 @@ export async function all(page: Page, screen: Screen, said = "no line of refusal
     const loose=boxes.find(e=>e.name==='test_user_ids'&&!e.closest('details')); if (loose) out.push({rule:'Minimal',says:'the rare setting Test user IDs stands open among the common ones at '+Math.round(rect(loose).top)+' px'});
     for (const e of boxes) { const b=rect(e), words=[e.getAttribute('aria-label'),...[...(e.labels||[])].flatMap(l=>[own(l),...[...l.querySelectorAll('*')].map(own)])].filter(Boolean);
       if (!says.some(s=>words.includes(s.t)&&rect(s.e).top<=b.bottom&&b.top-rect(s.e).top<=60)) out.push({rule:'Clear',says:'no name is drawn at '+(e.name||e.getAttribute('aria-label')||e.tagName)}); }
+    // A card that scrolls sideways by itself hides from judge() what stands past its edge.
+    for (const e of root.querySelectorAll('*')) if (!e.matches('input,textarea,select')&&drawn(e)&&/auto|scroll/.test(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth+1) { const f=e.closest('details');
+      out.push({rule:'Phone and computer',says:'scrolls sideways inside '+(f?text(f.querySelector('summary')):e.className||e.tagName)+': '+e.scrollWidth+' px in '+e.clientWidth}); }
     return out;`));
   return found;
 }
@@ -107,10 +110,10 @@ const SET = "const hard=(e,k,v)=>{const was=e.getAttribute('style');e.style.setP
 const FAULTS: Record<Rule, [string, string]> = {
   "Layout": ["the fold Static labels far above the others", "const s=title('Static labels');hard(s,'position','relative');hard(s,'top','-200vh')"],
   "One place": ["the setting a second time", "const c=document.createElement('input');c.setAttribute('aria-label',NAME);(box.closest('label')||box).after(c);undo.push(()=>c.remove())"],
-  "Words": ["its name in seven words", "const n=[...word.childNodes].find(n=>n.nodeType===3&&n.data.trim()),was=n.data;n.data=NAME+' that is used for this offer';undo.push(()=>{n.data=was})"],
+  "Words": ["its name far too long", "const n=[...word.childNodes].find(n=>n.nodeType===3&&n.data.trim()),was=n.data;n.data=NAME+' that is used for this offer';undo.push(()=>{n.data=was})"],
   "Controls": ["its box as an open list or a slider", "if(box.matches('select')){box.setAttribute('size','4');undo.push(()=>box.removeAttribute('size'))}else{const v=box.value,t=box.getAttribute('type');box.type='range';undo.push(()=>{t===null?box.removeAttribute('type'):box.setAttribute('type',t);box.value=v})}"],
   "Look": ["its box in magenta", "hard(box,'background-color','#ff00ff')"],
-  "Minimal": ["the common setting App address two windows further down", "const l=root.querySelector('input[name=app_api_base]');hard(l,'position','relative');hard(l,'top','200vh')"],
+  "Minimal": ["the common setting App address two windows further down", "const a=named('App address'),l=boxes.find(e=>[...(e.labels||[])].some(l=>l.contains(a))||e.getAttribute('aria-label')==='App address');for (const e of [a,l]) {hard(e,'position','relative');hard(e,'top','200vh')}"],
   "Phone and computer": ["its box twice as wide as the window", "for (const [k,v] of [['width','200vw'],['max-width','none'],['min-width','200vw']]) hard(box,k,v)"],
   "Clear": ["its name taken away", "hard(word,'visibility','hidden')"],
 };
@@ -130,8 +133,8 @@ export async function plantAll(page: Page, screen: Screen): Promise<string[]> {
 }
 /** What the rulings call older: written down, never red. */
 export async function older(page: Page, screen: string) {
-  const lines = await ask<string[]>(page, `const out=[], b=[...document.querySelectorAll('body *')].find(e=>!root.contains(e)&&own(e)==='LeadGen'&&drawn(e));
-    if (b) { const s=getComputedStyle(b); let h=b; while (h.parentElement&&h.parentElement!==document.body&&!h.parentElement.contains(root)) h=h.parentElement; out.push('Layout, Look | bar LeadGen above the head: '+Math.round(rect(h).height)+' px high, '+s.fontSize+' '+s.fontFamily.split(',')[0]+' (S0:FRAME-BAR-ABOVE)'); }
+  const lines = await ask<string[]>(page, `const out=[], b=[...document.querySelectorAll('body *')].find(e=>!root.contains(e)&&own(e)==='LeadGen'&&drawn(e)&&parseFloat(getComputedStyle(e).fontSize)>=17);
+    if (b) { const s=getComputedStyle(b); let h=b; while (h.parentElement&&rect(h.parentElement).height<120) h=h.parentElement; out.push('Layout, Look | bar LeadGen above the head: '+Math.round(rect(h).height)+' px high, '+s.fontSize+' '+s.fontFamily.split(',')[0]+' (S0:FRAME-BAR-ABOVE)'); }
     const v=[...root.querySelectorAll('button[data-dyn-var-target="l8-predicted_value_var"]')].find(drawn); if (v) out.push('Look | under + Variable, inside the card: '+Math.round(rect(v.closest('.card')).bottom-rect(v).bottom)+' px empty (S0:OFFER-PAYMENT-FOLD-ENDS)');
     return out;`);
   for (const one of lines) print(`T283 | OLDER | ${screen} ${page.viewportSize()!.width} | ${one}`);
