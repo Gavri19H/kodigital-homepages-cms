@@ -39,6 +39,7 @@ function d1FromSqlite(sdb: SqliteDb): D1Database {
   function stmtFor(sql: string) {
     let binds: unknown[] = [];
     const stmt = {
+      reads: /^\s*(SELECT|WITH)\b/i.test(sql),
       bind(...a: unknown[]) {
         binds = a;
         return stmt;
@@ -65,7 +66,7 @@ function d1FromSqlite(sdb: SqliteDb): D1Database {
       runSql(sdb, "BEGIN");
       const results: unknown[] = [];
       try {
-        for (const s of statements) results.push(await s.run());
+        for (const s of statements) results.push(await ((s as any).reads ? (s as any).all() : s.run())); // as D1: rows for a SELECT
         runSql(sdb, "COMMIT");
       } catch (err) {
         runSql(sdb, "ROLLBACK");
