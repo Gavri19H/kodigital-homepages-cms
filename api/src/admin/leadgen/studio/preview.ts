@@ -146,7 +146,7 @@ export const module = {
     var structure = null;
     var savedSiteUnavailable = false;
     var catalogueWarning = '', detailWarning = '', screenWarning = '';
-    var choicesLoaded;
+    var choicesLoaded, choiceTimer, frameless = false, canvasWarning = '';
     var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
     var playControls = document.querySelector('[data-play-controls]');
     if (playControls) {
@@ -975,12 +975,57 @@ export const module = {
         canvas.setAttribute('srcdoc', html);
         canvas.style.visibility = '';
         open.disabled = false;
-        var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
+        var warning = [catalogueWarning, detailWarning, screenWarning, canvasWarning].filter(Boolean).join(' ');
         message(warning, !!warning);
         if (studio.drawingArrived) studio.drawingArrived('preview');
       }).catch(function () {
         if (version === renderVersion && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
       });
+    }
+    // The server drawing stays measurable for selection. Reveal it on fallback, or
+    // reveal its replacement once the edit canvas has actually painted.
+    function revealCanvas() {
+      if (editorFrame) editorFrame.style.visibility = '';
+      if (ready && choiceTimer) clearTimeout(choiceTimer);
+    }
+    studio.on('canvasSettled', function () {
+      revealCanvas();
+      if (canvasWarning) { canvasWarning = ''; message('', false); }
+    });
+    function failedChoices(reason) {
+      if (choiceTimer) clearTimeout(choiceTimer);
+      frameless = true;
+      screen.value = '';
+      showScreen();
+      message(reason, true);
+      refresh(0);
+    }
+    function loadingChoices(label, restart) {
+      if (ready || restart) {
+        if (choiceTimer) clearTimeout(choiceTimer);
+        canvasWarning = '';
+        frameless = !studio.state().public_id;
+        // One deadline through catalogue, details, screens and the first paint.
+        // Leave the current request alive so a late answer can restore the frame.
+        if (typeof setTimeout === 'function') choiceTimer = setTimeout(function () {
+          var reason = 'Could not load the page frame in time.';
+          if (!ready) { failedChoices(reason); return; }
+          revealCanvas();
+          canvasWarning = reason;
+          message(reason, true);
+        }, 3000);
+      }
+      ready = false;
+      if (!frameless || restart) message(label, false);
+      refresh(0);
+    }
+    function choicesReady() {
+      ready = true;
+      if (choiceTimer && (!editorFrame || editorFrame.style.visibility !== 'hidden')) clearTimeout(choiceTimer);
+      var warning = catalogueWarning || detailWarning || screenWarning;
+      frameless = !!warning;
+      if (warning) message(warning, true);
+      refresh(0);
     }
     function refresh(delay) {
       var version = ++renderVersion;
@@ -988,13 +1033,18 @@ export const module = {
       open.disabled = true;
       if (!delay) canvas.style.visibility = 'hidden';
       // Publish pending and settled choices synchronously, before either drawing can use a stale frame.
-      if (studio.previewContextChanged) studio.previewContextChanged(ready);
+      if (frameless || !frameToggle.checked || (ready && !picker.value)) revealCanvas();
+      if (studio.previewContextChanged) studio.previewContextChanged(ready || frameless || !frameToggle.checked, frameless);
       if (!ready) return;
       if (typeof setTimeout === 'function') timer = setTimeout(function () { draw(version); }, delay);
       else draw(version);
     }
-    function loadCatalogue() {
+    function loadCatalogue(ticket) {
       var catalogue = { quotes: [], groups: Object.create(null), incomplete: false };
+      function incomplete() {
+        if (!catalogue.incomplete && ticket === contextVersion) failedChoices('Could not load all saved funnels.');
+        catalogue.incomplete = true;
+      }
       function page(n) {
         return read('/quotes?page_size=100&page=' + n).then(function (reply) {
           catalogue.quotes = catalogue.quotes.concat(reply.items);
@@ -1007,9 +1057,9 @@ export const module = {
         var quote = catalogue.quotes[cursor++];
         return read('/quotes/' + encodeURIComponent(quote.public_id) + '/funnels').then(function (reply) {
           catalogue.groups[quote.public_id] = reply.items;
-        }).catch(function () { catalogue.incomplete = true; }).then(nextQuote);
+        }).catch(incomplete).then(nextQuote);
       }
-      return page(1).catch(function () { catalogue.incomplete = true; }).then(function () {
+      return page(1).catch(incomplete).then(function () {
         return Promise.all(catalogue.quotes.slice(0, 4).map(nextQuote));
       }).then(function () { return catalogue; });
     }
@@ -1073,6 +1123,7 @@ export const module = {
       // list — on the section's only funnel. Otherwise the last pick (or the first placement) as before.
       var opening = startFunnel(catalogue, usage, context);
       if (opening && !funnels[opening]) {
+        catalogueWarning = 'Could not load the saved funnel.';
         setChoices(picker, options, '', 'Saved funnel unavailable');
         picker.firstChild.disabled = true;
         return;
@@ -1107,8 +1158,7 @@ export const module = {
       function show() {
         setChoices(screen, rows, previous, 'Section being edited');
         showScreen();
-        ready = true;
-        refresh(0);
+        choicesReady();
       }
       var owner = structure && structure.funnels.find(function (f) { return f.public_id === picker.value; });
       if (!owner) { show(); return; }
@@ -1123,10 +1173,8 @@ export const module = {
       }
       // Only the board arm's pages ride /structure. The variant preview resolves
       // shared + version pages with sectionsFromPages (quotes-handlers.ts:6442).
-      ready = false;
-      refresh(0);
+      loadingChoices('Loading screens…');
       setChoices(screen, [], '', 'Loading screens…');
-      message('Loading screens…', false);
       var version = owner.variants.find(function (v) { return v.public_id === variant.value; });
       var labels = Object.create(null);
       (shared ? shared.sections : []).concat(version ? version.sections : []).forEach(function (s) {
@@ -1144,9 +1192,7 @@ export const module = {
     }
     function selectFunnel(byOperator, previousScreen) {
       var ticket = ++contextVersion;
-      ready = false;
-      refresh(0);
-      message('Loading preview…', false);
+      loadingChoices('Loading preview…', byOperator);
       structure = null;
       showThemeName();
       savedSiteUnavailable = false;
@@ -1171,12 +1217,18 @@ export const module = {
       setChoices(site, [], '', 'No site branding');
       setChoices(screen, [], '', 'Section being edited');
       frameToggle.disabled = !funnel;
-      if (waitingForPick) { message(catalogueWarning, true); return; }
-      if (!funnel || !funnel.quote) { ready = true; refresh(0); return; }
+      if (waitingForPick) { failedChoices(catalogueWarning); return; }
+      if (!funnel || !funnel.quote) { choicesReady(); return; }
       var base = '/quotes/' + encodeURIComponent(funnel.quote);
+      function detail(path, label) {
+        return read(base + path).catch(function () {
+          if (ticket === contextVersion) failedChoices('Could not load ' + label + '.');
+          return null;
+        });
+      }
       return Promise.all([
-        read(base + '/activation').catch(function () { return null; }),
-        read(base + '/structure').catch(function () { return null; })
+        detail('/activation', 'site branding'),
+        detail('/structure', 'screens')
       ]).then(function (replies) {
         if (ticket !== contextVersion) return;
         var activation = replies[0];
@@ -1200,24 +1252,27 @@ export const module = {
     function loadChoices() {
       var ticket = ++contextVersion;
       var previousScreen = screen.value;
-      ready = false;
-      refresh(0);
+      loadingChoices('Loading preview…', true);
       picker.disabled = variant.disabled = site.disabled = screen.disabled = true;
-      message('Loading preview…', false);
       var id = studio.state().public_id;
       var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; })
-        .catch(function () { return []; }) : Promise.resolve([]);
+        : Promise.resolve([]);
       // Use the inspector's opening choice, including its fallback for a stale address.
       var inspector = window.__LG_INSPECTOR__;
       var context = !operatorPicked && inspector.funnelContext ? inspector.funnelContext() : null;
-      choicesLoaded = Promise.all([loadCatalogue(), usage, context]);
+      // An unused section need not wait for the catalogue of unrelated funnels.
+      if (id && context && !pick.funnel) context = context.then(function (row) {
+        if (!row && ticket === contextVersion) { frameless = true; refresh(0); }
+        return row;
+      });
+      choicesLoaded = Promise.all([loadCatalogue(ticket), usage, context]);
       choicesLoaded.then(function (replies) {
         if (ticket !== contextVersion) return;
         catalogueWarning = replies[0].incomplete ? 'Could not load all saved funnels.' : '';
         populateFunnels(replies[0], replies[1], replies[2]);
         return selectFunnel(false, previousScreen);
       }).catch(function () {
-        if (ticket === contextVersion) message('Could not load the saved funnels.', true);
+        if (ticket === contextVersion) failedChoices('Could not load the saved funnels.');
       });
     }
     function changeLook() { refresh(0); }

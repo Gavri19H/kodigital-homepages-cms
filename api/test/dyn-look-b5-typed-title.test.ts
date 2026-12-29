@@ -1,4 +1,4 @@
-import { exactWait } from "./helpers/page-ready";
+import { exactWait, ready } from "./helpers/page-ready";
 import { chooseElement, openParents, studioControl } from "./helpers/part-style";
 import { revealSetting } from "./helpers/dyn-look-style-fields";
 // B5 · what the operators of the card builds lost while typing (REPORT-P05-w1-tests-1.md, "EDITOR" 9, 11, 12). In the real editor in
@@ -73,7 +73,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     page.on("pageerror", e => { heard(String(e.stack ?? e)); });
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${screen}/edit?quote_id=${quote.public_id}`);
     await page.locator("[data-outline-path]").first().waitFor();
-    await page.waitForTimeout(1_500); // the panels read their records first
+    await ready(page);
   }, 60_000);
   afterEach(async () => {
     await browser?.close(); db?.close();
@@ -112,6 +112,23 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("#lg-section-save").click();
     expect((await done).status()).toBe(200);
   };
+
+  it("multiline title reopens clean", async () => {
+    await typeTitle("First line", "Second line");
+    await Promise.all([waitForSectionSaved(page, 20_000, true), save()]);
+    await page.locator("[data-outline-path]").first().waitFor();
+    expect(await ready(page)).toBe(true);
+    const button = page.locator("#lg-section-save");
+    const saved = page.getByText("Saved.", { exact: true }).filter({ visible: true });
+    expect(await page.locator("#lg-section-headline").inputValue()).toBe("First line\nSecond line");
+    expect(await button.isDisabled()).toBe(true);
+    expect(await saved.count()).toBe(1);
+    const field = await typeTitle("First lineSecond line");
+    expect(await button.isEnabled()).toBe(true);
+    expect(await saved.count()).toBe(0);
+    await field.fill("First line\nSecond line");
+    await expect.poll(() => button.isDisabled()).toBe(true);
+  }, 60_000);
 
   it("a line break typed into the title stays, in the editor and on the page", async () => {
     await typeTitle("Get your", "gift cards");

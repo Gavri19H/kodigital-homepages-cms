@@ -1,6 +1,24 @@
 import { performance } from "node:perf_hooks";
 import { clearTimeout, setTimeout } from "node:timers";
-import type { Frame, Page } from "playwright";
+import type { Frame, Page, Request } from "playwright";
+
+// A rejection handler on the page's fetch promise would suppress pageerror.
+// Page events also cover subframes and requests delegated by a replacement fetch.
+const network = new WeakMap<Page, { pending: Map<Request, number>, changes: number }>();
+export function watchRequests(page: Page) {
+  const state = { pending: new Map<Request, number>(), changes: 0 };
+  network.set(page, state);
+  page.on("request", request => {
+    if (request.resourceType() === "fetch" || request.resourceType() === "xhr") {
+      state.pending.set(request, performance.now());
+    }
+  });
+  function done(request: Request) {
+    if (state.pending.delete(request)) state.changes++;
+  }
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+}
 
 // Serialized by Playwright. Keep all state (including clocks) local to this document.
 export function installReady(wider: number) {
@@ -8,7 +26,7 @@ export function installReady(wider: number) {
   if (w.__lgRest) return w.__lgRest.sameDocument();
   let doc = w.document;
   const now = w.performance.now.bind(w.performance), frame = w.requestAnimationFrame.bind(w);
-  const timers = new Map<number, number>(), requests = new Map<object, number>();
+  const timers = new Map<number, number>();
   let changes = 0;
   function attach(next: any) {
     doc = next;
@@ -28,25 +46,19 @@ export function installReady(wider: number) {
   // again there (measured in Chromium): the functions stay wrapped, only the document is new.
   function sameDocument() { if (w.document !== doc) attach(w.document); }
 
-  // Keep native argument validation, receiver, return value and callback arguments.
+  // Let the browser call the actual handler. A trampoline adds a frame to every
+  // error stack and can run a callback from a document that has gone away.
   w.setTimeout = new Proxy(w.setTimeout, {
     apply(set, self, args) {
-      const callback = args[0];
-      let id: number;
-      if (typeof callback === "function") args[0] = function (this: unknown, ...values: unknown[]) {
-        timers.delete(id);
-        return Reflect.apply(callback, this, values);
-      };
       // Let Web IDL coerce a non-numeric delay once, in its usual argument order.
       let ms = args[1] ?? 0;
       if (typeof ms !== "number") {
         const delay = args[1];
         args[1] = { valueOf: () => (ms = +delay) };
       }
-      id = Reflect.apply(set, self, args) as number;
+      const id = Reflect.apply(set, self, args) as number;
       ms = Math.max(0, ms | 0);
-      // String handlers must be compiled by the browser (scope and CSP).
-      if (ms <= 1000) timers.set(id, typeof callback === "function" ? Infinity : now() + ms);
+      if (ms <= 1000) timers.set(id, now() + ms);
       return id;
     },
   });
@@ -63,35 +75,14 @@ export function installReady(wider: number) {
     },
   });
 
-  const then = Promise.prototype.then;
-  w.fetch = new Proxy(w.fetch, {
-    apply(fetch, self, args) {
-      const result = Reflect.apply(fetch, self, args) as Promise<unknown>;
-      requests.set(result, now());
-      const done = () => requests.delete(result);
-      then.call(result, done, done);
-      return result;
-    },
-  });
-  const xhr = w.XMLHttpRequest.prototype, listen = xhr.addEventListener;
-  xhr.send = new Proxy(xhr.send, {
-    apply(send, self, args) {
-      const result = Reflect.apply(send, self, args);
-      if (self.readyState !== 4) {
-        const done = () => requests.delete(done);
-        requests.set(done, now());
-        listen.call(self, "loadend", done, { once: true, capture: true });
-      }
-      return result;
-    },
-  });
-
   function sample() {
     sameDocument();
     const t = now();
-    for (const [id, end] of timers) if (end <= t) timers.delete(id);
-    for (const [key, start] of requests) if (t - start > 1500) requests.delete(key);
-    if (timers.size || requests.size || doc.getAnimations().some((a: any) =>
+    for (const [id, end] of timers) if (end <= t) {
+      timers.delete(id);
+      changes++;
+    }
+    if (timers.size || doc.getAnimations().some((a: any) =>
       (a.pending || a.playState === "running") && Number.isFinite(a.effect?.getComputedTiming().endTime)
     ) || doc.fonts.status !== "loaded") return -1;
     return changes;
@@ -130,14 +121,22 @@ export function installReady(wider: number) {
 // the original budget and let the Node clock bound even a suspended rAF.
 export async function ready(page: Page, { most = 5000 } = {}): Promise<boolean> {
   const end = performance.now() + most;
+  const state = network.get(page);
   let alarm: NodeJS.Timeout;
   const deadline = new Promise<false>(resolve => { alarm = setTimeout(() => resolve(false), most); });
   try {
     while (!page.isClosed() && performance.now() < end) {
       try {
-        return await Promise.race([deadline, page.evaluate(
+        const before = state?.changes;
+        const stable = await Promise.race([deadline, page.evaluate(
           ms => (globalThis as any).__lgRest.rest(ms) as Promise<boolean>, end - performance.now(),
         )]);
+        if (!stable || !state) return stable;
+        // Give response handlers a fresh pair of frames, even for requests that
+        // started and finished during rest(). A held route only counts for 1.5 s.
+        const now = performance.now();
+        for (const [request, start] of state.pending) if (now - start >= 1500) state.pending.delete(request);
+        if (!state.pending.size && before === state.changes) return true;
       } catch (e) {
         if (!/context was destroyed|cannot find context|navigation/i.test(String(e))) return false;
       }

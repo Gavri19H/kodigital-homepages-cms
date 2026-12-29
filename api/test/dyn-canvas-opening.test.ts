@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 import { frames } from "./helpers/dyn-t308-page";
-import { editSection } from "./helpers/t39-stage";
+import { ready } from "./helpers/page-ready";
+import { EDITOR, editSection } from "./helpers/t39-stage";
 import { editor, go_on, openStage, text, WIDTHS, type Stage } from "./helpers/t41-stage";
 
 async function fixture(stage: Stage) {
   const quote = await stage.quote("Opening canvas", [{ headline: "Opening", parts: [
-    { type: "CardPanel", question_id: "card", props: { padding: "s" }, children: [text("inside", "Details")] },
+    { type: "CardPanel", question_id: "picked", props: { padding: "s" }, children: [text("inside", "Details")] },
     go_on(),
   ] }]);
   const id = quote.sections[0]!;
@@ -14,16 +15,20 @@ async function fixture(stage: Stage) {
   stage.db.prepare(`UPDATE leadgen_sections SET content_json =
     json_set(content_json, '$.components[0].look.info_card."box.pad.top"', 3) WHERE public_id = ?`).run(id);
   expect(stage.stored(id)[0]!.look.info_card["box.pad.top"]).toBe(3);
-  return editSection(id, quote.id);
+  return { ...quote, url: editSection(id, quote.id) };
 }
 
-// Sample the first frame with a visible card, regardless of its padding or whether it has a funnel.
-function watchOpening(width: number) {
+const catalogue = /\/quotes\?page_size=100&page=1$/;
+
+// Sample each distinct visible drawing, including any temporary frameless card.
+function watchOpening({ width, funnel, variant }: { width: number; funnel?: string; variant?: string }) {
   const w = globalThis as any;
   if (w !== w.top) return;
-  w.localStorage.setItem("lg-studio-preview-pick", JSON.stringify({ device: width === 1280 ? "desktop" : "mobile" }));
+  w.localStorage.setItem("lg-studio-preview-pick", JSON.stringify({ funnel, variant, device: width === 1280 ? "desktop" : "mobile" }));
   w.readCanvas = () => {
-    const doc = w.document.querySelector("#lg-studio-canvas-frame")?.contentDocument;
+    const iframe = w.document.querySelector("#lg-studio-canvas-frame");
+    if (!iframe?.checkVisibility({ checkVisibilityCSS: true })) return;
+    const doc = iframe.contentDocument;
     const card = doc?.querySelector(".lg-card-panel");
     if (!card?.getBoundingClientRect().width || !card.checkVisibility({ checkVisibilityCSS: true })) return;
     const column = card.closest(".lg-question-card");
@@ -34,41 +39,50 @@ function watchOpening(width: number) {
       width: column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
     };
   };
-  w.firstDrawing = new Promise(resolve => {
-    function sample() {
-      const drawing = w.readCanvas();
-      if (drawing) resolve(drawing);
-      else w.requestAnimationFrame(sample);
-    }
+  w.drawings = [];
+  function sample() {
+    const drawing = w.readCanvas();
+    if (drawing && JSON.stringify(drawing) !== JSON.stringify(w.drawings.at(-1))) w.drawings.push(drawing);
     w.requestAnimationFrame(sample);
-  });
+  }
+  w.requestAnimationFrame(sample);
 }
 
-for (const width of WIDTHS) it(`first canvas ${width}`, async () => {
+for (const width of WIDTHS) it(`open and reload keep the selected card and column steady ${width}`, async () => {
   const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
   try {
-    const url = await fixture(stage);
+    const { url } = await fixture(stage);
     const page = await editor(stage, width);
-    await page.addInitScript(watchOpening, width);
+    await page.addInitScript(watchOpening, { width });
     const canvas = page.frameLocator("#lg-studio-canvas-frame");
     const expected = { viewport: width, framed: true, padding: "3px", ...(width === 1280 && { width: 326 }) };
-    const catalogue = /\/quotes\?page_size=100&page=1$/;
     let opening: unknown;
     for (const step of ["open", "reload"]) {
       let release!: () => void;
       const held = new Promise<void>(resolve => { release = resolve; });
-      await page.route(catalogue, async route => { await held; await route.fallback(); }, { times: 1 });
+      // Hold discovery on open, then the actual drawing after discovery on reload.
+      const path = step === "open" ? catalogue : /\/sections\/preview$/;
+      await page.route(path, async route => { await held; await route.fallback(); });
       try {
-        const loading = page.waitForRequest(catalogue);
-        if (step === "open") await page.goto(url);
+        const loading = page.waitForRequest(r => path.test(r.url()) &&
+          (step === "open" || !!(r.postDataJSON()?.picture_editor && r.postDataJSON()?.frame_context)));
+        if (step === "open") await page.goto(url + "&q=picked");
         else await page.reload();
         await loading;
+        const serverCard = canvas.locator('.lg-preview [data-question-id="picked"]').first();
+        expect(await serverCard.evaluate((el: any) => el.getBoundingClientRect().width)).toBeGreaterThan(0);
         await frames(page);
+        expect(await page.evaluate("window.drawings"), step).toEqual([]);
       } finally { release(); }
-      const first = await page.evaluate("window.firstDrawing");
-      expect(first, step).toMatchObject(expected);
-      if (step === "open") opening = first;
-      else expect(first, step).toEqual(opening);
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      expect(await ready(page)).toBe(true);
+      expect(await page.locator('[data-outline-qid="picked"] > [data-outline-row][aria-pressed="true"]').count(), step).toBe(1);
+      expect(await canvas.locator('.studio-selected-node[data-question-id="picked"]').count(), step).toBe(1);
+      const final = await page.evaluate("window.readCanvas()");
+      expect(final, step).toMatchObject(expected);
+      expect(await page.evaluate("window.drawings"), step).toEqual([final]);
+      if (step === "open") opening = final;
+      else expect(final, step).toEqual(opening);
     }
 
     // Deliver the frame-off drawing last. Re-enable the frame and press the device button
@@ -98,7 +112,116 @@ for (const width of WIDTHS) it(`first canvas ${width}`, async () => {
       expect(await page.evaluate("window.readCanvas()")).toEqual(opening);
     } finally { release(); }
     await (await old).finished();
-    await frames(page);
+    expect(await ready(page)).toBe(true);
+    expect(await page.evaluate("window.drawings"), "late frameless response").toEqual([opening]);
     expect(await page.evaluate("window.readCanvas()"), "late frameless response").toEqual(opening);
   } finally { await stage.close(); }
 }, 30_000);
+
+for (const width of WIDTHS) {
+  it(`frame off keeps card padding ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    try {
+      const { url } = await fixture(stage);
+      const page = await editor(stage, width);
+      await page.addInitScript(watchOpening, { width });
+      await page.goto(url);
+      const canvas = page.frameLocator("#lg-studio-canvas-frame");
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: true, padding: "3px" });
+      await page.locator("[data-preview-frame]").evaluate((el: any) => el.click());
+      await canvas.locator(".lg-preview .lg-card-panel").waitFor();
+      expect(await page.evaluate("window.readCanvas()")).toMatchObject({ viewport: width, framed: false, padding: "3px" });
+    } finally { await stage.close(); }
+  }, 30_000);
+
+  for (const fault of ["held catalogue", "refused catalogue", "refused funnel", "refused site", "refused screens", "held version"]) {
+    it(`${fault} draws edits and recovers ${width}`, async () => {
+      const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      try {
+        const { url, funnel, variant } = await fixture(stage);
+        const other = fault === "held version" ? (await stage.send("POST", `/variants/${variant}/fork`, {})).public_id : undefined;
+        const page = await editor(stage, width);
+        // Freeze the deadline. A refusal must reveal the canvas without the clock advancing.
+        await page.clock.install({ time: new Date("2026-12-29T12:00:00Z") });
+        await page.clock.pauseAt(new Date("2026-12-29T13:00:00Z"));
+        await page.addInitScript(watchOpening, { width, funnel, variant: other });
+        const path = other ? `**/variants/${other}/preview` : fault === "refused funnel" ? `**/funnels/${funnel}`
+          : fault === "refused site" ? "**/activation" : fault === "refused screens" ? "**/structure" : catalogue;
+        let offline = true;
+        await page.route(path, async route => {
+          if (offline) {
+            if (fault.startsWith("refused")) return route.fulfill({ status: 503, json: { error: "Unavailable" } });
+            await held;
+          }
+          await route.fallback();
+        });
+        const reading = page.waitForRequest(path);
+        await page.goto(url + "&funnel=" + funnel);
+        await reading;
+        const retry = page.locator("[data-preview-retry]");
+        if (fault.startsWith("held")) {
+          await page.clock.fastForward(2999);
+          expect(await page.evaluate("window.readCanvas()")).toBeUndefined();
+          expect(await retry.isHidden()).toBe(true);
+          await page.clock.fastForward(1);
+        }
+        await retry.waitFor();
+        const reason = fault.startsWith("held") ? /page frame in time/i : fault === "refused site" ? /site branding/i
+          : fault === "refused screens" ? /screens/i : /saved funnels/i;
+        expect(await page.locator('[data-preview-status][role="alert"]').innerText()).toMatch(reason);
+        expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false, viewport: width, padding: "3px" });
+        await page.clock.resume();
+        const canvas = page.frameLocator("#lg-studio-canvas-frame");
+        await canvas.locator(".lg-card-panel").waitFor();
+        await page.waitForFunction("window.drawings.length > 0");
+        expect(await page.evaluate("window.drawings[0]")).toMatchObject({ framed: false, viewport: width });
+        const toggle = page.locator("[data-preview-frame]");
+        if (fault === "refused funnel") await toggle.evaluate((el: any) => el.click());
+        await page.locator('[data-outline-qid="inside"] [data-outline-row]').first().evaluate((el: any) => el.click());
+        await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Content"]:visible').first().click();
+        const field = page.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
+        await field.fill("Edited while offline");
+        await field.blur();
+        await canvas.locator(".lg-card-panel").filter({ hasText: "Edited while offline" }).waitFor();
+        expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false });
+        if (fault === "refused funnel") await toggle.evaluate((el: any) => el.click());
+        offline = false;
+        if (fault.startsWith("refused")) await retry.click();
+        else release();
+        await canvas.locator(".lg-frame-slot .lg-card-panel").filter({ hasText: "Edited while offline" }).waitFor();
+        await retry.waitFor({ state: "hidden" });
+      } finally { release(); await stage.close(); }
+    }, 30_000);
+  }
+
+  it(`frame off, unused and new sections draw before the catalogue ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    try {
+      const unused = await stage.section("Unused", [text("unused", "No funnel"), go_on()]);
+      const placed = await fixture(stage);
+      for (const url of [placed.url, editSection(unused), `${EDITOR}/admin/leadgen/sections/new`]) {
+        const page = await editor(stage, width);
+        if (url === placed.url) await page.addInitScript(() => {
+          const w = globalThis as any;
+          if (w === w.top) w.localStorage.setItem("lg-studio-preview-pick", JSON.stringify({ frame: false }));
+        });
+        let release!: () => void;
+        const held = new Promise<void>(resolve => { release = resolve; });
+        await page.route(catalogue, async route => { await held; await route.fallback(); });
+        try {
+          const reading = page.waitForRequest(catalogue);
+          await page.goto(url);
+          await reading;
+          await page.locator("#lg-studio-canvas-frame").waitFor({ state: "visible" });
+          const canvas = page.frameLocator("#lg-studio-canvas-frame");
+          await canvas.locator("#lg-studio-canvas-render .lg-preview").first().waitFor({ state: "attached" });
+          if (url === editSection(unused)) await canvas.getByText("No funnel").first().waitFor();
+          expect(await page.locator("[data-preview-retry]").isHidden()).toBe(true);
+        } finally { release(); }
+      }
+    } finally { await stage.close(); }
+  }, 30_000);
+}

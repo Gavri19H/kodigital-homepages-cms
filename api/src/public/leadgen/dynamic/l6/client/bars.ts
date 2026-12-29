@@ -317,6 +317,18 @@ registerDrawer("bars", ctx => {
           item.appendChild(name);
           Object.assign(tip.style, { gridRow: "1", alignSelf: "end", position: "relative", zIndex: "1" });
         }
+        if (tick) {
+          // Only temporary values float. Keep the column's moving tip anchored
+          // to the empty first grid row, or use the label's end above the track.
+          item.style.position = "relative";
+          tip.style.position = "absolute";
+          if (up) Object.assign(tip.style, { gridRowEnd: "2", insetInline: "0", bottom: "0" });
+          else Object.assign(tip.style, {
+            insetInlineEnd: behindLabel ? "var(--lg-space-sm)" : "0",
+            ...(behindLabel ? { bottom: "0" } : { transform: "translateY(calc(-100% - var(--lg-space-xs)))" }),
+            zIndex: "1", backgroundColor: trackColor,
+          });
+        }
       } else if (position === "inside_bar" && !behindLabel) {
         placeInsideTrack(track, bar, tip, up);
         if (segments) tip.style.backgroundColor = track.style.backgroundColor;

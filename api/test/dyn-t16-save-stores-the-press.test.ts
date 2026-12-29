@@ -108,9 +108,9 @@ async function until(p: Page, box: Loc, press: () => Promise<unknown>) {
     throw new Error(`Expected visible ${box} at ${p.url()}, saw ${JSON.stringify(panel).slice(0, 500)}. ${cause}`, { cause });
   }
 }
-const tabButton = async (p: Page, name: string) => { const b = p.locator(`[data-insp-tab-btn="${name}"]:visible`).first(); if (await b.count()) await b.click({ timeout: 2000 }); };
-const row = (p: Page, words: RegExp) => p.locator("[data-outline-row=part]").filter({ hasText: words }).first().click({ timeout: 2000 });
-const screenSettings = (p: Page) => p.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first().click({ timeout: 2000 });
+const tabButton = async (p: Page, name: string) => { const b = p.locator(`[data-insp-tab-btn="${name}"]:visible`).first(); if (await b.count()) await b.click(); };
+const row = (p: Page, words: RegExp) => p.locator("[data-outline-row=part]").filter({ hasText: words }).first().click();
+const screenSettings = (p: Page) => p.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first().click();
 
 const TEXT: Setting = {
   name: "text", path: /\/sections\/[^/]+$/,
@@ -129,7 +129,7 @@ const STAYS: Setting = {
   box: p => p.locator('[data-insp-control="part-choice/action/message-after-an-answer/stays-for"] input'),
   show: p => until(p, STAYS.box(p), async () => {
     await row(p, /^\W*Choice/); await tabButton(p, "Content");
-    if (!await STAYS.box(p).isVisible()) await p.locator("[data-insp-entry=part-choice] summary:visible").filter({ hasText: /^Answer message$/ }).first().click({ timeout: 2000 });
+    if (!await STAYS.box(p).isVisible()) await p.locator("[data-insp-entry=part-choice] summary:visible").filter({ hasText: /^Answer message$/ }).first().click();
   }),
   value: (_, body) => JSON.parse(body).dyn?.popups?.toast_seconds,
 };
@@ -392,12 +392,12 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
   const CORNERS: Setting = {
     name: "Corners", path: /\/themes\/[^/]+$/,
     box: p => p.locator('[data-insp-control^="part-defaults/shapes/corners-exact"] input[type=number]'),
-    show: p => until(p, CORNERS.box(p), async () => { await p.locator("[data-insp-screen=part-defaults]:visible").first().click({ timeout: 2000 }); await tabButton(p, "Shapes"); }),
+    show: p => until(p, CORNERS.box(p), async () => { await p.locator("[data-insp-screen=part-defaults]:visible").first().click(); await tabButton(p, "Shapes"); }),
     value: (_, body) => JSON.parse(body).dyn?.shape?.radius_px,
   };
   const FRAME = /\/funnels\/[^/]+\/frame$/;
   const brand = (p: Page) => p.locator('[data-insp-control="theme-frame/background/style"] [data-insp-option="Brand"]');
-  const showBrand = (p: Page) => until(p, brand(p), () => p.locator("[data-insp-screen=theme-frame]:visible").first().click({ timeout: 2000 }));
+  const showBrand = (p: Page) => until(p, brand(p), () => p.locator("[data-insp-screen=theme-frame]:visible").first().click());
   const save = (t: Tab) => t.page.locator("[data-insp-host-save]:visible");
   let themeBody: Obj | null = null;
   async function themesPage(): Promise<Tab> {

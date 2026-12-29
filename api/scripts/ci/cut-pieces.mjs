@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readBlob } from "./read-blob.mjs";
 
-const LONGEST = 240;
+const LONGEST = 240, MOST = 24; // a file can have one piece on each machine at most
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const seconds = read("./test-seconds.json"), { whole } = read("./test-pieces.json");
 const folder = process.argv[2], runs = new Map();
@@ -30,7 +30,7 @@ for (const [name, time] of Object.entries(seconds).filter(([, s]) => s > LONGEST
   const hooks = Math.max(0, files[0].result.duration / 1000 - timesOf(files[0]).reduce((a, b) => a + b, 0));
   // A little over the longest case, so that the small cases beside it don't get a piece of their own.
   let low = hooks + Math.max(...times) * 1.05, high = hooks + sum;
-  while (high - low > 0.05) { const most = (low + high) / 2; if (cutsFor(times, hooks, most).length < Math.ceil(time / LONGEST)) high = most; else low = most; }
+  while (high - low > 0.05) { const most = (low + high) / 2; if (cutsFor(times, hooks, most).length < Math.min(MOST, Math.ceil(time / LONGEST))) high = most; else low = most; }
   const at = cutsFor(times, hooks, high);
   if (!at.length) continue; // one case is nearly the whole file
   const share = (from, to) => (hooks + times.slice(from, to).reduce((a, b) => a + b, 0)) / (hooks + sum);

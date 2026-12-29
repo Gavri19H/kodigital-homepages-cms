@@ -657,8 +657,11 @@ async function eastConfirmed(v: Visit, status: 503|422) {
   same(await drawn(p,"West"),westPlan,"West after East drag");
 }
 
-async function unansweredRead(v: Visit) {
+async function unansweredRead(v: Visit, withoutTimeout = false) {
   const {p,cover} = v, editor = new URL(cover.url);
+  if (withoutTimeout) await p.evaluate(() => {
+    Object.defineProperty((globalThis as any).AbortSignal, "timeout", { value: undefined });
+  });
   let started = 0, snapshot = 0, released = false, failure = "";
   await p.route(u=>u.origin===editor.origin && u.pathname===editor.pathname,async route=>{
     const req = route.request();
@@ -685,10 +688,37 @@ async function unansweredRead(v: Visit) {
   await onPages(p);
 
   await lockedDuringRead(v);
+  if (withoutTimeout) {
+    const busy = "The board is still loading. Try again in a moment.";
+    const west = col(p,"West"), east = col(p,"East");
+    await visible(west,"[data-add-page]").press("Enter");
+    await west.getByRole("alert").filter({hasText:busy}).waitFor();
+    const name = visible(east,"[data-funnel-name]");
+    await name.scrollIntoViewIfNeeded();
+    const box = await name.boundingBox();
+    check(box,"East name target",await seen(east));
+    await p.mouse.click(box.x + box.width/2, box.y + box.height/2);
+    await east.getByRole("alert").filter({hasText:busy}).waitFor();
+    same(await name.getAttribute("data-editing"),null,"rename stayed closed");
+    await visible(east,"[data-funnel-kebab]").click();
+    const menu = visible(p,'[data-board-menu="funnel"]');
+    await menu.locator('[data-menu-action="rename"]').press("Enter");
+    await menu.getByRole("alert").filter({hasText:busy}).waitFor();
+    await p.keyboard.press("Escape");
+    await visible(p,"[data-toggle-library]").click();
+    const library = visible(p,"#lg-screen-library");
+    await visible(library,"[data-lib-card]").first().press("Space");
+    await library.getByRole("alert").filter({hasText:busy}).waitFor();
+    same(await p.getByRole("alert").filter({hasText:busy}).count(),1,"one busy explanation");
+    same(await visible(p,picker).count(),0,"picker stayed closed");
+    await visible(p,"[data-toggle-library]").click();
+    requests(v,"east",[200]);
+  }
   // Wait for the existing fallback, then press once on the redrawn card.
   await p.getByRole("alert").filter({hasText:"Board not refreshed"}).waitFor({
     timeout:Math.max(1,17000-(performance.now()-started))
   });
+  same(await p.getByText("The board is still loading. Try again in a moment.",{exact:true}).count(),0,"loading line cleared");
   await openPicker(v);
   const choice = visible(p,picker).getByText("Extra",{exact:true}).filter({visible:true});
   const elapsed = performance.now()-started;
@@ -1029,6 +1059,7 @@ for (const width of [390,1280]) describe(width+"px", () => {
         v=>eastConfirmed(v,status));
   }
   row("10 unanswered board read after + Page on East","move",unansweredRead);
+  row("11 dimmed presses without AbortSignal.timeout","move",v=>unansweredRead(v,true));
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","empty","many","pending","lost","refused","conflict","saved"] as const)
       design(width,screen,state);
