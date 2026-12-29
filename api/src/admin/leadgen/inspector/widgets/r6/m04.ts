@@ -209,13 +209,15 @@ registerInspectorWidget({
       });
     }
     // A clear patch in the middle of a tall part is not its resize edge.
-    rows.push(rect.bottom + 2, rect.top - 14);
+    rows.push(rect.bottom + 2, rect.top - 14, rect.bottom - 12, rect.top);
+    // A short grip can fit at the side even when the button spans the centre.
+    words.forEach(function (r) { rows.push(r.bottom, r.top - 12); });
     rows.sort(function (a, b) {
       return Math.abs(a - y) - Math.abs(b - y);
     });
     function fit(width) {
       var x = centre - width / 2;
-      var columns = [x];
+      var columns = [x, rect.left, rect.right - width, rect.left - width, rect.right];
       words.forEach(function (r) { columns.push(r.left - width - 2, r.right + 2); });
       columns.sort(function (a, b) { return Math.abs(a-x) - Math.abs(b-x); });
       for (var i = 0; i < rows.length; i++) {
@@ -223,7 +225,10 @@ registerInspectorWidget({
         if (top < 0 || top < rect.top - 14 || top > rect.bottom + 2) continue;
         for (var j = 0; j < columns.length; j++) {
           var left = columns[j];
-          if (left < rect.left || left + width > rect.right) continue;
+          if (left < 0 || left + width > (doc.documentElement && doc.documentElement.clientWidth || rect.right) ||
+              left + width < rect.left || left > rect.right) continue;
+          if (Math.min(Math.abs(top + 6 - rect.bottom), Math.abs(top + 6 - rect.top),
+              Math.abs(left + width / 2 - rect.left), Math.abs(left + width / 2 - rect.right)) > width) continue;
           if (words.some(function (r) {
             return r.right > left && r.left < left + width && r.bottom > top && r.top < top + 12;
           })) continue;

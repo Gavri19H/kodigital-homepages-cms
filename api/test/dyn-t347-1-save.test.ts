@@ -3,7 +3,7 @@ import { frames, N, openEditor, quiet, reload, vis } from "./helpers/dyn-t308-pa
 import { area, Checks, mine, path, pick, piece, read, requireThat, type Visit } from "./helpers/dyn-t347-page";
 import { insert } from "./helpers/dyn-t347-values";
 import { line, pressAndHear } from "./helpers/dyn-t308-pieces";
-import { saveSection } from "./helpers/dyn-look-section-save";
+import { saveSection, waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { ELSEWHERE, REFUSED, UNSURE } from "./helpers/dyn-t337-save";
 
 // Fail the common editor save on actual panel changes. The value picker writes
@@ -59,15 +59,15 @@ async function trial(v:Visit,kind:Kind,n:number){
   const stored=async()=>N(await read(v)).includes(value);
   if(n===6)return duplicate(v,value);
   if(n===5){
+    // A page close can destroy the target even before the next evaluation.
+    // Exercise an ordinary navigation and dismiss only the unload prompt.
+    const old=p.url();
     let warned=false;
-    p.once("dialog",async d=>{warned=true;await d.dismiss()});
-    // Cancel the actual leave prompt before allowing any navigation to commit.
-    const dialog=p.waitForEvent("dialog");
-    const leaving=p.close({runBeforeUnload:true});
-    await dialog;
-    await leaving;
-    await frames(p);
-    requireThat(warned||await p.locator('[role=alertdialog]:visible,dialog[open]').count(),"leave dirty editor",p.url(),"warn before losing edits");
+    // This trial owns a fresh tab and closes it before the next case.
+    p.removeAllListeners("dialog");
+    p.once("dialog",async d=>{warned=d.type()==="beforeunload";await d.dismiss()});
+    await p.goto("about:blank").catch((error:Error)=>{if(!warned)throw error});
+    requireThat(warned&&p.url()===old,"leave dirty editor",p.url(),"warn and stay on the page");
     await kept(v,value);return;
   }
   if(n===4){
@@ -102,11 +102,16 @@ async function trial(v:Visit,kind:Kind,n:number){
     requireThat(await stored()&&await note.isVisible(),"lost reply",wire.asked,"stored and still unconfirmed");
     const first=wire.asked[0]!;
     // A retry reads the stored revision. There must be no second PATCH.
-    const reread=p.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).pathname===API+path(one));
-    await Promise.all([reread,save.click()]);
+    const calls:string[]=[];
+    await p.route(u=>u.pathname===API+path(one),async r=>{calls.push(r.request().method());await r.fallback()});
+    const saved=waitForSectionSaved(p);
+    const all=p.locator("[data-insp-save-all]");
+    await save.click();
+    if(await Promise.race([saved.then(()=>false),all.waitFor().then(()=>true,()=>false)]))await all.click();
+    await saved;
     await note.waitFor({state:"hidden"});
     await quiet(p);
-    requireThat(first.status>=200&&first.status<300&&wire.asked.length===1,"retry lost reply",wire.asked,"one stored write");
+    requireThat(calls[0]==="GET"&&first.status>=200&&first.status<300&&wire.asked.length===1,"retry lost reply",[calls,wire.asked],"one stored write");
     await reload(p);await pick(v);await kept(v,value);
   }else {
     requireThat(!await stored(),"failed Save",wire.asked,"no overwrite");

@@ -628,7 +628,29 @@ ${choiceBarScript}    function shape(group) {
         if (name === 'Total changed' && entry.dataset.inspEntry === 'part-addon-offer') head.textContent = 'Add-on total changed';
       });
     }
+    var highlightPickerId = 0;
     function studioWords(entry) {
+      // Only the Studio panel uses the short captions. Keep the original
+      // choice values and the shared inspector templates intact.
+      function caption(selector, text) {
+        var el = entry.querySelector(selector);
+        if (el && el.textContent !== text) el.textContent = text;
+      }
+      caption('[data-l2=hidden-required]', 'Turn off Required first.');
+      caption('[data-maps-jobs-block] > .form-label:first-child', 'Maps tasks');
+      caption('[data-maps-zero-job-banner]', 'Choose a task or turn off Maps.');
+      caption('.studio-maps-job-row:has([data-maps-job=auction]) .lg-check-label', 'Auction targeting');
+      var help = entry.querySelector('.studio-maps-job-row:has([data-maps-job=auction]) .form-help');
+      if (help && help.firstChild && help.firstChild.nodeType === 3 && help.firstChild.data.indexOf('Turn the ZIP') === 0)
+        help.firstChild.data = 'Target or exclude by state, city or ZIP. ';
+      entry.querySelectorAll('.form-label,option').forEach(function (el) {
+        var short = el.textContent === 'Also fill these fields from the resolved address' ? 'Fill address fields' :
+          el.textContent === 'Came back from payment without paying' ? 'Returned without paying' : '';
+        if (short) {
+          if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.value = el.value;
+          el.textContent = short;
+        }
+      });
       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
       var state = studio && studio.state && studio.state();
       if (entry.dataset.inspEntry === 'part-number') {
@@ -775,6 +797,25 @@ ${choiceBarScript}    function shape(group) {
       entry.querySelectorAll('[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
         if (button.textContent === '+ Value') {
           button.setAttribute('aria-label', 'Insert value');
+          var source = button.parentElement.querySelector('select[aria-label="Use a value"]');
+          if (source && !button.hasAttribute('data-dyn-var-target')) {
+            // Delegate to the section picker, then pass the selected ID through
+            // the existing Highlight endpoint and format change handler.
+            var bridge = document.createElement('input');
+            bridge.type = 'hidden';
+            bridge.id = 'studio-highlight-value-' + (++highlightPickerId);
+            button.parentElement.appendChild(bridge);
+            button.setAttribute('data-dyn-var-target', bridge.id);
+            bridge.addEventListener('change', function () {
+              var spans = JSON.parse(bridge.getAttribute('data-dyn-spans') || '{}');
+              var ref = spans[bridge.value.slice(bridge.value.lastIndexOf('{{v:') + 4,-2)];
+              if (!ref) return;
+              if (!Array.from(source.options).some(function (option) { return option.value === ref.var; }))
+                source.add(new Option(ref.var,ref.var));
+              source.value = ref.var;
+              source.dispatchEvent(new Event('change',{bubbles:true}));
+            });
+          }
         } else if (button.textContent === 'Format of a value…') {
           button.textContent = 'Format';
           button.setAttribute('aria-label', 'Format value');

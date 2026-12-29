@@ -449,7 +449,21 @@ export const module = {
         // Remove answer and question rows before measuring the full editor's frame.
         region.querySelectorAll('[data-add-ghost-row]:has([data-choice-ghost],[data-question-ghost])').forEach(function (row) { row.remove(); });
         var part = region.querySelector('[data-selection-wrap] > [data-question-id]');
-        if (!part) return;
+        if (!part) {
+          // Containers use their own chip and height grip. They need the
+          // same cut-out border without acquiring field resize listeners.
+          var container = region.querySelector('.studio-selected-node[data-question-id]:has(> [data-container-chip])');
+          if (container) {
+            var frame = doc.createElement('span');
+            frame.setAttribute('data-selection-wrap','1');
+            frame.style.cssText = 'position:fixed;pointer-events:none;z-index:10;margin:0;padding:0;border:0';
+            frame.studioTarget = container;
+            frame.appendChild(doc.createElement('div')).setAttribute('data-selection-chrome','');
+            region.appendChild(frame);
+            alignSelection([]);
+          }
+          return;
+        }
         var layer = part.parentNode;
         var origin = layer.getBoundingClientRect(), box = part.getBoundingClientRect();
         // A question can also mark a hidden form field with the same ID.
@@ -658,6 +672,12 @@ export const module = {
         // At each such height, scan the horizontal gaps nearest the part first.
         function place(tag, anchor, near, picked, optional) {
           tag.style.left = tag.style.top = '0px';
+          // Allow a compact single line between tightly spaced questions.
+          if (picked && !optional) {
+            tag.style.setProperty('padding','1px 4px','important');
+            tag.style.setProperty('line-height','1.15','important');
+            tag.style.setProperty('min-height','0','important');
+          }
           var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
           if (!w || !h || w > right - left || h > bottom - top) return;
           function show(x, y) {
@@ -687,7 +707,7 @@ export const module = {
           }
           var ideal = Math.max(top, Math.min(bottom - h, near ? near.top - h / 2 : anchor.top - h - 2));
           var preferred = near ? near.left + 2 : anchor.left;
-          var rows = [ideal, top, bottom - h];
+          var rows = [ideal, top, bottom - h, anchor.top, anchor.bottom - h];
           blocked.sort(function (a, b) { return a.left - b.left; });
           blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
           // Prefer the nearest clear row on either side of the picked part.

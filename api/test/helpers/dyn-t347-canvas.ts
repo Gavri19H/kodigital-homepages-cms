@@ -6,6 +6,7 @@ import { Checks, pick, saveAgain, type Visit } from "./dyn-t347-page";
 export async function marks(v:Visit,c:Checks){
   const {p,one}=v;
   await p.mouse.move(1,1);
+  await p.locator(phone).evaluate((e:any)=>e.scrollIntoView({block:"center",behavior:"instant"}));
   await frames(p);
   const bad=await js<string[]>(p,`(()=>{
     const d=document.querySelector("${phone}").contentDocument, q=${N(one.q)}, errors=[];

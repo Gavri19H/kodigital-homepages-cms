@@ -125,7 +125,8 @@ export async function pictures(v:Visit){
   }
   const t=await check(),before=await t.getAttribute("src");
   await t.click();
-  await p.locator("#lg-media-picker [data-picture-library]:visible").first().click();
+  // show(0) starts on the first tab. Activating the library panel loads its grid.
+  await p.locator('#lg-media-picker [role=tab][aria-controls="lg-pictures-panel-3"]').click();
   const media=p.locator('[data-media-pick="allparts/right.webp"]:visible').first();
   await media.click({timeout:3000});await quiet(p);
   const picked=await (await check()).getAttribute("src");
@@ -173,7 +174,9 @@ export async function plus(v:Visit){
 }
 export async function loop(v:Visit){
   const {p}=v;await pick(v,"Animation");await folds(p);
-  const find=()=>vis(p,"[data-insp-control]").filter({has:p.getByText("Loop",{exact:true})}).filter({hasText:/Pulse/}).last();
+  const find=()=>vis(p,'[data-insp-control$="/animation/keeps-drawing-attention"],.studio-cell-inspector [data-look-editing^="motion.loop.effect"]')
+    .filter({hasText:/Pulse/}).filter({has:p.locator('select:visible,button:visible').filter({hasText:/Pulse/})}).first();
+  requireThat(await line(area(p),"Loop").count(),"Animation",await area(p).innerText(),"Loop");
   const r=find();
   const select=r.locator("select:visible").first();
   const shape=await select.count()?"list":"bar";
@@ -185,7 +188,8 @@ export async function loop(v:Visit){
 }
 export async function size({p,one}:Visit){
   await style(p,one.q);
-  const names=line(area(p),"Size"),n=await names.count(),r=names.first().locator("xpath=ancestor::*[.//input and contains(., 'px')][1]");
+  // The disclosure named Size is not a second setting.
+  const names=line(area(p),"Size").filter({hasNot:p.locator("xpath=ancestor-or-self::summary|ancestor-or-self::button|ancestor-or-self::*[@aria-expanded]")}),n=await names.count(),r=names.first().locator("xpath=ancestor::*[.//input and contains(., 'px')][1]");
   const words=await r.innerText();
   requireThat(n===1&&await r.locator("input:visible").count()&&/\bpx\b/i.test(words),"Text Style",[n,words],"one Size and box with unit");
 }
@@ -207,5 +211,5 @@ export async function menu({p}:Visit,full=false){
     const b=items.nth(i),cut=await notWhole(b);
     c.test(!cut,await b.innerText(),cut,"whole menu item");
   }
-  await c.step("menu",()=>design(p,full?"section-menu-full":"section-menu",{root:".builder-context[open]",menu:true}));c.end();
+  await c.step("menu",()=>design(p,full?"section-menu-full":"section-menu",{root:".builder-context[open] .builder-pop",menu:true}));c.end();
 }

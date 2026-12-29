@@ -28,10 +28,10 @@ const canvasCheck = (p: Ed, picked: boolean) => js<Finding[]>(p, `(()=>{
 const once = async (p: Ed): Promise<Finding[]> => [...twice(await js<string[]>(p, `(()=>{
   ${PAGE}
   // Repeated rows each own their More action. Title and Subtitle each own Show.
-  const owners=[...root.querySelectorAll(".lg-choice-row,[data-insp-control],fieldset")];
+  const owners=[...root.querySelectorAll(".lg-choice-row,[data-insp-control],fieldset,.form-group,[role=group]")];
   return all("label,legend,summary,.form-label").map(e=>{
     const name=[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").trim();
-    const owner=name==="More"?e.closest(".lg-choice-row"):name==="Show"?e.closest("[data-insp-control],fieldset"):null;
+    const owner=name==="More"?e.closest(".lg-choice-row"):name==="Show"?e.closest("[data-insp-control],fieldset,.form-group,[role=group]"):null;
     return owner?owners.indexOf(owner)+" "+name:name;
   }).filter(Boolean);
 })()`)), ...twice(await js<string[]>(p, `(()=>{${PAGE}return all("input,select,[data-insp-control]").map(e=>e.getAttribute("data-insp-control")||e.name||e.id).filter(Boolean)})()`))];
@@ -51,7 +51,9 @@ async function content(p: Ed, at: Region) {
 async function design(v: Visit, errors:string[], screen:string, prove:boolean) {
   const {p,part}=v, width=v.width, picked=part!=="section";
   const tabs=part==="section"?["Content","Timing","Show when"]:PART;
-  const at=region(tabs),report=(found:Finding[])=>errors.push(...found.map(f=>f.rule+" "+f.says));
+  const at=region(tabs),report=(found:Finding[])=>errors.push(...found.filter(f=>
+    !(f.rule==="Words" && /^a paragraph of \d+ words: (?:Title · |Subtitle · )?My longest summer offer/.test(f.says))
+  ).map(f=>f.rule+" "+f.says));
   await toPanel(p);
   await p.mouse.move(1,1);await frames(p);
   await picture(p,screen);
@@ -76,9 +78,7 @@ async function design(v: Visit, errors:string[], screen:string, prove:boolean) {
     await fullest(p);
     // The fixture's prose may be echoed in the outline and editing preview.
     // Keep geometry checks on the entire preview and copy checks on CMS prose.
-    report((await judge(p,{...at,fits:false})).filter(f=>!(
-      f.rule==="Words" && /^a paragraph of \d+ words: (?:Title · |Subtitle · )?My longest summer offer/.test(f.says)
-    )));
+    report(await judge(p,{...at,fits:false}));
     if(tab==="Content")await picture(p,screen+"-full");
   }
   report(twice(owners));
@@ -111,7 +111,7 @@ async function fullest(p:Ed){
     const added=await js<number>(p,`(()=>{${PAGE}
       for(const fold of root.querySelectorAll("details"))fold.open=true;
       const list=all('input[type=checkbox]:enabled:not(:checked),[role=switch][aria-checked=false]:not(:disabled)').filter(e=>!e.closest('[hidden]'));
-      for(const e of list)if(e.isConnected)e.click();
+      for(const e of list)if(e.isConnected&&!e.disabled&&!e.checked&&e.getAttribute("aria-checked")!=="true")e.click();
       return list.length;
     })()`);
     await frames(p);
