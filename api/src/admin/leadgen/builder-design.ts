@@ -1,5 +1,6 @@
 import { LEADGEN_FONT_FACE_CSS } from "../../public/leadgen/designs/fonts.generated";
 import { panelPieces } from "./panel-pieces";
+import { formStyles } from "./builder-form";
 
 export function builderCount(total: number | null): string {
   return typeof total === "number" ? `<span class="lg-chip">${total} ${total === 1 ? "result" : "results"}</span>` : "";
@@ -264,8 +265,8 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder-studio] .studio-topbar[data-studio-topbar]{position:relative;z-index:20;flex-wrap:nowrap;font-size:12.5px}
 [data-builder-studio] .studio-topbar{--bar-chip:600 11.5px/1.45 var(--a-font)}
 [data-builder-studio] .studio-topbar .studio-back{flex:none;background:var(--a-tint);color:var(--a-muted);border-radius:7px;padding:5px 12px;font:var(--bar-chip);white-space:nowrap}
-[data-builder-studio] #lg-section-name{font:700 13px/1.45 var(--a-font);field-sizing:content;min-width:0;max-width:min(32vw,360px);
-  width:auto;min-height:24px;border:0;border-radius:4px;background:none;padding:2px;text-overflow:ellipsis}
+[data-builder-studio] #lg-section-name{font:400 11.5px/1.45 var(--a-font);field-sizing:content;min-width:0;max-width:min(32vw,360px);
+  width:auto;min-height:0;border:0;border-radius:7px;background:none;padding:6px 8px;text-overflow:ellipsis}
 [data-builder-studio] #lg-section-name:is(:hover,:focus,:placeholder-shown){box-shadow:0 0 0 1px var(--a-line)}
 [data-builder-studio] #lg-section-name::placeholder{color:#8A93A3;opacity:1}
 [data-builder] :is(.studio-topbar,.lg-editor-head)>:has(+.studio-unsaved){margin-right:6px}
@@ -499,7 +500,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 @media(max-width:900px){
  [data-builder-studio] .builder-grid{grid-template-columns:minmax(0,1fr)}
  [data-builder-studio] .studio-cell-library,[data-builder-studio] .studio-cell-inspector{border:0;border-top:1px solid var(--a-line)}
- [data-builder] .builder-menu .builder-pop{position:fixed;top:12vh;left:5vw;right:5vw;width:auto;max-height:76vh}
+ [data-builder] .builder-menu:where(:not(.builder-create[open])) .builder-pop{position:fixed;top:12vh;left:5vw;right:5vw;width:auto;max-height:76vh}
  [data-builder-studio] .studio-cell-canvas{height:520px}
  /* Override the shared studio's narrow-screen border reset for each device. */
  [data-builder-studio] .builder-desk .studio-cell-canvas:not([data-device=desktop]){border-inline-width:6px !important;border-radius:22px !important}
@@ -728,10 +729,10 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-themes input[type=number]::-webkit-inner-spin-button{display:none}
 [data-builder] #lg-quote-editor .lg-themes input[type=number]::placeholder{color:var(--a-faint);font-weight:400}
 [data-builder] #lg-quote-editor .lg-themes .form-help{margin:9px 0 0;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
-[data-builder] #lg-quote-editor .lg-themes :is(.lg-bar,.lg-override-switch){display:flex;flex-wrap:nowrap;gap:0;margin:0;padding:0;overflow:hidden;border:1px solid var(--a-line);border-radius:7px;background:#fff}
-[data-builder] #lg-quote-editor .lg-themes :is(.lg-bar>button,.lg-override-switch>label){flex:1 1 auto;min-height:0;margin:0;padding:6px 7px;border:0;border-left:1px solid var(--a-line);border-radius:0;background:none;color:var(--a-muted);font:600 10.5px/15px var(--a-font);text-align:center;white-space:nowrap;box-shadow:none;cursor:pointer}
-[data-builder] #lg-quote-editor .lg-themes :is(.lg-bar,.lg-override-switch)>:first-child{border-left:0}
-[data-builder] #lg-quote-editor .lg-themes :is(.lg-bar>[aria-pressed=true],.lg-override-switch>label:has(:checked)){background:var(--a-navy);color:#fff}
+[data-builder] :is(#lg-quote-editor .lg-themes,main[data-p16-screen=scr-answer-offer-map]) :is(.lg-bar,.lg-override-switch){display:flex;flex-wrap:nowrap;gap:0;margin:0;padding:0;overflow:hidden;border:1px solid var(--a-line);border-radius:7px;background:#fff}
+[data-builder] :is(#lg-quote-editor .lg-themes,main[data-p16-screen=scr-answer-offer-map]) :is(.lg-bar>button,.lg-override-switch>label){flex:1 1 auto;min-height:0;margin:0;padding:6px 7px;border:0;border-left:1px solid var(--a-line);border-radius:0;background:none;color:var(--a-muted);font:600 10.5px/15px var(--a-font);text-align:center;white-space:nowrap;box-shadow:none;cursor:pointer}
+[data-builder] :is(#lg-quote-editor .lg-themes,main[data-p16-screen=scr-answer-offer-map]) :is(.lg-bar,.lg-override-switch)>:first-child{border-left:0}
+[data-builder] :is(#lg-quote-editor .lg-themes,main[data-p16-screen=scr-answer-offer-map]) :is(.lg-bar>[aria-pressed=true],.lg-override-switch>label:has(:checked)){background:var(--a-navy);color:#fff}
 [data-builder] #lg-quote-editor .lg-themes .lg-override-switch{flex-wrap:wrap;margin-top:8px}
 [data-builder] #lg-quote-editor .lg-themes .lg-override-switch input{position:absolute;width:1px;height:1px;padding:0;border:0;opacity:0;appearance:none}
 [data-builder] #lg-quote-editor .lg-themes .lg-override-note{flex:1 0 100%;padding:4px 8px;border-top:1px solid var(--a-line);color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
@@ -2542,12 +2543,78 @@ const panelHints: Record<string, string> = {
   "data-colour-record-note": "Funnel theme · Colour links",
 };
 
+// r6-p16/page emits a complete main, without the screen host. Give these
+// bookmarks the same form sheet, Rules grid, table and tabs as the opened pages.
+// Picker text and names here are already HTML-escaped by the renderer.
+function standaloneForm(html: string, entry: string): string {
+  const rules = entry === "scr-funnel-offer-rules" && !html.includes('id="p16-rule"');
+  const content = html
+    .replace('data-p16-screen=', `data-insp-entry="${entry}" data-p16-screen=`)
+    .replace(/(<main [^>]+>)(.*?)<h1>([^<"]+)<\/h1>/, (_, main, back, heading) =>
+      main + '<header class="builder-head">' + back.replace('<a ', '<a class="builder-crumb" ')
+      + '<h1 title="' + heading + '">' + heading + '</h1></header><div class="card"' + (rules ? ' data-insp-tab="Rules"' : '') + '>')
+    .replace('</main>', '</div></main>')
+    .replace(/<select [^>]*data-picker=[^>]*>[\s\S]*?<\/select>/g, picker => {
+      const name = /<option [^>]* selected>([^<"]*)</.exec(picker)?.[1];
+      return name ? picker.replace('<select ', () => `<select data-personal-list title="${name}" `) : picker;
+    })
+    .replaceAll('<table class="table">', '<table class="table one-table">')
+    .replace(/<nav class="table-actions">.*?<\/nav>/, nav =>
+      nav.replace('table-actions', 'studio-tabs').replaceAll('<a ', '<a class="studio-tab" '))
+    .replace(/<div class="table-actions">(?=<button [^>]*aria-pressed=)/g, '<div class="lg-bar">')
+    .replace('>Open the part to edit ›</a>', '>Edit part ›</a>')
+    .replace('>Open the lead offer’s test panel ›</a>', '>Test offer ›</a>')
+    .replace(/<div class="form-label">([^<]+)<\/div>/g, (element, name) =>
+      Object.hasOwn(standaloneLabels, name) ? `<div class="form-label">${standaloneLabels[name]}</div>` : element);
+  const page = rules ? content.replace(/(<tr><td>[^<]*<\/td>)<td>([^<"]*)<\/td>/g,
+    '$1<td><span class="rule-name" title="$2">$2</span></td>') : content;
+  return `<style>${formStyles}
+[data-builder] main.p16[data-p16-screen]{
+  padding:8px;background:var(--a-bg);min-height:100dvh;
+  & .builder-head{border:0;border-radius:9px;margin-bottom:8px}
+  & .builder-head h1{margin:0;white-space:nowrap}
+  & .card:not([data-insp-tab]){
+    display:grid;grid-template-columns:minmax(0,1fr);gap:9px;
+    & :is(.form-group,label:has(>select),.studio-tabs){margin:0}
+    & .form-label{margin:0 0 3px}
+  }
+  & :is(.p16-choices,.p16-fields){row-gap:9px}
+  & .p16-choices{align-items:end}
+  & .card>a{justify-self:start}
+  & label>select:only-child{margin-top:3px}
+  & a:not(.studio-tab){font-size:11.5px;white-space:nowrap}
+  & .p16-destination{margin:6px 0 0;border-radius:9px}
+  & .p16-destination dd{font-size:11.5px}
+  & pre{font-family:var(--a-font)}
+  & .lg-bar button:disabled{opacity:1;cursor:default}
+  & [data-insp-control$="/rules/rules"]{
+    & th:nth-child(1){width:54px}
+    & th:nth-child(3){width:148px}
+    & th:nth-child(4){width:58px}
+    & th:last-child{width:36px}
+    & .rule-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+    & .table-wrapper{margin-bottom:6px}
+  }
+}
+</style>${page}`;
+}
+
+const standaloneLabels: Record<string, string> = {
+  "Where this answer goes": "Destination",
+  "Car make sent as": "Car make format",
+  "When the answer is empty, send": "Empty answer",
+  "What the partner receives": "Partner receives",
+};
+
 export function builderContent(html: string): string {
+  const standalone = /^<main class="p16" data-p16-screen="(scr-funnel-offer-rules|scr-answer-offer-map|scr-connections)">/.exec(html);
+  if (standalone) html = standaloneForm(html, standalone[1]!);
   // Skip raw code, data blocks, template content and textareas in one pass.
   return html.replace(
-    /<(script|style|textarea|template)\b[^>]*>[\s\S]*?<\/\1>|<(p|span|div) class="(form-help|lg-tpl2-toggle-help|lg-qr-desc|lg-qr-adesc|lg-qr-help|lg-region-note|lg-hint-neutral|lg-col-help|lg-stub-sub|studio-inline-note)"( data-test-env-help| data-qr-feed-(?:rule|help)| data-l12-no-\w+ hidden| id="(?:lg-tplbox-hint|l12-click-help)"(?: hidden)?)?>[^<]+<\/\2>|<p ([^>]+)>[^<]+(?=<)/gi,
-    (element, raw, tag, kind, attrs, panel) => {
+    /<(script|style|textarea|template)\b[^>]*>[\s\S]*?<\/\1>|<(p|span|div) class="(form-help|lg-tpl2-toggle-help|lg-qr-desc|lg-qr-adesc|lg-qr-help|lg-region-note|lg-hint-neutral|lg-col-help|lg-stub-sub|studio-inline-note)"( data-test-env-help| data-qr-feed-(?:rule|help)| data-l12-no-\w+ hidden| id="(?:lg-tplbox-hint|l12-click-help)"(?: hidden)?)?>[^<]+<\/\2>|<p ([^>]+)>[^<]+(?=<)|<td data-row-name>([^<"]+)<\/td>/gi,
+    (element, raw, tag, kind, attrs, panel, rowName) => {
       if (raw) return element;
+      if (rowName) return `<td data-row-name title="${rowName}">${rowName}</td>`;
       if (panel) return Object.hasOwn(panelHints, panel) ? `<p ${panel}>${panelHints[panel]}` : element;
       if (attrs === " data-test-env-help") return '<p class="form-help" data-test-env-help>Live eligibility · Production only</p>';
       if (kind !== "form-help" && kind !== "lg-qr-help") return "";

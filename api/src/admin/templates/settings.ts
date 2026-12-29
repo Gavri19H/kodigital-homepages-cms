@@ -27,7 +27,9 @@
 // atomically. Brand text comes from adminLayout (KoDigital CMS); no legacy
 // brand strings are emitted from this template.
 
-import { adminLayout, escapeHtml } from "./layout";
+import { adminLayout, escapeHtml, mobileMenuButton } from "./layout";
+import { builderStyles, editorFontFaces } from "../leadgen/builder-design";
+import { formStyles } from "../leadgen/builder-form";
 import { mediaUrl } from "../../public/view-models/media-url";
 import { brandGlyphSvg, resolveBrandGlyphKey } from "../../public/templates/icons";
 import { PLACEHOLDER_SAVE_ERROR } from "../../ai/site-audience";
@@ -190,13 +192,14 @@ function renderSiteOptions(sites: ReadonlyArray<SiteOption>, selected?: string |
 }
 
 function renderSiteSelector(sites: ReadonlyArray<SiteOption>, selectedSiteId?: string | null): string {
+  const site = sites.find(s => s.id === selectedSiteId);
   return `<div class="toolbar">
   <div class="toolbar-filters">
     <label for="filter-site" class="form-label">Site</label>
-    <select id="filter-site" name="site_id" class="form-select" data-filter="site" required aria-required="true">
+    <select id="filter-site" name="site_id" class="form-select" data-filter="site" required aria-required="true" data-personal-list title="${escapeHtml(site?.name ?? site?.id ?? "Select a site")}">
       ${renderSiteOptions(sites, selectedSiteId)}
     </select>
-    <small id="filter-site-hint" class="form-hint">Settings are scoped to the chosen site.</small>
+    <small id="filter-site-hint" class="form-hint">Only this site changes.</small>
   </div>
   <div class="form-group" role="group" aria-labelledby="clear-site-cache-label">
     <span id="clear-site-cache-label" class="form-label">Public page cache</span>
@@ -206,11 +209,18 @@ function renderSiteSelector(sites: ReadonlyArray<SiteOption>, selectedSiteId?: s
 </div>`;
 }
 
+// Keep qualifiers and dimensions visible alongside the field name.
+function fieldName(label: string): string {
+  return escapeHtml(label)
+    .replace(/^Ad Manager /, '<span class="field-detail">Ad Manager</span> ')
+    .replace(/ (\([^)]+\)|on public pages|for logged-in users)$/, ' <span class="field-detail">$1</span>');
+}
+
 function renderTextField(key: string, label: string, value: string, hint?: string): string {
   const safeKey = escapeHtml(key);
   const hintHtml = hint ? `<small class="form-hint">${escapeHtml(hint)}</small>` : "";
   return `<div class="form-group" data-setting-key="${safeKey}">
-    <label for="setting-${safeKey}" class="form-label">${escapeHtml(label)}</label>
+    <label for="setting-${safeKey}" class="form-label">${fieldName(label)}</label>
     <input id="setting-${safeKey}" name="${safeKey}" type="text" class="form-input" data-field="setting_value" data-key="${safeKey}" value="${escapeHtml(value)}" />
     ${hintHtml}
   </div>`;
@@ -273,7 +283,7 @@ function renderAudienceField(values: SettingsValueMap): string {
   return `<div class="form-group" data-setting-key="audience">
     <label for="setting-audience" class="form-label">Audience</label>
     <input id="setting-audience" name="audience" type="text" class="form-input" data-field="setting_value" data-key="audience" maxlength="200" value="${escapeHtml(value)}"${placeholder} />
-    <small class="form-hint">Who this site writes for. Every AI text for this site uses it.</small>
+    <small class="form-hint">AI writes for these readers.</small>
     ${renderPlaceholderError("audience")}
   </div>`;
 }
@@ -313,19 +323,19 @@ function renderSiteInformationCard(values: SettingsValueMap): string {
         "site_description",
         "Site Description",
         settingValue(values, "site_description"),
-        "Used for SEO and social sharing. Best length: 120–160 characters.",
+        "Aim for 120–160 characters for search and sharing.",
       ) +
       renderTextField(
         "contact_email",
         "Contact Email",
         settingValue(values, "contact_email"),
-        "Shown on the public contact surface.",
+        "Shown on the contact page.",
       ) +
       renderTextField(
         "privacy_email",
         "Privacy Email",
         settingValue(values, "privacy_email"),
-        "Used in privacy/legal pages.",
+        "Shown on privacy and legal pages.",
       ),
   );
 }
@@ -338,7 +348,7 @@ function renderDisplayCard(values: SettingsValueMap): string {
     `<div class="form-group" data-setting-key="items_per_page">
       <label for="setting-items_per_page" class="form-label">Items per page</label>
       <input id="setting-items_per_page" name="items_per_page" type="number" min="1" max="100" step="1" class="form-input" data-field="setting_value" data-key="items_per_page" value="${escapeHtml(value)}" placeholder="10" />
-      <small class="form-hint">Number of articles shown per page on listing and category pages.</small>
+      <small class="form-hint">Applies to article lists and categories.</small>
     </div>`,
   );
 }
@@ -359,7 +369,7 @@ function renderSocialLinksCard(values: SettingsValueMap): string {
   const fields = SOCIAL_LINK_FIELDS.map(function (f: SocialLinkField): string {
     return renderSocialLinkField(f, values);
   }).join("");
-  const hint = `<p class="form-hint">Add your social profile URLs; non-empty links render in the public site footer.</p>`;
+  const hint = `<p class="form-hint">These links appear in the footer.</p>`;
   return renderCard("Social Links", hint + fields);
 }
 
@@ -375,7 +385,7 @@ function renderEntityProfilesCard(values: SettingsValueMap): string {
       "Official profile links",
       settingValue(values, "org_same_as"),
       5,
-      "One official URL per line: Wikipedia, Wikidata, LinkedIn, Crunchbase, verified socials. Use only real, verified links — a wrong link hurts more than none.",
+      "Enter one verified profile link per line.",
     ),
   );
 }
@@ -410,16 +420,17 @@ function renderSiteLogoCard(values: SettingsValueMap): string {
     ? `<img src="${escapeHtml(previewUrl)}" alt="Current logo" />`
     : "";
   const isAiLogo = AI_SETUP_LOGO_PATH.test(previewUrl);
-  const aiNote = `<small id="logo-ai-note" class="form-help"${isAiLogo ? "" : " hidden"}>This logo was made by AI at site setup. Public pages show the site's badge until you upload a logo.</small>`;
+  const aiNote = `<small id="logo-ai-note" class="form-help"${isAiLogo ? "" : " hidden"}>Visitors see the badge until you upload a logo.</small>`;
   // T15: file upload (logoFileInput -> POST /admin/media -> site_logo_url).
   const fileUpload = `<div class="form-group" data-setting-key="site_logo_url">
     <label class="form-label" for="logoFileInput">Upload logo</label>
     <input id="logoFileInput" type="file" accept="image/*" class="form-input" />
+    <label class="btn btn-secondary" for="logoFileInput">Choose image</label>
     <input type="hidden" id="setting-site_logo_url" name="site_logo_url" data-field="setting_value" data-key="site_logo_url" value="${escapeHtml(logoUrl)}" />
     <p id="logo-upload-status" class="form-status" role="status" aria-live="polite"></p>
     <div id="logo-upload-preview" class="site-logo-preview" aria-hidden="false">${previewImg}</div>
     ${aiNote}
-    <small class="form-hint">Upload a logo image; it is stored in the media library and applied to this site.</small>
+    <small class="form-hint">Uploads go to the media library.</small>
   </div>`;
   // T24: operator-directed AI logo panel. The operator describes the logo and
   // picks a style + color scheme; "Generate with AI" POSTs a LogoRequest
@@ -429,7 +440,7 @@ function renderSiteLogoCard(values: SettingsValueMap): string {
     return `<option value="${escapeHtml(pair[0])}">${escapeHtml(pair[1])}</option>`;
   }).join("");
   const aiPanel = `<div class="ai-logo-panel" data-panel="ai-logo">
-    <p class="form-hint">Describe the logo and pick a style and colors; AI generates a mark, saves it to the media library, and applies it to the selected site.</p>
+    <p class="form-hint">The new logo replaces the current one.</p>
     <div class="form-group" data-setting-key="ai_logo_prompt">
       <label class="form-label" for="ai-logo-prompt">Describe the logo</label>
       <textarea id="ai-logo-prompt" class="form-textarea" rows="3" placeholder="e.g. a minimalist mountain peak inside a circle"></textarea>
@@ -466,8 +477,8 @@ function renderSiteLogoCard(values: SettingsValueMap): string {
 // same teal badge + glyph the public header uses).
 // Code-owned copy (no operator input), so it is emitted as-is.
 const FAVICON_HELP =
-  "The small picture in the browser tab and on phone home screens. Use a square picture, at least 180 × 180 (512 × 512 is best). With none, the site's badge is used.";
-const FAVICON_SQUARE_NOTE = "Square pictures look best: this one will be fitted inside a square.";
+  "Use a square image, at least 180 × 180 pixels.";
+const FAVICON_SQUARE_NOTE = "This image will fit inside a square.";
 
 function renderTabIconCard(values: SettingsValueMap): string {
   const faviconId = settingValue(values, "favicon_media_id");
@@ -487,6 +498,7 @@ function renderTabIconCard(values: SettingsValueMap): string {
       <div id="favicon-preview" class="favicon-preview">${img}${badge}</div>
       <div class="favicon-controls">
         <input id="faviconFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="form-input" />
+        <label class="btn btn-secondary" for="faviconFileInput">Choose image</label>
         <button type="button" id="favicon-remove" class="btn btn-secondary btn-sm"${faviconUrl !== null ? "" : " hidden"}>Remove</button>
       </div>
     </div>
@@ -506,7 +518,7 @@ function renderAdsTxtCard(values: SettingsValueMap): string {
       "ads.txt Content",
       settingValue(values, "ads_txt_content"),
       8,
-      "Authorizes ad exchanges to sell your ad inventory. One entry per line: domain, publisher-id, relationship, certification-id.",
+      "Enter one authorized seller per line.",
       true,
     ),
   );
@@ -533,7 +545,7 @@ function renderAdCheckbox(
   return `<div class="form-group" data-setting-key="${safeKey}">
       <label class="form-check">
         <input type="checkbox" id="setting-${safeKey}" name="${safeKey}" data-field="setting_checkbox" data-key="${safeKey}"${checked} />
-        <span>${escapeHtml(label)}</span>
+        <span>${fieldName(label)}</span>
       </label>
       ${hintHtml}
     </div>`;
@@ -596,7 +608,7 @@ function renderAdConfigCard(values: SettingsValueMap): string {
       "Ad Network Provider",
       AD_PROVIDER_OPTIONS,
       providerValue,
-      "AdSense needs a publisher ID; Google Ad Manager needs a network code. Ads render only when the selected provider is configured.",
+      "Add the publisher ID or network code below.",
     ) +
     renderAdSelect(
       "ads_load_timing",
@@ -608,92 +620,92 @@ function renderAdConfigCard(values: SettingsValueMap): string {
       "adsense_publisher_id",
       "AdSense Publisher ID",
       settingValue(values, "adsense_publisher_id"),
-      'Your Google AdSense publisher ID (starts with "ca-pub-").',
+      'Starts with "ca-pub-".',
     ) +
     renderTextField(
       "ad_unit_leaderboard",
       "Leaderboard Unit ID (970×90)",
       settingValue(values, "ad_unit_leaderboard"),
-      "Home header leaderboard slot. Leave blank for auto-ads.",
+      "Leave blank for automatic header ads.",
     ) +
     renderTextField(
       "ad_unit_in_feed",
       "In-Feed Unit ID (728×90)",
       settingValue(values, "ad_unit_in_feed"),
-      "Home in-feed slot. Leave blank for auto-ads.",
+      "Leave blank for automatic feed ads.",
     ) +
     renderTextField(
       "ad_unit_rect",
       "Rectangle Unit ID (300×250)",
       settingValue(values, "ad_unit_rect"),
-      "Article sidebar / in-content rectangle slot. Leave blank for auto-ads.",
+      "Leave blank for automatic article ads.",
     ) +
     renderTextField(
       "gam_network_code",
       "Ad Manager Network Code",
       settingValue(values, "gam_network_code"),
-      "Google Ad Manager network code (the number in /NETWORK_CODE/unit). Used when the provider is Google Ad Manager.",
+      "Use the number before the unit name.",
     ) +
     renderTextField(
       "gam_unit_leaderboard",
       "Ad Manager Leaderboard Unit (970x90)",
       settingValue(values, "gam_unit_leaderboard"),
-      "GAM ad-unit name, or a full /NETWORK/unit path, for the home leaderboard.",
+      "Enter the home header unit name or full path.",
     ) +
     renderTextField(
       "gam_unit_in_feed",
       "Ad Manager In-Feed Unit (728x90)",
       settingValue(values, "gam_unit_in_feed"),
-      "GAM ad-unit for the home in-feed slot.",
+      "Shown in the home feed.",
     ) +
     renderTextField(
       "gam_unit_rect",
       "Ad Manager Rectangle Unit (300x250)",
       settingValue(values, "gam_unit_rect"),
-      "GAM ad-unit for the article SIDEBAR rectangle.",
+      "Shown in the article sidebar.",
     ) +
     renderTextField(
       "gam_unit_in_content",
       "Ad Manager In-Content Unit (300x250)",
       settingValue(values, "gam_unit_in_content"),
-      "GAM ad-unit for the in-article-body rectangle. MUST be a DIFFERENT unit than the sidebar rectangle - GAM cannot serve the same ad unit twice on one page. Leave blank to disable the in-article-body ad.",
+      "Use a different unit from the sidebar or leave blank.",
     ) +
     renderAdCheckbox(
       "ad_sticky_enabled",
       "Sticky anchor ad (bottom of screen)",
       settingValue(values, "ad_sticky_enabled"),
-      "Shows a dismissible bottom-anchored ad (Google Ad Manager only).",
+      "Only available with Google Ad Manager.",
     ) +
     renderTextField(
       "gam_unit_anchor",
       "Sticky / Anchor Unit",
       settingValue(values, "gam_unit_anchor"),
-      "GAM ad-unit for the sticky anchor (required when Sticky anchor ad is enabled).",
+      "Required for sticky ads.",
     ) +
     renderTextField(
       "ad_refresh_seconds",
       "Ad Refresh Rate (seconds)",
       settingValue(values, "ad_refresh_seconds"),
-      "Auto-refresh ads every N seconds (Google Ad Manager only; 0 = off, minimum 30).",
+      "Use at least 30 seconds or 0 to stop refreshing.",
     ) +
     renderAdSelect(
       "ad_in_content_position",
       "In-Content Ad Position",
       AD_IN_CONTENT_POSITION_OPTIONS,
       positionValue,
-      "Paragraph the in-content ad is inserted after.",
+      "Ads appear after this paragraph.",
     ) +
     renderAdCheckbox(
       "ad_lazy_load",
       "Lazy-load below-fold ads",
       settingValue(values, "ad_lazy_load"),
-      "Loads ads only when they are about to enter the viewport (improves initial load).",
+      "Load ads as readers approach them.",
     ) +
     renderTextField(
       "ad_lazy_load_margin",
       "Lazy Load Margin",
       settingValue(values, "ad_lazy_load_margin"),
-      'Distance from the viewport to start loading ads, e.g. "200px".',
+      'Start loading this far ahead, e.g. "200px".',
     ) +
     renderAdCheckbox(
       "ad_disable_logged_in",
@@ -705,7 +717,7 @@ function renderAdConfigCard(values: SettingsValueMap): string {
       "Excluded Pages",
       settingValue(values, "ad_excluded_pages"),
       3,
-      "Page paths where ads never show (one per line or comma-separated).",
+      "Separate page paths with commas or line breaks.",
     );
   return renderCard("Ad Configuration", body);
 }
@@ -718,7 +730,7 @@ function renderRobotsTxtCard(values: SettingsValueMap): string {
       "robots.txt Content",
       settingValue(values, "robots_txt_content"),
       8,
-      "Directives for search engine crawlers. Use {{DOMAIN}} as a placeholder for the site domain.",
+      "Use {{DOMAIN}} for the site domain.",
       true,
     ),
   );
@@ -848,7 +860,7 @@ function renderBrandTokensCard(values: SettingsValueMap): string {
   const fonts = BRAND_FONT_FIELDS.map(function (f: BrandFontField): string {
     return renderBrandFontSelect(f, parsed);
   }).join("");
-  const hint = `<p class="form-hint">Pick brand colors and fonts. These override only the brand family on the public site; every other design token stays the theme contract.</p>`;
+  const hint = `<p class="form-hint">These colors and fonts override the site theme.</p>`;
   // Hidden raw field preserves UNKNOWN brand_tokens_json keys for round-trip;
   // the submit script composes the pickers over it (no raw JSON editing).
   const hidden = `<input type="hidden" id="setting-brand_tokens_json" name="brand_tokens_json" data-field="setting_value" data-key="brand_tokens_json" value="${escapeHtml(raw)}" />`;
@@ -882,7 +894,7 @@ function renderNewsletterCard(values: SettingsValueMap): string {
         const fieldId = `newsletter_cfg_${provider}_${f.key}`;
         const value = active && typeof cfg.config[f.key] === "string" ? cfg.config[f.key] : "";
         return `<div class="form-group">
-        <label for="${escapeHtml(fieldId)}" class="form-label">${escapeHtml(f.label)}</label>
+        <label for="${escapeHtml(fieldId)}" class="form-label">${fieldName(f.label)}</label>
         <input id="${escapeHtml(fieldId)}" type="text" class="form-input" data-newsletter-cfg-key="${escapeHtml(f.key)}" placeholder="${escapeHtml(f.placeholder)}" value="${escapeHtml(value)}" />
       </div>`;
       })
@@ -895,12 +907,12 @@ function renderNewsletterCard(values: SettingsValueMap): string {
         <input type="checkbox" id="newsletter_enabled" name="newsletter_enabled" data-field="newsletter_enabled"${checked} />
         <span>Enabled</span>
       </label>
-      <small class="form-hint">Show the newsletter signup on public pages.</small>
+      <small class="form-hint">Show signup on public pages.</small>
     </div>
     <div class="form-group" data-setting-key="newsletter_provider">
       <label for="newsletter_provider" class="form-label">Provider</label>
       <select id="newsletter_provider" name="newsletter_provider" class="form-select" data-field="newsletter_provider">${opts}</select>
-      <small class="form-hint">Email service provider used for newsletter delivery.</small>
+      <small class="form-hint">Sends your newsletter.</small>
     </div>
     ${providerFields}
     <input type="hidden" id="setting-newsletter_settings_json" name="newsletter_settings_json" data-field="setting_value" data-key="newsletter_settings_json" value="${escapeHtml(raw)}" />`;
@@ -915,7 +927,7 @@ function renderCustomHtmlCard(values: SettingsValueMap): string {
       "Custom Head HTML",
       settingValue(values, "custom_head_html"),
       4,
-      "Injected into <head> on public pages (fonts, meta tags).",
+      "Add fonts or metadata to the page head.",
       true,
     ) +
       renderTextareaField(
@@ -923,7 +935,7 @@ function renderCustomHtmlCard(values: SettingsValueMap): string {
         "Custom Footer HTML",
         settingValue(values, "custom_footer_html"),
         4,
-        "Injected before </body> on public pages (scripts, widgets).",
+        "Add widgets before the closing body tag.",
         true,
       ),
   );
@@ -942,7 +954,7 @@ function renderScriptInjectionCard(values: SettingsValueMap): string {
       "Analytics Script",
       settingValue(values, "analytics_script"),
       6,
-      "Analytics loader (e.g. Google Analytics, Plausible). Injected into <head> on every public page.",
+      "Loads analytics on every public page.",
       true,
     ) +
       renderTextareaField(
@@ -950,7 +962,7 @@ function renderScriptInjectionCard(values: SettingsValueMap): string {
         "Ad Header Script",
         settingValue(values, "ad_header_script"),
         6,
-        "Ad-network loader that must live in <head> (e.g. Google AdSense). Injected into <head> on every public page.",
+        "Loads the ad network in each page head.",
         true,
       ),
   );
@@ -968,7 +980,7 @@ function renderConsentCmpCard(values: SettingsValueMap): string {
       "Consent / CMP Script",
       settingValue(values, "consent_head_html"),
       10,
-      "IAB consent tag (e.g. InMobi Choice — TCF + GPP + USP). Injected into <head> BEFORE gpt.js on every public page. Leave as the default unless you are replacing the CMP.",
+      "Change only when replacing your consent provider.",
       true,
     ),
   );
@@ -1057,34 +1069,57 @@ function renderEditor(values: SettingsValueMap, selectedSiteId: string | null | 
 }
 
 const SETTINGS_STYLES = `
-.form-textarea--mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-.ai-logo-panel { margin-top: 12px; padding: 12px; border: 1px solid var(--c-border, #d9dde3); border-radius: 8px; }
-.ai-logo-preview { margin-top: 8px; }
-.ai-logo-preview img { max-height: 60px; max-width: 240px; object-fit: contain; border: 1px solid var(--c-border, #d9dde3); border-radius: 6px; padding: 4px; }
-.site-logo-preview { margin-top: 8px; }
-.site-logo-preview img { max-height: 60px; max-width: 240px; object-fit: contain; border: 1px solid var(--c-border, #d9dde3); border-radius: 6px; padding: 4px; }
-.favicon-field { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.favicon-preview { width: 48px; height: 48px; flex: 0 0 48px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--c-border, #e5e7eb); border-radius: 8px; background: #fff; overflow: hidden; }
-.favicon-preview img { width: 100%; height: 100%; object-fit: contain; }
-.favicon-badge { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: #1ba8c8; color: #fff; }
-.favicon-controls { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; }
-.favicon-controls .form-input { min-width: 0; }
-.form-check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.form-check input { width: auto; }
-.settings-tablist { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--c-border, #e5e7eb); margin-bottom: 24px; }
-.settings-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 16px; font-size: 14px; font-weight: 500; color: var(--c-muted, #6b7280); cursor: pointer; }
-.settings-tab:hover { color: var(--c-text, #111827); }
-.settings-tab.active { color: var(--c-primary, #2563eb); border-bottom-color: var(--c-primary, #2563eb); }
-.brand-token-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.brand-token-field .form-color { width: 56px; height: 36px; padding: 2px; border: 1px solid var(--c-border, #d9dde3); border-radius: 6px; cursor: pointer; background: #fff; }
-@media (max-width: 600px) { .brand-token-grid { grid-template-columns: 1fr; } }
-.form-label-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.form-label-row .form-label { margin-bottom: 0; min-width: 0; }
-.ai-write-btn[disabled] { opacity: 0.6; cursor: not-allowed; }
-.char-counter { font-size: 12px; color: #6b7280; text-align: right; margin-top: 4px; }
-.char-counter.is-over { color: #b45309; font-weight: 600; }
-.form-input.is-invalid, .form-textarea.is-invalid { border-color: #ef4444; }
-.form-input.ai-filled, .form-textarea.ai-filled { border-color: #2563eb; box-shadow: 0 0 0 3px #dbeafe; }
+.admin-content:has(>#site-settings){padding:0;display:grid;grid-template-columns:minmax(0,1fr)}
+#site-settings{
+  & .builder-head{position:sticky;top:0;z-index:1;min-height:45px}
+  & .builder-head h1{flex:none}
+  & .user-email{margin-left:auto;color:var(--a-muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & .mobile-menu-btn svg{width:16px;height:16px}
+  @media(min-width:769px){& .mobile-menu-btn{display:none}}
+  & .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px}
+  & .toolbar-filters{display:block}
+  & .toolbar select{max-width:100%}
+  & .toolbar .form-group{max-width:160px}
+  & .toolbar button{white-space:nowrap}
+  & .settings-tablist{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;background:white;border-bottom:1px solid var(--a-line);padding:8px 12px}
+  & .settings-tab{flex:none;white-space:nowrap}
+  & .settings-tab:not(.active){color:var(--a-muted)}
+  & .settings-tabpanel,& .settings-form>.form-actions,& .settings-form>p{width:min(100%,784px);margin-inline:auto;padding:10px 12px}
+  & .settings-tabpanel,& .card,& .newsletter-provider-fields,& .ai-logo-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+  & .settings-tabpanel{padding-bottom:0}
+  & :is(.card-header,.form-group,.form-status){margin:0}
+  & .card-title{font-size:12.5px}
+  & .form-label,& .form-label-row{margin:0 0 3px}
+  & .form-label-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  & .form-label-row .form-label{margin:0}
+  & :is(.form-input,.form-textarea,.form-select){display:block}
+  & .form-textarea{min-height:40px}
+  & .form-check{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;border-bottom:1px solid #EEF1F6;cursor:pointer;font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
+  & .form-check input{order:1;margin:0 3px}
+  & :is(.field-detail,.form-help,.form-hint,.char-counter){font:400 10.5px/1.45 var(--a-font);color:var(--a-faint)}
+  & :is(small,.char-counter,.form-status){display:block;margin-top:3px}
+  & .form-status{font-size:11.5px;color:var(--a-muted)}
+  & .form-status:empty,& .settings-form>p:empty,& .newsletter-provider-fields:empty{display:none}
+  & .char-counter{text-align:right}
+  & .char-counter.is-over{color:#8A5A00;font-weight:600}
+  & .is-invalid{border-color:#C0392B}
+  & .ai-filled{border-color:var(--a-navy);box-shadow:0 0 0 2px var(--a-tint)}
+  & .settings-form>.form-actions{text-align:right}
+  & .ai-logo-panel{border-top:1px solid var(--a-line);padding-top:9px}
+  & :is(.ai-logo-preview,.site-logo-preview):empty{display:none}
+  & :is(.ai-logo-preview,.site-logo-preview) img{display:block;max-height:60px;max-width:min(240px,100%);object-fit:contain;margin-top:6px}
+  & .favicon-field,& .favicon-controls{display:flex;align-items:center;gap:6px}
+  & .favicon-preview{width:40px;height:40px;display:grid;place-items:center;border:1px solid var(--a-line);border-radius:7px;overflow:hidden}
+  & .favicon-preview img{width:100%;height:100%;object-fit:contain}
+  & .favicon-badge{width:32px;height:32px;display:grid;place-items:center;border-radius:6px;background:var(--a-navy);color:white}
+  & input[type=file]{position:absolute;width:1px;height:1px;clip-path:inset(50%);padding:0;border:0}
+  & input[type=file]+label{display:inline-flex;margin:0;font-size:11.5px;color:var(--a-navy)}
+  & input[type=file]:focus-visible+label{outline:2px solid var(--a-navy);outline-offset:-3px}
+  & #favicon-remove{color:#C0392B}
+  & #logo-ai-note:not([hidden])+.form-hint,& #favicon-square-note:not([hidden])+.form-help{display:none}
+  & .brand-token-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  & .form-color{width:56px;height:30px;padding:2px;border:1px solid #E1E6EE;border-radius:7px;cursor:pointer;background:white}
+}
 `;
 
 // Exported so the inline client behavior (logo upload alignment + the directed
@@ -1601,14 +1636,23 @@ export function settingsPage(
   selectedSiteId: string | null | undefined = null,
   branding: SettingsBranding = {},
 ): string {
-  const content = `${renderSiteSelector(sites, selectedSiteId)}${renderEditor(values, selectedSiteId)}`;
+  const email = branding.userEmail ? escapeHtml(branding.userEmail) : "";
+  const content = `<div id="site-settings" data-builder>
+    <header class="builder-head">
+      ${mobileMenuButton(branding.conversionsUiEnabled)}
+      <h1>Settings</h1>
+      ${email ? `<span class="user-email" title="${email}">${email}</span>` : ""}
+    </header>
+    ${renderSiteSelector(sites, selectedSiteId)}
+    ${renderEditor(values, selectedSiteId)}
+  </div>`;
   return adminLayout({
     title: "Settings",
     activePath: "/admin/settings",
-    userEmail: branding.userEmail,
+    ownTopRow: true,
     conversionsUiEnabled: branding.conversionsUiEnabled,
     content,
-    styles: SETTINGS_STYLES,
+    styles: editorFontFaces + builderStyles + formStyles + SETTINGS_STYLES,
     scripts: SETTINGS_SCRIPT,
   });
 }

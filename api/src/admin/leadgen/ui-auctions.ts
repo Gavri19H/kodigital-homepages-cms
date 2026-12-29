@@ -49,7 +49,7 @@ import {
 import type { Paging } from "./router";
 import { CANONICAL_CARRIER_FIELDS } from "../../public/leadgen/designs/banner-default/styles";
 import { BANNER_DESIGNS } from "../../public/leadgen/designs/registry";
-import { LEADGEN_ELIGIBILITY_REASON_LABELS, TYPED_NUMBER_SOURCE } from "./ui-offers";
+import { CLASSIC_ELIGIBILITY_REASON_LABELS, LEADGEN_ELIGIBILITY_REASON_LABELS, TYPED_NUMBER_SOURCE } from "./ui-offers";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminPages, dynBannerDesigns } from "./dynamic/slots";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
@@ -274,6 +274,7 @@ const AUCTION_LIST_COLUMNS: ReadonlyArray<ListColumn> = [
 ];
 
 const EM_DASH = "—";
+const AUCTION_TYPE_LABELS = { static: "Static", dynamic: "Dynamic" };
 
 function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
   const quoteLabel = a.quote_name ?? EM_DASH;
@@ -297,7 +298,7 @@ function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
   return `<tr data-entity-id="${escapeHtml(a.public_id)}" data-entity-name="${name}">
   <td${builder ? " data-row-name" : ""}>${name}</td>
   <td${builder ? ' data-column="Funnel"' : ""}>${escapeHtml(quoteLabel)}</td>
-  <td>${escapeHtml(a.auction_type)}</td>
+  <td>${escapeHtml(builder ? AUCTION_TYPE_LABELS[a.auction_type] : a.auction_type)}</td>
   <td class="lg-num"${builder ? ' data-column="Offers"' : ""}>${a.participating_count}</td>
   <td${builder ? " data-row-status" : ""}>${statusBadge(a.status)}</td>
   ${analyticsCells}
@@ -333,7 +334,7 @@ function renderAuctionsToolbar(
       ${filters.status === "active_paused" ? "" : `<input type="hidden" name="status" value="${escapeHtml(filters.status)}">`}
       ${renderDateWindowHiddenInputs(dateWindow)}
     </form>
-    ${listFilterBar(currentQuery, "type", "Auction type", filters.type, [["", "All types"], ["static", "Static"], ["dynamic", "Dynamic"]])}
+    ${listFilterBar(currentQuery, "type", "Auction type", filters.type, [["", "All types"], ...Object.entries(AUCTION_TYPE_LABELS)])}
     ${listFilterBar(currentQuery, "status", "Status", filters.status, [["active_paused", "Active and paused"], ["all", "All statuses"], ["active", "Active"], ["paused", "Paused"], ["archived", "Archived"]])}
     ${renderDateWindowControl(dateWindow, currentQuery, true)}
   </div>`;
@@ -2585,7 +2586,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
   // Operator labels for the 8 reason codes; chips are rebuilt on every save
   // (createTextNode only — no HTML injection). Ineligible offers block QUOTE
   // activation, never this auction save.
-  var ELIGIBILITY_REASON_LABELS = ${JSON.stringify(LEADGEN_ELIGIBILITY_REASON_LABELS)};
+  var ELIGIBILITY_REASON_LABELS = ${JSON.stringify(builder ? LEADGEN_ELIGIBILITY_REASON_LABELS : CLASSIC_ELIGIBILITY_REASON_LABELS)};
   function eligibilityLabel(code) { return ELIGIBILITY_REASON_LABELS[code] || String(code || '').replace(/_/g, ' '); }
 
   function clearEligibilityChips() {
