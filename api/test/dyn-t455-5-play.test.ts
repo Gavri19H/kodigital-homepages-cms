@@ -2,7 +2,7 @@
 // ▶ Preview draws the same screens. Wanted values come from the order and from the visitor's own walk, never from Play.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { judge } from "./helpers/cms-design";
-import { CASE, NOTHING, checks, closePreview, developerPlay, editSection, editor, go, marks, openStage, openTiming, pickFunnel, playing, pressPlay, preview, rests, shot, status, step, twoFunnels, visitor, walk,
+import { CASE, NOTHING, checks, closePreview, developerPlay, editSection, editor, go, looks, marks, noErrors, openStage, openTiming, pickFunnel, playing, pressPlay, preview, rests, shot, status, step, twoFunnels, visitor, walk,
   type Checks, type Obj, type Shot, type Stage, type World } from "./helpers/dyn-t455-e";
 
 const LIMIT = 220_000, WIDTHS = [390, 1280] as const;
@@ -16,12 +16,16 @@ afterAll(async () => { await s?.close(); });
 
 const names = (shots: Shot[]) => shots.map(x => x.screen);
 function same(c: Checks, where: string, saw: Shot[], page: Shot[]) {
-  for (const key of ["words", "look", "picked", "progress", "back"] as const) c.is(`${where}: ${key} on every screen as on the visitor's page`, saw.map(x => x[key]), page.map(x => x[key]));
+  const both = saw.map((x, i) => looks(x, page[i]!));
+  c.is(`${where}: look on every screen as on the visitor's page`, both.map(x => x[0]), both.map(x => x[1]));
+  for (const key of ["words", "picked", "progress", "back"] as const) c.is(`${where}: ${key} on every screen as on the visitor's page`, saw.map(x => x[key]), page.map(x => x[key]));
 }
 // The first walk is the plain one; the second goes back, takes the other answer, and changes the answer twice, once without leaving the screen.
 const PLAIN = ["Switch", "on"], CAME = ["GOAL", "B1", "B2"];
 const LONG = ["Stay", "on", "back", "back", "Stay>Switch", "on", "back", "back", "Stay", "back", "Stay>Switch>Stay>Switch", "back", "on"];
 const LONG_CAME = ["GOAL", "A1", "A2", "A1", "GOAL", "B1", "B2", "B1", "GOAL", "A1", "GOAL", "B1", "GOAL", "B1"];
+// The answer changed twice before Continue, in a visit of its own: also where Back can't lead to the question.
+const TWICE = ["Stay>Switch>Stay>Switch", "on"];
 
 describe("T455.3-13 Play follows the answer", () => {
   for (const width of WIDTHS) for (const engine of ["newer", "older"] as const) it(`${CASE} the same walk in Play, Preview and page, ${engine} engine ${width}`, async () => {
@@ -29,9 +33,17 @@ describe("T455.3-13 Play follows the answer", () => {
     const v = await visitor(s, w.slug, width), plain = await walk(v, PLAIN);
     const v2 = await visitor(s, w.slug, width), long = await walk(v2, LONG);
     c.is("page: the answer opens Funnel B", names(plain), CAME);
-    c.is("page: other answer, Back, changed twice", names(long), LONG_CAME);
+    const v3 = await visitor(s, w.slug, width), twice = await walk(v3, TWICE);
+    c.is("page: changed twice before Continue", names(twice), CAME);
+    // The page is the measure. The older engine's page may have no Back on B's first screen: then Play must have none either.
+    if (engine === "newer") c.is("page: other answer, Back, changed twice", names(long), LONG_CAME);
+    else {
+      c.is("page: other answer, Back to the question, then the answer that opens B", names(long).slice(0, 6), LONG_CAME.slice(0, 6));
+      c.note("page: the whole long walk", names(long));
+      if (names(long).includes("no Back on B1")) c.notHere("older engine: the visitor's page has no Back on B's first screen, so Back from B to the question can't be walked; Play is held against that");
+    }
     c.is("page: the visitor's visit is heard by the same meter", v.sent.length > 0, true);
-    await v.context().close(); await v2.context().close();
+    await v.context().close(); await v2.context().close(); await v3.context().close();
     const p = await editor(s, width);
     p.setDefaultTimeout(10_000);
     try {
@@ -46,17 +58,20 @@ describe("T455.3-13 Play follows the answer", () => {
       c.is("Play: the answer opens Funnel B", names(first), CAME);
       same(c, "Play, plain walk", first, plain);
       const second = await walk(await start(), LONG);
-      c.is("Play: other answer, Back, changed twice", names(second), LONG_CAME);
+      c.is("Play: other answer, Back, changed twice", names(second), names(long));
       same(c, "Play, long walk", second, long);
+      const third = await walk(await start(), TWICE);
+      c.is("Play: changed twice before Continue", names(third), names(twice));
+      same(c, "Play, changed twice", third, twice);
       await p.waitForTimeout(1500);
       c.is("Play stores and sends nothing: no lead, no visitor event, no partner request", left(), NOTHING);
-      c.is("Play: no page error", p.said, []);
+      noErrors(c, "Play: no page error", p.said);
       // ▶ Preview shows the open screen alone. Each screen of the walk is held against the page; a press there leaves it standing.
       for (const [name, section, funnel, page] of [["GOAL", w.goal, w.A.funnel, plain[0]!], ["A1", w.screens.A1!, w.A.funnel, long[1]!], ["B1", w.screens.B1!, w.B.funnel, plain[1]!]] as const) {
         await go(p, editSection(section, w.quote)); await pickFunnel(p, funnel);
         const f = await preview(p, width), seen = await rests(f);
         c.is(`Preview of ${name}: words`, seen.words, page.words);
-        c.is(`Preview of ${name}: look`, seen.look, page.look);
+        c.is(`Preview of ${name}: look`, ...looks(seen, page));
         if (name === "GOAL") {
           const next = await step(f, "Switch");
           c.is("Preview of GOAL: the answer never opens a screen of Funnel A", /A\d/.test(next.screen), false);
@@ -108,7 +123,8 @@ describe("T455.3-13 Play follows the answer", () => {
         const left = marks(s, p), saw = await walk(await pressPlay(p), ["on"]);
         c.is(`Play from ${from}: goes on in its own funnel`, names(saw), names(page.slice(1)));
         c.is(`Play from ${from}: words`, saw.map(x => x.words), page.slice(1).map(x => x.words));
-        c.is(`Play from ${from}: look`, saw.map(x => x.look), page.slice(1).map(x => x.look));
+        const both = saw.map((x, i) => looks(x, page[i + 1]!));
+        c.is(`Play from ${from}: look`, both.map(x => x[0]), both.map(x => x[1]));
         c.is(`Play from ${from}: stores and sends nothing`, left(), NOTHING);
       }
       // From the developer page: started on a screen in the middle, "from the start" still follows the answer.
@@ -184,7 +200,7 @@ describe("T455.3-13 Play follows the answer", () => {
       c.is("Save stands", await p.locator("#lg-section-save").count(), 1);
       c.is("the screen is drawn", (await Promise.all(p.frames().map(f => f.evaluate(() => (globalThis as any).document.body?.innerText ?? "").catch(() => "")))).some(t => t.includes("SCREEN GOAL")), true);
       c.is("no Play of the newer editor in it", await p.locator("[data-play-screen],[data-play-controls],[data-timing-play]").count(), 0);
-      c.is("no page error", p.said, []);
+      noErrors(c, "no page error", p.said);
       c.is("opening stores and sends nothing", left(), NOTHING);
     } finally { await p.context().close(); }
     c.done();

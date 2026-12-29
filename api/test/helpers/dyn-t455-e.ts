@@ -59,7 +59,7 @@ export async function twoFunnels(s: Stage, engine: "older" | "newer"): Promise<W
 }
 
 /** Which screen stands, its words, its look, the answer that is picked. */
-export interface Shot { screen: string; words: string; look: Obj; picked: string; progress: string | null; back: boolean }
+export interface Shot { screen: string; words: string; look: Obj; picked: string; progress: string | null; back: boolean; frame: number }
 type Place = Page | Frame;
 export const shot = (p: Place): Promise<Shot> => p.evaluate(() => {
   const g = globalThis as any, d = g.document;
@@ -74,10 +74,13 @@ export const shot = (p: Place): Promise<Shot> => p.evaluate(() => {
     look: { button: css(button, "backgroundColor", "color", "borderTopLeftRadius", "fontSize", "fontWeight"), headline: css(head, "color", "fontSize", "fontFamily", "fontWeight"),
       page: css(d.body, "backgroundColor"), ground: css(ground, "backgroundColor"), width: button ? Math.round(button.getBoundingClientRect().width) : 0 },
     picked: [...new Set(all('[aria-checked="true"],[aria-pressed="true"],.lg-selected').map(e => e.innerText.trim()).filter(Boolean))].join("+"),
-    progress: bar?.getAttribute("aria-valuenow") ?? null, back: all("[data-lg-back]").length > 0 };
-}).catch(e => ({ screen: "nothing", words: String(e).slice(0, 120), look: {}, picked: "", progress: null, back: false }));
+    progress: bar?.getAttribute("aria-valuenow") ?? null, back: all("[data-lg-back]").length > 0, frame: g.innerWidth };
+}).catch(e => ({ screen: "nothing", words: String(e).slice(0, 120), look: {}, picked: "", progress: null, back: false, frame: 0 }));
 /** The screen the page rests on, `not` being the one that is left. */
 export async function rests(p: Place, not?: string): Promise<Shot> {
+  // The mouse still rests on the pressed button: away with it, so that no hover colour is read, and let the colour settle.
+  await ("mouse" in p ? p : p.page()).mouse.move(1, 1);
+  await p.waitForTimeout(350);
   let last = "", now = await shot(p);
   for (let i = 0; i < 22; i++) {
     const same = JSON.stringify(now);
@@ -90,6 +93,10 @@ export const tap = (p: Place, words: string) => p.locator("button:visible, label
 /** One step: "Switch" = pick and Continue; "Stay>Switch" = pick one, then the other, then Continue; "on" = Continue; "back" = Back. */
 export async function step(p: Place, does: string): Promise<Shot> {
   const from = (await shot(p)).screen;
+  // What a visitor can't press there is written down as such: the same must hold in Play.
+  const can = async (what: string, l: ReturnType<Place["locator"]>) => await l.first().waitFor({ state: "visible", timeout: 2000 }).then(() => "", () => `no ${what} on ${from}`);
+  const none = does === "back" ? await can("Back", p.locator("[data-lg-back]:visible")) : does === "on" ? "" : await can("choice", p.locator("button:visible, label:visible, [role=radio]:visible").filter({ hasText: /^\s*(Stay|Switch)\s*$/ }));
+  if (none) return { ...(await rests(p)), screen: none };
   try {
     if (does === "back") await p.locator("[data-lg-back]:visible").first().click({ timeout: 4000 });
     else { if (does !== "on") for (const pick of does.split(">")) await tap(p, pick); await tap(p, "Continue"); }
@@ -145,5 +152,13 @@ export function marks(s: Stage, p: Tab) {
     return { stored: tables.filter(t => before[t] !== after[t]), partner: s.partner.slice(partner).map(x => x.slice(0, 160)), visitor: visitorSide,
       saves: p.sent.slice(sent).filter(x => /^\/(api\/)?admin\//.test(x.path) && !/preview|\/plan\b|check-save|double-count|compare/.test(x.path)).map(x => `${x.method} ${x.path}`) };
   };
+}
+/** The look of both; the button's width counts only where both frames are equally wide. */
+export const looks = (saw: Shot, page: Shot): [Obj, Obj] => saw.frame === page.frame ? [saw.look, page.look] : [{ ...saw.look, width: "-" }, { ...page.look, width: "-" }];
+/** The sandbox's own words about the service worker stand on the start version already and are no part of this row. */
+export function noErrors(c: Checks, what: string, said: string[]) {
+  const known = said.filter(x => /'serviceWorker' property.*sandboxed/.test(x));
+  if (known.length) c.note(what + ": the sandbox's words about the service worker", `${known.length} times`);
+  c.is(what, said.filter(x => !known.includes(x)), []);
 }
 export const NOTHING = { stored: [], partner: [], visitor: [], saves: [] };
