@@ -1,4 +1,2 @@
-looks/s0/diag-5
-dyn-t125-1-canvas|T125.1 row 2
-dyn-t133-4-kept|T133.2 kept
-dyn-t355-2-content|T355.2-11 Content width
+looks/s0/diag-7
+dyn-t41-1-back-to-the-theme
