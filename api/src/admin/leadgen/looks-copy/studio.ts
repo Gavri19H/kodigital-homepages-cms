@@ -911,6 +911,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const active = root.ownerDocument.activeElement;
     if (active?.closest?.("[data-part-start]") || home?.contains(active) && active.matches("input,textarea,select,[contenteditable]")) active.blur();
     leave();
+    // A Wait field that went with its panel was left without a word: the page still counted as being typed in, and the save as unfinished.
+    unsettled();
     if (typing) { event.cancel(merged ? "Finish editing, then save again." : "Different here: a value is still being typed. Leave its field, then press again."); return; }
     const left = live();
     // Once per press: what fails during this press is not asked for again.

@@ -396,7 +396,10 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     value: (_, body) => JSON.parse(body).dyn?.shape?.radius_px,
   };
   const FRAME = /\/funnels\/[^/]+\/frame$/;
-  const brand = (p: Page) => p.locator('[data-insp-control="theme-frame/background/style"] [data-insp-option="Brand"]');
+  // Holding GET /frame reproduced (a)–(d): Brand was visible but disabled under “Loading…” with no style selected.
+  // In (c) the funnel's stored frame_background["place.variant"] and GET both said "brand". Releasing the GET
+  // enabled Brand and set aria-pressed in the same update. Wait for the button to be usable, then check its value.
+  const brand = (p: Page) => p.locator('[data-insp-control="theme-frame/background/style"] [data-insp-option="Brand"]:enabled');
   const showBrand = (p: Page) => until(p, brand(p), () => p.locator("[data-insp-screen=theme-frame]:visible").first().click());
   const save = (t: Tab) => t.page.locator("[data-insp-host-save]:visible");
   let themeBody: Obj | null = null;
