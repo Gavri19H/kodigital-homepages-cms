@@ -642,7 +642,7 @@ ${choiceBarScript}    function shape(group) {
       caption('.studio-maps-job-row:has([data-maps-job=auction]) .lg-check-label', 'Auction targeting');
       var help = entry.querySelector('.studio-maps-job-row:has([data-maps-job=auction]) .form-help');
       if (help && help.firstChild && help.firstChild.nodeType === 3 && help.firstChild.data.indexOf('Turn the ZIP') === 0)
-        help.firstChild.data = 'Target or exclude by state, city or ZIP. ';
+        help.firstChild.data = 'Allow/block by state, city or ZIP. ';
       entry.querySelectorAll('.form-label,option').forEach(function (el) {
         var short = el.textContent === 'Also fill these fields from the resolved address' ? 'Fill address fields' :
           el.textContent === 'Came back from payment without paying' ? 'Returned without paying' : '';

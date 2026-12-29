@@ -48,7 +48,7 @@ async function content(p: Ed, at: Region) {
     return out})()`);
   return (await judge(p as never,at)).filter(f=>f.rule!=="Minimal"||!allowed.includes(f.says));
 }
-async function design(v: Visit, errors:string[], screen:string, prove:boolean) {
+async function design(v: Visit, errors:string[], screen:string, prove:boolean, mark:(phase:string)=>void) {
   const {p,part}=v, width=v.width, picked=part!=="section";
   const tabs=part==="section"?["Content","Timing","Show when"]:PART;
   const at=region(tabs),report=(found:Finding[])=>errors.push(...found.filter(f=>
@@ -65,6 +65,7 @@ async function design(v: Visit, errors:string[], screen:string, prove:boolean) {
   const shown=await p.locator(panel+" [data-insp-tab-btn]:visible").allInnerTexts();
   for(const tab of shown.map(t=>t.trim())){
     const control=p.locator(panel+' [data-insp-tab-btn]').filter({visible:true,hasText:tab}).first();
+    mark(tab+" open");
     await control.click();await toPanel(p);
     const ids=await js<string[]>(p,`(()=>{${PAGE}
       for(const fold of root.querySelectorAll("details"))fold.open=true;
@@ -74,8 +75,11 @@ async function design(v: Visit, errors:string[], screen:string, prove:boolean) {
       report([{rule:"Side panel",says:tab+" has no setting"}]);
     owners.push(...ids);
     await frames(p);
+    mark(tab+" measure open");
     report(await judge(p,{...at,fits:false}));
+    mark(tab+" fill");
     await fullest(p);
+    mark(tab+" measure full");
     // The fixture's prose may be echoed in the outline and editing preview.
     // Keep geometry checks on the entire preview and copy checks on CMS prose.
     report(await judge(p,{...at,fits:false}));
@@ -147,7 +151,12 @@ for(const width of [390,1280]){
         const i=38+parts.indexOf(part),screen=cases[i-1]!.slice("T347-longest-".length);
         row(i,part,"open and fullest design",async v=>{
           const checks=new Checks();
-          await checks.step(screen,()=>design(v,checks.bad,screen,part==="choice"));
+          // Keep the deadline and report where a slow Picture cards run spends it.
+          const start=Date.now(), phases:string[]=[];
+          const mark=(phase:string)=>{ phases.push(phase+"@"+(Date.now()-start)); };
+          const slow=part==="picture-answers" ? setTimeout(()=>process.stderr.write("Picture cards "+width+" ms: "+phases.join(" ")+"\n"),50000) : undefined;
+          try { await checks.step(screen,()=>design(v,checks.bad,screen,part==="choice",mark)); }
+          finally { if(slow)clearTimeout(slow); }
           checks.end();
         });
       }
