@@ -80,6 +80,11 @@ export function sameSize(name: MapRow, exact: MapRow): boolean {
 export const STORY_TEXT_SIZE = { name: "part-story/style/text-size", entry: "part-story", path: "props.dyn.story_settings.text_size",
   role: "picture", keys: ["", shape.phone.suffix, shape.desktop.suffix].map(suffix => "text.size" + suffix), mark: "props.text_size_drawn" };
 
+/** T320.2: where else the exact number of a size can stand. The words of an answer take the text size of their card unless they have their own. */
+export function sizeAbove(exact: MapRow): { role: RoleId; key: LookKey } | undefined {
+  return exact.role === "answer_text" && drawnKeys(exact)[0] === "text.size" ? { role: "answer_card", key: "text.size" } : undefined;
+}
+
 /** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
  *  markup, and a width for the same screens, the key itself included. Empty for every other key. */
 export function replacedBy(key: LookKey): readonly LookKey[] {

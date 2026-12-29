@@ -33,7 +33,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, sameSize, type OldFieldSource, type StoredLooks } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, sameSize, sizeAbove, type OldFieldSource, type StoredLooks } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -600,7 +600,8 @@ export function lookSavePlanner(deps: {
     const original = { old: { [scope]: oldSource(records) }, rows };
     const itemPaths = new Map<string, string[]>();
     // A reset of a value no look holds takes the old choice itself. A key that only makes way for its partner is no reset.
-    const reset = (dest: RoleId, key: LookKey) => "changes" in input && dest === role && input.changes[key] === null
+    const lent = new Set<string>(); // T320.2: a reset given to the card that is its words' own.
+    const reset = (dest: RoleId, key: LookKey) => lent.has(dest + " " + key) || "changes" in input && dest === role && input.changes[key] === null
       && ![key, ...exclusivePartners(key)].some(k => input.changes[k] != null || parseObj(stored[dest])[k] != null);
     for (const [dest, changes] of Object.entries(looks)) {
       // Standalone planners keep their detailed validation errors. Batch inputs have already passed this check.
@@ -662,6 +663,26 @@ export function lookSavePlanner(deps: {
         const option = old ?? Object.values(name.options).find(values => name.look.every(k => held[k] === values[k]));
         for (const k of option ? name.look : []) if (!Object.hasOwn(changes, k) && (old || held[k] === option![k])) changes[k] = null;
       }
+    }
+
+    // T320.2: the words of an answer do not take their card's text size on every part, so a number given to the card is stored
+    // as the words' own, alone. One the card already holds stays as it was drawn until a size is chosen.
+    if (scope === "part") for (const name of rows) for (const exact of rows) {
+      const above = sameSize(name, exact) ? sizeAbove(exact) : undefined;
+      if (!above) continue;
+      const own = [...new Set([name, exact].flatMap(r => [...(r.draws ?? r.look)]))], card = looks[above.role];
+      const held = parseObj(stored[name.role]), older = [name, exact].some(r => holds(records.node, r.binding.path));
+      for (const key of [above.key, above.key + "@desktop"]) {
+        if (!card || !Object.hasOwn(card, key)) continue;
+        const value = card[key] ?? null, wide = key !== above.key;
+        card[key] = null;
+        if (value === null && !Object.hasOwn(held, key) && (wide || !holds(records.node, exact.binding.path))) continue;
+        const words = looks[name.role] ??= {};
+        if (value === null && words[key] === undefined && !Object.hasOwn(held, key)) lent.add(name.role + " " + key);
+        words[key] ??= value;
+        if (value !== null && !wide) for (const k of own) if (k !== key && (older || Object.hasOwn(held, k)) && words[k] == null) words[k] = null;
+      }
+      if (own.some(k => looks[name.role]?.[k] != null) && Object.hasOwn(parseObj(stored[above.role]), above.key)) (looks[above.role] ??= {})[above.key] = null;
     }
 
     const shadows = (from: Records, resets: boolean) => {

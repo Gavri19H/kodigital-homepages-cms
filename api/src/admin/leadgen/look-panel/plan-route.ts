@@ -25,7 +25,7 @@ import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
 import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/precedence";
 import { rowDestinations } from "../../../public/leadgen/look/binding-fields";
-import { rowFor, sameSize, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
+import { rowFor, sameSize, sizeAbove, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { keptPresets, partReadBack } from "../../../public/leadgen/look/write-through";
@@ -258,6 +258,18 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     const key = r.draws?.[0], old = (r.binding?.path ?? "").split(".").reduce<unknown>((v, k) => isObj(v) ? v[k] : undefined, isObj(current) ? current["node"] : undefined);
     if (!key || r.role !== role || r.binding.valueMap?.length || typeof old !== "number" || reply["values"][key] != null || !partRows.some(name => sameSize(name, r))) continue;
     reply["values"][key] = key === "size.height" ? old + "px" : old;
+  }
+  // T320.2: the number typed on an answer's card is stored as its words' own: the card's box shows it.
+  if (scope === "part" && typeof role === "string" && isObj(reply["values"]) && isObj(reply["sources"])) for (const exact of partRows) {
+    const above = sizeAbove(exact);
+    if (above?.role !== role || !partRows.some(name => sameSize(name, exact))) continue;
+    const words = effectiveLook(exact.role, own ?? src), from = lookSources(exact.role, src);
+    for (const key of [above.key, above.key + "@desktop"]) {
+      const source = from[key];
+      if (words[key] == null || !source || (source.level ?? source.from) !== "part") continue;
+      reply["values"][key] = words[key];
+      reply["sources"][key] = source;
+    }
   }
   if (changes !== undefined) {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);

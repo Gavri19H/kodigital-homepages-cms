@@ -40,7 +40,7 @@ import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
 import { clearedByNull } from "../../../public/leadgen/look/write-through";
-import { exclusivePartners, sameSize, rowFor, rowRoles, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
+import { exclusivePartners, sameSize, sizeAbove, rowFor, rowRoles, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -838,6 +838,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function sizeTyped(record, id) {
     return (data.namedSizes || []).some(function (size) {
       if (!record || !setsSize(size, id)) return false;
+      if (size.above && readPath(record, size.path) != null) return false; // The words' own size is drawn over their card's.
       var look = record.look && record.look[size.role];
       return size.fields.some(function (field) { return !!readPath(record, field); }) ||
         !size.marked && !!look && size.keys.some(function (key) { return look[key] != null; });
@@ -1883,8 +1884,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
+    // T320.2: the look rows are read again when this press takes their number out; a press alone tells the Studio nothing.
+    if (session === primary && typeof emitStudioEvent === 'function' && sizeTyped(session.draft ? session.draft.record : session.owner.record, id)) {
+      setTimeout(function () { if (sessions[session.owner.name] === session) emitStudioEvent('change'); }, 0);
+    }
     session.draft = null;
     session.previewError = null;
+    // T320.2: a press on a named size takes the number out, so its box is filled anew.
+    (data.namedSizes || []).forEach(function (size) {
+      if (setsSize(size, id)) Object.keys(session.bindings).forEach(function (control) {
+        if (session.bindings[control].kind !== 'scalar' || size.fields.indexOf(session.bindings[control].path) === -1) return;
+        session.state.touched.delete(control);
+        refreshLocks.push(control);
+      });
+    });
     refreshLocks.forEach(function (control) {
       if (inputSessions[control] === session) showField(control, session, draftRecord(session));
     });
@@ -2923,13 +2936,14 @@ function presetLooks(): Record<string, Record<string, string[]>> {
 }
 
 /** T320.2: each older named size with the looks and older fields of the exact numbers beside it, which a press on the name takes out. */
-function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[]; marked?: true }[] {
+function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[]; marked?: true; above?: true }[] {
   const { mark, ...story } = STORY_TEXT_SIZE;
   return [{ ...story, fields: [mark], marked: true as const }, ...MAP_ROWS.flatMap(name => {
     const exact = MAP_ROWS.filter(row => sameSize(name, row));
     // Where both are one look value, pairs() has them.
-    if (!exact.length || name.kind === "look" && name.look.length === 1) return [];
-    return [{ name: name.control, entry: name.entry, path: name.binding.path, role: name.role,
+    if (!exact.length || name.kind === "look" && name.look.length === 1 && exact.every(row => row.kind !== "look" || row.look[0] === name.look[0])) return [];
+    const above = exact.flatMap(row => sizeAbove(row) ?? []).map(({ role, key }) => ({ name: name.control, entry: name.entry, path: name.binding.path, role, keys: [key], fields: [], above: true as const }));
+    return [...above, { name: name.control, entry: name.entry, path: name.binding.path, role: name.role,
       keys: [...new Set(exact.flatMap(row => [...(row.draws ?? row.look)]))].filter(key => !name.look.includes(key)), fields: exact.map(row => row.binding.path) }];
   })];
 }
