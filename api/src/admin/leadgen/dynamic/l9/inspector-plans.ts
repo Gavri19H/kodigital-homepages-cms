@@ -873,6 +873,11 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
         tr.addEventListener('dragover', function (event) { if (view.dragFrom) event.preventDefault(); });
         tr.addEventListener('drop', function (event) { event.preventDefault(); move(view, view.dragFrom, row.key); view.dragFrom = null; });
         tr.addEventListener('dragend', function () { view.dragFrom = null; });
+        var grip = document.createElement('span');
+        grip.setAttribute('aria-hidden', 'true');
+        grip.style.cursor = 'grab';
+        grip.textContent = '⠿';
+        pick.before(grip);
         pick.title = 'Drag to reorder, or use Alt and an arrow key';
         pick.addEventListener('keydown', function (event) {
           if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;

@@ -722,7 +722,9 @@ const fieldScript = String.raw`
             if (config.keySet) {
               view.picked = option;
               view.press(option);
-              p17KeySet(config.stored[config.options.indexOf(option)], view.offerId);
+              var mode = config.stored[config.options.indexOf(option)];
+              try { sessionStorage.setItem('offer-keys:' + view.offerId, mode); } catch (_) {}
+              p17KeySet(mode, view.offerId);
               return;
             }
             if (config.display) return;
@@ -777,9 +779,10 @@ const fieldScript = String.raw`
         return;
       }
       if (config.keySet) {
-        // The rows open on the offer's saved mode; a pick made on this page stays until the page reloads.
+
         view.offerId = record && record.id;
         var mode = view.picked ? config.stored[config.options.indexOf(view.picked)] : record && record.mode;
+        try { if (!view.picked) mode = sessionStorage.getItem('offer-keys:' + view.offerId) || mode; } catch (_) {}
         var at = config.stored.indexOf(mode);
         view.press(at === -1 ? null : config.options[at]);
         if (at !== -1) p17KeySet(mode, view.offerId);
@@ -897,11 +900,11 @@ const applePayScript = tableHelper + String.raw`
     mount: function (slot) {
       slot.textContent = '';
       var url = ${JSON.stringify(API)} + '/dyn/l10/site-files';
-      var parts = p17Table(['Site', 'Serve on this site', 'File']);
+      var parts = p17Table(['Site', 'Serve file', 'File']);
       var body = parts.body;
       var label = document.createElement('label');
       label.className = 'form-label';
-      label.appendChild(document.createTextNode('File text from Stripe'));
+      label.appendChild(document.createTextNode('Stripe file text'));
       var text = document.createElement('textarea');
       text.className = 'form-textarea';
       text.rows = 4;
@@ -916,20 +919,34 @@ const applePayScript = tableHelper + String.raw`
       save.setAttribute('data-p17-save-file', '');
       var status = document.createElement('p');
       status.setAttribute('role', 'status');
-      var saved = { body: '' };
+      var saved = { body: '', sites: [] };
+      var baseline;
+      var unsure;
+      function snapshot(data) {
+        return JSON.stringify([data.body, data.sites.filter(function (site) { return site.enabled; }).map(function (site) { return site.siteId; }).sort()]);
+      }
+      function dirty() {
+        return baseline && (text.value !== saved.body.replace(/\r\n?/g, '\n') ||
+          Array.from(body.querySelectorAll('input')).some(function (box) { return box.checked !== box.defaultChecked; }));
+      }
+      window.addEventListener('beforeunload', function (event) {
+        if (slot.isConnected && dirty()) { event.preventDefault(); event.returnValue = ''; }
+      });
       function request(method, payload) {
         var init = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
         if (payload) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(payload); }
         if (typeof fetch !== 'function') return Promise.reject(new Error('The file could not be loaded. Try again.'));
         return fetch(url, init).then(function (res) {
           return res.json().catch(function () { return {}; }).then(function (json) {
-            if (!res.ok) throw new Error(typeof json.error === 'string' ? json.error : 'The file could not be saved. Try again.');
+            if (!res.ok) throw { refused: res.status >= 400 && res.status < 500 };
+            if (method === 'GET' && !Array.isArray(json.sites)) throw new Error();
             return json;
           });
         });
       }
       function draw(data) {
-        saved = { body: data.body || '' };
+        saved = data;
+        baseline = snapshot(data);
         text.value = saved.body;
         body.textContent = '';
         (data.sites || []).forEach(function (site) {
@@ -942,7 +959,10 @@ const applePayScript = tableHelper + String.raw`
           box.setAttribute('role', 'switch');
           box.setAttribute('aria-label', 'Serve on ' + name.textContent);
           box.setAttribute('data-p17-site', site.siteId);
-          box.checked = !!site.enabled;
+          box.defaultChecked = box.checked = !!site.enabled;
+          box.addEventListener('click', function (event) {
+            if (text.value !== saved.body.replace(/\r\n?/g, '\n') && !confirm('Apply this unsaved file to the changed selection?')) event.preventDefault();
+          });
           serve.appendChild(box);
           var file = document.createElement('td');
           file.textContent = site.enabled && saved.body ? 'served' : 'not served';
@@ -952,17 +972,57 @@ const applePayScript = tableHelper + String.raw`
       }
       function load() {
         status.setAttribute('role', 'status'); status.textContent = 'Loading…';
-        return request('GET').then(function (data) { draw(data); status.textContent = ''; }, function (e) { status.setAttribute('role', 'alert'); status.textContent = e.message; });
+        return request('GET').then(function (data) { draw(data); status.textContent = ''; }, function (e) { status.setAttribute('role', 'alert'); status.textContent = 'Could not load the file. Try again.'; });
       }
-      function store() {
+      async function store() {
+        if (save.disabled || !baseline) return;
         if (!text.value.trim()) { status.setAttribute('role', 'alert'); status.textContent = 'Paste the file text from Stripe.'; text.focus(); return Promise.resolve(); }
         var ids = Array.prototype.filter.call(body.querySelectorAll('[data-p17-site]'), function (b) { return b.checked; })
           .map(function (b) { return b.getAttribute('data-p17-site'); });
         var value = text.value === saved.body.replace(/\r\n?/g, '\n') ? saved.body : text.value;
         save.disabled = true;
         status.setAttribute('role', 'status'); status.textContent = 'Saving…';
-        return request('PUT', { body: value, site_ids: ids }).then(function () { return load().then(function () { status.setAttribute('role', 'status'); status.textContent = 'Saved'; }); },
-          function (e) { status.setAttribute('role', 'alert'); status.textContent = e.message; }).then(function () { save.disabled = false; });
+        var boxes = Array.from(body.querySelectorAll('input'));
+        boxes.concat(text).forEach(function (box) { box.disabled = true; });
+        var next = JSON.stringify([ids.length ? value : '', ids.sort()]);
+        try {
+          var latest = await request('GET');
+          if (snapshot(latest) === unsure) {
+            baseline = unsure;
+            saved = latest;
+            unsure = null;
+          }
+          if (snapshot(latest) !== baseline) {
+            status.setAttribute('role', 'alert');
+            status.textContent = 'Changed in another window. Copy your change, reload, then save again.';
+            return;
+          }
+          if (next !== baseline) {
+            unsure = next;
+            try {
+              await request('PUT', { body: value, site_ids: ids });
+            } catch (error) {
+              if (error.refused) {
+                unsure = null;
+                status.setAttribute('role', 'alert');
+                status.textContent = 'Not saved. Try again.';
+                return;
+              }
+            }
+            latest = await request('GET');
+            if (snapshot(latest) !== next) throw new Error();
+          }
+          unsure = null;
+          draw(latest);
+          status.textContent = 'Saved';
+        } catch (_) {
+          status.setAttribute('role', 'alert');
+          status.textContent = 'Save not confirmed. Try again.';
+        } finally {
+          boxes.concat(text).forEach(function (box) { box.disabled = false; });
+          save.disabled = false;
+          if (document.activeElement === document.body) save.focus();
+        }
       }
       save.addEventListener('click', store);
       slot.appendChild(parts.table);

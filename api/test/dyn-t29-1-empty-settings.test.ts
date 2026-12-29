@@ -13,16 +13,16 @@ const start = async (setup: Setup) => shop = await openShop(setup);
 afterEach(async () => { await shop?.close(); shop = undefined; });
 afterAll(closeBrowser);
 
-/** Plan A's 'App plan ID' and 'Intro price id (Stripe)' typed and saved, then emptied and saved again, as an operator does. */
+/** Plan A's 'App plan ID' and 'Intro price ID' typed and saved, then emptied and saved again, as an operator does. */
 async function filledThenEmptied(at: Shop) {
   const page = await offerPage(at);
   for (const [plan, intro] of [["100000000000000000000009", "price_fixtureintro"], ["", ""]] as const) {
     await page.allMore();
     await page.type("App plan ID", 0, plan);
-    await page.type("Intro price id (Stripe)", 0, intro);
+    await page.type("Intro price ID", 0, intro);
     expect(await page.save(), "set-up: the offer is saved").toEqual([200]);
     await page.reload(); await page.allMore();
-    expect([await page.field("App plan ID", 0).inputValue(), await page.field("Intro price id (Stripe)", 0).inputValue()], "set-up: after a reload").toEqual([plan, intro]);
+    expect([await page.field("App plan ID", 0).inputValue(), await page.field("Intro price ID", 0).inputValue()], "set-up: after a reload").toEqual([plan, intro]);
   }
   await page.tab.context().close();
 }
@@ -69,7 +69,7 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.1 payment settings left empty", 
     await page.type("Regular price", 1, "9.99");
     await page.field("Period unit", 1).selectOption({ label: "Weeks" });
     await page.type("Billing period", 1, "4");
-    await page.type("Provider price or product ID", 1, "price_fixtureextra");
+    await page.type("Price ID", 1, "price_fixtureextra");
     // T283 displays the route as a choice bar beside the hidden select.
     expect(await page.field("Add-on route", 1).locator('button[aria-pressed="true"]:visible').allInnerTexts()).toEqual(["None"]);
     return page;

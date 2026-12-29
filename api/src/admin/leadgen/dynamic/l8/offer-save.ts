@@ -1,3 +1,4 @@
+import { shortPlanPrice } from "./ui-offer-settings";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 import { SAVE_FETCH } from "../../save-fetch";
 
@@ -17,6 +18,46 @@ export const CLOSED_BOX = String.raw`
 
 // Inside the saved offer's form script. Keep row references from the press, even when
 // a row disappears or a new row takes its place while the PUT is in flight.
+export const planPriceScript = String.raw`
+  var shortPlanPrice = ${shortPlanPrice.toString()};
+  function priceLine(row, product, saved) {
+    var next = product.renews_into && saved.products.find(function (p) { return p.key === product.renews_into; });
+    var text = shortPlanPrice(product, next || undefined, saved.settings.currency.code);
+    var line = row.querySelector(':scope > .form-help') || document.createElement('p');
+    line.className = 'form-help';
+    line.textContent = text;
+    row.querySelector('details').before(line);
+    var full = row.querySelector('[data-l8-plan-rule]');
+    if (full) full.remove();
+  }
+
+
+  function refreshPlanPrices() {
+    var rows = all(form, '[data-l8-product]');
+    var products = rows.map(function (row) {
+      var unit = field(row, 'unit');
+      unit.querySelector('[value=once]').disabled = value(row, 'kind') === 'subscription';
+      var product = readProduct(row);
+      if (product.interval.unit === 'once') product.renews_into = undefined;
+      return product;
+    });
+    var doc = { products: products, settings: { currency: { code: value(form, 'offer_currency') } } };
+    rows.forEach(function (row, i) {
+      if (Number.isFinite(products[i].regular_cents)) priceLine(row, products[i], doc);
+      else row.querySelector(':scope > .form-help')?.remove();
+    });
+  }
+  form.addEventListener('input', function (event) {
+    if (/^(regular|first|count|trial_days|offer_currency)$/.test(event.target.name)) refreshPlanPrices();
+  });
+  form.addEventListener('change', function (event) {
+    if (/^(kind|unit|renews_into)$/.test(event.target.name)) refreshPlanPrices();
+  });
+  all(form, '[data-l8-product]').forEach(function (row) {
+    field(row, 'unit').querySelector('[value=once]').disabled = value(row, 'kind') === 'subscription';
+  });
+`;
+
 export const offerSave = String.raw`
   ${SAVE_FETCH}
   ${REFUSED_BOX}
@@ -54,6 +95,7 @@ export const offerSave = String.raw`
   function dropIssue(target) {
     var note = document.getElementById(target.getAttribute('aria-errormessage'));
     if (note) note.remove();
+    if (target.nextElementSibling?.matches('[data-choice-bar]')) target.nextElementSibling.removeAttribute('aria-invalid');
     target.removeAttribute('aria-invalid');
     target.removeAttribute('aria-errormessage');
   }
@@ -112,26 +154,6 @@ export const offerSave = String.raw`
     if (!messages.length) return refused;
     press.issues = messages;
     return messages[0].message;
-  }
-
-  function priceLine(row, product, saved) {
-    var next = product.renews_into ? saved.products.find(function (p) { return p.key === product.renews_into; })
-      : product.interval.unit === 'once' ? null : product;
-    var first = product.first_cents == null ? product.regular_cents : product.first_cents;
-    var price = saved.settings.currency.code + ' ' + (first / 100).toFixed(2);
-    var text = price + ' once';
-    if (next) {
-      var interval = next.interval;
-      var start = product.trial_days ? 'Trial ' + product.trial_days + ' days' : price + ' today';
-      text = start + ' \u00b7 ' + (next === product ? '' : 'then ') + (next.regular_cents / 100).toFixed(2)
-        + ' / ' + interval.count + ' ' + interval.unit + (interval.count === 1 ? '' : 's');
-    }
-    var line = row.querySelector(':scope > .form-help') || document.createElement('p');
-    line.className = 'form-help';
-    line.textContent = text;
-    row.querySelector('details').before(line);
-    var full = row.querySelector('[data-l8-plan-rule]');
-    if (full) full.remove();
   }
 
   function matchesSent(saved, sent, fields) {

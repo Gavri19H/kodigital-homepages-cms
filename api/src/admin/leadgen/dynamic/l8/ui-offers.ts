@@ -7,7 +7,7 @@ import {
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers, readOfferSnapshot } from "../../../../public/leadgen/dynamic/l8/store";
 import { listOfferFunnels } from "./offers-handlers";
-import { newOfferLookScript, newOfferStyles } from "./offer-look";
+import { offerStyles, offerLookScript, newOfferLookScript, newOfferStyles } from "./offer-look";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { PRICE_BOX_ATTRS } from "../../box-limits";
 import { numberedTag } from "../../record-etag";
@@ -308,8 +308,7 @@ const newOfferLeaveScript = String.raw`
       return [box.name, box.type === 'checkbox' || box.type === 'radio' ? box.checked : box.value, box.validity.badInput];
     }));
   }
-  var opened = null;
-  window.setTimeout(function () { opened = values(); }, 0);
+  var opened = values();
   window.addEventListener('beforeunload', function (event) {
     if (opened !== null && status.textContent !== 'Saved' && values() !== opened) { event.preventDefault(); event.returnValue = ''; }
   });
@@ -328,7 +327,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   const [payment, keys] = await Promise.all([
     renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls, useInspectorV2(c)),
   ]);
-  const page = editor(doc, payment, keys, useInspectorV2(c), tag);
+  const page = (id && useInspectorV2(c) ? offerStyles : "") + editor(doc, payment, keys, useInspectorV2(c), tag);
   // FULL-FN (C-27): a saved offer's page draws the Product offer screen inside its own form (the
   // moved blocks stay in the form its save reads).
   if (id && useInspectorV2(c)) {
@@ -357,67 +356,19 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   name.maxLength = 80;
   name.addEventListener('input', refreshName);
   var app = form.querySelector('[data-insp-control$="/payment/app-api-base-url"]');
-  app.querySelector('.form-label').textContent = 'App address';
-  app.querySelector('input').setAttribute('aria-label','App address');
-  app.querySelector('input').type = 'url';
+  ${offerLookScript}
+  shortWords(app);
   var payment = form.querySelector('[data-insp-tab="Payment"]');
   ['app-api-base-url','buyer-identity','plan-source'].forEach(function (key) {
     payment.prepend(payment.querySelector('[data-insp-control$="/payment/' + key + '"]'));
   });
   var domain = payment.querySelector('[data-insp-group$="/apple-pay-domain-file-per-site"] > summary');
   if (domain) domain.textContent = 'Apple Pay domains';
-  function fold(card) {
-    var heading = card.querySelector('h2');
-    var details = document.createElement('details');
-    details.className = 'builder-more';
-    var summary = document.createElement('summary');
-    summary.textContent = heading.textContent;
-    details.appendChild(summary);
-    heading.hidden = true;
-    while (card.firstChild) details.appendChild(card.firstChild);
-    card.appendChild(details);
-  }
   form.querySelectorAll('[data-l8-settings] > section:not([data-l8-issue-path="settings.wallets"]),[data-l8-issue-path="label_settings"]').forEach(fold);
-  var settings = form.querySelector('[data-l8-issue-path="payment_settings"]');
-  var test = settings.querySelector('[name=test_user_ids]').parentElement;
-  test.querySelector('span').textContent = 'Test user IDs';
-  test.nextElementSibling.textContent = 'PayPro Test only allows listed IDs. No real charges.';
-  settings.querySelector('[name=payment_forecast]').options[0].textContent = 'Offer forecast';
-  var quoteHint = settings.querySelector('[name=variable_quote]').closest('div').querySelector('.form-help');
-  // The other text says that the quote list failed; it stays.
-  if (quoteHint.textContent.startsWith('Choose')) quoteHint.textContent = 'Adds a quote’s answers to the variable pickers.';
-  form.querySelector('[name=use_forecast]').parentElement.lastChild.textContent = 'Use forecast';
-  form.querySelector('[name=timeout_ms]').parentElement.querySelector('span').textContent = 'Longest wait (ms)';
-  fold(settings);
-  form.querySelector('[name=methods_layout][value=choice]').parentElement.lastChild.textContent = 'As a choice';
-  form.querySelector('[data-l8-issue-path="settings.wallets"] .form-help').textContent = 'PayPal requires Stripe support.';
+  fold(form.querySelector('[data-l8-issue-path="payment_settings"]'));
   var prices = form.querySelector('[data-insp-tab="Prices"]');
-  prices.querySelector('[name=from_link]').parentElement.lastChild.textContent = 'Link codes';
-  prices.querySelector('[name=promo_from_link]').parentElement.lastChild.textContent = 'Any promo code';
-  prices.querySelector('[data-l8-codes-help]').textContent = 'Any promo code needs Link codes and Stripe.';
   prices.querySelector('[data-insp-control$="/prices/other-offers-in-the-same-traffic-split"] > .form-label').textContent = 'Same traffic split';
-  function planLabels(scope) {
-    scope.querySelectorAll('[data-l8-product]').forEach(function (row) {
-      var more = row.querySelector('details .l8-grid');
-      // Keep the common fields first in both the visual and keyboard order.
-      ['app_plan_id','provider_ref','unit','count'].forEach(function (key) {
-        more.prepend(more.querySelector('[name="' + key + '"]').parentElement);
-      });
-    });
-    [['provider_ref','Price ID'],['intro_provider_ref','Intro price ID']].forEach(function (pair) {
-      scope.querySelectorAll('[data-l8-product] [name="' + pair[0] + '"]').forEach(function (input) {
-        var label = input.parentElement.querySelector('.form-label');
-        input.setAttribute('aria-label', label.textContent);
-        label.textContent = pair[1];
-      });
-    });
-    scope.querySelectorAll('[data-l8-action="open-id-lists"]').forEach(function (button) {
-      button.textContent = 'Browse IDs';
-    });
-  }
-  planLabels(form);
-  planLabels(document.getElementById('l8-product-template').content);
-  planLabels(document.getElementById('l8-id-lists-template').content);
+
   var prefix = '#l8-pricelists=';
   if (!location.hash.startsWith(prefix)) return;
   var key;

@@ -16,7 +16,7 @@ export const CLOSED_IN_ALL: readonly Fold[] = ["Purchase labels", "Static labels
 /** The ordered caption and what stood there before. */
 export const BEFORE: Record<string, string[]> = {
   "Link codes": ["Codes from the link"], "Any promo code": ["Accept any promotion code from the link"], "As a choice": ["As a choice (first pre-selected)"],
-  "App address": ["App API base URL"], "Test user IDs": ["Test user IDs (PayPro test mode)"], "Intro price ID": ["Intro price id (Stripe)"], "Price ID": ["Provider price or product ID"],
+  "App address": ["App API base URL"], "Test user IDs": ["Test user IDs (PayPro test mode)"], "Intro price ID": ["Intro price ID"], "Price ID": ["Price ID"],
 };
 const told = new WeakMap<Page, Set<string>>();
 /** Says once per page what the ordered page has and this one hasn't. */

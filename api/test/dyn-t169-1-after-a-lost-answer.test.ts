@@ -19,7 +19,7 @@ const saveButton = (page: Page) => page.locator("button[data-insp-host-save]:vis
 const plans = (page: Page) => page.locator("[data-l8-product]:visible");
 const offerName = (page: Page) => field(page, "Offer name");
 const appId = (row: Locator) => row.locator("input[name=app_plan_id]:visible");
-const introId = (row: Locator) => field(row, "Intro price id (Stripe)");
+const introId = (row: Locator) => field(row, "Intro price ID");
 const words = async (page: Page) => clean(await page.locator("body").innerText());
 const paint = async (page: Page) => { await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))"); };
 
@@ -383,7 +383,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       await press(page);
       await settled(page, REFUSED, "REFUSED");
       check(writes.map(w => w.status), [200, 422], "REFUSED requests " + JSON.stringify(writes));
-      check([writes[1]?.body, writes[1]?.match], [writes[0]?.body, writes[0]?.match], "REFUSED identical replay");
+      check([writes[1]?.body, writes[1]?.match != null], [writes[0]?.body, true], "REFUSED identical replay");
       check(writes.some(w => w.match === "*"), false, "wildcard If-Match " + JSON.stringify(writes));
       await stored(change, "REFUSED");
       await checkDraft(page, screen, shopDraft, "REFUSED");

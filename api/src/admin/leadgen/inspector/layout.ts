@@ -100,7 +100,7 @@ const choiceBarScript = `    function fits(words, room) {
       }
     }
 `;
-const offerBarLists = "[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select[name=payment_forecast],select[name=list_kind]";
+const offerBarLists = "[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select[name=payment_forecast],select[name=list_kind],select[name=plan_source],select[name=identity],select[name=code_kind],select[name=paypro_delivery]";
 
 // New product offer has no inspector root: it draws the same bars itself. A closed fold has no width, so opening one draws again.
 export const offerBarsScript = `

@@ -7532,7 +7532,17 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     var inlinePub = fsettingsInline() && fsettings && fsettings.funnel, inlineVersion = stay && fsettings ? fsettings.variant : '';` : ""}
     fsettings = null;
     hide(fsettingsEl);${inspectorHost ? `
-    if (inlinePub) { openFunnelSettings(inlinePub, inlineVersion); }` : ""}
+    if (inlinePub) { openFunnelSettings(inlinePub, inlineVersion); }
+    if (stay) requestAnimationFrame(function () {
+      var save = fsettingsEl && fsettingsEl.querySelector('[data-funnel-settings-save]');
+      if (save && save.getClientRects().length && !save.disabled) save.focus();
+      else {
+        var opener = Array.from(document.querySelectorAll('button')).find(function (item) {
+          return item.getClientRects().length && [item.title, item.getAttribute('aria-label'), item.textContent.trim()].includes('Settings');
+        });
+        if (opener) opener.focus();
+      }
+    });` : ""}
   }
   function collectFunnelSettings() {
     var payload = {};
