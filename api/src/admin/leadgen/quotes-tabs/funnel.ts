@@ -9878,7 +9878,7 @@ function boardPlacementScript(): string {
     if (!openMenuAnchor || !openMenuAnchor.matches('[data-add-section],[data-add-shared-section]')) return;
     var target = funnelOfEl(openMenuAnchor);
     disableBoardControl(openMenuEl.querySelector('[role=menuitem]'),
-      openMenuAnchor.getAttribute('aria-busy') === 'true' || creatingSections.has(target ? target.pub : SHARED_TARGET_KEY));
+      openMenuAnchor.getAttribute('aria-busy') === 'true' || target && creatingSections.has(target.pub));
   }
   function syncRename(col) {
     var pub = col.getAttribute('data-funnel-public-id');
@@ -9963,7 +9963,7 @@ function boardPlacementScript(): string {
     return 'lgs_' + id;
   }
   function sectionNotice(pub, message) {
-    var col = pub === SHARED_TARGET_KEY ? shell.querySelector('[data-shared-col]') : placementColumn({ public_id: pub });
+    var col = placementColumn({ public_id: pub });
     if (!col) return;
     var old = col.querySelector('[data-section-notice]');
     if (old) old.remove();
@@ -9974,10 +9974,11 @@ function boardPlacementScript(): string {
     line.setAttribute('role', 'alert');
     line.textContent = message;
     row.appendChild(line);
-    col.insertBefore(row, col.querySelector('[data-funnel-body],[data-shared-body]'));
+    col.insertBefore(row, col.querySelector('[data-funnel-body]'));
   }
   function createBoardSection(target, body) {
-    var pub = target ? target.pub : SHARED_TARGET_KEY, request = pendingSections.get(pub);
+    if (!target) return req('POST', API + '/sections', body);
+    var pub = target.pub, request = pendingSections.get(pub);
     if (!request) {
       body.public_id = newSectionId();
       request = { id: body.public_id, body: JSON.stringify(body) };
