@@ -847,6 +847,8 @@ ${choiceBarScript}    function shape(group) {
           words.startsWith('· read-only · set on that part') || words.includes('position is set in the Quote Builder');
         var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
           note.textContent.trim().split(/\\s+/).length > 6;
+        // A row locked because its settings could not be read keeps its reason in sight.
+        if (note.matches('[data-insp-unavailable-reason]') && words.includes('could not be loaded')) prose = false;
         note.toggleAttribute('data-studio-explanation', omit || prose);
       });
       entry.querySelectorAll('input[type=checkbox]').forEach(function (input) {

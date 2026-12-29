@@ -628,7 +628,8 @@ export const module = {
           });
         }
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
-          if (!el.closest(names)) protect(el.getBoundingClientRect());
+          // A picture behind the parts leaves the room free.
+          if (!el.closest(names + ',.lg-frame-background,.lg-bg-panel-img')) protect(el.getBoundingClientRect());
         });
         if (grip) protect(grip.getBoundingClientRect());
         alignSelection(blocked);

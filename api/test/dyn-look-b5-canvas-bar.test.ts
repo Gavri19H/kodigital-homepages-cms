@@ -74,7 +74,10 @@ describe("a bar stuck to the bottom, in the editor", () => {
             const scale = available > 0 ? Math.min(1, available / frame.offsetWidth) : 1;
             return Math.ceil(frame.closest("[data-studio-canvas]").parentElement.clientHeight / scale);
           });
-          expect(Math.abs(seen.screen - Math.max(width === 390 ? 844 : 900, pane, seen.end))).toBeLessThanOrEqual(2);
+          // 2ae7a22e5 keeps 9 px free over the page, so the outline of a part right under the page's stuck header stands whole.
+          const above = await editor.page.locator("#lg-studio-canvas-frame").evaluate((frame: any) => parseFloat(frame.contentWindow.getComputedStyle(frame.contentDocument.body).paddingTop));
+          expect([0, 9], "room over the page").toContain(above);
+          expect(Math.abs(seen.screen - above - Math.max(width === 390 ? 844 : 900, pane, seen.end - above))).toBeLessThanOrEqual(2);
         }
       }, 240_000);
     }

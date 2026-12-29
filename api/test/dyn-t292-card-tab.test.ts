@@ -222,7 +222,7 @@ async function lineFaults(l: Lead, which: string, name: string, kind: "ring" | "
   // T266's navy outline can match pixels inside the letters. Recolour just the
   // focused outline to identify its footprint, even over identically coloured text.
   const probe = kind === "ring" && hit?.how.startsWith("outline")
-    ? await painted(l, clip, "[data-t292]:focus-visible { outline-color: #ff00ff !important }")
+    ? await painted(l, clip, "[data-t292]:focus-visible { outline-color: #ff00ff !important; transition: none !important }")
     : undefined;
   const is = (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1 &&
     color(x - x0, y - y0).every((c, i) => Math.abs(c - goal[i]!) <= 12) &&
@@ -238,11 +238,12 @@ async function lineFaults(l: Lead, which: string, name: string, kind: "ring" | "
   side("left", r.box.top, r.box.bottom, (a, d) => [r.box.left + d, a]);
   side("right", r.box.top, r.box.bottom, (a, d) => [r.box.right - 1 - d, a]);
   let letters = 0;
+  if (which === "box3" || which === "btn0") { const tr = await at(l, which).evaluate((e: any) => (globalThis as any).getComputedStyle(e).transition); console.log("ZZ", which, tr, q(clip)); await l.page.screenshot({ clip, path: "/private/tmp/claude-501/s/157177713071/scratchpad/zz-six-" + which + ".png" }); }
   if (kind === "ring") { // the same piece without the ring: dark pixels where the ring lay are letters under it
     await l.page.evaluate("document.activeElement?.blur()");
     await nap(350);
     const bare = await painted(l, clip);
-    for (let y = 0; y < clip.height; y++) for (let x = 0; x < clip.width; x++) if (is(x + x0, y + y0) && light(bare(x, y)) < 140) letters++;
+    for (let y = 0; y < clip.height; y++) for (let x = 0; x < clip.width; x++) if (is(x + x0, y + y0) && light(bare(x, y)) < 140) { letters++; console.log("ZZ letter", which, x, y, q(clip), "bare", q(bare(x, y)), "ring", q(color(x, y)), "probe", q(probe?.(x, y)), "around", q([[-1,0],[1,0],[0,-1],[0,1]].map(([i,j]) => bare(x+i!, y+j!)))); await l.page.screenshot({ clip, path: "/private/tmp/claude-501/s/157177713071/scratchpad/zz-six-bare-" + which + ".png" }); }
     await at(l, which).evaluate((e: any) => e.focus({ preventScroll: true }));
   }
   print(`T292 ${kind === "ring" ? "RING" : "POINTED"} | ${l.width} | ${name} | ${r.mine ? "reached" : "NOT reached"} | ${q(r.lines)} | painted: ${painted4.join("; ") || "all four sides"} | letters under it: ${letters}`);
