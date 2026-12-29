@@ -63,7 +63,7 @@ export function panelNote(el: any, note: PanelNote): any {
 }
 
 /** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false. */
-export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string }): Promise<boolean> {
+export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string; items?: string[] }): Promise<boolean> {
   return new Promise(function (resolve) {
     const dialog = document.createElement("dialog");
     dialog.className = "studio-confirm";
@@ -74,6 +74,12 @@ export function confirmStep(step: { title: string; body: string; confirm: string
     const body = document.createElement("p");
     body.textContent = step.body;
     dialog.appendChild(body);
+    if (step.items && step.items.length) {
+      const list = document.createElement("div");
+      list.className = "studio-confirm-items";
+      list.textContent = step.items.join("\n");
+      dialog.appendChild(list);
+    }
     [false, true].forEach(function (yes) {
       const button = document.createElement("button");
       button.type = "button";

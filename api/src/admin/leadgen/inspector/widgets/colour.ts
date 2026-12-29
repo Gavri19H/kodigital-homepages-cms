@@ -41,8 +41,13 @@ function colourRow(control: CatalogueControl): string {
   const roleLabel = escapeHtml(roleNames[role]);
   const caption = escapeHtml(control.label);
   return `<div class="form-group" data-colour-control="${control.id}" data-colour-role="${role}" data-record-group="${group}" data-record-key="${key}" data-role-label="${roleLabel}">
-    <label class="form-label"><span data-colour-swatch><input type="color" data-colour-picker aria-label="Pick ${caption}" /></span> ${caption}</label>
-    <input type="text" class="form-input" data-colour-code spellcheck="false" aria-label="${caption} colour value" placeholder="Theme default" />
+    <label class="form-label">${caption}</label>
+    <div data-theme-colour-box>
+      <span data-colour-swatch><input type="color" data-colour-picker aria-label="Pick ${caption}" /></span>
+      <input type="text" class="form-input" data-colour-code spellcheck="false" aria-label="${caption} colour value" placeholder="Theme default" />
+      <button type="button" data-code-tools aria-label="Edit ${caption}">⋯</button>
+      <button type="button" data-code-pick aria-haspopup="dialog" aria-label="Pick ${caption}">▾</button>
+    </div>
     <button type="button" data-insp-custom-kept disabled aria-pressed="true" hidden>Custom (kept)</button>
   </div>`;
 }
@@ -115,7 +120,7 @@ function colourHtml(): string {
     [data-colour-picker] { opacity:0; width:100%; height:100%; cursor:pointer; }
     ${COLOUR_TOOLS_STYLE}
   </style>${colourBaseData()}<div data-colour-tabs></div><div data-colour-main>${mainRows.map(colourRow).join("")}
-  <details class="lg-insp-group" data-colour-group${more.open ? " open" : ""}><summary>${escapeHtml(more.label)}</summary>
+  <details class="lg-insp-group" data-colour-group><summary>${escapeHtml(more.label)}</summary>
     ${more.items!.map(colourRow).join("")}
   </details>${colourModeHtml(false)}</div>${colourLinksHtml(true)}`;
 }
@@ -425,6 +430,8 @@ registerInspectorWidget({
     var text = fieldText(row, value);
     var code = row.querySelector('[data-colour-code]');
     if (code !== origin) code.value = text;
+    row.querySelector('[data-code-tools]').onclick = function () { code.focus(); code.select(); };
+    row.querySelector('[data-code-pick]').onclick = function () { row.querySelector('[data-colour-picker]').click(); };
     var custom = value !== undefined && !text;
     code.placeholder = custom ? 'Hex code' : 'Theme default';
     var kept = row.querySelector('[data-insp-custom-kept]');

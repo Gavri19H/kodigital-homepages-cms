@@ -873,6 +873,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
+    if (id === 'part-defaults/buttons/height' && stored === undefined) {
+      var size = readPath(record, 'controls.button_size');
+      value = size === 's' ? 'Small' : size === 'l' ? 'Large' : 'Medium';
+    }
     if ((stored === undefined && unmatchedPreset(record, id)) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
       value = undefined;
       reading.unmatched = true;

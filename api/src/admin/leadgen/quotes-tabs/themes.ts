@@ -706,6 +706,15 @@ export const THEME_LIBRARY_ACTIONS = `
   }
 `;
 
+export const themeLibraryActionsV2 = THEME_LIBRARY_ACTIONS
+  .replace("'button_defaults.text_role': 'Button text'", "'button_defaults.text_role': 'Text colour'")
+  .replace("function describeRemaining(value, path) {", "function describeRemaining(value, path) { if (path === 'version') return;")
+  .replace("labels[path] || path", "labels[path] || path.split('_').join(' ').split('.').join(' ')")
+  .replace(/if \(notes.length && !window.confirm.*return null;/, `if (notes.length) return window.__studio.messages.confirmStep({
+        title: 'Save a copy?', body: 'These settings stay with this funnel.', items: notes.map(function (note) { return note.replace(' stays on the funnel only', ''); }),
+        cancel: 'Cancel', confirm: 'Save copy'
+      }).then(function (yes) { return yes ? createLibraryTheme(Object.assign({}, body, { name: name })) : null; });`);
+
 // `v2`: the full editor. ?inspector=1 keeps its script to the byte.
 const themesTabScript = (v2: boolean) => `
 (function () {
@@ -716,7 +725,7 @@ const themesTabScript = (v2: boolean) => `
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet(v2)}
-  ${v2 ? THEME_LIBRARY_ACTIONS.replace("'button_defaults.text_role': 'Button text'", "'button_defaults.text_role': 'Button text colour'") + themeTurnSnippet() + SAVE_FETCH : THEME_LIBRARY_ACTIONS}
+  ${v2 ? themeLibraryActionsV2 + themeTurnSnippet() + SAVE_FETCH : THEME_LIBRARY_ACTIONS}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
   // Same element funnel.ts's own island reads (id="lg-quote-editor") — found
@@ -1622,7 +1631,8 @@ ${v2 ? "    return refusalText(body) || NOT_SAVED;\n  }\n" : `    var msg = (bod
     return { overlay: overlay, body: body, cancel: cancel };
   }
   // Resolves true (Continue) or false (Cancel / Escape).
-  function askThemeCopy(drops) {
+  function askThemeCopy(drops) {${v2 ? `
+    return window.__studio.messages.confirmStep({ title: 'Save a copy?', body: 'The copy leaves these settings out.', items: drops, cancel: 'Cancel', confirm: 'Save copy' });` : ""}
     return new Promise(function (resolve) {
       if (!themeCopyDialog) { themeCopyDialog = buildThemeCopyDialog(); }
 ${v2 ? `      // At most twelve words: as many names as fit, short ones first; all of them in the title.
@@ -2077,7 +2087,7 @@ function renderThemeSettings(isControl: boolean): string {
     `<div class="lg-set"><span class="form-label">${escapeHtml(label)}</span>${renderRoleStrip(key)}</div>`;
   const colour = (r: (typeof ROLE_META)[number]): string => `<div class="lg-set" data-theme-role="${escapeHtml(r.role)}">
     <span class="form-label" id="lg-colour-${escapeHtml(r.role)}">${escapeHtml(COLOUR_NAMES[r.role]!)}</span>
-    <details class="lg-pick lg-theme-edit"><summary class="lg-pick-box" aria-haspopup="dialog" aria-labelledby="lg-colour-${escapeHtml(r.role)} lg-colour-says-${escapeHtml(r.role)}" title="Used by: ${escapeHtml(r.used_by)}" aria-description="Used by: ${escapeHtml(r.used_by)}"><span class="lg-pick-dot" data-role-swatch aria-hidden="true"></span><span class="lg-pick-says" id="lg-colour-says-${escapeHtml(r.role)}" data-role-source>Base design</span></summary>
+    <details class="lg-pick lg-theme-edit"><summary class="lg-pick-box" aria-haspopup="dialog" aria-labelledby="lg-colour-${escapeHtml(r.role)} lg-colour-says-${escapeHtml(r.role)}" title="Used by: ${escapeHtml(r.used_by)}" aria-description="Used by: ${escapeHtml(r.used_by)}"><span class="lg-pick-dot" data-role-swatch aria-hidden="true"></span><span class="lg-pick-says" id="lg-colour-says-${escapeHtml(r.role)}" data-role-source>Base design</span><button type="button" aria-label="Exact colour" data-exact-colour>⋯</button></summary>
       <div class="lg-pick-menu" role="dialog" aria-label="${escapeHtml(COLOUR_NAMES[r.role]!)}">
         ${renderRoleStrip(`palette.${r.role}`)}
         ${renderHarmonyRow(r.role)}

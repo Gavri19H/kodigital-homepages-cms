@@ -1056,6 +1056,43 @@ export function studioRecordsScript(): string {
   }
   var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
   var inlineSettings = ${jsonForScriptTag(INLINE_THEME_LABELS)};
+  function showInlineRemoval(row, record) {
+    if (!quoteEditor) return;
+    var paths = funnelOwnTheme(row) && record ? Object.keys(inlineSettings).filter(function (path) {
+      return pathValue(record, path.split('.')) != null;
+    }) : [];
+    ['theme-fonts', 'part-defaults'].forEach(function (entry) {
+      var panel = root.querySelector('[data-insp-entry="' + entry + '"]');
+      if (!panel) return;
+      var previous = panel.querySelector('[data-insp-inline-remove]');
+      if (previous) previous.parentNode.removeChild(previous);
+      if (!paths.length) return;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-outline';
+      button.setAttribute('data-insp-inline-remove', '');
+      button.textContent = 'Remove settings';
+      button.addEventListener('click', function () {
+        window.__studio.messages.confirmStep({ title: 'Remove settings?', body: 'This funnel will use the defaults.', cancel: 'Cancel', confirm: 'Remove settings',
+          items: paths.map(function (path) { return inlineSettings[path] + ' (' + String(pathValue(record, path.split('.'))).split('_').join(' ') + ')'; })
+        }).then(function (yes) {
+          if (!yes) return;
+          button.disabled = true;
+          savedThemeRecord.write({}, paths).then(function () {
+            paths.forEach(function (path) { inspector.overtake('theme', path, undefined); });
+            inspector.refreshChanges(true);
+          }, function (error) {
+            button.disabled = false;
+            var note = document.createElement('p');
+            note.setAttribute('role', 'alert');
+            note.textContent = 'Not saved. Try again.';
+            panel.appendChild(note);
+          });
+        });
+      });
+      panel.appendChild(button);
+    });
+  }
   // Every page with a Page frame panel, the Themes page too: a value put back after a refusal is no change any more,
   // yet another one may be stored. Save stays on until the panel has shown what is stored.
   if (inspector.saveOwners) {
@@ -1174,8 +1211,13 @@ export function studioRecordsScript(): string {
       });
     }
     // toast: this funnel's own message settings, all of them; null gives them up for the theme's.
-    function keepToast(toast, button, note) {
-      if (!toast && !window.confirm('Follow the theme again for messages after an answer in this funnel? The look, corners, place and motion set for this funnel are removed.')) return;
+    function keepToast(toast, button, note, confirmed) {
+      if (!toast && !confirmed) {
+        var current = pathValue(ownValues, ['dyn', 'toast']) || {};
+        return window.__studio.messages.confirmStep({ title: 'Follow the theme?', body: 'These message settings will be removed.', cancel: 'Cancel', confirm: 'Follow theme',
+          items: Object.keys(current).map(function (key) { return (key + ' (' + current[key] + ')').split('_').join(' '); })
+        }).then(function (yes) { if (yes) keepToast(null, button, note, true); });
+      }
       button.disabled = true;
       note.setAttribute('role', 'status');
       note.textContent = 'Saving…';
@@ -1419,6 +1461,7 @@ export function studioRecordsScript(): string {
       shared: function (row, paths) { return funnelValues(row, paths) ? Promise.resolve() : askSharedTheme(row); },
       // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
       assigned: function (row, record) {
+        showInlineRemoval(row, record);
         checkEngine(row);
       }
     });
@@ -1433,9 +1476,11 @@ export function studioRecordsScript(): string {
       var items = (reply.body && reply.body.items) || [];
       if (items.length < 2) return;
       var names = items.map(function (item) { return item.funnel_name || item.public_id; });
-      if (!window.confirm('This theme is used by ' + items.length + ' funnels — change it for all?\n\n' + names.join('\n'))) {
-        throw new Error('Not saved. The theme is unchanged.');
-      }
+      return window.__studio.messages.confirmStep({ title: 'Save shared theme?', body: 'These funnels will use the new settings.', items: names, cancel: 'Cancel', confirm: 'Save theme' }).then(function (yes) {
+        if (!yes) {
+          throw new Error('Not saved. The theme is unchanged.');
+        }
+      });
     });
     return sharedAnswer[id].catch(function (error) { delete sharedAnswer[id]; throw error; });
   }

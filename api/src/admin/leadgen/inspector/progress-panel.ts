@@ -367,6 +367,24 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
   }
   function paint() {
     var now = style();
+    var look = entry.querySelector('[data-insp-tab="Look"]');
+    if (look) {
+      var steps = entry.querySelector('[data-insp-control="${STEPS}"] [data-insp-widget-slot]');
+      var view = steps && steps.progressView;
+      function notice(key, words, visible) {
+        var line = look.querySelector('[' + key + ']');
+        if (!line) {
+          line = document.createElement('p');
+          line.setAttribute(key, '');
+          line.setAttribute('role', 'note');
+          line.textContent = words;
+          look.prepend(line);
+        }
+        if (line.hidden === visible) line.hidden = !visible;
+      }
+      notice('data-l6-no-steps', 'No named steps · Default bar “Progress”', now === 'Named steps' && !(view && (view.own || view.steps)));
+      notice('data-numbered-label', 'Numbered steps need labels.', now.indexOf('Numbered') === 0);
+    }
     Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-list]'), function (list) {
       var group = list.nextElementSibling, on = group.querySelector('[data-insp-option="Follow the template"][aria-pressed="true"]') || group.querySelector('[data-insp-option][aria-pressed="true"]'), kept = list.querySelector('[data-kept]');
       // A stored value the list doesn't have is shown, and never changed by itself.

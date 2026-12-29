@@ -1,4 +1,5 @@
-import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
+import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
+import { baseTokenForRole, FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { PLAIN_JSON_SCRIPT } from "../slots";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
@@ -365,7 +366,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
 
   function ruleCell(row, label) {
     var cell = append(row, 'td');
-    var caption = append(cell, 'span', label);
+    var caption = append(cell, 'span', ${v2 ? "label === 'When' ? 'Opens when' : " : ""}label);
     caption.className = 'form-label';
     caption.setAttribute('data-l7-cell-label', '');
     caption.setAttribute('aria-hidden', 'true');
@@ -428,7 +429,55 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     var panelLabel = append(openCell, 'label', 'Panel colour');
     panelLabel.className = 'form-help';
     var panel = picker(panelLabel, 'panel', 'Panel colour', panels, rule.panel || '', 'Colour no longer offered');
+    var palette = ${JSON.stringify(Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, baseTokenForRole(getFunnelDesign(), role)])))};
+    var colourBox = append(panelLabel, 'span');
+    colourBox.setAttribute('data-theme-colour-box', '');
+    var spot = append(colourBox, 'i');
+    spot.setAttribute('data-insp-swatch', '');
+    var more = append(colourBox, 'button', '⋯');
+    more.type = 'button';
+    more.setAttribute('aria-label', 'Panel colour choices');
+    colourBox.appendChild(panel);
+    function paintPanel() { spot.style.backgroundColor = palette[panel.value || 'card_background'] || panel.value; }
+    paintPanel();
+    var menu = append(colourBox, 'span');
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', 'Panel colour');
+    menu.setAttribute('data-colour-menu', '');
+    menu.hidden = true;
+    more.setAttribute('aria-haspopup', 'listbox');
+    function closePanel() { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); }
+    more.addEventListener('click', function (event) {
+      event.preventDefault();
+      if (!menu.hidden) { closePanel(); return; }
+      menu.textContent = '';
+      Array.prototype.forEach.call(panel.options, function (option) {
+        var choice = append(menu, 'button');
+        choice.type = 'button';
+        choice.setAttribute('role', 'option');
+        choice.setAttribute('aria-selected', String(option.selected));
+        var chip = append(choice, 'i');
+        chip.style.cssText = 'display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:6px';
+        chip.style.background = palette[option.value || 'card_background'] || option.value;
+        choice.appendChild(document.createTextNode(option.textContent));
+        choice.onclick = function (ev) {
+          ev.preventDefault();
+          panel.value = option.value;
+          closePanel();
+          panel.dispatchEvent(new Event('change', { bubbles: true }));
+          more.focus({ preventScroll: true });
+        };
+      });
+      menu.hidden = false;
+      more.setAttribute('aria-expanded', 'true');
+      menu.querySelector('button').focus({ preventScroll: true });
+    });
+    colourBox.addEventListener('focusout', function (ev) { if (!colourBox.contains(ev.relatedTarget)) closePanel(); });
+    colourBox.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !menu.hidden) { ev.preventDefault(); closePanel(); more.focus({ preventScroll: true }); }
+    });
     panel.addEventListener('change', function () {
+      paintPanel();
       if (panel.value) rule.panel = panel.value;
       else delete rule.panel;
     });
@@ -526,7 +575,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   }
 
   function showIssues(body) {
-    status.setAttribute('role', 'alert'); status.textContent = body.error || 'Could not save the pop-up rules.';
+    status.setAttribute('role', 'alert'); status.textContent = ${v2 ? "'Not saved. Try again.'" : "body.error || 'Could not save the pop-up rules.'"};
     (body.issues || []).forEach(function (issue) {
       var match = /^rules\[(\d+)\]/.exec(issue.path);
       var row = match && rows.children[Number(match[1])];
@@ -554,7 +603,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
         closeCondition();
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
-      } else return response.json().then(showIssues);
+      } else return response.json().then(showIssues${v2 ? ", function () { showIssues({}); }" : ""});
     }).catch(function () {
       status.setAttribute('role', 'alert'); status.textContent = 'Could not save the pop-up rules. Try again.';
     }).then(function () { save.ariaBusy = 'false'; setBusy(false); });

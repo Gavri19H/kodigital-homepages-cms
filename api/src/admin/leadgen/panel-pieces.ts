@@ -15,6 +15,9 @@ const foldPlaces = [
   "[data-insp-entry*=flow] .lg-insp-group",
   "[data-insp-entry*=offer]:not([data-insp-entry^=part-]) .lg-insp-group",
   "[data-insp-entry*=theme] .lg-insp-group",
+  ".builder-theme>aside>details",
+  ":is(.builder-theme,#lg-quote-editor) [data-insp-entry=part-defaults] details.lg-insp-group",
+  ":is(.builder-theme,#lg-quote-editor) [data-insp-entry^=theme-] details.lg-insp-group",
   "#lg-quote-editor .lg-tpl2-right .lg-el-fold",
   `[data-builder-studio] [data-insp-root] :is([data-insp-entry^=part-],[data-insp-entry=section-settings]) details:not(${notFolds})`,
   "[data-builder-studio] [data-insp-root]>[data-insp-developer]",
@@ -70,6 +73,10 @@ ${fold}>summary:hover{box-shadow:none}
 ${fold}${inRow}{border-top:0}
 ${fold}${inRow}>summary{padding:0;line-height:16px}
 ${fold}.lg-el-fold>div{padding:2px 0}
-${fold}:not(.lg-el-fold,${inRow})[open]>:is(summary+*,[data-first-setting]){margin-top:2px}
+${fold}:not(.lg-el-fold,${inRow})[open]>summary{padding-bottom:0;margin-bottom:0}
+${fold}:not(.lg-el-fold,${inRow})[open]>:is([data-first-setting],.lg-insp-control,[data-colour-control],summary+*:not([hidden])){margin-block:9px 0}
+${fold}:not(.lg-el-fold,${inRow})[open]>:is(.lg-insp-control,[data-colour-control])>.form-label:first-child{margin-top:0}
+${fold}:not(${inRow})[open]>[data-first-setting]>.form-label:first-child{margin-top:0}
+${fold}:not(${inRow})[open] :is(.form-control,.btn,button):not([hidden])+:is(.form-control,.btn):not([hidden],[data-insp-option]){margin-top:6px}
 ${fold}:is([data-after-setting],:not(.lg-insp-group,.lg-el-fold,[data-insp-developer],${inRow},:first-child,summary+*,details:not([open])+*)){margin-top:6px}
 `;

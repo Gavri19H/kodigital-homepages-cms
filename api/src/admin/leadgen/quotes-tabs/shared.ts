@@ -1515,10 +1515,67 @@ export const PICK_SCRIPT = `
       if (NAMES[option.value]) option.textContent = NAMES[option.value];
     });
   });
+  // Keep the frame select as the source of the choices and of the saved value.
+  // The same menu positioning and close handlers serve the rail and Redirect.
+  function redirectMenu(select) {
+    if (select.redirectMenu) return;
+    var pick = document.createElement('details'), box = document.createElement('summary'), menu = document.createElement('div');
+    var host = select.closest('.lg-el-colour');
+    if (!host) return;
+    pick.className = 'lg-pick';
+    box.className = 'lg-pick-box';
+    box.setAttribute('aria-haspopup', 'dialog');
+    menu.className = 'lg-pick-menu';
+    menu.setAttribute('role', 'dialog');
+    menu.setAttribute('aria-label', select.getAttribute('aria-label'));
+    pick.appendChild(box);
+    pick.appendChild(menu);
+    pick.style.flex = '1';
+    pick.style.minWidth = '0';
+    select.hidden = true;
+    select.redirectMenu = pick;
+    host.insertBefore(pick, select);
+    function show() {
+      var option = select.options[select.selectedIndex];
+      var words = option ? option.textContent : 'Theme';
+      if (box.textContent !== words) box.textContent = words;
+      box.setAttribute('aria-label', select.getAttribute('aria-label') + ': ' + words);
+    }
+    function choices() {
+      menu.textContent = '';
+      Array.prototype.forEach.call(select.options, function (option) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'lg-pick-row';
+        button.textContent = option.textContent;
+        button.disabled = option.disabled || select.disabled;
+        button.setAttribute('role', 'menuitemradio');
+        button.setAttribute('aria-checked', String(option.selected));
+        button.onclick = function () {
+          select.value = option.value;
+          show();
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        menu.appendChild(button);
+      });
+    }
+    show();
+    box.addEventListener('click', choices);
+    select.addEventListener('change', show);
+    new MutationObserver(show).observe(select, { childList: true, subtree: true, attributes: true });
+    var spot = host.querySelector('[data-el-spot]');
+    if (spot) new MutationObserver(show).observe(spot, { attributes: true });
+  }
+  function redirectMenus() {
+    Array.prototype.forEach.call(editor.querySelectorAll('[data-insp-control^="tpl/redirect."] select[data-el-colour]'), redirectMenu);
+  }
+  redirectMenus();
+  if (typeof MutationObserver === 'function') new MutationObserver(redirectMenus).observe(editor, { childList: true, subtree: true });
   function opened() { return editor.querySelector('.lg-pick[open]'); }
-  function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus({ preventScroll: window.innerWidth < 900 }); }
-  // Under 900 px a theme colour's menu stands under or above its own box, never over it.
-  function own(pick) { return window.innerWidth < 900 && pick.closest('[data-theme-role]'); }
+  function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus({ preventScroll: true }); }
+  // Only the wide Themes rail has room for a menu beside it.
+  function own(pick) { return window.innerWidth < 900 || !pick.closest('.lg-theme-rail'); }
+  function colourRow(pick) { return pick.closest('.lg-set,.form-group') || pick.parentNode; }
   function below() { return Math.max(8, editor.querySelector('.lg-qtabs').getBoundingClientRect().bottom + 4); }
   // Its whole height, read without touching the height it has: that would throw its own scrolling back.
   function whole(menu) { return menu.scrollHeight + menu.offsetHeight - menu.clientHeight; }
@@ -1550,7 +1607,9 @@ export const PICK_SCRIPT = `
     var box = pick.firstElementChild.getBoundingClientRect(), width = Math.max(box.width, 230), room = window.innerHeight - 8;
     if (own(pick)) {
       menu.style.width = width + 'px';
-      var start = below(), under = Math.max(start, box.bottom + 4), over = Math.min(room, box.top - 4), all = whole(menu);
+      var label = colourRow(pick).querySelector('.form-label');
+      var nameTop = label ? label.getBoundingClientRect().top : box.top;
+      var start = pick.closest('.lg-themes') ? below() : 8, under = Math.max(start, box.bottom + 4), over = Math.min(room, box.top - 4, nameTop - 4), all = whole(menu);
       var down = under + all <= room || (over - all < start && room - under >= over - start);
       menu.style.maxHeight = Math.max(0, down ? room - under : over - start) + 'px';
       menu.style.left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8)) + 'px';
@@ -1588,11 +1647,17 @@ export const PICK_SCRIPT = `
       exact.hidden = false;
     }
     // The name above the box comes into sight with it.
-    if (window.innerWidth >= 900 && pick.closest('.lg-theme-rail')) pick.parentNode.scrollIntoView({ block: 'nearest' });
-    if (own(pick)) reach(pick);
+    if (own(pick) && row) reach(pick);
+    else colourRow(pick).scrollIntoView({ block: 'nearest' });
     place();
   }, true);
   document.addEventListener('click', function (ev) {
+    var more = ev.target.closest('[data-exact-colour]');
+    if (more) {
+      ev.preventDefault();
+      more.closest('details').open = true;
+      return;
+    }
     var pick = opened();
     if (!pick) return;
     if (!pick.contains(ev.target)) close(pick);
