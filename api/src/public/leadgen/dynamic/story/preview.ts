@@ -5,12 +5,14 @@ type Slides = Extract<ShowAsOptions, { mode: "slides" }>;
 
 // Studio's canvas runs without a visitor script. Put the preview pieces inside the slides so
 // Play can hydrate exactly the same direct children and take over their timing and navigation.
-export function storyPreview(times: number[], deck: Slides | undefined, loop: boolean, bars: boolean, looks = false) {
+export function storyPreview(times: number[], deck: Slides | undefined, loop: boolean, bars: boolean, looks = false, classicStudio = false) {
   const total = times.reduce((sum, time) => sum + time, 0);
   const effect = deck?.transition ?? "fade";
   const duration = deck?.transition_s ?? 0.5;
   const delay = deck?.start_s ?? 0;
-  const key = [effect, duration, delay, Number(loop), ...times].join("-");
+  // Equal timing can still mean different grid rows. Classic keeps its original selectors.
+  const rows = classicStudio ? [] : [Number(looks), Number(bars), deck?.nav ?? "dots", Number(deck?.tab_border === "none")];
+  const key = [effect, duration, delay, Number(loop), ...rows, ...times].join("-");
   // Keep the scoped keyframe names short even with fifty independently timed slides.
   let hash = 0;
   for (let i = 0; i < key.length; i++) hash = (Math.imul(hash, 31) + key.charCodeAt(i)) >>> 0;

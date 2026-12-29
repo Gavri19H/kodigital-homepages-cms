@@ -1703,6 +1703,12 @@ function labelledBoxGap(scope: string, partScope: string, look: Looks, design: E
 function carDropdownCss(scope: string, partScope: string, look: Looks, breakpoints: LookBreakpoints, part: { design: EffectiveFunnelDesign } & LookCssOptions & { layoutPart?: boolean }): string {
   const space = (role: "slot" | "answer_list" | "input") =>
     Object.entries(look[role] ?? {}).filter(([key]) => /^place\.(?:above|below)(?:@|$)/.test(key));
+  // A car shown as a list carries the answer width on its dropdown wrapper.
+  const widths = Object.entries(look.answer_list ?? {}).filter(([key]) => /^size\.(?:width|max_width)(?:@|$)/.test(key));
+  const list = widths.length && (part.roles ?? ROLES).find(r => r.id === "answer_list");
+  const widthCss = list ? drawLooks(scope, { answer_list: Object.fromEntries(widths) }, breakpoints, {
+    ...part, roles: [{ ...list, elements: [{ part: "part-car", selector: ".lg-vehicle-dropdown" }] }],
+  }, roleRules) : "";
   const slot = space("slot").map(([key]) => key.split("@")[0]);
   const own = [...space("input"), ...space("answer_list")].filter(([key]) => !slot.includes(key.split("@")[0]));
   const box = { input: Object.fromEntries(own) } as Looks;
@@ -1710,7 +1716,7 @@ function carDropdownCss(scope: string, partScope: string, look: Looks, breakpoin
   // The field's own rules take the card's gap away between the label and the box: it stands there again.
   const { stack, stackMobile } = part.design.spacing;
   const gap = (size: string) => rule([scoped(scope, `${LABEL} + .lg-vehicle-dropdown${partScope}`)], [["margin-top", size]]);
-  return (space("input").length ? rule(field.map(sel => scoped(scope, sel)), [["margin-top", "0"], ["margin-bottom", "0"]]) +
+  return widthCss + (space("input").length ? rule(field.map(sel => scoped(scope, sel)), [["margin-top", "0"], ["margin-bottom", "0"]]) +
     `${gap(stack)}@media (max-width: ${part.design.breakpoints.mobileMax}){${gap(stackMobile)}}` : "") +
     (own.length ? drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part) : "")
       .replaceAll(FIELD_BOXES, ":is(.lg-vehicle-dropdown)");

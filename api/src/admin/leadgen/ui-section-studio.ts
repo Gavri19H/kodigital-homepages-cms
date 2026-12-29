@@ -4160,6 +4160,7 @@ ${timingBar}
   <main class="builder-desk"><div class="studio-canvas-controls"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
   </div>
   <div class="studio-cell-canvas">${canvas}</div>
+  <div class="studio-hidden-parts" data-canvas-hidden hidden></div>
   <span data-toolbar-problems role="status" hidden></span>${tool(play, false, "")}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
@@ -12000,13 +12001,13 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
     if (missing.length === 0) { return; }
     var note = document.createElement('span');
     note.className = 'form-help';
-    note.appendChild(document.createTextNode(onlyAnswers
+    note.appendChild(document.createTextNode(${inspector ? "'Not on the page at the start'" : `onlyAnswers
       ? (missing.length === 1
         ? 'Not on the page at the start \\u2014 a rule shows this question once the visitor answers:'
         : 'Not on the page at the start \\u2014 a rule shows these questions once the visitor answers:')
       : (missing.length === 1
         ? 'Not on the page at the start \\u2014 a rule shows this part once it matches:'
-        : 'Not on the page at the start \\u2014 a rule shows these parts once it matches:')));
+        : 'Not on the page at the start \\u2014 a rule shows these parts once it matches:')`}));
     host.appendChild(note);
     var btn, text;
     for (i = 0; i < missing.length; i++) {
@@ -12022,7 +12023,11 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
         text = '\\u201C' + (text.length > 24 ? text.slice(0, 24) + '\\u2026' : text) + '\\u201D';
       }
       if (text === '') { text = typeLabel(missing[i].type); }
-      btn.appendChild(document.createTextNode(text));
+${inspector ? `      // Reuse the Layers name, including its number when two names match.
+      var layer = document.querySelector('[data-outline-qid="' + CSS.escape(missing[i].question_id) + '"] [data-outline-row=part]');
+      if (layer && layer.textContent) text = layer.textContent;
+      btn.title = text;
+` : ""}      btn.appendChild(document.createTextNode(text));
       btn.addEventListener('click', hiddenPickHandler(missing[i].question_id));
       host.appendChild(btn);
     }

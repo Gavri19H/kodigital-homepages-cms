@@ -188,7 +188,7 @@ KEYS.forEach(({ key, spec: raw }, i) => {
   const group = key;
   const field = LOOK_SHAPE.field_forms?.indexed_markup.find(f => f.role === role && f.key === key);
   const frame = RAW.field_forms.frame_markup[role]?.includes(key);
-  const where = frame ? "funnel" : field?.scope ?? "theme";
+  const where = key === "place.row" ? "part" : frame ? "funnel" : field?.scope ?? "theme";
   if (frame) for (const scope of ["part", "theme"] as const) {
     TABLE.push({ group, name: `${key} rejects ${show(good[0])} in ${scope}`,
       input: one(role, key, good[0]), where: scope, valid: false, path: `${role}.${key}` });
@@ -200,8 +200,9 @@ KEYS.forEach(({ key, spec: raw }, i) => {
   TABLE.push({ group, name: `${key} rejects null`, input: one(role, key, null), where: "funnel", valid: false, path: `${role}.${key}` });
   // A width suffix cannot turn a frame or per-item setting into a free value.
   for (const [suffix, scope] of [["@desktop", "part"], ["@phone", "funnel"]] as const) {
-    TABLE.push({ group, name: `${key}${suffix} ${field || frame ? "rejects" : "accepts"} ${show(good[0])}`,
-      input: one(role, key + suffix, good[0]), where: scope, valid: !field && !frame, path: `${role}.${key}${suffix}` });
+    const refused = !!field || !!frame || (key === "place.row" && scope !== "part");
+    TABLE.push({ group, name: `${key}${suffix} ${refused ? "rejects" : "accepts"} ${show(good[0])}`,
+      input: one(role, key + suffix, good[0]), where: scope, valid: !refused, path: `${role}.${key}${suffix}` });
   }
   TABLE.push({ group, name: `${key}@desktop rejects ${show(bad[0])}`, input: one(role, `${key}@desktop`, bad[0]), where: "part", valid: false, path: `${role}.${key}@desktop` });
   TABLE.push({ group, name: `${key}@phone rejects ${show(bad[0])}`, input: one(role, `${key}@phone`, bad[0]), where: "theme", valid: false, path: `${role}.${key}@phone` });

@@ -371,6 +371,10 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] .studio-cell-canvas{position:relative;flex:none;width:300px;max-width:100%;padding:0;border:6px solid #1d2230;border-radius:22px;overflow:auto;overscroll-behavior:contain;
   height:min(740px,calc(100dvh - 132px));min-height:470px;background:#fff;scrollbar-width:thin;box-shadow:0 10px 26px rgba(10,20,40,.18)}
 [data-builder-studio] .studio-cell-canvas[data-device=desktop]{width:100%;max-width:560px;border-width:4px;border-radius:10px;height:auto;aspect-ratio:1280/900;min-height:0}
+[data-builder-studio] .studio-hidden-parts:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%;flex:none}
+[data-builder-studio] .studio-hidden-parts .form-help{font:600 10.5px/1.45 var(--a-font);color:var(--a-muted);margin:0}
+[data-builder-studio] .studio-hidden-parts button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:white;color:var(--a-navy);border:1px solid #E1E6EE;border-radius:7px;padding:5px 12px;font:600 11.5px/1.45 var(--a-font)}
+[data-builder-studio] .studio-cell-canvas:is(.studio-play-host,:has([data-studio-canvas][hidden]))+.studio-hidden-parts:not([hidden]){display:none}
 [data-builder-studio] .studio-cell-canvas.studio-play-host{overflow:hidden}
 [data-builder-studio] .studio-cell-canvas.studio-play-host>:not(.studio-play-surface){display:none}
 [data-builder-studio] #lg-studio-canvas{padding:0;border:0;position:relative;overflow:clip;max-height:none;background:#fff;border-radius:0}

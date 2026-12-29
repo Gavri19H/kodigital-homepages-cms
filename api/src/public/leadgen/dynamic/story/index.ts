@@ -33,14 +33,14 @@ export function register(): void {
       const props = readStoryProps(node.props);
       return { props, dyn: { show_as: deckOptions(node, props) }, ...partRule(node) };
     },
-    renderServer(node) {
+    renderServer(node, classicStudio) {
       const props = readStoryProps(node.props);
       // config-dto.ts:584–600 replaces the derived dyn bag whenever a part has authored option groups.
       const settings = node.props;
       const hasOptions = settings !== null && typeof settings === "object" && Object.hasOwn(settings, "dyn");
       const options = (settings as { dyn?: { story_settings?: unknown } } | undefined)?.dyn;
       const deck = deckOptions(node, props);
-      return renderStory(props, hasOptions ? deck : undefined, readStorySettings(options?.story_settings), inPlainMediaScope());
+      return renderStory(props, hasOptions ? deck : undefined, readStorySettings(options?.story_settings), inPlainMediaScope(), classicStudio);
     },
   });
   registerDynLibraryTile({

@@ -6361,7 +6361,7 @@ function renderComponentMarkup(
     const checkout = raw.type === "Checkout" ? state?.ctx?.studio_checkout?.(part) : undefined;
     const planRadius = raw.type === "Checkout" && state?.ctx?.picture_branding !== undefined
       ? nodeCornersRadius(raw as LeadgenComponentNode) : undefined;
-    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}${style({ "--lg-plan-radius": planRadius })}>${checkout ?? dynamicPart.renderServer?.(part) ?? ""}</div>`;
+    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}${style({ "--lg-plan-radius": planRadius })}>${checkout ?? dynamicPart.renderServer?.(part, state?.ctx?.classic_studio) ?? ""}</div>`;
   }
   // Unregistered stored types still reach the catalog switch's retired-part fallback.
   const node = raw as LeadgenComponentNode;

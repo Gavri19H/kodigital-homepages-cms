@@ -253,13 +253,14 @@ export function mergeLooks(
     if (values === null) continue;
     set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
   }
+  // Older themes can echo a row choice unchanged. Check only new choices.
+  if (isRecord(set.slot) && isRecord(stored?.slot)) {
+    for (const key of Object.keys(set.slot)) {
+      if (key.split("@")[0] === "place.row" && set.slot[key] === stored.slot[key]) delete set.slot[key];
+    }
+  }
   for (const issue of validateLook(set, where, true)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
-  }
-  // Read from the part itself only, so never drawn from here. One stored before this rule may be sent back unchanged.
-  for (const [key, row] of Object.entries(isRecord(set.slot) ? set.slot : {})) {
-    if (key.split("@")[0] !== "place.row" || (isRecord(stored?.slot) && stored.slot[key] === row)) continue;
-    errors[`looks.slot.${key}`] = "Sharing a row with the next part (place.row) can only be set on a single part, not on a theme or a funnel.";
   }
   const merged: Record<string, unknown> = { ...stored };
   for (const [role, values] of Object.entries(patch)) {

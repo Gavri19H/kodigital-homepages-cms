@@ -230,7 +230,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           const handle = doc.createElement("div");
           handle.setAttribute("data-account-height-handle", "");
           handle.title = "Drag to set the field height";
-          handle.style.cssText = "position:absolute;height:10px;cursor:ns-resize;background:rgba(37,99,235,.35);border-radius:4px;z-index:2147483647";
+          handle.style.cssText = "position:absolute;height:10px;touch-action:none;cursor:ns-resize;background:rgba(37,99,235,.35);border-radius:4px;z-index:2147483647";
           // The canvas can be drawn anew at any time: the box is looked up each time, never kept.
           const place = () => {
             const first = boxesOf(doc)[0];
@@ -251,10 +251,12 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
             down.preventDefault();
             const first = boxesOf(doc)[0];
             if (!first) return;
+            handle.setPointerCapture?.(down.pointerId);
             const startY = down.clientY, startH = first.getBoundingClientRect().height;
-            let px = Math.round(startH);
+            const heightAt = (event: PointerEvent) => Math.max(4, Math.min(600, Math.round((startH + event.clientY - startY) / 4) * 4));
             const move = (event: PointerEvent) => {
-              px = Math.max(4, Math.min(600, Math.round((startH + event.clientY - startY) / 4) * 4));
+              if (event.pointerId !== down.pointerId) return;
+              const px = heightAt(event);
               for (const box of boxesOf(doc)) {
                 box.style.setProperty("min-height", px + "px", "important");
                 box.style.setProperty("height", px + "px", "important");
@@ -263,10 +265,13 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
               place();
             };
             const up = (event: PointerEvent) => {
+              if (event.pointerId !== down.pointerId) return;
               doc.removeEventListener("pointermove", move);
               doc.removeEventListener("pointerup", up);
               handle.remove();
               if (event.clientY === startY) { output.textContent = ""; return; }
+              // A quick drag may end before the next pointermove is delivered.
+              const px = heightAt(event);
               write({ custom_px: px });
               describe({ custom_px: px });
             };

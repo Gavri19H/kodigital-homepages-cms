@@ -2145,6 +2145,12 @@ ${inspectorHost ? `    return res.status === 412 ? '${CHANGED_ELSEWHERE}' : res.
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
+      // Native Undo can empty a number without firing change. Show the value this Save takes.
+      var shownAtPress = shownTheme();
+      Array.prototype.forEach.call(root.querySelectorAll('input[type="number"][data-theme-key]'), function (box) {
+        var value = getPath(shownAtPress, box.getAttribute('data-theme-key'));
+        if (box.value === '' && value != null && !(box.validity && box.validity.badInput)) box.value = String(value);
+      });
       allStored = false; saveRunning = true; savePanels(); sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
       if (themeSaves.takePending && Object.keys(pressedTheme).length) themeSaves.takePending(saveTargetFunnelPublicId());
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.

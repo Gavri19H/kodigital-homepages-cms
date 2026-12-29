@@ -25,7 +25,7 @@ export interface DynComponentDef {
   catalog: { category: string; scope: string; produces: string; tokenSlots: readonly string[] };
   validate(node: Record<string, unknown>): DynIssue[];
   project(node: Record<string, unknown>): Record<string, unknown>;
-  renderServer?(node: Record<string, unknown>): string;
+  renderServer?(node: Record<string, unknown>, classicStudio?: boolean): string;
   packs: string[];
 }
 
