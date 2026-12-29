@@ -3,8 +3,8 @@ import { applyComponentVisibility } from "../../../runtime/render";
 import type { LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { matchShowWhen } from "../../l1/cond";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
-import type { ProgressFlow } from "../../l12/client/progress";
-import { readEnv, readItem, safeStorage, writeEnv, writeItem } from "../../l12/client/store";
+import type { ProgressFlow } from "../../shared/progress";
+import { readEnv, readItem, safeStorage, writeEnv, writeItem } from "../../shared/store";
 import { storedPurchase, type GuardEngine, type Purchase } from "./guards";
 import type { CheckoutProps } from "./plans";
 

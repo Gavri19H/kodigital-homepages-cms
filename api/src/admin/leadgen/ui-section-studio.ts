@@ -6007,7 +6007,8 @@ ${ENGINE_WAY_SCRIPT}
     scheduleCanvasRender();
     var id = selectedQuestionId, ref = id !== null && findRef(id);
     if (id !== null && !ref) selectComponent(null);
-    else if (ref && !inspectorApi.inNestedView() && inspectorApi.select) {
+    else if (ref && !inspectorApi.inNestedView() && inspectorApi.select &&
+      !document.querySelector('[data-insp-entry="part-create-account"]:not([hidden])')) {
       var was = partIndex(before).parts.get(id), is = partIndex(stored).parts.get(id);
       if (was && is && replayJson(was.own) !== replayJson(is.own)) {
         var field = document.activeElement, from = field && field.selectionStart, to = field && field.selectionEnd;
@@ -10435,7 +10436,7 @@ ${inspector ? `  function renderBindBanner() {
       // §6.2: never stomp an in-progress inline edit — re-check after commit.
       if (inlineEditing) { scheduleCanvasRender(); return; }
       renderCanvasNow();
-    }, 300);
+    }, ${inspector ? "document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-account-choice], [data-insp-control] button, [data-look-preset] button') ? 0 : 300" : "300"});
   }${inspector ? studioCanvasDraftFetch(editsButtons, inspector.quoteId ?? 0) : editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}${canvasHandlers(`
   function renderCanvasNow() {
     var region = canvasRegion();
@@ -23782,12 +23783,50 @@ ${inspector ? `          Object.keys(fields).forEach(function (path) {
       }).then(function (res) {
         if (!res || res.resumeSave) { return res; }` : ""}
 ${inspector ? `        var previousStep = undoStack[undoStack.length - 1];
+        // Rebase a height edit on the accepted section. Never replay an older
+        // section over unrelated changes from another window.
+        var movedHeight = false;
+        if (previousStep && !res.ownersPending && state.content && Array.isArray(state.content.components)) {
+          var accepted = JSON.parse(historyState());
+          var before = JSON.parse(previousStep);
+          var previous = partIndex(before.c.components || []).parts;
+          var edited = partIndex(JSON.parse(lastSnapshot).c.components || []).parts;
+          function restoreHeight(parts) {
+            (parts || []).forEach(function (part) {
+              var id = part.question_id, old = previous.get(id), edit = edited.get(id);
+              if (old && edit && part.props && part.props.dyn && part.props.dyn.hidden_typing) {
+                ['look', 'design_overrides'].forEach(function (field) {
+                  var from = old.own[field], to = edit.own[field];
+                  function height(value) {
+                    return field === 'look' ? value && value.input && value.input['size.min_height'] :
+                      value && value.size && value.size.height;
+                  }
+                  if (replayJson(height(from)) === replayJson(height(to)) || replayJson(part[field]) !== replayJson(to)) return;
+                  var group = field === 'look' ? 'input' : 'size';
+                  var leaves = field === 'look' ? ['size.min_height'] : ['height', 'height_shown'];
+                  var holder = part[field] || {}, values = holder[group] || {};
+                  leaves.forEach(function (key) {
+                    if (from && from[group] && Object.prototype.hasOwnProperty.call(from[group], key)) values[key] = from[group][key];
+                    else delete values[key];
+                  });
+                  if (Object.keys(values).length) holder[group] = values; else delete holder[group];
+                  if (Object.keys(holder).length) part[field] = holder; else delete part[field];
+                  movedHeight = true;
+                });
+              }
+              if (part.children) restoreHeight(part.children);
+            });
+          }
+          restoreHeight(accepted.c.components);
+          if (movedHeight) previousStep = JSON.stringify(accepted);
+        }
         if (savedNameBeforePress !== null && savedNameBeforePress !== document.getElementById('lg-section-name').value) {
           var step = JSON.parse(previousStep || historyState());
           step.sectionName = savedNameBeforePress;
           previousStep = JSON.stringify(step);
         }
-` : ""}        historyReset();
+` : ""}        historyReset();${inspector ? `
+        if (movedHeight) { undoStack.push(previousStep); updateHistoryButtons(); }` : ""}
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
         // only reflect the SAVED activity/vertical when explicitly reloaded
         // — harmless-but-superfluous on the redirect branches below (a

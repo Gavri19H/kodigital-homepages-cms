@@ -1,6 +1,6 @@
 import {
   parseSnapshot, storageKeyForAttempt, tupleMatches,
-  type LgBindingTuple, type LgComponentConfig, type LgPersistedSnapshot, type LgSectionConfig,
+  type LgBindingTuple, type LgPersistedSnapshot, type LgSectionConfig,
 } from "../../../runtime/state";
 import { readEnv, writeEnv, type PageStorage } from "./store";
 
@@ -9,11 +9,8 @@ export type ProgressConfig = LgBindingTuple & {
   sections: Pick<LgSectionConfig, "section_public_id" | "components">[];
 };
 
-export type ProgressFlow = {
-  v: 1;
-  remember?: { days: number };
-  links?: ReadonlyArray<{ id: string; section: string; who: "returning" | "anyone" }>;
-};
+import { stripSecretAnswers, type ProgressFlow } from "../../shared/progress";
+export { stripSecretAnswers, type ProgressFlow } from "../../shared/progress";
 
 type SessionStore = PageStorage & Pick<Storage, "length" | "key">;
 type ProgressInput = {
@@ -36,16 +33,6 @@ function newestSessionSnapshot(session: SessionStore, matches: (tuple: LgBinding
     }
   }
   return newest;
-}
-
-export function stripSecretAnswers(config: Pick<ProgressConfig, "sections">, snapshot: { answers: Record<string, unknown> }): void {
-  const visit = ({ internal_field, dyn, children }: LgComponentConfig & { dyn?: Record<string, unknown> }): void => {
-    if (internal_field && dyn && ("hidden_typing" in dyn || dyn.secret === true)) {
-      delete snapshot.answers[internal_field];
-    }
-    children?.forEach(visit);
-  };
-  for (const section of config.sections) section.components.forEach(visit);
 }
 
 function readSavedProgress(local: PageStorage | undefined, config: ProgressConfig, now: number) {

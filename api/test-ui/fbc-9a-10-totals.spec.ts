@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { test } from "./payment-gate";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { l1SettingsUrl } from "./dyn-l1-seed";
 import { L8_API, type SavedOffer } from "./dyn-l8-seed";
 import { assignTheme, goalAnswers, makeSection, seedJourney, textSection } from "./dyn-l9-seed";

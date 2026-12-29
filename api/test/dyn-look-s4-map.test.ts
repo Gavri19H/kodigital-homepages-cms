@@ -22,6 +22,7 @@ import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
 import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";
 import { decideEngine, effectiveLook, lookSaveRequests, planLookSave } from "../src/public/leadgen/look/index";
 import type { LookSaveInput, OldFieldSource, StoredLooks } from "../src/public/leadgen/look/index";
+import { bindingProblems } from "../scripts/dyn-look/binding-evidence";
 import type { MapRow } from "../src/public/leadgen/look/map/index";
 
 const API = fileURLToPath(new URL("..", import.meta.url));
@@ -301,7 +302,12 @@ export function badKeys(rows: Row[], s: Shape): string[] {
 export function projectionProblems(rows: Row[], look: EffectiveLook, s: Shape): string[] {
   const out: string[] = [];
   for (const r of rows.filter(x => x.kind === "look" && x.look_kind === "value")) {
-    if (!r.binding?.path) { out.push(`${r.control}: value row without binding path`); continue; }
+    const row = r as MapRow;
+    if (row.binding?.fields?.length) {
+      out.push(...bindingProblems(row));
+      continue;
+    }
+    if (!r.binding || !r.binding.path) { out.push(`${r.control}: value row without binding path`); continue; }
     if (!heldAt(r.binding)) { out.push(`${r.control}: binding owner ${r.binding.owner} is not look storage`); continue; }
     const keys = r.look ?? [];
     const present = look(r.role!, { old: oldFields(r.binding, sampleOf(specOf(keys[0] ?? "", s))), rows: asMapRows([r]) });

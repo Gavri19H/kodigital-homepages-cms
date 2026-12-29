@@ -1,7 +1,7 @@
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { LinkCodes } from "../../shared/attribution";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
-import { stripSecretAnswers } from "../../l12/client/progress";
+import { stripSecretAnswers } from "../../shared/progress";
 import type { CheckoutProps } from "./plans";
 import type { CheckoutExtra, OfferAnswer } from "./price";
 import { keyedValues } from "./keyed-values";

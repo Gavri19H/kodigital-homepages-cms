@@ -290,6 +290,21 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   // R-i: after the memo, so the cached markup stays the same for every funnel; no stored look = no change.
   const held = lookHeldControls((ctx as InspectorContext & LookHeldContext).storedLookKinds ?? []);
   if (held.size) filled = holdLookControls(filled, held);
+  // Keep unvisited part controls out of the DOM. Apply stored-look guards before
+  // packing so opening a panel cannot restore a control the guard disabled.
+  if (options.served) {
+    let first = true;
+    const deferred: string[] = [];
+    filled = filled.split(/(?=<div data-insp-entry=")/).map(panel => {
+      if (!panel.startsWith('<div data-insp-entry="part-')) return panel;
+      if (first) { first = false; return panel; }
+      const start = panel.indexOf(">") + 1;
+      deferred.push(panel.slice(start, -6));
+      return panel.slice(0, start - 1) + ` data-insp-deferred="${deferred.length - 1}"></div>`;
+    }).join("");
+    if (deferred.length) filled = '<script type="application/json" data-insp-panels>'
+      + jsonForScriptTag(deferred) + '</script>' + filled;
+  }
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
   const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><button type="button" data-insp-live-text aria-description="Open usage and locks"></button>`
     + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy</button> `
@@ -1610,6 +1625,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function populate(entryId, record, target, selecting, navigation) {
     var next = entries[entryId];
+    if (next && next.hasAttribute('data-insp-deferred')) {
+      var source = root.querySelector('[data-insp-panels]');
+      if (!source.panels) source.panels = JSON.parse(source.textContent);
+      var index = next.getAttribute('data-insp-deferred');
+      next.innerHTML = source.panels[index];
+      source.panels[index] = null;
+      next.removeAttribute('data-insp-deferred');
+    }
     var row = target && target.row;
     var name = (target && target.owner) || 'part';
     // A view opened for a registered record owner (the Studio's section settings) edits that

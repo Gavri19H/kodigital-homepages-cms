@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { test } from "./payment-gate";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { PIXEL_WALK, PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
 import type { DynEventEnvelope } from "../src/public/leadgen/dynamic/shared/moments";
 import { goalAnswers, makeSection, plansOnly, seedJourney, textSection } from "./dyn-l9-seed";

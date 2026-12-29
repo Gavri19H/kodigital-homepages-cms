@@ -17,7 +17,7 @@ import { studioCanvasFrameSrcdoc } from "../src/admin/leadgen/ui-section-studio"
 import type { Looks } from "../src/public/leadgen/look/shape";
 import { shellTags } from "../scripts/dyn-guard/normalise";
 import { maskCode } from "../scripts/dyn-look/corpus-hashes";
-import { drawAtBase, drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
+import { approvedSinceBase, drawAtBase, drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 import { drawPlace, setup, teardown, type Check7Harness, type Place } from "./helpers/dyn-look-check7-pages";
 import { renderers } from "./helpers/dyn-look-base";
 import { adminRenderers } from "./helpers/dyn-look-preview";
@@ -25,20 +25,6 @@ import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 
 const hasBrowser = existsSync(chromium.executablePath());
-
-// ponytail: strips the progress-row markers S2 added after BASE under ruling X34 (data only, no visual change);
-// CR-S9-12 asks S2's helper to own this "approved since BASE" list for every session.
-// Also ruling X46 (S2 c08eaf2a, CONTRACT §22): a page that STORES a Poppins 300/800/900 weight (the fixture funnel's
-// theme headline stores 800) loads that on-demand face and its preload, right before the robots tag.
-const X46 = (s: string) => s.replace(new RegExp(`<style>(?:@font-face\\{font-family:'Poppins';font-style:normal;` +
-  `font-weight:(?:300|800|900);[^}]*\\})+</style>(?:<link rel="preload" as="font" type="font/woff2" crossorigin ` +
-  `href="/lg/runtime/lgfonts/poppins-(?:300|800|900)\\.[^"]*\\.woff2">)+(?=<meta name="robots")`, "g"), "");
-// And S2's fix round 2 R-h′ (S2-D7 39c98556; S0 spec gate PASS, tracker 2026-12-18T23:08:46Z; draw-api §7; no §22 X id):
-// on a newer-engine page the canvas and the Preview pane no longer add a second copy of the page's role-colour block
-// right after the dimmed-button rule (BASE drew the same block twice). Only a block already drawn earlier is stripped.
-const RH = (s: string) => s.replace(/(?<=#lg-funnel-root \.lg-btn\[aria-disabled="true"\]\{opacity:\.4\}):root\{--lg-dyn-role-[^}]*\}/g,
-  (block: string, at: number) => s.lastIndexOf(block, at - 1) >= 0 ? "" : block);
-const X34 = (s: string) => RH(X46(s.replace(/ data-lg-(?:progress-(?:label|track|fill)|step-on)(?:="")?(?=[\s>])/g, "")));
 
 // The scope root every rule is pinned under (interface/draw-api.md "scope root").
 const SCOPE = ":is(#lg-funnel-root,.lg-preview)";
@@ -342,8 +328,8 @@ describe("S9 §5 custom styling case 6 · theme looks unset → page bytes ident
     const drawn = { page: current + marked, canvas: current + parts(), preview: current + parts(), play: current + parts() };
     for (const place of PLACES) {
       const base = (place === "play" ? current : historical) + parts();
-      const expected = X34(expectedFrame(place, maskCode(base).text));
-      const actual = (html: string) => X34(maskCode(visitorParts({ ...drawn, [place]: html })[place]).text);
+      const expected = approvedSinceBase(expectedFrame(place, maskCode(base).text));
+      const actual = (html: string) => approvedSinceBase(maskCode(visitorParts({ ...drawn, [place]: html })[place]).text);
       const html = drawn[place];
       expect(actual(html), place).toBe(expected);
       for (const [reason, planted] of [
@@ -382,7 +368,7 @@ describe("S9 §5 custom styling case 6 · theme looks unset → page bytes ident
           const today = place === "canvas" || place === "preview" ? drawn[place].replace(logoHintCss, "") : drawn[place];
           // Play carries the page's built scripts in the document; their letters change with every build. All other scripts stay compared.
           const noCode = (html: string) => place === "play" ? html.replace(/(<script[^>]*>)\s*"use strict";\(\(\)=>\{[\s\S]*?<\/script>/g, "$1built</script>") : html;
-          expect(noCode(X34(maskCode(today).text)), `${engine} ${place} @${width}`).toBe(noCode(X34(await drawBase(fixture, place, width))));
+          expect(noCode(approvedSinceBase(maskCode(today).text)), `${engine} ${place} @${width}`).toBe(noCode(approvedSinceBase(await drawBase(fixture, place, width))));
         }
       }
     }

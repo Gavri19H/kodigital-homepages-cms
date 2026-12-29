@@ -143,6 +143,12 @@ it("separates the size axes and all five timeline fields, including the picture 
       reject(proposal(c, [wrong]), wrong);
     }
   }
+  // Plans use the same height widget as the other parts, outside the action census.
+  for (const entry of ["part-plan-cards", "part-plan-stages"]) {
+    const control = all.find(c => c.control === entry + "/style/more-placement/height");
+    expect(control?.binding).toMatchObject({ kind: "widget", widget: "r6-m04" });
+    if (control) prove(control, [height]);
+  }
   expect([heights, widths, timelines]).toEqual([54, 19, 220]);
   const ui = studio(["part-headline", "part-button", "part-picture"], [headline,
     { type: "ContinueButton", question_id: "c", props: { label: "Continue" } },
@@ -188,7 +194,8 @@ it("requires the registered placement action and follows its actual mutation on 
     const wrong = paths === row ? axes : row;
     reject(proposal(c, wrong), wrong[0]!);
   }
-  expect(actions.filter(c => bindingEvidence(c))).toHaveLength(121);
+  const proven = actions.filter(c => bindingEvidence(c));
+  expect(proven).toHaveLength(121);
   const ui = studio(["part-choice", "part-headline"], [choice, headline]);
   ui.select("a");
   const prefix = "part-choice/style/more-style/";

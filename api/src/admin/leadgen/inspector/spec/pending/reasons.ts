@@ -1,6 +1,6 @@
 // Shared reason texts for spec/pending/*.ts (moved verbatim from spec/pending.ts). Integrator-only.
-export const button = "Lane 3 will bind Button controls in parts-button.";
-export const questions = "Lane 3 will bind question controls in parts-questions.";
+export const button = "Button settings are unavailable here.";
+export const questions = "Question settings are unavailable here.";
 export const content = "Lane 4 will bind content and legacy-part controls in parts-content.";
 export const layout = "Lane 4 will bind layout controls in parts-layout.";
 export const motion = "Lane 4 will bind animated and dynamic part controls in parts-motion.";

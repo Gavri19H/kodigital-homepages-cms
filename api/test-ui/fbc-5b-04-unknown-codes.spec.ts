@@ -1,3 +1,4 @@
+import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { expect, test } from "@playwright/test";
 import { seedQuote } from "./dyn-l6-seed";
 import { ready, shellUrl } from "./leadgen-rework-acceptance-helpers";
@@ -38,7 +39,7 @@ for (const useValues of [true, false]) {
       await expect(picked.locator('[data-lg-var="ready:screen_number"]')).toHaveText("1");
       expect(await screen.innerText()).not.toMatch(/[{}]/);
     } else {
-      await expect(page.locator('script[src="/lg/runtime/23.js"]')).toHaveCount(1);
+      await expect(page.locator(`script[src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"]`)).toHaveCount(1);
       await expect(page.locator('script[src^="/lg/runtime/dyn/"]')).toHaveCount(0);
       await expect(body).toHaveText(offer);
       await expect(legal).toHaveText(renewal);

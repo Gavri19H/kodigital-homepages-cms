@@ -32,7 +32,7 @@ import { loadFixture, type Fixture } from "./helpers/dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./helpers/leadgen-analytics-harness";
 
 type Obj = Record<string, any>;
-const HELD = process.env.P05_RUN_HELD !== "1", TIMEOUT = 1_800_000;
+const HELD = process.env.P05_FINAL !== "1" && process.env.P05_RUN_HELD !== "1", TIMEOUT = 1_800_000;
 /** Held before, green without the work they waited for (review of b3a7df43, REQUESTS line 2535): they run always. */
 const LIFTED = new Set(["CRA-097", "CP-E74", "TR-146", "OL-38", "NT-26", "HO-190", "TR-128", "CAT-08", "CAT-28"]);
 /** One block for the cases that are still held, and one for the lifted ones, which runs always. */

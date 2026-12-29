@@ -122,3 +122,16 @@ function withFixture<T>(f: Fixture, width: number, atBase: boolean, draw: (h: Ch
   queue = next.catch(() => undefined);
   return next;
 }
+
+// ponytail: strips the progress-row markers S2 added after BASE under ruling X34 (data only, no visual change);
+// Also ruling X46 (S2 c08eaf2a, CONTRACT §22): a page that STORES a Poppins 300/800/900 weight (the fixture funnel's
+// theme headline stores 800) loads that on-demand face and its preload, right before the robots tag.
+const X46 = (s: string) => s.replace(new RegExp(`<style>(?:@font-face\\{font-family:'Poppins';font-style:normal;` +
+  `font-weight:(?:300|800|900);[^}]*\\})+</style>(?:<link rel="preload" as="font" type="font/woff2" crossorigin ` +
+  `href="/lg/runtime/lgfonts/poppins-(?:300|800|900)\\.[^"]*\\.woff2">)+(?=<meta name="robots")`, "g"), "");
+// And S2's fix round 2 R-h′ (S2-D7 39c98556; S0 spec gate PASS, tracker 2026-12-18T23:08:46Z; draw-api §7; no §22 X id):
+// on a newer-engine page the canvas and the Preview pane no longer add a second copy of the page's role-colour block
+// right after the dimmed-button rule (BASE drew the same block twice). Only a block already drawn earlier is stripped.
+const RH = (s: string) => s.replace(/(?<=#lg-funnel-root \.lg-btn\[aria-disabled="true"\]\{opacity:\.4\}):root\{--lg-dyn-role-[^}]*\}/g,
+  (block: string, at: number) => s.lastIndexOf(block, at - 1) >= 0 ? "" : block);
+export const approvedSinceBase = (s: string) => RH(X46(s.replace(/ data-lg-(?:progress-(?:label|track|fill)|step-on)(?:="")?(?=[\s>])/g, "")));

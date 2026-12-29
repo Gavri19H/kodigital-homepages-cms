@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { test } from "./payment-gate";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { assignTheme, goalAnswers, makeSection, seedJourney, textSection } from "./dyn-l9-seed";
 import { installStripeStub, L10_ACCOUNT_TOKEN, L10_MOCK_BASE, L10_PLANS, L10_PROFILE, startL10Mock } from "./dyn-l10-mock";
 import { seedProductOffer } from "./dyn-l10-seed";

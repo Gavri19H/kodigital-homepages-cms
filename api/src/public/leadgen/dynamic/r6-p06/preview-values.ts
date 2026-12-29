@@ -1,3 +1,4 @@
+import { ownColourHex, ownColourInk } from "../../designs/colour";
 import { overlayCss } from "../l3/compare-overlay";
 
 // Both Studio canvases render static HTML. Play runs the normal comparison and table packs.
@@ -116,7 +117,9 @@ export const valueCanvasScript = String.raw`
           '[data-lg-compare-rows]>li>strong{grid-column:1/-1}[data-lg-compare-value=right]{justify-self:end;text-align:end}' +
           '[data-lg-compare-value][role=img]:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.15em;width:min(100%,5em)}' +
           '[data-lg-compare-value]>i{height:.4em;border-radius:1em;background:var(--lg-dyn-role-border,#bbb)}' +
-          '[data-lg-compare-value]>[data-filled=true]{background:var(--lg-dyn-role-brand_primary,currentColor)}' + ${JSON.stringify(overlayCss)};
+          '[data-lg-compare-value]>[data-filled=true]{background:var(--lg-dyn-role-brand_primary,currentColor)}' + ${JSON.stringify(overlayCss.replace("[data-p06-compare-handle]::before", "[data-p06-compare-handle]>span"))} +
+          '[data-p06-compare-handle]{position:absolute;inset-block:0;left:50%;width:3px;background:white;display:grid;align-items:center}' +
+          '[data-p06-compare-handle]>span{display:grid;place-content:center;width:2.75rem;height:2.75rem;transform:translateX(-50%);border-radius:50%;background:inherit}';
       }
       function paintComparison(host, comparison) {
         var custom = host.hasAttribute('data-lg-compare-custom');
@@ -135,8 +138,19 @@ export const valueCanvasScript = String.raw`
             right.style.clipPath = 'inset(0 0 0 ' + (comparison.start === undefined ? 50 : comparison.start) + '%)';
           }
           if (custom && comparison.gradient) add(box, 'div', 'data-p06-compare-shade');
-          if (custom && comparison.look !== 'side_by_side') {
+          if (comparison.look !== 'side_by_side') {
             var handle = add(box, 'div', 'data-p06-compare-handle');
+            var knob = add(handle, 'span', 'aria-hidden', 'true');
+            knob.textContent = '‹ ›';
+            var colour = comparison.handle_colour;
+            if (colour) {
+              var ownColourHex = ${ownColourHex.toString()};
+              var ownColourInk = ${ownColourInk.toString()};
+              handle.style.backgroundColor = knob.style.backgroundColor = ownColourHex(colour) || 'var(--lg-dyn-role-' + colour + ')';
+              knob.style.color = ownColourInk(colour) || 'var(--lg-dyn-ink-on-' + colour + ',var(--lg-dyn-role-text_primary))';
+            }
+            if (comparison.handle_hint && comparison.handle_hint !== 'none')
+              box.setAttribute('data-p06-compare-hint', comparison.handle_hint);
             handle.style.left = (comparison.start === undefined ? 50 : comparison.start) + '%';
           }
           if (comparison.shape && !comparison.height_px) box.style.aspectRatio = { square: '1 / 1', '4_3': '4 / 3', tall_3_4: '3 / 4' }[comparison.shape];

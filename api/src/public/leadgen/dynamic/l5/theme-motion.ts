@@ -83,8 +83,7 @@ function pendingMedia(theme?: Record<string, unknown>): string {
   return "(scripting: enabled)" + (theme?.reduce === false ? "" : " and (prefers-reduced-motion: no-preference)");
 }
 
-// The server marks every scheduled part pending. Only the projected config
-// distinguishes a loop with no entrance from a part that should start hidden.
+// Keep the opening screen readable while the motion pack loads.
 export function firstScreenMotionCss(parts: readonly PublicSectionComponent[], theme?: Record<string, unknown>): string {
   const selectors: string[] = [];
   function visit(part: PublicSectionComponent): void {
@@ -93,10 +92,8 @@ export function firstScreenMotionCss(parts: readonly PublicSectionComponent[], t
     if (!motion || typeof motion !== "object") return;
     // A turn-on effect alone has no pending marker (motion-option.ts).
     if ("turns" in motion && Object.keys(motion).length === 1) return;
-    // Projection omits the default "Follow theme" choice.
-    const enter = "enter" in motion ? motion.enter : theme?.enter;
     const id = part.dyn_id ?? part.question_id;
-    if (enter !== "none" || typeof id !== "string" || !id) return;
+    if (typeof id !== "string" || !id) return;
     const attr = part.dyn_id ? "data-lg-dyn-id" : "data-question-id";
     const cssId = id.replace(/[^a-zA-Z0-9_-]/gu, char => `\\${char.codePointAt(0)!.toString(16)} `);
     selectors.push(`[data-lg-index="0"] [${attr}="${cssId}"][data-lg-motion="pending"]`);

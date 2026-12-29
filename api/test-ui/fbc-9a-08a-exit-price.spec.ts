@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { test } from "./payment-gate";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
 import { settingsUrl } from "./dyn-l7-seed";
 import { createAuction, L8_API, putMembers, type Provider, type SavedOffer } from "./dyn-l8-seed";
