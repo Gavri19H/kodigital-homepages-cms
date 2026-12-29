@@ -4,7 +4,7 @@ import { panel, phone, world, type World, type Tab } from "./helpers/dyn-t226-pa
 import { editor } from "./helpers/t41-stage";
 import { Row, setup } from "./helpers/dyn-t309-table";
 import { check, settle, toTop, dot, pressAndHear, line, withoutMessages } from "./helpers/dyn-t247-pieces";
-import { action, alone, leave, note, positions, remove, setting } from "./helpers/dyn-t331-pieces";
+import { action, besideControl, besideSelector, leave, note, positions, remove, rowSetting as setting, standalone } from "./helpers/dyn-t331-pieces";
 
 const bar = [".studio-back","#lg-section-name","[data-studio-status]","[data-studio-validation-chip]","[data-preview-show]","#lg-section-save"];
 const tabs=["Content","Style","Animation","Show when"];
@@ -78,13 +78,14 @@ const faults=[
 const side:Region={root:panel,tabs,tabsAt:tabButtons,panelSpacing:true};
 const tools:Region={root:"[data-t331-tools]"};
 const place:Region={root:"[data-t331-place]"};
-async function mark(r:Row) {
+async function mark(r:Row,target:Row["control"]) {
   const {p}=r;
-  await r.control.evaluate((e:any)=>e.setAttribute("data-t331-place",""));
+  await p.locator("[data-t331-place]").evaluateAll((es:any[])=>es.forEach(e=>e.removeAttribute("data-t331-place")));
+  await target.evaluate((e:any)=>e.setAttribute("data-t331-place",""));
   await p.locator("[data-canvas-switch=mobile]").filter({visible:true}).first()
     .evaluate((e:any)=>e.parentElement.parentElement.setAttribute("data-t331-tools",""));
 }
-async function inventory(p:Tab) {
+async function inventory(p:Tab,left:boolean) {
   const ids:string[]=[], seen:string[]=[], missing:string[]=[];
   for(const name of tabs) {
     const button=p.locator(tabButtons+'[data-insp-tab-btn="'+name+'"]').filter({visible:true});
@@ -98,9 +99,10 @@ async function inventory(p:Tab) {
     ids.push(...stored);
     // Address has a separate Required setting for each field. Count all
     // stored bindings, and count the task label even under a different id.
-    seen.push(...(await labels(p as never,panel)).filter(s=>/^row layout$/i.test(s.trim())));
+    seen.push(...(await labels(p as never,panel)).filter(s=>/^(row layout|beside next part)$/i.test(s.trim())));
   }
-  if (ids.filter(id=>id.endsWith("/"+setting.slug)).length!==1) missing.push("one Row layout binding");
+  if (ids.filter(id=>id.endsWith("/"+setting.slug)).length!==(left?0:1)) missing.push(left?"no Row layout when alone":"one Row layout binding");
+  if (ids.filter(id=>id.endsWith("/side-by-side-with-the-next-part")).length!==1) missing.push("one Beside next part binding");
   return {missing,duplicates:[...twice(ids),...twice(seen)]};
 }
 const control='[data-insp-control$="/when-it-sits-in-a-row-with-other-parts"]';
@@ -116,12 +118,18 @@ async function sections(p:Tab) {
 }
 // The wording and its context are the measurable part of Clear.
 async function clear(r:Row,left:boolean) {
+  if(left) {
+    const beside=await standalone(r);
+    const fold=await beside.evaluate((e:any)=>e.closest("details")?.querySelector("summary")?.innerText.trim());
+    const choices=await beside.locator("button").filter({visible:true}).allInnerTexts();
+    return fold==="More" && choices.join()==="No,Yes,Keep on phones" ? [] : [{fold,choices,left}];
+  }
   const label=await r.control.locator(".form-label").filter({visible:true}).allInnerTexts();
   const button=await r.control.locator(action).filter({visible:true}).allInnerTexts();
   const message=await r.control.locator(note).filter({visible:true}).allInnerTexts();
   const fold=await r.control.evaluate((e:any)=>e.closest("details")?.querySelector("summary")?.innerText.trim());
   return label.join("")==="Row layout" && button.join("")===leave && fold==="More" &&
-    (!left || message.join("")===alone) ? [] : [{label,button,message,fold,left}];
+    !message.length ? [] : [{label,button,message,fold,left}];
 }
 
 const screens = ["panel-style", "panel-folds", "panel-beside"];
@@ -132,10 +140,10 @@ async function openFolds(p:Tab) {
   const required=["Size","Colour","Corners","Border","Shadow","Spacing","Position","More"];
   check(required.every(name=>headings.some(h=>h.trim().startsWith(name))),"all Style folds open",headings);
 }
-async function focusOn(r:Row, screen:string) {
+async function focusOn(r:Row, screen:string, target:Row["control"]) {
   const area = r.p.locator(panel);
   const focus = screen === "panel-style" ? area.locator("[data-insp-control]").filter({visible:true}).first() :
-    screen === "panel-folds" ? area.locator("summary").filter({visible:true,hasText:/^\s*More\b/}).last() : r.control;
+    screen === "panel-folds" ? area.locator("summary").filter({visible:true,hasText:/^\s*More\b/}).last() : target;
   await toTop(focus);
   await r.p.locator("[data-t331-place]").evaluateAll((es:any[])=>es.forEach(e=>e.removeAttribute("data-t331-place")));
   await focus.evaluate((e:any)=>{ e.setAttribute("data-t331-place",""); e.scrollIntoView({block:"center"}); });
@@ -159,6 +167,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
   for(const screen of screens) describe(screen,()=>{
     const where=screen+" "+width;
     let r:Row, after:Row, p:Tab;
+    const target=(row:Row)=>row===after?besideControl(row):row.control;
     beforeAll(async()=>{
       r=await open(); p=r.p;
       after=await open();
@@ -170,7 +179,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
     });
     it("Design picture "+where,async()=>{
       for(const row of [r,after]) {
-        await focusOn(row,screen);
+        await focusOn(row,screen,target(row));
         await picture(row.p as never,screen+(row===r?"":"-alone"));
       }
     });
@@ -184,7 +193,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
     });
     ruleTest("Layout",async()=>{
       await toTop(r.control);
-      await toTop(after.control);
+      await toTop(target(after));
       await red("Layout",where,"hide Save",()=>layout(p),
         ()=>r.saveButton.evaluate((e:any)=>{e.dataset.original=e.style.cssText;e.style.setProperty("display","none","important");}),
         ()=>r.saveButton.evaluate((e:any)=>{e.style.cssText=e.dataset.original;delete e.dataset.original;}),p);
@@ -210,9 +219,9 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       const at=expanded?{root:"[data-t331-common]",fits:true}:rule==="Minimal"?{...side,fits:true}:rule==="Side panel"?side:place;
       const found=[];
       for(const row of [r,after]) {
-        await focusOn(row,screen);
+        await focusOn(row,screen,target(row));
         if(at.root===panel || expanded) {
-          await toTop(row.control);
+          await toTop(target(row));
           if(width===390) await row.p.locator(panel).evaluate((e:any)=>e.scrollIntoView({block:"start"}));
           await settle(row.p);
         }
@@ -222,7 +231,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
             es.filter(e=>!e.closest("details")).at(-1).setAttribute("data-t331-common","");
           });
         } else if(rule==="Minimal") {
-          await row.control.evaluate((e:any)=>e.closest("details").open=false);
+          await target(row).evaluate((e:any)=>e.closest("details").open=false);
           await settle(row.p);
         }
         const issues=(await judge(row.p as never,at)).filter(f=>f.rule===rule);
@@ -262,7 +271,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
     });
     ruleTest("One place",async()=>{
       const read=async(tab:Tab)=>{
-        const {duplicates,missing}=await inventory(tab);
+        const {duplicates,missing}=await inventory(tab,tab===after.p);
         return [...duplicates,...missing];
       };
       await red("One place",where,"duplicate Row layout",()=>read(p),async()=>{
@@ -277,17 +286,18 @@ for(const width of [390,1280]) describe(width+"px",()=>{
   it("Design states panel-beside "+width,async()=>{
     const r=await open(), {p,replies}=r;
     const faults:unknown[]=[];
-    async function state(name:string,focus=control) {
-      await mark(r);
-      await paint(p,"panel-beside-"+name,focus);
-      await toTop(r.control);
+    async function state(name:string,focus?:string) {
+      const joined=name==="empty", target=joined?r.control:await standalone(r);
+      await mark(r,target);
+      await paint(p,"panel-beside-"+name,focus??(joined?control:besideSelector));
+      await toTop(target);
       const found=await withoutMessages(p,async()=>[...await judge(p as never,place),...await judge(p as never,tools)]);
       if(found.length) faults.push({name,found});
     }
     try {
       await state("empty");
       await remove(r);
-      check(!await dot(p,true),"unsaved",await r.control.innerText());
+      check(!await dot(p,true),"unsaved",await besideControl(r).innerText());
       await state("unsaved");
       replies.way="refused";
       const error=p.locator("#lg-section-error,[role=alert]").filter({visible:true}).first();
@@ -320,7 +330,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       replies.release();
       await (await response).finished();
       await settle(p);
-      check(!await dot(p,true),"edit remains after late answer",await r.control.innerText());
+      check(!await dot(p,true),"edit remains after late answer",await besideControl(r).innerText());
       check(!faults.length,"Design states "+width,faults);
     } finally { replies.release(); await p.context().close(); }
   },55000);
