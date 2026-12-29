@@ -1,12 +1,5 @@
-looks/s0/join-2
-dyn-t347-1-design
-dyn-t347-1-panels
-dyn-t347-1-save
-dyn-t422-1-answers
-dyn-t422-1-map
-dyn-t422-1-questions
-dyn-t422-1-save
-dyn-t452-1-answers
-dyn-t452-1-copy
-dyn-t452-1-data
-dyn-t452-1-save
+looks/s0/diag-4
+fbc-1-w0f-3c-adapter-lock
+r6-M02-widget
+r6-m01-saved-looks
+r6-M05-width

@@ -1,4 +1,5 @@
-looks/s0/build-2-cloud
-dyn-t366-1-recovery
-dyn-t366-2-screens
-dyn-t354-2-logic-browser
+looks/s0/diag-1
+fbc-1-w0f-3c-adapter-lock
+r6-M02-widget
+r6-m01-saved-looks
+r6-M05-width

@@ -1,9 +1,5 @@
-looks/s0/build-2-cloud
-dyn-t346-1-sends
-dyn-t346-2-partner
-dyn-t346-3-test
-dyn-t346-4-save
-dyn-t356-1-sends
-dyn-t356-2-card-window
-dyn-t356-3-test
-dyn-t356-4-who-rest
+looks/s0/diag-2
+fbc-1-w0f-3c-adapter-lock
+r6-M02-widget
+r6-m01-saved-looks
+r6-M05-width
