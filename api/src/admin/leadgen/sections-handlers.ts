@@ -2301,6 +2301,7 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       if (!prior || !await c.env.DB.prepare(
         "SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND section_id = ? LIMIT 1",
       ).bind(variant.id, prior.id).first()) return c.json({ error: "The page changed." }, 412);
+      c.header("ETag", await sectionRevision(sectionRowToApi(prior)));
       return c.json({ public_id: prior.public_id, swapped: { variant_public_id: variant.public_id } });
     }
     if (variant) {
@@ -2335,6 +2336,7 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
 
     const dup = await resolveSectionRow(c.env.DB, publicId);
     if (!dup) return c.json({ error: "Duplicate failed" }, 500);
+    if (swapped) c.header("ETag", await sectionRevision(sectionRowToApi(dup)));
     return c.json({
       ...(await sectionDetailJson(c.env.DB, dup)),
       duplicated_from: { id: src.id, public_id: src.public_id, name: src.section_name },

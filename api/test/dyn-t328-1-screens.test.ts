@@ -183,7 +183,9 @@ for(const width of widths) {
           await paint(p);
           const warning=(await words(p)).includes(lost);
           await e.write("head","Updated roof");
-          if(step==="making" && await p.locator("[data-insp-edit-copy]").isVisible()) await e.chooseA();
+          // The swapped copy is live. Save opens "Save for every funnel?" before it can write.
+          if(step==="storing") await e.save();
+          else if(await p.locator("[data-insp-edit-copy]").isVisible()) await e.chooseA();
           else await p.locator("#lg-section-save:visible").click();
           await rest(p);
           const copies=await e.copies();
