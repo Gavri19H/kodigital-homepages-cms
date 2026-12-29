@@ -2496,7 +2496,89 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function afterTouch(session) {
     publishChanges(true);
-    if (session === primary && primary.draft && typeof historyPush === 'function') draftInPlace(historyPush);
+    if (typeof historyPush !== 'function') return;
+    if (own(stepPaths, session.owner.name)) {
+      if (JSON.stringify(screenSettings()) !== JSON.stringify(JSON.parse(lastSnapshot).o)) {
+        draftInPlace(historyPush, true);
+        keepWrites();
+      }
+    } else if (session === primary && primary.draft) draftInPlace(historyPush);
+  }
+  // What Screen settings edits lives in the section's and the quote's own records, not in the Studio's tree. A step of
+  // the Studio's one history holds these values too: per record the path and its value, where it is not the opened one.
+  var stepPaths = Object.create(null);
+  Object.keys(data.bindings).forEach(function (id) {
+    var binding = data.bindings[id], name = recordOwner(binding);
+    if (id.indexOf('screen-settings/') !== 0 || (name !== 'section' && name !== 'quote-area:flow')) return;
+    if (!stepPaths[name]) stepPaths[name] = Object.create(null);
+    (binding.kind === 'scalar' ? [binding.path] : binding.owns || []).forEach(function (path) {
+      if (!stepPaths[name][path]) stepPaths[name][path] = id;
+    });
+  });
+  // Per record: the opened value of every path a step holds (a Save that failed halfway moves the record's own), and
+  // the last values that could be read (a refused value is no step).
+  var stepFrom = Object.create(null), stepRead = Object.create(null);
+  function screenSettings() {
+    var all;
+    Object.keys(stepPaths).forEach(function (name) {
+      var owner = providers[name], values;
+      if (owner && inUse(owner)) {
+        var session = sessions[name], paths = owner.paths, draft = session && session.draft;
+        var saved = (owner.saving || owner).snapshot || owner.record;
+        drawing = true; // a half-filled field is left out
+        try {
+          var record = providerDraft(owner), from = stepFrom[name] || (stepFrom[name] = Object.create(null));
+          Object.keys(stepPaths[name]).forEach(function (path) {
+            if (!(path in from)) {
+              if (sameAt(record, path, saved, path)) return;
+              from[path] = cloneRecord({ value: readPath(saved, path) });
+            }
+            var value = readPath(record, path);
+            if (JSON.stringify(value) === JSON.stringify(from[path].value)) return;
+            if (!values) values = {};
+            values[path] = value === undefined ? {} : { value: value };
+          });
+          stepRead[name] = values && cloneRecord(values);
+        } catch (error) {
+          if (!error || error.name !== 'InspectorSaveError') throw error;
+        } finally {
+          drawing = false;
+          owner.paths = paths;
+          if (session) session.draft = draft;
+        }
+      }
+      if (stepRead[name]) (all || (all = {}))[name] = stepRead[name];
+    });
+    return all;
+  }
+  // Undo and Redo: the settings of that step go back into their records; the Studio then draws the open panel again.
+  function restoreScreenSettings(step) {
+    var now = screenSettings() || {};
+    Object.keys(stepPaths).forEach(function (name) {
+      var owner = providers[name], was = step && step[name] || {}, is = now[name] || {};
+      var paths = Object.keys(stepPaths[name]).filter(function (path) { return JSON.stringify(was[path]) !== JSON.stringify(is[path]); });
+      if (!paths.length || !owner || !inUse(owner)) return;
+      var session = sessions[name] && sessions[name].owner === owner ? sessions[name] : startSession(owner);
+      // The other fields' edits go into the record first, without one that is half filled.
+      drawing = true;
+      try { flushSession(session); } finally { drawing = false; }
+      var next = {};
+      paths.forEach(function (path) { writePath(next, path, (was[path] || stepFrom[name][path]).value); });
+      applyEdits(session, owner.record, { record: next, paths: paths });
+      var writes = new Map(owner.paths);
+      paths.forEach(function (path) {
+        if (sameAt(owner.record, path, owner.snapshot, path)) writes.delete(path);
+        else writes.set(path, { control: stepPaths[name][path], path: path });
+      });
+      owner.paths = writes;
+      rebaseProvider(owner);
+      stepRead[name] = step && step[name];
+    });
+  }
+  // A Save has stored them: the history starts again.
+  function forgetScreenSettings() {
+    stepFrom = Object.create(null);
+    stepRead = Object.create(null);
   }
   /** Takes a snapshot of the Studio's tree with the open part as it stands in the panel, also what is not collected yet. */
   function draftInPlace(snapshot, always, readOnly) {
@@ -2509,7 +2591,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (readOnly && !primary.draft) { snapshot(); return; }
     if (primary.state.touched.size) ref.list[ref.index] = projectEdits(primary, activeRecord, primary.draft || edits(primary)).record;
     try { snapshot(); } finally { ref.list[ref.index] = activeRecord; }
-    if (readOnly) return;
+    if (!readOnly) keepWrites();
+  }
+  function keepWrites() {
     // Keep attribution alongside the Studio's bounded history. Different
     // controls can write the same stored path in different Undo steps.
     var saved = new Map();
@@ -2755,6 +2839,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         (phones ? 'Phones too' : 'Desktop only') : 'Not moved.';
     },
     inNestedView: function () { return views.length > 0; },
+    screenSettings: screenSettings, restoreScreenSettings: restoreScreenSettings, forgetScreenSettings: forgetScreenSettings,
     draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, drawnOwner: drawnOwner, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
