@@ -33,9 +33,14 @@ function readList(path) {
 
 const reds = readList("test/known-red.txt");
 const skips = readList("test/known-skip.txt");
+// Rare or cosmetic faults that the owner lets a release go live with (30 Dec, O149): named one by one, red or green, checked in
+// live right after the release and repaired in the next one. Never more than five.
+const open = readList("test/may-be-red.txt");
+if (open.size > 5) fail(`${open.size} names in test/may-be-red.txt: five at most`);
 for (const name of reds.keys()) {
   if (skips.has(name)) fail(`on both lists: ${name}`);
 }
+for (const name of open.keys()) if (reds.has(name) || skips.has(name)) fail(`on two lists: ${name}`);
 
 const cases = new Map();
 const { split } = JSON.parse(readFileSync("scripts/ci/test-pieces.json", "utf8"));
@@ -138,6 +143,10 @@ function compare(list, kind, label) {
     const expected = list.get(name) ?? 0;
     const actual = counts[kind];
     known += Math.min(actual, expected);
+    if (kind === "red" && actual === 1 && open.has(name)) {
+      console.log(`::warning::goes live red, check it in live and repair it in the next release: ${name}`);
+      continue;
+    }
     if (actual > expected) {
       extra += actual - expected;
       fail(`new ${label}: ${name}${actual > 1 ? " x" + actual : ""}`);
@@ -155,6 +164,7 @@ function compare(list, kind, label) {
   return { known, extra };
 }
 
+for (const name of open.keys()) if (!cases.has(name) || cases.get(name).skip) fail(`in may-be-red.txt but it did not run: ${name}`);
 const red = compare(reds, "red", "red");
 const skip = compare(skips, "skip", "skip");
 console.log(`passed ${passed}, red known ${red.known}, red new ${red.extra}, skipped known ${skip.known}, skipped new ${skip.extra}, files ${fileCount}`);

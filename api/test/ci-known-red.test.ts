@@ -89,13 +89,14 @@ beforeAll(async () => {
   expect(await once(worker, "exit")).toEqual([0]);
 });
 
-function check({ fixture = "mixed", reds = red, skips = skip, exit = "1", count = MACHINES,
+function check({ fixture = "mixed", reds = red, skips = skip, open = "", exit = "1", count = MACHINES,
   corrupt, missing, omitExit = false, given }: {
   fixture?: string; reds?: string; skips?: string; exit?: string; count?: number;
   corrupt?: string; missing?: number; omitExit?: boolean; given?: string[];
 } = {}) {
   writeFileSync(join(root, "test/known-red.txt"), `# reds\n\n${reds}\n`);
   writeFileSync(join(root, "test/known-skip.txt"), `# skips\n${skips}\n`);
+  writeFileSync(join(root, "test/may-be-red.txt"), `# open\n${open}\n`);
   rmSync(reports, { recursive: true, force: true });
   mkdirSync(reports);
   for (let i = 1; i <= count; i++) {
@@ -122,6 +123,22 @@ it("accepts an exact match and counts all shards", () => {
   expect(code, output).toBe(0);
   expect(output).toContain(`passed ${MACHINES}, red known 1, red new 0, skipped known 1, skipped new 0, files ${MACHINES}`);
 });
+it("lets a named rare fault be red, says so loudly, and lets it be green too", () => {
+  const { code, output } = check({ reds: "", open: red });
+  expect(code, output).toBe(0);
+  expect(output).toContain("::warning::goes live red, check it in live and repair it in the next release: " + red);
+  const passed = check({ open: green });
+  expect(passed.code, passed.output).toBe(0);
+  expect(passed.output).not.toContain("goes live red");
+});
+it("rejects every other red beside a named rare fault", () => rejects({ reds: "", open: green }, "new red: " + red));
+it("rejects a named rare fault that did not run, was skipped, or is on two lists", () => {
+  rejects({ open: red + " old" }, "in may-be-red.txt but it did not run: " + red + " old");
+  rejects({ skips: "", open: skip }, "in may-be-red.txt but it did not run: " + skip);
+  rejects({ open: red }, "on two lists: " + red);
+});
+it("rejects more than five named rare faults", () =>
+  rejects({ open: [1, 2, 3, 4, 5, 6].map(n => `test/a.test.ts > ${n}`).join("\n") }, "6 names in test/may-be-red.txt"));
 it("rejects a file that never ran", () => {
   rejects({ given: ["test/mixed.test.mjs", "test/pass3.test.mjs"] }, "shard 1: never ran: test/pass3.test.mjs");
   rejects({ given: [] }, "shard 1: no list of files");
@@ -196,6 +213,7 @@ it("hands on new reds only when nothing else is wrong", () => {
 function again(names: string[] | null, answers: ({ red?: string[]; skipped?: string[]; exit?: number; says?: string; file?: string; none?: boolean })[], known = "") {
   rmSync(reports, { recursive: true, force: true }); mkdirSync(reports); mkdirSync(join(root, "bin"), { recursive: true });
   writeFileSync(join(root, "test/known-red.txt"), known + "\n");
+  writeFileSync(join(root, "test/may-be-red.txt"), "# none\n");
   if (names) writeFileSync(join(reports, "again.json"), JSON.stringify(names.map(name => ({ name, part: "test/mixed.test.mjs#2/3" }))));
   writeFileSync(join(root, "answers.json"), JSON.stringify(answers));
   writeFileSync(join(root, "bin/npx"), `#!${process.execPath}
