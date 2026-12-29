@@ -1,5 +1,5 @@
 // T323.1-10: Backdrop fade, Sheet slides up and Sheet slides down stand in small boxes with unit. Written from the page alone.
-// Wanted: DESIGN.md line 45, "Number in a sentence: … the number in a small box (corner 5, bold)"; decision 7: at most 70 px wide, lower than 35, corner 5, weight 700, "ms" right after it.
+// Wanted: DESIGN.md line 45, "Number in a sentence: … the number in a small box (corner 5, bold)"; decision 7: at most 70 px wide, lower than 35, corner 5, weight 700, a unit that begins with "ms" right after it.
 // RUN (from api): npx vitest run -t "T323.1-10" test/dyn-t323-3-boxes.test.ts
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
 import type { Page } from "playwright";
@@ -7,13 +7,16 @@ import { Case, NAME, PANEL, ROW, Sheet, vis, WIDTHS, type Time } from "./helpers
 
 const TIMES = ["backdrop_ms", "enter_ms", "exit_ms"] as const, SECTION = "[data-insp-entry=section-settings]";
 let s: Sheet;
-interface Size { name: string; w: number; h: number; row: number; corner: string; weight: string; unit: string; gap: number | null; sameLine: boolean; cut: boolean; value: string }
+interface Size { name: string; w: number; h: number; row: number; corner: string; weight: string; unit: string; unitCut: boolean; gap: number | null; sameLine: boolean; cut: boolean; value: string }
 /** Every number box in sight with what stands beside it. */
 const sizes = (page: Page, root: string) => page.evaluate(`(() => { const see = e => e.checkVisibility() && e.getBoundingClientRect().width > 1;
+  // Words that a scrolling or hiding box around them, or the window, takes a piece of.
+  const cutOff = x => { const r = document.createRange(); r.selectNodeContents(x); const q = r.getBoundingClientRect(); if (q.left < -1 || q.right > innerWidth + 1) return true;
+    for (let e = x; e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e), b = e.getBoundingClientRect(); if (c.display !== "inline" && c.overflowX !== "visible" && (q.left < b.left - 1 || q.right > b.right + 1)) return true; } return false; };
   return [...document.querySelectorAll('${root} :is(input[type=number], input[inputmode=numeric], input[inputmode=decimal])')].filter(see).map(e => { const b = e.getBoundingClientRect(), c = getComputedStyle(e), row = e.closest("[data-insp-control]") ?? e.parentElement;
-    const words = [...row.querySelectorAll("*")].filter(x => see(x) && !x.children.length && /^(ms|s|px|%|sec|seconds)$/i.test(x.textContent.trim())).map(x => ({ t: x.textContent.trim(), b: x.getBoundingClientRect() })).sort((p, q) => Math.abs(p.b.left - b.right) - Math.abs(q.b.left - b.right))[0];
+    const words = [...row.querySelectorAll("*")].filter(x => see(x) && !x.children.length && /^(ms\\b.*|s|px|%|sec|seconds)$/i.test(x.textContent.trim())).map(x => ({ t: x.textContent.trim(), b: x.getBoundingClientRect(), cut: cutOff(x) })).sort((p, q) => Math.abs(p.b.left - b.right) - Math.abs(q.b.left - b.right))[0];
     const ink = document.createElement("canvas").getContext("2d"); ink.font = c.font; const room = b.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - parseFloat(c.borderLeftWidth) - parseFloat(c.borderRightWidth);
-    return { name: row.getAttribute("data-insp-control") || e.getAttribute("aria-label") || "", w: Math.round(b.width), h: Math.round(b.height), row: Math.round(row.getBoundingClientRect().width), corner: c.borderTopLeftRadius, weight: c.fontWeight, unit: words?.t ?? "",
+    return { name: row.getAttribute("data-insp-control") || e.getAttribute("aria-label") || "", w: Math.round(b.width), h: Math.round(b.height), row: Math.round(row.getBoundingClientRect().width), corner: c.borderTopLeftRadius, weight: c.fontWeight, unit: words?.t ?? "", unitCut: !!words?.cut,
       gap: words ? Math.round(words.b.left - b.right) : null, sameLine: !!words && Math.abs((words.b.top + words.b.bottom) / 2 - (b.top + b.bottom) / 2) <= 6, cut: ink.measureText("5000").width > room + 0.5, value: e.value }; }); })()`) as Promise<Size[]>;
 
 for (const width of WIDTHS) describe(`${width}px`, () => {
@@ -35,7 +38,7 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
     const judge = (all: Size[], where: string) => { for (const key of TIMES) {
       const b = all.find(x => x.name.endsWith(ROW[key])); if (!b) { c.note(`${where}: ${NAME[key]}`, "NOT HERE: no such box in sight"); continue; }
       c.note(`${where}: ${NAME[key]}`, b); c.say(`${where}: ${NAME[key]} small`, "at most 70 px wide, lower than 35 px, corner 5px, weight 700", `${b.w} wide, ${b.h} high, corner ${b.corner}, weight ${b.weight}`, b.w <= 70 && b.h < 35 && b.corner === "5px" && b.weight === "700");
-      c.say(`${where}: ${NAME[key]} unit`, "ms on the same line, 0 to 12 px after the box", [b.unit, b.gap, b.sameLine], b.unit === "ms" && b.sameLine && b.gap !== null && b.gap >= 0 && b.gap <= 12);
+      c.say(`${where}: ${NAME[key]} unit`, "begins with ms, on the same line, 0 to 12 px after the box, not cut", [b.unit, b.gap, b.sameLine, b.unitCut ? "cut" : "whole"], /^ms\b/.test(b.unit) && !b.unitCut && b.sameLine && b.gap !== null && b.gap >= 0 && b.gap <= 12);
       c.same(`${where}: ${NAME[key]} holds 5000 uncut`, ["5000", false], [b.value, b.cut]);
     } };
     judge(here, "Screen settings");
