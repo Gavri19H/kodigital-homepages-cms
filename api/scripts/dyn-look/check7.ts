@@ -54,29 +54,6 @@ const LATER = new Set(["box.corners.all", "place.below"]);
 // fixed-height track clips its fill (the fill's space below measures 0).
 const GAP_ROLES = new Set(["headline", "column", "progress_row", "answer_card", "answer_text", "answer_picture"]);
 
-/** X56: the roles that draw a tick (an element names its tick label, RoleElement.tick); state.<state>.tick of any
- *  other role draws nothing anywhere, so it is no test there (printed once as skipped by design). */
-const drawsTick = (role: RoleDef) => role.elements.some(e => typeof e.tick === "string" && e.tick !== "");
-const tickSkipsPrinted = new Set<string>();
-
-/** The four places check 7 draws (test/helpers/dyn-look-check7-pages.ts PLACES) and the two where the roles inside
- *  the progress row are measured once more on the named steps (dyn-look-check7.test.ts STEPS_PLACES). */
-const TICK_SKIP_PLACES = ["page", "canvas", "preview", "play"] as const;
-const TICK_SKIP_STEPS = ["canvas", "preview"] as const;
-/** S0: one line per skipped tick cell (role, key, place, width), named as the test would be. */
-function tickSkipLines(role: RoleDef, states: readonly StateName[]): string[] {
-  const steps = role.elements.some(e => e.within === "progress_row");
-  return states.flatMap(name => {
-    const key = `state.${name}.tick`;
-    const why = lookKeyOffered(role.id, key) ? "X56: this role has no tick selector"
-      : "G2: tick draws nothing on this role (X21 not_on, S0 handoff)";
-    return [
-      ...TICK_SKIP_PLACES.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} ${key}`)),
-      ...(steps ? TICK_SKIP_STEPS.flatMap(place => WIDTHS.map(width => `${role.id} ${place} ${width} ${key} (named steps)`)) : []),
-    ].map(cell => `check7 skipped by design: ${cell}: ${why}`);
-  });
-}
-
 /** Every offered ordinary key (AFTER_KEY once), declared state value and motion pair. Only undeclared states
  *  are skipped. Missing expectations and missing drawing rules must surface as failures in checkLoad. */
 export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[] } {
@@ -84,16 +61,14 @@ export function phaseKeys(role: RoleDef): { keys: string[]; skipped: StateName[]
   const base = Object.keys(LOOK_SHAPE.values).filter(key => PHASE_GROUPS.includes(key.split(".")[0]!) &&
     lookKeyOffered(role.id, key === AFTER_KEY ? "place.above_after.headline" : key));
   const states = PHASE_STATES.filter(name => role.states?.[name] !== undefined);
-  const values = Object.keys(LOOK_SHAPE.states.values).filter(value => value !== "tick" || drawsTick(role));
+  const values = Object.keys(LOOK_SHAPE.states.values);
   const stateKeys = states.flatMap(name => values.map(value => `state.${name}.${value}`))
     .filter(key => lookKeyOffered(role.id, key));
   const motionValues = Object.keys(LOOK_SHAPE.motion.values);
   const motionKeys = LOOK_SHAPE.motion.phases.flatMap(phase => motionValues.map(value => `motion.${phase}.${value}`))
     .filter(key => lookKeyOffered(role.id, key));
-  const skippedTicks = states.filter(name => !stateKeys.includes(`state.${name}.tick`));
-  if (skippedTicks.length && !tickSkipsPrinted.has(role.id)) {
-    tickSkipsPrinted.add(role.id);
-    for (const line of tickSkipLines(role, skippedTicks)) console.log(line);
+  if (stateKeys.includes("state.picked.tick") && !role.elements.some(e => e.tick)) {
+    throw new Error(`${role.id} offers a picked tick without a tick target`);
   }
   return { keys: [...base, ...stateKeys, ...motionKeys], skipped: PHASE_STATES.filter(name => !states.includes(name)) };
 }
@@ -532,6 +507,7 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
   text_weight: one("font-weight", [300, 800], v => String(v)),
   opacity: one("opacity", [0.83, 0.67], v => String(v)),
   scale: one("transform", [1.07, 0.93], v => `matrix(${Number(v)}, 0, 0, ${Number(v)}, 0, 0)`),
+  filter: one("filter", ["invert", "none"], v => v === "invert" ? "invert(1)" : "none"),
   // X56: the tick as drawn — the ::after content of the element's tick label (TICK_PROP, read in the page), never the
   // custom property the sheet also writes. "none" leaves it to the theme field (no expectation of its own).
   tick: { props: [TICK_PROP], samples: ["show", "hide", "none"],
@@ -1302,6 +1278,20 @@ function enterStateInPage(arg: { n: number; parts: string[] }): string | null {
     }
     undo.push(() => old === null ? target.removeAttribute(name!) : target.setAttribute(name!, old));
   };
+  if (arg.parts.some(part => part.includes("[data-lg-field].lg-error"))) {
+    const field = el.closest("[data-lg-field]");
+    if (!field) return "answer has no field";
+    apply(field, ".lg-error");
+    w.__check7Revert = revert;
+    return null;
+  }
+  if (arg.parts.some(part => part.endsWith(":checked")) && el.matches("input[type=checkbox]")) {
+    const box = el as DomEl & { checked: boolean };
+    const before = box.checked;
+    box.checked = true;
+    w.__check7Revert = () => { box.checked = before; };
+    return null;
+  }
   const compounds = (selector: string) => selector.split(/\s*[>+~]\s*|\s+/).filter(Boolean);
   for (const part of arg.parts) {
     if (el.matches(part)) return null;
@@ -1526,6 +1516,9 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
         continue;
       }
       const fold = parts.some(p => p.includes("[data-lg-fold-toggle]"));
+      const dropdown = parts.some(p => p.includes(":open"));
+      const select = dropdown && page.locator(`select[data-check7="${el.n}"]`);
+      if (select && !await select.count()) continue;
       const screen = !el.visible && await inPage(page, showScreenInPage, el.n);
       if (!el.visible && !screen && !fold) continue;
       // Follow the selector, including an ancestor's :active or :hover. Keep the button down through the
@@ -1538,7 +1531,9 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
           // The toggle is a sibling. Only its click removes hidden/inert and opens the body.
           const body = page.locator(`[data-lg-fold-toggle][aria-expanded="false"] + [data-check7="${el.n}"]`);
           const toggle = body.locator("xpath=preceding-sibling::*[1]");
-          await toggle.click({ timeout: SETTLE_MS });
+          if (await body.count()) await toggle.click({ timeout: SETTLE_MS });
+        } else if (select) {
+          await select.click({ timeout: SETTLE_MS });
         } else if (pointer) {
           const point = await inPage(page, pointInPage, el.n);
           if (!point) continue;
@@ -1556,9 +1551,10 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
         if (reading && (fold ? reading.visible && !reading.selfHidden : !screen || reading.visible)) { found = reading; break; }
         found = `the ${name} state of ${el.sel} did not match "${parts.join(", ")}" at measurement`;
       } catch (error) {
-        if (!fold) throw error;
+        if (!fold && !dropdown) throw error;
         found = `could not open ${el.sel}: ${(error as Error).message}`;
       } finally {
+        if (dropdown) await page.keyboard.press("Escape");
         if (pointer) await page.mouse.move(0, 0);
         else await inPage(page, revertInPage, undefined);
         if (held) await page.mouse.up();

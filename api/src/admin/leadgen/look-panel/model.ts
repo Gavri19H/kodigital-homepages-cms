@@ -246,7 +246,7 @@ function playedOnly(role: RoleId, key: string, control: LookControl): LookContro
 
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
-  if (!lookKeyOffered(role, key) || /^state\.\w+\.(?:effect|spinner)\b/.test(key)) return false; // RQ-P04-05: written, not played yet (PLAN-P04).
+  if (!lookKeyOffered(role, key) || /^state\.\w+\.spinner\b/.test(key)) return false;
   if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
   // While pinned, a bar has a fill, a border colour and a shadow of its own (order 211); the progress row also its three old sizes.
   // Other values would change the bar's height or its words under the visitor's thumb, or draw nothing (the tick).

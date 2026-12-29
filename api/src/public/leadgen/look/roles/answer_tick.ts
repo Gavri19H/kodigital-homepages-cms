@@ -22,6 +22,7 @@
 // data-selected twin) and, for marks inside an answer or plan, the complete ancestor form.
 // Not here: answer card 004's ✓ after the picture label is answer_card's X56 tick (answer_card.ts PICTURE_LABEL).
 import type { RoleDef, RoleElement } from "../roles";
+import { WRONG_ANSWER } from "./answer_card";
 
 const RING = ".lg-check-hollow";
 const DISC = ".lg-check-badge";
@@ -53,7 +54,7 @@ export const role: RoleDef = {
     { part: "part-multi-select", selector: TICK_ROW, pseudo: "::before" },
     ...on(CHOICE_PARTS, { selector: PLAY_TICK, pseudo: "::after" }),
     ...on(CHOICE_PARTS, { selector: PLAY_TICK_CIRCLES, pseudo: "::after" }),
-    { part: "part-tick-box", selector: TICK_BOX },
+    { part: "part-tick-box", selector: TICK_BOX, tick: ":where([data-l2-tick]) + span" },
     { part: "part-tick-box", selector: SWITCH_KNOB, pseudo: "::before" },
     { part: "part-tick-box", selector: TICK_BOX_PLAY, pseudo: "::after" },
     ...on(PLAN_PARTS, { selector: PLAN_DOT }),
@@ -61,6 +62,7 @@ export const role: RoleDef = {
     ...on(PLAN_PARTS, { selector: PLAN, pseudo: "::after" }),
   ],
   states: {
+    wrong: WRONG_ANSWER,
     picked: [
       '&[aria-checked="true"]', "&.lg-selected", '&[aria-selected="true"]', "&:checked",
       ...inPicked(DISC), ...inPicked(CORNER),

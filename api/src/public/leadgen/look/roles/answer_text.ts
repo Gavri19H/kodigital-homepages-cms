@@ -7,6 +7,7 @@
 // answer_card comes before this role (shape order), so on that shared button these text values win.
 // States: the title's picked / hover are the card's (ancestor-state parts first); "&" parts serve the plain button.
 import type { RoleDef } from "../roles";
+import { WRONG_ANSWER } from "./answer_card";
 
 const CARD_TITLE = ".lg-card-title";
 const BUTTON_TITLE = ".lg-tscard-title";
@@ -27,6 +28,7 @@ export const role: RoleDef = {
     { part: "part-car", selector: PLAIN_BUTTON },
   ],
   states: {
+    wrong: WRONG_ANSWER,
     picked: `.lg-card.lg-selected ${CARD_TITLE}, .lg-card[aria-checked="true"] ${CARD_TITLE}, ` +
       `.lg-btn-answer.lg-selected ${BUTTON_TITLE}, .lg-btn-answer[aria-checked="true"] ${BUTTON_TITLE}, ` +
       '&.lg-selected, &[aria-checked="true"]',

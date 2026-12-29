@@ -771,6 +771,10 @@
         ],
         "step": 0.01
       },
+      "filter": {
+        "enum_per_role": { "answer_picture": ["none", "invert"] },
+        "only_on": ["pressed"]
+      },
       "tick": {
         "enum": [
           "none",

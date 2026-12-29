@@ -10,6 +10,9 @@
 // plans: plans.ts:154 + :243 (aria-checked, or aria-selected when shown as tabs).
 import type { RoleDef } from "../roles";
 
+// setFieldError marks the field itself, which can also be the answer list.
+export const WRONG_ANSWER = "&:is([data-lg-field].lg-error, [data-lg-field].lg-error *)";
+
 const CARD = ".lg-card-grid > .lg-card[data-lg-choice]";
 const BUTTON = ".lg-answer-group > .lg-btn.lg-btn-answer[data-lg-choice]";
 const PLAN = "[data-l9-plan]";
@@ -37,6 +40,7 @@ export const role: RoleDef = {
     { part: "part-checkout", selector: PLAN, list: PLAN_LIST },
   ],
   states: {
+    wrong: WRONG_ANSWER,
     picked: '&.lg-selected, &[aria-checked="true"], &[aria-selected="true"]',
     hover: "&:hover",
   },
