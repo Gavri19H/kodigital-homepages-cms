@@ -16,8 +16,8 @@ describe("v2 slider roles (CR-S4-10)", () => {
     expect(LOOK_ROLES).toEqual(ids);
     expect(ROLE_FILES.map(role => role.id)).toEqual(ids);
     expect(ROLES.map(role => role.id)).toEqual(ids);
-    expect(v2.count.total).toBe(255);
-    expect(lookKeyCount()).toBe(255);
+    expect(v2.count.total).toBe(258);
+    expect(lookKeyCount()).toBe(258);
   });
 
   it("keeps the S4 slider starters empty and registers separate fill and handle elements at runtime", () => {

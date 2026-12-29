@@ -16,7 +16,7 @@ type Frame = {
   quotePublicId: string; funnelPublicId: string; variantPublicId: string | null;
   composition: { effectiveTokens: EffectiveTokens } | null;
 };
-type Context = { db: D1Database; cache: KVNamespace; body: Record<string, unknown>; frame: Frame | null; current: string; counterNumber?: number };
+type Context = { db: D1Database; cache: KVNamespace; body: Record<string, unknown>; frame: Frame | null; current: string; counterNumber?: number; hideBar?: boolean };
 
 const OLD_SCHEMA = /no such (?:table|column)/i;
 
@@ -37,7 +37,15 @@ export async function withPreviewProgress(html: string, ctx: Context): Promise<s
   const themeId = winningThemeId(parseJsonColumn(read.themeJson), parseJsonColumn(read.overridesJson));
   const record = themeId !== null ? await getThemeRecord(ctx.cache, themeId) : null;
   const colours = visualsColours(dynThemeCss(record, frame.composition.effectiveTokens.roles, funnelOwnDyn(read.themeJson)));
-  return withDynProgressPreview(html, read.settings, read.screens, ctx.current, colours, ctx.counterNumber);
+  let settings = read.settings;
+  if (ctx.hideBar !== undefined) {
+    // Only the current screen is drawn. Leave the step count and counter visibility alone.
+    const hidden = ctx.hideBar ? [ctx.current] : [];
+    settings = settings?.sections
+      ? { ...settings, sections: { ...settings.sections, hide_on: hidden } }
+      : { ...settings, counter: { ...(settings?.counter ?? { hide_on: [] }), bar_hide_on: hidden } };
+  }
+  return withDynProgressPreview(html, settings, read.screens, ctx.current, colours, ctx.counterNumber);
 }
 
 async function readProgress(db: D1Database, frame: Frame) {

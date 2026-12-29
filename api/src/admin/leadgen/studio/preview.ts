@@ -54,6 +54,8 @@ export function previewRequestBody(opts: {
     content_json: typeof opts.content === "string" ? opts.content : JSON.stringify(opts.content),
     viewport: opts.viewport,
   };
+  var inspector = (globalThis as any).__LG_INSPECTOR__;
+  if (inspector && inspector.frameDraft) body.studio_frame = inspector.frameDraft();
   // The preview handler uses picture_editor to select the V2 renderer for
   // placement, pinning and motion too, even on screens without an image.
   var overrides = typeof opts.designOverrides === "string" ? opts.designOverrides : JSON.stringify(opts.designOverrides);

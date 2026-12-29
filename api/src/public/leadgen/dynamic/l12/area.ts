@@ -1,6 +1,7 @@
 import type { LeadgenConditionOp } from "../../../../admin/leadgen/db-types";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
 import { isFunnelColour, type FunnelColour } from "../../designs/colour";
+import { validateLook, type Looks } from "../../look/shape";
 import { LG_DYN_PACKS } from "../packs.generated";
 import { registerDynQuoteArea, type DynIssue, type DynQuoteAreaDef } from "../registry";
 import { CLICK_ID_PARAMS } from "../shared/attribution";
@@ -28,6 +29,8 @@ export type L12Screen = {
   section: string; back?: string; stay?: true; report_name?: string; address?: string; show_when?: L12ScreenRule;
   quiz_end?: true;
   header?: "hide";
+  footer?: "hide";
+  frame_looks?: Looks;
   logo?: "hide";
   logo_align?: "left" | "center" | "right";
   counter_number?: number;
@@ -64,7 +67,7 @@ export type L12Prefill = { param: string; question: string };
 const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
 const screenKeys = new Set([
   "section", "back", "stay", "report_name", "address", "show_when", "quiz_end",
-  "header", "logo", "logo_align", "counter_number", "back_button", "background", "background_role", "background_media", "keep_on_top",
+  "header", "footer", "frame_looks", "logo", "logo_align", "counter_number", "back_button", "background", "background_role", "background_media", "keep_on_top",
 ]);
 const ruleKeys = new Set(["match", "conditions"]);
 const conditionKeys = new Set(["when", "op", "value", "values", "from", "to"]);
@@ -298,6 +301,16 @@ function isMediaKey(value: unknown): value is string {
     && value.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..");
 }
 
+// The screen owns only these frame values. Other roles and page-wide styling stay with the funnel.
+export const SCREEN_FRAME_KEYS = ["box.fill.colour", "box.border.width", "box.border.colour", "box.corners.all",
+  "box.pad.top", "box.pad.bottom"];
+export function validFrameLooks(looks: unknown): looks is Looks {
+  return isRecord(looks) && Object.entries(looks).every(([role, values]) =>
+    ["header_row", "progress_row", "footer_row"].includes(role) && isRecord(values) &&
+    Object.keys(values).every(key => SCREEN_FRAME_KEYS.includes(key.replace(/@desktop$/, "")))) &&
+    validateLook(looks, "funnel").length === 0;
+}
+
 function validateScreenLook(screen: Record<string, unknown>, path: string): DynIssue[] {
   const { header, logo, back_button, background, background_role, background_media, keep_on_top } = screen;
   const issues: DynIssue[] = [];
@@ -306,6 +319,8 @@ function validateScreenLook(screen: Record<string, unknown>, path: string): DynI
     issues.push(issue(`${path}.${field}`, `invalid_screen_${field}`, `For ${label}, ${instruction}.`));
   }
   if (header !== undefined && header !== "hide") report("header", "choose Theme or Hide on this screen for Header");
+  if (screen.footer !== undefined && screen.footer !== "hide") report("footer", "choose Theme or Hide on this screen for Footer");
+  if (screen.frame_looks !== undefined && !validFrameLooks(screen.frame_looks)) report("frame_looks", "check the frame settings");
   if (logo !== undefined && logo !== "hide") report("logo", "choose Theme or Hide on this screen for Logo");
   if (screen.logo_align !== undefined && !["left", "center", "right"].some(align => screen.logo_align === align)) {
     report("logo_align", "choose Theme, Left, Centre or Right for Logo alignment");
@@ -460,7 +475,7 @@ export const flowArea: DynQuoteAreaDef = {
     if (value.test_all) projected.test_all = true;
     if (value.screens?.length) {
       projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when, quiz_end,
-        header, logo, logo_align, counter_number, back_button, background, keep_on_top, background_role, background_media }) => {
+        header, footer, frame_looks, logo, logo_align, counter_number, back_button, background, keep_on_top, background_role, background_media }) => {
         const backgroundUrl = background === "image" ? mediaUrl(background_media) : null;
         return {
           section, ...(back !== undefined && { back }), ...(stay && { stay }),
@@ -468,6 +483,7 @@ export const flowArea: DynQuoteAreaDef = {
           ...(show_when !== undefined && { show_when: projectScreenRule(show_when) }),
           ...(quiz_end && { quiz_end }),
           ...(header && { header }), ...(logo && { logo }), ...(back_button && { back_button }),
+          ...(footer && { footer }), ...(frame_looks && { frame_looks }),
           ...(logo_align && { logo_align }), ...(counter_number && { counter_number }),
           ...(background && { background }), ...(background === "role" && { background_role }),
           ...(backgroundUrl && { background_url: backgroundUrl }), ...(keep_on_top && { keep_on_top }),

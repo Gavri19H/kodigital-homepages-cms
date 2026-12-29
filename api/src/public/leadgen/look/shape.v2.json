@@ -51,7 +51,11 @@
     },
     "box.fill.colour": "colour",
     "box.frame_colour": {
-      "oneOf": ["frame_colour"],
+      "enum": [
+        "brand_primary", "brand_secondary", "accent", "success", "error", "page_background",
+        "card_background", "surface_wash", "border", "text_primary", "text_muted",
+        "button_primary_bg", "button_primary_text", "button_secondary_bg"
+      ],
       "only_roles": ["frame_background"],
       "reader": "markup"
     },

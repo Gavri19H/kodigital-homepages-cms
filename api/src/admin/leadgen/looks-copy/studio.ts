@@ -68,6 +68,14 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   older: string, noFunnel: string, drawn: typeof drawnByKind, panel: ReturnType<typeof partPanel>, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
+  // Frame rows share the part panel's controls, but inherit directly from the funnel.
+  inspector.frameLook = async (role: string, targetId: string, keys: string[]) => {
+    const plan = await call(api + "/looks/plan", "POST", { scope: "funnel", targetId, role });
+    const box = plan.model.tabs.find((tab: any) => tab.group === "box");
+    const model = { ...plan.model, tabs: [{ ...box, presets: [], keys: box.keys.filter((k: any) => keys.includes(k.key)) }] };
+    return (host: any, values: Record<string, unknown>, onChange: (key: string, value: unknown) => void) =>
+      draw(host, { role, model, kinds, view: { values, grey: plan.values, dots: [] }, onChange }, shell);
+  };
   let generation = 0, editing: any;
   let typing = false, own = false, running = false, tried = false, showing = "", reload = () => {};
   /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
