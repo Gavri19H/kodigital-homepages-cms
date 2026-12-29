@@ -9,7 +9,7 @@ import { bind as stdM07 } from "./spec/std/M07";
 import { bind as stdM08 } from "./spec/std/M08";
 import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
-import { CATALOGUE as catalogue } from "./catalogue.generated";
+import { CATALOGUE as generatedCatalogue } from "./catalogue.generated";
 import { ABSENT_IS_DEFAULT, SHOWN_WITH_NOTHING_STORED } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
@@ -65,19 +65,27 @@ const DRAWN_BY_DESIGN: Readonly<Record<ControlId, (design: EffectiveDesign) => s
 // Add the shared placement action to the full inspector only. Keep the
 // catalogue's original control id on parts which already offer it.
 const counterColour = "theme-header/header/counter-colour";
-const CATALOGUE = catalogue.map(entry => {
-  const hasLeave = entry.controls.some(c => c.options?.some(option => option.label === "Take out of the row"));
-  const controls = entry.controls.flatMap((c): CatalogueControl[] => {
+const extraRowActions: Record<ControlId, Binding> = {};
+
+const CATALOGUE = generatedCatalogue.map(entry => {
+  const addLeave = entry.kind === "part" && !flattenControls(entry.controls).some(c =>
+    c.options?.some(option => option.label === "Take out of the row"));
+  function extend(c: CatalogueControl): CatalogueControl[] {
+    if (c.items) return [{ ...c, items: c.items.flatMap(extend) }];
     if (c.id === "theme-header/header/header-background") return [c, {
       ...c, id: counterColour, label: "Counter colour", drawn: "Theme: Text",
     }];
-    if (entry.kind === "part" && !hasLeave && c.label === SIDE_BY_SIDE_LABEL) return [c, {
-      ...c, id: entry.id + "/style/leave-row", t: "btns", label: "Row", drawn: undefined,
-      options: [{ label: "Take out of the row", isNew: false }],
-    }];
+    if (addLeave && c.label === SIDE_BY_SIDE_LABEL) {
+      const id = entry.id + "/style/leave-row";
+      extraRowActions[id] = { kind: "action", action: REMOVE_FROM_ROW_ACTION };
+      return [c, {
+        ...c, id, t: "btns", label: "Row", drawn: undefined,
+        options: [{ label: "Take out of the row", isNew: false }],
+      }];
+    }
     return [c];
-  });
-  return { ...entry, controls };
+  }
+  return { ...entry, controls: entry.controls.flatMap(extend) };
 });
 
 // Older text shares a read-only catalogue entry. Only the full inspector adds this row.
@@ -97,11 +105,7 @@ function mergedBindings(): Record<ControlId, DesignBinding> {
   bindings[counterColour] = { kind: "scalar", owner: "funnel-theme", key: "existing:looks.header_counter.text.colour",
     path: "looks.header_counter.text.colour",
     colour: "theme-role", absentOption: "Theme: Text", pruneEmpty: true };
-  for (const entry of CATALOGUE) for (const control of entry.controls) {
-    if (control.options?.some(option => option.label === "Take out of the row")) {
-      bindings[control.id] = { kind: "action", action: REMOVE_FROM_ROW_ACTION };
-    }
-  }
+  Object.assign(bindings, extraRowActions);
   bindings[olderShowWhen.id] = {
     kind: "widget", widget: "rules", config: { use: "show-when" },
     covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText", "StepIndicator", "ReassuranceBadge"],
@@ -3013,7 +3017,9 @@ function withClears(form: StdForm, clears: Readonly<Record<string, readonly stri
 }
 
 export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
-  const entry = CATALOGUE.find(item => item.id === entryId);
+  // Like allControlsOf, this runs while specs load, before the full inspector
+  // catalogue exists. mergedBindings adds the full inspector's extra controls.
+  const entry = generatedCatalogue.find(item => item.id === entryId);
   if (!entry || entry.kind !== "part" || entry.readOnly || entry.inside) return {};
 
   // Specs spread std() during the engine/spec import cycle. Build the forms at call time.
@@ -3107,7 +3113,7 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
 // Specs call this during the import cycle, before esbuild initializes its name helper.
 export function allControlsOf(entries: readonly string[]): ControlId[] {
   const ids: ControlId[] = [];
-  for (const entry of CATALOGUE) {
+  for (const entry of generatedCatalogue) {
     if (!entries.includes(entry.id)) continue;
     for (const control of flattenControls(entry.controls)) {
       if (control.t !== "group" && control.t !== "note") ids.push(control.id);
