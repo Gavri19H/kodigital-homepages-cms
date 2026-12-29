@@ -195,22 +195,20 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       if (!await r.control.count()) await r.open();
       await mark(r);
       await paint(p,"panel-beside-"+name,focus);
-      await toTop(r.control);
       if(region.menu) {
-        const old=await judge(p as never,region);
-        if(old.length) console.log("OLD section ⋯ menu "+width,JSON.stringify(old));
+        // judge reports "covered by <top>: <target>". The open popover is meant to
+        // cover the toolbar. Check its own targets first, then the toolbar after dismissal.
+        const menu=p.locator(region.root+" .builder-pop");
+        await menu.waitFor({state:"visible"});
+        const menuFaults=await judge(p as never,region);
+        if(menuFaults.length) console.log("OLD section ⋯ menu "+width,JSON.stringify(menuFaults));
+        for(const f of menuFaults) if(f.says.startsWith("covered by ")) faults.push({name,found:f});
+        await p.locator(region.root+" > summary").click();
+        await menu.waitFor({state:"hidden"});
+        await settle(p);
       }
+      await toTop(r.control);
       const found=await withoutMessages(p,async()=>[...await judge(p as never,place),...await judge(p as never,tools)]);
-      if (found.length && region.menu) {
-        console.log("Open menu hit targets", await p.evaluate(`(() => {
-          const menu = document.querySelector(".builder-context[open] .builder-pop");
-          return [menu, ...document.querySelectorAll("dialog[open], [role=dialog], button")].filter(e =>
-            e && e.checkVisibility() && (menu?.contains(e) || /Funnel screens/.test(e.innerText))).map(e => {
-            const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-            return [e.innerText.slice(0,40), r.toJSON(), hit?.outerHTML.slice(0,140), e.contains(document.activeElement)];
-          });
-        })()`));
-      }
       if(found.length) faults.push({name,found});
     }
     try {

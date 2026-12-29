@@ -48,6 +48,12 @@ function compare(t:Trial,width:Width){
     const anchor=t.part==="number"&&headline?{...one,q:headline}:one;
     const p=await openEditor(w.s,one,width), v=await openVisitor(w,width);
     await visit(v,anchor,width);
+    // The initial desktop HTML already has the field, but no funnel frame. Its size can be stable
+    // while the picker is loading. Compare the same placement as the visitor.
+    const picker=p.locator("[data-preview-in]");
+    await picker.locator('option[value="'+one.funnel+'"]').waitFor({state:"attached"});
+    if(await picker.inputValue()!==one.funnel) await picker.selectOption(one.funnel,{force:true});
+    await p.frameLocator(phone).locator('[data-lg-section-id="'+one.id+'"]').first().waitFor({state:"attached"});
     await canvas(p,anchor,modeOf(width));
     if(t.after){await t.after(v,false);await t.after(p,true);}
     return {visitor:await inspect(v,one,false,t.read),canvas:await inspect(p,one,true,t.read)};
@@ -312,8 +318,11 @@ describe("piece 9",()=>{
       const parents=[];
       for(let el=input;el&&parents.length<6;el=el.parentElement)
         parents.push([el.className,box(el),css(el).maxWidth,el.getAttribute("style")]);
-      return {password:all("input[type=password]").map(box),parents}`},width);
-  match(20,width,"Password field",password,["password"],s=>s.password.length===1);
+      const slot=input.closest(".lg-frame-slot");
+      return {password:all("input[type=password]").map(box),parents,
+        template:input.closest("[data-frame-template]")?.dataset.frameTemplate,
+        slot:slot&&[...slot.classList].find(c=>c.startsWith("lg-frame-slot--w-")),card:box(input.closest(".lg-question-card"))[0]}`},width);
+  match(20,width,"Password field",password,["password","template","slot","card"],s=>s.password.length===1&&s.template==="centered"&&s.slot==="lg-frame-slot--w-m");
   const timer=compare({part:"timer",edit:p=>{delete p.dyn.pull_up;},read:`
     const h=first("[data-question-id]",d.body);
     return {overlap:rect(part).top<rect(h).bottom-1,height:box(part)[1]}`},width);

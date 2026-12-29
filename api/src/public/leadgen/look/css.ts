@@ -900,7 +900,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const inputBorder = def.id === "input" ? baseDecls.findIndex(([p]) => p === "border-color") : -1;
   if (inputBorder >= 0) {
     const resting = (s: string) => s + ':where(:not(:focus,[aria-invalid="true"]))';
-    out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
+    // Fields sharing a look can each have a different opacity. Mix the winning colour only once.
+    const [property, ink] = baseDecls.splice(inputBorder, 1)[0]!;
+    out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), [
+      [property, `color-mix(in srgb,${ink} var(--lg-field-border-opacity,100%),transparent)`],
+    ]));
   }
   baseDecls.push(...writeBox(c), ...writePlacement(c));
   // The space above and below a question stands around all of it, never between its label and its field.
