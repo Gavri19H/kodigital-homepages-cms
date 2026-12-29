@@ -1,6 +1,4 @@
-looks/s0/build-2
-dyn-t361-2-browser
-dyn-t348-2-lists
-dyn-t348-3-frame
-dyn-t346-1-sends
-dyn-t346-2-partner
+looks/s0/join-2
+dyn-t347-1-design
+dyn-t422-1-answers
+dyn-t425-1-layout
