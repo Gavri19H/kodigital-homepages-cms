@@ -20,7 +20,7 @@ const host = (entry: string): Pair => ({ ...pairOf("Email box height"), name: en
 async function at(w: World, one: Mine, width: number) { const p = await openEditor(w.s, one, width); await style(p, one.q); return p; }
 
 describe("T320 list", () => {
-  let w: World; beforeAll(async () => { w = await start(["part-number", "part-button", "part-choice", "part-email", "part-car", "part-slider", "part-foldout"]);
+  let w: World; beforeAll(async () => { w = await start(["part-number", "part-button", "part-choice", "part-multi-select", "part-email", "part-car", "part-slider", "part-foldout"]);
     // The list of cars, as the car service stores it: the stage's own MEDIA.get answers nothing, and without a list a Car draws a text box in place of its makes.
     const cars = "2026-01-01", files: Obj = { [VEHICLE_LIVE_KEY]: { snapshot: cars }, [vehicleMakesKey(cars)]: { snapshot: cars, makes: [{ make_id: 1, name: "Make A", slug: "make-a" }, { make_id: 2, name: "Make B", slug: "make-b" }] } };
     (w.s.env.MEDIA as any).get = async (key: string) => files[key] ? { text: async () => N(files[key]), httpEtag: '"1"' } : null; resetVehicleStoreMemo(); }, 90_000); afterAll(async () => { await w?.close(); }, 15_000);
@@ -97,6 +97,21 @@ describe("T320 list", () => {
       for (const [when, r] of [["before Save", a], ["after a reload", b]] as const) { if (/Large|Medium|Small/.test(r.picked)) red(`${when}: ${r.picked} still picked`); if (r.box !== "150") red(`${when}: the box shows ‘${r.box}’`); }
       if (o.length !== 1) red(`stored ${o.length} values: ${o.join(" + ")}`); if (!d.every(y => y.length && y.every(h => Math.abs(h - 150) <= 1))) red(`the answer cards are not drawn 150 everywhere: ${N(d)}`);
     } finally { await p.context().close(); }
+  });
+
+  /* ---------- 12 ---------- */
+  one("T320 list 12 Multi-select, older card height 120, least 56 and ‘large’ together: the box says 120, no name is on, at 390 and 1280", async (red, note) => {
+    const x = pairOf("Multi-select card height"), m = await screen(w, x, "clean");
+    older(w, m, c => { dyn(c, "choice_look", { card_height: 120, min_height: 56 }); c.design_overrides = { ...c.design_overrides, size: { ...c.design_overrides?.size, height: "large" } }; });
+    const was = N(await part(w, m)), drawn = await visitors(w, m, x); note(`visitor ${N(drawn)}`); if (!near(drawn, [120, 120])) red(`the visitor's card is ${N(drawn)}, not 120`);
+    await both(async v => { const p = await openEditor(w.s, m, v); try {
+      await style(p, m.q, false); await p.waitForTimeout(400); // the tab as it opens: read() opens every fold
+      await js(p, `document.querySelectorAll('${panel} [data-insp-live-notice]').forEach(e=>{e.style.display="none"})`); // T115.4 measures 844 without this notice
+      const tall = await js<number>(p, `Math.max(...[...document.querySelectorAll('${panel},${panel} *')].filter(e=>e.checkVisibility()).map(e=>e.scrollHeight))`), r = await read(p, x), bad = isNumber(r, 120);
+      note(`${v}: ${N(r)}, tab ${tall}`); if (bad) red(`${v}: ${bad}`); if (v === 390 && tall > 844) red(`the tab is ${tall} high at 390`);
+      if (process.env.DESIGN_PICS) await p.locator(`${panel} [data-look-key="size.height"]`).filter({ visible: true }).first().scrollIntoViewIfNeeded(), await p.screenshot({ path: `${process.env.DESIGN_PICS}/list12-${v}.png` });
+    } finally { await p.context().close(); } });
+    if (N(await part(w, m)) !== was) red("opening alone stored something");
   });
 
   /* ---------- 7 ---------- */
