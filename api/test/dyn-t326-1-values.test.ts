@@ -73,6 +73,14 @@ for (const [i,width] of widths.entries()) {
 
     for (const id of ["choice", "yes-no", "text", "legal", "number", "popup"]) {
       row(15, "Add → " + id + " → insert Today", "Title", true, async p => {
+        // The fixture is already a pop-up. Its Question shares the section Title.
+        // Insert through Title, then open the pop-up view and check both places.
+        if (id === "popup") {
+          await add(p, "Title", "Today");
+          const labels = (await chips(p, "Title").allTextContents()).map(t => t.replace(/^\{|\}$/g, "").split(/\s*·\s*/)[0]!.trim());
+          equal("pop-up title value", labels, ["Today"]);
+          equal("Title after pick", (await scope(p, "Title").innerText()).match(/Pick a quote above[^\n]*/gi) ?? [], []);
+        }
         await p.locator("[data-rail-tab=add]").click();
         const tile = p.locator('[data-part-id="part-' + id + '"]').first();
         const group = tile.locator("xpath=ancestor::details[1]");
@@ -80,14 +88,16 @@ for (const [i,width] of widths.entries()) {
         await tile.click();
         const panel = p.locator("[data-insp-entry=part-" + id + "]:visible").first();
         await panel.locator("[data-insp-tab-btn=Content]:visible").first().click();
-        if (id === "number" || id === "popup") {
-          await panel.locator("details:not([open]) > summary:visible").evaluateAll(es => es.forEach((e: any) => e.click()));
+        if (id !== "popup") {
+          if (id === "number") {
+            await panel.locator("details:not([open]) > summary:visible").evaluateAll(es => es.forEach((e: any) => e.click()));
+            await settle(p);
+          }
+          const button = panel.locator("button:visible").filter({hasText:/^\s*\{\+\}\s*$/}).first();
+          await button.click();
+          await p.locator("[data-dyn-var-list] button:visible").filter({hasText:/Today/}).first().click();
           await settle(p);
         }
-        const button = panel.locator("button:visible").filter({hasText:/^\s*\{\+\}\s*$/}).first();
-        await button.click();
-        await p.locator("[data-dyn-var-list] button:visible").filter({hasText:/Today/}).first().click();
-        await settle(p);
         await panel.locator("details:not([open]) > summary:visible").evaluateAll(es => es.forEach((e: any) => e.click()));
         await settle(p);
         equal(id + " after pick", (await panel.innerText()).match(/Pick a quote above[^\n]*/gi) ?? [], []);
@@ -180,13 +190,14 @@ for (const [j,box] of (["Title","Text","Subtitle"] as const).entries()) {
       await f.fill((await f.inputValue()) + " — Your permanent residential mailing address including street, city, state and ZIP code");
       await add(p,box,"Device type");
       if (j === 0) await format(p,box);
-      if (i < 2) equal(screen, await inspect(p,screen,box,box !== "Text"), []);
+      // Format selects the bound part. Only Subtitle is still in Section here.
+      if (i < 2) equal(screen, await inspect(p,screen,box,box === "Subtitle"), []);
       if (j !== 0) await format(p,box);
       const area = settings(p).first();
       const fallback = area.locator("input:visible").last();
       if (await fallback.count()) await fallback.fill("The device you use most often when you visit this page");
       await area.locator("details:not([open]) > summary:visible").evaluateAll(es => es.forEach((e:any) => e.click()));
-      equal("expanded", await inspect(p,screen + "-long",box,box !== "Text",true), []);
+      equal("expanded", await inspect(p,screen + "-long",box,false,true), []);
     }));
   }
 }

@@ -187,8 +187,9 @@ async function copy(s: Stage,p: Tab,at: At,i: number,box: Box) {
   const variant = await s.send("POST","/variants/" + source + "/fork",{ arm: { share_bp: 5000, start: true } });
   const id = variant.public_id ?? variant.variant?.public_id;
   equal("new arm", !!id && id !== source, true);
-  const read = await s.send("GET","/variants/" + id);
-  equal("A/B section",JSON.stringify(read).includes(at.section),true);
+  // Fork returns the new arm read back with its ordered section links.
+  equal("fork source", variant.forked_from, source);
+  equal("A/B section", variant.sections.some((link: Obj) => link.section_public_id === at.section), true);
   if (i >= 3) equal("A/B value",stored(s,at,box),["ready:device_type"]);
   else equal("A/B field",data(parts().find((n:Obj) => n.type === type)!),data(original));
 }
