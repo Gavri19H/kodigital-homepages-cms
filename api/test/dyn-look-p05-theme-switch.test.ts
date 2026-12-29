@@ -200,8 +200,12 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
   }
   it.each(["part-button", "part-answer-toast"])("%s, Use for whole funnel: A to B exactly before it is stored puts nothing back", { timeout: TIMEOUT }, async entry => {
     await studio(entry, "Style");
-    // This toast has no look of its own yet, and the press asks for one.
-    if (entry === "part-answer-toast") await editor.page.locator('[data-r6-toast-look="solid"]:visible').first().click();
+    // This toast has no look of its own yet, and the press gives the whole funnel only a saved look (T334).
+    if (entry === "part-answer-toast") {
+      await editor.page.locator('[data-r6-toast-look="solid"]:visible').first().click();
+      await editor.save();
+      await studio(entry, "Style");
+    }
     at = { method: "PUT", path: /\/funnels\/[^/]+\/theme$/, run: () => assign({ theme_id: B }) };
     await useForFunnel(entry);
     await expect.poll(() => at, { message: "the page sent its save", timeout: 8_000 }).toBeUndefined();

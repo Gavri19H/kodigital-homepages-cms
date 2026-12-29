@@ -200,7 +200,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     it.each(groups)("T118.2 row 4 — every Walk and WalkFit screen confirms and stores a text edit, screens group %i", async group => {
       const catalogue = screenGroups()[group - 1]!;
       const failures: unknown[] = [], shapes: unknown[] = [];
-      const saved = page.getByText("Saved.", { exact: true }).filter({ visible: true }).first();
+      // A stored screen with something to check says so instead: "Saved — with 1 thing worth checking:" (screen 79).
+      const saved = page.getByText("Saved.", { exact: true }).or(page.locator("[data-save-problems-summary]", { hasText: /^Saved — with \d+ things? worth checking:$/ }))
+        .filter({ visible: true }).first();
       const viewport = page.viewportSize()!;
       await page.setViewportSize({ width: 1280, height: 900 });
       const confirmed = new Set<number>();
@@ -262,8 +264,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             await page.waitForFunction(() => {
               const win = globalThis as any, doc = win.document;
               return win.sessionStorage.walkRefusal || (doc.readyState === "complete" &&
-                [...doc.querySelectorAll("[data-insp-save-status]")].some(el =>
-                  el.checkVisibility() && el.innerText.trim() === "Saved."));
+                [...doc.querySelectorAll("[data-insp-save-status],[data-save-problems-summary]")].some(el =>
+                  el.checkVisibility() && /^Saved(\.| — with \d+ things? worth checking:)$/.test(el.innerText.trim())));
             }, undefined, { timeout: 20_000 });
             const refreshed = await page.evaluate(() => !(globalThis as any).walkEditingDocument);
             const visible = await saved.isVisible();
