@@ -286,6 +286,37 @@ for (const width of WIDTHS) {
     } finally { await stage.close(); }
   }, 30_000);
 
+  it(`Retry draws again with the frame off after an unanswered drawing ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      const { url } = await fixture(stage);
+      const page = await editor(stage, width);
+      await page.addInitScript(watchOpening, { width });
+      await page.clock.install();
+      await page.goto(url);
+      const canvas = page.frameLocator("#lg-studio-canvas-frame"), status = page.locator("[data-preview-status]");
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+      let bare = 0;
+      await page.route(/\/sections\/preview$/, async route => {
+        const body = route.request().postDataJSON();
+        if (body.picture_editor && !body.frame_context && ++bare === 1) await held;
+        await route.fallback().catch(() => {});
+      });
+      const first = page.waitForRequest(r => /\/sections\/preview$/.test(r.url()) && r.postDataJSON()?.picture_editor && !r.postDataJSON()?.frame_context);
+      await page.locator("[data-preview-frame]").evaluate((el: any) => el.click());
+      await first;
+      await page.clock.fastForward(3000);
+      expect(await status.innerText()).toMatch(/page frame in time/i);
+      await page.locator("[data-preview-retry]").click();
+      await canvas.locator(".lg-preview .lg-card-panel").waitFor();
+      await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+      expect(bare).toBeGreaterThanOrEqual(2);
+      expect(await page.evaluate("window.readCanvas()")).toMatchObject({ viewport: width, framed: false });
+    } finally { release(); await stage.close(); }
+  }, 30_000);
   for (const change of ["funnel", "version"]) it(`late ${change} drawing keeps its warning until paint ${width}`, async () => {
     const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
     let release!: () => void;

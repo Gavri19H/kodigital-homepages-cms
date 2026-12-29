@@ -1285,7 +1285,6 @@ export const module = {
       choicesLoaded.then(function (replies) {
         if (ticket !== contextVersion) return;
         catalogueWarning = replies[0].incomplete || !replies[1] ? 'Could not load all saved funnels.' : '';
-        if (!replies[1] && !replies[2] && !pick.funnel) { failedChoices(catalogueWarning); return; }
         populateFunnels(replies[0], replies[1] || [], replies[2]);
         return selectFunnel(false, previousScreen);
       }).catch(function () {
@@ -1360,7 +1359,11 @@ export const module = {
       fit();
       doc.body.appendChild(frame);
     });
-    retry.addEventListener('click', loadChoices);
+    retry.addEventListener('click', function () {
+      // The same choice must be drawn again too: its last drawing may never have been answered.
+      if (studio.previewContextChanged) studio.previewContextChanged(false);
+      loadChoices();
+    });
     function refreshDraft() {
       if (!screen.value || screen.value === studio.state().public_id) refresh(200);
     }
