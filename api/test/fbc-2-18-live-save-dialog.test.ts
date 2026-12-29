@@ -297,8 +297,15 @@ it("copies stored screen entries before opening an untouched copy", async ({ onT
   ui.timer.mock.calls.find(([, ms]) => ms === 4000)![0]();
   ui.field("#lg-section-headline", "For Home");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.el("[data-insp-save-status]").textContent).toContain("update Home."));
-  expect(ui.el("[data-insp-live-text]").textContent).toBe("Used in 1 live funnel");
+  await vi.waitFor(() => expect(ui.el("dialog.studio-confirm[open]")).not.toBeNull());
+  const pending = ui.el("dialog.studio-confirm[open]");
+  expect(pending.getAttribute("aria-label")).toBe("Save for every funnel?");
+  const usage = pending.querySelector("[data-insp-live-text]")!;
+  expect(usage.textContent).toBe("Used in 1 live funnel");
+  usage.click();
+  expect(pending.textContent).toContain("Home");
+  expect(pending.textContent).not.toMatch(/Car|Life/);
+  expect(ui.writes().filter(write => write.method === "PATCH")).toEqual([]);
 }, 60_000);
 
 it("replays a pending Car frame edit on Home's own frame after choosing Home", async () => {

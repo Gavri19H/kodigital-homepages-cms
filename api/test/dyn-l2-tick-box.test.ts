@@ -211,7 +211,7 @@ function visitorDocument(html: string) {
       return tail;
     }
     get dataset() { return { lgDyn: this.getAttribute("data-lg-dyn") }; }
-    contains(node: MiniNode | null): boolean {
+    override contains(node: MiniNode | null): boolean {
       for (let current = node; current; current = current.parentNode) if (current === this) return true;
       return false;
     }
@@ -224,7 +224,7 @@ function visitorDocument(html: string) {
       parent.childNodes.splice(parent.childNodes.indexOf(this), 0, node);
       node.parentNode = parent;
     }
-    replaceWith(...nodes: MiniNode[]) {
+    override replaceWith(...nodes: MiniNode[]) {
       for (const node of nodes) this.before(node);
       this.parentNode?.removeChild(this);
     }

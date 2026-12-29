@@ -92,7 +92,7 @@ class VisitorNode extends MiniNode {
   get dataset() { return { lgDyn: this.getAttribute("data-lg-dyn") }; }
   get parentElement() { return this.parentNode; }
   get type() { return this.getAttribute("type"); }
-  contains(child: MiniNode) { return this === child || this.all().includes(child); }
+  override contains(child: MiniNode): boolean { return this === child || this.all().includes(child); }
   append(...children: MiniNode[]) { children.forEach(child => this.appendChild(child)); }
   before(node: MiniNode) { this.insertSibling(node, 0); }
   after(node: MiniNode) { this.insertSibling(node, 1); }

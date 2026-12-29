@@ -42,11 +42,6 @@ describe.each([
       window, document, Event, FormData, URLSearchParams, setTimeout: window.setTimeout, fetch,
     });
     const field = (id: string) => document.querySelector("#" + id)!;
-    // Native replaceChildren accepts strings as text nodes alongside the retry span.
-    const alert = field("lg-quote-error");
-    const replace = alert.replaceChildren.bind(alert);
-    alert.replaceChildren = (...children) => replace(...children.map(child =>
-      typeof child === "string" ? document.createTextNode(child) : child));
     const control = field(owner);
     control.value = value;
     control.fire("input");

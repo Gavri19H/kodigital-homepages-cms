@@ -86,7 +86,7 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     // The joined editor summarizes owner failures in the bar. Check the
     // precise conflict from the same Save too, before the bar shortens it.
     await editor.page.evaluate(() => {
-      const api = (window as any).__LG_INSPECTOR__;
+      const api = (globalThis as any).__LG_INSPECTOR__;
       const saveOwners = api.saveOwners;
       api.saveOwners = async function (...args: any[]) {
         const result = await saveOwners.apply(this, args);
@@ -100,7 +100,7 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     if (await all.isVisible()) await all.click();
     await error.or(saved).first().waitFor({ timeout: 20_000 });
     if (await saved.isVisible()) return "";
-    const failure = await editor.page.evaluate(() => (window as any).__LG_INSPECTOR__.testFailure);
+    const failure = await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.testFailure);
     expect(await error.innerText()).toBe(failure.status === 412
       ? "Changed in another window. Copy your change, reload, then save again."
       : "Section saved. Other changes not saved. Try again.");

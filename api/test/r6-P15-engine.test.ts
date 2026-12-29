@@ -38,17 +38,17 @@ it.each(controls)("binds the catalogue row %s in the rendered inspector", id => 
 });
 
 it("returns the board and A/B panels to their native tabs and remounts them when Templates reopens", () => {
-  const prototype = MiniNode.prototype as MiniNode & { insertBefore?: (node: MiniNode, reference: MiniNode) => MiniNode };
+  const prototype = MiniNode.prototype;
   const original = prototype.insertBefore;
   prototype.insertBefore = function (node, reference) {
     node.parentNode?.removeChild(node);
-    const index = this.childNodes.indexOf(reference);
+    const index = reference === null ? -1 : this.childNodes.indexOf(reference);
     expect(index).toBeGreaterThanOrEqual(0);
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
     return node;
   };
-  onTestFinished(() => { if (original) prototype.insertBefore = original; else delete prototype.insertBefore; });
+  onTestFinished(() => { prototype.insertBefore = original; });
   const document = miniDocument('<div id="lg-quote-editor"><div class="lg-qpanel" data-panel="builder"><div data-funnel-settings></div></div>'
     + '<div class="lg-qpanel" data-panel="ab"></div><div class="lg-qpanel active" data-insp-templates-host data-panel="templates">'
     + renderScreenHost(root, ["theme-colours"]) + '</div></div>');

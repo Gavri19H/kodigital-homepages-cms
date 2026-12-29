@@ -88,8 +88,9 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
       window.T119AT = () => P.map(p => { let e = p.e; if (!e.isConnected) { e = p.d.documentElement; for (const i of p.way) e = e?.children[i]; } return [p.name, e ? Math.round(e.scrollTop) : -1]; }); return P.map(p => p.name); })()`);
     // Let the nested preview establish its scroll range before setting the baseline.
     await Promise.all(w.page.frames().map(frame => frame.evaluate(async () => {
-      await document.fonts.ready;
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const win = globalThis as any;
+      await win.document.fonts.ready;
+      await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
     })));
     const places = await collect();
     console.log(`scroll places at ${width}: ${j(places)}`); expect(places.length, "set-up: places that scroll: " + j(places)).toBeGreaterThan(width < 800 ? 0 : 1); await w.page.waitForTimeout(300);

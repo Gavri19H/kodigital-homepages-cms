@@ -30,10 +30,6 @@ function mount(mod: StudioModule, document: MiniDocument, studio: object, fetch?
   const host = document.querySelector(`[data-studio-module="${mod.key}"]`)!;
   const register = (key: string, impl: { mount(el: MiniNode, api: object): void }) => {
     expect(key).toBe(mod.key);
-    Object.assign(document.documentElement.style, {
-      setProperty(name: string, value: string) { document.documentElement.style[name] = value; },
-      removeProperty(name: string) { delete document.documentElement.style[name]; },
-    });
     impl.mount(host, studio);
   };
   const window = { addEventListener() {}, __LG_INSPECTOR__: { module: register }, fetch, getComputedStyle: (el: MiniNode) => el.style };
@@ -182,6 +178,11 @@ it("fits the picture in both canvases and shrinks the device preview for a short
     const document = miniDocument(await page(db, newSection + "?inspector=2"));
     const editFrame = document.getElementById("lg-studio-canvas-frame")!;
     const editDoc = miniDocument(editFrame.getAttribute("srcdoc")!);
+    const rootStyle = editDoc.documentElement.style;
+    Object.assign(rootStyle, {
+      setProperty(name: string, value: string) { rootStyle[name] = value; },
+      removeProperty(name: string) { delete rootStyle[name]; },
+    });
     // mini-dom renders the real documents but has no layout engine. Supply
     // the pane and device measurements consumed by the frame load handler.
     Object.assign(editFrame, { contentDocument: editDoc, offsetWidth: 1280 });
@@ -209,6 +210,7 @@ it("fits the picture in both canvases and shrinks the device preview for a short
       async (url, init) => admin.request(url, init, bindings));
     const editRegion = editDoc.getElementById("lg-studio-canvas-render")!;
     // S0, 24 December (REQUESTS 3344): the page is laid out at its real width and scaled into the pane, no longer squeezed to it.
+    expect(rootStyle["--lg-studio-device-height"]).toBe("844px");
     expect(editRegion.style.maxWidth ?? "").toBe("");
     expect(editFrame.style.transform).toBe("translateX(-50%) scale(0.43125)"); // 552 / 1280
     expect(editFrame.style.width).toBe("1280px");

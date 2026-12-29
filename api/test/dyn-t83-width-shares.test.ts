@@ -192,7 +192,7 @@ function checkDrawings(values: Awaited<ReturnType<typeof readings>>, mode: strin
 
 for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play", "Copy"]) {
   describe.sequential(`T83.1 ${width} ${label}`, () => {
-    let s: Stage, p: Tab, t: Target, original: string | undefined, untouched: number, from: string | undefined;
+    let s: Stage, p: Tab, t: Target, original: string | undefined, untouched: number;
     beforeAll(async () => {
       s = await openStage({ usVisitor: true, runtimeAssets: true });
       t = target(s, await setUpWalks(s), label);
@@ -225,17 +225,18 @@ for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play
 
     for (const [row, name] of [[2, fit], [3, full]] as const) {
       it(`${row}. Save ${name} and reopen Width`, async () => {
-        from = undefined;
         const { options } = await change(p, t, name);
         const picked = options.filter(o => o.on).map(o => o.name);
-        if (picked.length === 1) from = picked[0];
         expect.soft(picked).toEqual([name]);
         checkDrawings(await readings(s, p, t, width), name);
       }, 60_000);
 
       it(`4. Restore from ${name}`, async () => {
         expect(original, "no named original Width choice").toBeTruthy();
-        expect(from, "starting selection after reload").toBe(name);
+        // A focused restore run must also save and reopen its own starting choice.
+        const current = await inspect(p, t);
+        const start = current.options.some(o => o.on && o.name === name) ? current : await change(p, t, name);
+        expect(start.options.filter(o => o.on).map(o => o.name), "starting selection after reload").toEqual([name]);
         expect(untouched).toBeGreaterThan(0);
         const { options } = await change(p, t, original!);
         expect.soft(options.filter(o => o.on).map(o => o.name)).toEqual([original]);

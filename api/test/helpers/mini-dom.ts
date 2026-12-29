@@ -192,6 +192,16 @@ export class MiniNode {
     this.#children.push(child);
     return child;
   }
+  replaceChildren(...children: (MiniNode | string)[]): void {
+    this.textContent = "";
+    for (const child of children) {
+      if (typeof child === "string") {
+        const text = new MiniNode("#text", 3, this.ownerDocument);
+        text.text = child;
+        this.appendChild(text);
+      } else this.appendChild(child);
+    }
+  }
   remove(): void {
     this.parentNode?.removeChild(this);
   }
@@ -515,10 +525,6 @@ const parentMethods = {
   },
   after(this: MiniNode, child: MiniNode): void {
     parentMethods.insertAdjacentElement.call(this, "afterend", child);
-  },
-  replaceChildren(this: MiniNode, ...children: MiniNode[]): void {
-    this.textContent = "";
-    for (const child of children) this.appendChild(child);
   },
   replaceChild(this: MiniNode, newChild: MiniNode, oldChild: MiniNode): MiniNode {
     if (oldChild.parentNode !== this) {

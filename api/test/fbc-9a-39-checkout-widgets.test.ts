@@ -360,7 +360,7 @@ it("returns the real 412, keeps the pending message and preserves the concurrent
   ui.requests.length = 0;
   edit(ui.inputs("Sign-up failed")[0]!, "Local edit");
   const refused = { saved: [], failed: [{ owner, message: "The connector settings changed. Reload and try again." }] };
-  expect(await ui.client.saveOwners()).toEqual(refused);
+  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ ...refused.failed[0], status: 412 }] });
   expect(ui.requests).toMatchObject([{ method: "PUT", tag: staleTag, status: 412 }]);
   expect(ui.stored()).toBe(before);
   expect(ui.inputs("Sign-up failed")[0]!.value).toBe("Local edit");

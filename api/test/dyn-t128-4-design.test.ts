@@ -29,7 +29,14 @@ const STATES: Screen[] = [
 const FIND: Record<Part, (w: World) => string> = { rail: () => "T128.rail()", menu: w => `T128.menu(T128.card(${JSON.stringify(w.names()[0])}, ${JSON.stringify(w.names())}))`, window: () => "T128.panel()", dialog: () => "T128.dialog()" };
 /** The five tabs in this order, and Back, Preview, Publish, Save above them. */
 const editor = (page: World["page"]) => js<string[]>(page, `(() => { const want = ["Screens", "Look", "Logic", "Data", "Launch"], t = want.map(n => T128.q("*").filter(e => T128.own(e) === n && e.closest("a, button, [role=tab]")).sort((a, b) => T128.box(a).top - T128.box(b).top)[0]), out = want.filter((n, i) => !t[i]).map(n => "no tab " + n); if (!out.length && t.some((e, i) => i && (T128.box(e).left <= T128.box(t[i - 1]).left || Math.abs(T128.box(e).top - T128.box(t[0]).top) > 2))) out.push("the five tabs aren't one row in this order"); for (const re of [/^(back|funnels)/i, /^Preview/, /^Publish/, /^Save$/]) if (!T128.press(re).length) out.push("no " + re); return out; })()`);
-const place = async (page: World["page"], root: string) => twice([...await labels(page, root), ...await js<string[]>(page, `T128.q("button, a", document.querySelector('${root}')).map(T128.text)`)]).map(f => f.says).filter(t => !/^or stands there/.test(t)); // each condition has its own "+ or"
+const place = async (page: World["page"], root: string) => twice([...await labels(page, root), ...await js<string[]>(page, `(() => {
+  const scope = document.querySelector('${root}');
+  const rows = T128.q(".lg-rb-row", scope);
+  return T128.q("button, a", scope).map(button => {
+    const name = T128.text(button), index = rows.indexOf(button.closest(".lg-rb-row"));
+    return index >= 0 && /^(?:remove|[+]?[ ]*or)$/i.test(name) ? "Condition " + (index + 1) + " " + name : name;
+  });
+})()`)]).map(f => f.says).filter(t => !/^or stands there/.test(t)); // each condition has its own "+ or"
 /** One word of the page broken into two lines ("Conditio / ns"), which the shared measure doesn't see. */
 const broken = (page: World["page"], root: string) => js<string[]>(page, `T128.q("*", document.querySelector('${root}')).filter(e => /^\\S{2,}$/.test(T128.own(e)) && !e.matches("input, select, textarea, option") && !e.closest("[data-t128-content]")).filter(e => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter(q => q.width > 1).map(q => Math.round(q.top / 6))).size > 1 && !e.children.length; }).map(e => "a word broken into two lines: " + T128.own(e))`);
 const put = (root: string, html: string) => `{ const d = document.createElement("div"); d.innerHTML = ${JSON.stringify(html)}; const e = d.firstElementChild; e.id = "t128-put"; document.querySelector('${root}').append(e); }`, gone = `document.getElementById("t128-put")?.remove()`;

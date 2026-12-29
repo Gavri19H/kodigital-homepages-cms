@@ -141,13 +141,18 @@ export class Row {
     await b.click(); await settle(this.p);
   }
   inlineSet = false;
-  async save(reopen = true) {
+  async save(reopen = true, confirmStored = false) {
     const n = this.replies.asked.length;
     const saved=line(this.p,"Saved.");
-    let error = await pressAndHear(this.p, this.saveButton, this.mine, saved);
+    // T337 reads the section before retrying an unconfirmed PATCH.
+    const response = confirmStored
+      ? (method: string, path: string) => method === "GET" && path === API + this.section
+      : this.mine;
+    let error = await pressAndHear(this.p, this.saveButton, response, saved);
     if(error) error=await stands(saved,8000);
     const sent = this.replies.asked.slice(n);
-    check(!error && sent.length === 1 && sent[0]!.status === 200, "one confirmed Save", { error, sent });
+    check(!error && (confirmStored ? sent.length === 0 && this.replies.asked[n - 1]?.status === 200
+      : sent.length === 1 && sent[0]!.status === 200), "one confirmed Save", { error, sent, confirmStored });
     const data = await this.f.read();
     if (reopen && !await this.control.count()) await this.open();
     return data;

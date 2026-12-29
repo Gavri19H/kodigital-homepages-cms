@@ -595,7 +595,9 @@ describeDb("1. funnel shell — the Facebook pixel loads only when configured", 
     expect(html).toContain(`"meta_pixel_id":"${FUNNEL_PIXEL}"`); // the board blob, per funnel
     // The island's trim regex is a real \s (template-literal double escape).
     expect(html).toContain("px.value.replace(/^\\s+|\\s+$/g, '')");
-    expect(html).toContain("req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id:");
+    expect(html).toContain("return fsSend('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined,");
+    expect(html).toContain("read: { meta_pixel_id: opened.pixel,");
+    expect(html).toContain("return req(method, url, body, null, AbortSignal.timeout(15000))");
   });
 });
 

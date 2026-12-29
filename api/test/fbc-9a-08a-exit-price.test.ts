@@ -46,7 +46,7 @@ class PageElement extends MiniNode {
     old.parentNode = null;
     child.parentNode = this;
   }
-  remove() { this.parentNode?.removeChild(this); }
+  override remove() { this.parentNode?.removeChild(this); }
   override addEventListener(type: string, listener: (event: MiniEvent) => void, capture = false) {
     super.addEventListener(capture ? "capture:" + type : type, listener);
   }

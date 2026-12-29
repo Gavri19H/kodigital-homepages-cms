@@ -81,13 +81,13 @@ class VisitElement extends MiniNode {
   get previousElementSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) - 1] ?? null; }
   get nextElementSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1] ?? null; }
   get isConnected() { return !!this.closest("html"); }
-  contains(child: MiniNode) { return child === this || this.all().includes(child); }
+  override contains(child: MiniNode): boolean { return child === this || this.all().includes(child); }
   override get textContent() { return super.textContent; }
   override set textContent(value: string) {
     if (value === "" && this.hasAttribute("data-l9-checkout")) this.clears = (this.clears ?? 0) + 1;
     super.textContent = value;
   }
-  insertBefore(child: MiniNode, before: MiniNode | null) {
+  override insertBefore(child: MiniNode, before: MiniNode | null) {
     child.parentNode?.removeChild(child);
     const index = before ? this.childNodes.indexOf(before) : this.childNodes.length;
     this.childNodes.splice(index, 0, child);

@@ -66,12 +66,13 @@ async function panel(innerWidth: number, delay: "plan" | "write" | "network" | "
     { activeElement: null as MiniNode | null });
   Object.assign(document, { removeEventListener: document.root.removeEventListener.bind(document.root) });
   class Element extends MiniNode {
-    insertBefore(node: MiniNode, before: MiniNode) {
+    override insertBefore(node: MiniNode, before: MiniNode) {
       node.parentNode?.removeChild(node);
       this.childNodes.splice(this.childNodes.indexOf(before), 0, node);
       node.parentNode = this;
+      return node;
     }
-    contains(node: MiniNode) { return node === this || this.all().includes(node); }
+    override contains(node: MiniNode): boolean { return node === this || this.all().includes(node); }
     override focus() { document.activeElement = this; }
     override removeChild(node: MiniNode) {
       if (document.activeElement && (node === document.activeElement || node.all().includes(document.activeElement))) document.activeElement = null;

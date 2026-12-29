@@ -83,7 +83,7 @@ class WheelNode extends MiniNode {
     parent.childNodes.splice(parent.childNodes.indexOf(this) + offset, 0, el);
     el.parentNode = parent;
   }
-  remove() { this.parentNode?.removeChild(this); }
+  override remove() { this.parentNode?.removeChild(this); }
   dispatchEvent(event: Event) {
     expect(event.bubbles).toBe(true);
     this.fire(event.type);

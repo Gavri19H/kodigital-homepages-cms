@@ -888,13 +888,17 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (!decls.some(([p]) => p === "background-color" || p === "background-image")) return;
     const visible = (v: LookValue | undefined) => v !== undefined &&
       !(typeof v === "string" && /^(?:transparent|#[0-9a-f]{6}00)$/i.test(v));
-    // A state background-color doesn't remove the base gradient.
-    const painted = decls.some(([p, v]) => p === "background-color" && visible(v)) ||
-      (c.get("box.fill.type") === "gradient" &&
-        (visible(c.get("box.fill.colour")) || visible(c.get("box.fill.colour2"))));
+    // A part's state can clear background-color while the theme's background-image
+    // still paints the button. Let the winning image rule supply its ink.
+    const image = decls.some(([p]) => p === "background-image");
+    const gradient = image && (visible(c.get("box.fill.colour")) || visible(c.get("box.fill.colour2")));
+    if (image && def.id !== "button_text") {
+      decls.push(["--lg-outline-gradient-ink", gradient ? "var(--lg-filled-ink)" : "initial"]);
+    }
+    const painted = gradient || decls.some(([p, v]) => p === "background-color" && visible(v));
     // A clear label reveals the button, whereas a clear button reveals the page.
     if (painted || def.id !== "button_text") {
-      decls.push(["--lg-outline-ink", painted ? "initial" : "var(--lg-outline-frame)"]);
+      decls.push(["--lg-outline-ink", painted ? "initial" : "var(--lg-outline-gradient-ink,var(--lg-outline-frame))"]);
     }
   }
   outlineInk(baseDecls);

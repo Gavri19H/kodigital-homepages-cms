@@ -26,7 +26,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const red = async () => {
       const line = p.getByText(partial, { exact: true }).filter({ visible: true });
       await line.waitFor({ timeout: 6000 });
-      return same(await line.evaluate(e => getComputedStyle(e).color), "rgb(192, 57, 43)", "half Save refusal in red");
+      return same(await line.evaluate(e => (globalThis as any).getComputedStyle(e).color), "rgb(192, 57, 43)", "half Save refusal in red");
     };
     await step(bad, "Save, the version refused", async () => {
       await pressSave(p); await waitFor(() => refused > 0);

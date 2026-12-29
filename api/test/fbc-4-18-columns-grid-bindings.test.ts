@@ -140,7 +140,7 @@ const layouts = [
   ["Columns", "align-parts", "align", "Stretch", "stretch", "Centre", "center"],
   ["Columns", "space-between-parts", "gap", "Medium", "m", "Extra small", "xs"],
   ["GridContainer", "columns-on-phones", "columnsMobile", "1", 1, "3", 3],
-  ["GridContainer", "columns-on-tablets", "columnsTablet", "3", 3, "4", 4],
+  ["GridContainer", "columns-on-tablets", "dyn.tablet_columns", "3", 3, "4", 4],
   ["GridContainer", "columns-on-desktop", "columnsDesktop", "3", 3, "5", 5],
   ["GridContainer", "space-between-tiles", "gap", "Medium", "m", "Extra large", "xl"],
   ["GridContainer", "tile-sizes", "sizing", "All the same", "equal", "Fit their content", "auto"],
@@ -153,7 +153,9 @@ it.each(layouts)("%s %s displays the stored choice, changes one prop and removes
     const control = field("style/" + suffix);
     const selected = () => control.querySelector('[aria-pressed="true"]')?.getAttribute("data-insp-option");
     expect(selected()).toBe(reset);
-    const explicit = part(type, { [prop]: defaultValue });
+    const withValue = (choice: typeof defaultValue | typeof value) => part(type, prop === "dyn.tablet_columns"
+      ? { dyn: { limit: savedLimit, tablet_columns: choice } } : { [prop]: choice });
+    const explicit = withValue(defaultValue);
     client.select(explicit);
     expect(selected()).toBe(reset);
     expect(JSON.stringify(client.collect(explicit).record)).toBe(JSON.stringify(explicit));
@@ -162,9 +164,10 @@ it.each(layouts)("%s %s displays the stored choice, changes one prop and removes
     expect(client.changes().map(change => change.path)).toEqual(["props." + prop]);
     const saved = client.collect(explicit);
     expect(saved.changed).toBe(true);
-    expect(JSON.stringify(saved.record)).toBe(JSON.stringify(part(type, { [prop]: value })));
+    expect(JSON.stringify(saved.record)).toBe(JSON.stringify(withValue(value)));
     valid(saved.record);
-    const cleared = pick(saved.record, entries[type] + "/style/" + suffix, reset);
+    // A tablet count of 3 is explicit. Reset restores inheritance from desktop.
+    const cleared = pick(saved.record, entries[type] + "/style/" + suffix, prop === "dyn.tablet_columns" ? undefined : reset);
     expect(cleared).toEqual({ changed: true, paths: ["props." + prop], record: original });
     valid(cleared.record);
   });

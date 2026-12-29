@@ -38,7 +38,7 @@ class PaymentNode extends MiniNode {
     while (node.parentNode) node = node.parentNode;
     return node.nodeType === 9;
   }
-  remove() { this.parentNode?.removeChild(this); }
+  override remove() { this.parentNode?.removeChild(this); }
 }
 
 function packUrl(name: string) {

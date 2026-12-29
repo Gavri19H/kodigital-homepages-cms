@@ -67,9 +67,10 @@ async function overlap(r:Row) {
   let previous = first;
   for (const choice of ["Small","Medium","Large","None"] as const) {
     await r.press(choice);
-    if (choice==="Small" && r.part==="card") await failedSaves(r);
+    const confirmStored = choice==="Small" && r.part==="card";
+    if (confirmStored) await failedSaves(r);
     const reload = choice==="Large"||choice==="None";
-    const values = store(await r.save(!reload),overlapKey);
+    const values = store(await r.save(!reload, confirmStored),overlapKey);
     const tokens = Object.values(values).map(v=>v.step??v);
     const step = {Small:"sm",Medium:"md",Large:"lg",None:""}[choice];
     check(step ? tokens.length===1 && tokens[0]===step : !tokens.length, choice+" stored once or cleared",values);

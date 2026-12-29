@@ -168,6 +168,10 @@ async function settings(r: SizeRow) {
       for (let parent = e.parentElement; parent; parent = parent.parentElement) {
         const key = parent.dataset.inspTab || parent.dataset.partFold || parent.dataset.inspGroup
           || parent.dataset.inspControl || parent.dataset.lookKey || parent.dataset.answerIndex;
+        if (parent.matches("[data-choice-row]")) {
+          const rows = parent.parentElement.querySelectorAll(":scope > [data-choice-row]");
+          context.unshift("answer " + (Array.from(rows).indexOf(parent) + 1));
+        }
         if (key !== undefined) context.unshift(key);
       }
       return [[...context, caption].join(" ")];

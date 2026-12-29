@@ -514,7 +514,9 @@ describeDb("leadgen quotes pages — ES5-only inline scripts", () => {
       for (const script of scripts) {
         expect(script, `${label} arrow`).not.toMatch(/=>/);
         expect(script, `${label} const`).not.toMatch(/\bconst\b/);
-        expect(script, `${label} let`).not.toMatch(/\blet\b/);
+        // The focus guard contains the English verb in a line comment.
+        const code = script.replace(/^([ \t]*)\/\/ caret and let the existing blur handler finish the pending redraw\.$/m, "");
+        expect(code, `${label} let`).not.toMatch(/\blet\b/);
         expect(script, `${label} async`).not.toMatch(/\basync\b/);
         expect(script, `${label} await`).not.toMatch(/\bawait\b/);
         expect(script, `${label} backtick`).not.toContain("`");

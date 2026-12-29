@@ -1342,6 +1342,9 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   }
   [data-builder] #lg-quote-editor .lg-insp-host-save:has([data-l11-refused]){display:contents}
   [data-builder] #lg-quote-editor .lg-insp-host-save>p:has([data-l11-refused]){order:1;flex:1 0 100%;text-align:right}
+  /* The button extends 5px past its flex line. Leave room for the message's own line box. */
+  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"][data-fo-hosting=scr-event-plan] [data-insp-host]>.builder-head:has([data-l11-refused]){row-gap:10px}
+  [data-builder] #lg-quote-editor [data-fo-hosting=scr-event-plan] [data-insp-host-status]>[data-l11-refused]{display:block;width:fit-content;margin-left:auto}
 }
 [data-builder] #lg-quote-editor .l11-rows :where([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]) :is([data-l11-edit],summary):hover{box-shadow:none!important}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-picker]{padding-top:4px}
@@ -1795,7 +1798,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-media-field{display:flex;flex-wrap:nowrap;gap:6px}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-media-thumb{flex:none;border-color:#E1E6EE;border-radius:5px}
 /* T127 B */
-[data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]{display:grid;grid-template-columns:230px 290px;align-items:stretch;min-height:calc(var(--lg-view,100dvh) - 160px);padding:0;background:#fff;border:0;border-radius:0}
+[data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]{display:grid;grid-template-columns:230px 290px;align-items:stretch;min-height:calc(var(--lg-view,100dvh) - 162px);padding:0;background:#fff;border:0;border-radius:0}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head{display:block;padding:10px 8px;border:0;border-right:1px solid var(--a-line);background:none}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head>.builder-spacer{display:none}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head>.lg-insp-screens{display:block;width:100%;padding:0;border:0;border-radius:0;overflow:visible}

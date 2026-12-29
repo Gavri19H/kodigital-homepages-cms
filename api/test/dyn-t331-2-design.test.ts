@@ -337,7 +337,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       const found=await judge(p as never,{root:pop,menu:true});
       // T263 specifies a compact tool switch and a usage chip inside this menu.
       const compact=await p.locator(pop+" [data-studio-tools] button, "+pop+" [data-studio-usage]").filter({visible:true}).evaluateAll(nodes=>nodes.map(node=>{
-        const css=getComputedStyle(node);
+        const css=(globalThis as any).getComputedStyle(node);
         return {name:node.textContent?.trim(),usage:node.hasAttribute("data-studio-usage"),font:css.fontSize,weight:css.fontWeight,padding:css.padding};
       }));
       const expected=new Set<string>();

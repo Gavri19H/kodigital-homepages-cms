@@ -187,9 +187,33 @@ async function own(p: Page, screen: Screen, state: string): Promise<Finding[]> {
     if (N(row) !== N(wanted)) report("Words","Sale row " + N(row));
     if (row.length) {
       await saleRow(p).scrollIntoViewIfNeeded(); await settle(p);
-      for (const cell of await cells.all()) {
+      // T342 shortens the first two cells and opens their full values below the row.
+      const shortened: string[] = [];
+      for (const [index, cell] of (await cells.all()).entries()) {
         const cut = await notWhole(cell);
-        if (cut) report("Phone and computer","Sale cell " + await cell.innerText() + " " + cut);
+        const singleLine = index < 2 && await cell.evaluate((e:any) => {
+          const style = getComputedStyle(e);
+          return style.display === "table-cell" && style.whiteSpace === "nowrap" &&
+            style.textOverflow === "ellipsis" && style.overflowX === "hidden" &&
+            e.getBoundingClientRect().width >= (e.cellIndex === 0 ? 122 : 64);
+        });
+        if (cut && singleLine && N(JSON.parse(cut).by) === N(["its own words are cut"])) {
+          shortened.push(wanted[index]!);
+        } else if (cut) report("Phone and computer","Sale cell " + await cell.innerText() + " " + cut);
+      }
+      const toggle = saleRow(p).locator("details > summary:visible");
+      if (shortened.length && await toggle.count() !== 1) report("Phone and computer","Sale row cannot open");
+      if (await toggle.count() === 1) {
+        await toggle.click();
+        const lines = saleRow(p).locator("details[open] > div > p:visible");
+        const revealed = await visibleWords(lines);
+        for (const value of shortened) if (!revealed.includes(value)) report("Phone and computer","Sale missing " + value);
+        for (const part of await lines.all()) {
+          await part.scrollIntoViewIfNeeded();
+          const cut = await notWhole(part);
+          if (cut) report("Phone and computer","Sale detail " + cut);
+        }
+        await toggle.click();
       }
       await toTop(saleRow(p));
     }

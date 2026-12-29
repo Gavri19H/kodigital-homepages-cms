@@ -1,8 +1,7 @@
 import { saveSection } from "./helpers/dyn-look-section-save";
-// @ts-nocheck -- parts of it run inside the page, and this build has no DOM types
 // T229.2 (S0:ONE-SET-OF-PARTS): the section editor's three questions, S1 to S3: Cancel, Escape, the action twice fast. The store is read, never the page's word.
 import { mkdirSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { js, press, startWorld, there, until, type World } from "./helpers/dyn-t133-page";
 import { answer, browserWindows, focusBack, noteWindows, question } from "./helpers/dyn-t229-question";
 import { settle } from "./helpers/dyn-t229-pieces";
@@ -12,7 +11,6 @@ for (const [n, x] of Object.entries({ js, press, startWorld, there, until, answe
 
 const N = JSON.stringify, T = { timeout: 120_000 }, SCREEN2 = "Harvest and garden 2";
 let w: World, wrong: string[];
-afterEach(async () => { await w?.close(); w = null; });
 
 const all = (sql: string, ...a: unknown[]) => w.kit.database.prepare(sql).all(...a) as any[];
 const TABLES = ["leadgen_quotes", "leadgen_funnels", "leadgen_funnel_variants", "leadgen_funnel_pages", "leadgen_funnel_variant_sections", "leadgen_quote_routing_rules", "leadgen_auctions", "leadgen_sections"];
@@ -36,7 +34,7 @@ async function reveal(find: RegExp, what: string) {
 /** The section Finish, by the link the funnel's own page has for it; without one, by the address with the funnel in it. */
 async function openFinish() {
   const { page } = w; await page.goto(w.url, { waitUntil: "domcontentloaded" }); await page.waitForTimeout(1500);
-  const link = await page.evaluate(`[...document.querySelectorAll("a[href*='/sections/']")].map(a => a.href).find(h => h.includes(${N(w.ids.Finish)}) && /edit/.test(h)) || ""`), url = link || editSection(w.ids.Finish, w.quote);
+  const link = await page.evaluate<string>(`[...document.querySelectorAll("a[href*='/sections/']")].map(a => a.href).find(h => h.includes(${N(w.ids.Finish)}) && /edit/.test(h)) || ""`), url = link || editSection(w.ids.Finish!, w.quote);
   console.log(`T229.2 Finish opened by ${link ? "the funnel's link" : "address"}: ${url}`);
   await page.goto(url, { waitUntil: "domcontentloaded" }); await page.locator('[data-outline-qid="go_finish"]').first().waitFor({ state: "attached", timeout: 15_000 }); await page.waitForTimeout(800); await settle(page);
 }
@@ -94,7 +92,8 @@ const PLACES: Place[] = [
 for (const width of [390, 1280]) describe(`${width}px`, () => {
   for (const p of PLACES) for (const how of ["Cancel", "Escape", "twice"] as const)
     it(`T229.2 row 1 ${width} ${p.row}: ${how === "twice" ? "its action twice fast stores once" : how + " stores nothing, what was set stands"}`, T, async () => {
-      wrong = []; w = await startWorld(width, { pages: 3, set: true }); noteWindows(w.page);
+      wrong = []; w = await startWorld(width, { pages: 3, set: true });
+      onTestFinished(() => w.close()); noteWindows(w.page);
       await openFinish();
       if (await step("the way to " + p.row, p.go)) {
         const before = await snap(), n = sent().length, set = await behind(); browserWindows(w.page).length = 0; await photo(`${p.row}-${how}-before`);

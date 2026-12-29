@@ -62,8 +62,8 @@ class BrowserNode extends MiniNode {
   set allow(value: string) { this.setAttribute("allow", value); }
   set title(value: string) { this.setAttribute("title", value); }
   append(...nodes: MiniNode[]) { for (const node of nodes) this.appendChild(node); }
-  replaceChildren(...nodes: MiniNode[]) { this.textContent = ""; this.append(...nodes); }
-  remove() { this.parentNode?.removeChild(this); }
+  override replaceChildren(...nodes: MiniNode[]) { this.textContent = ""; this.append(...nodes); }
+  override remove() { this.parentNode?.removeChild(this); }
   dispatchFrame(type: "load" | "error") {
     this.fire(type);
     this[type === "load" ? "onload" : "onerror"]?.();

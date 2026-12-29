@@ -69,7 +69,7 @@ function visitorDocument(html: string) {
     get parentElement() { return this.parentNode; }
     get data() { return this.text; }
     get dataset() { return { lgDyn: this.getAttribute("data-lg-dyn") }; }
-    contains(child: MiniNode | null) {
+    override contains(child: MiniNode | null): boolean {
       for (let node = child; node; node = node.parentNode) if (node === this) return true;
       return false;
     }
