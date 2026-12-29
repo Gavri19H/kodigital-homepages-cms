@@ -55,7 +55,13 @@ export function effectiveThemeDyn(record: ThemeRecordDyn | null | undefined, fun
   const own = record?.dyn;
   const shape = funnelLooks?.popup?.["place.variant"] ?? (funnelDyn?.popups?.shape === undefined
     ? record?.looks?.popup?.["place.variant"] : undefined);
-  if (isPopupShape(shape)) funnelDyn = { ...funnelDyn, popups: { ...funnelDyn?.popups, shape } };
+  const close = funnelLooks?.popup?.["place.close_button"] ?? (funnelDyn?.popups?.close_button === undefined
+    ? record?.looks?.popup?.["place.close_button"] : undefined);
+  const closeSet = close === "none" || close === "top_right";
+  if (isPopupShape(shape) || closeSet) {
+    funnelDyn = { ...funnelDyn, popups: { ...funnelDyn?.popups,
+      ...(isPopupShape(shape) && { shape }), ...(closeSet && { close_button: close }) } };
+  }
   if (!funnelDyn) return withPageMotion(own, record?.looks, funnelLooks);
   const merged: Record<string, Record<string, unknown>> = {};
   for (const [key, group] of Object.entries(funnelDyn)) merged[key] = { ...group };

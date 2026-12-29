@@ -16,10 +16,10 @@ const cases = LOOK_SHAPE.field_forms!.indexed_markup.map(({ role, key, scope, pa
   const row: MapRow = { ...original, kind: "look", look_kind: "value", look: fields.map(f => f.key), why: "",
     binding: { kind: "widget", owner: proof.owner, path: "", valueMap: [], owns: proof.paths, fields } };
   const [first, second, edit] = part ? ["accent", "success", "own_0abC12"] as const
-    : picture ? ["s", "l", "m"] as const : role === "body_text" ? ["left", "right", "center"] as const : ["ordered", "check", "unordered"] as const;
+    : picture ? ["s", "l", "m"] as const : key === "place.frame_align" ? ["left", "right", "center"] as const : ["ordered", "check", "unordered"] as const;
   const leaf = path.split(".").at(-1)!, value = part ? "#0abC12" : edit;
   const item = (id: string, v?: string): Obj => ({ ...(part ? { label: id, value: { num: 1 } }
-    : picture ? { id, alt: id, media_id: id }
+    : picture || role === "frame_image" ? { id, alt: id, media_id: id }
     : role === "body_text" ? { id, blocks: [{ type: "paragraph", text: id }] } : { type: "list", items: [id] }), ...(v && { [leaf]: v }) });
   const record = (list: unknown, looks?: Looks, bar_colour = "per_bar"): Obj => part
     ? { type: "Visual", question_id: "q", props: { kind: "bars", bars: { items: list }, dyn: { chart: { bar_colour } } }, ...(looks && { look: looks }) }

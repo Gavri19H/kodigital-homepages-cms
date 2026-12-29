@@ -7,6 +7,7 @@
 //   failed.json      the rows a proof run refused: { "<control>": { "hash", "run", "difference", "owner" } }; may be missing
 //
 //   npx tsx scripts/dyn-look/map-gen/generate.ts                the map files: a new rule is mapped only with a passing hash
+//   … --controls=id,id  regenerate only these proven controls, retaining release additions outside this catalogue
 //   … --candidates   every rule mapped, so the proof can draw it; never commit this output
 //   … --check        writes nothing; exit 1 and the file names when a map file is not this generator's output
 //   … --report       writes nothing; what is held, unproven or left out, and where the code states another binding
@@ -38,6 +39,36 @@ const ownSaves = () => json<Record<string, Proof & { why: string }>>(join(HERE, 
 export const keepsOwnSave = (r: MapRow, own = ownSaves()) => own[r.control]?.hash === rowHash(r) || r.control.startsWith("part-defaults/cards/")
   && r.kind === "" && r.role === "" && r.look_kind === "" && !r.look.length && !Object.keys(r.options).length
   && r.why === "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.";
+
+/** Rebuild only the requested controls when working on a family. Release maps also
+ * contain later additions outside the generator catalogue. Keep those rows intact. */
+export function generateControls(ids: readonly string[], candidates = false) {
+  const wanted = new Set(ids);
+  const specs = readdirSync(join(HERE, "families")).filter(f => f.endsWith(".json"))
+    .map(f => json<FamilySpec>(join(HERE, "families", f))).filter(s => !isCarry(s))
+    .map(s => ({ ...s, rules: s.rules.filter(rule => matches(rule).hit.some(u => wanted.has(u.control))) }));
+  const faults = validateFamilySpec(specs);
+  const base = json<Record<string, BaseRow>>(join(HERE, "base-rows.json"));
+  const proofs = landedRows(), rows: MapRow[] = [], files = new Map<string, string>();
+  for (const spec of specs) for (const rule of spec.rules) for (const u of matches(rule).hit) {
+    if (!wanted.delete(u.control)) continue;
+    const { row, held } = compile(rule, u, { kind: "", owner: base[u.control]!.owner });
+    if (held || (!candidates && !passes(row, proofs))) faults.push(u.control + ": " + (held || "no passing proof"));
+    rows.push(row);
+  }
+  for (const id of wanted) faults.push(id + ": missing rule");
+  for (const entry of new Set(rows.map(r => r.entry))) {
+    const file = join(LOOK, "map", entry + ".json");
+    const current = json<MapRow[]>(file);
+    for (const row of rows.filter(r => r.entry === entry)) {
+      const i = current.findIndex(r => r.control === row.control);
+      if (i < 0) faults.push(row.control + ": missing map row");
+      else current[i] = row;
+    }
+    files.set(file, text(current));
+  }
+  return { faults, rows, files };
+}
 
 export function generate(candidates: boolean) {
   const base = json<Record<string, BaseRow>>(join(HERE, "base-rows.json"));
@@ -104,9 +135,13 @@ export function generate(candidates: boolean) {
 
 if (process.argv[1] && /generate\.ts$/.test(process.argv[1])) {
   const flags = process.argv.slice(2);
-  const wrong = flags.filter(f => f.startsWith("--") && !["--candidates", "--check", "--report", "--score", "--census", "--run"].includes(f));
+  const selected = flags.find(f => f.startsWith("--controls="));
+  const wrong = flags.filter(f => f.startsWith("--") && f !== selected && !["--candidates", "--check", "--report", "--score", "--census", "--run"].includes(f));
   if (wrong.length) throw new Error(`unknown option ${wrong.join(", ")}`);
-  const { faults, report, files } = generate(flags.includes("--candidates"));
+  if (selected && flags.some(f => f !== selected && f !== "--check")) throw new Error("--controls supports only --check");
+  const { faults, report, files } = selected
+    ? { ...generateControls(selected.slice("--controls=".length).split(",")), report: [] }
+    : generate(flags.includes("--candidates"));
   if (faults.length) {
     console.error(faults.join("\n") + `\n${faults.length} faults, nothing written`);
     process.exit(1);

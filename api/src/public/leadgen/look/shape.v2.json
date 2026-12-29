@@ -564,9 +564,13 @@
         "group_box": ["full", "peek"],
         "frame_image": ["above_section", "below_section", "above_header", "below_footer"]
       },
-      "not_on": ["back_button", "group_box", "popup"],
+      "not_on": ["group_box", "popup"],
       "reader": "markup",
       "v2": "where in the page the element is placed"
+    },
+    "place.close_button": {
+      "enum_per_role": { "popup": ["none", "top_right"] },
+      "reader": "markup"
     },
     "place.separator": {
       "enum_per_role": { "group_box": ["line", "none"] },
@@ -574,9 +578,14 @@
     },
     "place.variant": {
       "enum_per_role": {
+        "button": ["fill", "outline", "soft", "text_link"],
+        "picture": ["slider", "side_by_side"],
+        "slider": ["ruler", "single", "dual_range", "stepper", "from_to", "radial"],
+        "answer_list": ["theme", "cards", "list", "tabs"],
+        "big_number": ["plain", "boxes", "flip_cards", "bar_empties", "banner"],
         "popup": ["side_drawer", "sheet", "card", "toast", "sheet_card", "full"],
         "slide_control": ["dots", "dashes", "tabs", "arrows", "swipe"],
-        "group_box": ["label_left_right", "label_above", "two_per_row", "labels_inside", "underline"],
+        "group_box": ["label_left_right", "label_above", "two_per_row", "labels_inside", "underline", "lines", "cards", "plain", "checklist", "bar_under_label", "ring"],
         "frame_background": ["flat", "brand", "brand_gradient"],
         "back_button": ["hidden", "text", "icon_text", "arrow_only", "button", "round_icon"],
         "answer_card": [
@@ -640,11 +649,10 @@
     },
     "place.frame_align": {
       "enum_per_role": {
-        "frame_image": ["left", "center", "right"],
+        "frame_image": ["left", "center", "right", "at_left", "at_right"],
         "body_text": ["left", "center", "right"],
         "brand_strip": ["left", "center", "right"]
       },
-      "not_on": ["frame_image"],
       "reader": "markup"
     },
     "box.corner_preset": {
@@ -1094,10 +1102,10 @@
     "box": 43,
     "text": 16,
     "size": 14,
-    "place": 23,
+    "place": 24,
     "states": 156,
     "motion": 29,
-    "total": 281
+    "total": 282
   },
   "roles": [
     {
@@ -1493,7 +1501,7 @@
     },
     "frame_markup": {
       "frame_background": ["place.variant"],
-      "back_button": ["place.variant"],
+      "back_button": ["place.variant", "place.region"],
       "legal_text": ["place.region"],
       "info_card": ["box.corner_preset"]
     },
@@ -1501,6 +1509,7 @@
       { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" },
       { "path": "brand_logos.items.$row.size", "scope": "funnel", "role": "brand_strip", "key": "size.picture_step" },
+      { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
       { "path": "images.$row.size", "scope": "funnel", "role": "frame_image", "key": "size.picture_step" },
       { "path": "free_text.$row.align", "scope": "funnel", "role": "body_text", "key": "place.frame_align" }
     ],

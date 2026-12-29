@@ -1,0 +1,274 @@
+{
+  "plan": "S0",
+  "family": "settings",
+  "version": 1,
+  "rules": [
+    {
+      "items": [
+        "104"
+      ],
+      "match": {
+        "control": "^theme-frame/background/back-button/where$"
+      },
+      "scope": "funnel",
+      "role": "back_button",
+      "look_kind": "value",
+      "look": [
+        "place.region"
+      ],
+      "old_writes": {
+        "Footer": {
+          "back.position": "footer"
+        }
+      }
+    },
+    {
+      "items": [
+        "108"
+      ],
+      "match": {
+        "control": "^theme-frame/logos/images/alignment$"
+      },
+      "role": "frame_image",
+      "look_kind": "value",
+      "look": [
+        "place.frame_align"
+      ],
+      "scope": "funnel",
+      "fields": [
+        {
+          "role": "frame_image",
+          "key": "place.frame_align",
+          "path": "images.$row.align"
+        }
+      ],
+      "old_writes": {
+        "Left": {
+          "images.$row.align": "left"
+        }
+      }
+    },
+    {
+      "items": [
+        "102"
+      ],
+      "match": {
+        "control": "^theme-popups/pop-up-frame/shape$"
+      },
+      "role": "popup",
+      "look_kind": "value",
+      "look": [
+        "place.variant"
+      ],
+      "scope": "theme"
+    },
+    {
+      "items": [
+        "105"
+      ],
+      "match": {
+        "control": "^theme-popups/pop-up-frame/close-button$"
+      },
+      "role": "popup",
+      "look_kind": "preset",
+      "look": [
+        "place.close_button"
+      ],
+      "scope": "theme",
+      "options": {
+        "none": {
+          "place.close_button": "none"
+        },
+        "top_right": {
+          "place.close_button": "top_right"
+        }
+      }
+    },
+    {
+      "items": [
+        "80"
+      ],
+      "match": {
+        "control": "^part-button/style/look$"
+      },
+      "role": "button",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "fill": {
+          "place.variant": "fill"
+        },
+        "outline": {
+          "place.variant": "outline"
+        },
+        "soft": {
+          "place.variant": "soft"
+        },
+        "text_link": {
+          "place.variant": "text_link"
+        }
+      }
+    },
+    {
+      "items": [
+        "98"
+      ],
+      "match": {
+        "control": "^part-beforeafter/style/look$"
+      },
+      "role": "picture",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "slider": {
+          "place.variant": "slider"
+        },
+        "side_by_side": {
+          "place.variant": "side_by_side"
+        }
+      }
+    },
+    {
+      "items": [
+        "98"
+      ],
+      "match": {
+        "control": "^part-foldout/style/look$"
+      },
+      "role": "group_box",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "lines": {
+          "place.variant": "lines"
+        },
+        "cards": {
+          "place.variant": "cards"
+        },
+        "plain": {
+          "place.variant": "plain"
+        }
+      }
+    },
+    {
+      "items": [
+        "98"
+      ],
+      "match": {
+        "control": "^part-loading-steps/style/look$"
+      },
+      "role": "group_box",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "checklist": {
+          "place.variant": "checklist"
+        },
+        "bar_under_label": {
+          "place.variant": "bar_under_label"
+        },
+        "ring": {
+          "place.variant": "ring"
+        }
+      }
+    },
+    {
+      "items": [
+        "98"
+      ],
+      "match": {
+        "control": "^part-slider/style/look$"
+      },
+      "role": "slider",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "ruler": {
+          "place.variant": "ruler"
+        },
+        "single": {
+          "place.variant": "single"
+        },
+        "dual_range": {
+          "place.variant": "dual_range"
+        },
+        "stepper": {
+          "place.variant": "stepper"
+        },
+        "from_to": {
+          "place.variant": "from_to"
+        },
+        "radial": {
+          "place.variant": "radial"
+        }
+      }
+    },
+    {
+      "items": [
+        "98"
+      ],
+      "match": {
+        "control": "^part-plan-cards/style/layout$"
+      },
+      "role": "answer_list",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "theme": {
+          "place.variant": "theme"
+        },
+        "cards": {
+          "place.variant": "cards"
+        },
+        "list": {
+          "place.variant": "list"
+        },
+        "tabs": {
+          "place.variant": "tabs"
+        }
+      }
+    },
+    {
+      "items": [
+        "98"
+      ],
+      "match": {
+        "control": "^part-timer/style/digits-look$"
+      },
+      "role": "big_number",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "plain": {
+          "place.variant": "plain"
+        },
+        "boxes": {
+          "place.variant": "boxes"
+        },
+        "flip_cards": {
+          "place.variant": "flip_cards"
+        },
+        "bar_empties": {
+          "place.variant": "bar_empties"
+        },
+        "banner": {
+          "place.variant": "banner"
+        }
+      }
+    }
+  ]
+}

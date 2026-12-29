@@ -27,6 +27,8 @@ export const role: RoleDef = {
     { part: "part-contact", selector: STACK },
     { part: "part-question-group", selector: QUESTION_GRID },
     { part: "part-foldout", selector: FOLD_BODY },
+    // This group owns the presentation of the sequence. Its labels retain their own styling.
+    { part: "part-loading-steps", selector: '[data-lg-dyn="LoadingSteps"]', only: ["place.variant"] },
   ],
   states: {
     open: `&:is([data-lg-fold-toggle][aria-expanded="true"] + ${FOLD_BODY})`,
