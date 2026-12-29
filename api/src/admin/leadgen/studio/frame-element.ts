@@ -24,6 +24,8 @@ export const frameElementCss = `
 [data-builder-studio] [data-frame-visibility]{margin-top:9px}
 [data-builder-studio] [data-frame-note]:empty,[data-builder-studio] [data-frame-values] [data-look-tab-toggle]{display:none!important}
 [data-builder-studio] [data-frame-values] [data-look-tabs]{margin:0!important}
+[data-builder-studio] [data-frame-values] [data-look-tab-body]:not([hidden]){display:block;padding-top:0}
+[data-builder-studio] [data-frame-values] [data-look-tab-body]>[data-look-key]>span:first-child{order:-2;flex:1 1 0;min-width:0}
 [data-builder-studio] [data-frame-title]{display:flex;align-items:center;gap:6px;margin:0 0 8px;font:400 12.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
 [data-builder-studio] [data-frame-title]>span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:12px}
 [data-builder-studio] [data-frame-panel] [data-frame-tab]{border-radius:6px;padding:3px 8px;font-weight:600}

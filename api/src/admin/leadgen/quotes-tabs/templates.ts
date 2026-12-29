@@ -2002,6 +2002,8 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       var template = funnel && funnel.frame_template_id && findTemplateByDbId(funnel.frame_template_id);
       show = funnel && (!funnel.frame_template_id || template) && width !== getPath(template, 'frame_json.' + path);
     }
+    var cap = frame && frame.theme_column_max_width;
+    if (typeof cap === 'number' && cap < (Number(field.value) || ${parseFloat(getFunnelDesign().content.maxWidth)})) show = true;
     var group = field.closest('.form-group'), hint = q(group, '.lg-el-hint');
     if (!hint && !show) return;
     if (!hint) {

@@ -56,7 +56,7 @@ const list = (name: string, add: string, row: string): string => `<div class="lg
 /** One entry of a list: a line with picture and name, a press opens its settings. `act` is the mark its buttons share. */
 const entry = (mark: string, icon: string, name: string, act: string, moves: boolean, ...settings: string[]): string =>
   `<details class="lg-tplbox-row lg-el-entry" ${mark}><summary><span class="lg-tpl-icon" aria-hidden="true">${icon}</span><span data-el-name="${name}" style="flex:none">${name}</span>
-    <span data-el-detail hidden style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--a-muted);font-weight:400"></span></summary>
+    <span data-el-detail hidden style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--a-faint);font-weight:400"></span></summary>
   <div class="lg-el-body">${settings.join("")}<div class="lg-el-acts">${moves
     ? `<button type="button" class="btn" ${act}-up aria-label="Move up">&#8593;</button><button type="button" class="btn" ${act}-down aria-label="Move down">&#8595;</button>` : ""}
     <button type="button" class="lg-el-remove" ${act}-remove>Remove</button></div></div></details>`;

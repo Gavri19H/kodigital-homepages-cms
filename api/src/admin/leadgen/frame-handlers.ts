@@ -422,6 +422,14 @@ async function showFrameLooks(
   // The looks the page draws (serve.ts), so a number box shows the saved theme's number over the page template's.
   const own = saved ? funnelLooksWithOldFields(funnelLooksOf(theme), saved, theme, stored) : looks as Looks | undefined;
   const drawn = saved ? mergeThemeLooks(saved, own) : own;
+  // The column caps the slot independently of the width on the content inside it.
+  // Keep the inherited cap out of the editable frame, even when it is narrower.
+  const capKey = "size.max_width@desktop", cap = drawn?.column?.[capKey];
+  const columnWidth = drawn?.column?.["size.width@desktop"] ?? drawn?.column?.["size.width"];
+  if (typeof cap === "number" && saved?.column?.[capKey] === cap && own?.column?.[capKey] === undefined
+    && !(typeof columnWidth === "string" && columnWidth.endsWith("px") && parseFloat(columnWidth) <= cap)) {
+    projection["theme_column_max_width"] = cap;
+  }
   const before = projection["effective_frame"];
   const effective = structuredClone(withoutReplaced(before, drawn, otherFrameRows)) as Record<string, unknown>;
   if (saved) for (const row of otherFrameRows) {
