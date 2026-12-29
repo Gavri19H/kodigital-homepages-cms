@@ -1,18 +1,4 @@
-looks/s0/join-2
-dyn-t458-1-cards
-dyn-t447-1-board
-dyn-t450-1-connections
-dyn-t447-1-launch
-dyn-t442-1-checkout
-dyn-t486-1-last-places
-dyn-t459-1-storage
-dyn-t447-1-router
-dyn-t444-1-auction
-dyn-t441-1-new
-dyn-t437-1-contract
-dyn-t434-1-studio
-dyn-t432-1-save
-dyn-t429-1-map
-dyn-t423-1-space
-dyn-t371-4-value
-dyn-t321-1-design
+looks/s0/look-d
+dyn-b29-04-4-offers|PURCHASE-LABELS-CUT-390|OFFER-SHIFT-TAB-SAVE
+dyn-b29-04-3-plans|on one line inside the card
+dyn-look-p05-asold|(part-choice|part-free-text)$

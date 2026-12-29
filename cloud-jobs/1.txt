@@ -1,18 +1,9 @@
-looks/s0/join-2
-dyn-t443-1-fields
-dyn-t449-1-saves
-dyn-t438-1-return
-dyn-t436-1-motion
-dyn-t447-1-picker
-dyn-t439-1-proof
-dyn-t85-3-return-proof
-dyn-t448-1-store
-dyn-t445-1-pages
-dyn-t442-1-saved
-dyn-t439-1-checkout
-dyn-t435-1-contract
-dyn-t433-1-funnel
-dyn-t430-1-parts
-dyn-t428-1-picture
-dyn-t421-1-panels
-dyn-t328-1-launch-data
+looks/s0/code-1
+dyn-b29-01-7-preview|Pinned Next stays above a long footer
+dyn-look-d7-preview-pin-footer|the pinned button lies over the footer
+dyn-b29-01-2-car|Small vehicle dropdown at
+dyn-b29-01-6-account|Create account drag 52 to 76
+dyn-b29-01-5-layers|Layers, hidden names and Yes / No label
+dyn-b29-01-1-themes|Undo after exact height Save
+dyn-t454-1-rules|shows the typed text on the canvas when Save asks about shared use
+dyn-look-p05-theme-first|a press and then Save

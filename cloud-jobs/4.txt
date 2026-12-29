@@ -1,18 +1,3 @@
-looks/s0/join-2
-dyn-t443-1-reply
-dyn-t441-1-payment
-dyn-t460-1-numbers
-dyn-t433-1-themes
-dyn-t441-1-plans
-dyn-t439-1-trials
-dyn-t439-1-bank
-dyn-t448-1-board
-dyn-t444-1-delivery
-dyn-t441-1-trial
-dyn-t437-1-editor
-dyn-t434-1-themes
-dyn-t432-1-style
-dyn-t429-1-theme
-dyn-t424-1-contract
-dyn-t371-5-edges
-dyn-t321-1-parts
+looks/s0/look-e
+dyn-b29-02-2-preview|Preview (390|1280)
+dyn-look-p05-asold|(part-rating|part-plan-cards|part-yes-no)$
