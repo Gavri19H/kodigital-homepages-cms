@@ -192,7 +192,7 @@ const plansSettingsScript = (v2: boolean) => `
     loadTimers(quote).then(function (timers) {
       if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;
       timedChoices(view.timedTimer, timers, view.timedTimer.value);
-      timedStatus(view, timers.length ? '' : '${v2 ? "Add one in Logic › Variables." : "Add a timer in Funnel tools \\\\u203a Values."}');
+      timedStatus(view, timers.length ? '' : '${v2 ? "Add one in Logic › Variables." : "Add a timer in Funnel tools \\u203a Values."}');
     }, function () {
       if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;
       timedStatus(view, 'Could not load timers. Pick the price list again to retry.');
