@@ -1,7 +1,8 @@
 // @ts-nocheck -- T156 and T334 stages, T200 design regions.
 import { describe,it,afterAll } from "vitest";
 import { newStage,heading,panel as sectionPanel,TITLE } from "./helpers/dyn-t156-title";
-import { canvasDress,canvasReady,frameScreens,sectionUrl,regionLook,localStyle,screenStore } from "./helpers/dyn-t427-frame";
+import { canvasDress,canvasReady,frameScreens,sectionUrl,regionLook,localStyle,screenStore,
+  saveFrame,staleSave,frameBox,next,progressBorder,frameSpacing } from "./helpers/dyn-t427-frame";
 import { setup,edit } from "./helpers/dyn-t334-page";
 import { settle } from "./helpers/dyn-t229-pieces";
 import { saveSection } from "./helpers/dyn-look-section-save";
@@ -116,7 +117,7 @@ for(const [i,width] of [390,1280].entries())describe("piece "+(15+i),()=>{
    await here.change();await canvasReady(p,width);
    const picked=await here.read(),draft=await regionLook(p,name);
    if(JSON.stringify(picked)===JSON.stringify(initial))throw Error(name+" unchanged in Style → "+JSON.stringify(picked));
-   await saveSection(p);
+   await saveFrame(p,r=>r.request().method()==="PUT"&&new URL(r.url()).pathname.endsWith("/dyn/l12/flow"));
    if(saved()===original)throw Error(name+" not stored after Save → "+JSON.stringify(picked));
    await p.reload();await canvasReady(p,width);
    const drawn=await regionLook(p,name);
@@ -127,6 +128,55 @@ for(const [i,width] of [390,1280].entries())describe("piece "+(15+i),()=>{
    assertSame(name+" on Welcome after reload",drawn,draft);
    const reopened=await localStyle(p,name);
    assertSame(name+" saved choice",await reopened.read(),picked);
+ }));
+ it("T427.2-22 two windows P06:ST-049 "+width,T,()=>alone(async stage=>{
+   const {p,id,f}=await open(stage);
+   const other=await stage.open(width,width===390?844:900);
+   await other.goto(sectionUrl(id,f));await canvasReady(other,width);
+   const first=await frameBox(p,"header"),second=await frameBox(other,"header");
+   const key="box.fill.colour",blue="#3a7bd5",red="#bd3456";
+   await first.set(key,blue);await second.set(key,red);
+   const saved=()=>{
+     const state=screenStore(stage,id,f.id).toLowerCase();
+     return [blue,red].filter(colour=>state.includes(colour));
+   };
+   await saveFrame(p);
+   assertSame("First Save stores Fill colour",saved(),[blue]);
+   const told=await staleSave(other);
+   const field=second.input(key);
+   const kept=await field.isVisible()?(await field.inputValue()).toLowerCase():"Fill colour missing";
+   assertSame("Second Save warns, preserves the first save and keeps the draft",
+     {told,stored:saved(),kept},{told:true,stored:[blue],kept:red});
+ }));
+ it("T427.2-22 border P06:ST-049 "+width,T,()=>alone(async stage=>{
+   const {p,f}=await open(stage);
+   stage.link("one",f.id,"frame");
+   const read=async()=>{
+     await saveFrame(p);
+     await p.reload();await canvasReady(p,width);
+     const visitor=await stage.open(width,width===390?844:900);
+     await visitor.goto("https://one.test/lg/frame");
+     await next(visitor);
+     await visitor.getByText("Welcome",{exact:true}).filter({visible:true}).first().waitFor();await settle(visitor);
+     return {canvas:await progressBorder(p.frameLocator(frame)),visitor:await progressBorder(visitor)};
+   };
+   const box=await frameBox(p,"progress");
+   await box.set("box.border.width","3");
+   await box.set("box.border.colour","#3a7bd5");
+   const painted=await read();
+   const again=await frameBox(p,"progress");
+   await again.reset("box.border.width");
+   await again.reset("box.border.colour");
+   const cleared=await read();
+   const line=Array(4).fill("3px solid rgb(58, 123, 213)"),none=Array(4).fill("");
+   assertSame("Progress after Save and after both resets",{painted,cleared},
+     {painted:{canvas:line,visitor:line},cleared:{canvas:none,visitor:none}});
+ }));
+ it("T427.2-22 spacing P06:ST-049 "+width,T,()=>alone(async stage=>{
+   const {p}=await open(stage);
+   const box=await frameBox(p,"progress");
+   await box.reveal("box.border.width");
+   assertSame("Progress Style settings, gaps and screen icons",await frameSpacing(box.here),[]);
  }));
  it("T427.2-15 order:190 frame migration "+width,T,()=>alone(async stage=>{
    const p=await stage.open(width,width===390?844:900);
