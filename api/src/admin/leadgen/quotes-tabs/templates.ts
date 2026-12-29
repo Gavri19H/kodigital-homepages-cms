@@ -1726,6 +1726,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
   }
   function paintPicked() {
     var tpl = pickedTemplate(), name = document.querySelector('[data-tpl-picked]'), holder = document.querySelector('[data-tpl-picked-thumb]');
+    paintContentWidth();
     name.textContent = tpl ? tpl.name : 'Template';
     name.parentNode.title = tpl ? tpl.name : '';
     name.parentNode.setAttribute('aria-label', tpl ? 'Template: ' + tpl.name : 'Template');
@@ -1986,10 +1987,36 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     byId('lg-tpl-new-name').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); saveNameForm(); } });
   }
 
+  // The frame response includes the funnel's own looks in frame_config.
+  // Only effective_frame includes a width inherited from the saved theme.
+  function paintContentWidth() {
+    var field = q(panelRoot(), '[data-frame-key="section_slot.max_width_px"]');
+    if (!field) return;
+    var frame = boot && boot.frame, path = 'section_slot.max_width_px';
+    var note = getPath(frame, 'unmatched_notes.theme-frame/background/content-area/width-on-desktop');
+    var width = getPath(frame, 'effective_frame.' + path);
+    var own = getPath(frame, 'frame_config.' + path);
+    var show = note && !field.value;
+    if (typeof width === 'number' && own !== width && Number(field.value) === (own == null ? width : own)) {
+      var funnel = boardFunnelBy(targetFunnelPublicId());
+      var template = funnel && funnel.frame_template_id && findTemplateByDbId(funnel.frame_template_id);
+      show = funnel && (!funnel.frame_template_id || template) && width !== getPath(template, 'frame_json.' + path);
+    }
+    var group = field.closest('.form-group'), hint = q(group, '.lg-el-hint');
+    if (!hint && !show) return;
+    if (!hint) {
+      hint = document.createElement('span');
+      hint.className = 'lg-el-hint';
+      hint.textContent = "The theme's width applies.";
+      group.appendChild(hint);
+    }
+    hint.hidden = !show;
+  }
+
   // The device asks for its own drawing; Esc leaves a question.
   function wireBuilderTemplates() {
     panelRoot().addEventListener('click', function (ev) {
-      if (ev.target.closest('[data-builder-device]')) { scheduleCanvasPreview(); }
+      if (ev.target.closest('[data-builder-device]')) { elSoon(); scheduleCanvasPreview(); }
       // Settings has templates of its own to apply, rename and delete.
       if (ev.target.closest('[data-template-view="layout"]')) { loadTemplates(true); loadQuoteDefaultTemplate(); }
     });
@@ -2510,6 +2537,30 @@ ${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireF
     }
     var card = q(panel, '[data-frame-key="section_slot.card"]');
     ${inspectorV2 ? `if (card) {
+      ${builder ? `// Ask before the bar changes the field, so Cancel leaves both the
+      // saved value and any unsaved edits exactly where they were.
+      card.parentNode.addEventListener('click', function (event) {
+        var button = event.target.closest && event.target.closest('[data-el-bar] button[data-value]');
+        if (!button || button.parentNode.previousElementSibling !== card) return;
+        var target = targetFunnelPublicId(), funnel = boardFunnelBy(target);
+        var status = byId('lg-publish-status');
+        if (!funnel || funnel.status !== 'active' ||
+            (status ? status.getAttribute('data-effective-status') : funnel.quote_status) !== 'active') return;
+        var before = card.value, after = button.getAttribute('data-value');
+        if (before === after) return;
+        var inherited = getPath(pickedTemplate(), 'frame_json.section_slot.card') ||
+          getPath(boot, 'frame.template_defaults.section_slot.card');
+        var add = (after || inherited) === 'card';
+        if (add === ((before || inherited) === 'card')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        confirmStep({ title: add ? 'Add the question card?' : 'Remove the question card?',
+          body: 'This changes the live funnel.', confirm: add ? 'Add' : 'Remove', cancel: 'Cancel' }).then(function (yes) {
+          if (!yes || target !== targetFunnelPublicId() || card.value !== before) return;
+          card.value = after;
+          rdFire(card, 'change');
+        });
+      }, true);` : `
       // Keep the draft visible until the operator confirms it with Save.
       // A suppressed browser dialog used to discard the change before the
       // delegated frame writer and canvas could see it.
@@ -2517,14 +2568,15 @@ ${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireF
       note.setAttribute('role', 'status');
       note.className = 'form-help';
       note.hidden = true;
-      note.textContent = ${JSON.stringify(builder ? "Save removes the card. Pick Card to keep it." : CONFIRM_CARD_ON_SAVE)};
+      note.textContent = ${JSON.stringify(CONFIRM_CARD_ON_SAVE)};
       card.parentNode.appendChild(note);
       card.addEventListener('change', function () { note.hidden = card.value !== 'bare'; });
-      document.addEventListener('lg:target-funnel-frame', function () { note.hidden = true; });
+      document.addEventListener('lg:target-funnel-frame', function () { note.hidden = true; });`}
       card.frameSaved = function (saved, draft, value, pending) {
-        if (!pending) note.hidden = true;
+        ${builder ? "" : "if (!pending) note.hidden = true;"}
         // The next preview compares its draft with the last saved frame.
         if (boot) boot.frame = saved;
+        ${builder ? "paintContentWidth();" : ""}
         myFrame = deepClone(draft);
         card.value = ${builder ? "card.hasAttribute('data-el-own') ? getPath(draft, 'section_slot.card') || '' : " : ""}value;
         scheduleCanvasPreview();

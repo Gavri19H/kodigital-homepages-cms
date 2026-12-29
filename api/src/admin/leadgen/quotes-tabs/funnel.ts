@@ -805,7 +805,7 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
       public_id: f.public_id,
       id: f.id,
       name: f.funnel_name,
-      ...(builder && { name_tag: f.name_tag }),
+      ...(builder && { name_tag: f.name_tag, status: f.status, quote_status: structure.quote.status }),
       display_order: f.display_order ?? f.id,
       is_default: structure.quote.default_funnel_id === f.id,
       active_variant_public_id: f.active_variant_public_id ?? (primaryVariantOf(f.variants)?.public_id ?? null),
@@ -2129,6 +2129,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
       allStored = false; saveRunning = true; sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
+      if (!listWarning) resolveLists();
       pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
       sentVariant = deepClone(collectPayload());
       var frameToo = frameDirty, variantToo = variantDirty || overridesDirty;
@@ -2320,9 +2321,58 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   var FRAME_LISTS = ['trust_strip.logos', 'benefit_bar.items', 'cta_slots', 'disclosure.entries', 'free_text', 'brand_logos', 'footer.blocks', 'images'];
   // What a list held when the panel was last filled with it, for the lists where the panel is behind the layout taken over.
   var panelLists = {};
-  var listClash = false; // the same entry was changed here and in another window: nothing is sent over it
-  // Two changed lists as one, entry by entry, against what both began with. Null: both changed the same entry, or it can't be told.
-  function joinLists(base, mine, theirs) {
+  // Keep the original of each disputed entry until the next press. Only that
+  // press can accept replacing the version we read with this draft.
+  var listClashes = {}, listWarning = false, ambiguousList = false;
+  var listMessage = 'Entry changed in another tab. Save again to replace it.';
+  function hasEntryIds(path) { return path === 'images' || path === 'free_text'; }
+  function comparableEntry(entry) {
+    if (!entry) return entry;
+    var value = Object.assign({}, entry, { size: entry.size || 'm', align: entry.align || 'left' });
+    // The text box reads either form and always collects html.
+    if (Array.isArray(entry.blocks)) value.blocks = entry.blocks.map(function (block) {
+      if (!block || block.type === 'list' || block.text == null) return block;
+      return Object.assign({}, block, { html: block.html || block.text, text: undefined });
+    });
+    return value;
+  }
+  function sameEntry(a, b) { return sameStored(comparableEntry(a), comparableEntry(b)); }
+  function checkListChanges() {
+    if (ambiguousList) throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+    if (listWarning) {
+      listWarning = false;
+      throw new Error(listMessage);
+    }
+  }
+  function resolveLists() {
+    var redraw = false;
+    Object.keys(listClashes).forEach(function (path) {
+      var draft = getPath(workingFrame, path) || [], saved = getPath(frameState.frame_config, path) || [];
+      var next = draft.slice();
+      listClashes[path].forEach(function (original, id) {
+        function matches(item) { return item.id === id; }
+        var index = next.findIndex(matches), stored = saved.findIndex(matches);
+        if (!sameEntry(next[index], original)) {
+          // Retrying an edit to the same row replaces only what we edited.
+          if (original && index !== -1 && stored !== -1) {
+            next[index] = putChanges(deepClone(saved[stored]), comparableEntry(original), comparableEntry(next[index]));
+          }
+          return;
+        }
+        if (index !== -1) next.splice(index, 1);
+        if (stored !== -1) next.splice(index === -1 ? stored : index, 0, deepClone(saved[stored]));
+      });
+      if (sameStored(next, draft)) return;
+      panelLists[path] = draft;
+      setPath(workingFrame, path, next);
+      redraw = true;
+    });
+    listClashes = {};
+    if (redraw) redrawControls();
+  }
+  // Two changed lists as one, entry by entry. Null means the rows cannot be safely matched.
+  function joinLists(path, base, mine, theirs) {
+    if (hasEntryIds(path)) { base = base || []; mine = mine || []; theirs = theirs || []; }
     if (sameStored(mine, base) || sameStored(mine, theirs)) return theirs;
     if (sameStored(theirs, base)) return mine;
     var lists = [base, mine, theirs].map(function (list) { return list == null ? [] : list; }), clear = true;
@@ -2333,12 +2383,17 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       return found;
     });
     if (!clear) return null;
-    // The panel shows a missing size or alignment as its first choice: no difference.
-    function same(a, b) { return sameStored(a && Object.assign({}, a, { size: a.size || 'm', align: a.align || 'left' }), b && Object.assign({}, b, { size: b.size || 'm', align: b.align || 'left' })); }
     var out = new Map();
     new Set(lists[2].concat(lists[1], lists[0]).map(function (entry) { return entry.id; })).forEach(function (id) {
-      var was = by[0].get(id), here = by[1].get(id), there = by[2].get(id), kept = same(here, was) ? there : here;
-      if (!same(here, was) && !same(there, was) && !same(here, there)) clear = false;
+      var was = by[0].get(id), here = by[1].get(id), there = by[2].get(id), kept = sameEntry(here, was) ? there : here;
+      if (!sameEntry(here, was) && !sameEntry(there, was) && !sameEntry(here, there)) {
+        if (!hasEntryIds(path)) clear = false;
+        else {
+          if (!listClashes[path]) listClashes[path] = new Map();
+          listClashes[path].set(id, was);
+          listWarning = true;
+        }
+      }
       if (kept) out.set(id, kept);
     });
     function order(list) { return list.map(function (entry) { return entry.id; }).filter(function (id) { return by[0].has(id) && by[1].has(id) && by[2].has(id); }).join(); }
@@ -2361,15 +2416,15 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     var theirs = getPath(saved.frame_config, path), base = getPath(frameState.frame_config, path);
     // What stands there is what this window sent: nothing of anyone else.
     if (sameStored(theirs, base) || (path in sentFrame && sameStored(theirs, sentFrame[path])) || (unansweredFrame && sameStored(theirs, getPath(unansweredFrame, path)))) return mine;
-    var joined = joinLists(base, mine, theirs);
-    if (!joined) listClash = true;
+    var joined = joinLists(path, base, mine, theirs);
+    if (!joined) ambiguousList = true;
     return joined || mine;
   }
   // A list read from a panel that is still behind: only what was changed in the panel counts.
   function listFromPanel(path, value) {
-    var joined = joinLists(panelLists[path], value, getPath(workingFrame, path));
+    var joined = joinLists(path, panelLists[path], value, getPath(workingFrame, path));
     panelLists[path] = deepClone(value);
-    if (!joined) listClash = true;
+    if (!joined) ambiguousList = true;
     return joined || value;
   }
   ` : ""}function acceptPageFrame(id, saved${inspectorHost ? ", own" : ""}) {
@@ -2379,7 +2434,14 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     var next = deepClone(saved.frame_config);
     frameDirtyPaths.forEach(function (path) {
       var value = getPath(workingFrame, path);
-      ${inspectorHost ? "if (!own && FRAME_LISTS.indexOf(path) !== -1) value = listOnTop(path, saved, value);\n      " : ""}if (value === undefined) clearPath(next, path);
+      ${inspectorHost ? `if (!own && FRAME_LISTS.indexOf(path) !== -1) {
+        // Merge what was pressed separately from what was typed while waiting.
+        if (saveRunning && hasEntryIds(path) && pressedFrame.paths.indexOf(path) !== -1) {
+          setPath(pressedFrame.config, path, listOnTop(path, saved, getPath(pressedFrame.config, path)));
+        }
+        value = listOnTop(path, saved, value);
+      }
+      ` : ""}if (value === undefined) clearPath(next, path);
       else setPath(next, path, value);
     });
     ${inspectorHost ? "var shown = workingFrame;\n    " : ""}workingFrame = next;
@@ -2419,11 +2481,13 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (JSON.stringify(current) === JSON.stringify(before)) return JSON.stringify(current) !== JSON.stringify(draft);
         if (sameStored(current, draft)) return false;
         if (sameStored(current, getPath(unansweredFrame, path))) return true;
+        if (hasEntryIds(path)) return true; // acceptPageFrame reconciles these by id
         throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
       });
       acceptPageFrame(target, fresh);
       unansweredFrame = null;
       renewFrame = false;
+      checkListChanges();
       var now = frameAtPress();
       if (left.length || ['template', 'version'].some(function (key) { return now[key] !== getPath(fresh.frame_config, key); })) return send();
       sentFrame = valuesAt(pressedFrame.paths, now);
@@ -2437,7 +2501,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
       return putFrame(funnelBase, put);
     });
-    ${inspectorHost ? `if (listClash) return Promise.reject(new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.'));
+    ${inspectorHost ? `checkListChanges();
     if (unansweredFrame) return afterUnanswered(url, opened, target, function () { return putFrame(funnelBase, put); });
     ` : ""}// A theme write advances the pair tag. Never adopt a different frame.
     if (renewFrame) return ${inspectorHost ? "saveFetch" : "fetch"}(url, { credentials: 'same-origin' }).then(function (reply) {
@@ -2469,8 +2533,8 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
           if (current === before || current === draft) return;
           if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
           else if (draft === before) reverted.push(path);
-${inspectorHost ? `          // Changed here since the press: it goes on top of theirs and waits for the next Save.
-          else if (FRAME_LISTS.indexOf(path) !== -1 && pressedFrame.paths.indexOf(path) === -1 && joinLists(getPath(opened.frame_config, path), getPath(workingFrame, path), getPath(fresh.frame_config, path))) return;
+${inspectorHost ? `          else if (hasEntryIds(path)) return; // acceptPageFrame reconciles these by id
+          else if (FRAME_LISTS.indexOf(path) !== -1 && pressedFrame.paths.indexOf(path) === -1 && joinLists(path, getPath(opened.frame_config, path), getPath(workingFrame, path), getPath(fresh.frame_config, path))) return;
 ` : ""}          else overlap = true;
         });
         if (overlap) {
@@ -2478,7 +2542,7 @@ ${inspectorHost ? `          // Changed here since the press: it goes on top of 
         }
         reverted.forEach(function (path) { ${inspectorHost ? "if (takenBack(path)) " : ""}frameDirtyPaths.delete(path); });
         acceptPageFrame(target, fresh);
-        if (reverted.length) ${inspectorHost ? "redrawControls" : "populateAllControls"}();
+${inspectorHost ? "        checkListChanges();\n" : ""}        if (reverted.length) ${inspectorHost ? "redrawControls" : "populateAllControls"}();
         if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
         ${inspectorHost ? `// Nothing of this window's was touched there (a theme beside it, another setting): sent once more on the fresh reading.
         if (recovered || !again) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
@@ -3465,7 +3529,7 @@ ${inspectorHost ? "    panelLists = {};\n" : ""}    // The rail's theme controls
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
-${inspectorHost ? "    listClash = false;\n" : ""}    unansweredFrame = null;
+${inspectorHost ? "    listClashes = {}; listWarning = ambiguousList = false;\n" : ""}    unansweredFrame = null;
     workingFrame = deepClone(frameState.frame_config || {});
     footerBlocksTouched = false;
     workingTheme = {};
@@ -6236,7 +6300,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (themeDirty || groups.indexOf('theme') !== -1) named(tabName('themes'));
         if (variantDirty) named('Settings');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED && text !== listMessage) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // These stand beside their fields under Name (board-ab-editor.ts).
       ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });
@@ -6288,6 +6352,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       });
     }
     function settings() {
+      if (listWarning || ambiguousList) return Promise.resolve().then(checkListChanges);
       if (!inspector && !root.querySelector('[data-insp-host]')) return Promise.resolve();
       if (!inspector || inspector.failed || !inspector.saveOwners) {
         failed = [{ owner: 'settings' }];

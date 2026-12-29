@@ -150,7 +150,8 @@ function brandLogos(): string {
       input("Description", "data-bl-item-alt", "", "Every logo needs one."), choice("Size", "data-bl-item-size", SIZES))),
     `<button type="button" class="lg-el-add" data-bl-upload-btn>Upload file</button>
     <input type="file" class="lg-hidden" data-bl-upload-input accept="image/svg+xml,image/png,image/jpeg" aria-label="Upload a logo file" /><p class="form-help lg-hidden" data-bl-upload-error role="alert"></p>`,
-    choice("Layout", "data-bl-layout", { row: "Row", grid: "Grid" }), pick("Where", "data-bl-slot", SLOTS), choice("Alignment", "data-bl-align", ALIGNS),
+    pick("Layout", "data-bar data-bl-layout", { row: "Row", grid: "Grid" }, "", "Row is for Desktop. Phones use Grid."),
+    pick("Where", "data-bl-slot", SLOTS), choice("Alignment", "data-bl-align", ALIGNS),
     fold("Pages", pages))
     + fold("Trust logos", under("Show trust logos", key("trust_strip.enabled"), bar("Logos from", "trust_strip.source", { site_logo_set: "Site settings", manual: "Brand logos" })));
 }
@@ -285,6 +286,7 @@ export const FOOTER_EXTRAS = `
 /** In the funnel editor's own Templates script (templates.ts, builder): draws bars, colour boxes and names from the fields, opens what holds something. */
 export const ELEMENT_SCRIPT = String.raw`
   var EL_NULLS = ${JSON.stringify(TAKEN_BACK)};
+  var logoPhone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: ${getFunnelDesign().breakpoints.mobileMax})');
   function elPanel() { return q(panelRoot(), '.lg-tpl2-right'); }
   function elPicked(select) { var option = select.options[select.selectedIndex]; return option && option.value ? option.textContent : ''; }
   function elBar(select) {
@@ -305,6 +307,12 @@ export const ELEMENT_SCRIPT = String.raw`
         bar.appendChild(button);
       });
       select.parentNode.insertBefore(bar, select.nextSibling);
+    }
+    // A phone always draws two columns. Keep the desktop value in the
+    // select, even when the operator edits a logo in the phone view.
+    if (select.hasAttribute('data-bl-layout')) {
+      var phone = logoPhone && logoPhone.matches && !q(panelRoot(), '[data-builder-device="desktop"][aria-pressed="true"]');
+      q(bar, '[data-value="row"]').style.display = phone ? 'none' : '';
     }
     toArray(bar.children).forEach(function (button) {
       var on = String(button.getAttribute('data-value') === select.value);
@@ -337,6 +345,7 @@ export const ELEMENT_SCRIPT = String.raw`
   }
   function paintElements() {
     var panel = elPanel();
+    paintContentWidth();
     qa(panel, 'select[data-bar]').forEach(elBar);
     qa(panel, 'select[data-el-colour]').forEach(elColour);
     // Not stored: shown as what visitors get, a name of one's own or none.
@@ -410,6 +419,7 @@ export const ELEMENT_SCRIPT = String.raw`
   function wireElements() {
     var panel = elPanel(), root = byId('lg-quote-editor');
     if (!panel) { return; }
+    if (logoPhone && logoPhone.addEventListener) logoPhone.addEventListener('change', elSoon);
     if (root) { root.paintElements = elSoon; root.elementRefused = elementRefused; }
     if (typeof MutationObserver === 'function') { new MutationObserver(function (changes) {
       // What the painters and the colour tools write themselves is no reason to paint again.
