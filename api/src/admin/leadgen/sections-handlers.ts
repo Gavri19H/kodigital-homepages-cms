@@ -130,6 +130,7 @@ import { markupRecord } from "../../public/leadgen/look/reader";
 import { partCountsInField, partKeptBack, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
+import { loadPictureDimensions } from "../../public/leadgen/components/picture-dimensions";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
@@ -2795,7 +2796,7 @@ export async function loadPreviewHeader(
 // the section's answer claims and positional ids, even across different slots.
 export function renderPreviewHeader(
   section: LeadgenSectionRow, slots: HeaderArea["slots"], tokens: EffectiveTokens, branding?: SiteBranding | null,
-  nodes = parseSectionComponents(section.content_json),
+  nodes = parseSectionComponents(section.content_json), pictureDimensions?: LeadgenSectionRenderCtx["pictureDimensions"],
 ) {
   const partId = sectionDynPartId(nodes);
   const answerKeyClaims = collectAnswerKeyClaims(nodes);
@@ -2804,7 +2805,7 @@ export function renderPreviewHeader(
     subheadline_text: section.subheadline_text ?? null,
     design_overrides: parseSectionDesignOverrides(section.design_overrides_json),
     theme_controls: tokens.theme_controls,
-    picture_branding: branding ?? null,
+    picture_branding: branding ?? null, pictureDimensions,
   };
   const parts = nodes.map(node => renderComponent(node, tokens.design as FunnelDesign, 1, {
     ctx, suppressContinue: false, deferContinue: false, continueSeen: false, deferredContinue: undefined,
@@ -2896,11 +2897,6 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // parts alone did. `visitorSheet`: this css already carries the newer-engine visitor page's own dyn sheet (serve.ts
 // dynamicPageCss: its role colours inside dynThemeCss, its packs' rules, its looks), so the framed preview
 // adds only the draft's pack rules in the inspector. Standalone canvases supply their own looks here.
-function hasPartLook(node: LeadgenComponentNode): boolean {
-  return Object.keys(previewObject(node.look) ?? {}).length > 0 ||
-    (Array.isArray(node.children) && node.children.some(hasPartLook));
-}
-
 type LookSheetPlace = Required<Pick<LookCssOptions, "place" | "reduce">>;
 function previewDynRoleCss(
   nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector: boolean, page: PreviewPageEngine,
@@ -2908,8 +2904,8 @@ function previewDynRoleCss(
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
-  // A frameless canvas still draws stored looks, including the containers flattenComponents skips.
-  const stored = looks && nodes.some(hasPartLook);
+  // The canvas can be drawn before its funnel is known (the pickers still load): a stored look value shows then too.
+  const stored = looks && flattenComponents(nodes).some(node => Object.keys(previewObject((node as { look?: unknown }).look) ?? {}).length > 0);
   const dyn = decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
     previewOverride: page.previewOverride }) === "dyn";
   if (!dyn && !stored) return "";
@@ -3254,6 +3250,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const theme = pickedThemeRecord ?? pageFrame?.themeRecord;
   const levels = { saved: theme?.looks, funnel: pageFrame?.funnelLooks, theme, funnelTheme: pageFrame?.funnelTheme };
   const lookNodes = dynPage || (frame === null && inspector) ? nodesWithOldLooks(nodes, levels) : nodes;
+  if (inspector) {
+    const extra = !editingHeader && header?.[0] ? parseSectionComponents(header[0].section.content_json) : [];
+    sectionCtx.pictureDimensions = await loadPictureDimensions(c.env.DB, nodes.concat(extra));
+  }
   let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
   let headerNodes: LeadgenComponentNode[] = [];
   let projectedHeader: LeadgenPublicConfig["header"];
@@ -3275,7 +3275,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     if (projectedHeader) {
       const { slots } = projectedHeader;
       headerNodes = parseSectionComponents(section.content_json);
-      headerSlots = withPlainMediaUrls(() => renderPreviewHeader(section, slots, tokens, frame.branding, headerNodes));
+      headerSlots = withPlainMediaUrls(() => renderPreviewHeader(section, slots, tokens, frame.branding, headerNodes, sectionCtx.pictureDimensions));
     }
   }
   const draftInHeader = editingHeader && !!projectedHeader;

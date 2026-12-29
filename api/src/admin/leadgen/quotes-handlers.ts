@@ -36,6 +36,7 @@ import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
+import { loadPictureDimensions } from "../../public/leadgen/components/picture-dimensions";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { takeCleared } from "../../public/leadgen/look/write-through";
 import { frameLooksThrough } from "./frame-handlers";
@@ -127,7 +128,7 @@ import {
   renderSectionComponents,
   renderStepIndicator,
 } from "../../public/leadgen/components/presets";
-import type { ComponentType } from "../../public/leadgen/components/presets";
+import type { ComponentType, LogoDimensions } from "../../public/leadgen/components/presets";
 import {
   collectKnownAnswerFields,
   conditionalFieldRefs,
@@ -6254,7 +6255,11 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // the sample make). Reads nothing when no Section has one; a Section without
   // one keeps the legacy no-ctx render byte for byte.
   const nodesBySection = resolved.sections.map((rs) => parseSectionNodes(rs.section.content_json));
-  const vehicle = await loadVehicleRenderData(c.env, nodesBySection.flat(), { sample: true });
+  const allNodes = nodesBySection.flat();
+  const [vehicle, pictureDimensions] = await Promise.all([
+    loadVehicleRenderData(c.env, allNodes, { sample: true }),
+    loadPictureDimensions(c.env.DB, allNodes),
+  ]);
   // Review-4 F4: the board shows this HTML on the admin host, which has no
   // /cdn-cgi/image/ resizing, so pictures ask for the plain /media/ address
   // like the Studio canvas and the composed preview do (responsive-img.ts G-J2).
@@ -6267,9 +6272,9 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
         ? renderSectionComponents(nodes, design, {
             headline_text: rs.section.headline_text,
             subheadline_text: rs.section.subheadline_text,
-            vehicle,
+            vehicle, pictureDimensions,
           })
-        : renderSectionComponents(nodes, design);
+        : renderSectionComponents(nodes, design, pictureDimensions && { headline_text: "", subheadline_text: null, pictureDimensions });
       const auctionMark =
         maxPosition !== null && rs.position === maxPosition
           ? `<div class="lg-auction-entry" data-auction-after-position="${rs.position}">Auction runs after this section (max position)</div>`
@@ -6286,7 +6291,7 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
     preview: {
       // The board's Preview tab runs no client script: answer-layout and
       // answer-media rules ride here ("" when no part uses them).
-      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat(), classic, previewDesign) + tabletColumnsCss(inner),
+      css: funnelChromeCss(design) + answerMediaPreviewCss(allNodes, classic, previewDesign) + tabletColumnsCss(inner),
       desktop: wrap("desktop", design.header.contentMaxWidth),
       mobile: wrap("mobile", design.breakpoints.mobileMax),
       section_count: resolved.sections.length,
@@ -6435,6 +6440,7 @@ export interface ComposedVariantPreviewInput {
   // by the async caller (loadVehicleRenderData with the Toyota sample), so this
   // stays synchronous. Absent/null = every Section renders exactly as before.
   vehicle?: VehicleRenderData | null;
+  pictureDimensions?: LogoDimensions;
   // Play takes its frame from here (play_header). Absent = a script-free preview.
   place?: "play" | "preview";
   // Round-4 P5b (10B admin leg, conductor-granted): threads renderQuoteFrame's
@@ -6675,7 +6681,7 @@ export function renderComposedVariantPreview(
   if (dynamicPage && composition?.frame.header.enabled && header?.[0] && liveConfig.header) {
     config.header = liveConfig.header;
     headerNodes = parseSectionComponents(header[0].section.content_json);
-    headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding, headerNodes);
+    headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding, headerNodes, input.pictureDimensions);
   }
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const markup = dynamicPage
@@ -6784,6 +6790,8 @@ export function renderComposedVariantPreview(
     input.vehicle ?? null,
     dynamicPage ? input.siteBranding ?? null : undefined,
     markup,
+    false,
+    input.pictureDimensions,
   );
 
   if (input.mode === "all") {
@@ -7155,7 +7163,10 @@ async function composedVariantPreviewResponse(
   // M02: the composed preview draws the funnel's part looks (in-memory rows only).
   applyQuotePartLooks(sections.map(section => ({ section })), quoteDyn);
   const progressCounter = previewProgressCounter(quoteDyn);
+  const pictureDimensions = await loadPictureDimensions(c.env.DB,
+    [...sections, ...(header ?? []).map(row => row.section)].flatMap(row => parseSectionComponents(row.content_json)));
   const preview = withPlainMediaUrls(() => renderComposedVariantPreview({
+    pictureDimensions,
     quote: owner.quote,
     funnel: owner.funnel,
     variant,

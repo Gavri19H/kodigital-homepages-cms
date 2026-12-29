@@ -20,7 +20,7 @@ import { CHIP_NAMES } from "./chip-names";
 import { COLOUR_NAMES } from "../colour-names";
 import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK, TEXT_COLOUR_SCRIPT } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
-import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_FETCH_WITH_FALLBACK, SAVE_TIMEOUT } from "../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
@@ -7292,7 +7292,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   function hide(el) { if (el) { el.className = el.className.replace(/\\s*lg-hidden/g, '') + ' lg-hidden'; } }
   function show(el) { if (el) { el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
   function closeMenus() {
-${inspectorHost ? "    if (busyLine && (!busyLine.isConnected || openMenuEl && openMenuEl.contains(busyLine))) clearBusyLine();\n" : ""}    if (openMenuEl) { hide(openMenuEl); openMenuEl = null; }
+    if (openMenuEl) { hide(openMenuEl); openMenuEl = null; }
     menuCtx = null;${inspectorHost ? `
     if (openMenuAnchor) { openMenuAnchor.removeAttribute('data-board-opener'); }` : ""}
     openMenuAnchor = null;
@@ -9824,7 +9824,7 @@ function boardPlacementScript(): string {
   const multiChip = renderSectionChip("", "", { scope: "funnel", builder: true,
     edit: renderChipEdit(["a", "b"].map(section_id => ({ section_id, section_name: "" })), "draft") });
   return `
-  ${SAVE_FETCH_WITH_FALLBACK}
+  ${SAVE_FETCH}
   var names = {}, nameEpoch = 0, sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
   var drawingPages = false, waitingSections = [], placementFailures = 0;
   function hasPageConflict() {
@@ -9840,45 +9840,16 @@ function boardPlacementScript(): string {
     });
     return --temporarySlot;
   }
-  // Capture before the picker item's own click and the board's delegated keyboard shortcuts.
-  var busyControl, busyLine;
-  function clearBusyLine() {
-    if (busyLine) busyLine.remove();
-    busyControl = busyLine = null;
-  }
-  function explainBusy(event) {
-    if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    clearBusyLine();
-    busyControl = event.currentTarget;
-    busyLine = document.createElement('div');
-    busyLine.setAttribute('role', 'alert');
-    busyLine.className = 'lg-board-loading';
-    busyLine.textContent = 'The board is still loading. Try again in a moment.';
-    var menu = busyControl.closest('[data-board-menu],[data-template-menu]');
-    if (menu) { busyControl.after(busyLine); positionAt(menu, openMenuAnchor); }
-    else busyControl.closest('[data-funnel-col],#lg-screen-library').prepend(busyLine);
-    busyLine.scrollIntoView({ block: 'nearest' });
-  }
   function disableBoardControl(el, busy) {
-    if (busy) {
-      el.setAttribute('aria-disabled', 'true');
-      el.addEventListener('click', explainBusy, true);
-      el.addEventListener('keydown', explainBusy, true);
-    } else {
-      el.removeAttribute('aria-disabled');
-      el.removeEventListener('click', explainBusy, true);
-      el.removeEventListener('keydown', explainBusy, true);
-      if (el === busyControl) clearBusyLine();
-    }
+    if (busy) el.setAttribute('aria-disabled', 'true');
+    else el.removeAttribute('aria-disabled');
   }
   // While creation is in flight the picker can still offer existing sections.
   function syncNewSection() {
     if (!openMenuAnchor || !openMenuAnchor.matches('[data-add-section],[data-add-shared-section]')) return;
     var target = funnelOfEl(openMenuAnchor);
     disableBoardControl(openMenuEl.querySelector('[role=menuitem]'),
-      openMenuAnchor.getAttribute('aria-busy') === 'true' || creatingSections.has(target ? target.pub : SHARED_TARGET_KEY));
+      openMenuAnchor.getAttribute('aria-busy') === 'true' || target && creatingSections.has(target.pub));
   }
   function syncRename(col) {
     var pub = col.getAttribute('data-funnel-public-id');
@@ -9963,7 +9934,7 @@ function boardPlacementScript(): string {
     return 'lgs_' + id;
   }
   function sectionNotice(pub, message) {
-    var col = pub === SHARED_TARGET_KEY ? shell.querySelector('[data-shared-col]') : placementColumn({ public_id: pub });
+    var col = placementColumn({ public_id: pub });
     if (!col) return;
     var old = col.querySelector('[data-section-notice]');
     if (old) old.remove();
@@ -9974,10 +9945,11 @@ function boardPlacementScript(): string {
     line.setAttribute('role', 'alert');
     line.textContent = message;
     row.appendChild(line);
-    col.insertBefore(row, col.querySelector('[data-funnel-body],[data-shared-body]'));
+    col.insertBefore(row, col.querySelector('[data-funnel-body]'));
   }
   function createBoardSection(target, body) {
-    var pub = target ? target.pub : SHARED_TARGET_KEY, request = pendingSections.get(pub);
+    if (!target) return req('POST', API + '/sections', body);
+    var pub = target.pub, request = pendingSections.get(pub);
     if (!request) {
       body.public_id = newSectionId();
       request = { id: body.public_id, body: JSON.stringify(body) };

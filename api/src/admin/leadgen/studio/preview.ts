@@ -102,7 +102,7 @@ export const module = {
     <iframe class="studio-preview-canvas" title="Funnel preview" sandbox="allow-same-origin" tabindex="-1"></iframe>
   </div>`,
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
-    .studio-preview-controls:has([data-preview-status]:empty){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+    .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
     [data-studio-canvas-preview-error]+.studio-preview-controls{display:none}
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
     .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
@@ -146,8 +146,7 @@ export const module = {
     var structure = null;
     var savedSiteUnavailable = false;
     var catalogueWarning = '', detailWarning = '', screenWarning = '';
-    var choicesLoaded, choiceTimer = editorFrame && editorFrame.openingTimer;
-    var frameless = false, painting = false, canvasWarning = '';
+    var choicesLoaded;
     var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
     var playControls = document.querySelector('[data-play-controls]');
     if (playControls) {
@@ -976,90 +975,26 @@ export const module = {
         canvas.setAttribute('srcdoc', html);
         canvas.style.visibility = '';
         open.disabled = false;
-        showStatus();
+        var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
+        message(warning, !!warning);
         if (studio.drawingArrived) studio.drawingArrived('preview');
       }).catch(function () {
         if (version === renderVersion && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
       });
-    }
-    // Keep one deadline from discovery through the accepted edit paint. A
-    // visitor preview, or a fallback paint while reads are pending, cannot end it.
-    function showStatus() {
-      var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
-      var updating = painting && editorFrame && editorFrame.style.visibility !== 'hidden';
-      var progress = canvasWarning || (updating ? 'Updating page frame…' : '');
-      message([progress, warning].filter(Boolean).join(' '), !!(warning || canvasWarning));
-    }
-    function settled() {
-      painting = false;
-      if (editorFrame) editorFrame.style.visibility = '';
-      if (!ready) return;
-      if (choiceTimer) clearTimeout(choiceTimer);
-      choiceTimer = null;
-      canvasWarning = '';
-      showStatus();
-    }
-    studio.on('canvasSettled', settled);
-    function failedChoices(reason) {
-      if (choiceTimer) clearTimeout(choiceTimer);
-      choiceTimer = null;
-      frameless = true;
-      screen.value = '';
-      showScreen();
-      canvasWarning = reason;
-      refresh(0);
-    }
-    function timedOut() {
-      choiceTimer = null;
-      var reason = 'Could not load the page frame in time.';
-      if (!ready) { failedChoices(reason); return; }
-      if (editorFrame) editorFrame.style.visibility = '';
-      canvasWarning = reason;
-      showStatus();
-    }
-    if (editorFrame) editorFrame.onFrameTimeout = timedOut;
-    function loadingChoices(restart) {
-      if (restart || ready) {
-        if (choiceTimer && editorFrame && editorFrame.style.visibility !== 'hidden') {
-          clearTimeout(choiceTimer);
-          choiceTimer = null;
-        }
-        canvasWarning = '';
-        frameless = !studio.state().public_id;
-      }
-      ready = false;
-      // Zero means the opening deadline passed before this module mounted.
-      if (choiceTimer === 0) timedOut();
-      else refresh(0);
-    }
-    function choicesReady() {
-      ready = true;
-      var selected = funnels[picker.value];
-      frameless = !!(detailWarning || screenWarning || selected && selected.partial);
-      refresh(0);
     }
     function refresh(delay) {
       var version = ++renderVersion;
       if (typeof clearTimeout === 'function') clearTimeout(timer);
       open.disabled = true;
       if (!delay) canvas.style.visibility = 'hidden';
-      var bare = frameless || !frameToggle.checked || (ready && !picker.value);
-      if (bare && editorFrame) editorFrame.style.visibility = '';
-      if (studio.previewContextChanged && studio.previewContextChanged(ready || bare, frameless)) painting = true;
-      if (ready && !painting) settled();
-      else {
-        if (!choiceTimer && !canvasWarning && typeof setTimeout === 'function') choiceTimer = setTimeout(timedOut, 3000);
-        showStatus();
-      }
+      // Publish pending and settled choices synchronously, before either drawing can use a stale frame.
+      if (studio.previewContextChanged) studio.previewContextChanged(ready);
       if (!ready) return;
       if (typeof setTimeout === 'function') timer = setTimeout(function () { draw(version); }, delay);
       else draw(version);
     }
     function loadCatalogue() {
       var catalogue = { quotes: [], groups: Object.create(null), incomplete: false };
-      function incomplete() {
-        catalogue.incomplete = true;
-      }
       function page(n) {
         return read('/quotes?page_size=100&page=' + n).then(function (reply) {
           catalogue.quotes = catalogue.quotes.concat(reply.items);
@@ -1072,9 +1007,9 @@ export const module = {
         var quote = catalogue.quotes[cursor++];
         return read('/quotes/' + encodeURIComponent(quote.public_id) + '/funnels').then(function (reply) {
           catalogue.groups[quote.public_id] = reply.items;
-        }).catch(incomplete).then(nextQuote);
+        }).catch(function () { catalogue.incomplete = true; }).then(nextQuote);
       }
-      return page(1).catch(incomplete).then(function () {
+      return page(1).catch(function () { catalogue.incomplete = true; }).then(function () {
         return Promise.all(catalogue.quotes.slice(0, 4).map(nextQuote));
       }).then(function () { return catalogue; });
     }
@@ -1138,7 +1073,6 @@ export const module = {
       // list — on the section's only funnel. Otherwise the last pick (or the first placement) as before.
       var opening = startFunnel(catalogue, usage, context);
       if (opening && !funnels[opening]) {
-        catalogueWarning = 'Could not load the saved funnel.';
         setChoices(picker, options, '', 'Saved funnel unavailable');
         picker.firstChild.disabled = true;
         return;
@@ -1173,7 +1107,8 @@ export const module = {
       function show() {
         setChoices(screen, rows, previous, 'Section being edited');
         showScreen();
-        choicesReady();
+        ready = true;
+        refresh(0);
       }
       var owner = structure && structure.funnels.find(function (f) { return f.public_id === picker.value; });
       if (!owner) { show(); return; }
@@ -1188,8 +1123,10 @@ export const module = {
       }
       // Only the board arm's pages ride /structure. The variant preview resolves
       // shared + version pages with sectionsFromPages (quotes-handlers.ts:6442).
-      loadingChoices(false);
+      ready = false;
+      refresh(0);
       setChoices(screen, [], '', 'Loading screens…');
+      message('Loading screens…', false);
       var version = owner.variants.find(function (v) { return v.public_id === variant.value; });
       var labels = Object.create(null);
       (shared ? shared.sections : []).concat(version ? version.sections : []).forEach(function (s) {
@@ -1207,7 +1144,9 @@ export const module = {
     }
     function selectFunnel(byOperator, previousScreen) {
       var ticket = ++contextVersion;
-      loadingChoices(byOperator);
+      ready = false;
+      refresh(0);
+      message('Loading preview…', false);
       structure = null;
       showThemeName();
       savedSiteUnavailable = false;
@@ -1232,18 +1171,12 @@ export const module = {
       setChoices(site, [], '', 'No site branding');
       setChoices(screen, [], '', 'Section being edited');
       frameToggle.disabled = !funnel;
-      if (waitingForPick) { failedChoices(catalogueWarning); return; }
-      if (!funnel || !funnel.quote) { choicesReady(); return; }
+      if (waitingForPick) { message(catalogueWarning, true); return; }
+      if (!funnel || !funnel.quote) { ready = true; refresh(0); return; }
       var base = '/quotes/' + encodeURIComponent(funnel.quote);
-      function detail(path, label) {
-        return read(base + path).catch(function () {
-          if (ticket === contextVersion) failedChoices('Could not load ' + label + '.');
-          return null;
-        });
-      }
       return Promise.all([
-        detail('/activation', 'site branding'),
-        detail('/structure', 'screens')
+        read(base + '/activation').catch(function () { return null; }),
+        read(base + '/structure').catch(function () { return null; })
       ]).then(function (replies) {
         if (ticket !== contextVersion) return;
         var activation = replies[0];
@@ -1267,28 +1200,24 @@ export const module = {
     function loadChoices() {
       var ticket = ++contextVersion;
       var previousScreen = screen.value;
-      catalogueWarning = detailWarning = screenWarning = '';
-      loadingChoices(true);
+      ready = false;
+      refresh(0);
       picker.disabled = variant.disabled = site.disabled = screen.disabled = true;
+      message('Loading preview…', false);
       var id = studio.state().public_id;
-      var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; }).catch(function () { return null; })
-        : Promise.resolve([]);
+      var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; })
+        .catch(function () { return []; }) : Promise.resolve([]);
       // Use the inspector's opening choice, including its fallback for a stale address.
       var inspector = window.__LG_INSPECTOR__;
       var context = !operatorPicked && inspector.funnelContext ? inspector.funnelContext() : null;
-      // An unused section need not wait for the catalogue of unrelated funnels.
-      if (id && context && !pick.funnel) context = context.then(function (row) {
-        if (!row && ticket === contextVersion) { frameless = true; refresh(0); }
-        return row;
-      });
       choicesLoaded = Promise.all([loadCatalogue(), usage, context]);
       choicesLoaded.then(function (replies) {
         if (ticket !== contextVersion) return;
-        catalogueWarning = replies[0].incomplete || !replies[1] ? 'Could not load all saved funnels.' : '';
-        populateFunnels(replies[0], replies[1] || [], replies[2]);
+        catalogueWarning = replies[0].incomplete ? 'Could not load all saved funnels.' : '';
+        populateFunnels(replies[0], replies[1], replies[2]);
         return selectFunnel(false, previousScreen);
       }).catch(function () {
-        if (ticket === contextVersion) failedChoices('Could not load the saved funnels.');
+        if (ticket === contextVersion) message('Could not load the saved funnels.', true);
       });
     }
     function changeLook() { refresh(0); }
@@ -1359,11 +1288,7 @@ export const module = {
       fit();
       doc.body.appendChild(frame);
     });
-    retry.addEventListener('click', function () {
-      // The same choice must be drawn again too: its last drawing may never have been answered.
-      if (studio.previewContextChanged) studio.previewContextChanged(false);
-      loadChoices();
-    });
+    retry.addEventListener('click', loadChoices);
     function refreshDraft() {
       if (!screen.value || screen.value === studio.state().public_id) refresh(200);
     }

@@ -1511,10 +1511,10 @@ body{min-height:100vh}
 // body mounts the SAME #lg-studio-canvas-render region the island re-renders
 // (the island replaces the mount's markup with style + html per render — the
 // DOCUMENT persists, so the contentDocument delegation bound once per load
-// survives every re-render). Selection and scroll restoration need the
-// server drawing even while the workspace waits for its page frame.
+// survives every re-render). The workspace starts with just the mount until
+// Preview resolves the opening funnel. Standalone frames draw immediately.
 export function studioCanvasFrameSrcdoc(
-  content: LeadgenSectionContent,
+  content: LeadgenSectionContent | null,
   design: FunnelDesign,
   ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
@@ -1531,7 +1531,7 @@ export function studioCanvasFrameSrcdoc(
     // Chromium delivers held-button page.mouse streams across the srcdoc
     // boundary (the operator's dead-drag root cause), never to run page script.
     `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS + STUDIO_CANVAS_HEIGHT_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
-    `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme, classic)}</div></body></html>`
+    `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${content ? studioCanvasDocument(content, design, ctx, theme, classic) : ""}</div></body></html>`
   );
 }
 
@@ -1891,20 +1891,8 @@ export function renderStudioCanvas(
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
     ${workspace ? "" : renderFrameHintSkeleton("top")}
-    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop"${workspace ? ' style="visibility:hidden"' : ""} srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
-    ${workspace ? `<script>
-    (function (frame) {
-      // Start with the HTML. The widget script can block Preview from mounting.
-      frame.openingTimer = setTimeout(function () {
-        frame.style.visibility = '';
-        if (frame.onFrameTimeout) frame.onFrameTimeout();
-        else {
-          frame.openingTimer = 0;
-          document.querySelector('[data-preview-status]').textContent = 'Still loading the page frame…';
-        }
-      }, 3000);
-    })(document.getElementById('lg-studio-canvas-frame'));
-    </script>` : renderFrameHintSkeleton("bottom")}
+    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(workspace ? null : content, design, ctx, theme, classic))}"></iframe>
+    ${workspace ? "" : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
     ${workspace ? "" : '<div class="studio-canvas-hidden" data-canvas-hidden hidden></div>'}
   </div>
@@ -4172,7 +4160,21 @@ ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels(), canvasTheme?.roles)}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
-<style data-builder-styles>${editorFontFaces}${builderStyles}${sectionViewCss}${frameElementCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+<style data-builder-styles>${editorFontFaces}${builderStyles}${sectionViewCss}${frameElementCss}</style></div>
+<script>
+// Carry the confirmation into the same line before the widget download can block the editor.
+(function () {
+  try {
+    var saved = window.sessionStorage.getItem('lg-section-saved');
+    window.sessionStorage.removeItem('lg-section-saved');
+  } catch (storageError) { return; }
+  if (!saved || saved !== document.getElementById('lg-section-editor').getAttribute('data-section-public-id')) return;
+  var status = document.querySelector('[data-insp-save-status]');
+  document.querySelector('[data-section-feedback]').appendChild(status);
+  status.textContent = 'Saved.';
+  status.hidden = false;
+}());
+</script>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
   return `<div class="studio-root">${topBar}
@@ -4896,9 +4898,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         }
         previewBody.picture_editor = true; previewBody.picture_quote = ${pictureQuote};
         previewBody.section_public_id = state.public_id;
-        if (typeof canvasFrameKey === 'string') {
-          // Use the settled choice. The pickers can still hold a partial or refused frame.
-          var frame = JSON.parse(canvasFrameKey);
+        if (typeof canvasFrameContext === 'function') {
+          var frame = canvasFrameContext();
           if (frame) {
             previewBody.frame_context = frame;
             // match_live draws the frame's progress as visitors see it and leaves out frame parts kept in the section;
@@ -5167,23 +5168,13 @@ ${ENGINE_WAY_SCRIPT}
     // Typed before this script ran: a change against the value the server drew, so Save is on and leaving the page asks.
     ['section_name', 'headline_text', 'subheadline_text'].forEach(function (key) {
       var el = sectionInput(key);
-      if (!el || typeof el.defaultValue !== 'string') return;
-      var drawn = el.tagName === 'TEXTAREA' ? el.defaultValue.replace(/\\r\\n?/g, '\\n') : el.defaultValue.replace(/[\\r\\n]/g, '');
-      if (el.value === drawn) return;
+      var drawn = el && typeof el.defaultValue === 'string' ? el.defaultValue.replace(/[\\r\\n]/g, '') : null;
+      if (drawn === null || el.value === drawn) { return; }
       savedSectionBody[key] = key === 'subheadline_text' && !trimStr(drawn) ? null : drawn;
       dirty = true;
       renderDirtyIndicator();
     });
     inspectorApi.studio.formChanges = changedFormFields;
-    // History traversal can restore fields after pageshow without an input event.
-    window.addEventListener('pageshow', function (event) {
-      var navigation = window.performance && window.performance.getEntriesByType && window.performance.getEntriesByType('navigation')[0];
-      if (!event.persisted && navigation && navigation.type !== 'back_forward') return;
-      window.requestAnimationFrame(function () {
-        followInputs();
-        inspectorApi.refreshChanges(true);
-      });
-    });
     // The classic Save fills new choice values into every map. In V2 that
     // preparation belongs to a mapping edit, just like the two mapping fields.
     var fillMappings = fillNewChoicesOnLists;
@@ -5258,11 +5249,6 @@ ${ENGINE_WAY_SCRIPT}
     var usageFailure = document.querySelector('[data-usage-failure]');
     if (usageFailure) usageFailure.querySelector('button').addEventListener('click', function () { loadUsage(); });
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
-    // The page loads again after a good save: the new page says so, until the next change.
-    try {
-      if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) feedback('Saved.');
-      window.sessionStorage.removeItem('lg-section-saved');
-    } catch (storageError) { /* the word is only a courtesy */ }
     function paint(changes) {
       var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
       if (!off && status.textContent === 'Saved.') feedback('');
@@ -6701,15 +6687,14 @@ ${ENGINE_WAY_SCRIPT}
   function redrawCanvasDraft() {
     if (!drawingCanvasDraft && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
   }
-  inspectorApi.studio.previewContextChanged = function (ready, frameless) {
-    var key = ready ? JSON.stringify(frameless ? null : canvasFrameContext()) : undefined;
+  inspectorApi.studio.previewContextChanged = function (ready) {
+    var key = ready ? JSON.stringify(canvasFrameContext()) : undefined;
     if (key !== canvasFrameKey) {
       canvasFrameKey = key;
       // Invalidate in-flight and press-held paints as soon as the choice changes.
-      if (!ready) { canvasModelRev += 1; return true; }
+      if (!ready) { canvasModelRev += 1; return; }
       scheduleCanvasRender();
       inspectorApi.studio.flushCanvas();
-      return true;
     } else if (ready && /"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content))) {
       redrawCanvasDraft();
     }
@@ -10442,7 +10427,7 @@ ${inspector ? `  function renderBindBanner() {
       if (!res.ok || !res.body || !res.body.preview) {
         // a stale refresh failing after a newer one painted is not an error
         // of the canvas on screen (review 8 F8-4)
-        if (typeof canvasShownRev !== 'undefined' && renderingRev < ${inspector ? "canvasModelRev" : "canvasShownRev"}) { return; }
+        if (typeof canvasShownRev !== 'undefined' && renderingRev < canvasShownRev) { return; }
         if (typeof canvasFailedRev !== 'undefined' && renderingRev > canvasFailedRev) { canvasFailedRev = renderingRev; }
         if (typeof showCanvasPreviewError !== 'undefined') { showCanvasPreviewError(); }
         return;
@@ -10463,7 +10448,7 @@ ${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n" : ""
       if (typeof holdPaintForPress !== 'undefined' && holdPaintForPress(renderingRev, paintNow)) { return; }
       paintNow();
     }).catch(function () {
-      if (typeof canvasShownRev !== 'undefined' && renderingRev < ${inspector ? "canvasModelRev" : "canvasShownRev"}) { return; }
+      if (typeof canvasShownRev !== 'undefined' && renderingRev < canvasShownRev) { return; }
       if (typeof canvasFailedRev !== 'undefined' && renderingRev > canvasFailedRev) { canvasFailedRev = renderingRev; }
       if (typeof showCanvasPreviewError !== 'undefined') { showCanvasPreviewError(); }
     });
@@ -10478,12 +10463,8 @@ ${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n" : ""
   // renderCanvasNow the debounced re-render already calls; the next success
   // (or this function itself, called again) clears any prior banner first —
   // never two stacked, never a stale one outliving its cause.
-${inspector ? `  function hideCanvasPreviewError() {
-    drawingArrived('canvas');
-    emitStudioEvent('canvasSettled');
-  }
+${inspector ? `  function hideCanvasPreviewError() { drawingArrived('canvas'); }
   function showCanvasPreviewError() {
-    emitStudioEvent('canvasSettled');
     // A retry counts as a newer drawing, so an older one that fails after it is no failure.
     drawingFailed('canvas', function () { canvasModelRev += 1; renderCanvasNow(); });
   }
@@ -23676,9 +23657,7 @@ ${inspector ? `        // A missing Analytics ID says so under its answer: it do
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;
-        }${inspector ? `
-        // Text being edited on the canvas enters the draft only on Enter or blur.
-        if (res.ownersPending || inlineEditing) { return; }` : ""}
+        }${inspector ? "\n        if (res.ownersPending) { return; }" : ""}
         // R4a S3-10 EXPLICIT scope: "the reload redirect stays" — a clean
         // (0-problems) save keeps hard-navigating for BOTH new and existing
         // Sections, exactly as before E3-NEW-1. (Confirmed the hard way: an
@@ -23692,7 +23671,8 @@ ${inspector ? `        saveRunning = false;
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
-        try { window.sessionStorage.setItem('lg-section-saved', String(state.public_id)); } catch (storageError) { /* the word is only a courtesy */ }
+        feedback('Saved.');
+        try { window.sessionStorage.setItem('lg-section-saved', String(state.public_id)); } catch (storageError) { /* already shown here */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question
