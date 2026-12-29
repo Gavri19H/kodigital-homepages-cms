@@ -2498,7 +2498,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     publishChanges(true);
     if (typeof historyPush !== 'function') return;
     if (own(stepPaths, session.owner.name)) {
-      if (JSON.stringify(screenSettings()) !== JSON.stringify(JSON.parse(lastSnapshot).o)) {
+      if (typeof lastSnapshot === 'string' && JSON.stringify(screenSettings()) !== JSON.stringify(JSON.parse(lastSnapshot).o)) {
         draftInPlace(historyPush, true);
         keepWrites();
       }
