@@ -49,7 +49,7 @@ async function design(s: Stage, screen: string, tabs: readonly string[], popup: 
   await p.mouse.move(1, 1); await toPanel(p);
   report(await all()); // every fold open
   const own = async (state: string, list: typeof NINE) => { for (const [name, kind] of list) {
-    if (!await mark(s, name)) { // Section holds none of the nine by the page; Screen settings must.
+    if (!await mark(s, name)) { // Section shows its three boxes only as a pop-up (dyn-t323-6-longest measures them there); Screen settings must hold what is listed.
       if (screen === "panel-section") say(`T323 | ${id} | ${name} ${width} | saw not in this panel | SEEN`); else errors.push(...tell(id, name, state, width, await look(s, name, kind)));
       continue;
     }

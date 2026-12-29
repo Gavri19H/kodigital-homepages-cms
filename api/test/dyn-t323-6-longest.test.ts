@@ -1,6 +1,7 @@
 // @ts-nocheck -- its measurements run inside the page, and this build has no DOM types.
 // T323-longest: Screen settings and Section with 'A pop-up' chosen, every fold open, every option on and the longest text in every box, all at once, nothing saved,
 // at 390 and 1280: nothing cut, overlapping or alone on its own row. The measuring is that of dyn-t338-6-longest.
+// The unit 'ms (0–5000)' already stands beside each box: a wide box alone is no fault here, only what is cut, overlaps or stands alone.
 // What touches none of the nine settings is older than this order: printed with OLD, not red.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
