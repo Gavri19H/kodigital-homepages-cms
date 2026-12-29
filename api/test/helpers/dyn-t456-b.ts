@@ -440,7 +440,7 @@ export async function siteTabs(p: Page, state: string) {
     const tab = visible(p, "main [role=tab]").first();
     await prove(p, tab, "Layout", "one tab lower", { position: "relative", top: "100px" }, () => tabRow(p));
     await prove(p, tab, "Tabs", "one tab wraps", { "white-space": "normal", "word-break": "break-all",
-      "max-width": "8px", "min-width": "0", padding: "0" }, () => tabRow(p));
+      "max-width": "28px", "min-width": "0" }, async () => (await tabRow(p)).filter(x => x === "wrapped tab General"));
   }
   return bad;
 }

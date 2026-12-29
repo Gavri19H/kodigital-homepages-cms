@@ -5,7 +5,7 @@ import type { Locator, Page } from "playwright";
 import { mintPublicId } from "../src/leadgen/ids";
 import { judge, noteBreak, picture } from "./helpers/cms-design";
 import { byName, check, gone, line, openTab, otherWindow, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t499-pieces";
-import { bar, fit, measure, normalTabs, repeatSpacingOnReload, swipe, tabRow, tabs, walk, widen } from "./helpers/dyn-t499-tabs";
+import { bar, fit, measure, normalTabs, repeatSpacingOnReload, step, swipe, tabRow, tabs, walk, widen } from "./helpers/dyn-t499-tabs";
 import { inspectors, longName, plants, prove, screens, settings, siteName, siteRegion, siteWrite, stage,
   standalone, survey, tabNames, lateSave, siteRetry, siteSaves } from "./helpers/dyn-t456-b";
 import { list, longName as offerName, storedOffersDesign, visible, type Trial } from "./helpers/dyn-t456-a";
@@ -63,6 +63,25 @@ async function startTabs({p,a}: Site, state: string) {
     check(!msg && await siteName(p).inputValue()===longName,"refused with long name",{msg,writes:a.asked});
   }
   await toTop(bar(p));
+}
+
+// Settings normally renders General first. Change only the initial selection in
+// the server response, before the page script or any browser focus can reveal it.
+async function openAdvanced({p,s}: Site, css: string) {
+  const url = new URL(p.url());
+  const response = await s.ask(url.pathname+url.search,{method:"GET"});
+  check(response.ok,"Settings document",response.status);
+  const body = (await response.text())
+    .replace("</head>",'<style data-wider>'+css+"</style></head>")
+    .replace(/<button [^>]*data-tab="(general|advanced)"[^>]*>/g,(tag,key)=>{
+      const picked = key==="advanced";
+      return tag.replace(/class="settings-tab( active)?"/,picked ? 'class="settings-tab active"' : 'class="settings-tab"')
+        .replace(/aria-selected="(true|false)"/,'aria-selected="'+picked+'"');
+    })
+    .replace('data-tabpanel="general">','data-tabpanel="general" hidden>')
+    .replace('data-tabpanel="advanced" hidden>','data-tabpanel="advanced">');
+  await p.route(p.url(),route=>route.fulfill({contentType:"text/html",body}),{times:1});
+  await reload(p);
 }
 
 const colours = [
@@ -462,19 +481,61 @@ for (const width of [390,1280]) describe(width+"px",()=>{
         const beforePress = await measure(p);
         widths.push({percent, natural:growth.after, room:growth.room, rows:new Set(beforePress.buttons.map(b=>b.top)).size,
           overflow:beforePress.overflow, extent:beforePress.extent});
-        const issues = await walk(p,true);
+        const issues = await walk(p);
         await p.evaluate(text=>(globalThis as any).sessionStorage.setItem("t499-spacing",text),css);
+        const prior = await measure(p);
         await reload(p);
         const restored = await measure(p);
         check(Math.abs(restored.natural-growth.after)<0.25,"wider letters persisted across reload",{growth,restored});
-        issues.push(...(await fit(p)).map(x=>"reload "+x));
+        issues.push(...(await fit(p,restored)).map(x=>step("reload",prior,restored)+" "+x));
         writeFileSync(join(process.env.DESIGN_PICS!,screen+"-"+width+".json"),N({percent,growth,beforePress,restored,issues}));
         if (issues.length) bad.push({percent,issues:[...new Set(issues)],growth});
         await p.locator("style[data-wider]").evaluateAll((es:any[])=>es.forEach(e=>e.remove()));
         await settle(p);
       }
-      check(!bad.length,state+" wider tabs",{widths,bad});
+      check(!bad.length,state+" wider tabs",{bad,widths});
     }),timeout);
+
+  it("T499.1 row 1 opens with Advanced "+width,()=>site(width,async v=>{
+    const {p} = v;
+    await saveName(v);
+    const growth = await widen(p,10);
+    await openAdvanced(v,growth.css);
+    const row = await measure(p);
+    const picked = row.buttons.filter(t=>t.selected).map(t=>t.name);
+    const panels = await visible(p,"main [role=tabpanel]").evaluateAll((es:any[])=>es.map(e=>e.id));
+    check(N(picked)===N(["Advanced"]) && N(panels)===N(["tab-advanced"]) &&
+      Math.abs(row.natural-growth.after)<0.25,"opens on Advanced with wider letters",{picked,panels,row,growth});
+    const issues = await fit(p,row);
+    await picture(p,"t499-open-Advanced-plus-10");
+    check(!issues.length,"Advanced visible on opening",issues);
+  }),timeout);
+
+  if (width===390) it("T499.1 row 1 Advanced during momentum 390",()=>site(width,async v=>{
+    const {p} = v;
+    await saveName(v);
+    await toTop(bar(p));
+    await openTab(p,tabs,"Advanced");
+    await widen(p,10);
+    const before = await measure(p);
+    const issues = await fit(p,before);
+    check(!issues.length,"Advanced stays visible as letters widen",issues);
+    if (!before.extent) return;
+    // Replay the final offset of an earlier swipe just after keyboard activation.
+    // No new pointer gesture intervenes. The row emits its own scrollend.
+    check(before.scroll>0 && before.buttons.some(t=>t.name==="Advanced" && t.focus && t.selected),
+      "focused Advanced before the last scroll",before);
+    await bar(p).evaluate((row:any)=>{
+      row.addEventListener("click",()=>{ row.scrollLeft = 0; row.dataset.lastOffset = String(row.scrollLeft); },{once:true});
+    });
+    await p.keyboard.press("Enter");
+    await settle(p);
+    const after = await measure(p);
+    const bad = await fit(p,after);
+    check(await bar(p).getAttribute("data-last-offset")==="0" && !bad.length &&
+      after.buttons.some(t=>t.name==="Advanced" && t.focus && t.selected),
+      step("Enter during momentum",before,after),bad);
+  }),timeout);
 
   for (const state of ["General","Logo","refused"]) it("T499.1 row 1 tabs "+state+" "+width,()=>site(width,async v=>{
     const {p} = v;
@@ -610,25 +671,25 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     await toTop(row);
     await widen(p,10);
     await picture(p,"t499-before-wider-plants");
-    // T456 already wraps. Only in this negative-control test, establish a single
-    // scrollable row before reintroducing that fault. Row 1 always uses the real layout.
-    if ((await measure(p)).wrap === "wrap") {
-      await row.evaluate((e:any)=>{
-        e.style.setProperty("flex-wrap","nowrap","important");
-        e.style.setProperty("overflow-x","auto","important");
-        for (const tab of e.querySelectorAll("[role=tab]")) tab.style.setProperty("flex-shrink","0","important");
-      });
-      await settle(p);
-    }
-    const initial = await fit(p);
+    const before = await measure(p);
+    const initial = await fit(p,before);
     check(!initial.length,"before planting at 10%",initial);
     const design = await judge(p,siteRegion);
+    await prove(p,await byName(p,"Advanced",tabs),"Tabs","hide all Advanced letters beyond the edge",
+      {position:"relative",left:"110vw"},async()=>(await fit(p)).filter(x=>x.startsWith("no Advanced letters")));
     const touch = await swipe(p,await measure(p));
-    await prove(p,row,"Tabs","allow a second row",{"flex-wrap":"wrap"},()=>tabRow(p));
+    // Give the overflow plants a real edge even on systems where wider letters fit.
+    if (before.natural <= before.room) {
+      await row.evaluate((e:any,width)=>{ e.style.maxWidth = width+"px"; },before.natural-4);
+      await settle(p);
+    }
+    await prove(p,row,"Tabs","allow a second row",{"flex-wrap":"wrap"},
+      async()=>(await tabRow(p)).filter(x=>x.startsWith("expected seven tabs in one row")));
     await prove(p,await byName(p,"Newsletter",tabs),"Tabs","shrink Newsletter",{
       flex:"0 0 32px","min-width":"0","max-width":"32px"
     },()=>tabRow(p));
-    await prove(p,row,"Phone and computer","hide horizontal overflow at 10%",{"overflow-x":"hidden"},()=>fit(p));
+    await prove(p,row,"Phone and computer","hide horizontal overflow at 10%",{"overflow-x":"hidden"},
+      async()=>(await fit(p)).filter(x=>x.startsWith("no sideways scrolling")));
     await openTab(p,tabs,"Advanced");
     await prove(p,await byName(p,"Advanced",tabs),"Tabs","picked Advanced outside the row",
       {position:"relative",left:"110vw"},async()=>(await fit(p)).filter(x=>x.startsWith("Advanced cut")));
