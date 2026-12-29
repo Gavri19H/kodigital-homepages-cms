@@ -186,7 +186,7 @@ it("keeps the field locked when the Unlock reply omits the live count", async ()
   fetch.mockResolvedValueOnce(Response.json({ usage }));
   const unlock = report.querySelector("[data-insp-lock] button")!;
   unlock.click();
-  await vi.waitFor(() => expect(report.querySelector('[role="status"]')!.textContent).toContain("This field is still locked"));
+  await vi.waitFor(() => expect(report.querySelector('[role="alert"]')!.textContent).toContain("This field is still locked"));
   expect(report.querySelector("dialog")).toBeNull();
   expect(report.querySelector("input")!.disabled).toBe(true);
   expect(unlock.disabled).toBe(false);

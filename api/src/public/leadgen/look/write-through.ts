@@ -136,7 +136,10 @@ const componentsOf = (content: unknown) => isObj(content) ? content.components :
  *  this node draws. */
 export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
   const entry = lookEntryOf(PART_ENTRIES, node);
-  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => rowFor(r, node)) : [];
+  // Car lists use the dropdown field's width scale. Only cards and buttons draw an answer_list.
+  const dropdown = node.type === "DropdownQuestion" || node.type === "SearchableDropdownQuestion";
+  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part"
+    && !(dropdown && r.control === "part-car/style/width")).map(r => rowFor(r, node)) : [];
 }
 
 /** S2-B4: what a missing source of `row` shows in `record` for all that source's destinations at the
@@ -144,7 +147,8 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): Map
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
 export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector): { path: string; stored: unknown; look: LookValues } | undefined {
-  return inverseField(row, record, looks, selector, false);
+  // The header draws the funnel's size look even when the old frame size is still stored.
+  return inverseField(row, row.control === "theme-header/header/logo-size" ? {} : record, looks, selector, false);
 }
 
 export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean) {
@@ -452,7 +456,7 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
   }
   const off = outOfForce(row, looks);
   const own = stored && !off && oldFieldOf(row, stored);
-  const was = own || (stored && !off && shownField(row, stored, looks)) || undefined;
+  const was = (stored && !off && shownField(row, stored, looks)) || own || undefined;
   const next = oldFieldOf(row, now);
   if (next && !resets && restoresSpacing(row, now, looks)) return null;
   if (next) return same(next.look, was?.look) ? null : { value: next.stored };

@@ -91,7 +91,7 @@ describe.skipIf(!hasSqlite)("a screen only a version without visitors holds", ()
     const tab = () => page(db, `/admin/leadgen/quotes/${quote.public_id}/edit?tab=ab`);
     const note = async () => (await tab()).match(/data-ab-waiting role="note">([^<]*)/)?.[1];
     const message = `Version B of ${funnel.funnel_name} has no visitors now. When an A/B test starts or version A is deleted, they get it as it stands then, so look through its screens first.`;
-    const beside = "Version B has no visitors now. They get it as it is once the test starts, so look through its screens first.";
+    const beside = "Version A gets all visitors. Check B before starting.";
     expect(await said()).toEqual([[b.public_id, "warning", message]]);
     expect(await note()).toBe(beside);
     // Made and not started: still nobody gets B.

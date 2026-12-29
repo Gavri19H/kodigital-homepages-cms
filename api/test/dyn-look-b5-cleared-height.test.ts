@@ -1,3 +1,4 @@
+import { chooseElement, openParents } from "./helpers/part-style";
 // B5, card 007 (REQUESTS rows 2880 (3), 2933, 2934): heights of the answers that are cleared again must never block Save.
 // Expected values, from: S0, row 2933 ("where Save is blocked ... breaks the goal itself"); l2/choice-look.ts: an answer layout
 // without a setting is no answer layout, so nothing of it may be stored. The steps are card 007's own, way B (w1-tests-3, 24 Dec):
@@ -18,9 +19,12 @@ afterAll(async () => { await editor?.stop(); await closePages(); });
 async function type(entry: string, name: string, value: string) {
   const field = `[data-insp-control^="${entry}/"][data-insp-control$="/${name}"]`;
   const row = editor.page.locator(field).filter({ has: editor.page.locator("input") }).first();
-  const tab = await row.evaluate(el => (el as any).closest("[data-insp-tab]")?.getAttribute("data-insp-tab"));
-  if (tab) await editor.tab(tab);
-  for (const closed = editor.page.locator(`details:not([open]):has(${field}) > summary:visible`); await closed.count(); ) await closed.first().click();
+  const style = editor.page.locator(`[data-insp-entry="${entry}"]:visible [data-insp-tab="Style"]`);
+  if (!await style.isVisible()) await editor.tab("Style");
+  // T362: Answer card folds empty shortcuts into the look. Answer text
+  // releases the original choice_look fields, including an empty minimum.
+  await chooseElement(style, "answer_text");
+  await openParents(row);
   const input = row.locator("input").first();
   await input.fill(value);
   await input.press("Tab");

@@ -43,8 +43,10 @@ describe.skipIf(!hasSqlite)("T37.3 a Checkout before an offer and payment are co
   async function addCheckout() {
     await t.op.screen(plans, q.id);
     await t.page.locator('[data-rail-tab="add"]').click();
-    await t.page.locator("[data-part-search]:visible").fill("Checkout");
-    await t.page.locator('[data-part-results] [data-part-id="part-checkout"]:visible').click();
+    // T118: + Add has no search box; the part stands in the fold 'Paywall and checkout'.
+    const fold = t.page.locator("details[data-part-group]:visible").filter({ has: t.page.locator('[data-part-id="part-checkout"]') });
+    if (!await fold.evaluate((e: any) => e.open)) await fold.locator(":scope > summary").click();
+    await fold.locator('[data-part-id="part-checkout"]:visible').click();
     await source().waitFor();
   }
 
@@ -62,7 +64,10 @@ describe.skipIf(!hasSqlite)("T37.3 a Checkout before an offer and payment are co
   it("row 2: Save without an offer: refused with a request to choose one, nothing stored", async () => {
     const before = JSON.stringify(t.kit.stored(plans)), from = t.kit.sent.length;
     await t.page.locator("#lg-section-save").click(); await t.op.settle();
-    const says = await t.page.evaluate(() => [...(globalThis as any).document.querySelectorAll("[role=alert],[role=status]")].filter((e: any) => e.checkVisibility()).map((e: any) => e.innerText).join(" | ")) as string;
+    // T118: under Save stands one short line; the request itself stands under Checks.
+    await t.page.locator("[data-studio-validation-chip]").click();
+    await t.page.getByRole("button", { name: "Check again" }).waitFor();
+    const says = await t.page.evaluate(() => (globalThis as any).document.body.innerText) as string;
     console.log("T37 | T37.3 row 2 |", says.replace(/\s+/g, " "));
     expect(says).toMatch(/choose .*auction or product offer/i);
     expect(JSON.stringify(t.kit.stored(plans))).toBe(before);
@@ -74,7 +79,7 @@ describe.skipIf(!hasSqlite)("T37.3 a Checkout before an offer and payment are co
   it("row 3: Offer from Offer · Club: publishing blocked for missing payment keys, Club named", async () => {
     await addCheckout();
     await source().selectOption({ label: "Offer · Club" });
-    await t.op.more("After"); await t.page.getByLabel("After payment go to").filter({ visible: true }).first().selectOption({ label: "Thanks" });
+    await t.op.more("After"); await t.page.getByLabel("After payment", { exact: true }).filter({ visible: true }).first().selectOption({ label: "Thanks" });
     await t.op.saveScreen();
     const all = await t.list(q); tell("T37.3 row 3", all);
     const mine = all.filter(f => keys(f) && !/not been checked/.test(f.text));

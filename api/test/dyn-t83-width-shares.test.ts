@@ -101,8 +101,11 @@ async function inspect(p: Page, t: Target, checkContent = false) {
 
 async function change(p: Page, t: Target, name: string) {
   const { width } = await inspect(p, t);
-  if (await width.locator("select").count()) await width.locator("select").selectOption({ label: name });
-  else await width.getByRole("button", { name, exact: true }).click();
+  // 7a1128786 shortens the caption and list value, keeping the button's original value.
+  const list = width.locator("select:visible");
+  const value = name === "Design default" ? "Design default (up to 320 px when unpinned)" : name;
+  if (await list.count()) await list.selectOption({ value: name });
+  else await width.locator(`button[data-insp-option="${value}"]:visible`).click();
   await p.locator("#lg-section-save").click();
   const all = p.locator("[data-insp-save-all]:visible").first();
   await all.waitFor();
@@ -189,46 +192,56 @@ function checkDrawings(values: Awaited<ReturnType<typeof readings>>, mode: strin
 
 for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play", "Copy"]) {
   describe.sequential(`T83.1 ${width} ${label}`, () => {
-    let s: Stage, p: Tab, t: Target, original: string | undefined, untouched: number, from: string | undefined;
+    let s: Stage, p: Tab, t: Target, original: string | undefined, untouched: number;
     beforeAll(async () => {
       s = await openStage({ usVisitor: true, runtimeAssets: true });
       t = target(s, await setUpWalks(s), label);
       p = await editor(s, width);
-    }, 60_000);
+      const { options } = await inspect(p, t, true);
+      baselineOptions = options;
+      baseline = await readings(s, p, t, width);
+      untouched = baseline.visitor!.width;
+      const other = options.filter(o => o.name && o.name !== fit && o.name !== full);
+      expect(other).toHaveLength(1);
+      original = other[0]!.name;
+      expect(original).toBe("Design default");
+    }, process.env.CI ? 180_000 : 60_000);
     afterAll(async () => { await s?.close(); }, 20_000);
+    let baselineOptions: Awaited<ReturnType<typeof choices>>, baseline: Awaited<ReturnType<typeof readings>>;
 
     it("1. The original choice names the untouched width", async () => {
-      const { options } = await inspect(p, t, true);
+      const options = baselineOptions;
       const other = options.filter(o => o.name && o.name !== fit && o.name !== full);
       original = other.length === 1 ? other[0]!.name : undefined;
       console.log("T83.1 Width", width, label, options);
-      const first = await readings(s, p, t, width);
+      const first = baseline;
       untouched = first.visitor!.width;
       checkDrawings(first, "original");
       expect.soft(other, JSON.stringify(options)).toHaveLength(1);
       expect.soft(original).toMatch(/\bdefault\b/i);
-      expect.soft(original).toMatch(/\b320\b/);
+      expect.soft(original).toBe("Design default"); // checkDrawings measures the 320 px cap.
       expect(options.filter(o => o.on).map(o => o.name)).toEqual([original]);
-    }, 60_000);
+    }, process.env.CI ? 180_000 : 60_000);
 
     for (const [row, name] of [[2, fit], [3, full]] as const) {
       it(`${row}. Save ${name} and reopen Width`, async () => {
-        from = undefined;
         const { options } = await change(p, t, name);
         const picked = options.filter(o => o.on).map(o => o.name);
-        if (picked.length === 1) from = picked[0];
         expect.soft(picked).toEqual([name]);
         checkDrawings(await readings(s, p, t, width), name);
-      }, 60_000);
+      }, process.env.CI ? 180_000 : 60_000);
 
       it(`4. Restore from ${name}`, async () => {
         expect(original, "no named original Width choice").toBeTruthy();
-        expect(from, "starting selection after reload").toBe(name);
+        // A focused restore run must also save and reopen its own starting choice.
+        const current = await inspect(p, t);
+        const start = current.options.some(o => o.on && o.name === name) ? current : await change(p, t, name);
+        expect(start.options.filter(o => o.on).map(o => o.name), "starting selection after reload").toEqual([name]);
         expect(untouched).toBeGreaterThan(0);
         const { options } = await change(p, t, original!);
         expect.soft(options.filter(o => o.on).map(o => o.name)).toEqual([original]);
         checkDrawings(await readings(s, p, t, width), "restored", untouched);
-      }, 60_000);
+      }, process.env.CI ? 180_000 : 60_000);
     }
   });
 }
@@ -386,7 +399,7 @@ for (const width of WIDTHS) describe.sequential(`T83.2 ${width}`, () => {
     s.hook.beforeReply = async (request, response) => {
       if (writes().includes(request)) replies.push({ status: response.status, body: await response.text() });
     };
-  }, 60_000);
+  }, process.env.CI ? 180_000 : 60_000);
   afterAll(async () => {
     if (p) console.log("T83.2", width, writes(), replies);
     await s?.close();

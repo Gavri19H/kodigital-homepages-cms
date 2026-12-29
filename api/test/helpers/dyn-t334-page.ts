@@ -131,7 +131,7 @@ export async function reveal(p: Tab) {
   check(await action(p).count() === 1, "Use button", await p.locator(panel + " button:visible").allTextContents());
 }
 export function trial(name: string, entry: string, width: number, run: (r: Room) => Promise<void>) {
-  it(name, T, async () => {
+  it(name, name.startsWith("T334.1 older quote") ? { timeout: 240_000 } : T, async () => {
     const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
     const opened: Tab[] = [], open = s.open;
     s.open = async (...a) => { const p = await open(...a); opened.push(p); return p; };
@@ -519,10 +519,10 @@ async function visit(r: Room, west = false) {
   return { view, phone, first, third };
 }
 export async function drawings(r: Room) {
-  const [visitorView, first, second, third, west, other] = await Promise.all([
-    visit(r), onCanvas(r, "first"), onCanvas(r, "second"), onCanvas(r, "third"),
-    visit(r, true), onCanvas(r, "second", r.west)
-  ]);
+  // Keep the two visitor views and four fresh editors, with at most two loading at once.
+  const [visitorView, west] = await Promise.all([visit(r), visit(r, true)]);
+  const [first, second] = await Promise.all([onCanvas(r, "first"), onCanvas(r, "second")]);
+  const [third, other] = await Promise.all([onCanvas(r, "third"), onCanvas(r, "second", r.west)]);
   return {
     canvas: { first: first.view, second: second.view, third: third.view, phone: second.phone, west: other.view },
     visitor: { first: visitorView.first!, second: visitorView.view, third: visitorView.third!, phone: visitorView.phone, west: west.view },

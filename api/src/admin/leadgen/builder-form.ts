@@ -164,7 +164,7 @@ export const formStyles = `
 /* T343: New funnel. The way back, the name and Create funnel in one row; what the server says beside the button, on the phone under the row. */
 [data-builder][data-builder] .lg-new-head{
   & #lg-quote-new-error{flex:1 1 0;min-width:0;color:#C0392B;font:600 11.5px/1.45 var(--a-font);text-align:right}
-  & #lg-quote-new-save{flex:none;margin:-3px 0 -3px auto;border-color:var(--a-navy);white-space:nowrap}
+  & #lg-quote-new-save{flex:none;margin-left:auto;border-color:var(--a-navy);white-space:nowrap}
   & #lg-quote-new-save[aria-disabled=true]{opacity:.55;cursor:default}
 }
 [data-builder][data-builder] #lg-quote-new-form{

@@ -82,19 +82,21 @@ registerInspectorWidget({
     });
   }
   function m02Funnels() {
-    return window.__LG_INSPECTOR__.funnelContext().then(function (row) {
-      if (!row) return [];
-      var query = 'quote=' + encodeURIComponent(row.quote_id) + '&funnel=' + encodeURIComponent(row.public_id);
-      if (!m02Lists.has(query)) {
-        m02Lists.set(query, m02Request(query).then(function (target) {
-          target.query = query;
-          return [target];
-        }, function (error) {
-          m02Lists.delete(query);
-          throw error;
-        }));
-      }
-      return m02Lists.get(query);
+    return window.__LG_INSPECTOR__.lookFunnels().then(function (rows) {
+      return Promise.all(rows.map(function (row) {
+        var query = 'quote=' + encodeURIComponent(row.quote_id) + '&funnel=' + encodeURIComponent(row.public_id);
+        if (!m02Lists.has(query)) {
+          m02Lists.set(query, m02Request(query).then(function (target) {
+            target.query = query;
+            target.funnel = row.public_id;
+            return target;
+          }, function (error) {
+            m02Lists.delete(query);
+            throw error;
+          }));
+        }
+        return m02Lists.get(query);
+      }));
     });
   }
   function m02Units(entry) {
@@ -105,7 +107,7 @@ registerInspectorWidget({
     if (!view.funnels) return null;
     if (view.funnels.length === 1) return view.funnels[0];
     var picked = view.picker.value;
-    return view.funnels.filter(function (funnel) { return String(funnel.quote_id) === picked; })[0] || null;
+    return view.funnels.filter(function (funnel) { return funnel.funnel === picked; })[0] || null;
   }
   function m02Enable(button, on, why) {
     if (on) { button.removeAttribute('disabled'); button.removeAttribute('title'); }
@@ -178,7 +180,7 @@ registerInspectorWidget({
       });
       funnels.forEach(function (funnel) {
         var option = document.createElement('option');
-        option.value = String(funnel.quote_id);
+        option.value = funnel.funnel;
         option.textContent = funnel.name || ('Funnel ' + funnel.quote_id);
         view.picker.appendChild(option);
       });
@@ -221,7 +223,7 @@ registerInspectorWidget({
       target.own = saved.own;
       target.revision = saved.revision;
       target.pending = null;
-      m02Show(slot, 'Saved for the whole funnel.');
+      m02Show(slot, 'Saved for the whole funnel: ' + target.name + '.');
     }
     function check() {
       return m02Request(target.query).then(function (saved) {
@@ -236,7 +238,7 @@ registerInspectorWidget({
     }
     window.__studio.messages.confirmStep({ title: 'Use this look for every ' + kind + ' in ' + target.name + '?',
       body: 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
-      if (!yes || target.saving) return;
+      if (!yes || target !== m02Target(view) || target.saving) return;
       target.saving = true;
       m02Note(view, 'Saving…');
       var uncertain = 'Save not confirmed. Try again.';

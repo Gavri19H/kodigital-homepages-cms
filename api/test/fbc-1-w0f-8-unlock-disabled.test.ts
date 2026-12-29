@@ -36,13 +36,15 @@ it("shows a visible reason beside each disabled Unlock after the editor's usage 
     const field = panel.querySelector(`[data-insp-control="${id}"]`)!;
     const lock = field.querySelector("[data-insp-lock]")!;
     const button = lock.querySelector("button")!;
-    const notice = lock.querySelector('[role="status"]')!;
+    // 99ed2a579 announces a usage failure as an alert.
+    const notice = document.getElementById(button.getAttribute("aria-describedby")!)!;
+    expect(notice.getAttribute("role")).toBe("alert");
     expect(field.querySelector("input")!.disabled).toBe(true);
     expect(button.textContent).toBe("Unlock…");
     expect(button.disabled).toBe(true);
     expect(notice.textContent).toBe("Could not check where this section is used");
     expect(notice.closest("[hidden]")).toBeNull();
-    expect(document.getElementById(button.getAttribute("aria-describedby")!)).toBe(notice);
+    expect(lock.querySelector('[role="alert"]')).toBe(notice);
     button.click();
     expect(lock.querySelector("dialog")).toBeNull();
   }

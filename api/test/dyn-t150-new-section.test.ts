@@ -568,8 +568,7 @@ async function noticePosition(p:Page):Promise<Finding[]> {
   return [];
 }
 
-// The shared helper allows an ellipsis on closed rows, and exempts content
-// from text checks. In an open menu every line of the name must fit.
+// T223 allows a picker name to end in an ellipsis with its full title.
 async function menuFit(p:Page,screen:Screen):Promise<Finding[]> {
   const top=screen==="top-screens";
   const targets=visible(p,top?popup:ownName);
@@ -602,7 +601,11 @@ async function menuFit(p:Page,screen:Screen):Promise<Finding[]> {
           if (s.overflowX!=="visible") { bounds.left=Math.max(bounds.left,b.left); bounds.right=Math.min(bounds.right,b.right); }
           if (s.overflowY!=="visible") { bounds.top=Math.max(bounds.top,b.top); bounds.bottom=Math.min(bounds.bottom,b.bottom); }
         }
-        for (const r of range.getClientRects()) if (r.width && (r.left<=bounds.left-1 || r.right>=bounds.right+1 ||
+        const css=win.getComputedStyle(entry);
+        const titled=entry.hasAttribute("data-t150-stored") && entry.title===entry.innerText.trim() &&
+          css.textOverflow==="ellipsis" && css.overflowX==="hidden" && css.whiteSpace==="nowrap" &&
+          outer.right<=bounds.right+1;
+        for (const r of range.getClientRects()) if (r.width && (r.left<=bounds.left-1 || (!titled && r.right>=bounds.right+1) ||
             r.top<=bounds.top-1 || r.bottom>=bounds.bottom+1))
           bad.push("cut text "+JSON.stringify({text:node.data,rect:r,bounds}));
       }
@@ -821,7 +824,7 @@ async function provePosition(v:Visit,screen:Screen,where:string) {
         styles.top=last.y+last.height+32-e.getBoundingClientRect().top+"px";
       } else if (top) styles.translate="110vw 0";
       else Object.assign(styles,{display:"block",width:"16px","min-width":"0","max-width":"16px",
-        "white-space":"nowrap",overflow:"hidden"});
+        "white-space":"nowrap",overflow:"hidden","text-overflow":"clip"});
       for (const [key,value] of Object.entries(styles)) e.style.setProperty(key,value,"important");
     },{top,last});
     await settle(p);

@@ -2,11 +2,13 @@
 // Written from the page of the order alone, before any product code was read. The design (390 and 1280) stands in the second half.
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { LINE as CHANGED, LONG, answers, check, here, inRow, lineCount, look, nameBox, picture, planted, row, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
+import { LONG, answers, check, here, inRow, lineCount, look, nameBox, picture, planted, row, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
 import { list, newButton, newRule, note, postFaults, rest, tell } from "./helpers/dyn-t257";
 import { asked, cancel, kept, lostSave, open, saveRule, stored, unwatch, windowGone, type Open } from "./helpers/dyn-t262";
 import { LINE, TOP, added, facts, firstFaults, judge, laterFaults, lists, pick, standIn, stood, wellFaults, where, type Facts, type Lists, type Way } from "./helpers/dyn-t268";
 
+// T342.1 distinguishes a refused press from an edit that can be copied.
+const CHANGED = "Changed in another window. Reload, then try again.";
 const N = JSON.stringify, BOTH = { Winter: 1, "No renters": 1 };
 type Want = Record<string, number>;
 const FIRST: Record<string, Way> = { "a": "unread", "a server words": "server words", "b": "html", "c": "cut", "d {}": "{}", "d items {}": "items {}", "e": "never" };
@@ -65,6 +67,12 @@ async function again(o: Open, l: Lists, name: string, b: { all: string[] }) {
   const way = l.way; l.way = "well"; await pick(o.h); await until(o.p, () => row(o.p, name).count(), Boolean, 6000); await rest(o.h, 3000); l.way = way; tell(`T268 | the rows were gone: page loaded again, ${name} stands there ${await row(o.p, name).count()} times`);
 }
 /** `press`, then every write has its answer and the list was asked with this trial's answer. */
+// T305.2 asks for confirmation before sending the DELETE.
+async function deleteRenters(p: Page) {
+  await inRow(p, "No renters", "Delete").click();
+  await p.getByRole("dialog", { name: "Delete “No renters”?" }).getByRole("button", { name: "Delete", exact: true }).click();
+}
+
 async function press(o: Open, l: Lists, act: () => Promise<unknown>) {
   const from = l.given.length, sent = o.h.writes().length; await act();
   await until(o.p, () => o.h.writes().slice(sent), x => x.length > 0 && x.every(e => e.status), 6000); check(o.h.writes().length > sent && o.h.writes().slice(sent).every(e => e.status), "SET-UP: the press was sent and answered", asked(o.h)); await given(o.h, l, l.way, from);
@@ -97,7 +105,7 @@ const PLACES: Record<string, (width: number) => Promise<void>> = {
     await b.step("Save answered, the list never, 16 s", before, Object.keys(want), (f, got) => laterFaults(f, got, want), () => w.one(w.winter)!.rule_name === "Winter two" && kept(w).length === 2 ? [] : [`stored: Winter two and No renters wanted, saw ${stored(w)}`]);
   }),
   h: width => later("h", width, async (o, l, b, before) => {
-    const { p, h, w } = o; l.way = "unread"; await press(o, l, () => inRow(p, "No renters", "Delete").click()); const gone = () => stored(w) === "Winter, eligibility, 1, active" ? [] : [`stored: only Winter wanted, saw ${stored(w)}`];
+    const { p, h, w } = o; l.way = "unread"; await press(o, l, () => deleteRenters(p)); const gone = () => stored(w) === "Winter, eligibility, 1, active" ? [] : [`stored: only Winter wanted, saw ${stored(w)}`];
     await b.step("Delete No renters", before, Object.keys(BOTH), (f, got) => laterFaults(f, got, BOTH), gone);
     l.way = "well"; const from = l.given.length, want = { Winter: 1, "No renters": 0 }; await pick(h); await given(h, l, "well", from);
     await b.step("reload, read well", before, Object.keys(want), (f, got) => wellFaults(f, got, want), gone);
@@ -139,7 +147,7 @@ const PLACES: Record<string, (width: number) => Promise<void>> = {
       ...w.one(w.winter)!.status === "active" ? [] : [`stored: Winter is ${w.one(w.winter)!.status}`]]);
     await again(o, l, "No renters", b);
     // whether Winter's own line stays or goes from here on isn't said: it may stand there
-    await press(o, l, () => inRow(p, "No renters", "Delete").click()); await b.step("k4 Delete No renters", [...before, CHANGED], names, (f, got) => laterFaults(f, got, both), () => once("No renters", 0));
+    await press(o, l, () => deleteRenters(p)); await b.step("k4 Delete No renters", [...before, CHANGED], names, (f, got) => laterFaults(f, got, both), () => once("No renters", 0));
     await again(o, l, "Winter", b);
     const mute = await other(); await b.step("k4 Other refused with 422, Cancel", [...before, CHANGED], names, (f, got) => laterFaults(f, got, both), () => [...once("Other", 0), ...mute]);
     l.way = "well"; const gone = await save("Spring"), want: Want = {}; for (const n of names) want[n] = kept(w).filter(r => r.rule_name === n).length;

@@ -61,6 +61,8 @@ const right = (s: Screen, says: string): boolean => {
   if (/^(round loose choices instead of a bar: Funnel connections, Event plan|choice at 700 instead of 600: (Funnel connections|Event plan))$/.test(says)) return true; // the row of T117, not changed here
   if (/^line in #a3302a: /.test(says)) return true; // the box that was refused, as on the screens before (T117, T119)
   if (s.name === "state-older" && says.endsWith(": Save settings")) return true; // the older funnel's own bar, on every tab, not of this batch
+  // T227.1: the one-table disclosure is an aria-hidden symbol.
+  if (/^words in #6b7688: [▸▾]$/.test(says)) return true;
   const red = /^words in #a3302a: (.+)$/.exec(says)?.[1]; if (red && (red === "Remove" || Object.values(LINES).some(l => l.startsWith(red)))) return true; // red words: Remove and a refusal
   if (s.part === "picker" && NINE.some(k => says.endsWith("instead of 5 x 12: " + k))) return true; // tiles, no buttons
   return /^(a paragraph of \d+ words|cut off|link at 400 instead of 600): email, name, referralCode/.test(says); // Sends: one line cut with …, measured by its own row

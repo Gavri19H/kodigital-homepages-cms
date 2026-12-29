@@ -124,6 +124,8 @@ export interface Measured {
   delayedPin?: boolean;
   /** Nearest component's section and question, never an enclosing component's look. */
   part?: string;
+  /** The same pair for a part without looks of its own. */
+  node?: string;
   /** Only inline declarations matched to the stored option on their own part. */
   important?: Record<string, { part: string; writer: string }>;
   /** The look roles of the element drawn right above it (X32, as look/css.ts afterScope finds it; an element can be
@@ -1207,6 +1209,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       picked: arg.picked?.[sel]?.some(pattern => el.matches(pattern)),
       delayedPin: el.getAttribute("data-lg-pin") === "bottom_after_first",
       part: section && question ? `${section}/${question}` : undefined,
+      node: section && root ? `${section}/${root.getAttribute("data-question-id")}` : undefined,
       ...(Object.keys(important).length && { important }),
       ...(inset && { inset }),
       visible: visible && (!pseudo || cs.getPropertyValue("display") !== "none"),
@@ -1367,12 +1370,14 @@ export interface LoadInput {
   partLooks?: ReadonlyMap<string, LookValues>;
   /** Inline writers also read unmapped options on parts without a look marker. */
   partNodes?: ReadonlyMap<string, LeadgenComponentNode>;
+  /** `section/question` of a part → its editor entry, for a layout only some parts of a role have. */
+  partEntries?: ReadonlyMap<string, string | null>;
   /** The frame before the save supplies item identities, never expected drawings. */
   frame?: unknown;
   /** The place's document: without a look (null), or after saving `look` for the role through the real handler.
    *  Use the requested position or interactive target on both drawings.
    *  Indexed values use the scope declared by the shape. A refused save throws its reason. */
-  draw(look: Record<string, LookValue> | null, position?: FixedEdge | "inline" | "own" | "foldout" | "fade" | "backdrop" | "inpage"): Promise<string>;
+  draw(look: Record<string, LookValue> | null, position?: FixedEdge | "inline" | "own" | "foldout" | "fade" | "backdrop" | "inpage" | "choice"): Promise<string>;
   /** Samples tried before the table's own, per key (X34: a fill colour with alpha 0); the table's `want` still says
    *  what they must draw. */
   first?: Readonly<Record<string, readonly LookValue[]>>;
@@ -1722,7 +1727,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
  * One load: baseline, sample choice, save + redraw + measure (once per save round: the spacing keys apart, roundOf). Every phase
  * key of the role gets a result; a refused save or a failed draw fails the keys of that save with its reason.
  */
-export async function checkLoad({ page, role, draw, first, predecessor, partLooks, partNodes, frame, exact }: LoadInput): Promise<LoadResult> {
+export async function checkLoad({ page, role, draw, first, predecessor, partLooks, partNodes, partEntries, frame, exact }: LoadInput): Promise<LoadResult> {
   const { keys: phase, skipped } = phaseKeys(role);
   const keys = exact?.keys ?? phase;
   const markupKeys = keys.filter(key => checkOf(key)?.markup);
@@ -1908,7 +1913,12 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
   let previousVariant: Measures | undefined;
   for (const { round, part, option } of saves) {
     const checkFor = (key: string) => (part ? CELL_EXPECT[key] : undefined) ?? checkOf(key);
-    const targets = (m: Measures) => part ? { ...m, all: m.all.filter(el => onPart(el, part)) } : m;
+    // Only Choice's panel has these layouts: Picture cards, Multi-select, Yes / No and Car have their own Look, with no "place.variant" row.
+    const ownLayout = !!partEntries && role.id === "answer_card" && round.includes("place.variant");
+    const hasLayout = (el: Measured) => !el.node || !partEntries!.has(el.node) ||
+      rows.some(row => row.entry === partEntries!.get(el.node!) && row.look.includes("place.variant"));
+    const targets = (m: Measures) => part ? { ...m, all: m.all.filter(el => onPart(el, part)) }
+      : ownLayout ? { ...m, all: m.all.filter(hasLayout) } : m;
     const inFlow = inline && round.includes(AFTER_KEY);
     let original = targets(inFlow ? flow : base);
     const blind = new Map<string, string>();
@@ -1936,7 +1946,7 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     const fold = observed.some(k => k.startsWith("state.open.")) && arg.elements.some(e => e.selector === "[data-lg-fold-body]");
     const special = option !== undefined ? "inpage" : "box.backdrop_blur" in look ? "backdrop"
       : "box.overlay.height" in look || "box.overlay.stop" in look ? "fade" : undefined;
-    const activate = special ?? (fold ? "foldout" : ownRow ? "own"
+    const activate = special ?? (ownLayout ? "choice" : fold ? "foldout" : ownRow ? "own"
       : edge && !original.all.some(el => el.inset?.edge === edge && el.visible) ? edge : undefined);
     const surface = special ?? role.id;
     const surfaceProps = special && observed.flatMap(key => checkFor(key)!.props);

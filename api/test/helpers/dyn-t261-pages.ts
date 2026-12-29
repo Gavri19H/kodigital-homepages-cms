@@ -126,7 +126,7 @@ const rules = (picked: string[], need: string[], more: Partial<State> = {}): Sta
   ({ name: "Main", own: RULE_TABS, picked: ["Auction", ...picked], need: ["tab", "back", "name", ...need], ...more });
 const TABLE = ["box", "button", "remove", "label", "head", "cell", "Active", "Disabled"];
 export const STATE = {
-  "NEW": { name: "New product offer", own: [], picked: ["Product offers"], need: ["tab", "back", "name", "card", "box", "button", "label", "head"] } as State,
+  "NEW": { name: "New product offer", own: [], picked: ["Product offers"], need: ["tab", "back", "name", "card", "box", "button", "label"] } as State,
   "SPLIT": split("Offers and shares", ["box", "button", "remove", "label", "head", "cell"]),
   "SPLIT RULES": split("Rules", ["card", "box", "condition box", "button", "remove", "label"], { apart: true }),
   "SPLIT TRY": split("Try a visitor", ["card", "box", "button", "label"]),
@@ -215,7 +215,15 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   for (const e of all) if (e.matches("button, a.btn, [role=button], input[type=submit], input[type=button]") && !taken.has(e) && !e.matches("[role=switch]")) {
     const says = flat(e.innerText || e.value); if (/^(Only|Never) for visitors who match$/.test(says) && e.closest("[role=group]") || /^\+?\s*Variable$/.test(says) || o.window && e.closest("[role=dialog], dialog") && /^Match (all|any)$/.test(says)) continue;
     const red = /^(×|Remove\b.*|Delete\b.*)$/.test(says); mark(red ? "remove" : "button", e); if (red) seen.add("button");
-    font("button", e, 11.5, "600"); corners("button", e, 7); if (!(says === "+ New rule" && e.closest("#lg-frr-root"))) inside("button", e, 5, 12); // T285: under the list of Offer rules it is words without a frame
+    if (!red && e.closest("[data-l8-new] [data-choice-bar]") && e.hasAttribute("aria-pressed")) {
+      font("bar part", e, 10.5, "600"); corners("bar part", e, 0); inside("bar part", e, 5, 2);
+      continue;
+    }
+    // 65676b101: the offer window uses compact condition actions.
+    const compact = e.matches("#lg-frr-cond-mount[data-lg-frr-rows] :is(.lg-rb-clusteractions,.lg-rb-cardactions) .btn");
+    font("button", e, 11.5, "600"); corners("button", e, compact ? 6 : 7);
+    if (compact) inside("button", e, 3, 5);
+    else if (!(says === "+ New rule" && e.closest("#lg-frr-root"))) inside("button", e, 5, 12); // T285: under the list of Offer rules it is words without a frame
     if (red) colour("button", e, "words", css(e).color, "#C0392B");
   }
   // Names of settings: a label's own words, not those of a choice or a switch that hold their own input.
@@ -250,7 +258,7 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   const wide = new Set<any>([d.documentElement, d.body, ...d.querySelectorAll("[data-builder], [role=dialog]")]); for (let e = d.querySelector("[data-builder]"); e; e = e.parentElement) wide.add(e);
   for (const e of wide) if (drawn(e) && e.scrollWidth > e.clientWidth + 1 && e.clientWidth && (e === d.documentElement || css(e).overflowX !== "visible")) say("page", e.tagName + "." + flat(e.className).slice(0, 30), "sideways", e.scrollWidth, "at most " + e.clientWidth);
   if (o.apart) {
-    const at = (says: string) => all.find(e => e.matches("button, summary, [role=button]") && flat(e.innerText) === says && (!o.window || e.closest("[role=dialog], dialog"))), three = ["+ or", "+ Add condition", "Advanced"];
+    const at = (says: string) => all.find(e => e.matches("button, summary, [role=button]") && flat(e.innerText) === says && (!o.window || e.closest("[role=dialog], dialog"))), three = ["+ or", "+ Add condition", ...(o.window ? ["Allowed URL", "More"] : ["Advanced"])];
     for (const [i, a] of three.entries()) for (const b of three.slice(i + 1)) { const x = at(a), y = at(b); if (!x || !y) { say("apart", `${a} and ${b}`, "there", "nothing", "both"); continue; }
       const p = box(x), q = box(y), gap = Math.max(q.left - p.right, p.left - q.right, q.top - p.bottom, p.top - q.bottom); if (gap < 3.95) say("apart", `${a} and ${b}`, "between", Math.round(gap * 10) / 10 + "px", "at least 4px"); }
   }

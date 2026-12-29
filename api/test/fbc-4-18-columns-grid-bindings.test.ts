@@ -61,7 +61,7 @@ function open(node: LeadgenComponentNode) {
   valid(node);
   const entry = entryForNode(node)!;
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event });
   const original = JSON.stringify(node);
   client.select(node);
   expect(JSON.stringify(node)).toBe(original);
@@ -140,7 +140,7 @@ const layouts = [
   ["Columns", "align-parts", "align", "Stretch", "stretch", "Centre", "center"],
   ["Columns", "space-between-parts", "gap", "Medium", "m", "Extra small", "xs"],
   ["GridContainer", "columns-on-phones", "columnsMobile", "1", 1, "3", 3],
-  ["GridContainer", "columns-on-tablets", "columnsTablet", "2", 2, "4", 4],
+  ["GridContainer", "columns-on-tablets", "dyn.tablet_columns", "3", 3, "4", 4],
   ["GridContainer", "columns-on-desktop", "columnsDesktop", "3", 3, "5", 5],
   ["GridContainer", "space-between-tiles", "gap", "Medium", "m", "Extra large", "xl"],
   ["GridContainer", "tile-sizes", "sizing", "All the same", "equal", "Fit their content", "auto"],
@@ -153,7 +153,9 @@ it.each(layouts)("%s %s displays the stored choice, changes one prop and removes
     const control = field("style/" + suffix);
     const selected = () => control.querySelector('[aria-pressed="true"]')?.getAttribute("data-insp-option");
     expect(selected()).toBe(reset);
-    const explicit = part(type, { [prop]: defaultValue });
+    const withValue = (choice: typeof defaultValue | typeof value) => part(type, prop === "dyn.tablet_columns"
+      ? { dyn: { limit: savedLimit, tablet_columns: choice } } : { [prop]: choice });
+    const explicit = withValue(defaultValue);
     client.select(explicit);
     expect(selected()).toBe(reset);
     expect(JSON.stringify(client.collect(explicit).record)).toBe(JSON.stringify(explicit));
@@ -162,12 +164,42 @@ it.each(layouts)("%s %s displays the stored choice, changes one prop and removes
     expect(client.changes().map(change => change.path)).toEqual(["props." + prop]);
     const saved = client.collect(explicit);
     expect(saved.changed).toBe(true);
-    expect(JSON.stringify(saved.record)).toBe(JSON.stringify(part(type, { [prop]: value })));
+    expect(JSON.stringify(saved.record)).toBe(JSON.stringify(withValue(value)));
     valid(saved.record);
+    // A tablet count of 3 is explicit. Reset restores inheritance from desktop.
+    if (prop === "dyn.tablet_columns") {
+      const { client, field } = open(saved.record);
+      pressTabletReset(field("style/columns-on-tablets"));
+      expect(client.changes().map(change => change.path)).toEqual(["props.dyn.tablet_columns"]);
+      expect(client.collect(saved.record)).toEqual({ changed: true, record: original });
+      valid(original);
+      return;
+    }
     const cleared = pick(saved.record, entries[type] + "/style/" + suffix, reset);
     expect(cleared).toEqual({ changed: true, paths: ["props." + prop], record: original });
     valid(cleared.record);
   });
+
+function pressTabletReset(row: import("./helpers/mini-dom").MiniNode) {
+  // MiniNode.click only delivers listeners. Reset uses the DOM onclick property.
+  const panel = row.closest("[data-insp-entry]")!;
+  Object.assign(panel, { dispatchEvent: (event: Event) => panel.fire(event.type) });
+  for (const button of row.querySelectorAll("button")) Object.assign(button, { getClientRects: () => [{}] });
+  const reset = row.querySelector("[data-look-reset]")! as unknown as { onclick: ((e: Event) => void) | null };
+  reset.onclick!(new Event("click"));
+}
+
+it.each([false, true])("Reset clears legacy tablet columns with a current override: %s", current => {
+  const original = part("GridContainer", { columnsDesktop: 5 });
+  const saved = part("GridContainer", {
+    columnsDesktop: 5, columnsTablet: 2, dyn: { limit: savedLimit, ...(current && { tablet_columns: 4 }) },
+  });
+  const { client, field } = open(saved);
+  const row = field("style/columns-on-tablets");
+  pressTabletReset(row);
+  expect(client.collect(saved)).toEqual({ changed: true, record: original });
+  expect(row.querySelector("[data-look-reset]")).toBeNull();
+});
 
 it("seeds the registered Columns alignment and gap only when adding a new part", () => {
   const node = part("Columns");

@@ -92,7 +92,16 @@ function screen(quoteId: number | null, hostLive: boolean, readUsage: Read = rea
   const feeds = vi.spyOn(client.lock, "feeds");
   return { client, slot, document, requests, unlock, feeds, tableChanged: () => tableChanged(),
     populate: (question: MappedQuestion) => client.populate(entry, question),
-    cells: () => table.querySelector("tbody")!.children.map(row => row.children.map(cell => cell.textContent)),
+    cells: () => table.querySelector("tbody")!.children.map(row => row.children.map(cell => {
+      // T343.3 replaced the lock character with one labelled SVG before the value.
+      const signs = cell.querySelectorAll("[data-insp-offer-map-lock]");
+      if (!signs.length) return cell.textContent;
+      expect(signs).toHaveLength(1);
+      expect(cell.firstChild).toBe(signs[0]);
+      expect(signs[0]!.getAttribute("role")).toBe("img");
+      expect(signs[0]!.querySelectorAll("svg")).toHaveLength(1);
+      return { sign: signs[0]!.getAttribute("aria-label"), value: cell.textContent };
+    })),
     settled: () => vi.waitFor(() => expect(slot.querySelector('[role="status"]')?.textContent).toBe("")),
   };
 }
@@ -179,7 +188,7 @@ describe.skipIf(!hasSqlite)("L1-25 read-only offer-map locks", () => {
     ui.populate(placed);
     await ui.settled();
     expect(ui.document.querySelector('[data-insp-control="' + valueTable + '"]')!.querySelector("thead")!.textContent).toBe("AnswerSaved valueSent");
-    expect(ui.cells()).toEqual([["Individual", "🔒 0", "I"], ["Family", "🔒 family & friends", "F"]]);
+    expect(ui.cells()).toEqual([["Individual", { sign: "Locked", value: "0" }, "I"], ["Family", { sign: "Locked", value: "family & friends" }, "F"]]);
     expect(isLocked.mock.calls).toEqual(placed.choices.map(choice => [placed.question_id, "value", String(choice.value)]));
     expectNavigation(ui, placed, quote.id);
     expect(ui.requests).toEqual([["GET", usagePath(placed)]]);
@@ -225,14 +234,14 @@ describe.skipIf(!hasSqlite)("L1-25 read-only offer-map locks", () => {
     ui.client.readonly("Mapped answers", question => ({ rows: mappedRows(question).rows.reverse() }));
     ui.tableChanged();
     ui.tableChanged();
-    expect(ui.cells()).toEqual([["Family", "family & friends", "F"], ["Individual", "🔒 0", "I"]]);
+    expect(ui.cells()).toEqual([["Family", "family & friends", "F"], ["Individual", { sign: "Locked", value: "0" }, "I"]]);
     expect(isLocked).toHaveBeenCalledWith(placed.question_id, "value", "0");
     expect(ui.requests).toEqual([["GET", usagePath(placed)]]);
   });
 
   it("honours a confirmed Studio grant only in its section, even when two live sections share a question ID and value", async () => {
     const ui = screen(null, true);
-    Object.assign(ui.client, { studio: { selected: () => placed, state: () => ({
+    Object.assign(ui.client, { studio: { on: vi.fn(), selected: () => placed, state: () => ({
       public_id: placed.section_public_id, content: { components: [placed] },
     }) } });
     const approved = ui.client.lock.unlock(placed.question_id, "value", "0");
@@ -244,10 +253,10 @@ describe.skipIf(!hasSqlite)("L1-25 read-only offer-map locks", () => {
 
     ui.populate(placed);
     await ui.settled();
-    expect(ui.cells()).toEqual([["Individual", "0", "I"], ["Family", "🔒 family & friends", "F"]]);
+    expect(ui.cells()).toEqual([["Individual", "0", "I"], ["Family", { sign: "Locked", value: "family & friends" }, "F"]]);
     ui.populate(shared);
     await ui.settled();
-    expect(ui.cells()).toEqual([["Later", "🔒 0", ""], ["Ready", "🔒 1", ""]]);
+    expect(ui.cells()).toEqual([["Later", { sign: "Locked", value: "0" }, ""], ["Ready", { sign: "Locked", value: "1" }, ""]]);
     expectNavigation(ui, shared, null);
     expect(ui.requests.slice(beforeMap)).toEqual([["GET", usagePath(placed)], ["GET", usagePath(shared)]]);
     expect(ui.client.lock.isLocked(placed.question_id, "value", "0")).toBe(false);
@@ -256,8 +265,8 @@ describe.skipIf(!hasSqlite)("L1-25 read-only offer-map locks", () => {
   it("keeps values locked and the Studio links available when usage cannot be read", async () => {
     const ui = screen(null, false, (_path, init) => read(prefix + "sections/999999/usage", init));
     ui.populate(placed);
-    await vi.waitFor(() => expect(ui.slot.querySelector('[role="status"]')?.textContent).toContain("Could not check"));
-    expect(ui.cells()).toEqual([["Individual", "🔒 0", "I"], ["Family", "🔒 family & friends", "F"]]);
+    await vi.waitFor(() => expect(ui.slot.querySelector('[role="alert"]')?.textContent).toContain("Could not check"));
+    expect(ui.cells()).toEqual([["Individual", { sign: "Locked", value: "0" }, "I"], ["Family", { sign: "Locked", value: "family & friends" }, "F"]]);
     expectNavigation(ui, placed, null);
     expect(ui.requests).toEqual([["GET", usagePath(placed)]]);
   });

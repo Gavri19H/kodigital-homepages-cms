@@ -1216,6 +1216,7 @@ ${v2 ? `        if (row.parentNode !== list) return;
         if (!item || !item.answersMissing) return;
         var missing = document.createElement('p');
         missing.className = 'form-help';
+        missing.setAttribute('role', 'status');
         missing.textContent = '${ANSWER_LIST_NOTE}';
         row.appendChild(missing);` : `        if (row.parentNode === list) fillRow(row, span, item, quote);`}
       }, function () {

@@ -1994,9 +1994,17 @@ export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
   if (Number(attempt.meta?.changes ?? 0) === 0) {
     const referencingVariants = await readSectionUsageRows(c.env.DB, row);
     const referencingRules = await readSectionRuleReferences(c.env.DB, row.id);
+    let error = "This section is used by quotes — archive it instead";
+    if (row.display_mode === "popup") {
+      const names = [...new Map(referencingVariants.map(v => [v.quote_id, v.quote_name])).values()];
+      const places = names.slice(0, 2).join(names.length > 2 ? ", " : " and ")
+        + (names.length > 2 ? ` and ${names.length - 2} more` : "");
+      error = places ? `This pop-up is used in ${places}. Archive it instead.`
+        : "This pop-up is in use. Archive it instead.";
+    }
     return c.json(
       {
-        error: "This section is used by quotes — archive it instead",
+        error,
         usage: { variants: referencingVariants, rules: referencingRules },
       },
       409,
@@ -2895,10 +2903,13 @@ function previewDynRoleCss(
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
-  if (decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
-    previewOverride: page.previewOverride }) !== "dyn") return "";
+  // The canvas can be drawn before its funnel is known (the pickers still load): a stored look value shows then too.
+  const stored = looks && flattenComponents(nodes).some(node => Object.keys(previewObject((node as { look?: unknown }).look) ?? {}).length > 0);
+  const dyn = decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
+    previewOverride: page.previewOverride }) === "dyn";
+  if (!dyn && !stored) return "";
   const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) + storyPhotoCss(flattenComponents(nodes), roles) +
-    (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
+    (inspector && dyn ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
   if (!looks) return css;
   const { levels, parts, design, at } = looks;
   return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design, ...at })) +
@@ -3107,8 +3118,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
-    // The canvas can echo the assigned theme as an explicit pick. Keep its funnel values in that case.
-    if (body.picture_editor === true && pickedThemeRecord && frame.themeRecord?.id === pickedThemeRecord.id && frame.composition) {
+    // Both Studio views echo the assigned theme. Keep the funnel overrides when the pick is unchanged.
+    const studioTheme = body.picture_editor === true || (body.look_read_back === true && body.match_live === true);
+    if (studioTheme && pickedThemeRecord && frame.themeRecord?.id === pickedThemeRecord.id && frame.composition) {
       pickedThemeRecord = frame.themeRecord;
       themeTokens = frame.composition.effectiveTokens;
     }
@@ -3475,11 +3487,14 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const sheetConfig = !inspector ? liveConfig : { ...liveConfig, sections: liveConfig.sections.map(section =>
       section.section_public_id !== sectionPublicId ? section : { ...section, components: pageSectionComponents(
         parseSectionComponents(JSON.stringify(content)), !!(liveConfig.dyn?.quote as Record<string, unknown> | undefined)?.variables) }) };
+    // Only a section present in the page sheet gets its answer rules there. New sections still need the preview rules.
+    const draft = !draftInHeader && (body.picture_editor === true || body.studio_canvas === true || body.look_read_back === true)
+      ? { section: sectionPublicId, components: renderNodes } : undefined;
+    const answersInSheet = dynPage && draft && sheetConfig.sections.some(section => section.section_public_id === draft.section);
     const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...sheetConfig, header: projectedHeader } : sheetConfig,
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker,
-      body.picture_editor === true || body.studio_canvas === true ? { section: sectionPublicId, components: renderNodes } : undefined) : "";
+      frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker, draft) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
@@ -3487,7 +3502,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       ...(canvasParts && { drawn_parts: canvasParts }),
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: (wantsLookVersion(c) ? onDemandFonts(renderDesign, [theme, frame.frameSource, frame.stored, nodes]) : "") + // the theme manager asks
-        css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
+        css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel),
+          undefined, answersInSheet ? false : draft?.section) +
         (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
           undefined, framePageDyn)) +
         // Write header and draft looks once, together, after the draft pack's pin rules.

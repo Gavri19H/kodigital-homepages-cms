@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import { expect, it } from "vitest";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
+import { openParents } from "./helpers/part-style";
 import { openPlace } from "./helpers/quote-tabs";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
@@ -107,7 +108,7 @@ async function run(kit: Kit, row: number) {
       call.done = ++serial;
     });
   }
-  const moveError = b.locator("[data-studio-drop-refusal]");
+  const moveError = b.locator("#lg-section-error");
   async function finishMove() {
     await until("B finished Move or reported a refusal", async () => {
       const attempts = layouts("B");
@@ -154,19 +155,24 @@ async function run(kit: Kit, row: number) {
   }
   const logo = (p: Page) => p.locator('[data-tplbox-panel="logo"]');
   const tagline = (p: Page) => logo(p).locator('[data-frame-key="header.tagline"]');
-  const style = (p: Page, value: string) => p.locator(`[data-tplbox-panel="progress"] input[name="lg-progress-style"][value="${value}"]`);
+  // T127 seats the inspector's Style list in Layout.
+  const style = (p: Page) => p.locator('[data-progress-place] [data-insp-control="theme-progress/style/style"] select[data-progress-list]');
+  const styles = { bar: "Thin bar", dots: "Dots", percent: "Percent" };
   const tag = tagline(a);
-  async function openLayout(p: Page, progress: string) {
+  async function openLayout(p: Page, progress: keyof typeof styles) {
     await openPlace(p, "templates");
     await p.locator('[data-template-view="layout"]').click();
     await p.locator('[data-tplbox-pick="progress"]').click();
-    expect(await style(p, progress).isChecked()).toBe(true);
+    await style(p).waitFor();
+    expect(await style(p).inputValue()).toBe(styles[progress]);
     await p.locator('[data-tplbox-pick="logo"]').click();
     expect(await logo(p).locator('[data-frame-key="header.enabled"]').isChecked()).toBe(true);
+    await openParents(tagline(p)); // T127 puts the tagline under Extras.
     expect(await logo(p).locator('[data-header-toggle="header.tagline"]').isChecked()).toBe(true);
+    await tagline(p).waitFor();
   }
   // Reopen both pages in a third tab, leaving A's unsaved input alone.
-  async function finalState(text: string, progress: string, kept: boolean) {
+  async function finalState(text: string, progress: keyof typeof styles, kept: boolean) {
     await check(text, progress, kept);
     const fresh = await a.context().newPage();
     fresh.setDefaultTimeout(10_000);
@@ -179,11 +185,15 @@ async function run(kit: Kit, row: number) {
     expect(await canvas.locator('[data-component-type="ProgressBar"]').count()).toBe(kept ? 1 : 0);
     await check(text, progress, kept);
   }
-  const move = b.frameLocator("#lg-studio-canvas-frame").locator('[data-frame-move="q_progress"]');
+  const move = b.locator('[data-insp-root] [data-frame-move="q_progress"]');
   const confirmations = () => messages.B.filter(m => /\bBay\b/.test(m));
   async function startMove() {
     const n = confirmations().length;
     await move.click();
+    const question = b.getByRole("dialog", { name: /Move to the page frame of .*\bBay\b/ });
+    await question.waitFor();
+    messages.B.push(await question.innerText());
+    await question.getByRole("button", { name: "Move there", exact: true }).click();
     await until("B confirmed Bay", () => confirmations().length === n + 1);
   }
   async function saveA() {
@@ -194,7 +204,11 @@ async function run(kit: Kit, row: number) {
     return layouts("A").at(-1)!;
   }
   async function refusal(side: Side, failure = false) {
-    const words = failure ? /fail|could not|couldn.t|not saved|try again|error/i
+    // T118 gives Move one refusal line, including stale writes. Verify the
+    // conflict itself on the failed layout request as well as the visible copy.
+    if (side === "B" && !failure) expect(layouts("B").map(c => c.status)).toContain(412);
+    const words = side === "B" ? /^Not moved\. Try again\.$/
+      : failure ? /fail|could not|couldn.t|not saved|try again|error/i
       : /conflict|changed|changes were made|another (tab|window|editor)|someone else|out of date|newer|stale/i;
     const notice = side === "A" ? a.locator("#lg-quote-error") : moveError;
     await until(side + " clearly reports the problem", async () =>
@@ -205,12 +219,15 @@ async function run(kit: Kit, row: number) {
     await Promise.all([a.goto(aURL), b.goto(bURL)]);
     await until("usage of Next", () => calls.some(c => c.side === "B" && c.path === sectionPath + "/usage" && ok(c) && !!c.done));
     await b.waitForLoadState("networkidle");
+    // T230 places the move action on the selected Progress part.
+    await b.locator('[data-outline-qid="q_progress"] [data-outline-row]').first().click();
     await move.waitFor();
     await openLayout(a, "bar");
     expect(await tag.inputValue()).toBe("Old");
     if (row === 8) {
       await a.locator('[data-tplbox-pick="progress"]').click();
-      await style(a, "dots").check();
+      await style(a).selectOption({ label: styles.dots });
+      expect(await style(a).inputValue()).toBe(styles.dots);
     } else {
       await tag.fill("New");
       await tag.press("Tab");

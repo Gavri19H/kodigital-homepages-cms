@@ -110,8 +110,11 @@ async function choice(root: Locator, label: string, tab: string, set?: string) {
   const field = await control(root, label, tab);
   const select = field.locator("select:visible").first();
   if (await select.count()) {
-    if (set) await select.selectOption({ label: set });
-    return (await select.locator("option:checked").textContent())?.trim();
+    // T238 shortens the responsive list. Joined buttons keep their original option IDs.
+    const captions: Record<string, string> = { [above]: "Above the form", [below]: "Below Pay", [spinner]: "Button spinner" };
+    if (set) await select.selectOption({ label: captions[set] ?? set });
+    const shown = (await select.locator("option:checked").textContent())?.trim();
+    return Object.keys(captions).find(key => captions[key] === shown) ?? shown;
   }
   if (set) await field.locator(`[data-insp-option="${set}"]:visible`).click();
   const picked = field.locator('[data-insp-option][aria-pressed="true"]:visible');
@@ -472,7 +475,8 @@ for (const width of [390, 1280]) {
       beforeAll(async () => {
         await configurePay(width, below, true);
         choice = await configurePay(width, above, true);
-      }, 60_000);
+      // Two complete editor sessions, each saving if needed and reopening the panel.
+      }, 2 * 60_000);
       it("T45.2.1 choose the box", () => expect(choice).toMatchObject({ previous: below, selected: above }));
       it("T45.2.2 reopen the saved box", () => expect(choice.reopened).toBe(above));
       it("T45.2.3 decline before the form without charge", () => visit(width, v => refuse(v, 3)), timeout);

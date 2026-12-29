@@ -1,5 +1,6 @@
+import { readVehicleSource, VEHICLE_CARD_TYPES } from "../../../leadgen/vehicles/props";
 import { isPartSpacing, isRowMembership } from "./binding-fields";
-import type { MapRow } from "./map/index";
+import { rowsFor, type MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
 import { frameDrawn, validateLook, type Looks } from "./shape";
 import { controls, countValue, holdsField, inverseField, same, shownField } from "./write-through";
@@ -58,12 +59,28 @@ export const MARGIN_SPACING = new Set(["address", "amount", "button", "car", "ca
   "free-text", "get-app", "headline", "multi-select", "name", "number", "phone", "picture-answers", "question-group", "slider",
   "text", "yes-no", "zip"].map(part => "part-" + part));
 
+/** Car lists use field widths. partLookRows omits the width widget for dropdowns,
+ *  so read its steps from the catalogue only when drawing the part's own width. */
+function carListWidth(record: Obj, rows: readonly MapRow[]) {
+  const own = isObj(record.look) && record.look.answer_list;
+  const width = isObj(own) ? own["size.width"] : undefined;
+  if (typeof width !== "string" || typeof record.type !== "string" || !rows.some(row => row.entry === "part-car")) return;
+  // Model always draws a list, even on a button or card node.
+  if (VEHICLE_CARD_TYPES.has(record.type) && readVehicleSource(record.type, record.props)?.asks !== "model") return;
+  const row = rowsFor("part-car").find(r => r.control === "part-car/style/width");
+  if (!row) return;
+  const px = /^(\d+(?:\.\d+)?)px$/.exec(width);
+  return Object.keys(row.options).find(step => same(row.options[step]!["size.width"], width)) ?? (px ? { custom_px: Number(px[1]) } : undefined);
+}
+
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
  *  Only the renderer receives the result. Keep the original for decisions and saves. */
 export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
   record = withoutReplaced(record, looks, rows);
   if (!looks || !isObj(record)) return record;
   let copy: Obj | undefined;
+  const width = Object.hasOwn(looks, "answer_list") ? carListWidth(record, rows) : undefined;
+  if (width !== undefined) setField(copy = structuredClone(record), "design_overrides.size.width", width);
   for (const row of rows) {
     // Placement is drawn from the slot joins themselves. An id only exists in Studio's sibling list.
     if (row.kind !== "look" || !row.role || isRowMembership(row.binding)) continue;

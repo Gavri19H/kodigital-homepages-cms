@@ -164,8 +164,8 @@ class VisitorElement extends MiniNode {
   get isConnected(): boolean { return this.closest("body") !== null; }
   get parentElement(): MiniNode | null { return this.parentNode; }
   get firstElementChild(): MiniNode | null { return this.children[0] ?? null; }
-  contains(node: MiniNode): boolean { return this === node || this.all().includes(node); }
-  replaceChildren(...children: MiniNode[]): void {
+  override contains(node: MiniNode): boolean { return this === node || this.all().includes(node); }
+  override replaceChildren(...children: MiniNode[]): void {
     this.textContent = "";
     for (const child of children) this.appendChild(child);
   }

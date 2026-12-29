@@ -4813,7 +4813,7 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
   function sendCopy(rule, variant) {
     var want = { pub: rule.public_id, rule: rule, had: Object.assign({}, known) }, status = 0, mark = copying[want.pub];
     mark.visit = null;
-    showTopError('');
+    if (!lateLine) { showTopError(''); }
     return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST' })
       .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
       .then(function (body) {
@@ -4821,8 +4821,8 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
         var refused = status >= 400 && status < 500, lost = !refused && (status < 200 || status >= 300 || !body);
         if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
         if (variant !== currentVariantPub) { return; } // never over another variant's list
-        if (lost) { asked.push(want); } else if (status === 412 || status === 404) { refuseRow(want.pub); } else if (refused) { refuseTop(NOT_SAVED); }
-        if (!refused) { return refetchRules(); }
+        if (lost) { asked.push(want); } else if (status === 412) { refuseRow(want.pub); } else if (refused) { refuseTop(NOT_SAVED); }
+        if (!refused || status === 404) { return refetchRules(); }
       });
   }
 ` : `  function duplicateRule(pub) {

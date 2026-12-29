@@ -10,7 +10,8 @@ import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import { SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
 import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
-import { miniDocument, MiniNode, type MiniEvent } from "./helpers/mini-dom";
+import { supportQuestions } from "./helpers/s0-mini-question";
+import { miniDocument, MiniNode, type MiniParentNode, type MiniEvent } from "./helpers/mini-dom";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
@@ -97,7 +98,10 @@ async function open(id: string, transport = read) {
   const script = SECTION_STUDIO_SCRIPT;
   // Use the actual form, V2 inspector, data, and boot-time Save listeners.
   // Preview iframes, the library and the check panel have independent requests.
-  const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<div class="builder-grid">') +
+  const document = miniDocument("<body>" +
+    // T230 initializes both Maps notices when the inspector boots.
+    '<div data-studio-maps-banner hidden role="status"></div><div data-studio-maps-job-risk-banner hidden role="status"></div>' +
+    region(html, '<div class="studio-topbar"', '<div class="builder-grid">') +
     region(html, "<div data-insp-legacy hidden>", '<div class="lg-insp" data-insp-root') +
     region(html, '<div class="lg-insp" data-insp-root', '<script type="application/json" id="lg-inspector-bootstrap">') +
     ["lg-inspector-bootstrap", "lg-section-data", "lg-studio-meta"].map(key => {
@@ -109,6 +113,17 @@ async function open(id: string, transport = read) {
   for (const key of ["activity", "vertical", "headline", "subheadline"]) {
     expect(document.getElementById("lg-section-" + key)?.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"), key + " stands in Section › Content").toBe("Content");
   }
+  supportQuestions(document);
+  Object.assign(document, { activeElement: document.body });
+  for (const panel of document.querySelectorAll("[data-insp-entry]")) {
+    Object.assign(panel, { contains: (node: typeof panel) => node === panel || panel.all().includes(node) });
+  }
+  // T343.1 temporarily replaces the live notice with a strip while the question is open.
+  function replaceWith(this: MiniNode, next: MiniNode) {
+    Object.assign(next, { replaceWith });
+    (this.parentNode as MiniParentNode).replaceChild(next, this);
+  }
+  Object.assign(document.querySelector("[data-insp-live-notice]")!, { replaceWith });
   const save = document.getElementById("lg-section-save")!;
   // mini-dom bubbles only. A native target implements the Save capture listener's cancellation.
   const clicks = new EventTarget();
@@ -256,7 +271,8 @@ liveCopyIt("sends the mapping widget's removed edge and released offer without r
   picker.fire("change");
   ui.fetch.mockClear();
   ui.save.click();
-  if (!ui.el("[data-insp-save-all]").hidden) ui.el("[data-insp-save-all]").click();
+  ui.el("dialog[open] [data-insp-save-all]")?.click();
+  await vi.waitFor(() => expect(ui.writes()).toHaveLength(1));
   await vi.waitFor(() => expect(ui.save.disabled).toBe(false));
   expect(ui.writes()).toHaveLength(1);
   const patch = ui.writes()[0]!;
@@ -326,7 +342,8 @@ it("duplicates once for the chosen variant and opens the copy in that funnel", a
   ui.fetch.mockClear();
   ui.field("#lg-section-headline", "Unsaved");
   ui.save.click();
-  ui.el("[data-insp-edit-copy]").click();
+  ui.el("dialog[open] [data-insp-edit-copy]").click();
+  await vi.waitFor(() => expect(ui.el("[data-insp-copy-picker]").hidden).toBe(false));
   expect(ui.fetch).not.toHaveBeenCalled();
   const pick = ui.el("[data-insp-copy-variants]").children.find(button => button.textContent.includes("Home"))!;
   pick.click();
@@ -358,9 +375,13 @@ it("shows the real 409 for a shared-page-only copy and leaves the original open"
   ui.fetch.mockClear();
   ui.el("[data-insp-edit-copy]").click();
   ui.el("[data-insp-copy-variants]").children[0]!.click();
-  await vi.waitFor(() => expect(ui.el("[data-insp-save-cancel]").hidden).toBe(false));
+  // T343.1 closes the picker on 409 and returns to the Save button.
+  await vi.waitFor(() => expect(ui.el("[data-insp-save-status]").textContent).toBe("No copy possible here."));
+  expect(ui.el("[data-insp-save-status]").hidden).toBe(false);
+  expect(ui.el("[data-insp-save-cancel]").hidden).toBe(true);
+  expect(ui.el("[data-insp-edit-copy]").hidden).toBe(true);
   expect((await ui.fetch.mock.results[0]!.value).status).toBe(409);
-  expect(ui.el("[data-insp-save-all]").hidden).toBe(true);
+  expect(ui.el("[data-insp-save-all]")).toBeNull();
   expect(ui.el("[data-insp-save-status]").textContent).toBe("No copy possible here.");
   expect(ui.location.href).toBe("");
   expect(ui.writes()).toEqual([{ method: "POST", path: api + "/sections/" + s.public_id + "/duplicate", body: { for_variant: v.public_id } }]);

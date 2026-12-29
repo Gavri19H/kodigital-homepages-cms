@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { Script } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { inspectorWidgets, widgetServerHtml } from "../src/admin/leadgen/inspector/adapter";
@@ -297,7 +298,7 @@ describe("list inspector widget", () => {
     expect(slot.querySelectorAll("li").map(row => row.textContent)).toEqual(["<b>Introduction</b>", "Continue"]);
     expect(slot.querySelector("button, input, b")).toBeNull();
     const select = vi.fn();
-    ui.api.studio = { select };
+    ui.api.studio = { ...studioEvents, select };
     ui.populate(part);
     const rows = slot.querySelectorAll("li");
     button(rows[1]!, "Open in outline").click();

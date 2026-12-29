@@ -66,9 +66,11 @@ export async function gone(it: Locator, ms = 1000): Promise<string> {
   await nap(500); await settle(it.page()); const back = await it.count();
   return left ? `after ${ms} ms the line still stands ${left} times` : back ? "the line came back" : ""; }
 export async function dot(p: Page, wanted: boolean, ms = 2000): Promise<string> {
-  const read = () => p.locator(".studio-unsaved").evaluateAll((es: any[]) => es.filter(e =>
+  const readNow = () => p.locator(".studio-unsaved").evaluateAll((es: any[]) => es.filter(e =>
     e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0)
     .map(e => (globalThis as any).getComputedStyle(e).backgroundColor + " " + e.getBoundingClientRect().width));
+  // The first Save moves the page to the new section's address: read again on the page that comes.
+  const read = async (): Promise<Awaited<ReturnType<typeof readNow>>> => { for (let i = 0; ; i++) try { return await readNow(); } catch (e) { if (i > 20 || !/Execution context was destroyed/.test(String(e))) throw e; await p.waitForTimeout(150); } };
   const right = (d: string[]) => wanted ? d.length === 1 && d[0] === "rgb(196, 122, 0) 6" : !d.length;
   if (!wanted) await nap(400); // the page draws the dot about 300 ms after the change: none yet is no proof
   let seen = await read(); for (const end = Date.now() + ms; Date.now() < end && !right(seen);) { await nap(40); seen = await read(); }
@@ -205,7 +207,7 @@ export function judge(s: Seen, funnels: number, open: string[] = [], also: RegEx
   for (const re of also) if (!re.test(told)) bad.push(`no warning ${re} in the window: ${N(rest)}`);
   for (const l of s.lines) if (!(also.length && !START_WORDS.test(l))) bad.push("a second line stands outside the window: " + N(l)); for (const x of s.windows) bad.push("a second window: " + N(x));
   if (!s.modal) bad.push("the page behind isn't held off (no window of its own)"); if (c.scrolls) bad.push("the window scrolls or cuts");
-  near("the window's width", c.right - c.left, Math.min(360, W - 32)); near("the window's middle from the left", (c.left + c.right) / 2, W / 2); near("the window's middle from the top", (c.top + c.bottom) / 2, s.page[2]! / 2);
+  const wide = c.right - c.left; /* With a warning the window grows until its words stand in one line, up to 600 (release 4). */ if (!(also.length && wide >= Math.min(360, W - 32) && wide <= Math.min(600, W - 32) + 1)) near("the window's width", wide, Math.min(360, W - 32)); near("the window's middle from the left", (c.left + c.right) / 2, W / 2); near("the window's middle from the top", (c.top + c.bottom) / 2, s.page[2]! / 2);
   is("the window's ground", c.ground, "#FFFFFF"); is("the window's line", c.line, "1px solid #E4E8EF"); is("the window's corner", c.corner, "9px");
   if (title) { is("the title's letters", title.letters, "13px 700 #1A1F36"); near("the title from the window's top line", title.top - c.top - 1, 16, 2); near("the title from the left line", title.left - c.left - 1, 16); }
   const by = (n: string) => s.keys.find(k => k.says === n), a = by("Cancel"), b = by("Edit a copy"), d = by("Save for all");

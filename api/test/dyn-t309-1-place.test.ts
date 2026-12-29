@@ -67,9 +67,10 @@ async function overlap(r:Row) {
   let previous = first;
   for (const choice of ["Small","Medium","Large","None"] as const) {
     await r.press(choice);
-    if (choice==="Small" && r.part==="card") await failedSaves(r);
+    const confirmStored = choice==="Small" && r.part==="card";
+    if (confirmStored) await failedSaves(r);
     const reload = choice==="Large"||choice==="None";
-    const values = store(await r.save(!reload),overlapKey);
+    const values = store(await r.save(!reload, confirmStored),overlapKey);
     const tokens = Object.values(values).map(v=>v.step??v);
     const step = {Small:"sm",Medium:"md",Large:"lg",None:""}[choice];
     check(step ? tokens.length===1 && tokens[0]===step : !tokens.length, choice+" stored once or cleared",values);
@@ -113,9 +114,9 @@ async function adjust(r:Row) {
   for (const [button,x,y] of [["→",4,0],["→",8,0],["↓",8,4]] as const) {
     await r.press(button);
     const said = await note(r);
-    const negative = /only on (?:desktop|computer)|(?:desktop|computer)s? only|not on phones?|phones? (?:stay|unchanged|don.t|do not)|except (?:on )?phones?/i.test(said);
-    if (!new RegExp("\\b"+x+"\\s*px.*\\b"+y+"\\s*px","i").test(said) ||
-        !/across|right/i.test(said) || !/down/i.test(said) || !(negative || /phone/i.test(said)) || negative===phones)
+    // 3609e70f5 (T309) supersedes T115's Offset line. Check both the caption
+    // and the actual phone geometry independently (moved below).
+    if (said !== `${x}px across, ${y}px down · ${phones ? "Phones too" : "Desktop only"}`)
       wrong.push(`wanted ${x} px across, ${y} px down, phones ${phones?"too":"unchanged"}, saw ${JSON.stringify(said)}`);
     oneMove(await r.save(!y),x,y);
     if (y) {
@@ -176,7 +177,8 @@ if (comparing.length) it("T309.2 row 1 same distance line across parts "+(shard.
   const a=group(true), b=group(false);
   const distance = (s:string)=>s.split(/(?:[.,;·(]| — | - |\s+(?:on|including|also|except|but|not|for|and)\s+)(?=[^.,;·()]*\b(?:phones?|desktop|computers?)\b)/i)[0]!.trim();
   check(a.size===1 && b.size===1 && distance([...a][0]!)===distance([...b][0]!),"same words apart from phones",lines);
-},110000);
+// withRows starts a fresh editor and makes three presses for each part in series.
+},Math.max(240000, 24000 * new Set([...(ONLY.length ? ONLY : ["button","create-account"]), ...comparing]).size));
 
 if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge", async()=>{
   const problems:unknown[]=[];
@@ -192,7 +194,7 @@ if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge",
     }
   });
   check(!problems.length,"both pins stayed at bottom",problems);
-},110000);
+},240000);
 
 if(!shard.index) {
   it("T309 after repair 2 Exit offer adds the lift and move on canvas and page",async()=>{

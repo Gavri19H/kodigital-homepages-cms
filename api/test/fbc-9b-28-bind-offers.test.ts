@@ -128,7 +128,7 @@ describe("saved offer and section bindings", () => {
     }
     expect(block("Find an offer").querySelector('input[name="search"]')?.getAttribute("id")).toBe("lg-find-offer");
     expect(block("Show (today’s status and type filters, as chips)").querySelectorAll("a").map(chip => chip.textContent))
-      .toEqual(["All", "Product offers", "Lead offers", "Traffic splits", "Archived"]);
+      .toEqual(["All offers", "Product offers", "Lead offers", "Traffic splits", "Archived"]);
     expect(block("Create").querySelectorAll("a").map(link => [link.textContent, link.getAttribute("href")])).toEqual([
       ["+ Product offer", "/admin/leadgen/dyn/l8/offers/new"], ["+ Lead offer", "/admin/leadgen/offers/new"],
       ["+ Traffic split", "/admin/leadgen/auction/new"],

@@ -128,7 +128,8 @@ describe.skipIf(!hasSqlite)("live Answers and Other row locks in Studio", { time
           const input = ui.input(list, index, field);
           expect(input.disabled).toBe(true);
           const cell = input.closest("[data-choice-cell]")!;
-          expect(cell.textContent).toContain("🔒");
+          const sign = cell.querySelector('[data-insp-lock-sign][role="img"][aria-label="Locked"]');
+          expect(sign?.querySelector("svg")).toBeTruthy();
           expect(button(cell, "Unlock…").disabled).toBe(false);
         }
         expect(row.querySelectorAll("input").filter(input => input.disabled)).toHaveLength(2);

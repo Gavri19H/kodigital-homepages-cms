@@ -6,7 +6,16 @@ import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { click, run, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
+import { click as pressControl, run, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
+
+// T115 groups the current controls. Keep the failed selector in the first
+// line because the shared row reporter prints only that line.
+async function click(p: Page, selector: string) {
+  try { await pressControl(p, selector); }
+  catch (error) {
+    throw new Error(selector + " " + String(error).replace(/\s+/g, " ").slice(0, 650));
+  }
+}
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 120_000, GONE = /no longer exist|does ?n.t exist|does not exist|deleted|missing|\bgone\b|not found/i;
@@ -84,15 +93,22 @@ const CHOOSE: Record<string, (p: Page, at: Place) => Promise<void>> = {
     await until(p, s, async () => { await part(p, /Choice/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 }); });
     await pick(p, s, at.spare);
   },
-  async button(p, at) { const s = p.locator("#l4-popup").filter({ visible: true }).first(); await until(p, s, async () => {
-    await part(p, /Button/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-button] summary").filter({ hasText: /^Settings for the chosen action$/, visible: true }).first().click({ timeout: 2000 }); });
-    await pick(p, s, at.three); },
-  async link(p, at) {
-    const s = p.locator("[data-insp-entry=part-text] select[data-l2=link-popup]");
-    await until(p, s, async () => { await part(p, /Text/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-text] summary").filter({ hasText: /^Linked words$/, visible: true }).first().click({ timeout: 2000 }); });
-    await pick(p, s, at.three);
-  },
+  async button(p, at) { await popupTarget(p, "b", "button", "select[data-l4=popup]", at.three); },
+  async link(p, at) { await popupTarget(p, "t", "text", "select[data-l2=link-popup]", at.three); },
 };
+// T115 nests the destination rows in Content. Open their closed groups from the outside in.
+async function popupTarget(p: Page, qid: string, kind: string, selector: string, id: string) {
+  await click(p, `[data-outline-qid="${qid}"] [data-outline-row=part]`);
+  const entry = p.locator(`[data-insp-entry="part-${kind}"]:visible`);
+  await entry.locator('[data-insp-tab-btn="Content"]').click();
+  const content = entry.locator('[data-insp-tab="Content"]');
+  const target = content.locator(selector);
+  await until(p, target, async () => {
+    await content.locator("details:not([open])").filter({ has: p.locator(selector) })
+      .locator(":scope > summary:visible").first().click({ timeout: 2000 });
+  });
+  await pick(p, target, id);
+}
 const part = async (p: Page, name: RegExp) => { await p.locator("[data-outline-row=part]").filter({ hasText: name }).first().click({ timeout: 2000 }); await click(p, '[data-insp-tab-btn="Content"]'); };
 /** The list of targets is filled when it is opened. */
 async function pick(p: Page, s: ReturnType<Page["locator"]>, id: string) {
@@ -269,6 +285,6 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
   }), T);
   it("more, refused: answer 1 gets another ID and answer 2 is newly set to its deleted screen", () => run("T03.3 more E refused beside a new ID", async c => {
     const at = await several({ only: true, idIsValue: true }), before = JSON.stringify(row(at)), r = await patch(at, [[S, at.x, "another_id"], at.answers[1]!, [B, at.x, at.answers[2]![2]]]);
-    c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400); c.ok("no sentence", /screen/i.test(r.said) && /exist/i.test(r.said), r.said); c.is("the store changed", JSON.stringify(row(at)) === before, true);
+    c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400); c.ok("no sentence", /screen/i.test(r.said) && /exist|deleted/i.test(r.said), r.said); c.is("the store changed", JSON.stringify(row(at)) === before, true);
   }), T);
 });

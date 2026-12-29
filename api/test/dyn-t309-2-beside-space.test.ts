@@ -270,7 +270,32 @@ if(!shard.index) {
       for(const width of [390,1280]) {
         const v=await r.visit(width);
         const boxes=change==="plain"?[v.above,v.part,v.below]:[v.part];
-        expect(boxes.flatMap(b=>[b.x,b.y,b.w,b.h]),title+" "+width).toEqual(expected[width===390?0:1]);
+        const baseline = [...expected[width===390?0:1]] as number[];
+        if (part === "answer-toast") {
+          // The inline toast is fit-content. Measure the fixture's text independently
+          // in this browser, with the original tick, gap and padding, before centring it.
+          const page = await visitor(r.w.s, r.f.slug, width, { still: true });
+          try {
+            await page.getByText("1 m", {exact:true}).filter({visible:true}).first().click();
+            const toast = page.locator('[data-r6-toast][data-l2-toast="inline"]:visible').first();
+            const intrinsic = await toast.evaluate(async (el: any) => {
+              const d = el.ownerDocument;
+              await d.fonts.ready;
+              const probe = d.createElement("div");
+              probe.style.cssText = "position:absolute;visibility:hidden;display:flex;width:fit-content;gap:.625rem;padding:.75rem 1rem;border:1px solid transparent";
+              const tick = d.createElement("span");
+              tick.style.width = "1.5em";
+              probe.append(tick, el.textContent);
+              el.parentElement.append(probe);
+              const size = probe.getBoundingClientRect().width;
+              probe.remove();
+              return size;
+            });
+            baseline[4] = Math.floor((width - intrinsic) * 32) / 64;
+            baseline[6] = intrinsic;
+          } finally { await page.context().close(); }
+        }
+        expect(boxes.flatMap(b=>[b.x,b.y,b.w,b.h]),title+" "+width).toEqual(baseline);
       }
     });
   },60000);

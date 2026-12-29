@@ -48,6 +48,7 @@ const WRITERS: Record<string, [Class, string]> = {
   [Q + "duplicateFunnelHandler"]: [NEW, "a new funnel (copy)"],
   [Q + "reorderQuoteFunnelsHandler"]: [COL, "display_order"],
   [Q + "bumpQuoteActiveVariants"]: [COL, "content_version: a cache counter"],
+  [Q + "guardSharedPage"]: [OTHER, "T228 transactional guard. A stale placement attempts a NULL public_id and aborts the batch."],
   [Q + "createSharedPage"]: [G, "POST /quotes/:id/shared-page"],
   [Q + "updateSharedPage"]: [G, "PUT /quotes/:id/shared-page"],
   [Q + "deleteSharedPageHandler"]: [G, "DELETE /quotes/:id/shared-page"],

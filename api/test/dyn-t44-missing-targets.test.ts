@@ -124,7 +124,7 @@ describe("T44.2 · destinations in the editor", () => {
     const text = await editAsk(f);
     await save().click();
     await cancel();
-    await settled();
+    await page.locator("#lg-section-save:focus").waitFor();
     expect(await text.inputValue()).toBe("Tell us");
     expect(writes(f)).toHaveLength(0);
     expect(storedText(f)).toBe("Ask");
@@ -283,16 +283,20 @@ function serverBlock(body: Obj): string {
 
 const enableRequests = () => sent.filter(path => path.endsWith("/activation/blue"));
 const writes = (f: Fixture) => sent.filter(path => path === API + "/sections/" + f.ask);
-const settled = () => page.waitForLoadState("networkidle");
-const blue = () => page.getByRole("checkbox", { name: "Blue", exact: true });
-const address = () => page.getByLabel("Address for Blue", { exact: true });
+// 4cee1a05b puts each site's On and Address controls inside its own row.
+const blueRow = () => page.locator('details[data-site-id="blue"]').filter({
+  has: page.locator("[data-site-name]").filter({hasText:/^Blue$/}),
+});
+const blue = () => blueRow().getByRole("checkbox", { name: "On", exact: true });
+const address = () => blueRow().getByLabel("Address", { exact: true });
 const anyway = () => page.getByRole("button", { name: "Publish anyway", exact: true });
 
 async function sites(f: Fixture) {
   const op = operator(page, EDITOR);
   await op.board(f.id, f.funnel, f.variant);
   await openPlace(page, "activation");
-  if (!await blue().isVisible()) await op.tab("Sites");
+  if (!await blueRow().isVisible()) await op.tab("Sites");
+  if (await blueRow().getAttribute("open") === null) await blueRow().locator("summary").click();
   await blue().waitFor();
 }
 async function checkBlue(f: Fixture, on: boolean) {
@@ -307,7 +311,7 @@ async function reviewBlue(f: Fixture) {
   expect(await blue().isChecked()).toBe(false);
   await blue().check();
   await address().fill(f.slug);
-  await page.locator('[data-site-id="blue"] [data-save-activation]').click();
+  await blueRow().locator("[data-save-activation]").click();
   await operator(page, EDITOR).settle();
 }
 async function saveBlue(f: Fixture) {
@@ -355,6 +359,9 @@ async function selectPart(qid: string, kind: string) {
 async function panel(which: Part, expectedSelection?: string) {
   const entry = which === "A" ? await selectPart("q_goal", "free-text") :
     which === "D" ? await selectPart("t_link", "text") : await selectPart("b_visit", "button");
+  // T115 can put Linked words inside More. Reveal the picker before reading its saved ID.
+  const more = entry.locator('details[data-part-fold="More"]:not([open]):has(select[data-l2=link-popup]) > summary:visible');
+  if (which === "D" && await more.isVisible()) await more.click();
   const fold = which === "D" ? "linked-words" : "after";
   const summary = entry.locator(`details[data-insp-group$="/${fold}"]:not([open]) > summary:visible`).first();
   if ((which === "A" || which === "D") && await summary.isVisible()) await summary.click();
@@ -413,14 +420,15 @@ async function holdUsage(f: Fixture) {
 }
 async function visibleQuestions() {
   await all().first().waitFor();
-  await operator(page, EDITOR).settle();
   expect.soft(await all().count()).toBe(1);
   expect.soft(dialogs).toEqual([]);
-  return page.locator("[data-insp-live-notice]:visible:has([data-insp-save-all]:visible)").allInnerTexts();
+  // T343.1 moves the live findings into the confirmation dialog until the decision.
+  return page.locator("dialog.studio-confirm[open]:visible:has([data-insp-save-all]:visible)").allInnerTexts();
 }
 async function cancel() {
   await page.locator("[data-insp-save-cancel]:visible").click();
   await all().waitFor({ state: "hidden" });
+  await page.locator("[data-insp-live-notice] [data-insp-live-text]:visible").waitFor();
 }
 async function saveForAll(f: Fixture) {
   const [reply] = await Promise.all([

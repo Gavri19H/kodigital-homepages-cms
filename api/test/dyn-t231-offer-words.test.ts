@@ -136,7 +136,7 @@ async function stored(t: Trial) {
 const saleRow = (p: Page) => p.locator("tr:visible").filter({ has: p.locator("td:visible").filter({ hasText: /^\s*price_t29extra\s*$/ }) });
 async function runCheck(p: Page) {
   await tab(p, "Keys and test");
-  await (await byName(p, "Check every ID with Stripe, PayPro and the app")).click();
+  await (await byName(p, "Check IDs")).click();
   await saleRow(p).waitFor(); await settle(p);
 }
 async function words(p: Page) {
@@ -187,9 +187,33 @@ async function own(p: Page, screen: Screen, state: string): Promise<Finding[]> {
     if (N(row) !== N(wanted)) report("Words","Sale row " + N(row));
     if (row.length) {
       await saleRow(p).scrollIntoViewIfNeeded(); await settle(p);
-      for (const cell of await cells.all()) {
+      // T342 shortens the first two cells and opens their full values below the row.
+      const shortened: string[] = [];
+      for (const [index, cell] of (await cells.all()).entries()) {
         const cut = await notWhole(cell);
-        if (cut) report("Phone and computer","Sale cell " + await cell.innerText() + " " + cut);
+        const singleLine = index < 2 && await cell.evaluate((e:any) => {
+          const style = (globalThis as any).getComputedStyle(e);
+          return style.display === "table-cell" && style.whiteSpace === "nowrap" &&
+            style.textOverflow === "ellipsis" && style.overflowX === "hidden" &&
+            e.getBoundingClientRect().width >= (e.cellIndex === 0 ? 122 : 64);
+        });
+        if (cut && singleLine && N(JSON.parse(cut).by) === N(["its own words are cut"])) {
+          shortened.push(wanted[index]!);
+        } else if (cut) report("Phone and computer","Sale cell " + await cell.innerText() + " " + cut);
+      }
+      const toggle = saleRow(p).locator("details > summary:visible");
+      if (shortened.length && await toggle.count() !== 1) report("Phone and computer","Sale row cannot open");
+      if (await toggle.count() === 1) {
+        await toggle.click();
+        const lines = saleRow(p).locator("details[open] > div > p:visible");
+        const revealed = await visibleWords(lines);
+        for (const value of shortened) if (!revealed.includes(value)) report("Phone and computer","Sale missing " + value);
+        for (const part of await lines.all()) {
+          await part.scrollIntoViewIfNeeded();
+          const cut = await notWhole(part);
+          if (cut) report("Phone and computer","Sale detail " + cut);
+        }
+        await toggle.click();
       }
       await toTop(saleRow(p));
     }
@@ -275,7 +299,8 @@ async function design(p: Page, screen: Screen, state = "") {
       for (const [rule,what] of [["Words","lose the plan name"],["Phone and computer","clip the plan name"]] as const) {
         const before = await cell.evaluate((e:any,words) => {
           const old = { text:e.textContent, css:e.style.cssText };
-          if (words) e.textContent = "Sale · Stripe price";
+          // As long as the right words: the page takes the row's fold away as soon as nothing in the row is cut.
+          if (words) e.textContent = "Sale · Stripe price · Stripe price";
           else e.style.cssText += ";transition:none!important;display:block!important;width:20px!important;white-space:nowrap!important;overflow:hidden!important";
           return old;
         },rule === "Words");

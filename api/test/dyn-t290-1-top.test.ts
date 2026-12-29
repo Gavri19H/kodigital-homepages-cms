@@ -6,7 +6,9 @@ import { WINDOW, inRow, inWindow, nameBox, picture, row, settle, until, withEvid
 import { rest, tell } from "./helpers/dyn-t257";
 import { LINE } from "./helpers/dyn-t268";
 import { LIST, middle, seen, sideways } from "./helpers/dyn-t285";
-import { NAMES, SETTINGS, TOOLS, linkFaults, measure, nameFaults, older, open, outside, plantAll, read, steps, top, type State } from "./helpers/dyn-t290";
+import { measureVariant as measure, namesFor } from "./helpers/offer-rules-variant";
+import { hintFaults, HINTS } from "./helpers/dyn-t305";
+import { NAMES, SETTINGS, TOOLS, linkFaults, nameFaults, older, open, outside, plantAll, read, steps, top, type State } from "./helpers/dyn-t290";
 
 const N = JSON.stringify, FROM = "[S0:OFFER-RULES-TOP]";
 async function trial(name: string, width: number, state: State, run: (h: Here, quote: string) => Promise<string[]>) {
@@ -18,7 +20,7 @@ async function trial(name: string, width: number, state: State, run: (h: Here, q
 }
 
 const names = (state: State, width: number) => trial(`row-1-${state}`, width, state, async ({ p }, quote) => {
-  const t = await read(p, state === "offer-rules" ? [...NAMES, "Rules"] : NAMES), wrong = [...nameFaults(t), ...linkFaults(t, quote)];
+  const t = await read(p, namesFor(state)), wrong = [...nameFaults(t), ...(state === "offer-rules-none" ? await hintFaults(p, HINTS.one) : linkFaults(t, quote))];
   tell(`T290 | steps | ${state} | ${width} | ${steps(t)} | links ${N(t.links)}`);
   if (state === "offer-rules") wrong.push(...await sideways(p));
   if (state === "offer-rules-not-loaded" && await p.getByText(LINE, { exact: true }).filter({ visible: true }).count() !== 1) wrong.push("the red line doesn't stand there once");
@@ -45,8 +47,16 @@ const ways = (width: number) => trial("row-2", width, "offer-rules", async (h, q
     if (i === 1 && !await until(p, () => p.getByText(LIST[0]!.name, { exact: true }).filter({ visible: true }).count(), n => n === 1, 5000)) wrong.push("Funnel rules doesn't show the rule Winter");
     if (i === 0 && !await until(p, () => p.getByText("Fresh start").filter({ visible: true }).count(), n => n > 0, 5000)) wrong.push("the funnel's page doesn't show the funnel");
   };
-  await follow(SETTINGS, 0); await p.goBack(); await p.locator("#lg-frr-quote").filter({ visible: true }).waitFor(); await rest(h, 4000);
+  const funnel = await p.locator("#lg-frr-funnel").inputValue();
+  const variant = await p.locator("#lg-frr-variant").inputValue();
+  await follow(SETTINGS, 0); await p.goBack(); await p.locator("#lg-frr-quote").filter({ visible: true }).waitFor();
   if (!/\/auction\/[^/]+\/edit$/.test(new URL(p.url()).pathname)) wrong.push(`back leads to ${p.url()}`);
+  // T305 only draws the two links for a picked variant. Back reopens the auction without that selection.
+  await p.locator("#lg-frr-quote").selectOption(quote);
+  await p.locator("#lg-frr-funnel").selectOption(funnel);
+  await p.locator("#lg-frr-variant").selectOption(variant);
+  await rest(h, 4000);
+  wrong.push(...linkFaults(await read(p, NAMES), quote));
   await follow(TOOLS, 1); if (h.writes().length !== writes) wrong.push(`something was stored: ${N(h.writes().slice(writes))}`);
   return wrong;
 });

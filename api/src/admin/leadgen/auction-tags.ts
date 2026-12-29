@@ -150,15 +150,17 @@ export const SEND_TAGGED = `
       if (one.body !== undefined) { options.body = one.body; }
       return fetch(url, options).then(function (reply) {
         var tag = reply.ok && reply.headers && reply.headers.get('ETag');
-        if (tag) { tags[key] = tag; }
+        if (tag && !one.keepTag) { tags[key] = tag; }
+        // Bucket writes normally reload with fresh tags. A cut-off body leaves this page open.
+        if (!asks) {
+          var untaggedBucket = reply.ok && !tag && (key === 'order' || key.indexOf('bucket:') === 0);
+          if (reply.status >= 500 || untaggedBucket) { lostSends[key] = init; } else { delete lostSends[key]; }
+        }
         return reply;
       });
     }
     function press() {
-      return send(init).then(function (reply) {
-        if (reply.status >= 500) { lostSends[key] = init; } else { delete lostSends[key]; }
-        return reply;
-      }, function (error) { lostSends[key] = init; throw error; });
+      return send(init).catch(function (error) { lostSends[key] = init; throw error; });
     }
     function now() {
       var lost = lostSends[key];

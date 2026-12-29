@@ -53,6 +53,7 @@ function mountOutline(content: LeadgenSectionContent, publicId: string | null, r
   const listeners = new Map<string, (detail?: unknown) => void>();
   const studio = {
     state: () => ({ public_id: publicId, content, answer_maps: [] }),
+    draftSection: () => ({ content: structuredClone(content) }),
     issues: () => local, select: vi.fn(),
     on: (event: string, fn: (detail?: unknown) => void) => listeners.set(event, fn),
   };

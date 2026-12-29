@@ -38,7 +38,27 @@ async function switches(p: Page, state: string) {
 
 for (const width of [390, 1280]) describe(width + "px", () => {
   let s: Stage;
-  beforeAll(async () => { s = await stageAt(width); }, limit);
+  beforeAll(async () => {
+    s = await stageAt(width);
+    // Trace the real refusal and retry without intercepting either response.
+    const open = s.open;
+    s.open = async (...args) => {
+      const page = await open(...args);
+      const attempts: string[] = [];
+      page.on("response", async response => {
+        const request = response.request();
+        const section = new URL(response.url()).pathname.match(/\/sections\/([^/]+)$/)?.[1];
+        if (!section || request.method() !== "PATCH") return;
+        const body = request.postData() ?? "";
+        if (!/Try again|Corrected answer/.test(body) && !attempts.length) return;
+        attempts.push(body);
+        const storedLabel = s.stored(section)[0]?.props.other?.label;
+        const reply = await response.text().catch(error => String(error));
+        console.log("T213 Other", JSON.stringify({width, section, bodies:attempts, status:response.status(), reply, storedLabel}));
+      });
+      return page;
+    };
+  }, limit);
   afterAll(async () => { await s?.close(); });
   it("T213.2 row 1 one Other switch and its list", () => trial(s, width, "ALONE", async p => {
     await unfold(p);

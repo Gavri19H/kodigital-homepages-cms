@@ -5,6 +5,7 @@ import { ADD_PART_TYPES, searchParts } from "../src/admin/leadgen/studio/add-par
 import { filterLibrary, type LibraryRow } from "../src/admin/leadgen/studio/library-box";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { mapsNotices } from "./helpers/studio-maps-notices";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -96,7 +97,7 @@ function mount(current: Section, context: { quoteId?: number; editorQuote?: numb
   const editor = document.getElementById("lg-section-editor")!;
   if (context.editorQuote) editor.setAttribute("data-lg-quote-id", String(context.editorQuote));
   for (const selector of ['[data-studio-module="add-part"]', '[data-studio-module="library-box"]', "[data-studio-library]",
-    "[data-studio-canvas]", "#lg-component-seeds", "#lg-studio-meta"]) editor.appendChild(rendered.querySelector(selector)!);
+    "[data-studio-canvas]", "#lg-component-seeds", "#lg-studio-meta", ...mapsNotices]) editor.appendChild(rendered.querySelector(selector)!);
   expect(document.querySelector("[data-canvas-hidden]")).toBeNull();
   const writes: { url: string; status: number; body: SavedPlan }[] = [];
   const reads: string[] = [];

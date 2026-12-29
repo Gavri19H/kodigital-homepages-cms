@@ -142,7 +142,9 @@ async function setUp() {
       // Consecutive MAR cases may already have the confirmed save. Save is disabled on unchanged sections.
       if (await format.selected() !== label) await format.choose(label);
       else if (!format.inserting) return;
-      await op.saveScreen();
+      // A clean Save reloads the editor at the selected chart. The PATCH can
+      // finish while the old document is still idle, before that load starts.
+      await Promise.all([page.waitForEvent("load"), op.saveScreen()]);
     }
 
     async function visit(width: number, check: (visitor: Page) => Promise<void>) {

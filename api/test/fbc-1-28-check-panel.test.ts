@@ -339,11 +339,11 @@ it("names the question, the answer and the deleted screen it leads to, with a li
     choices: [{ label: "Yes, please", value: "yes", analytics_id: "a" }, { label: "No", value: "no", analytics_id: "b" }] });
   await place([goal, kept]);
   const rows = async () => (await checkQuoteProblems(env.DB, { id: quote.id, public_id: quote.public_id, quote_name: quote.quote_name })) as unknown as Row[];
-  const named = async () => (await rows()).filter(row => /no longer exists/.test(row.message));
+  const named = async () => (await rows()).filter(row => /goes to a deleted screen/.test(row.message));
   expect(await named()).toEqual([]);
   db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(gone.public_id);
   const response = await admin.request(api + "/dyn/check/section/" + goal.public_id, {}, env);
-  const found = (JSON.stringify(await response.json()).match(/“Your goal”: The answer “Yes, please” goes to a screen that no longer exists/g) ?? []);
+  const found = (JSON.stringify(await response.json()).match(/“Your goal”: The answer “Yes, please” goes to a deleted screen/g) ?? []);
   expect(found).toHaveLength(1);
   const [row, ...more] = await named();
   expect(more).toEqual([]);

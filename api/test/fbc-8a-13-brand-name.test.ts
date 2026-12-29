@@ -68,7 +68,7 @@ it("pairs a responsive manual logo with the site name and the theme's header tex
   expect(css).toContain("#lg-funnel-root .lg-frame-header");
   expect(css).toContain("flex-wrap:nowrap");
   expect(css).toContain("justify-content:flex-end");
-  expect(css).toContain("text-overflow:ellipsis");
+  expect(css).toContain(".lg-frame-brand-name{min-width:0;white-space:normal;overflow-wrap:anywhere");
   expect(css).toContain(`color:${dark.design.header.logoColor}`);
   expect(css).toContain(`font-family:${dark.design.header.logoFontFamily}`);
 });

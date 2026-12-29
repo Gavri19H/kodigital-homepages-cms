@@ -1,7 +1,8 @@
 // T128: the approved CMS design on the five screens of the page and in the states no picture shows, 390 and 1280: one check per rule that
 // can be measured, beside it its break. Layout, Side panel and Canvas have nothing to say here (the page), Clear is the reviewer's.
 import { afterAll, describe, it } from "vitest";
-import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { breakIt, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { judgeRouting } from "./helpers/dyn-look-design-orders";
 import { L, LONG, action, askDelete, clean, condition, enter, fill, js, message, openEdit, openMenu, openNew, press, save, startWorld, typeNew, type Options, type World } from "./helpers/dyn-t128-page";
 
 const RULES = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -28,7 +29,14 @@ const STATES: Screen[] = [
 const FIND: Record<Part, (w: World) => string> = { rail: () => "T128.rail()", menu: w => `T128.menu(T128.card(${JSON.stringify(w.names()[0])}, ${JSON.stringify(w.names())}))`, window: () => "T128.panel()", dialog: () => "T128.dialog()" };
 /** The five tabs in this order, and Back, Preview, Publish, Save above them. */
 const editor = (page: World["page"]) => js<string[]>(page, `(() => { const want = ["Screens", "Look", "Logic", "Data", "Launch"], t = want.map(n => T128.q("*").filter(e => T128.own(e) === n && e.closest("a, button, [role=tab]")).sort((a, b) => T128.box(a).top - T128.box(b).top)[0]), out = want.filter((n, i) => !t[i]).map(n => "no tab " + n); if (!out.length && t.some((e, i) => i && (T128.box(e).left <= T128.box(t[i - 1]).left || Math.abs(T128.box(e).top - T128.box(t[0]).top) > 2))) out.push("the five tabs aren't one row in this order"); for (const re of [/^(back|funnels)/i, /^Preview/, /^Publish/, /^Save$/]) if (!T128.press(re).length) out.push("no " + re); return out; })()`);
-const place = async (page: World["page"], root: string) => twice([...await labels(page, root), ...await js<string[]>(page, `T128.q("button, a", document.querySelector('${root}')).map(T128.text)`)]).map(f => f.says).filter(t => !/^or stands there/.test(t)); // each condition has its own "+ or"
+const place = async (page: World["page"], root: string) => twice([...await labels(page, root), ...await js<string[]>(page, `(() => {
+  const scope = document.querySelector('${root}');
+  const rows = T128.q(".lg-rb-row", scope);
+  return T128.q("button, a", scope).map(button => {
+    const name = T128.text(button), index = rows.indexOf(button.closest(".lg-rb-row"));
+    return index >= 0 && /^(?:remove|[+]?[ ]*or)$/i.test(name) ? "Condition " + (index + 1) + " " + name : name;
+  });
+})()`)]).map(f => f.says).filter(t => !/^or stands there/.test(t)); // each condition has its own "+ or"
 /** One word of the page broken into two lines ("Conditio / ns"), which the shared measure doesn't see. */
 const broken = (page: World["page"], root: string) => js<string[]>(page, `T128.q("*", document.querySelector('${root}')).filter(e => /^\\S{2,}$/.test(T128.own(e)) && !e.matches("input, select, textarea, option") && !e.closest("[data-t128-content]")).filter(e => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter(q => q.width > 1).map(q => Math.round(q.top / 6))).size > 1 && !e.children.length; }).map(e => "a word broken into two lines: " + T128.own(e))`);
 const put = (root: string, html: string) => `{ const d = document.createElement("div"); d.innerHTML = ${JSON.stringify(html)}; const e = d.firstElementChild; e.id = "t128-put"; document.querySelector('${root}').append(e); }`, gone = `document.getElementById("t128-put")?.remove()`;
@@ -59,7 +67,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
       const cut: string[] = []; if (p === "rail") for (const n of w.names()) if (await js<boolean>(page, `T128.cutFits(${JSON.stringify(n)}, ${JSON.stringify(w.names())})`)) cut.push(n.slice(0, 40)); // a name cut with …: its box was measured, not the letters behind it
       note("One place", await place(page, root)); const wasBroken = await broken(page, root); note("Phone and computer", wasBroken.map(x => `${p}: ${x}`));
       await js(page, put(root, "<div style='width:30px;overflow-wrap:anywhere;font-size:12px'>Reconsideration</div>")); const cutWord = (await broken(page, root)).find(x => !wasBroken.includes(x)); await js(page, gone); if (cutWord) noteBreak("Phone and computer", `${s.name} ${p} ${width}: a word in two lines`, cutWord); else seen.blind.push(`${p}, a word in two lines`);
-      for (const f of await judge(page, region)) if (!cut.some(n => f.says === "stands past the edge: " + n || f.says === "covered by On: " + n)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
+      for (const f of await judgeRouting(page, region)) if (!cut.some(n => f.says === "stands past the edge: " + n || f.says === "covered by On: " + n)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
       for (const [rule, what, plant] of breaks(root).filter(b => region.fits || b[0] !== "Minimal")) { let ok = false; for (let i = 0; i < 3 && !ok; i++) ok = await breakIt(page, region, rule, `${s.name} ${p} ${width}: ${what}`, plant, gone); if (!ok) seen.blind.push(`${p}, ${rule}: ${what}`); }
       const old = await place(page, root); await js(page, put(root, "<div><button>Twin</button><button>Twin</button></div>")); const red = (await place(page, root)).find(x => !old.includes(x)); await js(page, gone); if (red) noteBreak("One place", `${s.name} ${p} ${width}: a button twice`, red); else seen.blind.push(`${p}, One place`); if (menuToo) await over(false);
     }

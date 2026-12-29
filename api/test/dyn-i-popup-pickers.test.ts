@@ -119,8 +119,8 @@ function visitorDocument(html: string) {
     get parentElement() { return this.parentNode; }
     get data() { return this.text; }
     append(child: MiniNode) { this.appendChild(child); }
-    remove() { this.parentNode?.removeChild(this); }
-    contains(child: MiniNode | null): boolean {
+    override remove() { this.parentNode?.removeChild(this); }
+    override contains(child: MiniNode | null): boolean {
       for (let n = child; n; n = n.parentNode) if (n === this) return true;
       return false;
     }

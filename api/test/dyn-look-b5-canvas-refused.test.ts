@@ -39,6 +39,23 @@ const draw = async (content: Obj, more: Obj = {}): Promise<Obj> => {
   expect(res.status, JSON.stringify(res.json).slice(0, 400)).toBe(200);
   return (res.json as Obj).preview;
 };
+it("T362: the framed sheet draws a draft answer height once and drops the last cleared size", async () => {
+  const content = { components: [{ type: "TwoButtonYesNo", question_id: "covered", internal_field: "covered",
+    answer_type: "boolean", props: { dyn: { choice_look: { card_height: 137 } } } }] };
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), SEC.a);
+  const frame_context = { funnel_public_id: FUNNEL, variant_public_id: FUNNEL.replace("lgf_", "lgn_") };
+  const part: Obj = content.components[0]!;
+  part.props.dyn.choice_look.card_height = 191;
+  for (const flags of [{ picture_editor: true, look_read_back: false }, { picture_editor: false, match_live: true, look_read_back: true }]) {
+    const { css } = await draw(content, { frame_context, ...flags });
+    expect(css.match(/height:191px!important;min-height:0/g)).toHaveLength(1);
+    expect(css.includes("height:137px!important;min-height:0")).toBe(false);
+  }
+  delete part.props.dyn;
+  const cleared = await draw(content, { frame_context, match_live: true, picture_editor: false });
+  expect(/height:(137|191)px!important;min-height:0/.test(cleared.css)).toBe(false);
+});
+
 /** What the chart's own script is given to draw. */
 const bars = async (content: Obj): Promise<Obj> => {
   const { events_html } = await draw(content, { runtime: true });

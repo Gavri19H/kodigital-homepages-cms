@@ -307,20 +307,21 @@ describeDb("R2 P2 tail — item 1: the A/B-slot dialog stays open on a rejected 
     sdb.close();
   });
 
-  it("SSR ships the live-sentence sink beside the Σ summary (same [data-ab-error] neighbor position as the ruled dialog's [data-ruled-sentence])", () => {
-    expect(EDITOR_HTML).toContain('<p class="form-help" data-ab-sentence role="status" aria-live="polite"></p>');
+  it("T221 ships the live allocation total in the builder dialog", () => {
+    expect(EDITOR_HTML).toContain('<p class="lg-ab-total" role="status" aria-live="polite">Total <strong data-ab-sum>&mdash;</strong></p>');
+    expect(EDITOR_HTML).not.toContain("data-ab-sentence");
   });
 
-  it("EXECUTED: refreshAbSentence renders 'Splits traffic: N% Section / N% Section' from the dialog's OWN current DOM state", () => {
+  it("EXECUTED: T221 recalculates Total from the dialog's own current allocations", () => {
     const island = funnelIsland(EDITOR_HTML);
     const out = stubEl();
     const arm1 = abArmRow("Mobile Landing", "50");
     const arm2 = abArmRow("Desktop Landing", "50");
     const dialog = stubEl();
-    dialog.querySelector = (sel: string): StubEl | null => (sel === "[data-ab-sentence]" ? out : null);
+    dialog.querySelector = (sel: string): StubEl | null => (sel === "[data-ab-sum]" ? out : null);
 
-    runInNewContext(
-      [sliceIslandFunction(island, "selectedOptionText"), sliceIslandFunction(island, "refreshAbSentence"), "refreshAbSentence();"].join("\n"),
+    const refresh = () => runInNewContext(
+      sliceIslandFunction(island, "updateAbSum") + "\nupdateAbSum();",
       {
         ...SANDBOX_BUILTINS,
         abDialog: dialog,
@@ -329,7 +330,11 @@ describeDb("R2 P2 tail — item 1: the A/B-slot dialog stays open on a rejected 
       },
     );
 
-    expect(out.allText()).toBe("Splits traffic: 50% Mobile Landing / 50% Desktop Landing");
+    refresh();
+    expect(out.textContent).toBe("100%");
+    arm2.querySelector("[data-ab-arm-pct]")!.value = "37.25";
+    refresh();
+    expect(out.textContent).toBe("87.25%");
   });
 
   it("EXECUTED: a REJECTED save (the §4.3-13 uniqueness rule) keeps the dialog OPEN and renders the server's own message inside it (never a banner behind a closed dialog)", () => {

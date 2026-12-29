@@ -1,3 +1,4 @@
+import "./helpers/templates-mini-dom";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildChecklistHost } from "../src/admin/leadgen/inspector/widgets/build-checklist";
@@ -33,20 +34,19 @@ afterEach(() => {
 
 // The default editor moves the settings host beside the active funnel panel.
 Object.defineProperties(MiniNode.prototype, {
-  contains: { value(this: MiniNode, node: MiniNode) { return node === this || this.all().includes(node); } },
+  toggleAttribute: { value(this: MiniNode, key: string, force = !this.hasAttribute(key)) {
+    if (force) this.setAttribute(key, "");
+    else this.removeAttribute(key);
+    return force;
+  } },
+  nextElementSibling: { get(this: MiniNode) {
+    const siblings = this.parentNode?.children ?? [];
+    return siblings[siblings.indexOf(this) + 1] ?? null;
+  } },
+  selectedOptions: { get(this: MiniNode) { return this.querySelectorAll("option").filter((_, i) => i === this.selectedIndex); } },
   nextSibling: { get(this: MiniNode) {
     const siblings = this.parentNode?.childNodes;
     return siblings?.[siblings.indexOf(this) + 1] ?? null;
-  } },
-  insertBefore: { value(this: MiniNode, node: MiniNode, reference: MiniNode | null) {
-    if (!reference) return this.appendChild(node);
-    if (node === reference) return node;
-    node.parentNode?.removeChild(node);
-    const index = this.childNodes.indexOf(reference);
-    if (index < 0) throw new Error("Missing insertion reference");
-    this.childNodes.splice(index, 0, node);
-    node.parentNode = this;
-    return node;
   } },
 });
 
@@ -75,7 +75,14 @@ async function runEditor(html: string, path: string) {
     location, document, fetch, localStorage: storage, sessionStorage: storage, setTimeout, clearTimeout, HTMLElement, customElements,
   });
   const MutationObserver = class { observe() {} disconnect() {} };
-  const context = { document, window, location, URL, URLSearchParams, fetch, MutationObserver, setTimeout, clearTimeout };
+  class Option extends MiniNode {
+    constructor(text: string, value = text) {
+      super("option");
+      this.textContent = text;
+      this.value = value;
+    }
+  }
+  const context = { Option, document, window, location, URL, URLSearchParams, fetch, MutationObserver, setTimeout, clearTimeout };
   for (const script of document.querySelectorAll("script")) {
     if (!script.getAttribute("type")) runInNewContext(script.textContent, context);
   }

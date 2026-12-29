@@ -1,6 +1,7 @@
+import { judge } from "./helpers/t216-data-design";
 import { beforeAll, describe, it } from "vitest";
 import { isDeepStrictEqual as equal } from "node:util";
-import { picture, judge, twice, labels, breakIt, noteBreak, type Region, type Finding } from "./helpers/cms-design";
+import { picture, twice, labels, breakIt, noteBreak, type Region, type Finding } from "./helpers/cms-design";
 import { bounds, fresh, shown, plan, grid, nameBox, data, button, refused, LONG, list } from "./helpers/t216";
 import type { Page, Locator } from "playwright";
 import { join } from "node:path";

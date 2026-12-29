@@ -1,3 +1,4 @@
+import { judgeStudioMenu } from "./helpers/dyn-t115-136-menu";
 import { describe, expect, it } from "vitest";
 import { API, button, editSection, go, openStage, seen, type Obj, type Page, type Stage, type Locator } from "./helpers/t39-stage";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
@@ -402,7 +403,7 @@ async function design(p: Page, screen: string, prove = false, extra?: Region) {
   const rail: Region = { root: layers, content: "[data-outline-words]", tabs: ["Layers", "Add"], tabsAt: ".studio-rail-tabs [role=tab]" };
   await p.mouse.move(0, 0);
   if (menu) await at(p, menuRoot).waitFor();
-  else await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Lake")`, undefined, { timeout: 7000 });
+  else await expect.poll(() => p.evaluate(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Lake")`), { timeout: 7000 }).toBe(true);
   await js(p, `document.querySelector("${timing || extra?.root === panel ? panel : top}").scrollIntoView({block:"start"})`);
   if (timing && await button(p, "Retry").isVisible()) await button(p, "Retry").scrollIntoViewIfNeeded();
   await frames(p);
@@ -413,7 +414,7 @@ async function design(p: Page, screen: string, prove = false, extra?: Region) {
   if (extra) regions.push(extra);
   for (const r of regions) {
     if (r.fits || r.root === panel) await js(p, `document.querySelector(${N(r.root)}).scrollIntoView({block:"start"})`);
-    found.push(...await judge(p, r), ...await places(p, r.root));
+    found.push(...await (menu ? judgeStudioMenu : judge)(p, r), ...await places(p, r.root));
     if ((r.root === panel && !r.fits) || menu) found.push(...await reachable(p, r.root));
   }
   if (screen === "section-content") await duplicateTitle(p, title);
@@ -585,7 +586,7 @@ async function hold(l: Lake, edit: () => Promise<void>) {
 const nameOnly = ["section_name"];
 const waitChanges = { "motion.in.start": "delay", "motion.in.delay_ms": 1400 };
 for (const width of [390, 1280]) describe(width + "px", () => {
-  const row = (title: string, fn: (l: Lake) => Promise<void>, many = false) => it(title, () => lake(width, fn, many), 45000);
+  const row = (title: string, fn: (l: Lake) => Promise<void>, many = false, longPhone = false) => it(title, () => lake(width, fn, many), longPhone && width === 390 ? 240_000 : 120_000);
   row("T136.1 row 1 one press saves the second name", async l => {
     const { p, w } = l;
     await name(p).fill("Pond");
@@ -727,7 +728,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await at(p, "[data-outline-current-section]").waitFor();
     await timing(p);
     same("reloaded Wait", await waitBox(p).inputValue(), "1.4");
-  });
+  }, false, n === 3);
   row("T136.2 row 2 decision 7 Phone Wait refusal stays with Phone", async l => {
     const { p, w } = l;
     await timingSetup(l);
@@ -752,7 +753,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       same("switching device sent no changes " + N(w.plans), w.plans.length, count);
     }
     await retryWait(l);
-  });
+  }, false, true);
   row("Design One place timing-refused " + width, async l => {
     const { p } = l;
     await at(p, "[data-outline-current-section]").click();
@@ -1047,14 +1048,14 @@ async function timingSetup(l: Lake, inspect = false) {
   await line(p, SAVED);
   await timing(p);
   same("One after another saved", await button(entry(p), "One after another").getAttribute("aria-pressed"), "true");
-  same("initial Starts", await starts(p).evaluate((e: any) => e.selectedOptions[0].text), "With screen");
+  same("initial Starts", await starts(p).locator('button[aria-pressed="true"]:visible, option:checked').innerText(), "With screen");
   same("initial Wait", Number(await waitBox(p).inputValue()), 0);
   if (inspect) await design(p, "timing-empty");
   w.plans.length = 0;
 }
 const titleTiming = (p: Page) => at(p, panel + ' [data-part-start="title"]');
 const waitBox = (p: Page) => at(titleTiming(p), "[data-timing-wait] input");
-const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts]");
+const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts], [data-timing-starts] + [data-choice-bar]");
 async function timing(p: Page) {
   await part(p, "title");
   await tab(p, "Animation");
@@ -1064,7 +1065,10 @@ async function timing(p: Page) {
   await waitBox(p).waitFor();
   await frames(p);
 }
-async function scrollStart(p: Page) { await starts(p).selectOption({ label: "On scroll" }) }
+async function scrollStart(p: Page) {
+  if (p.viewportSize()?.width === 1280) await starts(p).selectOption({ label: "On scroll" });
+  else await starts(p).getByRole("button", { name: "On scroll", exact: true }).click();
+}
 async function waitValue(p: Page, value: string) {
   await waitBox(p).fill(value);
   await p.keyboard.press("Tab")

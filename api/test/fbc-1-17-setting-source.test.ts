@@ -216,7 +216,7 @@ it("draws the switch in no operator panel, restores the preference after reload 
   const changes = ui.client.changes();
   const collected = ui.client.collect(part);
   expect(changes).toHaveLength(1);
-  expect(collected).toEqual({ record: { type: part.type, layout: {} }, changed: true });
+  expect(collected).toEqual({ record: { type: part.type }, changed: true });
   ui.client.showSources(false);
   ui.client.showSources(true);
   expect(ui.client.changes()).toEqual(changes);

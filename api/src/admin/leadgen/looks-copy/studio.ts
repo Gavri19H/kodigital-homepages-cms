@@ -92,6 +92,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const failed = "Not changed. Try again.";
   // A single edit can clear competing settings first. Report it at the value the person entered.
   const feedbackKeys = new Map<string, string>();
+  const fieldReasons = new Map<string, Map<string, string>>();
   function editedKey(pending: Waiting) {
     const target = feedbackKeys.get(id(pending));
     if (target) return target;
@@ -124,6 +125,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (event.target.closest?.("[data-part-start]")) {
       timingInput = event.target;
       unsettled();
+    } else if (event.target.closest?.("[data-insp-control]")?.writeAnswerHeight) {
+      if (typing && editing === event.target) return;
+      editing = event.target;
+      typing = true;
+      unsettled();
+      editing.addEventListener("blur", () => { typing = false; unsettled(); }, { once: true });
     } else if (event.target.closest?.("[data-insp-entry^=part-] [data-look-key]")) editing = event.target;
   }, true);
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
@@ -167,16 +174,23 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const h = live().find(one => reasons[id(one)] === undefined);
       if (!h) return;
       const node = () => partOf(h.qid).node, seen = JSON.stringify(node());
+      const issues = new Map<string, string>();
       let reply: any, message = "", refusedKey = "", left: Record<string, unknown> | undefined;
       try {
         reply = await plan(h.qid, node().type, h.funnelId, h.role, h.edits);
         if (merged && reply.refused?.length) {
-          const bad = reply.refused.find((r: any) => !r.held) || reply.refused[0];
-          const key = String(bad.key).split("@")[0]!;
-          refusedKey = Object.hasOwn(h.edits, bad.key) ? bad.key :
-            Object.keys(h.edits).find(k => k.split("@")[0] === key) || "";
-          const field = models[h.role]?.tabs.flatMap(t => t.keys).find(k => k.key === key);
-          message = field?.control.kind === "colour" ? "Six digits, like #005CAB" : field ? field.label + " needs a valid value." : failed;
+          const fields = models[h.role]?.tabs.flatMap(t => t.keys);
+          for (const bad of reply.refused) {
+            if (bad.held) continue;
+            const key = String(bad.key).split("@")[0]!;
+            const edited = Object.hasOwn(h.edits, bad.key) ? bad.key : Object.keys(h.edits).find(k => k.split("@")[0] === key);
+            if (!edited) continue;
+            const field = fields?.find(k => k.key === key);
+            const reason = field?.control.kind === "colour" ? "Six digits, like #005CAB" : field ? field.label + " needs a valid value." : failed;
+            issues.set(edited, reason);
+            refusedKey ||= edited;
+            message ||= reason;
+          }
         }
         const refused = refusals(models[h.role] ?? reply.model, reply, h.edits);
         if (!reply.node) throw new Error(failed);
@@ -195,7 +209,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       // A start and its wait go together: the one the person touched is reported, as long as it is among the refused.
       const touched = isTiming(h) ? feedbackKeys.get(id(h)) : undefined;
       const blamed = touched && Object.hasOwn(reply && left ? left : h.edits, touched) ? touched : refusedKey;
-      if (blamed) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), blamed);
+      const pendingId = id(reply && left ? { ...h, edits: left } : h);
+      if (blamed) feedbackKeys.set(pendingId, blamed);
+      fieldReasons.delete(id(h));
+      if (issues.size > 1 && !isTiming(h)) fieldReasons.set(pendingId, issues);
       if (!reply) reasons[id(h)] = message;
       else {
         // The accepted keys now live on the draft node, including Reset.
@@ -646,21 +663,92 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
     let funnelId: string | undefined, loads = 0;
+    // The step widget, the two original pixel fields and the Answer card look
+    // are different writers of one height. Only an edit gives the others back.
+    if (home && /^part-(choice|multi-select|picture-answers)$/.test(entry)) {
+      const heights = ["size.height", "size.min_height"];
+      home.isAnswerHeight = (role: string, key: string) => role === "answer_card" && heights.includes(key);
+      const slot = home.querySelector('[data-insp-widget-slot="r6-m04"]');
+      const fields = ["exact-card-height", "minimum-answer-height"].map(name =>
+        home.querySelector('[data-insp-control="' + entry + '/style/' + name + '"]'));
+      home.hasAnswerNumber = () => fields.some(field => !!field?.querySelector("[data-insp-input]")?.value);
+      const held = () => {
+        const pending = all().find(h => h.qid === qid && h.role === "answer_card" && !isTiming(h));
+        return { ...studio.selected()?.look?.answer_card, ...pending?.edits };
+      };
+      // A list cannot choose the current option again. Don't leave Auto or
+      // an older step selected when a number is in force.
+      if (slot) slot.hasAnswerPixels = () => {
+        if (turn !== generation) return false;
+        const look = held();
+        return home.hasAnswerNumber()
+          || look["size.height"] != null && look["size.height"] !== "auto"
+          || look["size.min_height"] != null && slot.m04Value === undefined;
+      };
+      slot?.paintHeight?.();
+      let moving = false;
+      const writeHeight = (source: any, write: () => any, repeatedStep = false) => {
+        if (moving || turn !== generation) return write();
+        moving = true;
+        let result: any;
+        try {
+          studio.oneStep(() => {
+            if (source) {
+              // A step may still be waiting for its plan, including after Undo.
+              const at = { qid, type: partType, name: studio.nameOf(selected), role: "answer_card", funnelId };
+              for (const key of heights) if (held()[key] != null) {
+                // The widget already holds the mapped step. Its no-op write won't restore a reset minimum.
+                if (repeatedStep && entry !== "part-choice") {
+                  if (key === "size.height") change(at, key, null);
+                  continue;
+                }
+                const reset = picker.value === at.role && home.querySelector('[data-look-editing~="' + key + '"] > [data-look-reset]');
+                if (reset && !reset.hidden) reset.click();
+                else change(at, key, null);
+              }
+            }
+            if (source !== slot && slot?.m04Value !== undefined) slot.setPicturePixels(undefined);
+            for (const field of fields) {
+              const box = field?.querySelector("[data-insp-input]");
+              if (field === source || !box?.value) continue;
+              box.value = "";
+              inspector.onInput(field.dataset.inspControl);
+            }
+            result = write();
+            slot?.paintHeight?.();
+          });
+        } finally { moving = false; }
+        return result;
+      };
+      for (const field of [slot, ...fields]) if (field) field.writeAnswerHeight = (write: () => any, repeatedStep?: boolean) =>
+        writeHeight(field, write, repeatedStep);
+      home.writeAnswerHeight = (write: () => any) => writeHeight(null, write);
+    }
     const lookNow = () => {
       const node = partOf(qid).node;
       return JSON.stringify([node?.look, node?.props, node?.design_overrides, node?.layout]);
     };
     let shown = "";
     markShown = () => { shown = lookNow(); };
+    const notes: any[] = [];
     let retry: any;
     function report(message: string) {
       retry?.remove();
       retry = undefined;
       const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
       const key = pending && editedKey(pending);
-      const row = key && home?.querySelector('[data-look-editing~="' + key + '"],[data-look-key="' + key.split("@")[0] + '"]');
-      const target = message && message !== "Loading…" && row || root;
+      const rowFor = (name: string) => home?.querySelector('[data-look-editing~="' + name + '"],[data-look-key="' + name.split("@")[0] + '"]');
+      for (const note of notes.splice(0)) note.remove();
+      const error = message && message !== "Loading…";
+      const target = error && key && rowFor(key) || root;
       if (merged && status.parentNode !== target) target.appendChild(status);
+      if (error && pending) fieldReasons.get(id(pending))?.forEach((reason, name) => {
+        if (name === key) return;
+        const note = add(rowFor(name) || root, "output", reason);
+        note.setAttribute("data-look-status", "");
+        note.setAttribute("role", "alert");
+        notes.push(note);
+      });
       status.setAttribute("role", message && message !== "Loading…" ? "alert" : "status");
       status.textContent = message;
       if (message === failed && pending && home) {
@@ -680,7 +768,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     };
     async function load() {
       const mine = ++loads;
-      const twins = home && picker.value === showing ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
+      const sameRole = picker.value === showing;
       picker.disabled = true;
       report("Loading…");
       const role = showing = picker.value;
@@ -696,6 +784,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       } while (turn === generation && mine === loads && lookNow() !== asked);
       if (turn !== generation || mine !== loads) return;
       if (home && (home !== panel.active() || studio.selected()?.question_id !== qid)) return;
+      // The press that blurs a list after Reset can switch another row to computer while we wait.
+      const twins = home && sameRole ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
       panel.release();
       shown = asked;
       timingId = qid;
@@ -742,13 +832,17 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         view: { values: display, grey, dots: Object.keys(values) },
         onRedraw: panel.sync,
         onTyping(active) { typing = active; unsettled(); },
-        onChange(key, value) { oldColours.delete(key); change(at, key, value); },
+        onChange(key, value) {
+          oldColours.delete(key);
+          if (home?.isAnswerHeight?.(role, key)) home.writeAnswerHeight(() => change(at, key, value));
+          else change(at, key, value);
+        },
       }, shell);
       picker.disabled = tabs.hidden = false;
       if (home) {
         // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
-        panel.arrange(home, tabs, { ...data, values, own,
+        panel.arrange(home, tabs, { ...data, values, own, partType,
           // Is it the text's own element? (timingElement leaves the Helper out on purpose.)
           kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
           // The older field has made the Undo step: what follows in the same press goes into it.
@@ -766,6 +860,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             if (key === "size.height" && taken.length) for (const pad of ["box.pad.top", "box.pad.bottom"])
               if ((own[pad] === undefined && role === card.role ? values[pad] : own[pad]) === 0) taken.push(pad);
             for (const name of taken) change(card, name, null);
+            return taken.length > 0;
           } });
         home.oldColours = oldColours;
       }

@@ -1,3 +1,4 @@
+import { studioControl } from "./helpers/part-style";
 // Card 025's loading bar, set by hand (S0 row 3426): Words and percent, Percent, Exact bar height. In the real editor in Chromium over a fresh in-memory
 // database: pressed, on the canvas, Undo, saved, on the visitor's page, opened again, and back to nothing stored.
 // How it is drawn in every place and with every look: dyn-look-b3-loading-bar-under.test.ts.
@@ -63,13 +64,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
   const rows = { words: "part-loading-steps/style/words-and-percent", percent: "part-loading-steps/style/percent", height: "part-loading-steps/style/exact-bar-height", look: "part-loading-steps/style/look" };
   const row = (name: keyof typeof rows) => page.locator(`[data-insp-control="${rows[name]}"]`);
-  const press = (name: keyof typeof rows, option: string) => row(name).getByRole("button", { name: option, exact: true }).click();
+  const press = (name: keyof typeof rows, option: string) => studioControl(row(name)).pick(option);
   const type = async (px: string) => { await row("height").locator("input").fill(px); await row("height").locator("input").blur(); };
-  const pressed = async () => Promise.all((["words", "percent"] as const).map(n => row(n).locator('[aria-pressed="true"]').first().innerText()));
+  const pressed = async () => Promise.all((["words", "percent"] as const).map(n => studioControl(row(n)).selected().then(words => words.join(","))));
   const open = async () => {
     await page.locator('[data-outline-qid="q_load"] [data-outline-row="part"]').first().click();
     await page.locator('[data-insp-entry="part-loading-steps"] [data-insp-tab-btn="Style"]').click();
-    await row("percent").waitFor();
+    // T115 splits the bar controls across Style disclosures.
+    for (const key of ["percent", "words", "height", "look"] as const) await studioControl(row(key)).reveal();
   };
   /** Which of the two lines stands first, and how the percent is written beside its words. */
   const drawn = (list: any) => {

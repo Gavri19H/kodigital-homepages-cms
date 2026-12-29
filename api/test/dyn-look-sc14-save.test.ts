@@ -90,8 +90,8 @@ it("edits and resets only the selected desktop axis for every nudge action", () 
 
 it("limits both writer inputs to the actual entry and resolved type path, including genuine clears", () => {
   const sites = {
-    // One function for the frame and the top Save (frameLooksThrough): quotes-handlers calls it and writes nothing itself.
-    "admin/leadgen/frame-handlers": "frameLookEdits frameWithoutEchoes writeFrameEdits frameReadBack",
+    // Frame and top Save share frameLooksThrough. The funnel theme also plans clears for previous defaults.
+    "admin/leadgen/frame-handlers": "frameLookEdits frameWithoutEchoes writeFrameEdits frameReadBack planLookSave",
     "admin/leadgen/quotes-handlers": "",
     "admin/leadgen/sections-handlers": "partReadBack partLookEdits partWithoutEchoes writePartEdits",
     // partReadBack only reads: it gives a copy of the part as the editor is shown it, for the open draft; the route stores nothing.

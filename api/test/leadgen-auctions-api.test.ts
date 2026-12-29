@@ -1,3 +1,4 @@
+import { miniDocument } from "./helpers/mini-dom";
 // LeadGen Phase 9 Stage B — the contract 03 §8.2 Auction block over the REAL
 // admin router + REAL 0036–0039 migrations (node:sqlite harness; the
 // leadgen-quotes-api.test.ts pattern with DEV_BYPASS_AUTH). Covers: §18.1
@@ -667,6 +668,8 @@ describeDb("leadgen auctions API — banner (§20)", () => {
     //    against a DOM stub, now sends banner_config_json in automatic mode
     const script = html.slice(html.indexOf("function saveBanner("));
     const saveBannerSrc = sliceFn(script, "saveBanner");
+    // T325 B queues the editor's writes through the per-record tag helper.
+    const sendTagged = sliceFn(html, "sendTagged");
     const inputs = [
       { attr: "cta", value: "See my quote" },
       { attr: "badge", value: "Top pick" },
@@ -685,12 +688,16 @@ describeDb("leadgen auctions API — banner (§20)", () => {
       byId: () => null,
       markDirty: () => undefined,
       dirty: true,
-      fetch: (_url: string, init: { body: string }) => {
-        sent = JSON.parse(init.body) as Record<string, unknown>;
-        return { then: () => ({ then: () => undefined }) };
+      tags: { banner: '"v1"' }, tagTurns: {}, lostSends: {},
+      fetch: async (url: string, init: RequestInit) => {
+        expect(url).toBe("/api/banner");
+        expect(init.method).toBe("PUT");
+        expect(new Headers(init.headers).get("If-Match")).toBe('"v1"');
+        sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return Response.json({});
       },
     };
-    runInNewContext(`${saveBannerSrc}\nsaveBanner();`, ctx);
+    expect(await runInNewContext(`${sendTagged}\n${saveBannerSrc}\nsaveBanner();`, ctx)).toBe("");
     expect(sent).not.toBeNull();
     expect((sent as unknown as { mode: string }).mode).toBe("automatic");
     expect((sent as unknown as { field_map_json: unknown }).field_map_json).toEqual({ carrier_name: "slot-name" });
@@ -1210,7 +1217,7 @@ describeDb("leadgen auctions API — X03 list status filters", () => {
     const page = await admin.request("/admin/leadgen/auction", {}, env);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('<a href="?status=active_paused" aria-current="true">Active and paused</a>');
+    expectStatus(html, "active_paused", "Active and paused");
     expect(html).toContain(">Status</th>");
     expect(html).toContain("Active one");
     expect(html).toContain("Paused one");
@@ -1219,7 +1226,7 @@ describeDb("leadgen auctions API — X03 list status filters", () => {
     expect(html).toContain("Delete auction permanently");
     const all = await (await admin.request("/admin/leadgen/auction?status=all", {}, env)).text();
     expect(all).toContain("Archived one");
-    expect(all).toContain('<a href="?status=all" aria-current="true">All statuses</a>');
+    expectStatus(all, "all", "All statuses");
   });
 });
 
@@ -1229,7 +1236,7 @@ describeDb("leadgen auctions API — X03 review fixes", () => {
     const quote = await createQuote(env);
     await createAuction(env, { auction_name: "Shown", quote_id: quote.id });
     const html = await (await admin.request("/admin/leadgen/auction?status=draft", {}, env)).text();
-    expect(html).toContain('<a href="?status=active_paused" aria-current="true">Active and paused</a>');
+    expectStatus(html, "active_paused", "Active and paused");
     expect(html).toContain("Shown");
     expect(html).not.toContain('class="alert alert-error" role="alert">Validation');
   });
@@ -1249,3 +1256,13 @@ describeDb("leadgen auctions API — X03 empty list wording", () => {
     expect(onlyArchived).not.toContain("Gone quiet");
   });
 });
+
+// T233 gives the Status filter both a bar and a menu, with titled links.
+function expectStatus(html: string, status: string, label: string) {
+  const filters = miniDocument(html).querySelectorAll('.builder-filter-bar[aria-label="Status"]');
+  expect(filters).toHaveLength(1);
+  const links = filters[0]!.querySelectorAll('a[aria-current="true"]');
+  expect(links).toHaveLength(1);
+  expect(links[0]!.textContent).toBe(label);
+  expect(links[0]!.getAttribute("href")).toBe("?status=" + status);
+}

@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("./helpers/dyn-look-check7-pages", async () =>
+  (await import("./helpers/dyn-redirect-fixture")).redirectPages());
 import { mapUniverse } from "../scripts/dyn-look/map-list";
 import { bindingEvidence, bindingProblems } from "../scripts/dyn-look/binding-evidence";
 import { THEME_RECORD_FONT_NAMES } from "../src/public/leadgen/designs/theme";

@@ -46,7 +46,7 @@ export async function openPart(p: Page, section: string, quote: string, qid: str
 }
 export async function pick(p: Page, qid: string, view?: string) {
   const row = view ? `[data-outline-view="${view}"][data-outline-for="${qid}"]` : `[data-outline-qid="${qid}"] [data-outline-row]`;
-  for (let i = 0; i < 25; i++) { // a press can come before the editor listens
+  for (let i = 0; i < (process.env.CI ? 75 : 25); i++) { // a press can come before the editor listens; a slow machine on GitHub needs longer
     if (view) await jump(p, `[data-outline-qid="${qid}"] [data-outline-row]`).catch(() => {});
     await p.waitForTimeout(150);
     await jump(p, row).catch(() => {});
@@ -146,10 +146,10 @@ export async function setLook(p: Page, scope: Locator, group: string, name: stri
   await row.waitFor();
   if (Array.isArray(value)) {
     await row.locator("select").first().selectOption({ label: "custom" }); await p.waitForTimeout(200);
-    const numbers = row.locator('input[type="number"]'), colour = row.locator('input[aria-label="Hex colour"]').first();
+    const numbers = row.locator('input[type="number"]'), colour = row.locator(':is(input[aria-label="Hex colour"],input[aria-label="Theme colour hex code"])').first();
     for (const [i, v] of value.slice(0, 4).entries()) { await numbers.nth(i).fill(String(v)); await numbers.nth(i).press("Tab"); }
     await colour.fill(String(value[4])); await colour.press("Tab");
-  } else if (value.startsWith("#")) { const f = row.locator('input[aria-label="Hex colour"]').first(); await f.fill(value); await f.press("Tab"); }
+  } else if (value.startsWith("#")) { const f = row.locator(':is(input[aria-label="Hex colour"],input[aria-label="Theme colour hex code"])').first(); await f.fill(value); await f.press("Tab"); }
   else if (/^-?\d/.test(value)) {
     if (!await row.locator('input[type="number"]').filter({ visible: true }).count()) await row.locator("select").first().selectOption({ index: 1 });
     const f = row.locator('input[type="number"]').filter({ visible: true }).first(); await f.fill(value); await f.press("Tab");

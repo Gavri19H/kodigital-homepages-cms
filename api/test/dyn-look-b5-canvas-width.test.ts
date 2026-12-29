@@ -27,12 +27,16 @@ describe("the canvas lays the page out at its real width", () => {
   }, 300_000);
   afterAll(async () => { await editor?.stop(); });
 
+  // Poll from the host. The canvas disallows scripts.
+  const ready = (frame: Frame) => expect.poll(() => frame.evaluate(words =>
+    (globalThis as any).document.body?.textContent.includes(words), LONG), { timeout: 60_000 }).toBe(true);
+
   async function open(device: string, window: number): Promise<Frame> {
     editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(screen), editor.ids.sections["part-email"]!);
     await editor.open("part-email", window);
     await editor.page.locator(`[data-canvas-viewport="${device}"]`).first().evaluate(el => (el as unknown as { click(): void }).click());
     const frame = await (await editor.page.waitForSelector("#lg-studio-canvas-frame")).contentFrame() as Frame;
-    await frame.waitForFunction(words => (globalThis as any).document.body?.textContent.includes(words), LONG);
+    await ready(frame);
     await editor.page.waitForTimeout(1500); // the editor draws again after the button
     return frame;
   }
@@ -58,9 +62,10 @@ describe("the canvas lays the page out at its real width", () => {
     const frame = await open(device, window);
     const read = () => { const d = (globalThis as any).document; return { width: d.documentElement.clientWidth, parts: Object.fromEntries([...d.querySelectorAll("[data-question-id]")].map((el: any) => { const r = el.getBoundingClientRect(); return [el.getAttribute("data-question-id"), [r.left, r.width, r.height].map(Math.round)]; })) }; };
     const preview = await (await editor.page.waitForSelector("iframe.studio-preview-canvas", { state: "attached" })).contentFrame() as Frame;
-    await preview.waitForFunction(words => (globalThis as any).document.body?.textContent.includes(words), LONG);
+    await ready(preview);
     const [shown, real] = [await frame.evaluate(read), await preview.evaluate(read)] as any[];
     expect(shown.width).toBe(width);
+    expect(real.width).toBe(width);
     expect(Object.keys(shown.parts).length).toBeGreaterThan(3);
     for (const [id, box] of Object.entries(shown.parts) as [string, number[]][]) if (real.parts[id])
       box.forEach((value, i) => expect.soft(Math.abs(value - real.parts[id][i]), `${id} ${["left", "width", "height"][i]}: editor ${value}, preview ${real.parts[id][i]}`).toBeLessThanOrEqual(2));
@@ -93,7 +98,15 @@ describe("the canvas lays the page out at its real width", () => {
   it.each(all.flatMap(row => (["inside", "outside"] as const).map(where => [...row, where] as const)))("%s (%i), window %i: a field resized by its left handle, let go %s the canvas, gets the width that was drawn", async (device, _width, window, where) => {
     const frame = await open(device, window);
     const field = await at(frame, `[data-question-id="${mail}"]`);
-    const handle = await at(frame, `[data-field-resize-handle="${mail}"][data-fr-wside="left"][data-fr-hside=""]`);
+    // As in T118, select on the canvas and grab the visible side grip.
+    await editor.page.mouse.click(field.left + 12 * field.scale, field.top + field.height / 2);
+    const grip = `[data-field-resize-handle="${mail}"][data-fr-wside="left"][data-fr-hside=""]:visible`;
+    await frame.locator(grip).first().waitFor();
+    const handle = await at(frame, grip);
+    expect(await frame.locator(grip).first().evaluate((el: any) => {
+      const r = el.getBoundingClientRect();
+      return el.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+    }), "the left handle can be grabbed").toBe(true);
     const startX = handle.left + handle.width / 2, startY = handle.top + handle.height / 2;
     // To the right makes it narrower; outside = above the canvas, at the same x.
     const dx = 40 * field.scale, y = where === "inside" ? startY : field.canvas.top - 12;
@@ -113,9 +126,15 @@ describe("the canvas lays the page out at its real width", () => {
       await editor.page.mouse.click(field.left + 12 * field.scale, field.top + field.height / 2);
       await frame.waitForSelector(`[data-m04-height-handle="${mail}"]`);
       const lies = await frame.evaluate(id => {
-        const d = (globalThis as any).document, box = (el: any) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
-        const own = box(d.querySelector(`[data-question-id="${id}"]`));
-        return Math.min(...[...d.querySelectorAll("[data-selection-chrome]")].map((el: any) => Math.max(...box(el).map((v: number, i: number) => Math.abs(v - own[i])))));
+        // T118 surrounds the part with 4 px of space and a 2 px stroke
+        // centred on that boundary, clamped at the viewport edges.
+        const d = (globalThis as any).document;
+        const r = d.querySelector(`[data-question-id="${id}"]`).getBoundingClientRect();
+        const x = Math.max(2, r.left - 4), y = Math.max(2, r.top - 4);
+        const expected = [x - 1, y - 1, Math.min(d.documentElement.clientWidth - 2, r.right + 4) - x + 2,
+          Math.min(d.documentElement.clientHeight - 2, r.bottom + 4) - y + 2];
+        const outline = d.querySelector("[data-selection-wrap] > [data-selection-chrome]:first-child").getBoundingClientRect();
+        return Math.max(...[outline.left, outline.top, outline.width, outline.height].map((v, i) => Math.abs(v - expected[i]!)));
       }, mail);
       expect.soft(lies, "the nearest selection box is off by").toBeLessThanOrEqual(4);
       const handle = await at(frame, `[data-m04-height-handle="${mail}"]`), x = handle.left + handle.width / 2, y = handle.top + handle.height / 2;
@@ -141,6 +160,9 @@ describe("the canvas lays the page out at its real width", () => {
     await frame.waitForSelector('[contenteditable="true"]');
     await editor.page.keyboard.press("ControlOrMeta+a");
     await editor.page.keyboard.type("Typed here");
+    // A scripted outline click does not blur the frame's inline editor.
+    await editor.page.keyboard.press("Enter");
+    await frame.locator('[contenteditable="true"]').waitFor({ state: "hidden" });
     await editor.page.locator('[data-outline-qid] [data-outline-row]').first().evaluate((el: any) => el.click());
     await editor.page.waitForTimeout(800);
     await editor.save();

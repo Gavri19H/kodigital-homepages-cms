@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
 import { checkoutMessageGroups } from "../src/admin/leadgen/dynamic/l9/inspector";
@@ -55,7 +56,7 @@ function panel(entry: string, node: object, fetch: Request) {
   if (entry !== exit) runInNewContext(dynInspectorGroups().find(group => group.key === "checkout")!.script, scope);
   runInNewContext(inspectorClientScript(), scope);
   const client = window.__LG_INSPECTOR__;
-  client.studio = { selected: () => node, state: () => state };
+  client.studio = { ...studioEvents, selected: () => node, state: () => state };
   client.select(node);
   return { client, scope, field: (suffix: string) => document.querySelector('[data-insp-control="' + entry + '/' + suffix + '"]')! };
 }

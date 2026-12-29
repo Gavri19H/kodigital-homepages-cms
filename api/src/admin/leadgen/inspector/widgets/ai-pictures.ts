@@ -1669,7 +1669,7 @@ registerInspectorWidget({
               var matchesSlot = partSlot('match-pictures-to-answers') || slot;
               var upload = content.querySelector('[data-picture-upload]'), matches = content.querySelector('[data-picture-matches]');
               // Dedicated catalogue controls already supply these captions.
-              if (uploadSlot) upload.querySelector('.form-label').hidden = true;
+              if (uploadSlot) upload.querySelector('.form-label:not([data-picture-question])').hidden = true;
               if (matchesSlot !== slot) matches.querySelector('caption').hidden = true;
               slot.appendChild(upload);
               matchesSlot.appendChild(matches);

@@ -3,6 +3,7 @@
 //   Whose it is   the A/B badge opens the split of ITS funnel, the tab names it, and every change lands there.
 //   Never stopped a change of shares is one write: closing the page in the middle leaves the test running.
 //   Asked first   "A/B templates" names the funnel and the share, then version, template, shares and test start in one write.
+import { answerStudioQuestion } from "./helpers/s0-studio-question";
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -105,7 +106,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await setShares("70", "30");
     await expect.poll(() => shares(second)).toEqual([7000, 3000]);
     await expect.poll(() => tests(second)[0]![0]).toBe("running");
-    await page.locator("#lg-quote-ok").getByText("Allocations saved.").waitFor();
+    await tab().locator("[data-ab-shares-line][data-good]").filter({ hasText: "Allocations saved." }).waitFor();
     await tab().locator("[data-stop-experiment]").click();
     await expect.poll(() => tests(second)[0]![0]).toBe("stopped");
     expect(JSON.stringify([shares(first), tests(first)])).toBe(untouched);
@@ -161,7 +162,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await board();
     await openSplit(first, "Harbour funnel");
     await setShares("70", "20");
-    await page.locator("#lg-quote-error:visible").getByText("The shares must add up to 100 %.").waitFor();
+    await tab().locator("[data-ab-shares-line]:not([data-good])").filter({ hasText: /^The shares must add up to 100 %\.$/ }).waitFor();
     expect(JSON.stringify([shares(first), tests(first)])).toBe(before);
   }, 60_000);
 
@@ -309,7 +310,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await page.goto(`${ORIGIN}/admin/leadgen/quotes/${quote.public_id}/edit${on ? "?variant=" + versions(first)[1] : ""}#tab=ab`);
       await button().waitFor();
       await page.waitForTimeout(1_000);
-      page.on("dialog", d => void d.accept());
+    };
+    const deleteVersion = async () => {
+      await button().click();
+      await answerStudioQuestion(page, "Delete version B?", "Delete");
     };
     const isGone = async () => {
       await page.locator("#lg-quote-ok").getByText("Variant B is deleted.").waitFor();
@@ -318,41 +322,41 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
     it.each([["", false], [", on the page of that version", true]] as const)("deletes it, and the tab no longer shows it%s", async (_name, on) => {
       await toDelete(on);
-      await button().click();
+      await deleteVersion();
       await isGone();
       expect(page.url()).toContain("tab=ab");
     }, 60_000);
     it("the request never arrives: a sentence, the version stays, and the button works again", async () => {
       await toDelete();
       lastWrite = writes.length;
-      await button().click();
+      await deleteVersion();
       await says().getByText("The server did not answer, and variant B is still here. Try again.").waitFor();
       expect([versions(first).length, await button().isEnabled()]).toEqual([2, true]);
       lastWrite = Infinity;
-      await button().click();
+      await deleteVersion();
       await isGone();
     }, 60_000);
     it("only the answer is lost: the page looks, and shows that the version is gone", async () => {
       await toDelete();
       loseAnswer = true;
-      await button().click();
+      await deleteVersion();
       await isGone();
     }, 60_000);
     it("the answer and the look are both lost: a sentence that promises nothing; pressed again it shows what is there", async () => {
       await toDelete();
       let lose = loseAnswer = true;
       await page.route(`**/funnels/${first.public_id}/variants`, route => lose ? route.abort() : route.fallback());
-      await button().click();
+      await deleteVersion();
       await says().getByText("The server did not answer. Reload the page to see whether variant B is still here.").waitFor();
       expect(await button().isEnabled()).toBe(true);
       lose = loseAnswer = false;
-      await button().click();
+      await deleteVersion();
       await isGone();
     }, 60_000);
     it("a test was started in another window: the server's own words, and the button back", async () => {
       await toDelete();
       await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/start`);
-      await button().click();
+      await deleteVersion();
       await says().getByText("stop the running A/B test before changing its variants/labels").waitFor();
       expect([whole(), await button().isEnabled()]).toEqual([WHOLE, true]);
     }, 60_000);
@@ -577,7 +581,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await tab().locator("[data-alloc-input]").nth(0).fill("60");
     await tab().locator("[data-alloc-input]").nth(1).fill("40");
     go();
-    await page.locator("#lg-quote-ok").getByText("Allocations saved. What you typed since then is not saved yet.").waitFor();
+    await tab().locator("[data-ab-shares-line][data-good]").filter({ hasText: /^Allocations saved\. What you typed since then is not saved yet\.$/ }).waitFor();
     expect(shares(first)).toEqual([7000, 3000]);
     expect(await leaveQuestion()).toEqual(["beforeunload"]);
   }, 60_000);
@@ -590,12 +594,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await tab().locator("[data-alloc-input]").nth(1).fill("30");
     await templatesOf("Harbour funnel");
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
-    // With something unsaved the open funnel stays, and the page says why (S0-0560).
-    await expect.poll(() => page.locator("#lg-tpl-bar-error").innerText()).toBe("Save first, then pick another funnel.");
-    expect(await page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
-    await page.locator("#lg-save-allocations").evaluate((el: any) => el.click()); // on the A/B tab, which would open the other funnel
+    // T325.2 offers a choice. Staying keeps this funnel and both draft shares.
+    await page.getByText("Leave without saving?", { exact: true }).waitFor();
+    await page.getByText("Your changes here are not saved.", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Stay", exact: true }).click();
+    await expect.poll(() => page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
+    await openPlace(page, "ab");
+    await expect.poll(() => tab().locator("[data-alloc-input]").evaluateAll((inputs: any[]) => inputs.map(input => Number(input.value)))).toEqual([70, 30]);
+    await page.locator("#lg-save-allocations").click();
     await expect.poll(() => shares(first)).toEqual([7000, 3000]);
-    await page.locator("#lg-quote-ok").getByText("Allocations saved.", { exact: true }).waitFor();
+    await tab().locator("[data-ab-shares-line][data-good]").filter({ hasText: /^Allocations saved\.$/ }).waitFor();
     expect(await leaveQuestion()).toEqual([]);
   }, 60_000);
 

@@ -8,9 +8,12 @@ const T = { timeout: 150_000 };
 const open = async (width: number, o: Options = {}, names?: string[]) => { w = await startWorld(width, o); await enter(w, names); return w.page; };
 type Line = { text: string; pad: number[]; color: string };
 /** What is wrong with the open menu: its lines, their order, inside, the red of Delete, white, whole in the window. */
-async function menuFaults(): Promise<string[]> {
+async function menuFaults(funnel: string): Promise<string[]> {
   const lines = await js<Line[]>(w.page, "T133.lines()"), out: string[] = [];
-  if (JSON.stringify(lines.map(l => l.text)) !== JSON.stringify(MENU)) out.push("the lines are " + lines.map(l => l.text).join(", "));
+  // T223 names the current theme and template. Only West starts with the centered template.
+  const expected = MENU.map(name => name === "Theme" ? "Theme Default theme" :
+    name === "Template" && funnel === "West" ? "Template Centered card" : name);
+  if (JSON.stringify(lines.map(l => l.text)) !== JSON.stringify(expected)) out.push("the lines are " + lines.map(l => l.text).join(", "));
   for (const l of lines) { if (JSON.stringify(l.pad) !== "[4,7,4,7]") out.push(`${l.text} is padded ${l.pad}`); if ((l.color === "#c0392b") !== (l.text === "Delete")) out.push(`${l.text} is ${l.color}`); }
   if (await js(w.page, "T133.rgb(getComputedStyle(T133.menu()).backgroundColor)") !== "#ffffff") out.push("the menu isn't white");
   if (!await js(w.page, "T133.inWindow(T133.menu())")) out.push("the menu isn't whole in the window");
@@ -25,10 +28,10 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
   it(`T133.1 row 1 ${width} one white menu with the eleven lines, nowhere else in the head, and opening stores nothing`, T, async () => {
     const page = await open(width), before = w.store();
     for (const n of ["East", "West"]) {
-      await openMenu(w, n); clean(`the menu of ${n}`, await menuFaults());
+      await openMenu(w, n); clean(`the menu of ${n}`, await menuFaults(n));
       if (n === "East") { await page.keyboard.press("Escape"); expect(await until(page, () => js<boolean>(page, "!!T133.menu()"), x => !x, 3000), "Escape closes the menu").toBe(false); expect(await js(page, "document.activeElement === T133.more('East')"), "the focus is back on ⋯").toBe(true); }
     }
-    await js(page, "T133.q('[role=menuitem], button', T133.menu())[2].style.setProperty('padding', '9px', 'important')"); const red = await menuFaults(); expect(red.length, "blind for a line padded otherwise").toBeGreaterThan(0); noteBreak("Look", `menu ${width}: a line padded 9 px`, red[0]!);
+    await js(page, "T133.q('[role=menuitem], button', T133.menu())[2].style.setProperty('padding', '9px', 'important')"); const red = await menuFaults("West"); expect(red.length, "blind for a line padded otherwise").toBeGreaterThan(0); noteBreak("Look", `menu ${width}: a line padded 9 px`, red[0]!);
     await page.keyboard.press("Escape"); await page.waitForTimeout(300);
     const rest = await js<string[]>(page, "['East', 'West'].flatMap(n => T133.above(n).filter(e => e.matches(T133.CLICK) && !T133.isMore(e) && T133.text(e) !== n).map(T133.text))");
     clean("actions in the head beside ⋯", rest);
@@ -44,7 +47,11 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
   it(`T133.1 row 1 ${width} Settings, Theme, Template and A/B open West's own`, T, async () => {
     const page = await open(width), wrong: string[] = [];
     for (const [line, place] of [["Settings", /Base visual design/i], ["Theme", /theme/i], ["Template", /template/i], ["A/B", /version|A\/B|traffic/i]] as const) {
-      await enter(w); const before = await there(page); await item(w, line);
+      await enter(w); const before = await there(page);
+      if (line === "Theme") {
+        await openMenu(w, "West");
+        await press(page, /^Theme Default theme$/, "T133.menu()");
+      } else await item(w, line);
       const at = await until(page, async () => ({ ...await whose().catch(() => ({ address: "", chosen: "" })), says: await there(page).catch(() => "") }), x => x.says !== before && place.test(x.says) && (x.chosen === "West" || x.address === "West"), 8000);
       if (at.says === before || !place.test(at.says) || at.chosen === "East" || at.address !== "West" && at.chosen !== "West" && !/\bWest\b/.test(at.says)) wrong.push(`${line} opens ${JSON.stringify(at)}`);
     }
@@ -94,7 +101,16 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
     expect([w.writes, names()], "Enter sends nothing").toEqual([[], ["East", "West"]]);
     await item(w, "Delete"); await question(); await press(page, /^Delete for good$/, "T133.dialog()"); await until(page, names, n => n.length === 1); await enter(w, ["East"]);
     expect([names(), w.sections()]).toEqual([["East"], ["Welcome", "Details", "Finish", "Extra"]]); expect(w.writes.map(x => x.method)).toEqual(["DELETE"]);
-    expect((await there(page)).includes("Finish"), "Finish still stands in the library").toBe(true);
+    // 17d8be2389: reopen the section list from the surviving column.
+    const stored = w.kit.database.prepare("SELECT section_name FROM leadgen_sections WHERE section_name = 'Finish' AND status != 'archived'").all();
+    expect(stored).toHaveLength(1);
+    // T138 reveals + Section while its page card has focus or hover.
+    const card = page.locator(`[data-funnel-col][data-funnel-public-id="${w.ids.East}"] [data-page-card]`).first();
+    await card.focus();
+    await card.locator("[data-add-section]").click();
+    const finish = page.locator(".lg-section-list-menu:visible").getByText("Finish", { exact: true });
+    await finish.waitFor();
+    expect(await finish.isVisible(), "Finish still stands in the library").toBe(true);
   });
   it(`T133.1 row 7 ${width} Delete on East, the default, is refused and nothing is deleted`, T, async () => {
     const page = await open(width), before = w.store(); await item(w, "Delete", "East"); await question(); await press(page, /^Delete for good$/, "T133.dialog()");

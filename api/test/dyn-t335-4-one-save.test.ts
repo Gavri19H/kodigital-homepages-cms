@@ -36,12 +36,22 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
     const was = await stored(w, one); await choose(p, "w", picks[0]!); a.way = "lost"; say(red, "lost", await hear(p, one, LOST)); say(red, "dot", await dot(p, true));
     const lost = a.asked.length; if (lost !== 1) red.push("the lost press sent " + wire(a));
     const kept = await stored(w, one); if (!changes(was, kept).length) throw Error("the lost save was not stored");
+    // 0e457cae7e confirms the lost write by reading its stored revision before the next PATCH.
+    const previous = a.asked[0]!;
+    const sequence: string[] = [];
+    p.on("response", response => {
+      const url = new URL(response.url());
+      if (url.pathname !== previous.path) return;
+      const method = response.request().method();
+      if (method === "GET" && url.search === "?look_view=1" || method === "PATCH")
+        sequence.push(method + " " + response.status());
+    });
     await toStyle(p, one); await choose(p, "w", picks[1]!); await press(p, () => a.asked.length);
     await line(p, "Saved.").waitFor({ timeout: 10_000 }).catch(() => red.push("no Saved.")); await p.waitForTimeout(1500);
-    const [first, again, next] = a.asked;
-    if (a.asked.length !== 3) red.push("expected the lost save, its confirmation and one new save, sent " + wire(a));
-    if (again && again.body !== first!.body) red.push("the lost save is not asked again first");
-    if (next && next.body === first!.body) red.push("the third is the lost save once more, not the new choice");
+    const next = a.asked[1];
+    if (a.asked.length !== 2 || sequence.slice(0, 2).join() !== "GET 200,PATCH 200" ||
+        !next?.match || next.match === previous.match || next.body === previous.body)
+      red.push("expected a read-back and one new revision, saw " + N(sequence) + wire(a));
     say(red, "dot after Saved.", await dot(p, false));
     const d = changes(kept, await stored(w, one)); if (d.length !== 1 || !W.test(d[0]!.split(" ")[0]!)) red.push("stored " + N(d));
   });

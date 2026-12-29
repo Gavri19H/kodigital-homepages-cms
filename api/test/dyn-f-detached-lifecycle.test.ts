@@ -133,7 +133,7 @@ it("DELETE protects a pop-up used only by quote settings until its last referenc
 
   const conflict = await write("DELETE", path, undefined, 409);
   expect(conflict).toEqual({
-    error: "This section is used by quotes — archive it instead",
+    error: "This pop-up is used in using. Archive it instead.",
     usage: { variants: [expect.objectContaining({ quote_public_id: quote.public_id, quote_name: "using" })], rules: [] },
   });
   const archived = await write<{ status: string }>("PATCH", path, { status: "archived" });
@@ -197,7 +197,7 @@ it("a placement-blocked DELETE also names the detached quote and preserves exist
   addSettings(placed.quote, "popups", { rules: [{ popup: popup.public_id }] });
   addSettings(detached.quote, "popups", { rules: [{ popup: popup.public_id }] });
   expect(await write("DELETE", path, undefined, 409)).toEqual({
-    error: "This section is used by quotes — archive it instead",
+    error: "This pop-up is used in detached and placed. Archive it instead.",
     usage: {
       // contract part-answers-table#A1, L1-22 (re-applied by L1-INT2-1)
       variants: [

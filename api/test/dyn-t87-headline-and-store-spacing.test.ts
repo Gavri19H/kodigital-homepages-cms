@@ -1,3 +1,4 @@
+import { layoutElement } from "./helpers/funnel-layout-element";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vitest";
 import { saveLooks } from "../src/public/leadgen/look/save";
@@ -5,8 +6,8 @@ import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { API, type Sent } from "./helpers/t39-stage";
 import {
-  WIDTHS, canvas, closePreview, editor, eyes, go_on, openPart, openStage, play, preview,
-  settings, stored, tab, tapNext, text, unfold, visitor,
+  WIDTHS, canvas, closePreview, editor, eyes, EDITOR, go, go_on, openPart, openStage, play, preview,
+  stored, tab, tapNext, text, unfold, visitor,
   type Frame, type Obj, type Page, type Stage, type Tab,
 } from "./helpers/t41-stage";
 
@@ -35,7 +36,9 @@ const control = (p: Page, id: string) => eyes(p, `[data-insp-control="${id}"]`);
 async function shown(p: Page, id: string) {
   await unfold(p, id);
   return control(p, id).evaluate((row: any) =>
-    [...row.querySelectorAll('[aria-pressed="true"],option:checked,input:checked')].map(el =>
+    [...row.querySelectorAll('[aria-pressed="true"],option:checked,input:checked')]
+      .filter(el => (el.tagName === "OPTION" ? el.closest("select") : el)?.checkVisibility())
+      .map(el =>
       el.getAttribute("data-insp-option") ?? el.labels?.[0]?.textContent.trim() ?? el.textContent.trim()).join(","));
 }
 
@@ -43,7 +46,7 @@ async function choose(p: Page, id: string, name: string) {
   await unfold(p, id);
   const box = control(p, id), list = box.locator("select:visible");
   if (await list.count()) await list.first().selectOption({ label: name });
-  else await box.locator(`[data-insp-option="${name}"]`).or(box.getByRole("button", { name, exact: true })).first().click();
+  else await box.locator(`[data-insp-option="${name}"]:visible`).or(box.getByRole("button", { name, exact: true })).first().click();
   await p.waitForTimeout(200);
 }
 
@@ -153,7 +156,6 @@ async function headline(p: Page) {
 
 const thickness = "theme-progress/look/thickness";
 const progressStyle = "theme-progress/style/style";
-const card = "theme-frame/background/content-area/card-around-the-questions";
 
 function walkFit() {
   const stage = room(true);
@@ -182,10 +184,13 @@ function walkFit() {
     expect(baseline.lines.join(" ")).toBe(heading);
     expect(baseline).toMatchObject({ left: "0px", right: "0px", width: 390, zoom: 1 });
     const p = await editor(s, 1440);
-    await settings(p, q.quote, q.funnel, "theme-frame", "Background");
-    expect(await shown(p, card)).toBe("None");
+    const url = `${EDITOR}/admin/leadgen/quotes/${q.quote}/edit?funnel=${q.funnel}`;
+    await go(p, url);
+    const background = await layoutElement(p, "background");
+    expect(await background.locator('[data-el-bar][aria-label="Question card"] [aria-pressed="true"]:visible').allInnerTexts()).toEqual(["None"]);
     const progress = async () => {
-      await settings(p, q.quote, q.funnel, "theme-progress", "Style");
+      await go(p, url);
+      await layoutElement(p, "progress");
       const style = await shown(p, progressStyle);
       await tab(p, "Look");
       return { style, size: await shown(p, thickness) };

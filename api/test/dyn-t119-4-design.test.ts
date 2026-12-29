@@ -1,7 +1,8 @@
+import { clipped, wraps } from "./helpers/checks-wrapping";
 // T119: the approved CMS design on the menu behind Checks, three screens and the states no picture shows, 390 and 1280: one check per
 // rule that can be measured, each beside its break. Funnel editor, Side panel and Canvas have nothing to say here; Clear is the reviewer's.
 import { afterEach, describe, expect, it } from "vitest";
-import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { breakIt, judgeSource, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { LINE, TABS, W03, W38, WALK, answered, badge, differs, j, js, only, openMenu, promise, rows, startWorld, unfoldRow, word, type World } from "./helpers/dyn-t119-menu";
 import { make } from "./helpers/dyn-t119-reply";
 
@@ -58,7 +59,7 @@ const BREAKS: [string, string, string, string][] = [
 for (const width of [1280, 390]) describe(`${width}px`, () => {
   for (const s of SCREENS) it(`Design ${s.name} ${width}`, T, async () => {
     w = await startWorld(width, { bay: s.bay }); s.before?.(); await w.open(s.at, !w.hold); if (w.hold) await answered(w, 1, ["own"]); await openMenu(w); await s.do?.(); await w.page.waitForTimeout(250); await content(); await picture(w.page, s.name);
-    const region: Region = { root: ROOT, content: "[data-t119-content]", tabs: TABS, tabsAt: `${ROOT} [role=tab]`, ...(s.fits && { fits: true }) }, F = await judge(w.page, region);
+    const region: Region = { root: ROOT, content: "[data-t119-content]", tabs: TABS, tabsAt: `${ROOT} [role=tab]`, ...(s.fits && { fits: true }) }, F = await checkMenu(region);
     for (const rule of ["Words", "Look", "Controls", "Phone and computer", "Minimal", "Clear"]) { const bad = F.filter(f => f.rule === rule).map(f => f.says); expect.soft(bad.filter(x => !/^choice in 11\.5 px instead of 10\.5: Expand$/.test(x)), `Design ${rule} ${s.name} ${width}: ${j(bad).slice(0, 2500)}`).toEqual([]); };
     await promise(w, "Layout", `${s.name}: the menu's place`, place, "moved 40 px down", "T119.set(T119.menu(), 'transform', 'translateY(40px)')");
     await promise(w, "Look", `${s.name}: its lines from top to bottom`, order, "Check again in grey", "T119.set(T119.word('Check again'), 'color', 'rgb(107, 116, 134)')");
@@ -86,3 +87,18 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
 });
 /** Read off today's pictures (T119-now-checks-03-390.png, -38-1280.png): from 511 to 1270, and from 10 to 380. */
 const KEPT: Record<number, number> = { 1280: 760, 390: 370 };
+
+// Keep all of the shared CMS checks, including the other Words checks.
+async function checkMenu(region: Region) {
+  const source = judgeSource();
+  const adapted = source.replace("if (lines >", "if (!" + wraps + "(e) && lines >");
+  if (source === adapted) throw new Error("Expected the CMS hint line check");
+  return js<Finding[]>(w.page, `(async () => {
+    const __name = f => f;
+    const found = await ${adapted}(${j(region)});
+    for (const e of T119.q("[data-check-said]", T119.menu())) {
+      if (${wraps}(e) && ${clipped}(e)) found.push({rule: "Words", says: "Clipped finding " + e.innerText});
+    }
+    return found;
+  })()`);
+}

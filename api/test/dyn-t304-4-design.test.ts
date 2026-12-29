@@ -42,8 +42,10 @@ for (const width of WIDTHS) {
   }));
   // At 390 the picked text's edge can't be dragged beside the open panel, on the version before neither.
   if (width === 1280) it(`T304 leave alone at ${width}: dragging the edge of a text still sets its size`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
-    const tall = (await drawn(p)).height; await drag(w, 0, 60); expect(await dot(p, true)).toBe(""); expect(await save(w)).toBe(200); process.stdout.write(`T304 DRAGGED | ${width} | ${JSON.stringify(w.part())}\n`);
-    const kept = stored(w.part(), "Minimum height"); expect(JSON.stringify(kept.old ?? kept.look), "stored as the version before stores it").toBe('{"custom_px":120}'); expect((await drawn(p)).height).toBeGreaterThan(tall + 20);
+    const tall = (await drawn(p)).height, scale = await js<number>(p, `(() => { const f = document.querySelector("#lg-studio-canvas-frame"); return f.getBoundingClientRect().width / f.offsetWidth; })()`); await drag(w, 0, 60); expect(await dot(p, true)).toBe(""); expect(await save(w)).toBe(200); process.stdout.write(`T304 DRAGGED | ${width} | ${JSON.stringify(w.part())} | before ${tall} | scale ${scale}\n`);
+    // The drag starts at the drawn height, which follows the theme's type, and is stored in steps of 4 px as before (T304).
+    const kept = stored(w.part(), "Minimum height"), size = (kept.old ?? kept.look) as { custom_px: number }; expect(Object.keys(size), "stored as the version before stores it").toEqual(["custom_px"]); expect(size.custom_px % 4).toBe(0);
+    expect(Math.abs(size.custom_px - (tall + 60 / scale)), `stored ${size.custom_px}, drawn ${tall}, pulled 60 at scale ${scale}`).toBeLessThanOrEqual(3); expect((await drawn(p)).height).toBeGreaterThan(tall + 20);
   }));
   if (width === 1280) it(`T304 at ${width}: a dragged size shows as its number`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
     await drag(w, 0, 60); await openText(w); const h = await row(p, "Minimum height"), d = await drawn(p); expect(one(h)).toBe(""); expect(h.picked).toBe("px"); expect(Math.abs(Number(h.box) - d.height), `the box says ${h.box}, drawn ${d.height}`).toBeLessThanOrEqual(1.5);
@@ -62,8 +64,16 @@ it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own re
   const saw: string[] = [], out = (s: string) => { if (s) saw.push(s); }, off = `document.querySelectorAll("[data-t304-plant]").forEach(e => e.remove())`;
   const put = (e: string, css: string) => `(e => { e.dataset.t304Old = e.getAttribute("style") ?? ""; e.style.cssText += ${JSON.stringify(css)}; })(${e})`, back = (_e?: string) => `[...document.querySelectorAll("[data-t304-old]"), ...T304.leaf(${JSON.stringify(WORDS)}).filter(e => e.dataset.t304Old !== undefined)].forEach(e => { e.dataset.t304Old ? e.setAttribute("style", e.dataset.t304Old) : e.removeAttribute("style"); delete e.dataset.t304Old; })`;
   const segment = async (_p: Page, word: string) => `document.querySelector('[data-t304-at="' + T304.segmentOf("Size", ${JSON.stringify(word)}) + '"]')`; // looked up anew at every step: the bar may be drawn again in between
-  await inWorld(1280, {}, NEIGHBOURS, async (w, p) => {
-    const all = () => faults(p); await pick(p, "Size", "Small"); const bar = `${await segment(p, "Small")}.parentElement`, medium = await segment(p, "Medium"), NAVY = "color:rgb(255,255,255)!important;background:rgb(27,58,92)!important;", PALE = "color:rgb(107,116,134)!important;background:rgb(255,255,255)!important;";
+  // The preview redraw is debounced. Plant Clear on a stored 20 px text
+  // so the baseline and the restored reading refer to the same drawing.
+  await inWorld(1280, { look: { "text.size": 20 } }, NEIGHBOURS, async (w, p) => {
+    const NAVY = "color:rgb(255,255,255)!important;background:rgb(27,58,92)!important;", PALE = "color:rgb(107,116,134)!important;background:rgb(255,255,255)!important;";
+    expect(says(await row(p, "Size"))).toBe("px 20");
+    expect((await drawn(p)).size).toBe(20);
+    const m2 = await segment(p, "Medium"), px = await segment(p, "px"), box = `document.querySelector('[data-t304-at="' + T304.row("Size").all.find(c => c.kind === "box").id + '"]')`;
+    out(await plant(p, "Clear", "the control says Medium while 20 px is drawn", () => sizeIsTrue(p, "Clear", LIKE), `${put(m2, NAVY)}; ${put(px, PALE)}; ${put(box, "display:none!important;")}`, `${back(m2)}; ${back(px)}; ${back(box)}`));
+
+    const all = () => faults(p); await pick(p, "Size", "Small"); const bar = `${await segment(p, "Small")}.parentElement`, medium = await segment(p, "Medium");
     out(await plant(p, "One place", "a second control in the row Size", all, `(e => { const c = document.createElement("div"); c.setAttribute("data-t304-plant", ""); for (const word of ["Small", "Large"]) { const b = document.createElement("button"); b.type = "button"; b.textContent = word; c.append(b); } e.after(c); })(${bar})`, off));
     out(await plant(p, "Controls", "two choices marked in the bar Size", all, put(medium, NAVY), back(medium)));
     out(await plant(p, "Minimal", "the box in sight while a word is picked", all, `(e => { const c = document.createElement("input"); c.type = "number"; c.value = "20"; c.style.cssText = "display:block;width:55px;height:22px"; c.setAttribute("data-t304-plant", ""); e.after(c); })(${bar})`, off));
@@ -72,8 +82,6 @@ it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own re
     out(await plant(p, "Words", "a name of five words", all, `(e => { e.setAttribute("data-t304-name", ""); const n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()); n.data = n.data.replace("Size", "Size of all the letters"); })(T304.named("Size")[0])`, `(e => { const n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()); n.data = n.data.replace("Size of all the letters", "Size"); e.removeAttribute("data-t304-name"); })(document.querySelector("[data-t304-name]"))`));
     await js(p, "T304.leaf(" + JSON.stringify(WORDS) + ")[0].setAttribute('data-t304-drawn', '')"); const letters = `T304.leaf(${JSON.stringify(WORDS)})[0]`;
     out(await plant(p, "Canvas", "the drawn text doesn't follow ‘Small’", () => sizeIsTrue(p, "Canvas", LIKE), put(letters, "font-size:33px!important;"), back(letters)));
-    await pick(p, "Size", "px"); await type(p, "Size", "20"); const m2 = await segment(p, "Medium"), px = await segment(p, "px"), box = `document.querySelector('[data-t304-at="' + T304.row("Size").all.find(c => c.kind === "box").id + '"]')`;
-    out(await plant(p, "Clear", "the control says Medium while 20 px is drawn", () => sizeIsTrue(p, "Clear", LIKE), `${put(m2, NAVY)}; ${put(px, PALE)}; ${put(box, "display:none!important;")}`, `${back(m2)}; ${back(px)}; ${back(box)}`));
     await js(p, `window.__row = (T304.mark("Weight"), document.querySelector('[data-t304-row="Weight"]').cloneNode(true)); window.__row.setAttribute("data-t304-plant", "")`);
     for (const tab of ["Animation", "Show when", "Content"]) { await openText(w, "p_text", tab); const here = await standHere(p, tab); if (here.length) saw.push(...here); }
     out(await plant(p, "Side panel", "the row Weight stands in the tab Content", () => standHere(p, "Content"), `(T304.names()[0].parentElement).before(window.__row)`, off));

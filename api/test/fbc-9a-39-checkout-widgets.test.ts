@@ -323,7 +323,7 @@ it("shows the real validator's refusal on the offending row and keeps the edit p
   const input = ui.inputs("Sign-up failed")[1]!;
   edit(input, "🌱".repeat(121));
   const reason = "Enter a message of up to 120 characters.";
-  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason }] });
+  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason, status: 400 }] });
   expect(input.closest("tr")!.textContent).toContain(reason);
   expect(input.getAttribute("aria-invalid")).toBe("true");
   expect(ui.inputs("Sign-up failed")[0]!.closest("tr")!.textContent).not.toContain(reason);
@@ -340,7 +340,7 @@ it("shows the wait validator's message on its Action input without changing eith
   const input = ui.waits()[1]!;
   edit(input, "1.5");
   const reason = "Enter a whole number of seconds from 1 to 120.";
-  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason }] });
+  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason, status: 400 }] });
   expect(input.parentNode!.textContent).toContain(reason);
   expect(ui.stored()).toBe(before);
   edit(input, "");
@@ -360,7 +360,7 @@ it("returns the real 412, keeps the pending message and preserves the concurrent
   ui.requests.length = 0;
   edit(ui.inputs("Sign-up failed")[0]!, "Local edit");
   const refused = { saved: [], failed: [{ owner, message: "The connector settings changed. Reload and try again." }] };
-  expect(await ui.client.saveOwners()).toEqual(refused);
+  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ ...refused.failed[0], status: 412 }] });
   expect(ui.requests).toMatchObject([{ method: "PUT", tag: staleTag, status: 412 }]);
   expect(ui.stored()).toBe(before);
   expect(ui.inputs("Sign-up failed")[0]!.value).toBe("Local edit");

@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import { noteBreak } from "./cms-design";
 import { print, settle, typeIn } from "./dyn-t244-offer";
 import { box, lineCount, middle, notWhole, save, shot, still, type World } from "./dyn-t258-new-offer";
+import { setFold } from "./dyn-t282";
 import { any, closeMores, look, show, type Offer, type Press, type Seen, type Trial } from "./dyn-t264-more-offer";
 
 // T273: what the server refuses, on the page New product offer. Set-up, shop and look are T258's and T264's.
@@ -151,7 +152,9 @@ export async function fill(page: Page, name: string, value: string, nth = 0) {
 }
 export async function appAccount(page: Page) {
   const at = any(page, "Buyer identity");
+  await setFold(page, "Payment settings", true); // T282: it stands in a closed fold
   await at.selectOption({ label: "App account" });
+  await setFold(page, "Payment settings", false);
 }
 /** What the server holds in a list for the first product. */
 export function held(offer: Offer, list: string) {

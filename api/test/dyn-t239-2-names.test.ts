@@ -1,6 +1,7 @@
+import { saveSection } from "./helpers/dyn-look-section-save";
 import { describe, it } from "vitest";
 import { API, editSection, type Page } from "./helpers/t39-stage";
-import { byName, check, dot, line, openAt, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t239-pieces";
+import { byName, check, dot, line, openAt, settle, stands, toTop } from "./helpers/dyn-t239-pieces";
 import { area, fresh, hintPage, inventory, lab, next, nodeFor, ready, reload, selectPart, shot, show, tabNames, unfoldAll } from "./helpers/dyn-t239";
 import { addressMinimal, designTrial } from "./helpers/dyn-t239-design";
 import { hints, nameFaults, required, titleFaults } from "./helpers/dyn-t239-words";
@@ -81,7 +82,13 @@ for(const width of [390,1280])describe(width+"px",()=>{
     const mine=(method:string,path:string)=>method==="PATCH"&&path===API+"/sections/"+sec;
     const save=async()=>{
       const mark=await dot(p,true);check(!mark,"edited",mark);
-      const said=await pressAndHear(p,p.locator("#lg-section-save"),mine,line(p,"Saved."));
+      // T337 can finish in place. Check the exact PATCH, then measure the rendered confirmation.
+      const [response]=await Promise.all([
+        p.waitForResponse(r=>mine(r.request().method(),new URL(r.url()).pathname),{timeout:10_000}),
+        saveSection(p),
+      ]);
+      check(response.ok(),"section saved",response.status());
+      const said=await stands(line(p,"Saved."));
       check(!said,"Saved.",said);
     };
     const open=async(part:string,qid:string,tab:string)=>{

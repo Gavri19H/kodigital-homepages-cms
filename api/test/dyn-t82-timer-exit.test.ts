@@ -1,3 +1,4 @@
+import { exitControl, panelTrace, timerActions } from "./helpers/shop-panel";
 // T82. Each operator and visitor uses the real routes over the same in-memory store.
 // Price checks are independent of button order so a layout failure can't mask either action.
 import type { Locator, Page } from "playwright";
@@ -44,9 +45,10 @@ async function follow(editor: Operator, saved: Saved) {
   await editor.layer(/Timer/);
   await editor.tab("Content");
   await editor.unfold(/^\s*After\s*$/);
-  const links = editor.page.locator("[data-insp-control]:visible").filter({ hasText: "Also when this timer runs or ends" });
+  const links = timerActions(editor.page);
   const link = links.getByRole("link", { name: saved.offer.name + " · Early", exact: true });
-  const [page] = await Promise.all([editor.page.context().waitForEvent("page"), link.click()]);
+  const [page] = await Promise.all([editor.page.context().waitForEvent("page"), link.click()])
+    .catch(async error => { await panelTrace(editor.page); throw error; });
   try {
     await selected(page, saved.offer, "Prices");
     // Read the live input value and hit-test it. No focus, click or scrolling in the new tab.
@@ -74,9 +76,8 @@ async function makeWait(shop: Shop, width: number, order: Order) {
     const op = await shop.editor(width, { height: 900 });
     await op.open(popup.ref, q.ref);
     await op.layer(/Exit offer/);
-    await op.tab("Style");
-    if (!await op.control("Decline").count()) await op.tab("Content");
-    await op.choose("Decline", "Text link");
+    const declineAs = await exitControl(op.page, "style/decline-as");
+    await declineAs.locator('[data-insp-option="Text link"]:visible').click();
     expect(await op.save(), "Saving the text link").toBe(200);
     await op.page.context().close();
     if (order === "reversed") {

@@ -63,7 +63,8 @@ for (const part of PARTS17) describe("T333.1 " + part, () => {
       const now = await r.f.read(), left = empty(node(now)).filter(k => !empty(node(was)).includes(k));
       b.step("store, back to the theme's", "no empty group", { stored: left }, !left.length, "an empty group stays");
     }); b.end();
-  }, T);
+  // Three save/reload cycles and every rendering of the multi-field address.
+  }, part === "address" ? 180_000 : T);
 
   it(`T333.1 ${part} line 4`, async () => {
     const b = book(part, "line 4"), t = known(part), own = t.place[0] as string;

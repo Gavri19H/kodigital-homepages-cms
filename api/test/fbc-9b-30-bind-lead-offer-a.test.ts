@@ -110,6 +110,17 @@ describe("scr-lead-offer Partner, Card and What it sends", () => {
   it("takes a logo edit from the mounted editor's save body and keeps only its owned field", async () => {
     const { db, offer, route } = await createOffer();
     const document = miniDocument(await page(db, route + "/edit"));
+    // T288 shortens the Partner radio labels and preserves their full text as titles.
+    for (const id of ["lg-parse-rows", "lg-edit-mode-0", "lg-edit-mode-1", "lg-edit-mode-2"]) {
+      const node = document.getElementById(id)!;
+      Object.defineProperties(node, {
+        parentElement: { get: () => node.parentNode },
+        nextSibling: { get: () => {
+          const nodes = node.parentNode?.childNodes;
+          return nodes?.[nodes.indexOf(node) + 1] ?? null;
+        } },
+      });
+    }
     const original = JSON.stringify(offer);
     const logoId = entry + "/card/card-the-visitor-sees/logo";
     const form = document.getElementById("lg-editor-form")!;

@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -63,7 +64,7 @@ it("A33 resolves walk-fit's shared first page from Sections and saves only the e
   const scope = { document, window, location, URLSearchParams, fetch: request, console };
   runInNewContext(inspectorClientScript(), scope);
   const client = window.__LG_INSPECTOR__;
-  client.studio = { state: () => state };
+  client.studio = { ...studioEvents, state: () => state };
   runInNewContext(studioRecordsScript(), scope);
   expect(await client.funnelContext()).toMatchObject({ quote_id: 17 });
   const before = flow(17);
@@ -150,7 +151,7 @@ async function openAddon(id: number) {
   runInNewContext(checkoutInspector.v2Script!, scope);
   runInNewContext(inspectorClientScript(), scope);
   const client = window.__LG_INSPECTOR__;
-  client.studio = { state: () => state, selected: () => part };
+  client.studio = { ...studioEvents, state: () => state, selected: () => part };
   // As in Studio, the legacy group starts this shared request before the inspector's own slot is selected.
   const legacy = window.__LG_STUDIO_DYN__._groups.checkout as { populate(node: object, root: object): void };
   legacy.populate(part, document.getElementById("legacy")!);

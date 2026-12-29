@@ -676,7 +676,8 @@ describeDb("leadgen offer editor (BINDING RULING tab union)", () => {
     // Payload tab: the state blob carries the active schema for the builder
     expect(html).toContain('id="lg-payload-data"');
     expect(html).toContain("data.zip");
-    expect(html).toContain("Active schema: v1 (manual)");
+    expect(html).toContain("Version 1");
+    expect(html).toContain('"source":"manual"');
     // Test tab §11.6 panels
     for (const id of [
       "lg-test-environment",
@@ -2193,7 +2194,7 @@ describeDb("F13 — needs-value placement sentinel", () => {
     // the sentinel is NEVER visible as an input value
     expect(html).not.toMatch(/value="__needs_value__/);
     // exactly one row hint, with operator wording
-    expect(html.match(/data-placement-needs-value-hint/g)).toHaveLength(1);
+    expect(html.match(/<span [^>]*data-placement-needs-value-hint role="alert"/g)).toHaveLength(1);
     expect(html).toContain("set a real placement ID");
     // the real default row renders its value normally, standard placeholder
     expect(html).toMatch(/data-placement-field="placement_id" placeholder="pl-12345" aria-label="Placement id" value="pl-dup-main"/);

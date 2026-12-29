@@ -176,7 +176,7 @@ async function visit(node: LeadgenComponentNode, reduced = false) {
     override get id() { return super.id; }
     override set id(value: string) { this.setAttribute("id", value); }
     get dataset() { return { lgDyn: this.getAttribute("data-lg-dyn") }; }
-    contains(child: MiniNode) { return child === this || this.all().includes(child); }
+    override contains(child: MiniNode): boolean { return child === this || this.all().includes(child); }
     append(...nodes: MiniNode[]) { nodes.forEach(n => this.appendChild(n)); }
     before(child: MiniNode) {
       const parent = this.parentNode!;

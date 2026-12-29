@@ -5,6 +5,7 @@
 //  M2: Scratch card › Action › Saved as › Unlock… opens "Unlock this field?" like every other locked key.
 //  M3: Scratch card › Under the cover › Picture with no picture under the cover opens the picture picker and edits
 //      nothing; a chosen picture is added under the cover and the section saves.
+import { studioEvents } from "./helpers/mini-dom";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -86,7 +87,7 @@ describe("M3: Under the cover › Picture waits for a picture", () => {
       studio?: unknown;
     };
     const picks: { input: { value: string }; onpick(): void }[] = [];
-    client.studio = { openMediaPicker: (target: (typeof picks)[number]) => { picks.push(target); } };
+    client.studio = { ...studioEvents, openMediaPicker: (target: (typeof picks)[number]) => { picks.push(target); } };
     const field = document.querySelector(`[data-insp-entry="${entry}"] [data-insp-control="${under}"]`)!;
     const pressed = () => field.querySelectorAll('[data-insp-option][aria-pressed="true"]').map(b => b.getAttribute("data-insp-option"));
     return { client, field, pressed, picks };

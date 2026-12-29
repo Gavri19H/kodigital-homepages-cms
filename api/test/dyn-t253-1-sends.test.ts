@@ -17,11 +17,19 @@ describe.skipIf(!hasSqlite)("T253.1 What it sends, in two windows", () => {
       await h.type("Here"); const theirs = await w.there(), before = await said(h);
       c.note(`before ${N(theirs)}`);
       let next = -1;
+      // T327.1: There's version advanced the offer revision too. The first
+      // top Save retries the unchanged offer, but the version still conflicts.
+      let staleOffer = true;
       for (const [turn, at] of [["first press", place], ["the same press again", place], ["the other button", other(place)]] as const) {
         if (next >= 0) c.is(`requests before ${turn}`, h.log.slice(next).map(e => `${e.method} ${e.path}`), []);
         const got = await h.press(PRESS[at]), l = await look(h.p), now = w.stored(); next = got.next;
         c.note(`${turn}, ${NAME[at]}: ${got.says}; ${told(l)}; new words ${N(l.said.filter(t => !before.includes(t)))}; after ${N(now)}`);
-        c.is(`${turn}: sent`, got.sent, SENDS[at](412));
+        const expected = SENDS[at](412);
+        if (at === "a" && staleOffer) {
+          expected.unshift("offer 412");
+          staleOffer = false;
+        }
+        c.is(`${turn}: sent`, got.sent, expected);
         c.is(`${turn}: the store`, notTheirs(now, theirs), "");
         c.is(`${turn}: the typed text`, await h.kept(), "Here");
         c.is(`${turn}: what is said`, heard(l, at, before), []);

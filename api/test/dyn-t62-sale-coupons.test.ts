@@ -1,4 +1,4 @@
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import type { Page } from "playwright";
 import { closeBrowser, openShop, THANKS, type Setup } from "./helpers/t07-checkout";
 
@@ -172,7 +172,12 @@ function row(id: string, which: Scenario, action: "look" | "retry" | "pay" = "lo
       source: which === "repeating" ? "app_account" : "offer",
       sale: { typed: 1249, coupon, label: "SAVE {%}" },
       async before(page) { await page.addInitScript(watch); },
-      async arrange({ side }) { side.holdCoupon = which === "timeout"; },
+      async arrange({ side }) {
+        side.holdCoupon = which === "timeout";
+        // The mock has no socket keeping the pending Request alive. Retain it in
+        // the call history so Node can deliver the real abort even after GC.
+        if (side.holdCoupon) vi.spyOn(side, "answer");
+      },
       checkout: {
         single: true, paypro: false, sections: sections(renewal),
         async reply() {}, opened() {}, confirm: (side, secret) => side.browser("pay", secret, false),

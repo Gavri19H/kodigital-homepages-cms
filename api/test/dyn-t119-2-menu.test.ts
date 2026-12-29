@@ -1,3 +1,4 @@
+import { clipped, wraps } from "./helpers/checks-wrapping";
 // T119.2 The menu behind Checks: five rows at 390 and 1280, from the page of the task only.
 import { afterEach, describe, expect, it } from "vitest";
 import { LINE, W03, W38, WALK, above, answered, badgeIs, differs, distinct, inside, j, js, levelOf, lines, noForeign, openMenu, promise, reply, rows, rowsOf, says, sectionOf, standsIn, startWorld, unfoldRow, withRows, word, wordsOf, type Obj, type Row, type World } from "./helpers/dyn-t119-menu";
@@ -39,12 +40,12 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     const own = Object.keys(mine.offers); expect.soft(above(await rows(w)).filter(r => r.kind === "group").map(r => r.name), "this screen's own unchecked ids are grouped above").toEqual(own);
   });
 
-  it(`T119.2 row 3 ${width} white, corners 8, line #D6DDE8, soft shadow, rows of 11.5 px in one line, … only at the end`, T, async () => {
+  it(`T119.2 row 3 ${width} white, corners 8, line #D6DDE8, soft shadow, readable 11.5 px rows, … only at the end`, T, async () => {
     w = await startWorld(width); await w.open(W38); await openMenu(w); await unfoldRow(w, "fold", WALK);
     const box = () => js<string[]>(w.page, `(() => { const s = getComputedStyle(T119.menu()), out = [], sh = s.boxShadow.match(/rgba?\\([^)]*\\)/g) || []; if (T119.hex(s.backgroundColor) !== "#ffffff") out.push("ground " + s.backgroundColor); for (const d of ["Top", "Right", "Bottom", "Left"]) if (T119.hex(s["border" + d + "Color"]) !== "#d6dde8" || s["border" + d + "Width"] !== "1px" || s["border" + d + "Style"] !== "solid") out.push("line " + d + " " + s["border" + d + "Width"] + " " + s["border" + d + "Color"]); if (s.borderTopLeftRadius !== "8px") out.push("corner " + s.borderTopLeftRadius); if (!sh.length || sh.some(c => { const m = c.match(/[\\d.]+/g); return m.length < 4 || +m[3] > 0.35; }) || !/ (\\d{2,})px/.test(s.boxShadow)) out.push("shadow " + s.boxShadow); return out; })()`);
     await promise(w, "T119.2 row 3", "the box of a menu", box, "corners of 12 px", "T119.set(T119.menu(), 'border-radius', '12px')");
-    const small = () => js<string[]>(w.page, `(() => { const L = T119.rows().filter(r => ["line", "group", "fold"].includes(r.kind)), out = [], whole = r => { const t = T119.own(r.S), W = t.replace(/^Checkout \\d+: /, "").match(/[\\p{L}\\p{N}_-]{4,}/gu) || []; return r.title.includes(t) || r.title.length > t.length && W.every(x => r.title.toLowerCase().includes(x.toLowerCase())); }; if (!L.length) out.push("no rows"); for (const r of L) { const s = getComputedStyle(r.S), g = document.createRange(); g.selectNodeContents(r.S); const y = [...g.getClientRects()].filter(q => q.width > 1).map(q => Math.round(q.top)); if (Math.max(...y) - Math.min(...y) > 5) out.push("more than one line: " + r.words); if (parseFloat(s.fontSize) !== 11.5) out.push(s.fontSize + ": " + r.words); const m = r.S.scrollWidth > r.S.clientWidth + 1 && r.S.clientWidth > 0; if (m && (s.textOverflow !== "ellipsis" || !whole(r))) out.push("cut without … or without its whole title: " + r.words + " // " + r.title); if (/…|\\.\\.\\./.test(r.words.slice(0, -3))) out.push("… in the middle: " + r.words); } return out.slice(0, 12); })()`);
-    await promise(w, "T119.2 row 3", "rows of 11.5 px in one line", small, "a row in two lines", `(() => { const r = T119.rows().find(r => r.kind === "line" && r.words.length > 20); T119.set(r.S, "white-space", "normal"); T119.set(r.S, "max-width", "90px"); T119.set(r.S, "display", "block"); })()`);
+    const small = () => js<string[]>(w.page, `(() => { const L = T119.rows().filter(r => ["line", "group", "fold"].includes(r.kind)), out = [], whole = r => { const t = T119.own(r.S), W = t.replace(/^Checkout \\d+: /, "").match(/[\\p{L}\\p{N}_-]{4,}/gu) || []; return r.title.includes(t) || r.title.length > t.length && W.every(x => r.title.toLowerCase().includes(x.toLowerCase())); }; if (!L.length) out.push("no rows"); for (const r of L) { const s = getComputedStyle(r.S), g = document.createRange(); g.selectNodeContents(r.S); const y = [...g.getClientRects()].filter(q => q.width > 1).map(q => Math.round(q.top)); if (${wraps}(r.S) ? ${clipped}(r.S) : Math.max(...y) - Math.min(...y) > 5) out.push("clipped or unexpected wrap: " + r.words); if (parseFloat(s.fontSize) !== 11.5) out.push(s.fontSize + ": " + r.words); const m = r.S.scrollWidth > r.S.clientWidth + 1 && r.S.clientWidth > 0; if (m && (s.textOverflow !== "ellipsis" || !whole(r))) out.push("cut without … or without its whole title: " + r.words + " // " + r.title); if (/…|\\.\\.\\./.test(r.words.slice(0, -3))) out.push("… in the middle: " + r.words); } return out.slice(0, 12); })()`);
+    await promise(w, "T119.2 row 3", "readable 11.5 px rows", small, "a row wrapped and clipped", `(() => { const r = T119.rows().find(r => r.kind === "line" && r.words.length > 20); T119.set(r.S, "white-space", "normal"); T119.set(r.S, "max-width", "90px"); if (innerWidth <= 900) T119.set(r.S, "max-height", "12px"); T119.set(r.S, "display", "block"); })()`);
     const none = async () => js<string[]>(w.page, `T119.q("*", T119.menu()).map(T119.own).filter(t => /Check before publishing|^Blocked|\\d+ warnings?$/.test(t)).map(t => "still there: " + t)`);
     await promise(w, "T119.2 row 3", "no title, no pills", none, "the old pill", "T119.add(T119.menu(), '', '205 warnings')");
     /** A finding whose own sentence is about a funnel's page may name it; nothing is put behind a sentence. */
@@ -82,12 +83,36 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     /** Every place that scrolls (page, Layers, canvas and its frame, settings), scrolled down a bit; one drawn anew is found again by its way from the top. */
     const collect = () => js<string[]>(w.page, `(() => { const P = window.T119P = []; const way = e => { const L = []; for (; e.parentElement; e = e.parentElement) L.unshift([...e.parentElement.children].indexOf(e)); return L; };
       const look = (d, where) => { for (const e of [d.scrollingElement, ...d.body.querySelectorAll("*")]) { if (!e || e.closest("[data-t119=menu]")) continue; if (e.tagName === "IFRAME") { try { e.contentDocument && look(e.contentDocument, "frame "); } catch {} continue; }
-        if (e !== d.scrollingElement && (e === d.body || !/auto|scroll/.test(getComputedStyle(e).overflowY) || !e.checkVisibility())) continue; if (e.scrollHeight < e.clientHeight + 12) continue; e.style.scrollBehavior = "auto"; e.scrollTop = 37; if (e.scrollTop < 5) continue;
+        if (e !== d.scrollingElement && (e === d.body || !/auto|scroll/.test(getComputedStyle(e).overflowY) || !e.checkVisibility())) continue; if (e.scrollHeight < e.clientHeight + 12) continue; e.style.scrollBehavior = "auto"; e.scrollTo({ top: 37, behavior: "instant" }); if (e.scrollTop < 5) continue;
         P.push({ e, d, way: way(e), name: where + (e === d.scrollingElement ? "page" : e.tagName.toLowerCase() + (e.id ? "#" + e.id : "." + String(e.className).split(" ")[0])) }); } }; look(document, "");
       window.T119AT = () => P.map(p => { let e = p.e; if (!e.isConnected) { e = p.d.documentElement; for (const i of p.way) e = e?.children[i]; } return [p.name, e ? Math.round(e.scrollTop) : -1]; }); return P.map(p => p.name); })()`);
+    // Let the nested preview establish its scroll range before setting the baseline.
+    // The preview replaces its first document. Wait for the current set of frames
+    // to stand together, twice the same, before measuring any of their scroll positions.
+    // Not by their animation frames: the browser gives none to a frame that is hidden or out of sight.
+    await expect.poll(async () => {
+      const frames = w.page.frames(), look = () => Promise.all(frames.map(frame => frame.evaluate(async () => {
+        const win = globalThis as any, d = win.document;
+        await d.fonts.ready;
+        return [d.readyState, win.performance.timeOrigin, d.documentElement.scrollHeight];
+      })));
+      try {
+        const first = await look();
+        await w.page.waitForTimeout(500);
+        const now = w.page.frames();
+        return first.every(([state]) => state === "complete") && j(await look()) === j(first) && now.length === frames.length && now.every((frame, i) => frame === frames[i]);
+      } catch (error) {
+        if (/Execution context was destroyed|Frame was detached/i.test(String(error))) return false;
+        throw error;
+      }
+    }, { timeout: 10000 }).toBe(true);
     const places = await collect();
     console.log(`scroll places at ${width}: ${j(places)}`); expect(places.length, "set-up: places that scroll: " + j(places)).toBeGreaterThan(width < 800 ? 0 : 1); await w.page.waitForTimeout(300);
-    const at = () => js<[string, number][]>(w.page, "window.T119AT()"); let was = await at();
+    const at = () => js<[string, number][]>(w.page, "window.T119AT()"); // A scroll requested during preview layout can still be mid-flight (16 of 37).
+    // Establish the requested, clamped position in each document before the first tap.
+    await w.page.waitForFunction(`() => window.T119P.every(({e}) =>
+      Math.round(e.scrollTop) === Math.min(37, e.scrollHeight - e.clientHeight))`, undefined, { timeout: 3000 });
+    let was = await at();
     /** Pressed where it stands; the test itself scrolls nothing. */
     const tap = async (e: string) => { const p = await js<[number, number] | null>(w.page, `(() => { const e = ${e}; if (!e) return null; const r = T119.box(e), x = r.left + r.width / 2, y = r.top + r.height / 2, t = document.elementFromPoint(x, y); if (t && (e.contains(t) || t.contains(e))) return [x, y]; e.click(); return [-1, -1]; })()`); expect.soft(p, "set-up: nothing to press at " + e).not.toBeNull(); if (p && p[0] >= 0) await w.page.mouse.click(...p); await w.page.waitForTimeout(600); };
     const moved = (free = 0) => async () => { const now = await at(); return now.filter(([, y], i) => Math.abs(y - was[i]![1]) > free + 1 || y <= 0).map(([n, y]) => `${n} moved from ${was.find(([m]) => m === n)![1]} to ${y}`); };

@@ -1,8 +1,9 @@
 // T217, the CMS design (DESIGN.md) of the Event plan after a change in another window and of its bars: the screens the page names,
 // at 390 and 1280, in their states, a planted fault beside each check. Written from the page of the task and DESIGN.md alone.
+import { judge } from "./helpers/t216-data-design";
 import { beforeAll, describe, it } from "vitest";
 import type { Page } from "playwright";
-import { breakIt, judge, labels, noteBreak, twice, type Finding, type Region } from "./helpers/cms-design";
+import { breakIt, labels, noteBreak, twice, type Finding, type Region } from "./helpers/cms-design";
 import { keep, mark } from "./helpers/dyn-t142-page";
 import { bar, barFaults, barPlants, bounds, button, check, connections, dots, grid, linePlants, openStart, OTHER, pick, pickedOf, press, prove, readPage, receipt, refused, rename, save, settings,
   shoot, showGrid, shown, spring, table, type Shot, type Spring, type Which } from "./helpers/dyn-t217-page";

@@ -81,6 +81,7 @@ function island(id: number, qid: string, tab?: string) {
   const ui = runInNewContext([
     "(function () {",
     between(script, "  var dataEl =", "  function segStyle("),
+    between(script, "  function stripInputFor(", "  function bindSectionText("),
     between(script, "  function cloneJson(", "  // --- FIX 4b:"),
     between(script, "  var ACCEPT_FORMAT_TYPE =", "  // --- §6.2 inline text editing"),
     between(script, "  function walkTree(", "  function internalFieldsOf("),

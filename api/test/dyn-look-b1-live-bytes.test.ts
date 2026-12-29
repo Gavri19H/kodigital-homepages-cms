@@ -34,10 +34,11 @@ async function both(frame: Obj | null, theme: Obj | null): Promise<[string, stri
   return [await draw(base), await draw(today)];
 }
 
-// Two wanted differences: the file names of the page script and of the visit's script (l12) change with their build, and the editor's
+// Three wanted differences: a brand name that is too long goes on in a second line and is never cut (T355.2, `wraps`); the file names of the page script and of the visit's script (l12) change with their build, and the editor's
 // "No logo" hint no longer reaches a page.
+const wraps = (html: string) => html.replace(".lg-frame-brand-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;", ".lg-frame-brand-name{min-width:0;white-space:normal;overflow-wrap:anywhere;");
 const plain = (html: string) => html.replace(/\/(engine|l12)\.[0-9a-f]{8}\.js/g, "/$1.js");
-const noHint = (html: string) => plain(html).replace(/<span class="lg-frame-logo-fallback"[^>]*><svg[\s\S]*?<\/svg><span>No logo — set it in Site settings\.<\/span><\/span>/, "");
+const noHint = (html: string) => plain(wraps(html)).replace(/<span class="lg-frame-logo-fallback"[^>]*><svg[\s\S]*?<\/svg><span>No logo — set it in Site settings\.<\/span><\/span>/, "");
 
 describe("B1: a funnel without a written-back look value keeps its bytes", () => {
   for (const [f, frame] of Object.entries(FRAMES)) for (const [t, theme] of Object.entries(THEMES)) it(`${f} · ${t}`, async () => {

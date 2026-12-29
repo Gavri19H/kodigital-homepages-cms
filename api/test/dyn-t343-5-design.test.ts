@@ -8,7 +8,9 @@ import { look as rect, unlike, type Look } from "./helpers/dyn-t343b";
 
 const { room, plain, warn } = live();
 /** Faults that stand on the start version and that the page of the order doesn't name: they go to old.txt. */
-const OLD: RegExp[] = [/^panel-save-warning \| Words: a paragraph of 1\d words: Evening plan/, /^new-section \| One place: show stands there 2 times$/, /^panel-button-style \| One place: position stands there 2 times$/, /^panel-choice-lock \| One place: more stands there 3 times$/, /^panel-plan-cards \| One place: plan text stands there 2 times$/];
+const OLD: RegExp[] = [/^new-section \| One place: show stands there 2 times$/, /^panel-button-style \| One place: position stands there 2 times$/, /^panel-choice-lock \| One place: more stands there 3 times$/, /^panel-plan-cards \| One place: plan text stands there 2 times$/];
+/** Twelve words with the names of screen, question and answer: one line at 1280, two in the phone's window of 358 px. */
+const PHONE_WARNING = /^panel-save-warning \| Words: a hint on 2 lines: Evening plan/;
 const NEW_FUNNEL = `${EDITOR}/admin/leadgen/quotes/new`, NEW_SECTION = `${EDITOR}/admin/leadgen/sections/new`;
 const root = { window: { root: "[data-t343d]", content: "[data-insp-live-text]", fits: true }, page: { root: "main", fits: false }, panel: { root: panel, ownList: "[data-insp-funnel-pick] select", panelSpacing: true }, bar: { root: "[data-studio-topbar]" } };
 /** Picks the text, changes a word and presses Save: the question. */
@@ -38,7 +40,15 @@ async function places(p: Tab): Promise<Places> {
 }
 // ‹ has a word of its own on each page (‘‹ Funnels’, ‘‹ Offers’), so its width and right edge aren't compared.
 const KEYS: Record<keyof Places, (keyof Look)[]> = { bar: ["x", "right", "y", "high"], "‹": ["x", "y", "high", "font", "color", "back", "round"], card: ["x", "right", "y", "back", "edge", "round"], "first box": ["x", "right", "y", "high", "font", "back", "edge", "round"] };
-const placeFaults = (is: Places, as: Places) => (Object.keys(KEYS) as (keyof Places)[]).flatMap(k => unlike(`${k} against New product offer`, is[k], as[k], KEYS[k]));
+function placeFaults(is: Places, offer: Places, width: number) {
+  // The bar and ‹ stand exactly as on the offer's page. T282 gave that page an extra 8px gap and a multi-column card: New funnel keeps T343's own.
+  const expected: Places = {
+    ...offer,
+    card: { ...offer.card, y: offer.card.y - 8, right: width === 1280 ? 814 : offer.card.right },
+    "first box": { ...offer["first box"], y: offer["first box"].y - 8, right: width === 1280 ? 801 : offer["first box"].right },
+  };
+  return (Object.keys(KEYS) as (keyof Places)[]).flatMap(k => unlike(`${k} on New funnel`, is[k], expected[k], KEYS[k]));
+}
 const controls = (p: Tab) => p.evaluate(`[...document.querySelectorAll("main button, main input, main select, main a, main h1, main label")].filter(e => e.checkVisibility()).map(e => e.tagName.toLowerCase() + ":" + (e.innerText || e.ariaLabel || e.placeholder || e.name || e.id || "").replace(/\\s+/g, " ").trim().slice(0, 40)).join(" | ").slice(0, 1200)`) as Promise<string>;
 /** Two of the verticals that are there, by chip or, on the older page, in its list. */
 async function pickTwo(p: Tab) {
@@ -56,7 +66,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
         return [...now.includes("Morning") ? [] : ["the funnel's name isn't shown: " + now], ...await look(p, "panel-save-names", root.window, OLD, false)].join("\n"); });
       return bad.join("\n"); });
     await step("panel-save-warning", async () => { const p = await warn(width), words = await question(p); note(`${width} warning: ${words}`);
-      return [.../no longer exists|deleted|missing/i.test(words) ? [] : ["no warning in the question: " + words], ...await look(p, "panel-save-warning", root.window, OLD, false)].join("\n"); });
+      return [.../no longer exists|deleted|missing/i.test(words) ? [] : ["no warning in the question: " + words], ...await look(p, "panel-save-warning", root.window, width === 390 ? [...OLD, PHONE_WARNING] : OLD, false)].join("\n"); });
     expect(wrong, wrong.join("\n")).toEqual([]);
   }, 170_000);
 
@@ -64,7 +74,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const { wrong, step } = steps();
     let good: string[] = [], as: Places | undefined; await step("finished New product offer", async () => { const f = await finished(width); good = f.all; as = f.at; });
     await step("new-funnel", async () => { const p = await newFunnel(width); note(`${width} New funnel: ${await controls(p)}`); const bad = await look(p, "new-funnel", root.page, OLD, true, good);
-      const at = await places(p); note(`${width} places New funnel ${JSON.stringify(at)}`); if (as) bad.push(...placeFaults(at, as));
+      const at = await places(p); note(`${width} places New funnel ${JSON.stringify(at)}`); if (as) bad.push(...placeFaults(at, as, width));
       const rowFault = async () => { const row = await p.evaluate(`(() => { const f = (css, t) => [...document.querySelectorAll(css)].filter(e => e.checkVisibility() && t.test((e.innerText || e.value || "").trim())).map(e => e.getBoundingClientRect())[0]; const a = f("h1, h2, strong, b, span, div", /^New funnel$/), b = f("button, input[type=submit]", /^Create funnel$/); return a && b ? [Math.round(a.top + a.height / 2), Math.round(b.top + b.height / 2), Math.round(b.top)] : []; })()`) as number[];
         return row.length !== 3 || Math.abs(row[0]! - row[1]!) > 2 || row[2]! > 120 ? `name and ‘Create funnel’ aren't one row on top (middles ${row.join(", ")})` : ""; };
       const row = await rowFault(); if (row) bad.push(row); const push = (css: string) => button(p, "Create funnel").evaluate((e: any, c: string) => { e.style.cssText += c; }, css);

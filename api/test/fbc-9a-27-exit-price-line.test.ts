@@ -110,13 +110,13 @@ class PageElement extends MiniNode {
     old.parentNode = null;
     child.parentNode = this;
   }
-  insertBefore(child: MiniNode, ref: MiniNode) {
+  override insertBefore(child: MiniNode, ref: MiniNode) {
     child.parentNode?.removeChild(child);
     this.childNodes.splice(this.childNodes.indexOf(ref), 0, child);
     child.parentNode = this;
     return child;
   }
-  remove() { this.parentNode?.removeChild(this); }
+  override remove() { this.parentNode?.removeChild(this); }
   override addEventListener(type: string, listener: (event: MiniEvent) => void, capture = false) {
     super.addEventListener(capture ? "capture:" + type : type, listener);
   }

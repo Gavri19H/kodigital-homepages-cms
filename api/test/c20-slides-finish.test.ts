@@ -3,6 +3,7 @@
 // and the others follow." The setting is the section's l4 continue_timing: Move on = { mode: "slides" }, Turn on
 // Continue = { mode: "slides", after: "unlock" }. Real parts: the walk's stepped deck (walk s36 CardPanel, autoplay
 // 1.6 s), its Continue (walk s37) and the walk s18 line chart; real stored timings from the live walk page.
+import { studioEvents } from "./helpers/mini-dom";
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -122,7 +123,7 @@ function open(node: LeadgenComponentNode, record: Section, components: LeadgenCo
       for (const part of nodes) { visit(part, depth); if (part.children) walkTree(part.children, depth + 1, visit); }
     },
   });
-  Object.assign(inspector, { studio: { state: () => ({ content: { components } }), selected: () => node } });
+  Object.assign(inspector, { studio: { ...studioEvents, state: () => ({ content: { components } }), selected: () => node } });
   const write = vi.fn();
   inspector.records("section", { label: "Section", read: () => record, write });
   inspector.select(node);

@@ -65,6 +65,8 @@ async function page(path: string): Promise<string> {
 // Offers and both auction pages reproduces their prior digests. On Templates,
 // reversing the wording of the default badge, menu item and error does the same.
 // Each digest covers the entire render, including scripts.
+// T343 (f76c33e56): removing the single lgSaveRunning focus guard reproduces
+// all three prior digests (a07330f0, a64d8138, d620dd34). Templates is unchanged.
 // Substituting only templates.ts from 0297ed66 at the same fixed date
 // reproduces 11027804… (the pre-A12 digest). The canvas now omits an untouched frame draft.
 // contract A12, L8b-22
@@ -84,7 +86,7 @@ describe("empty admin registries", () => {
     // With empty registries the unified list includes the seeded traffic split.
     // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
     // Order in '+ Lead offer' goes to the server as typed (typedNumber, ui-offers.ts); with the ui-offers.ts of bd06efc68 the page is d17040c1… again.
-    ["offers", "a07330f060e9dbdd65223bc888c0564752f22a6acfb363c00839985ebaa407a2"],
+    ["offers", "c12cda63028b2fa9bc1f8ca29472999d6388d5822c4d173a2f64dc390c9e8bfe"],
     // #11 (C7): both auction pages share LG_AUCTIONS_STYLES, whose price-column rule changed
     // (shown for every offer) and whose manual-card rules went (156f2461…, 2f56ca1c… before).
     // The editor also lost the moved Settings fields, Type and the manual card mode, gained
@@ -92,7 +94,7 @@ describe("empty admin registries", () => {
     // #11 review: the shared styles keep unit words on one line (.lg-inline .form-help: white-space:nowrap);
     // The rule form says "Order" and "On", and rule rows "order N", as the mock does. 2bba678a… and f2f7f7b5… before.
     // Merged with ticket-13 B1/B3 (the Bucket conditions list gains the Bot score field; de615ed2… on the base; removing that one entry reproduces 32bb0f77…).
-    ["auction", "a64d81386d496f7885c15242f5034b0082063a76d08331eb1e3eecfad52b7b86"],
+    ["auction", "60392c67221cb4548d3039acea463e4ddd906cae6c270410a696c1223a30453d"],
     // #11 re-review 5: this page's Buckets fail to load (empty registries), so it draws no rule list or rule form;
     // 093ab98f… before. Then the card look's save tells the settings panel whether the server said yes
     // (ui-auctions.ts saveBanner, that script only); e36fb48f… before. Then a refused offer list says why
@@ -102,7 +104,7 @@ describe("empty admin registries", () => {
     // Orders and priorities as typed: the rule form sends the number that stands in the box (typedPriority, seven lines with the blank one;
     // "priority: typedPriority()"); with the ui-rules-builder.ts of b756fbf1b the page is 70293ac2… again, nothing else differs.
     // Order in a split too, by the same typedNumber (ui-auctions.ts, ui-offers.ts); with both files of bd06efc68 the page is 6a121409… again.
-    [auctionPath, "d620dd3488eedce82ef3723365073b3b4a66e7fc8efa89678279dd6b9e857461"],
+    [auctionPath, "2839546fa632e0b73d7f7f94f816090da993c5a3f414f90b72df2211d0927fd0"],
     // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.
@@ -302,7 +304,7 @@ it("shows the kind chips and create links on both Offers list entry points", asy
     const list = "/admin/leadgen/offers";
     const show = toolbar.querySelector('[aria-label="Show"]')!.querySelectorAll("a");
     expect(show.map(link => [link.textContent, link.getAttribute("href")])).toEqual([
-      ["All", list], ["Product offers", list + "?show=product"], ["Lead offers", list + "?show=lead"],
+      ["All offers", list], ["Product offers", list + "?show=product"], ["Lead offers", list + "?show=lead"],
       ["Traffic splits", list + "?show=split"], ["Archived", list + "?status=archived"],
     ]);
     const create = toolbar.querySelector(".lg-offer-create")!.querySelectorAll("a");

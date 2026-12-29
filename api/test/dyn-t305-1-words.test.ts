@@ -1,8 +1,9 @@
 // T305.1: an auction's Offer rules: every line short, true and about the version that is picked (S0:OFFER-RULES-WORDS-OLD).
 // Written from the page of the order alone, before any product code was read. Every test stands alone in a world of its own.
 import { describe, expect, it } from "vitest";
+import { SHORT as ROW_CONFLICT } from "./helpers/dyn-t342-a";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { LINE, LONG, inRow, inWindow, lineCount, nameBox, notWhole, reds, row, said, settle, short, until, withEvidence, world, type Page, type World } from "./helpers/dyn-t249";
+import { LONG, inRow, inWindow, lineCount, nameBox, notWhole, reds, row, said, settle, short, until, withEvidence, world, type Page, type World } from "./helpers/dyn-t249";
 import { rest, tell } from "./helpers/dyn-t257";
 import { kept } from "./helpers/dyn-t262";
 import { FOURTH, middle, redirect, seen } from "./helpers/dyn-t285";
@@ -88,7 +89,11 @@ const works = (width: number) => trial("2-line-2", width, async (o, w, add) => {
 const refusals = (width: number) => trial("2-line-3", width, async (o, w, add) => {
   const { p } = o, was = rowsOf(w); for (const [i, [what, name]] of PRESSES.entries()) {
     o.net.way = "right"; await o.quick(); o.net.way = "refused"; o.net.status = [422, 400, 404, 422, 400][i]!; const n = o.h.writes().length;
-    add(what, await press(o, what, name)); add(`${what} refused with ${o.net.status}`, await redLine(p, REFUSED, 2500)); await rest(o.h, 1500); if (what === "Disable") { await top(p); const l = p.getByText(REFUSED, { exact: true }).filter({ visible: true }).first(); if (await l.count() && ((await l.boundingBox())?.y ?? 0) > (width === 390 ? 800 : 860)) await middle(l); await shot(p, "refused"); }
+    add(what, await press(o, what, name));
+    add(`${what} refused with ${o.net.status}`, await redLine(p, REFUSED, 2500));
+    if ((await spots(p, ROW_CONFLICT)).length) add(what, ["unexpected T342.1 conflict on refusal"]);
+    await rest(o.h, 1500);
+    if (what === "Disable") { await top(p); const l = p.getByText(REFUSED, { exact: true }).filter({ visible: true }).first(); if (await l.count() && ((await l.boundingBox())?.y ?? 0) > (width === 390 ? 800 : 860)) await middle(l); await shot(p, "refused"); }
     if (o.h.writes().length !== n + 1) add(what, [`${o.h.writes().length - n} requests`]); if (rowsOf(w) !== was) add(what, [`stored: ${rowsOf(w)}`]);
     if (what.endsWith("window") && await inWindow(p, "Cancel").count()) await inWindow(p, "Cancel").click(); add(what, await listIs(p, w));
   }
@@ -138,7 +143,7 @@ const twice = (width: number) => trial("2-twice", width, async (o, w, add) => {
 });
 const elsewhere = (width: number) => trial("2-elsewhere", width, async (o, w, add) => {
   await o.byHand(); const before = await reds(o.p); await w.there({ priority: 2 }); await middle(inRow(o.p, "Winter", "Disable")); await inRow(o.p, "Winter", "Disable").click();
-  const no = await said(o.p, LINE, "row", before); if (no) add("changed in another window", [no]); if (w.one(w.winter)?.status !== "active") add("the store", [short(w.one(w.winter))]);
+  const no = await said(o.p, ROW_CONFLICT, "row", before); if (no) add("changed in another window", [no]); if (w.one(w.winter)?.status !== "active") add("the store", [short(w.one(w.winter))]);
 });
 
 /** The red line stands right above the list and is seen without scrolling. */
@@ -219,7 +224,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
   it(`T305.1 line 4: with a split the link opens the Funnel rules of that version ${FROM}`, () => toRules(width));
   it(`T305.2 line 1: Delete asks ‘Delete “Winter”?’ in the row and in the rule's window, Cancel keeps the rule ${FROM}`, () => asks(width));
   it(`T305.2 line 2: Disable and Delete, reload: one is Disabled, the other gone ${FROM}`, () => works(width));
-  it(`T305.2 line 3: each press refused: ‘${REFUSED}’, no word of the server ${FROM}`, () => refusals(width));
+  it(`T305.2 line 3: each press refused, including Duplicate 404: ‘${REFUSED}’, no word of the server ${FROM}`, () => refusals(width));
   it(`T305.2 line 4: each press without an answer, nothing stored: ‘${UNSURE}’, the list shows what is stored ${FROM}`, () => lost(width, "dropped"));
   it(`T305.2 line 4: each press without an answer, but stored: the list shows it, no red line; in the rule's window ‘${UNSURE}’ [T324] ${FROM}`, () => lost(width, "lost"));
   it(`T305.2 line 4: no connection at all: ‘${UNSURE}’ stays, back again the same button works ${FROM}`, () => gone(width));
@@ -227,7 +232,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
   it(`T305.2 line 3: the red line's place: 3 to 8 px above the list, seen without scrolling ${FROM}`, () => place(width));
   it("T305.1 opening the page never marks the auction as unsaved: the leave guard, proven by a change", () => guard(width));
   it("T305.2 two quick presses on Disable and on the question's Delete send one request [ONE-PAGE 3]", () => twice(width));
-  it("T305.2 leave alone: ‘Changed in another window. …’ under the rule's row [T249]", () => elsewhere(width));
+  it(`T305.2 leave alone: ‘${ROW_CONFLICT}’ under the rule's row [T249, T342.1]`, () => elsewhere(width));
   it(`T305.3 line 1: ‘${NEVER}’ whole on one line in its row, Disable stays, no other note ${FROM}`, () => never(width));
   it(`T305.3 line 2: ‘${UNREAD}’ with Retry once in the place of Split and In the funnel, the rules stay ${FROM}`, () => links(width));
   it(`T305.3 line 3: Retry fails again: the same line, once ${FROM}`, () => again(width));

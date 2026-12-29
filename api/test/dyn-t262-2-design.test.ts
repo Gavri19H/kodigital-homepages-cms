@@ -187,7 +187,10 @@ async function list(o: Open, width: number, screen: string, full: boolean) {
 async function edit(o: Open, width: number, screen: string, full: boolean) {
   const { p, h, w } = o; await h.edit("Winter"); await nameBox(p).fill("Winter two"); if (full) await addCondition(p);
   await lostSave(o, false); await w.there({ priority: 5 }); check(short(w.one(w.winter)) === "Winter two, eligibility, 5, active", "set-up: Priority 5 is stored", stored(w));
-  await inWindow(p, "Delete").click(); await until(p, () => mark(p, LINE), Boolean, 4000); await rest(h); await p.mouse.move(1, 1); await mark(p, LINE); await settle(p);
+  await inWindow(p, "Delete").click();
+  // T305.2 asks in the page before sending DELETE.
+  await p.getByRole("dialog", { name: /^Delete / }).getByRole("button", { name: "Delete", exact: true }).click();
+  await until(p, () => mark(p, LINE), Boolean, 4000); await rest(h); await p.mouse.move(1, 1); await mark(p, LINE); await settle(p);
   const line = p.locator(LINES), itself = await line.count() ? await notWhole(line) : "not there";
   if (itself && await line.count()) { await line.evaluate((e: any) => e.scrollIntoView({ block: "nearest" })); await settle(p); } await picture(p, screen);
   tell(`T262 | ${screen} | ${width} | LINE without scrolling: ${itself || "whole in sight"} | the name in the same picture: ${await inSight(p, nameBox(p))} | order: ${o.log()} | requests: ${asked(h)} | stored: ${stored(w)}`); await olds(p, width, true);

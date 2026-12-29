@@ -94,16 +94,24 @@ it.each([
   const node = structuredClone(realQuestion);
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: "lgs_walk" }, { entries: [toast] }));
   const window: any = { funnelContext: null };
-  const fetch = vi.fn(async (_url: string) => reply ? Response.json(reply) : new Response("no", { status: 500 }));
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply
+    ? Response.json(reply, { headers: { ETag: '"r-one"' } }) : new Response("no", { status: 500 }));
   clientScript.runInNewContext({ document, window, fetch });
   const client = window.__LG_INSPECTOR__;
   client.funnelContext = async () => ({ public_id: "lgf_one", funnel_name: "One" });
+  const url = "/api/admin/leadgen/funnels/lgf_one/theme";
   client.populate(toast, node);
+  // T334 reads the opening revision before any edit. Reset still makes its own fresh request.
+  await Promise.resolve();
+  expect(fetch.mock.calls).toEqual([[url, { headers: { "X-Look-Version": "1" } }]]);
   document.querySelector(`[data-insp-entry="${toast}"] [data-r6-toast-look="soft"]`)!.click();
   const row = document.querySelector(`[data-insp-control="${toast}/style/look-for-the-whole-funnel"]`)!;
   row.querySelectorAll("button").find(button => button.textContent === "Reset to theme")!.click();
   const said = document.querySelector("[data-r6-toast-status]")!;
   expect(client.collect(node).record.props?.dyn?.answer_toast).toBeUndefined();
   await vi.waitFor(() => expect(said.textContent).toBe(sentence));
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/admin/leadgen/funnels/lgf_one/theme"]);
+  expect(fetch.mock.calls).toEqual([
+    [url, { headers: { "X-Look-Version": "1" } }],
+    [url, { credentials: "same-origin" }],
+  ]);
 });

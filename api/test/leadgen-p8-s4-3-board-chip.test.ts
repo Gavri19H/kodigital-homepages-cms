@@ -388,7 +388,7 @@ describeDb("S4.3 M9.2 (funnel.ts half) — 'Edit Section', not 'Review slide'", 
     }
   });
 
-  it("EXECUTED: the REAL problemRowNode (the publish-blocker's DOM builder) renders an 'Edit Section' link — against the real markup-building function, not a hand-built string", () => {
+  it("EXECUTED: the T272 Launch check row renders a section Fix link — against the real markup-building function, not a hand-built string", () => {
     const island = funnelIsland(html);
     interface StubNode { tag: string; attrs: Record<string, string>; children: StubNode[]; textContent: string; setAttribute(k: string, v: string): void; appendChild(c: StubNode): void }
     function stubNode(tag: string): StubNode {
@@ -404,17 +404,17 @@ describeDb("S4.3 M9.2 (funnel.ts half) — 'Edit Section', not 'Review slide'", 
       createTextNode: (t: string) => { const n = stubNode("#text"); n.textContent = t; return n; },
     };
     const src = [
-      sliceIslandFunction(island, "problemFixLabel"),
-      sliceIslandFunction(island, "preflightFixLink"),
-      sliceIslandFunction(island, "problemRowNode"),
-      "__capture(problemRowNode({ severity: 'error', path: 'sections.0', message: 'Missing mapping', fix_url: '/admin/leadgen/sections/lgf_abc/edit' }));",
+      "var quotePublicId = 'lgq_abc', OVERLAP_PATH = 'activation.section_overlap.';",
+      ...["checkMake", "checkMark", "checkWords", "checkFix", "overlapFixTarget", "checkRow"].map(name => sliceIslandFunction(island, name)),
+      "__capture(checkRow({ problem: { severity: 'error' }, level: 'block', path: 'sections.0', message: 'Missing mapping', said: 'Missing mapping', fix_url: '/admin/leadgen/sections/lgf_abc/edit' }));",
     ].join("\n");
     let row: StubNode | null = null;
     runInNewContext(src, { ...SANDBOX_BUILTINS, document: documentStub, __capture: (v: StubNode) => { row = v; } });
-    expect(row, "problemRowNode must return a row").not.toBeNull();
+    expect(row, "checkRow must return a row").not.toBeNull();
     const link = (row as unknown as StubNode).children.find((c) => c.tag === "a");
-    expect(link, "problemRowNode must append a fix link for a fix_url").toBeTruthy();
-    expect((link as StubNode).textContent).toBe("Edit Section");
+    expect(link, "checkRow must append a fix link for a fix_url").toBeTruthy();
+    expect((link as StubNode).attrs.href).toBe("/admin/leadgen/sections/lgf_abc/edit");
+    expect((link as StubNode).textContent).toBe("Fix ›");
     expect((link as StubNode).textContent).not.toBe("Review slide");
   });
 });

@@ -1,9 +1,10 @@
+import { measureVariant as under } from "./offer-rules-variant";
 // T297: the head of an auction, the row with ‹, the name, the tabs Auction and Offer rules, and Save. Own pieces only: the head's boxes and what the
 // design asks of them. The world comes from ./dyn-t249, the three views of Offer rules and what stands under the head from ./dyn-t290.
 import { judge, twice, type Finding } from "./cms-design";
 import { AUCTION, LONG, check, notWhole, settle, until, type Here, type Page, type World } from "./dyn-t249";
 import { note, rest, tell } from "./dyn-t257";
-import { RULES, fresh, measure as under, older as olderUnder, open, outside, top, type Rule, type State } from "./dyn-t290";
+import { RULES, fresh, older as olderUnder, open, outside, top, type Rule, type State } from "./dyn-t290";
 
 const N = JSON.stringify;
 export const VIEWS: State[] = ["offer-rules", "offer-rules-not-loaded", "offer-rules-none"];

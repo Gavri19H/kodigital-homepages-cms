@@ -12,6 +12,7 @@ import { validateSectionContent, type LeadgenComponentNode, type LeadgenSectionC
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { compareOption, showAsOption, stickOption } from "../src/public/leadgen/dynamic/l3/options";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
+import { mapsNotices } from "./helpers/studio-maps-notices";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -37,10 +38,12 @@ function palette(sectionId: string | null, fetch: Fetch) {
   const section = { ...view, public_id: sectionId };
   const page = miniDocument(renderSectionStudio(section, summary, "", false, 0, false, [], { ...ctx, sectionPublicId: sectionId }));
   const document = miniDocument('<html><body><script type="application/json" id="lg-section-data">' + JSON.stringify(section) + '</script></body></html>');
-  for (const selector of ['[data-studio-module="add-part"]', '[data-studio-library]', '#lg-component-seeds', '#lg-studio-meta']) {
+  for (const selector of [...mapsNotices, '[data-studio-module="add-part"]', '[data-studio-library]', '#lg-component-seeds', '#lg-studio-meta']) {
     document.body!.appendChild(page.querySelector(selector)!);
   }
   const confirm = vi.fn((_notice: string) => false);
+  // The way without a question window (the small page has one now); the window itself is pressed in Chromium, dyn-t118-lake.
+  Object.assign(document.querySelector("[data-part-card-confirm]") ?? {}, { showModal: undefined });
   const inspector = runInNewContext(SECTION_STUDIO_SCRIPT + "\nwindow.__LG_INSPECTOR__", {
     document, window: { document, location: {}, fetch, confirm, addEventListener() {} }, fetch, setTimeout() {}, clearTimeout() {},
   }) as { studio: Studio; seedNewPart(type: string): object };

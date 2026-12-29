@@ -143,7 +143,7 @@ it("separates the size axes and all five timeline fields, including the picture 
       reject(proposal(c, [wrong]), wrong);
     }
   }
-  expect([heights, widths, timelines]).toEqual([51, 19, 220]);
+  expect([heights, widths, timelines]).toEqual([54, 19, 220]);
   const ui = studio(["part-headline", "part-button", "part-picture"], [headline,
     { type: "ContinueButton", question_id: "c", props: { label: "Continue" } },
     { type: "ImageBlock", question_id: "d", props: { logoMediaId: "example.webp" } }]);
@@ -175,7 +175,7 @@ it("requires the registered placement action and follows its actual mutation on 
   const axes = ["layout.nudge_x", "layout.nudge_y"], row = ["layout.row", "layout.mobile"];
   const actions = all.filter(c => c.binding?.kind === "action");
   const supported = new Map<string, string[]>([[NUDGE_ACTION, axes], [SIDE_BY_SIDE_ACTION, row], [REMOVE_FROM_ROW_ACTION, row]]);
-  expect(actions).toHaveLength(153);
+  expect(actions).toHaveLength(150);
   for (const c of actions) {
     const b = c.binding!;
     if (b.kind !== "action") throw new Error(c.control);

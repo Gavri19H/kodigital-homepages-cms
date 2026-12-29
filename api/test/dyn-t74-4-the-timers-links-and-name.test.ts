@@ -1,10 +1,11 @@
+import { chooseOption, timerActions } from "./helpers/shop-panel";
 // T74.4: a timer names its price list and its pop-up, for the quote it is opened from, and a partner hears its report name.
 // From the page tasks/T74-tester.md alone: two quotes share the screen Clock; the real editor at 390 and 1280, the real page.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowser, EARLY, emailQuestion, FOUR_PLAN, go, hasBrowser, LOG, picture, plansOnly, startShop, text, wait, WIDTHS, type Obj, type Operator, type Shop } from "./helpers/dyn-t74-shop";
 
 declare const globalThis: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const FOLD = /Also when this timer runs or ends \(set where they live\)/, CONNECTOR = "11111111-1111-4111-8111-111111111111";
+const CONNECTOR = "11111111-1111-4111-8111-111111111111";
 type Quote = Awaited<ReturnType<Shop["quote"]>>; type Screen = Awaited<ReturnType<Shop["screen"]>>;
 
 describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report name, at %i", width => {
@@ -32,24 +33,37 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
   afterAll(async () => { await shop?.close(); await closeBrowser(); }, 60_000);
 
   const north = () => quotes.North!, openTimer = async (quote: Quote) => { await op.open(clock.ref, quote.ref); await op.layer(/Timer/); await op.tab("Content"); };
-  const sale = () => op.control("Timer (from Funnel › Values)").locator("select").first(), name = () => op.control("Name in reports").locator("input").first();
+  const sale = () => op.page.locator('[data-insp-control="part-timer/content/timer-from-funnel-values"]:visible select[aria-label="Timer"]'), name = () => op.control("Name in reports").locator("input").first();
 
   it("row 1: Sale and the name offer_clock are saved before activation: Timer reopens with both", async () => {
     await openTimer(north().quote);
-    await op.choose("Timer (from Funnel › Values)", "Sale");
+    await chooseOption(sale(), "Sale");
     await op.unfold(/^\s*After\s*$/); await op.type("Name in reports", "offer_clock");
     expect(await op.save(), "the save's answer").toBe(200);
     await openTimer(north().quote); await op.unfold(/^\s*After\s*$/);
     expect([((await sale().locator("option:checked").innerText()) as string).trim(), await name().inputValue()]).toEqual(["Sale", "offer_clock"]);
   }, 90_000);
 
-  it("row 2: both live, Clock reloaded: offer_clock is locked, with Unlock…", async () => {
+  // GitHub runs this file in two pieces and row 5 starts the second: it puts both on the site itself when row 2 hasn't.
+  let isLive = false;
+  const bothLive = async () => {
+    if (isLive) return;
+    // Row 2 and the link cases also run without the save in row 1.
+    const components = shop.stored(clock);
+    components[0]!.question_key = "offer_clock";
+    components[0]!.props.timer_id = "t1";
+    await shop.send("PATCH", "/sections/" + clock.id, { content_json: { components } });
     // North's connection and event, then both on the site. The plan keeps a picked part by its id; its list calls this one offer_clock.
     const at = `/dyn/l11/quotes/${north().quote.ref}/connectors`, now = await shop.send("GET", at);
     await shop.send("PUT", at, { v: 1, connectors: [{ id: CONNECTOR, name: "Log", kind: "web", web: { method: "POST", url: LOG, headers: [], body: "json" } }],
       plan: [{ moment: "part_seen", cells: [{ key: "seen", connector_id: CONNECTOR, event: "Seen", rules: { screens: [clock.ref], parts: ["c_timer"] },
         fields: [{ name: "clock", source: { template: "{{v:a}}", spans: { a: { var: "ready:m_part_name" } } } }, { name: "number", source: { event: "event_id" } }] }] }], ...("revision" in now && { revision: now.revision }) });
     for (const one of Object.values(quotes)) shop.live(one.quote);
+    isLive = true;
+  };
+
+  it("row 2: both live, Clock reloaded: offer_clock is locked, with Unlock…", async () => {
+    await bothLive();
     await openTimer(north().quote); await op.unfold(/^\s*After\s*$/);
     const box = name(), locked = await box.evaluate((one: Obj) => one.disabled || one.readOnly);
     await op.control("Name in reports").scrollIntoViewIfNeeded(); await picture(op.page, "4-name-locked");
@@ -57,12 +71,12 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
     expect(await op.page.getByRole("button", { name: /^Unlock/ }).filter({ visible: true }).allInnerTexts()).toEqual([expect.stringMatching(/^\s*Unlock(…|\.\.\.)\s*$/)]);
   }, 90_000);
 
-  /** The links under 'Also when this timer runs or ends', as they stand there once loaded. */
+  /** The links under 'Timer actions', as they stand there once loaded. */
   async function links(quote: Quote) {
     await openTimer(quote);
     // No fold of its own: it stands as a heading inside Content › After.
     await op.unfold(/^\s*After\s*$/);
-    const all = op.page.locator("[data-insp-control]:visible").filter({ hasText: FOLD }).last().getByRole("link").filter({ visible: true });
+    const all = timerActions(op.page).getByRole("link").filter({ visible: true });
     await expect.poll(() => all.count(), { timeout: 8000 }).toBeGreaterThan(0);
     await op.page.waitForTimeout(800);
     return all;
@@ -103,6 +117,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
   }, 60_000);
 
   it("row 5: North's Clock with the whole Timer in view: Log gets exactly one POST: Seen, offer_clock, a number", async () => {
+    await bothLive();
     const from = shop.log.length, visit = await shop.visitor(north().quote, width);
     try {
       await visit.typeInto("q_email", visit.email); await visit.press("Continue");

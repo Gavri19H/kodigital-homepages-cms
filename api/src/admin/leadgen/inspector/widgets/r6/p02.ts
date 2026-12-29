@@ -1528,8 +1528,10 @@ const binaryWidget: InspectorWidgetDef = {
       var label = doc.createElement('label');
       label.className = 'l2-tick-label';
       label.setAttribute('data-binary-consent-preview', '');
-      label.style.cssText = 'display:flex;align-items:center;grid-column:1/-1;gap:.5em';
-      if (yes.closest('[data-lg-height-shown]') && yes.style.minHeight) label.style.cssText += ';box-sizing:border-box;min-height:' + yes.style.minHeight;
+      // As dynamic/l2/client/tick-box.ts draws it for the visitor: the words on the box's line, a switch in the middle.
+      label.style.cssText = 'display:flex;align-items:' + (tick.look === 'switch' ? 'center' : 'baseline') + ';grid-column:1/-1;gap:.5em';
+      if (yes.closest('[data-lg-height-shown]') && yes.style.minHeight) label.style.cssText +=
+        ';display:grid;grid-template-columns:auto minmax(0,1fr);align-content:center;box-sizing:border-box;min-height:' + yes.style.minHeight;
       var box = doc.createElement('input');
       box.type = 'checkbox';
       box.setAttribute('data-l2-tick', '');
@@ -1558,6 +1560,13 @@ const binaryWidget: InspectorWidgetDef = {
         text.appendChild(link);
       });
       label.appendChild(text);
+      // A rule, not a style of its own: a picked box size still wins.
+      if (!doc.getElementById('lg-binary-canvas-tick')) {
+        var font = doc.createElement('style');
+        font.setAttribute('id', 'lg-binary-canvas-tick');
+        font.textContent = '[data-l2-tick]{font:inherit}';
+        doc.head.appendChild(font);
+      }
       if (tick.look === 'switch' && !doc.getElementById('lg-binary-canvas-switch')) {
         var css = doc.createElement('style');
         css.setAttribute('id', 'lg-binary-canvas-switch');

@@ -425,7 +425,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     const report = await ui.client.saveOwners();
     expect(writes()).toHaveLength(1);
     expect(writes()[0]!.status).toBe(412);
-    expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", message: writes()[0]!.reply.error }] });
+    expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", message: writes()[0]!.reply.error, status: 412 }] });
     expect(ui.client.collectOwners()[0]!.paths).toEqual(["sections.hide_unmapped"]);
     expect(db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 11 AND area = 'progress'").get())
       .toEqual({ json: JSON.stringify(concurrent) });

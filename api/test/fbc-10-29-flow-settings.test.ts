@@ -59,7 +59,7 @@ const bindings: Record<string, WidgetBinding> = Object.fromEntries(fields.map(fi
 }));
 type Exchange = { url: string; method: string; ifMatch: string | null; etag: string | null; status: number; body: unknown };
 type Client = {
-  studio: { state(): { public_id: string | null }; openMediaPicker(target: { input: MiniNode; onpick(): void }): void };
+  studio: { on(event: string, listener: () => void): void; state(): { public_id: string | null }; openMediaPicker(target: { input: MiniNode; onpick(): void }): void };
   populate(entryId: string, section: { public_id: string | null }, context: { owner: "section" }): void;
   collectOwners(): unknown[];
   saveOwners(): Promise<{ saved: string[]; failed: { owner: string; message: string }[] }>;
@@ -128,6 +128,16 @@ describe("per-screen settings through the Studio and the real quote areas", () =
 
   async function open(sectionId: string | null = details, quoteId: number | null = 1, search = "", sessionStorage = tabStorage()) {
     const document = miniDocument(renderInspectorV2({ quoteId, sectionPublicId: sectionId, live: false }, { entries: [entry.id] }));
+    // C-35: Studio installs a hiding style in head and inserts one reason
+    // under the panel heading if there is no funnel for the section.
+    document.head ??= document.createElement("head");
+    const panel = document.querySelector(`[data-insp-entry="${entry.id}"]`)!;
+    Object.assign(panel, { insertBefore(node: MiniNode, before: MiniNode | null) {
+      if (!before) return panel.appendChild(node);
+      node.parentNode = panel;
+      panel.childNodes.splice(panel.childNodes.indexOf(before), 0, node);
+      return node;
+    } });
     const location = { search };
     const window = { location, sessionStorage } as { location: typeof location; sessionStorage: typeof sessionStorage; __LG_INSPECTOR__: Client };
     const calls: Exchange[] = [];
@@ -155,7 +165,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     const client = window.__LG_INSPECTOR__;
     // ui-section-studio.ts provides this public id and the page's picker.
     const section = { public_id: sectionId };
-    client.studio = { state: () => section, openMediaPicker: picker };
+    client.studio = { on() {}, state: () => section, openMediaPicker: picker };
     new Script(studioRecordsScript()).runInContext(context);
     client.populate(entry.id, section, { owner: "section" });
     await settled();
@@ -623,7 +633,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     expect(puts).toHaveLength(1);
     expect(puts[0]).toMatchObject({ url: routes.progress, status: 412, ifMatch: expect.any(String),
       body: { error: "The progress settings or screens changed. Try saving again." } });
-    expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", message: (puts[0]!.body as { error: string }).error }] });
+    expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", status: 412, message: (puts[0]!.body as { error: string }).error }] });
     expect({ settings: stored("progress"), writes: writesInDb() }).toEqual(before);
   });
 
@@ -634,9 +644,10 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     expect(ui.calls.filter(call => call.method !== "GET")).toEqual([]);
   });
 
-  it("shows the save-first reason for an unsaved section opened without a quote or funnel", async () => {
+  it("C-35 explains why funnel settings are hidden for an unsaved section without a quote or funnel", async () => {
     const ui = await open(null, null);
-    for (const key of fields) expect(ui.field(key).textContent).toContain("Save the section first.");
+    expect(ui.document.querySelector("[data-insp-funnel-note]")!.textContent).toBe("No funnel uses this section yet.");
+    for (const key of fields) expect(ui.field(key).hasAttribute("data-insp-funnel-only"), key).toBe(true);
     expect(ui.client.collectOwners()).toEqual([]);
     expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [] });
     expect(ui.calls).toEqual([]);

@@ -270,7 +270,9 @@ it("tells the Google tag which link parameters fill a personal answer", async ()
   db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (1, 'connectors', ?)").run('{"fb_owned":true}');
   db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = 1").run('{"engine":"dyn"}');
   const html = await pristineShell("legacy");
-  expect(html).toContain('(["who","old"]).clean,gtag');
+  // One cleaner with these names stands before the first gtag call and cleans the tag's fields and every later view.
+  expect(html).toContain('(["who","old"]).clean;');
+  expect(html).toMatch(/\(\["who","old"\]\)\.clean;[\s\S]*\(w,clean\);gtag\("js",new Date\(\)\);[\s\S]*\(w,clean,gtag\);gtag\("config",/);
   // A partner's pixel reads the same from the page's config.
   expect(JSON.parse(parseHtml(html).querySelector("#lg-config")!.textContent).dyn.quote.flow.prefill).toEqual([prefill[0], { ...prefill[1], personal: false }, prefill[2]]);
 });

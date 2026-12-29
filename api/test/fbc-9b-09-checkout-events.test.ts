@@ -46,7 +46,7 @@ function tabStorage() {
 
 class PaymentNode extends MiniNode {
   get isConnected() { return !!this.closest("body"); }
-  remove() { this.parentNode?.removeChild(this); }
+  override remove() { this.parentNode?.removeChild(this); }
 }
 
 interface Runtime {

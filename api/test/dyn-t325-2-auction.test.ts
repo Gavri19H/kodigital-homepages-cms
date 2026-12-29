@@ -1,6 +1,6 @@
 // T325.1 After 3: two windows on one auction. Written from the page of the order alone.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { both, EDITOR, hit, lost, lostThen, onPressed, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type Then, type World, PRESS } from "./helpers/dyn-t325";
+import { stands, both, EDITOR, heard, hit, LINE, lost, lostThen, onPressed, named, note, older, open, planted, rest, survey, together, trial, world, yes, type Page, type Pair, type Row, type Then, type World, PRESS } from "./helpers/dyn-t325";
 
 let w: World;
 beforeAll(async () => { w = await world(); }, 120_000);
@@ -19,15 +19,17 @@ const inPanel = (p: Page) => p.locator('[role=tabpanel], .insp-panel, main').fil
 const settings: Row = { ...A, name: "settings", place: SAVE, last: /^Save$/, reset: fresh, tables: ["leadgen_auctions"], ready: tab("Settings"), press: saveTop,
   type: async (p, n) => { const f = inPanel(p).locator('input[type=number], input[type=text], input:not([type]), textarea').filter({ visible: true }).first(); await f.fill(await f.getAttribute("type") === "number" ? String(salt + n) : "Leads split " + (salt + n)); return f; } };
 const offers: Row = { ...A, name: "offers", place: SAVE, reset: twoOffers, tables: ["leadgen_auction_offers"], once: true, ready: tab("Offers"), press: saveTop, type: async (p, n) => { await hit(p, /^(Remove|✕|×)|^Remove/, n === 1 ? 0 : 1); } };
-const bucket: Row = { ...A, exact: true, name: "bucket, change", place: "#lg-bk-form", last: /^Save( bucket)?$/, reset: three, tables: BUCKETS, ready: async p => { await tab("Who goes where")(p); await p.locator("[data-bucket-edit]").filter({ visible: true }).first().click(); await p.locator("#lg-bk-name").waitFor(); },
+const bucket: Row = { ...A, exact: true, name: "bucket, change", place: "#lg-bk-form", last: /^Save( bucket)?$/, reset: three, tables: BUCKETS, ready: async p => { await tab("Who goes where")(p); await p.locator("[data-bucket-edit]").filter({ visible: true }).first().click(); await p.locator("#lg-bk-name").waitFor(); await stands(p, "#lg-bk-form"); },
   type: async (p, n) => { if (!await p.locator("#lg-bk-name").isVisible()) await bucket.ready(p, w); await p.locator("#lg-bk-name").fill("Owners " + (salt + n)); return p.locator("#lg-bk-name"); }, press: p => hit(p.locator("#lg-bk-form"), /^Save( bucket)?$/) };
 const share: Row = { ...bucket, name: "a share of a bucket", type: async (p, n) => { if (!await p.locator("#lg-bk-name").isVisible()) await bucket.ready(p, w); const s = p.locator("[data-bk-share-pct]").filter({ visible: true }); await s.nth(0).fill(String(10 + (salt + n) % 70)); await s.nth(1).fill(String(90 - (salt + n) % 70)); return s.nth(0); } };
-/** The settings of a share stand on its own page, behind 'Open' in the bucket's form. The page saves with the Save on top. */
+/** The settings of a share stand on its own page, behind 'Open' in the bucket's form. Use the Save inside the share's settings card. */
 const firstShare = (w: World) => w.rows("SELECT s.public_id FROM leadgen_auction_bucket_shares s WHERE s.bucket_id = ? AND s.deleted_at IS NULL ORDER BY s.position, s.id", list(w)[0]!.id)[0]!.public_id;
 const WAIT = "#lg-s-timeout"; // 'Wait for partners at most': no switch or choice of this page puts it away
 const shareCard = async (p: Page) => { if (!await p.locator(WAIT).isVisible()) await p.locator('[data-insp-tab-btn="Who goes where"]').filter({ visible: true }).first().click(); await p.locator(WAIT).waitFor(); await rest(p); };
-const shareSettings: Row = { ...A, exact: false, name: "a share's settings", url: w => `${edit(w)}?share=${firstShare(w)}`, tables: BUCKETS, last: /^Save$/, reset: three, ready: p => shareCard(p), press: saveTop,
-  type: async (p, n) => { const f = p.locator(WAIT); await f.fill(String(2000 + salt + n)); return f; } };
+const saveShare = (p: Page) => hit(p.locator("[data-share-settings]"), /^Save$/);
+const shareSettings: Row = { ...A, exact: false, name: "a share's settings", url: w => `${edit(w)}?share=${firstShare(w)}`, tables: BUCKETS, last: /^Save$/, reset: three, ready: p => shareCard(p),
+  press: saveShare,
+  type: async (p, n) => { await shareCard(p); const f = p.locator(WAIT); await f.fill(String(2000 + salt + n)); return f; } };
 const inBuckets = (name: string, what: RegExp, there: Record<string, unknown>, nth = 0): Row => ({ ...A, exact: true, name, tables: BUCKETS, once: true, reset: three, ready: tab("Who goes where"), press: async p => { await hit(p, what, nth); await yes(p, /^(Delete|Yes|Turn off|Disable|Switch off)/); },
   there: async w => { const b = list(w); if (there.order) return w.s.send("PUT", `/auctions/${w.auction}/buckets/order`, { order: [b[2], b[0], b[1], ...b.slice(3)].map(x => x!.public_id) }); return w.s.send("PATCH", `/auctions/${w.auction}/buckets/${b[0]!.public_id}`, { name: "Elsewhere " + Math.floor(Math.random() * 1000) }); } });
 const look: Row = { ...A, name: "card look", tables: ["leadgen_auctions", "leadgen_auction_banners"], place: SAVE, last: /^Save$/, reset: fresh, ready: tab("Card look"), press: saveTop, type: async (p, n) => { const f = inPanel(p).locator('input[type=text], input:not([type]), textarea').filter({ visible: true }).first(); await f.fill("Look " + (salt + n)); return f; } };
@@ -61,10 +63,10 @@ const THEN: Then[] = [
     shows: async p => (await p.locator("#lg-frr-modal input[type=number]").filter({ visible: true }).evaluateAll((es: any[]) => es.map(e => e.value))).includes("2"), mine: w => w.rows(winter)[0]!.rule_name },
   { name: "a bucket's switch, then its name", at: inBuckets("bucket, switch", /^Turn off$/, {}), reset: async w => { await three(w); await w.s.send("PATCH", `${auction(w)}/buckets/${owners(w).public_id}`, { name: "Owners", enabled: true, shares: halves(w, 50) }); },
     first: w => owners(w).enabled, one: async p => { await hit(p, /^Turn off$/); await yes(p, /^(Yes|Turn off|Disable|Switch off)/); }, there: w => w.s.send("PATCH", `${auction(w)}/buckets/${owners(w).public_id}`, { shares: halves(w, 30) }),
-    theirs: w => w.rows("SELECT share_pct FROM leadgen_auction_bucket_shares WHERE bucket_id = ? AND deleted_at IS NULL ORDER BY position", owners(w).id), anew: true, two: async p => { const e = p.locator("[data-bucket-edit]").filter({ visible: true }); if (!await e.count()) await tab("Who goes where")(p); await e.first().click(); await p.locator("#lg-bk-name").waitFor(); await p.locator("#lg-bk-name").fill("Owners own"); }, save: p => hit(p.locator("#lg-bk-form"), /^Save( bucket)?$/),
+    theirs: w => w.rows("SELECT share_pct FROM leadgen_auction_bucket_shares WHERE bucket_id = ? AND deleted_at IS NULL ORDER BY position", owners(w).id), anew: true, two: async p => { const e = p.locator("[data-bucket-edit]").filter({ visible: true }); if (!await e.count()) await tab("Who goes where")(p); await e.first().click(); await p.locator("#lg-bk-name").waitFor(); await stands(p, "#lg-bk-form"); await p.locator("#lg-bk-name").fill("Owners own"); }, save: p => hit(p.locator("#lg-bk-form"), /^Save( bucket)?$/),
     shows: async p => (await p.locator("#lg-bk-form [data-bk-share-pct]").filter({ visible: true }).evaluateAll((es: any[]) => es.map(e => e.value))).join("/") === "30/70", mine: w => owners(w).name },
   { name: "a share's settings, then again", at: shareSettings, reset: async w => { await three(w); w.s.db.prepare("UPDATE leadgen_auction_bucket_shares SET timeout_ms = 2500, winner_logic = 'highest_bid'").run(); }, first: w => w.rows("SELECT timeout_ms FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)), there: rename, theirs: w => owners(w).name,
-    anew: true, one: async p => { await p.locator(WAIT).fill("3300"); await saveTop(p); }, two: async p => { await shareCard(p); await hit(p.locator("[data-share-settings]"), /^Average bid$/); }, save: saveTop, after: true, shows: async (p, w) => (await p.locator("[data-share-crumb]").innerText()).includes(String(owners(w).name)), mine: w => w.rows("SELECT winner_logic FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)) }];
+    anew: true, one: async p => { await p.locator(WAIT).fill("3300"); await saveShare(p); }, two: async p => { await shareCard(p); await hit(p.locator("[data-share-settings]"), /^Average bid$/); }, save: saveShare, after: true, shows: async (p, w) => (await p.locator("[data-share-crumb]").innerText()).includes(String(owners(w).name)), mine: w => w.rows("SELECT winner_logic FROM leadgen_auction_bucket_shares WHERE public_id = ?", firstShare(w)) }];
 /** Decision 26: the focus is asked after a refused or an unanswered press on a bucket; after a stored one, which reloads the page, it is only printed. */
 const bucketFocus = async (width: number, add: (what: string, bad: unknown) => void, step: (what: string, go: () => Promise<unknown>) => Promise<void>) => { const now = () => JSON.stringify(w.rows("SELECT position, enabled FROM leadgen_auction_buckets ORDER BY id"));
   for (const what of [/^↓$/, /^Turn off$/]) for (const way of ["refused", "lost", "right"] as const) await step(`${what}, ${way}`, async () => {
@@ -75,6 +77,19 @@ const bucketFocus = async (width: number, add: (what: string, bad: unknown) => v
     } finally { await x.p.close(); } }); };
 
 for (const width of [390, 1280]) describe(width + "px", () => {
+  it("A down, answer cut off, C up", () => trial("two bucket moves " + width, async add => {
+    await three(w);
+    const ids = list(w).map(b => b.public_id), order = () => list(w).map(b => "ABCD"[ids.indexOf(b.public_id)]).join("");
+    const { p, a } = await open(w, width, edit(w));
+    const move = (i: number, way: string) => p.locator(`[data-bucket-id="${ids[i]}"][data-bucket-move="${way}"]`).click();
+    try {
+      await tab("Who goes where")(p); a.way = "lost"; await move(0, "down"); await rest(p);
+      add("SET-UP: the first move was stored", order() === "BACD" || order());
+      await move(2, "up"); await rest(p);
+      const after = order(), lines = await heard(p, LINE, after === "BACD" ? 5000 : 300);
+      add("both moves or one refusal", (after === "BCAD" && !lines) || (after === "BACD" && lines === 1) || { after, lines });
+    } finally { await p.close(); await w.s.send("PUT", `${auction(w)}/buckets/order`, { order: ids }); }
+  }), 170_000);
   it("opens every screen of the auction", () => trial("open auction " + width, async (_add, step) => {
     const { p } = await open(w, width, `${EDITOR}/admin/leadgen/auction/${w.auction}/edit`);
     await survey(p, "auction-" + width);

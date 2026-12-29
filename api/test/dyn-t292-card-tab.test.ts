@@ -15,7 +15,7 @@ const BOXES = [NAMES[0], NAMES[1], NAMES[2], NAMES[3], NAMES[5]] as const;
 const COMMON = [0, 1, 3, 4], HIGH = [30, 30, 30, 46, 30], BUTTONS = ["+ Value", "From last reply ›"];
 const SAID = "Fixed price (bid): enter a price like 1299.00.";
 const LINK = "https://partner.example.com/c?cid={click_id}", LONG = (LINK + "&page=" + "partner-offer-".repeat(12)).slice(0, 150);
-const LINE = "rgb(225, 230, 238)", RING = "rgb(140, 169, 206)", POINTED = "rgb(145, 164, 186)";
+const LINE = "rgb(225, 230, 238)", RING = "rgb(140, 169, 206)", FIELD_RING = "rgb(27, 58, 92)", POINTED = "rgb(145, 164, 186)";
 const nap = (ms: number) => new Promise(done => setTimeout(done, ms));
 const q = (value: unknown) => JSON.stringify(value);
 
@@ -194,8 +194,8 @@ function listFaults(t: Tab, width: number): string[] {
 }
 
 /** A piece of the window as it is painted: the colour of one CSS pixel, counted from the piece's corner. */
-async function painted(l: Lead, clip: { x: number; y: number; width: number; height: number }): Promise<(x: number, y: number) => number[]> {
-  const b64 = (await l.page.screenshot({ clip, scale: "css" })).toString("base64");
+async function painted(l: Lead, clip: { x: number; y: number; width: number; height: number }, style?: string): Promise<(x: number, y: number) => number[]> {
+  const b64 = (await l.page.screenshot({ clip, scale: "css", style })).toString("base64");
   const pic = await l.page.evaluate(`(async () => { const img = await createImageBitmap(new Blob([Uint8Array.from(atob(${q(b64)}), x => x.charCodeAt(0))])), c = new OffscreenCanvas(img.width, img.height).getContext('2d'); c.drawImage(img, 0, 0);
     return { w: img.width, h: img.height, d: [...c.getImageData(0, 0, img.width, img.height).data] }; })()`) as { w: number; h: number; d: number[] };
   if (pic.w !== clip.width || pic.h !== clip.height) throw new Error(`SET-UP: a picture of ${pic.w} x ${pic.h}, wanted ${q(clip)}`);
@@ -208,7 +208,7 @@ const light = (c: number[]) => (c[0]! * 2 + c[1]! * 7 + c[2]!) / 10;
 interface Line { mine: boolean; lines: { how: string; width: number; color: string; inside: boolean }[]; box: Box; view: { w: number; h: number } }
 /** The ring (by Tab) or the inner line (pointed at) of one control: as asked, inside, painted on all four sides, the ring on no letter. */
 async function lineFaults(l: Lead, which: string, name: string, kind: "ring" | "line"): Promise<string[]> {
-  const bad: string[] = [], want = kind === "ring" ? { width: 2, color: RING } : { width: 1, color: POINTED }, what = `${name}: its ${kind === "ring" ? "ring by Tab" : "inner line when pointed at"}`;
+  const bad: string[] = [], want = kind === "ring" ? { width: 2, color: which.startsWith("box") ? FIELD_RING : RING } : { width: 1, color: POINTED }, what = `${name}: its ${kind === "ring" ? "ring by Tab" : "inner line when pointed at"}`;
   await nap(350);
   const r = await inPage<Line>(l, String.raw`const e = by('${which}'), g = css(e), b = e.getBoundingClientRect(), lines = [];
     if (g.outlineStyle !== 'none') lines.push({ how: 'outline ' + g.outlineStyle + ' offset ' + g.outlineOffset, width: parseFloat(g.outlineWidth), color: g.outlineColor, inside: g.outlineStyle === 'solid' && parseFloat(g.outlineOffset) + parseFloat(g.outlineWidth) <= .01 });
@@ -219,7 +219,18 @@ async function lineFaults(l: Lead, which: string, name: string, kind: "ring" | "
   const x0 = Math.max(0, r.box.left - 3), y0 = Math.max(0, r.box.top - 3), x1 = Math.min(r.view.w, r.box.right + 3), y1 = Math.min(r.view.h, r.box.bottom + 3);
   if (x1 - x0 < 8 || y1 - y0 < 8) return [`${what}: the control is not in the window ${q(r.box)}`];
   const clip = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, color = await painted(l, clip), goal = rgb(want.color);
-  const is = (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1 && color(x - x0, y - y0).every((c, i) => Math.abs(c - goal[i]!) <= 12);
+  // T266's navy outline can match pixels inside the letters. Recolour just the
+  // focused outline to identify its footprint, even over identically coloured text.
+  // On the control itself and at once: a plant's own ring is recoloured too, and a button of the kit changes its colours over time.
+  let probe: Awaited<ReturnType<typeof painted>> | undefined;
+  if (kind === "ring" && hit?.how.startsWith("outline")) {
+    const style = await at(l, which).evaluate((e: any) => { const had = e.getAttribute("style"); e.style.setProperty("transition", "none", "important"); e.style.setProperty("outline-color", "#ff00ff", "important"); return had as string | null; });
+    probe = await painted(l, clip);
+    await at(l, which).evaluate((e: any, had) => { if (had === null) e.removeAttribute("style"); else e.setAttribute("style", had); }, style);
+  }
+  const is = (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1 &&
+    color(x - x0, y - y0).every((c, i) => Math.abs(c - goal[i]!) <= 12) &&
+    (!probe || probe(x - x0, y - y0)[0]! > goal[0]! + 12);
   const side = (label: string, from: number, to: number, place: (along: number, deep: number) => [number, number]) => {
     let all = 0, gone = 0, out = 0;
     for (let a = from + 8; a < to - 7; a += 4) { all++; if (![-1, 0, 1, 2, 3].some(d => is(...place(a, d)))) gone++; if (is(...place(a, -2)) || is(...place(a, -3))) out++; }
@@ -234,7 +245,8 @@ async function lineFaults(l: Lead, which: string, name: string, kind: "ring" | "
   if (kind === "ring") { // the same piece without the ring: dark pixels where the ring lay are letters under it
     await l.page.evaluate("document.activeElement?.blur()");
     await nap(350);
-    const bare = await painted(l, clip);
+    // Click link is a box of several lines: the browser's own grip in its corner is no letter.
+    const bare = await painted(l, clip, "[data-t292] { resize: none !important }");
     for (let y = 0; y < clip.height; y++) for (let x = 0; x < clip.width; x++) if (is(x + x0, y + y0) && light(bare(x, y)) < 140) letters++;
     await at(l, which).evaluate((e: any) => e.focus({ preventScroll: true }));
   }

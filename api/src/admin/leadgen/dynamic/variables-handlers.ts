@@ -73,10 +73,11 @@ function answerVariables(
       if (id === current?.id && !wholeStandaloneSection && !precedingParts.has(partRef(node))) continue;
       const { spec: answer, rule: field } = fields[0]!;
       if (!key || answers.has(key) || !field) continue;
-      // A multi-field question still has one variable. Its label names the
-      // question as a whole, even when the rules picker names individual bounds.
+      // For paired names the question's own key resolves to the first name.
       let label = field.label;
-      if (answer.field !== node.internal_field) {
+      if (node.type === "NameFieldsGroup" && !node.internal_field && fields.length === 2) {
+        label = "First name";
+      } else if (answer.field !== node.internal_field) {
         const ownLabel = node.props?.label;
         label = (typeof ownLabel === "string" && ownLabel.trim()) || section_name;
       }

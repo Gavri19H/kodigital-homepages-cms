@@ -1,14 +1,16 @@
 // T211.1. Each case opens its own screen. All rules for one opening run together.
+import { firstStep } from "./helpers/t127-progress-step";
+import { openPlace } from "./helpers/quote-tabs";
 import { describe } from "vitest";
 import type { Tab as Page } from "./helpers/t39-stage";
 import { breakIt, judge, labels, twice, type Region } from "./helpers/cms-design";
-import { button, cellOf, frame, mark as markCell, openStart, showGrid, there, visible } from "./helpers/dyn-t142-page";
+import { button, cellOf, frame, keep, shoot, type World, mark as markCell, openStart, showGrid, there, visible } from "./helpers/dyn-t142-page";
 import {
   FAILED, NONE, SERVER_WORDS, WAIT, WIDTHS, added, answers, boxLook, boxText, close, differs, focusLook, lineLook, mark,
   onlyTheListScrolls, openPlan, openWindow, pictured, planted, pressPlus, read, rowsWhole, search, seen, styled, walk,
   where, windowLook, type Checks, type Gate, type Win
 } from "./dyn-t225-page";
-import { DEVICE, EVENT, addField, checkChip, chips, field, open, pick, prepare, press, reload, reopen, save, searched, sendCalcs, trial, variable } from "./dyn-t211-page";
+import { DEVICE, EVENT, addField, checkChip, chips, field, open, pick, plus, prepare, press, reload, reopen, save, searched, sendCalcs, trial, variable } from "./dyn-t211-page";
 
 const WINDOW = "[data-t225-window]", CELL = "[data-t142-cell]", BOX = "[data-t225-box]";
 const tabs: Region = { root: ".lg-qtabs", tabs: ["Screens", "Look", "Logic", "Data", "Launch"], tabsAt: ".lg-qgroups > [role=tab]" };
@@ -173,8 +175,34 @@ async function unanswered(p: Page, c: Checks, gate: Gate, pressButton: () => Pro
 }
 
 for (const width of WIDTHS) describe(width + "px", () => {
+  // dyn-t211-page also drives the separate names suite. Keep this route local.
+  async function stepVariable(w: World) {
+    await sendCalcs(w);
+    await reload(w.p);
+    const p = w.p;
+    async function used(key: string) {
+      const issue = await shoot(p, key);
+      if (issue) keep("USED-" + key + "-" + width + ".md", issue);
+    }
+    await openPlace(p, "themes");
+    await there("Themes", visible(p, '.lg-qpanel[data-panel="themes"]'));
+    await frame(p);
+    await used("themes");
+    await visible(p, '.lg-qrow .lg-qtab[data-tab="templates"]').click();
+    const root = visible(p, '.lg-qpanel[data-panel="templates"]');
+    await (await there("Progress", visible(root, '[data-tplbox-pick="progress"]'))).click();
+    await visible(root, "select[data-progress-list]").filter({
+      has: p.locator("option", { hasText: /^Named steps$/ }),
+    }).selectOption({label:"Named steps"});
+    const { step } = await firstStep(p);
+    const add = await there("+ Variable under Name", plus(step));
+    await add.scrollIntoViewIfNeeded();
+    await frame(p);
+    await used("steps-progress");
+    return add;
+  }
   for (const place of ["PLAN", "STEPS"] as const) trial(width, "T211.1 row 1 " + place + " window, scroll, search", async (w, c) => {
-    const { p } = w, list = await open(await prepare(w, place, c));
+    const { p } = w, list = await open(place === "STEPS" ? await stepVariable(w) : await prepare(w, place, c));
     await mark(p);
     c.all([...look(list), ...rowsWhole(list), ...boxLook(list, false), ...focusLook(list, "box")]);
     c.is("spoken title", await p.getByRole("dialog", { name: title, exact: true }).count(), 1);

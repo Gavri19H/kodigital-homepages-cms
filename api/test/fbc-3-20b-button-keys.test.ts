@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { Script } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -58,7 +59,7 @@ function open(node: LeadgenComponentNode, section: Section | Promise<Section>) {
     },
     typeLabel: (type: string) => type === "LoadingSteps" ? "Loading steps" : "Visual",
   });
-  Object.assign(inspector, { studio: { state: () => ({ content }), selected: () => node } });
+  Object.assign(inspector, { studio: { ...studioEvents, state: () => ({ content }), selected: () => node } });
   const write = vi.fn<(record: Section, paths: string[]) => void>();
   inspector.records("section", { label: "Section", read: () => section, write });
   inspector.select(node);

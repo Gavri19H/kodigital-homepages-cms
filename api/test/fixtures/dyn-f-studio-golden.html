@@ -2888,6 +2888,7 @@ if (!document.getElementById('toast-animations')) {
     for (var i = path.length - 1; i >= 0; i--) {
       var to = near(path[i]);
       if (to) { to.focus(); return; }
+      if (path[i].el.lgSaveRunning) { return; }
     }
   }
   function check(win, quiet) {

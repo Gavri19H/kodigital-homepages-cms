@@ -74,9 +74,18 @@ describe.each([390, 1280] as const)("%ipx", width => {
   }, LONG);
 
   it("T344.1 line 3 pressed twice at once stores it once", async () => {
-    const before = await lose(); await refuse(); const from = w!.sent.length;
+    const before = await lose(); await refuse(); const from = w!.sent.length, answered = w!.two.asked.length;
     expect(await save(w!.page, SAVED, 2), "Save pressed twice").toBe("");
-    expect(w!.sent.slice(from).length, "requests of the two presses").toBe(1);
+    // T327.1: the lost Save advanced the revision. Only the identical retry
+    // with the fresh tag can write the corrected price.
+    const sent = w!.sent.slice(from), replies = w!.two.asked.slice(answered);
+    expect(replies.filter(r => r.status === 200).length, "successful writes of the two presses").toBe(1);
+    expect(replies.map(r => r.status), "revision check then one Save").toEqual([412, 200]);
+    expect(sent.map(r => r.how)).toEqual(["passed", "passed"]);
+    expect(sent[0]!.match).toBe(w!.sent[from - 1]!.match);
+    expect(sent[1]!.match).toBeTruthy();
+    expect(sent[1]!.match).not.toBe(sent[0]!.match);
+    expect(sent[1]!.body).toBe(sent[0]!.body);
     expect(storedWrong(await w!.two.stored(), price(before, 1899)), "stored").toEqual([]);
   }, LONG);
 

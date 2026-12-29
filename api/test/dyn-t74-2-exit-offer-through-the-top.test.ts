@@ -1,3 +1,4 @@
+import { revealSetting } from "./helpers/dyn-look-style-fields";
 // T74.2: leaving through the top opens one exit offer; its claim lowers the price and the lower price stays. From the page
 // tasks/T74-tester.md alone, in the real page with a real mouse, at 390 and 1280. Every branch is a visit of its own.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -24,8 +25,11 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.2 Leave through the top, at %i", 
     // Edit this pop-up › Exit offer › Decline as Text link, by hand.
     const op = await shop.editor(width);
     await op.open(popup.ref, quote.ref);
-    await op.layer(/Exit offer/); await op.tab("Style").catch(() => {});
-    if (!await op.control("Decline").count()) await op.tab("Content");
+    await op.layer(/Exit offer/);
+    const offer = op.page.locator('[data-insp-entry="part-exit-offer"]:visible');
+    await offer.locator('[data-insp-tab-btn="Style"]').click();
+    // T115 folds secondary Style settings, including Decline as.
+    await revealSetting(offer.locator('[data-insp-control="part-exit-offer/style/decline-as"]'));
     await op.choose("Decline", "Text link");
     await picture(op.page, "2-exit-offer-editor");
     expect(await op.save(), "SET-UP: the pop-up is saved").toBe(200);

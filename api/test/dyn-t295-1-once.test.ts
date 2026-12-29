@@ -6,6 +6,8 @@ import { inRow, inWindow, nameBox, picture, settle, until, withEvidence, world, 
 import { newButton, rest, tell } from "./helpers/dyn-t257";
 import { LINE } from "./helpers/dyn-t268";
 import { middle, sideways } from "./helpers/dyn-t285";
+import { namesFor } from "./helpers/offer-rules-variant";
+import { hintFaults, HINTS } from "./helpers/dyn-t305";
 import { NAMES, nameFaults, open, outside, plantAll, read, top, type State } from "./helpers/dyn-t290";
 import { BASIC, REDIRECT, SETTINGS, TOOLS, above, aboveFaults, colourOf, linkOf, linkStates, markHead, picks, plantOwn, rules, windowLacks } from "./helpers/dyn-t295";
 
@@ -19,7 +21,7 @@ async function trial(name: string, width: number, state: State, run: (h: Here) =
 }
 
 const strip = (state: State, width: number) => trial(`row-1-${state}`, width, state, async ({ p }) => {
-  const a = await above(p), t = await read(p, state === "offer-rules" ? [...NAMES, "Rules"] : NAMES), wrong = aboveFaults(a);
+  const a = await above(p), t = await read(p, namesFor(state)), wrong = aboveFaults(a);
   tell(`T295 | above | ${state} | ${width} | HEAD ${a.head} Quote ${a.quote}`);
   // from Quote on every step is as before: the names 3 above, the next 9 lower, Quote to Rules 263
   wrong.push(...nameFaults(t)); wrong.push(...await sideways0(p));
@@ -54,7 +56,17 @@ const once = (width: number) => trial("row-2", width, "offer-rules", async h => 
 });
 
 const blue = (state: State, width: number) => trial(`links-${state}`, width, state, async ({ p }) => {
-  await read(p, NAMES); return [...await linkStates(p, SETTINGS), ...await linkStates(p, TOOLS)];
+  const wrong = [];
+  if (state === "offer-rules-none") {
+    wrong.push(...await hintFaults(p, HINTS.one));
+    await p.locator("#lg-frr-funnel").selectOption({ label: "Fresh start" });
+    await p.locator("#lg-frr-variant").selectOption({ label: "A" });
+    await read(p, NAMES);
+    await linkOf(p, SETTINGS).waitFor();
+    await linkOf(p, TOOLS).waitFor();
+  }
+  await read(p, NAMES);
+  return [...wrong, ...await linkStates(p, SETTINGS), ...await linkStates(p, TOOLS)];
 });
 
 const ownPage = (width: number) => trial("own-page", width, "offer-rules", async h => {

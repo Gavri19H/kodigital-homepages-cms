@@ -31,7 +31,8 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`T267.1 at ${width}px`, 
     await inWorld(width, async (w, h) => {
       const asked = questions(h.p); await h.type("Here"); await w.there();
       const got = await h.press(PRESS.a), before = await look(h.p); c.note(`${got.says}; ${told(before)}`);
-      c.is("Save on top: sent", got.sent, ["offer 200", "version 412"]); c.is("Save on top: LINE, Here, QUESTION", [before.count, await h.kept(), asked.length], [1, "Here", 0]);
+      // T327.1 retries the unchanged offer once after There's version moved its revision.
+      c.is("Save on top: sent", got.sent, ["offer 412", "offer 200", "version 412"]); c.is("Save on top: LINE, Here, QUESTION", [before.count, await h.kept(), asked.length], [1, "Here", 0]);
       const left = await reloadStay(h.p, asked); c.note(`reload: ${N(left)}`);
       c.is("QUESTION", left.asked, ["beforeunload"]); c.is("the page has gone", left.gone, false);
       c.is("after STAY: Here, LINE", [await h.kept(), (await look(h.p)).count], ["Here", 1]);

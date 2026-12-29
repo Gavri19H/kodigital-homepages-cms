@@ -23,6 +23,6 @@ ${fold}>summary:hover{box-shadow:none}
 ${fold}${inRow}{border-top:0}
 ${fold}${inRow}>summary{padding:0;line-height:16px}
 ${fold}.lg-el-fold>div{padding:2px 0}
-${fold}:not(.lg-el-fold,${inRow})[open]>summary+*{margin-top:2px}
+${fold}:not(.lg-el-fold,${inRow})[open]>:is(summary+*,[data-first-setting]){margin-top:2px}
 ${fold}:is([data-after-setting],:not(.lg-insp-group,.lg-el-fold,[data-insp-developer],${inRow},:first-child,summary+*,details:not([open])+*)){margin-top:6px}
 `;

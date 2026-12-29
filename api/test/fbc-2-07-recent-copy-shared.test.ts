@@ -68,7 +68,9 @@ function mount(current: Section, options: { quoteId?: number; storage?: Storage 
   const document = miniDocument(`<html><body><div id="lg-section-editor"></div><script type="application/json" id="lg-section-data">${data}</script></body></html>`);
   const get = (selector: string) => document.querySelector(selector)!;
   const editor = get("#lg-section-editor");
-  for (const selector of ['[data-studio-module="add-part"]', '[data-studio-module="library-box"]', "[data-studio-library]",
+  // T230 initializes both Maps notices when the inspector boots.
+  for (const selector of ["[data-studio-maps-banner]", "[data-studio-maps-job-risk-banner]",
+    '[data-studio-module="add-part"]', '[data-studio-module="library-box"]', "[data-studio-library]",
     "[data-studio-canvas]", "#lg-component-seeds", "#lg-studio-meta"]) editor.appendChild(rendered.querySelector(selector)!);
   expect(document.querySelector("[data-canvas-hidden]")).toBeNull();
 

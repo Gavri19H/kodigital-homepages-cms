@@ -698,10 +698,19 @@ async function unansweredRead(v: Visit) {
   const elapsed = performance.now()-started;
   check(elapsed<=17000 && await choice.isVisible() && await choice.isEnabled(),
     "Extra available within 17 seconds of the held read",{elapsed,board:await seen(p)});
+  // The first GET deliberately remains outstanding, so networkidle cannot
+  // identify the second save's in-place board replacement (refreshBoard).
+  const refreshed = p.waitForResponse(response => {
+    const url = new URL(response.url());
+    return v.puts[1]?.status === 200 && response.request().method() === "GET" &&
+      !response.request().isNavigationRequest() && url.origin === editor.origin && url.pathname === editor.pathname;
+  }, { timeout: 8000 });
   await choice.click();
   await waitFor(v,()=>!!v.puts[1]?.delivered,"Extra saved before releasing the old read");
-  // Give the second save's own refresh a chance to finish first.
-  await p.waitForLoadState("networkidle",{timeout:1500}).catch(()=>{});
+  const fresh = await refreshed;
+  same(fresh.status(),200,"second board read succeeded");
+  await fresh.finished();
+  await visible(col(p,"East"),"[data-sec-chip]").first().waitFor({timeout:8000});
   await settle(p);
   const expected = [...eastExtra,[]];
   const verify = async () => {

@@ -1,9 +1,10 @@
+import { measureVariant as measure } from "./offer-rules-variant";
 // T295: an auction's Offer rules without the second place for a rule, and the blue of its links. Own pieces only; the world, the three views and the
 // design rules come from ./dyn-t290.
 import type { Finding } from "./cms-design";
 import { WINDOW, settle, until, type Here, type Page } from "./dyn-t249";
 import { note, tell } from "./dyn-t257";
-import { NAMES, SETTINGS, TOOLS, measure, read, top, type State } from "./dyn-t290";
+import { NAMES, SETTINGS, TOOLS, read, top, type State } from "./dyn-t290";
 
 const N = JSON.stringify, BLUE = "rgb(42, 93, 147)", NAVY = "rgb(27, 58, 92)", WHITE = "rgb(255, 255, 255)";
 const DRAWN = `const clean = t => (t || "").replace(/\\s+/g, " ").trim(), drawn = e => { const r = e.getBoundingClientRect(); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1; };
@@ -38,8 +39,11 @@ export function aboveFaults(a: Above): string[] {
 }
 
 /* ---------- the window ---------- */
-export const BASIC = ["Rule name", "Rule type", "Priority (1 = highest)", "Status", "Match", "Conditions"], REDIRECT = ["When to redirect", "Redirect to offer", "Redirect %"];
+export const BASIC = ["Rule name", "Rule type", "Priority", "Lowest first", "Status", "Match all", "Match any", "Conditions"], REDIRECT = ["When to redirect", "Redirect to offer", "Redirect %"];
 export async function windowLacks(p: Page, names: string[]): Promise<string[]> {
+  // T289 moves Status into More, and puts the Priority hint under the input.
+  const more = p.locator("#lg-frr-modal [data-lg-frr-more]:not([open]) > summary");
+  if (await more.isVisible()) await more.click();
   const words = await p.evaluate(`(() => { ${DRAWN} return [...document.querySelectorAll(${N(WINDOW + " *")})].filter(e => drawn(e) && !e.matches("option")).map(own).filter(Boolean); })()`) as string[];
   return names.filter(n => !words.includes(n)).map(n => `the window has no ${n}; it says ${N(words.slice(0, 40))}`);
 }

@@ -76,7 +76,7 @@ it("leaves the saved rule byte-identical on untouched Save and PATCHes only the 
   const fetcher=vi.fn((url:string,init:RequestInit)=>admin.request(url,init,env(db)));
   const location={href:"http://localhost/admin",replace:vi.fn()};
   const src=doc.querySelectorAll("script").find(s=>s.textContent.includes("getElementById('p16-rule')"))!;
-  runInNewContext(src.textContent,{window:{location},document:doc,fetch:fetcher,URL,URLSearchParams});
+  runInNewContext(src.textContent,{window:{location,addEventListener:vi.fn()},document:doc,fetch:fetcher,URL,URLSearchParams});
   const row=()=>db.prepare("SELECT * FROM leadgen_funnel_rules WHERE id=6").get() as Record<string,unknown>;
   const before=row();
   const sentence = doc.getElementById("p16-sentence")!;

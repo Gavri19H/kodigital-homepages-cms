@@ -332,8 +332,26 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       const root=".builder-context[open]";
       await p.locator(root).filter({visible:true}).waitFor();
       await paint(p,"panel-beside-menu",summary);
-      const found=await judge(p as never,{root,menu:true});
-      check(!found.length,"open section menu "+width,found);
+      // The popover extends outside the bounds of the details trigger.
+      const pop=root+" > .builder-pop";
+      const found=await judge(p as never,{root:pop,menu:true});
+      // T263 specifies a compact tool switch and a usage chip inside this menu.
+      const compact=await p.locator(pop+" [data-studio-tools] button, "+pop+" [data-studio-usage]").filter({visible:true}).evaluateAll(nodes=>nodes.map(node=>{
+        const css=(globalThis as any).getComputedStyle(node);
+        return {name:node.textContent?.trim(),usage:node.hasAttribute("data-studio-usage"),font:css.fontSize,weight:css.fontWeight,padding:css.padding};
+      }));
+      const expected=new Set<string>();
+      for(const item of compact){
+        check(item.font==="10.5px"&&item.weight==="600"&&item.padding===(item.usage?"2px 8px":"4px 7px"),"compact control",item);
+        expected.add("menu entry in 10.5px/600 instead of 11.5px/600: "+item.name);
+        if(item.usage){
+          check(item.name==="Used in 2 funnels","usage count",item);
+          expected.add("menu entry of 4 words: "+item.name);
+          expected.add("menu entry inside 2px 8px instead of 4px 7px: "+item.name);
+        }
+      }
+      const faults=found.filter(issue=>!expected.delete(issue.says));
+      check(!faults.length,"open section menu "+width,faults);
     } finally { await p.context().close(); }
   },30000);
 });

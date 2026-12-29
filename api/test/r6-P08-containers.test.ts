@@ -1,4 +1,5 @@
 // The saved WF P2 scratch gift and Walk 41 stack, retaining their children and other settings through editor saves.
+import { studioEvents } from "./helpers/mini-dom";
 import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { buildSync } from "esbuild";
@@ -70,7 +71,7 @@ function open(entry: string, node: Node, preview?: ReturnType<typeof miniDocumen
   }
   const api: Api = script.runInNewContext({ document, window: {}, selectedNode: () => node,
     fetch: async () => ({ ok: true, json: async () => ({}) }), URL, URLSearchParams, Event });
-  if (preview) Object.assign(api, { studio: { state: () => ({ content: { components: [node] } }) } });
+  if (preview) Object.assign(api, { studio: { ...studioEvents, state: () => ({ content: { components: [node] } }) } });
   const original = JSON.stringify(node);
   api.select(node);
   const panel = document.querySelector('[data-insp-entry="' + entry + '"]')!;

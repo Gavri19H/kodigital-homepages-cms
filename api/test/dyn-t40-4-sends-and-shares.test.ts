@@ -66,8 +66,8 @@ describe("T40.4", () => {
   const KEYS = ["visitor00", "visitor01", "visitor02"];
   it("row 5: A and B at 50 each are stored; the help explains percentages and the same offer", async () => {
     await openShares(); for (const n of ["A", "B"]) { const box = page.locator("#l8-product-offer"); const at = await box.locator("option").allInnerTexts(); await box.selectOption({ index: at.findIndex((x) => x.trim().startsWith(n)) }); await page.locator("#l8-add").click(); await page.waitForTimeout(500); }
-    await setShares({ A: "50", B: "50" }); await openShares(); const words = await reads(page, /percentage|same offer/i), now = await shares().evaluateAll((e) => e.map((x: any) => x.value)); say("4.5", { words, now });
-    expect(now).toEqual(["50", "50"]); expect(words.join(" ")).toMatch(/percentage/i); expect(words.join(" ")).toMatch(/keeps? getting the same offer/i);
+    await setShares({ A: "50", B: "50" }); await openShares(); const words = await reads(page, /Share %|same offer/i), now = await shares().evaluateAll((e) => e.map((x: any) => x.value)); say("4.5", { words, now });
+    expect(now).toEqual(["50", "50"]); expect(words.join(" ")).toMatch(/Share % splits the visitors\./); expect(words.join(" ")).toMatch(/Each keeps the same offer until the shares change\./);
   }, T);
   it("row 6: at 50/50 visitor00 and 02 get the smaller offer ID, 01 the larger, also in reverse after a reload", async () => {
     const want = { visitor00: s.small, visitor01: s.large, visitor02: s.small }, one = await tryAll(KEYS), two = await tryAll([...KEYS].reverse()); say("4.6", { small: s.small, one, two }); expect(one).toEqual(want); expect(two).toEqual(want);

@@ -22,7 +22,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (lost) {
         // The bar is drawn from the list a moment later; a row without one keeps the list itself.
         const next = pick.nextElementSibling, bar = next?.hasAttribute("data-choice-bar") ? next : null;
-        const target = bar ? bar.querySelector('[aria-pressed="true"],[aria-checked="true"]') : left < 4 ? pick : null;
+        const target = typeof pick === "function" ? pick()
+          : bar ? bar.querySelector('[aria-pressed="true"],[aria-checked="true"]') : left < 4 ? pick : null;
         if (target) {
           target.focus({ preventScroll: true });
           if (doc.activeElement === target) return;
@@ -307,6 +308,25 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const field = panel.querySelector('[data-insp-control="' + id + '"]');
       return field?.heightWidget || field;
     };
+    const pixels = (suffix: string) => original(entry + "/style/" + suffix)?.querySelector('input[type="number"]')?.value;
+    // An older exact value can be outside the look's keys.
+    const exactHeight = () => pixels("exact-card-height") || pixels("minimum-answer-height") || pixels("exact-box-height")
+      || data.values["size.height"] != null || data.values["size.min_height"] != null;
+    if (entry === "part-highlight" && data.role === "big_number") {
+      const size = original(entry + "/style/number-size");
+      const row = keys.get("text.size");
+      if (size && row) {
+        row.partSync = () => {
+          const typed = pixels("exact-number-size");
+          const selected = size.querySelector('[data-insp-option][aria-pressed=true]');
+          if (!typed || !selected) return;
+          const cfg = size.querySelector('[data-insp-widget-slot="r6-p05"]')?.p05?.ctx.config;
+          if (cfg?.exact.px[cfg.choices[selected.dataset.inspOption]] !== Number(typed))
+            selected.setAttribute("aria-pressed", "false");
+        };
+        row.partSync();
+      }
+    }
     const single = new Set<any>(); // older fields that stand behind the one control of a Text
     function attachShortcut(field: any, exact: any) {
       if (single.has(field)) return;
@@ -736,8 +756,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (event.target.tagName !== "INPUT" || !event.target.value || !sized || !heightSlot.m04Stands) return;
         if (heightSlot.m04Shown) { heightSlot.setPicturePixels(undefined); data.join?.(); }
         else if (heightSlot.m04Value !== undefined) return;
-        data.takeHeight?.("size.min_height");
-        data.join?.();
+        // Nothing taken away: the typed height is a step of its own.
+        if (data.takeHeight?.("size.min_height")) data.join?.();
       }, true);
     }
     for (const map of data.controls || []) {
@@ -802,8 +822,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             for (const chip of Array.from<any>(bar.children)) chip.partSync?.();
           });
         }
+        const plain = data.partType === "IconCardAnswerGrid" ? "Icon cards" : "Buttons";
         for (const option of field.querySelectorAll("button[data-insp-option]")) {
           const label = option.dataset.inspOption;
+          const plainChoice = map.id === "part-choice/style/look" && (label === "Buttons" || label === "Icon cards");
           if (Array.from<any>(bar.children).some(b => b.dataset.lookChip === label)) continue;
           const extra = doc.createElement("button");
           extra.type = "button";
@@ -816,13 +838,29 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             }
             const desktop = preset.dataset.lookEditing?.includes("@desktop");
             extra.hidden = !!desktop;
-            extra.setAttribute("aria-pressed", String(!desktop && !preset.querySelector("[data-here-dot],[data-look-chip][aria-pressed=true]") &&
+            // With the look cleared, the part type decides the plain choice. The
+            // hidden widget can still show the old look until the plan returns.
+            if (plainChoice) {
+              extra.setAttribute("aria-pressed", String(label === plain && !desktop &&
+                !preset.querySelector("[data-look-chip][aria-pressed=true]") && preset.querySelector("[data-look-reset]")?.hidden));
+              return;
+            }
+            extra.setAttribute("aria-pressed", String(!desktop && !(height && label === "Auto" && exactHeight()) && !preset.querySelector("[data-here-dot],[data-look-chip][aria-pressed=true]") &&
               !map.keys.some((k: string) => data.values[k] !== undefined) && option.getAttribute("aria-pressed") === "true"));
           };
           refresh();
           preset.querySelector("[data-look-desktop]")?.addEventListener("click", refresh);
           extra.partSync = refresh;
           extra.addEventListener("click", () => {
+            if (plainChoice) {
+              const reset = preset.querySelector("[data-look-reset]");
+              const pick = () => {
+                if (label !== plain) option.click();
+                if (reset && !reset.hidden) reset.click();
+              };
+              if (data.oneStep) data.oneStep(pick); else pick();
+              return;
+            }
             // The visible preset owns the minimum and its companion padding.
             // Clearing just the hidden widget would leave those values in the draft.
             const own: any = label === "Auto" && field.querySelector('[data-insp-widget-slot="r6-m04"]');
@@ -923,6 +961,20 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const row of moved) {
       const chips = row.querySelector('[data-look-control="chips"]');
       if (chips) chips.setAttribute("aria-label", row.querySelector("[data-part-caption]")?.textContent || "Choose");
+      const key = row.dataset.lookKey;
+      if (panel.isAnswerHeight?.(data.role, key)) {
+        const picked = () => {
+          const fields = Array.from<any>(row.querySelectorAll("button, select, input"))
+            .filter(el => !el.disabled && !el.matches("[data-look-reset],[data-look-desktop]") && el.getClientRects().length);
+          return fields.find(el => el.getAttribute("aria-pressed") === "true") || fields[0];
+        };
+        row.addEventListener("click", (event: any) => {
+          if (!event.target.closest("button") || !row.contains(doc.activeElement)) return;
+          press = { key, at: Date.now(), row };
+          keepFocus(key, row, picked);
+        }, true);
+        keepFocus(key, row, picked);
+      }
       row.onpointerdown = host.parentElement.onpointerdown;
       row.onkeydown = host.onkeydown;
     }

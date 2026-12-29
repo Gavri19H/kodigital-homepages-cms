@@ -751,6 +751,22 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       await both(code === "future" ? "server-refused" : "conflict-code");
     }, WAIT);
 
+  // T278 requires the operator to copy the draft and reload after a stale Save.
+  async function retryMay(route: "" | "special") {
+    await offerName(page).fill("May");
+    const stale = await submit("older window");
+    check([stale.status, JSON.parse(stale.body).name], [412, "May"], "older window");
+    await outcome(page, CONFLICT, true, "older window");
+    const draft = await offerName(page).inputValue();
+    check(draft, "May", "retained name");
+    const newer = route ? "Shop" : "Spring";
+    storedValues(await stored(), "refused May", false, route, newer);
+    await editor.reload();
+    check(await offerName(page).inputValue(), newer, "fresh revision");
+    if (route) await readRoute(plans(page).first(), "Special add-on", "fresh revision", true);
+    await offerName(page).fill(draft);
+  }
+
   for (const same of [true, false]) it("T168.2 row 1 Design offer-plans and offer-plan-more second window, " +
     (same ? "Spring then May " : "Special add-on then May ") + width, async () => {
     await open();
@@ -773,11 +789,10 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       storedValues(await stored(), "second window", false, route, same ? "Spring" : "Shop");
     } finally { await other.close(); }
 
-    // Offers are unversioned. The older editor can save May, but cannot clear a stored route.
     if (!same) await readRoute(a, "None", "before May", false);
-    await offerName(page).fill("May");
+    await retryMay(route);
     const last = await submit("May");
-    check(last.status, 200, "older window");
+    check(last.status, 200, "fresh revision");
     await outcome(page, SAVED, false, "May");
     check((await text(page)).includes(CONFLICT), false, "May saved without conflict");
     check(await offerName(page).inputValue(), "May", "older window name");
@@ -815,9 +830,9 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
         storedValues(await stored(), "second window", false, "special");
       } finally { await other.close(); }
 
-      writes.length = 0;
       await readRoute(a, "None", "before May", false);
-      await offerName(page).fill("May");
+      await retryMay("special");
+      writes.length = 0;
       next = async () => null; // The real handler runs before the shop truncates the reply.
       const lost = await submit("lost");
       check([lost.status, JSON.parse(lost.body).name], [200, "May"], "lost May request");

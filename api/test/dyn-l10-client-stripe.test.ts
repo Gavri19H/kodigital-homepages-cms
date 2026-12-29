@@ -68,8 +68,8 @@ class PayNode extends MiniNode {
     return ancestor?.nodeType === 9;
   }
   append(...children: MiniNode[]) { for (const child of children) this.appendChild(child); }
-  replaceChildren(...children: MiniNode[]) { this.textContent = ""; this.append(...children); }
-  remove() { this.parentNode?.removeChild(this); }
+  override replaceChildren(...children: MiniNode[]) { this.textContent = ""; this.append(...children); }
+  override remove() { this.parentNode?.removeChild(this); }
 }
 
 type Outcome = "paid" | "declined" | "bank" | "lost";

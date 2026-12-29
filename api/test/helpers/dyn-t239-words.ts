@@ -89,9 +89,9 @@ export function placeFaults(part:string,seen:string[],buttons:string[],all:Map<s
 }
 
 export const required:Record<string,Record<string,string[]>>={
-  "part-button":{Content:["Can be tapped","With valid answers"],Style:["Fits the text","Design default","Stuck after scrolling"]},
+  "part-button":{Content:["Can be tapped","Answers are valid"],Style:["Fits the text","Design default","Stuck after scrolling"]},
   "part-address":{Style:["Street first"],Animation:["Fade","One by one"]},
-  Section:{Timing:["Can be tapped","With valid answers"]},
+  Section:{Timing:["Can be tapped","Answers are valid"]},
 };
 const old=new Set(["Design default (up to 320 px when unpinned)","Stuck to the bottom after the first part scrolls away",
   "Bottom, after the first part scrolls away","When the answers on this screen are valid","Street, then city · state · ZIP",
@@ -149,7 +149,7 @@ export function nameFaults(part:string,all:Map<string,Words>){
       }
     }
     for(const name of required[part]?.[tab]??[]){
-      const key=["Can be tapped","With valid answers"].includes(name)?"/can-be-tapped":name==="Street first"?"/layout-of-the-boxes":part==="part-address"?"/when-the-lookup-fills-the-boxes":
+      const key=["Can be tapped","Answers are valid"].includes(name)?"/can-be-tapped":name==="Street first"?"/layout-of-the-boxes":part==="part-address"?"/when-the-lookup-fills-the-boxes":
         name==="Stuck after scrolling"?"/position":"/width";
       const here=words.filter(x=>x.place.endsWith(key));
       const matches=here.filter(x=>x.word===name);

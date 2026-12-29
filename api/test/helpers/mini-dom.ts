@@ -192,6 +192,49 @@ export class MiniNode {
     this.#children.push(child);
     return child;
   }
+  replaceChildren(...children: (MiniNode | string)[]): void {
+    this.textContent = "";
+    for (const child of children) {
+      if (typeof child === "string") {
+        const text = new MiniNode("#text", 3, this.ownerDocument);
+        text.text = child;
+        this.appendChild(text);
+      } else this.appendChild(child);
+    }
+  }
+  remove(): void {
+    this.parentNode?.removeChild(this);
+  }
+  insertBefore(child: MiniNode, before: MiniNode | null): MiniNode {
+    if (!before) return this.appendChild(child);
+    if (child === before) return child;
+    if (before.parentNode !== this) throw new Error("Reference is not a child");
+    child.remove();
+    child.parentNode = this;
+    this.#children.splice(this.#children.indexOf(before), 0, child);
+    return child;
+  }
+  replaceWith(node: MiniNode): void {
+    if (!this.parentNode || this === node) return;
+    this.parentNode.insertBefore(node, this);
+    this.remove();
+  }
+  toggleAttribute(name: string, force = !this.hasAttribute(name)): boolean {
+    if (force) this.setAttribute(name, "");
+    else this.removeAttribute(name);
+    return force;
+  }
+  returnValue = "";
+  showModal(): void {
+    this.setAttribute("open", "");
+    this.querySelector("button")?.focus();
+  }
+  close(value = ""): void {
+    if (!this.hasAttribute("open")) return;
+    this.returnValue = value;
+    this.removeAttribute("open");
+    this.fire("close");
+  }
   removeChild(child: MiniNode): MiniNode {
     this.#children = this.#children.filter((c) => c !== child);
     child.parentNode = null;
@@ -301,6 +344,16 @@ export class MiniNode {
     }
     return null;
   }
+  contains(node: MiniNode | null): boolean {
+    for (let current = node; current; current = current.parentNode) {
+      if (current === this) return true;
+    }
+    return false;
+  }
+
+  matches(selector: string): boolean {
+    return matches(this, parseSelector(selector).chains, this);
+  }
   closest(selector: string): MiniNode | null {
     const { chains } = parseSelector(selector);
     let n: MiniNode | null = this;
@@ -393,6 +446,13 @@ export class MiniNode {
     lastFocused.set(top, this);
     this.focused = true;
   }
+  blur(): void {
+    const top = this.#top;
+    if (lastFocused.get(top) !== this) return;
+    lastFocused.delete(top);
+    this.focused = false;
+    this.fire("blur");
+  }
   scrollIntoView(): void {
     this.scrolled = true;
   }
@@ -465,10 +525,6 @@ const parentMethods = {
   },
   after(this: MiniNode, child: MiniNode): void {
     parentMethods.insertAdjacentElement.call(this, "afterend", child);
-  },
-  replaceChildren(this: MiniNode, ...children: MiniNode[]): void {
-    this.textContent = "";
-    for (const child of children) this.appendChild(child);
   },
   replaceChild(this: MiniNode, newChild: MiniNode, oldChild: MiniNode): MiniNode {
     if (oldChild.parentNode !== this) {
@@ -783,6 +839,11 @@ export interface MiniDocument {
 export function miniDocument(html: string): MiniDocument {
   const doc = {} as MiniDocument;
   const root = parseHtml(html, doc);
+  Object.defineProperty(doc, "activeElement", {
+    configurable: true,
+    get: () => lastFocused.get(root) ?? doc.body ?? doc.documentElement,
+    set(value: MiniNode) { lastFocused.set(root, value); },
+  });
   return Object.assign(doc, {
     defaultView: {
       getComputedStyle: element => Object.assign({}, element.style, {
@@ -812,3 +873,6 @@ export function miniDocument(html: string): MiniDocument {
     readyState: "complete",
   } satisfies MiniDocument);
 }
+
+// Inspector-only fixtures install the account widget but never dispatch Studio events.
+export const studioEvents = { on(_event: string, _listener: (...args: any[]) => void) {} };

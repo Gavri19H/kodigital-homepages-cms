@@ -63,8 +63,17 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
   controls = controls.filter(control => control.t !== "note");
   expect(nodes).toHaveLength(controls.length);
   controls.forEach((control, index) => {
-    const node = nodes[index]!;
+    let node = nodes[index]!;
     const { id, t, label } = control;
+    // T157 uses the disclosure summary as the Parts label.
+    const parts = id === "section-settings/order-and-timing/parts-in-order-drag-here-or-in-the-outline";
+    if (parts) {
+      expect([node.tagName, node.className, node.getAttribute("data-insp-group")]).toEqual(["DETAILS", "lg-insp-group", "section-settings/timing/parts"]);
+      expect(node.children).toHaveLength(2);
+      const [summary, field] = node.children;
+      expect([summary?.tagName, summary?.textContent]).toEqual(["SUMMARY", label]);
+      node = field!;
+    }
     if (t === "note") throw new Error("Unexpected catalogue note " + id);
     if (t === "group") {
       const [summary, ...children] = node.children;
@@ -76,7 +85,7 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
 
     expect([node.tagName, node.className, node.getAttribute("data-insp-control"), node.getAttribute("data-insp-type")], id)
       .toEqual(["DIV", "form-group lg-inspector-field lg-insp-control", id, t]);
-    expect(node.querySelectorAll("span.form-label").map(el => el.textContent), id).toEqual([label]);
+    expect(node.querySelectorAll("span.form-label").map(el => el.textContent), id).toEqual(parts ? [] : [label]);
     expect(node.hasAttribute("data-insp-pending"), id).toBe(true);
     expect(node.hasAttribute("data-insp-readonly"), id).toBe(false);
     expect(node.textContent, id).toContain("Not available yet"); // W0 review M2
@@ -129,6 +138,7 @@ function checkTabs(source: CatalogueEntry): void {
   // The section's colours now live in Content.
   // WI-10b (S0 rows 708 and 709, prototype .segA): every part shows the same four tabs. The catalogue's "Action" tab is not drawn.
   const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when"] }
+    : source.id === "fn-publish" ? { ...source, tabs: source.tabs.filter(tab => tab !== "Per site") } // Launch 4cee1a05b
     : source.id === "scr-funnel-offer-rules" ? { ...source, tabs: ["Rules"] }
     : source.kind === "part" ? { ...source, tabs: ["Content", "Style", "Animation", "Show when"] } : source;
   if (entry.tabs.length < 2) {

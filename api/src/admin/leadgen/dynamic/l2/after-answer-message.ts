@@ -72,6 +72,7 @@ ${v2 ? `    var answersMissing = false;
 ${v2 ? `      if (buildControls && answersMissing && Object.keys(used).some(function (key) { return spans[key].var.indexOf('answer:') === 0; })) {
         var note = controls.appendChild(document.createElement('p'));
         note.className = 'form-help';
+        note.setAttribute('role', 'status');
         note.textContent = '${ANSWER_LIST_NOTE}';
       }
 ` : ""}    }

@@ -29,6 +29,10 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
       if (mode === "offline" && body.changes) throw new Error("No connection.");
       if (mode === "refused" && body.changes?.[key] > 10) return reply({ error: "Too large.", refused: [{ key, reason: "Too large." }] }, 400);
       const target = { section: { ...section, content_json: body.draft }, part: body.part, role: body.role, savedTheme: { answer_card: { [key]: 4 } } };
+      if (mode === "several" && body.changes) {
+        return reply({ node: body.draft.components[1].children[1].children[0],
+          refused: Object.keys(body.changes).map(key => ({ key, reason: "Out of range" })) });
+      }
       const requests: any = body.changes && herePlan(target, body.changes);
       if (body.changes && during) { const once = during; during = undefined; once(inDraft()); }
       return reply({ engine: mode === "classic" ? mode : "dyn", model: lookPanelRole(body.role), ...hereView(target),
@@ -40,14 +44,39 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
   const inDraft = () => locatePart(section, partType, 2)!.node as any;
   const unsettled: boolean[] = [];
   const root = fakeDocument().createElement("div");
+  if (mode === "several") {
+    // Leave the rows in the test host. Resolve the merged inspector's field lookups there.
+    const home = {
+      dataset: { inspEntry: "part-choice" }, partPrepared: true,
+      contains: () => false,
+      querySelectorAll(selector: string) {
+        if (!selector.includes("[data-look-desktop][aria-pressed=true]")) return [];
+        return having(root, "data-look-key")
+          .filter(row => having(row, "data-look-desktop")[0]?.getAttribute("aria-pressed") === "true")
+          .map(row => ({ dataset: { lookKey: row.getAttribute("data-look-key") } }));
+      },
+      querySelector(selector: string) {
+        const name = selector.match(/data-look-key="([^"]+)"/)?.[1];
+        const row = name && having(root, "data-look-key", name)[0];
+        if (row && selector.endsWith(" [data-look-desktop]")) return { click: () => one(row, "data-look-desktop").fire("click") };
+        return row;
+      },
+    };
+    const doc = root.ownerDocument;
+    const create = doc.createElement;
+    Object.assign(doc, { querySelector: () => home, createElement(tag: string) {
+      const el = create(tag);
+      return Object.assign(el, { querySelectorAll: () => [], querySelector: () => null, remove() { el.parentNode?.removeChild(el); } });
+    } });
+  }
   const events: Record<string, Function> = {};
   let selected: typeof node | null = null;
   let picked = "chosen", gate: Promise<void> | undefined, answer = () => {};
   // The page's own history, as the editor keeps it: the section and the values that wait, one snapshot per step.
   let waiting: any[] = [];
   const now = () => JSON.stringify([section.content_json, waiting]), undone: string[] = [], redone: string[] = [];
-  let last = now();
-  const step = () => { if (now() === last) return; undone.push(last); redone.length = 0; last = now(); };
+  let last = now(), grouping = false;
+  const step = () => { if (grouping || now() === last) return; undone.push(last); redone.length = 0; last = now(); };
   const restore = (from: string[], to: string[]) => {
     if (!from.length) return false;
     to.push(last); last = from.pop()!;
@@ -63,6 +92,11 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
     draftSection: () => ({ content: structuredClone(section.content_json) }),
     typing: (active: boolean) => { unsettled.push(active); },
     waiting: () => waiting,
+    oneStep(run: () => void) {
+      if (grouping) return run();
+      grouping = true;
+      try { run(); } finally { grouping = false; step(); }
+    },
     hold(list: any[], join: boolean) { waiting = list; if (join) last = now(); else step(); },
     settle(list: any[], qid: string, next: any) {
       waiting = list;
@@ -115,10 +149,22 @@ async function mount(mode = "dyn", own = false, during?: During) {
   return { ...page, field, row, save, type, go, edit() { type("12"); } };
 }
 
+it("keeps a computer press made while a redraw of the same role is pending", async () => {
+  const { root, row, steps } = await mount("several");
+  const before = row();
+  one(root, "data-here-role").fire("change");
+  one(before, "data-look-desktop").fire("click");
+  await tick();
+  expect(row()).not.toBe(before);
+  expect(one(row(), "data-look-desktop").getAttribute("aria-pressed")).toBe("true");
+  expect(steps()).toBe(0);
+});
+
 it("reads a nested selection in stored order and shows the theme in grey without a dot", async () => {
   const { calls, field, root } = await mount();
-  expect(calls.at(-1)).toMatchObject({ method: "POST", url: plan });
-  const { draft, ...asked } = calls.at(-1).body;
+  // T226.1 also reads the answer list's timing. The panel itself opens on the card.
+  expect(calls[0]).toMatchObject({ method: "POST", url: plan });
+  const { draft, ...asked } = calls[0].body;
   expect(asked).toEqual({ scope: "part", targetId, part, funnelId: "fun-example", role: "answer_card" });
   expect(draft.components.map((c: any) => c.question_id ?? c.children.length)).toEqual(["first", 2]);
   expect(having(root, "data-look-save")).toHaveLength(0);
@@ -323,4 +369,19 @@ it("refuses older engines without claiming success", async () => {
   await mixed.save();
   expect(mixed.calls.every(c => c.url === plan)).toBe(true);
   expect(one(mixed.root, "data-look-status").textContent).toBe(OLDER_ENGINE_REFUSAL);
+});
+
+
+it("shows the refusals for two settings at their respective fields", async () => {
+  const p = await mount("several");
+  const rows = [key, "size.min_height"].map(k => one(p.root, "data-look-key", k));
+  for (const row of rows) {
+    const input = walk(row).find(el => el.tagName === "INPUT")!;
+    input.value = "999";
+    input.fire("change");
+  }
+  await tick();
+  expect(rows.map(row => one(row, "data-look-status").textContent)).toEqual([
+    "Corners needs a valid value.", "Minimum height needs a valid value.",
+  ]);
 });

@@ -169,14 +169,16 @@ export async function leadEditor(sales: Sales) {
       }
     }
 
-    const tick = page.locator("label").filter({ hasText: /^\s*Club\s*$/ }).locator("[data-site-enabled]");
-    const row = page.locator('[data-site-id="club"]');
+    // Launch (4cee1a05b) gives Club its own settings disclosure and Save.
+    const row = page.locator('details[data-site-id="club"]').filter({ has: page.locator("[data-site-name]", { hasText: /^Club$/ }) });
+    const tick = row.locator("[data-site-enabled]");
     async function inspect() {
       await op.list(q.public_id, f.public_id);
       const panel = page.locator("#lg-preflight-panel:visible");
       await panel.waitFor();
-      const blockers = await panel.locator('[data-problem-severity="error"] .lg-problem-msg:visible, [data-preflight-code]:visible').allInnerTexts();
-      const warnings = await panel.locator('[data-problem-severity="warning"] .lg-problem-msg:visible').allInnerTexts();
+      // T272 keeps the old message hidden and draws each finding in data-check-said.
+      const blockers = await panel.locator(':is([data-problem-severity="error"], [data-preflight-code]) > [data-check-said]:visible').allInnerTexts();
+      const warnings = await panel.locator('[data-problem-severity="warning"] > [data-check-said]:visible').allInnerTexts();
       expect(await panel.getAttribute("data-preflight-state")).toBe(blockers.length ? "blocked" : "pass");
       const enabled = state()?.enabled === 1;
       expect(await tick.isChecked()).toBe(enabled);
@@ -187,7 +189,7 @@ export async function leadEditor(sales: Sales) {
       await openPlace(page, "activation");
       await op.settle();
       if (on) {
-        const address = await show(page, page.locator('[data-site-slug][aria-label="Address for Club"]'));
+        const address = await show(page, row.getByLabel("Address", { exact: true }));
         if (await address.isEditable()) await address.fill(slug);
         await show(page, tick);
         if (await tick.isEnabled()) await tick.check();

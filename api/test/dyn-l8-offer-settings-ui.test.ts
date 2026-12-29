@@ -659,9 +659,8 @@ describe("product offer key fields", () => {
     fill(form, "Offer name", offer.name);
     form.fire("submit");
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(offers + "/" + offer.id));
-    const response = await admin.request(assign.mock.calls[0]![0], {}, bindings);
-    expect(response.status).toBe(200);
-    const saved = miniDocument(await response.text()).querySelector("[data-l8-keys]")!;
+    // T282 made the new editor the default. Reopen the same editor as before Save.
+    const saved = miniDocument(await page(offer.id)).querySelector("[data-l8-keys]")!;
     expect(saved.querySelectorAll("[data-l8-key]").map(el => el.getAttribute("data-l8-key")))
       .toEqual(["paypro_secret_key", "paypro_signing_key", "app_internal_key"]);
     expect(control(saved, "PayPro checkout signing key (live)").value).toBe("");

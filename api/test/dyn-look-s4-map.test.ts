@@ -267,8 +267,15 @@ export function parityProblems(rows: Row[], controls: string[], roles: string[])
     const x20 = r.kind === "" && typeof r.role === "string" && r.role !== "" && (r.look ?? []).length === 0 && /^X20: \S/.test(r.why ?? "");
     // P05 W18 (S0, REQUESTS.csv line 1903): a refiled row is listed with its owner and has no role, which would hide its old control.
     const owned = r.kind === "" && !r.role && !r.look?.length && /Not mapped yet\. Owner: P\d\d\b/.test(r.why ?? "");
-    // S0: Cards is complete on its question-card binding, with no Column destination.
-    if (r.control.startsWith("part-defaults/cards/")) {
+    // T318: the answers box and the animated part have different owners. Pin the entire unmapped row.
+    if (r.control === "part-car/animation/extra-wait-before-it-starts") {
+      if (!isDeepStrictEqual(r, {
+        control: r.control, entry: "part-car", binding: { kind: "", owner: "", path: "", valueMap: [] },
+        kind: "", look_kind: "", role: "", look: [], options: {}, desktop: false, owner: "S4",
+        why: "The answers' box is not the part's own box, so a wait in its look never plays: it stays in the part's own setting (dyn.motion.delay_s).",
+      })) out.push(`invalid car wait: ${r.control}`);
+    } else if (r.control.startsWith("part-defaults/cards/")) {
+      // S0: Cards is complete on its question-card binding, with no Column destination.
       if (r.kind !== "" || r.role !== "" || r.look_kind !== "" || r.look?.length !== 0 || Object.keys(r.options ?? {}).length
         || r.why !== "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.") {
         out.push(`invalid card own save: ${r.control}`);

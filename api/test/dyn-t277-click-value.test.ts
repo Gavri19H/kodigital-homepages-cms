@@ -3,9 +3,9 @@ import { check, keepBreaks, like, LONG, most, print, twoDecimals, WAIT } from ".
 import { BOX as PRICE_BOX } from "./helpers/dyn-t265-lead";
 import { cardBox, hold, openLead, PRICE, saveTwice, showCard, type Lead } from "./helpers/dyn-t270";
 import {
-  BOX, boxFaults, clickAway, clickInput, closeFold, emptyIt, filled, judgeAll, leftHere, plantedFaults, press, q, reload, savedFaults, showClick, stopFaults, storeClick, tell, typeIn, widthFaults, widthOf,
+  BOX, boxFaults, clickAway, clickInput, closeFold, emptyIt, filled, judgeAll, leftHere, press, q, reload, savedFaults, showClick, stopFaults, storeClick, tell, typeIn, widthFaults, widthOf,
 } from "./helpers/dyn-t277";
-import { refusedClick } from "./helpers/dyn-t277d";
+import { plantedFaults, refusedClick } from "./helpers/dyn-t277d";
 
 // T277: Fixed value per click of a stored lead offer is stored as typed, or Save stops at the box; empty stays allowed.
 const LIKE = like(BOX), TWO = twoDecimals(BOX), MOST = most(BOX), ABOVE = `${BOX}: enter a price above 0.`;

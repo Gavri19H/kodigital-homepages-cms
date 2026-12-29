@@ -33,7 +33,7 @@
  * output, asserted below), pinned esbuild (0.28.1 devDependency) — the same
  * sources always produce byte-identical output, so the verify diff is exact.
  */
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -192,10 +192,29 @@ export async function buildDynamicPacks(root: string): Promise<Record<string, Dy
   return packs;
 }
 
+/** The three functions the Google Analytics head carries in every quote page, as small self-contained expressions. */
+async function buildGoogleHead(): Promise<string> {
+  const pieces = [
+    ["PERSONAL_RULE_JS", "personal-address.ts", "personalRule"],
+    ["PROTECT_GOOGLE_VIEWS_JS", "google-views.ts", "protectGoogleViews"],
+    ["GOOGLE_WITHOUT_PERSONAL_DATA_JS", "google-address.ts", "googleWithoutPersonalData"],
+  ] as const;
+  const lines: string[] = [];
+  for (const [name, file, fn] of pieces) {
+    const { code } = await transform(readFileSync(resolve(API_ROOT, "src/public/leadgen", file), "utf8"), { loader: "ts" });
+    if (/^\s*import\s/m.test(code)) throw new Error(`${file} must not import: it is embedded in the page`);
+    const own = code.replace(/^export \{[^}]*\};?$/gm, "").replace(/^export /gm, "");
+    const small = await transform(`x=(function(){${own};return ${fn}})();`, { minify: true, target: "es2019", charset: "ascii" });
+    lines.push(`export const ${name} = ${JSON.stringify(small.code.trim().replace(/^x=|;$/g, ""))};\n`);
+  }
+  return DYNAMIC_HEADER + lines.join("");
+}
+
 export async function buildDynamicRuntime() {
   const engine = await buildDynamicAsset("engine", resolve(DYNAMIC_ROOT, "client/entry.ts"));
   const packs = await buildDynamicPacks(DYNAMIC_ROOT);
   const modules = [
+    { path: resolve(API_ROOT, "src/public/leadgen/google-head.generated.ts"), source: await buildGoogleHead() },
     {
       path: resolve(DYNAMIC_ROOT, "client/dyn-engine.generated.ts"),
       source: DYNAMIC_HEADER +

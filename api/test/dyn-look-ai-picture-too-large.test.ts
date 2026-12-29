@@ -90,8 +90,7 @@ describe.skipIf(!hasSqlite)("a picture made with AI that is too large", () => {
       const page = media.page, before = asked;
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${media.origin}/admin/leadgen/quotes/${QUOTE}/edit?funnel=${FUNNEL}`);
-      await page.locator('[data-insp-screen="theme-header"]').first().evaluate((el: any) => el.click());
-      const field = page.locator('[data-insp-entry="theme-header"] [data-media-field]').filter({ has: page.locator('[data-frame-key="header.logo_media_id"]') }).first();
+      const field = page.locator('[data-tplbox-panel="logo"] [data-media-field]').filter({ has: page.locator('[data-frame-key="header.logo_media_id"]') }).first();
       await poll(async () => { await field.locator("[data-media-choose]").evaluate((el: any) => el.click()); return picker().isVisible(); }).toBe(true);
       await picker().locator("#lg-media-ai-prompt").fill("A bicycle");
       await picker().locator("#lg-media-ai-generate").click();

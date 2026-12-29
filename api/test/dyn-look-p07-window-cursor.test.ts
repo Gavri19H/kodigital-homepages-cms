@@ -37,7 +37,12 @@ async function eventPlan() {
 }
 async function usedBy() {
   await editor.page.goto(`${ORIGIN}/offers/${offer}/edit`);
-  await entry().locator('[data-insp-tab-btn="Used by"]').click();
+  // T303 moves secondary tabs to Offer ⋯ on phones.
+  if (editor.page.viewportSize()?.width === 390) {
+    const menu = editor.page.locator("details.builder-context").filter({has:editor.page.locator(".offer-menu-tabs")});
+    await menu.locator("summary").click();
+    await menu.getByRole("button", {name:"Used by", exact:true}).click();
+  } else await entry().locator('[data-insp-tab-btn="Used by"]').click();
   // The groups a person can open are open; Delete and Duplicate stand in the menu at the top of the page.
   for (const closed = entry().locator("details:not([open]) > summary:visible"); await closed.count(); ) await closed.first().click();
   await editor.page.locator("details.builder-context:not([open]) > summary").first().click();

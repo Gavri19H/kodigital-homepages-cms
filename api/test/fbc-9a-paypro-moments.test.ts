@@ -20,7 +20,7 @@ type Options = { refuse?: boolean; mintGate?: Promise<void>; loseStorage?: boole
 class CheckoutElement extends MiniNode {
   get isConnected() { return !!this.closest("body"); }
   get dataset() { return { lgDynId: this.getAttribute("data-lg-dyn-id") }; }
-  remove() { this.parentNode?.removeChild(this); }
+  override remove() { this.parentNode?.removeChild(this); }
 }
 
 async function checkout(delivery: Delivery, options: Options = {}) {

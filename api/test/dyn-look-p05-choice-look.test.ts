@@ -10,6 +10,8 @@
 // Planted: a press that changes the type, stores nothing or leaves the old look behind is caught; a page without the look too.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
+import { studioControl } from "./helpers/part-style";
+import { sectionControl } from "./dyn-section-control";
 import { ROOT, closePages, differences, measure, part as plain } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { lookFixture } from "./helpers/dyn-look-places";
@@ -66,16 +68,46 @@ describe.skipIf(!hasSqlite)("CRB-006: Choice's Look beside its answer type", () 
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(async () => { await editor?.stop(); await closePages(); });
 
-  const setting = (id: string) => editor.page.locator(`[data-insp-control="${ENTRY}/${id}"]`).first();
+  // T115 presents the Look preset and the two type shortcuts in one bar.
+  const setting = (id: string) => id === LOOK
+    ? editor.page.locator(`[data-look-preset="${ENTRY}/${id}"] [data-look-control="chips"]`)
+    : editor.page.locator(`[data-insp-control="${ENTRY}/${id}"]`).first();
   const LOOK = "style/look", TYPE = "content/answer-type";
-  const picked = (id: string) => setting(id).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
-  const press = (id: string, option: string) => setting(id).locator(`[data-insp-option="${option}"]`).click();
+  const picked = (id: string) => id === LOOK ? studioControl(setting(id)).selected() : setting(id).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
+  const press = (id: string, option: string) => sectionControl(setting(id), option);
   const selected = () => editor.page.evaluate(() => JSON.stringify((globalThis as any).__LG_INSPECTOR__.studio.selected()));
   const undo = () => editor.page.locator('[data-studio-act="undo"]').first().evaluate(el => (el as unknown as { click(): void }).click()); // at 390 it stands in a menu
   const show = async (width: number, tab: "Content" | "Style") => {
     await editor.open(ENTRY, width);
     await editor.tab(tab);
     expect(await setting(tab === "Style" ? LOOK : TYPE).count(), `the setting is on the ${tab} tab`).toBe(1);
+  };
+  // A clean section save navigates. A stored section with non-blocking
+  // problems stays here. Wait for this press's PATCH and its own completion
+  // before the next show() opens the editor again.
+  const saveChoice = async () => {
+    const { page } = editor;
+    const sent = page.waitForResponse(res => res.request().method() === "PATCH" &&
+      new URL(res.url()).pathname.endsWith("/sections/" + editor.ids.sections[ENTRY]));
+    const loaded = page.waitForEvent("load");
+    void loaded.catch(() => {});
+    void sent.catch(() => {});
+    await page.locator("#lg-section-save").click();
+    const all = page.locator("[data-insp-save-all]");
+    if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
+    const response = await sent;
+    expect(response.status()).toBe(200);
+    // The previous document's response body may already be gone on reload.
+    const summary = page.locator("[data-studio-save-problems] [data-save-problems-summary]");
+    const outcome = await Promise.any([
+      loaded.then(() => "loaded"),
+      summary.waitFor().then(() => "remarks"),
+    ]);
+    if (outcome === "remarks") {
+      expect(await summary.innerText()).toMatch(/^Saved — with [1-9]\d* things? worth checking:$/);
+    }
+    await page.locator("body:not([inert]) #lg-section-save").waitFor();
+    await page.waitForLoadState("load");
   };
   const start = (part: Obj) => {
     const old = editor.part(ENTRY);
@@ -104,7 +136,7 @@ describe.skipIf(!hasSqlite)("CRB-006: Choice's Look beside its answer type", () 
         await expect.poll(() => picked(TYPE)).toEqual(["Icon cards"]);
         await editor.tab("Style");
         expect.soft(await picked(LOOK), "after the switch").toEqual([look]);
-        await editor.save();
+        await saveChoice();
         const now = editor.part(ENTRY);
         expect(now.type, "the saved type").toBe(CARDS);
         await show(width, "Style");
@@ -154,7 +186,7 @@ describe.skipIf(!hasSqlite)("CRB-006: Choice's Look beside its answer type", () 
           await expect.poll(selected, { message: "one Undo takes the look back" }).toBe(before);
           await editor.tab("Style");
           await press(LOOK, look);
-          await editor.save();
+          await saveChoice();
           expect.soft(faults(stored, editor.part(ENTRY), look), "the saved part").toEqual([]);
           await show(width, "Style");
           expect.soft(await picked(LOOK), "after a reload").toEqual([look]);
@@ -172,7 +204,7 @@ describe.skipIf(!hasSqlite)("CRB-006: Choice's Look beside its answer type", () 
       const stored = editor.part(ENTRY);
       expect(await editor.page.evaluate(([type, value]) => { const { studio } = (globalThis as any).__LG_INSPECTOR__; return studio.swapType(studio.selected(), { type, look: value }); },
         [CARDS, LOOKS[look]!.choice_look.look] as const)).toBe(true);
-      await editor.save();
+      await saveChoice();
       const now = editor.part(ENTRY);
       expect.soft(faults(stored, now, look), "the saved part").toEqual([]);
       expect.soft(await unlike(now, { ...stored, props: { dyn: { ...MEDIA, ...LOOKS[look] } } }), "the visitor page draws the look").toEqual([]);

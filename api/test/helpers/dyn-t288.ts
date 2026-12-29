@@ -21,7 +21,7 @@ export async function open(s: Stage, width: number, second = "feed-2") {
 }
 export async function show(p: Tab) {
   await openTab(p, "[role=tab]", "Partner");
-  await p.getByText("Facebook event on every click").filter({ visible: true }).first().waitFor();
+  await p.getByText("Facebook click event").filter({ visible: true }).first().waitFor();
   for (const end = Date.now() + 5000; Date.now() < end && !await p.evaluate(`[...document.querySelectorAll('input')].some(e => e.value === '000008' && e.checkVisibility())`);) await p.waitForTimeout(100);
   await settle(p);
 }
@@ -35,7 +35,7 @@ export interface Read { groups: Group[]; tabHeight: number; top: number; saveBot
 const READ = `(() => {
   const d = document, seen = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 1;
   d.querySelectorAll('[data-t288],[data-t288i]').forEach(e => { e.removeAttribute('data-t288'); e.removeAttribute('data-t288i'); });
-  const words = [...d.querySelectorAll('body *')].filter(e => seen(e) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.includes('Facebook event on every click')))[0];
+  const words = [...d.querySelectorAll('body *')].filter(e => seen(e) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.includes('Facebook click event')))[0];
   const fold = words.closest('details') || words, first = [...d.querySelectorAll('input')].find(e => seen(e) && e.value === 'Sample lead');
   let root = first; while (!root.contains(fold)) root = root.parentElement;
   root.setAttribute('data-t288', 'tab'); fold.setAttribute('data-t288', 'fold');

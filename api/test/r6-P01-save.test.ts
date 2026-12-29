@@ -94,9 +94,9 @@ describe.skipIf(!existsSync(snapshot))("Walk section Save on both editor paths",
         picker.value = option.value;
         picker.fire("change");
         save.click();
-        const confirm = document.querySelector("[data-insp-save-all]")!;
-        await vi.waitFor(() => expect(patches.length || !confirm.hidden).toBeTruthy());
-        if (!patches.length) confirm.click();
+        const confirm = () => document.querySelector("[data-insp-save-all]");
+        await vi.waitFor(() => expect(patches.length || confirm() != null && !confirm()!.hidden).toBeTruthy());
+        if (!patches.length) confirm()!.click();
         await vi.waitFor(() => expect(patches).toHaveLength(1));
         part.props = { ...part.props, defaultValue: answer.value };
         expect(patches[0]).toMatchObject({ path: section, status: 200 });

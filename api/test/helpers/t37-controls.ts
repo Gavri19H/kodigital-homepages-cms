@@ -22,9 +22,9 @@ export async function setUp(...args: Parameters<typeof original>) {
     if (await open.count()) await open.click();
     const rows = page.locator("#lg-preflight-panel [data-check-rows]:visible");
     await rows.waitFor();
-    for (const summary of await rows.locator('[data-level="warning"] > details:not([open]) > summary').all()) {
-      await summary.click();
-    }
+    // An opened group leaves this list, so always press the first one still closed.
+    const closed = rows.locator('[data-level="warning"] > details:not([open]) > summary');
+    for (let left = await closed.count(); left > 0; left -= 1) await closed.first().click();
     // T272 keeps older messages hidden. Read only what Launch actually shows.
     return rows.locator("li[data-level]:visible > [data-check-said]:visible").evaluateAll(lines =>
       lines.map((line: any) => ({

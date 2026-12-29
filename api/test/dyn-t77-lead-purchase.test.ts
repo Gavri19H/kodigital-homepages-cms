@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { runCheck } from "../src/admin/leadgen/dynamic/check";
+import { checkQuoteProblems, runCheck } from "../src/admin/leadgen/dynamic/check";
 import { publishLevel } from "../src/admin/leadgen/dynamic/check/live";
 import type { Env } from "../src/env";
 import { vaultPut } from "../src/leadgen/dyn-vault";
@@ -45,9 +45,23 @@ it.each([["variant_id", "calc_c1", "calculation", "Score"], ["quote_id", "timer_
     const check = async () => (await runCheck(bindings.DB, quote)).filter(row => row.rule === "lead_condition");
     const rows = await check();
     expect(rows).toEqual([expect.objectContaining({ section, qid: "email", tab: "show when", level: "block" })]);
-    expect(rows[0]!.message).toContain(reason);
-    expect(rows[0]!.message).toContain(label);
+    const message = rows[0]!.message;
+    expect(message).toBe(`“Email” on “Details” can’t use ${reason} “${label}”: only the browser knows it.`);
+    expect(message.split(/\s+/)).toHaveLength(12);
+    expect(await checkQuoteProblems(bindings.DB, quote)).toContainEqual(expect.objectContaining({
+      path: `activation.check.${rows[0]!.key}`, severity: "error", message,
+    }));
     for (const state of ["live", "paused"] as const) expect(publishLevel(rows[0]!.rule, rows[0]!.level, state)).toBe("warning");
+    db.prepare("UPDATE leadgen_sections SET content_json = ?").run(JSON.stringify({ components: [{
+      type: "Stack", question_id: "contact", conditional: { when: "dyn:l1:" + field }, children: [
+        { type: "TextBlock", question_id: "intro", props: { text: "Contact" } },
+        { type: "EmailInputQuestion", question_id: "email", internal_field: "email", props: { label: "Work email" } },
+        { type: "PhoneInputQuestion", question_id: "phone", internal_field: "phone" },
+      ],
+    }] }));
+    expect(await check()).toEqual([expect.objectContaining({ qid: "contact",
+      message: `“Work email” + 1 more on “Details” can’t use ${reason} “${label}”: only the browser knows it.`,
+    })]);
     db.prepare("UPDATE leadgen_funnel_variants SET auction_id = NULL").run();
     expect(await check()).toEqual([]);
     db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 1").run();

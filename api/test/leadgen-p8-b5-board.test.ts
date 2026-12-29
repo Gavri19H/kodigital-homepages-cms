@@ -207,6 +207,7 @@ interface ColStub {
   classList: { contains(name: string): boolean };
   attrs: Record<string, string>;
   getAttribute(k: string): string | null;
+  setAttribute(k: string, value: string): void;
   hasAttribute(k: string): boolean;
   closest(sel: string): ColStub | null;
 }
@@ -216,6 +217,7 @@ function colStub(attrs: Record<string, string>, closestMap: Record<string, ColSt
     classList: { contains: name => el.className.split(/\s+/).includes(name) },
     attrs,
     hasAttribute: k => Object.hasOwn(attrs, k),
+    setAttribute: (k, value) => { attrs[k] = String(value); },
     getAttribute: (k: string) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k]! : null),
     closest: (sel: string) => (Object.prototype.hasOwnProperty.call(closestMap, sel) ? closestMap[sel]! : null),
   };
@@ -251,6 +253,8 @@ function pickerDom() {
   class MenuNode extends FakeNode {
     className = "";
     classList = {
+      // T223 checks the popover's class before handling the picker.
+      contains: (name: string) => this.className.split(/\s+/).includes(name),
       toggle: (name: string, force?: boolean) => {
         const classes = new Set(this.className.split(/\s+/).filter(Boolean));
         const enabled = force ?? !classes.has(name);

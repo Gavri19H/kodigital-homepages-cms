@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import admin from "../src/admin/router";
 import { liveChangeRows } from "../src/admin/leadgen/dynamic/check/live";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { withFrameDefaultOn } from "../src/admin/leadgen/quotes-tabs/templates";
 import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import type { ActivationBody } from "../src/admin/leadgen/quotes-tabs/shared";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
@@ -82,7 +83,8 @@ function sites() {
 async function openEditor(inspect = false) {
   const editPath = "/admin/leadgen/quotes/" + quote.public_id + "/edit";
   const html = await page(db, editPath + "?inspector=1");
-  expect(html.includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
+  const script = withFrameDefaultOn(PUBLISH_EDITOR_SCRIPT);
+  expect(html.includes(script)).toBe(true);
   const document = miniDocument(html);
   const get = (id: string) => document.getElementById(id)!;
   const createElement = document.createElement;
@@ -102,7 +104,7 @@ async function openEditor(inspect = false) {
     const markup = renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: ["fn-publish"] });
     for (const node of miniDocument(markup).root.children) get("lg-quote-editor").appendChild(node);
   }
-  runInNewContext(PUBLISH_EDITOR_SCRIPT, ctx);
+  runInNewContext(script, ctx);
   function site(id: string) {
     const row = document.querySelector('#lg-activation-list [data-site-id="' + id + '"]')!;
     return { save: row.querySelector("[data-save-activation]")!, toggle: row.querySelector("[data-site-enabled]")!,

@@ -5,7 +5,10 @@ import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } 
 
 const visible = (base: Locator | Page, css: string) => base.locator(css).filter({ visible: true });
 const tabs = ["Screens", "Look", "Logic", "Data", "Launch"];
-const note = "Needs a section to publish.";
+import { inFunnelMenu } from "./helpers/t133-funnel-menu";
+
+// T158 gives the next action in the empty-board warning, in semibold.
+const note = "Add a section to publish.";
 const ab = "A/B this slot", slot = "Slot rule";
 const root = "[data-t221]";
 const settle = (p: Page) => p.evaluate(`(async () => {
@@ -177,15 +180,15 @@ function inspect(v:View,m:Mode) {
   if (!m.title) {
     const marks=v.boxes.filter(x=>x.warning && x.r>x.l && x.b>x.t);
     const warning=once(note) ?? painted.find(x=>marks.some(mark=>x.parent.includes(v.boxes.indexOf(mark))) && x.text.length>1);
-    const common=m.funnel ? ["A/B","Preview","+ Page"] : ["Shared first page","Page 1","Sections"];
+    const common=m.funnel ? ["⋯","+ Page"] : ["Shared first page","Page 1","Sections"];
     for (const name of common) once(name);
     if (warning) {
       const w=warning;
       const shell=marks.find(mark=>w.parent.includes(v.boxes.indexOf(mark))) ?? w;
-      look(w.font.split(",")[0]?.replace(/["']/g,"")==="Inter" && w.size==="11.5px" && w.weight==="400" &&
-        w.ink==="rgb(138, 90, 0)" && [w,shell].every(x=>x.fill===blank && x.line==="none"),"warning Inter 11.5/400 ochre, plain",[details(w),details(shell)]);
+      look(w.font.split(",")[0]?.replace(/["']/g,"")==="Inter" && w.size==="11.5px" && w.weight==="600" &&
+        w.ink==="rgb(138, 90, 0)" && [w,shell].every(x=>x.fill===blank && x.line==="none"),"warning Inter 11.5/600 ochre, plain",[details(w),details(shell)]);
       words([w,shell].every(x=>!x.before && !x.after) && w.rows===1 && !painted.some(x=>x!==w && overlap(x,w)>=1),"one line without a sign",details(w));
-      const head=named(v,m.funnel?"Preview":"Shared first page")[0], body=named(v,m.funnel?"No pages yet":"Page 1")[0];
+      const head=named(v,m.funnel?"⋯":"Shared first page")[0], body=named(v,m.funnel?"No pages yet":"Page 1")[0];
       fit(head && body && below(head,w) && below(w,body),"warning under head before body",positions(v.items));
     }
     if (m.funnel) {
@@ -302,7 +305,7 @@ async function funnel(p: Page) {
 async function duplicates(p: Page) {
   const v=await read(p.locator(root));
   return twice(v.items.filter(x=>x.kind==="button" || x.kind==="text")
-    .map(x=>x.text).filter(s=>/^(Section|Share|Default section|Save|Cancel|Use one section|\+ Add arm|\+ Add case|Needs a section to publish\.|\+ Page|Sections|\+ Section|No pages yet|Total .*)$/.test(s)));
+    .map(x=>x.text).filter(s=>/^(Section|Share|Default section|Save|Cancel|Use one section|\+ Add arm|\+ Add case|Add a section to publish\.|\+ Page|Sections|\+ Section|No pages yet|Total .*)$/.test(s)));
 }
 
 async function prove(p: Page,region:Region,screen:string,m:Mode) {
@@ -541,9 +544,16 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
     await settle(p);
-    const controls=funnel ? ["[data-funnel-name]","[data-theme-picker]","[data-template-picker]","[data-ab-badge]","[data-preview]","[data-add-page]"] : [];
+    const controls=funnel ? ["[data-funnel-name]","[data-funnel-kebab]","[data-add-page]"] : [];
     for (const selector of controls) if (await visible(card,selector).count()!==1)
       bad.push(screen+" expected one "+selector+" in "+JSON.stringify(await card.innerText()));
+    if (funnel) await inFunnelMenu(card, async menu => {
+      for (const [action,label] of [["theme","Theme"],["template","Template"],["ab","A/B"],["preview","Preview"]] as const) {
+        const items=visible(menu,`[data-menu-action="${action}"]`);
+        const names=await items.evaluateAll(es=>es.map(e=>e.firstChild?.textContent?.trim()));
+        if (names.length!==1 || names[0]!==label) bad.push(screen+" expected one "+label+" in menu, saw "+JSON.stringify(names));
+      }
+    });
     const found=await p.getByText(note,{exact:true}).filter({visible:true}).count();
     if (found!==1) bad.push(screen+" expected exactly one visible warning on board, saw "+found);
     await record(p,card,screen,{title:"",count:0,funnel});

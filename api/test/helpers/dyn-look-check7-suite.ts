@@ -28,6 +28,7 @@ import type { LeadgenComponentNode, LeadgenSectionContent } from "../../src/publ
 import { sectionDynPartId } from "../../src/public/leadgen/config-dto";
 import { LOOK_SCOPE, LOOK_SHAPE, ROLES, effectiveLook, parseLookKey, lookCss, type LookValue, type LookValues, type RoleDef } from "../../src/public/leadgen/look/index";
 import { indexedField } from "../../src/public/leadgen/look/binding-fields";
+import { entryForNode } from "../../src/admin/leadgen/inspector/engine";
 import { MAP_ROWS } from "../../src/public/leadgen/look/map/index";
 import { partLookRows } from "../../src/public/leadgen/look/write-through";
 import { PLACES, drawPlace, placeLimitation, progressOf, saveLook, setup, teardown, type Place, type Progress } from "./dyn-look-check7-pages";
@@ -128,6 +129,7 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
         // Resolve only the part's own stored values (including mapped controls), before any theme save.
         const partLooks = new Map<string, LookValues>();
         const partNodes = new Map<string, LeadgenComponentNode>();
+        const partEntries = new Map<string, string | null>();
         // Every row, not only this role's: the element of a Text part's row follows the part's kind (rowFor), and effectiveLook picks the role.
         const rows = MAP_ROWS;
         // The resolver attaches active pop-ups and the quote header outside the variant's screen list.
@@ -139,6 +141,7 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
           const nodes = [...components];
           for (const node of nodes) {
             if (node.children) nodes.push(...node.children);
+            partEntries.set(`${section.public_id}/${node.question_id}`, entryForNode(node));
             const own = effectiveLook(role.id, { node: node.look, old: { part: { node } }, rows: partLookRows(node, rows) });
             if (Object.keys(own).length) partLooks.set(`${section.public_id}/${node.question_id}`, own);
             if (node.props?.dyn || node.type === "ImageBlock") partNodes.set(`${section.public_id}/${partId(node)}`, node);
@@ -152,6 +155,8 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
           else if (position === "fade") stage = { ...h, trigger: "part-button" };
           else if (position === "backdrop") stage = { ...h, trigger: "part-text" };
           else if (position === "inpage") stage = { ...h, trigger: "part-in-page-progress" };
+          // The page draws every part. The other places draw one section: the one with Choice, whose panel has the layouts.
+          else if (position === "choice") { if (place !== "page") stage = { ...h, trigger: "part-choice" }; }
           else if (position === "own") look = { "place.row": "own", ...look };
           // The answer-message trigger reads the theme position before creating the element. Use the same
           // position on the baseline and on the real PATCH/readback, leaving the shared theme untouched.
@@ -172,13 +177,13 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
         };
         const frame = JSON.parse(String(h.everyPart?.funnel.frame_config_json ?? "null"));
         const items = itemOnly.get(role);
-        const result = await checkLoad({ page, role, partLooks, partNodes, frame, draw, first: more.first, predecessor: more.predecessor,
+        const result = await checkLoad({ page, role, partLooks, partNodes, partEntries, frame, draw, first: more.first, predecessor: more.predecessor,
           exact: items && { keys: items, suffix: "", inactive: false } });
         for (const { names, predecessor, suffix } of more.batches ?? []) {
           const inactive = (suffix === LOOK_SHAPE.desktop.suffix && width === 390) ||
             (suffix === LOOK_SHAPE.phone.suffix && width === 1280);
           try {
-            const batch = await checkLoad({ page, role, partLooks, partNodes, frame, predecessor, draw: (look, edge) => draw(look, edge, predecessor),
+            const batch = await checkLoad({ page, role, partLooks, partNodes, partEntries, frame, predecessor, draw: (look, edge) => draw(look, edge, predecessor),
               exact: { keys: [...names.keys()], suffix, inactive } });
             for (const [key, raw] of names) {
               result.results.set(raw, batch.results.get(key) ?? { ok: false, message: `${raw} not measured` });

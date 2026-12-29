@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { API, EDITOR, button, next, openStage, seen, words, type Stage } from "./helpers/t39-stage";
-import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
+import { breakIt, judge, judgeSource, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
 const header = ".lg-editor-head", tabsAt = ".lg-qtabs .lg-qgroup", board = '[data-insp-entry="fn-board"]';
 const tabs = ["Screens", "Look", "Logic", "Data", "Launch"];
@@ -236,8 +236,8 @@ const geometry=`
    return out;
  };
  const ring=e=>{const s=style(e);return s.outlineStyle!=="none"&&parseFloat(s.outlineWidth)>0?
-    s.outlineColor==="rgb(27, 58, 92)"&&parseFloat(s.outlineOffset)<=-parseFloat(s.outlineWidth)?"inside":s.outline+" "+s.outlineOffset:
-    s.boxShadow.includes("inset")&&s.boxShadow.includes("rgb(27, 58, 92)")?"inside":""};
+    s.outlineColor==="rgb(26, 31, 54)"&&parseFloat(s.outlineOffset)<=-parseFloat(s.outlineWidth)?"inside":s.outline+" "+s.outlineOffset:
+    s.boxShadow.includes("inset")&&s.boxShadow.includes("rgb(26, 31, 54)")?"inside":""};
 `;
 type Paint={left:number;right:number;top:number;bottom:number;width:number;height:number;fg:string;bg:string;
   radius:string;border:string;font:string;size:string;weight:string;padding:string;title:string|null;ellipsis:boolean;short:boolean};
@@ -428,7 +428,7 @@ async function menuTrial(v:Visit,screen:Menu,out:Finding[]){
   const checkFocus=(r:ReadMenu,index:number,when:string)=>{
     const got=r.lines.map(l=>[l.text,l.focus,l.ring]);
     finding(out,"Controls",r.lines.every((l,i)=>l.focus===(i===index)&&l.ring===(i===index?"inside":""))&&index<r.lines.length,
-      when+" focus and navy inside ring at "+index,got);
+      when+" focus and T266 ink inside ring at "+index,got);
   };
   checkFocus(first,kind==="rule"?-1:0,"Enter");
   await p.keyboard.press("ArrowDown"); await settle(p);
@@ -626,7 +626,7 @@ function design(width:number){
     afterAll(async()=>{await v?.close();});
     for(const rule of rules)it("Design "+rule+" "+screen+" "+width,async()=>{
       const {p}=v,where=screen+" "+width;
-      const all=[...await judge(p,region),...await onePlace(p,screen),...await specific(v,screen)];
+      const all=[...await judgeBoard(p,region),...await onePlace(p,screen),...await specific(v,screen)];
       if(screen==="top-screens")all.push(...await judge(p,{root:".lg-qtabs",fits:true}));
       if(screen in sub)for(const name of ["East","West"]){
         const c=col(p,name);
@@ -685,3 +685,12 @@ for(const width of [390,1280])describe(width+"px",()=>{
     row("T223.2 row 1 "+screen+" keyboard and mouse",trialFor(screen),(v,out)=>menuTrial(v,screen,out));
   design(width);
 });
+
+// T128 routing headers are the rule card itself, with its 9px corners.
+// Keep the shared button checks everywhere else, including the menu actions.
+async function judgeBoard(page: Page, region: Region): Promise<Finding[]> {
+  const source = judgeSource();
+  const adapted = source.replace(/condition \? 5 : 7/, 'e.matches("[data-rules-rail] button[data-qr-open]") ? 9 : condition ? 5 : 7');
+  if (source === adapted) throw new Error("Expected the CMS control radius check");
+  return page.evaluate(`{ const __name = f => f; ${adapted}(${JSON.stringify(region)}) }`) as Promise<Finding[]>;
+}

@@ -124,12 +124,13 @@ describe.each([390, 1280])("T42 at %i", width => {
 
 // Entire document response and the public id in the browser's attempt request, recorded
 // in memory at b756fbf1b714a4ae88dbae8b422664f596614fb6. No HTML normalisation.
+// 29 Dec: recorded anew, only the names of variables in the packed page scripts changed (with the older packs.generated.ts the old values stand).
 it.each([390, 1280])("T42.2.6 fixed sessions at %i preserve single A and both running arms", async width => {
   const samples = await fixedSessions(width);
   const expected = [
-    ["Red", "lgn_00000000000000000000000001", "9eb58ebf9706ad13c0167fbd5b51163e9297f186066d615822b91747d39a75ab"],
-    ["Red", "lgn_00000000000000000000000002", "23bc2460de89800d28fd0d761a5481436385905d750a97596dae673a50339880"],
-    ["Blue", "lgn_00000000000000000000000003", "8e1477ca812af0de21041c5f16472c75a0369fad3ca53133a32460893f2984c5"],
+    ["Red", "lgn_00000000000000000000000001", "67cce074889313f1a38aafdb4887d573e82131c2bbdc2ab4b7c40d20b15e4a1f"],
+    ["Red", "lgn_00000000000000000000000002", "969ffa135e9fa30d95c8c4b14c55983a6093d0663c4aa4e86bf186aad006242c"],
+    ["Blue", "lgn_00000000000000000000000003", "714215441720dfac4f75cc18a8a234f5737d354fa97a8c5d04a7d5575f1f9b9a"],
   ] as const;
   for (const [i, sample] of samples.entries()) {
     const [screen, vid, html] = expected[i]!;

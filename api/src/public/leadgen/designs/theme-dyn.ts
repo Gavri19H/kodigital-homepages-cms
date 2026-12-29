@@ -6,7 +6,7 @@ import { dynThemeGroups, type DynThemeGroupDef } from "../dynamic/registry";
 import { themeLinkColour } from "../dynamic/theme-page";
 import { hasPartMotion } from "../look/motion-played";
 import type { Looks } from "../look/shape";
-import { ownColourInk, resolveFunnelColour, type FunnelColour } from "./colour";
+import { isPhoneColour, ownColourInk, pageColour, resolveFunnelColour, type FunnelColour } from "./colour";
 import type { L12PublicSettings } from "../dynamic/l12/area";
 import { hasQuestionCardChoice, isFramePixelCount, type EffectiveFrameConfig } from "./frames";
 import { getFunnelDesign } from "./registry";
@@ -309,13 +309,13 @@ function logoInkCss(roles: EffectiveTokens["roles"], pageInk: string, frame?: Ef
     `.lg-frame-slot--bare ${screen}.lg-question-card > .lg-image-block-logo > .lg-logo{color:${colour}!important}`;
   const bg = frame?.background;
   const fill = !bg ? page : bg.image_media_id || bg.style === "brand_gradient" ? undefined
-    : resolveFunnelColour(roles, bg.style === "brand" ? "brand_primary" : bg.role);
+    : resolveFunnelColour(roles, bg.style === "brand" ? "brand_primary" : pageColour(bg.role));
   const base = ink(fill);
   let css = base === header.logoColor ? "" : rule(base);
   // Match dynFrameCss. A screen replaces the frame layer (even on phones),
   // but the fixed-width desktop column paints over that layer.
   const flat = bg?.style === "flat" && bg.image_media_id === null;
-  if (flat && !isFramePixelCount(frame?.mobile.side_margin_px, 1) && base !== ink(page)) {
+  if (flat && !isPhoneColour(bg.role) && !isFramePixelCount(frame?.mobile.side_margin_px, 1) && base !== ink(page)) {
     css += `@media (max-width: ${breakpoints.mobileMax}){${rule(ink(page))}}`;
   }
   for (const screen of flow?.screens ?? []) {

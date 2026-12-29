@@ -3,14 +3,15 @@
 // stage, at 390 and 1280; the quote stands on no site (unpublished).
 // Readings: "Try parts singly below Group" = a section of its own per part: Text 'Above', Group with Text 'Inside', the part,
 // Continue; so row 3's section never held an addition. "Absent throughout" = on no tab of the part, with every fold opened,
-// More style and More placement among them. The gap is measured from the bottom of the word 'Above' to the top of the word
+// including T115's More. The gap is measured from the bottom of the word 'Above' to the top of the word
 // 'Inside'. Control for rows 1 and 2: the same sweep over Group finds Pull up.
+import { studioControl } from "./helpers/part-style";
 import type { Frame } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasBrowser } from "./helpers/t07-checkout";
 import { canvas, editor, eyes, go_on, openPart, openStage, picture, play, save, text, WIDTHS, type Obj, type Stage, type Tab } from "./helpers/t41-stage";
 
-const LONG = 120_000, CONTROL = /^\s*pull[ -]up\b/i;
+const LONG = 120_000, CONTROL = /^\s*overlap above\b/i; // T115, c33d75caf
 const choices = ["One", "Two"].map(one => ({ label: one, value: one.toLowerCase(), analytics_id: "pick_" + one.toLowerCase() }));
 const asks = (type: string, answer_type: string, more: Obj = {}): Obj => ({ type, question_id: "part", question_key: "part", internal_field: "part", answer_type, required: false, props: { label: "Your answer" }, ...more });
 const PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#1f4e79"/></svg>');
@@ -77,22 +78,13 @@ const gap = (frame: Frame) => frame.evaluate(() => {
   };
   return Math.round((box("Inside").top - box("Above").bottom) * 10) / 10;
 });
-const pullUp = (p: Tab) => p.locator("[data-insp-entry]:visible [data-insp-control]").filter({ hasText: CONTROL }).first();
-/** Style, and the folds around Pull up opened from the outside in. */
+const pullUp = (p: Tab) => p.locator('[data-insp-entry]:visible [data-insp-control$="/pull-up-over-the-part-above"]');
 async function toPullUp(p: Tab) {
-  for (const name of ["Style", "Placement"]) {
-    const tab = p.locator(`[data-insp-tab-btn="${name}"]:visible`).first();
-    if (!await tab.count()) continue;
-    await tab.click(); await p.waitForTimeout(200);
-    for (const fold of ["More style", "More placement"]) {
-      const head = p.locator("[data-insp-entry]:visible summary:visible").filter({ hasText: new RegExp(`^\\s*${fold}`, "i") }).first();
-      if (await head.count() && !await head.evaluate((e: any) => e.parentElement.open)) { await head.click(); await p.waitForTimeout(200); }
-    }
-    if (await pullUp(p).isVisible().catch(() => false)) { await pullUp(p).scrollIntoViewIfNeeded(); return; }
-  }
-  throw new Error("Group doesn't offer Pull up in Style, More style or More placement");
+  await eyes(p, '[data-insp-tab-btn="Style"]').click();
+  await studioControl(pullUp(p)).reveal();
+  await pullUp(p).scrollIntoViewIfNeeded();
 }
-const picked = (p: Tab) => pullUp(p).evaluate((e: any) => [...e.querySelectorAll('button[aria-pressed="true"], [aria-checked="true"], option:checked')].map((b: any) => b.textContent.trim()).join(","));
+const picked = async (p: Tab) => (await studioControl(pullUp(p)).selected()).join(",");
 function line(row: string, right: boolean, note: unknown) { console.error(`T79.2 row ${row} | ${right ? "RIGHT" : "WRONG"} | ${typeof note === "string" ? note : JSON.stringify(note)}`); }
 
 describe.runIf(hasBrowser).each(WIDTHS)("T79.2 Pull up over the part above, at %i", width => {
@@ -100,9 +92,9 @@ describe.runIf(hasBrowser).each(WIDTHS)("T79.2 Pull up over the part above, at %
     const { section, quote } = place.get(name)!, p = await editor(stage, width);
     await openPart(p, section, quote, "part");
     const got = await sweep(p);
-    // The picture: Style with More style or More placement open, where Group has it.
+    // The picture: Style with More open, where Group has it.
     await eyes(p, '[data-insp-tab-btn="Style"]').click();
-    await p.locator("[data-insp-entry]:visible summary:visible").filter({ hasText: /^\s*More (style|placement)/ }).first().evaluate((e: any) => e.scrollIntoView({ block: "center" }));
+    await p.locator("[data-insp-entry]:visible [data-part-fold=More] > summary:visible").first().evaluate((e: any) => e.scrollIntoView({ block: "center" }));
     await p.waitForTimeout(200);
     await picture(p, `2-row${row}-${name.replace(/\W+/g, "-")}-${width}`);
     line(`${row} ${name} ${width}`, !got.found.length, got);
@@ -134,7 +126,7 @@ describe.runIf(hasBrowser).each(WIDTHS)("T79.2 Pull up over the part above, at %
     const canvasBefore = await gap(await canvas(p, width));
     await toPullUp(p);
     seen.before = await picked(p);
-    await pullUp(p).getByRole("button", { name: "Medium", exact: true }).first().click();
+    await studioControl(pullUp(p)).pick("Medium");
     await p.waitForTimeout(1500);
     seen.canvas = [canvasBefore, await gap(await canvas(p, width))];
     await picture(p, `2-row3-medium-${width}`);

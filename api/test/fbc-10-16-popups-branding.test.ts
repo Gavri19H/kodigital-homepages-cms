@@ -192,18 +192,22 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
     const document = miniDocument(html);
     const block = document.querySelector("[data-publish-branding]")!;
-    const panels = block.parentNode!.children;
-    expect(panels[panels.indexOf(block) - 1]!.getAttribute("data-panel")).toBe("activation");
-    expect(block.querySelector("h3")!.textContent).toBe("Branding read from the site");
+    // 4cee1a05b puts the branding lines under each site's Launch summary.
+    expect(block.closest('[data-panel="activation"]')).not.toBeNull();
+    expect(block.getAttribute("id")).toBe("lg-activation-list");
     expect(block.querySelectorAll("[data-branding-site] a").filter(link => link.textContent === "Open site settings ›")).toHaveLength(2);
     const sites = block.querySelectorAll("[data-branding-site]");
     expect(sites.map(site => site.getAttribute("data-branding-site"))).toEqual(["members", "paused"]);
     for (const site of sites) {
+      const row = site.closest("details[data-site-id]")!;
+      expect(row.getAttribute("data-site-id")).toBe(site.getAttribute("data-branding-site"));
+      expect(row.querySelector("[data-site-name]")!.textContent).toBe(site.getAttribute("data-branding-site"));
+      row.setAttribute("open", "");
+      for (const control of ["input", "button", "select", "textarea"]) expect(site.querySelector(control)).toBeNull();
       expect(site.querySelectorAll("dt").map(label => label.textContent)).toEqual(["Site name", "Icon", "Brand colour", "Logo"]);
       expect(site.querySelector("a")!.textContent).toBe("Open site settings ›");
       expect(site.querySelector("a")!.getAttribute("href")).toBe("/admin/settings?site_id=" + site.getAttribute("data-branding-site"));
     }
-    for (const control of ["input", "button", "select", "textarea"]) expect(block.querySelector(control)).toBeNull();
     expect(html).toContain(SITE_BRANDING_SCRIPT);
     const fetch = vi.fn((path: string, init?: RequestInit) => admin.request(path, init, env(db)));
     runInNewContext(SITE_BRANDING_SCRIPT, { document, fetch });

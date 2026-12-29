@@ -1,3 +1,4 @@
+import { headlineStyle, revealSetting } from "./helpers/dyn-look-style-fields";
 // B6 · Different here must keep every refused edit available for correction, even on a 400.
 import { chromium } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
@@ -48,31 +49,33 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
   expect((await page.goto(origin + "/admin/leadgen/sections/" + SEC.a + "/edit?quote_id=61"))?.status()).toBe(200);
   await page.locator('[data-outline-path="components[1]"]:visible [data-outline-row="part"]').click();
   await page.locator('[data-insp-entry="part-headline"] [data-insp-tab-btn="Style"]').click();
-  const panel = page.locator('[data-studio-module="different-here"]');
-  await panel.locator('[data-look-tab-toggle="text"]').click();
+  // T115 moves the fields and their refusal output into Style.
+  const panel = headlineStyle(page);
+  await revealSetting(panel.locator('[data-look-key="text.size"] [data-look-input] input'));
   expect(await panel.locator("[data-here-role]").inputValue()).toBe("headline");
   const row = (key: string) => panel.locator('[data-look-key="' + key + '"]');
-  const field = (key: string) => row(key).locator("input");
+  const field = (key: string) => row(key).locator("[data-look-input] input");
   const save = page.locator("#lg-section-save");
   const said = page.locator("#lg-section-error");
   const status = panel.locator("[data-look-status]");
   const names = new Map<string, string>();
   for (const [key, value] of Object.entries(bad)) {
-    const label = row(key).locator(":scope > span:not([data-here-dot]):not([data-look-input])").first();
+    await revealSetting(field(key));
+    const label = row(key).locator("[data-part-caption]");
     names.set(key, await label.innerText());
     await field(key).fill(String(value));
     await field(key).blur();
   }
 
   // Include transient success notices and the canvas refresh suffix, even on the retry.
-  const history = await status.evaluateHandle(node => {
+  const history = await panel.evaluateHandle(node => {
     const messages: string[] = [];
     type Change = { addedNodes: ArrayLike<{ textContent: string | null }> };
     const observer = new node.ownerDocument.defaultView!.MutationObserver((records: Change[]) => {
       for (const record of records) {
         for (const child of Array.from(record.addedNodes)) messages.push(child.textContent ?? "");
       }
-      messages.push(node.textContent ?? "");
+      for (const note of node.querySelectorAll("[data-look-status]")) messages.push(note.textContent ?? "");
     });
     observer.observe(node, { childList: true, characterData: true, subtree: true });
     return () => { observer.disconnect(); return messages; };
@@ -83,7 +86,8 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
   for (const attempt of [1, 2]) {
     await save.click();
     await expect.poll(() => plans.length).toBe(2 + attempt);
-    await said.filter({ hasText: /^Different here: / }).waitFor({ state: "visible" });
+    await page.locator("[data-insp-save-status]").filter({ hasText: /^Waiting for Different here:/ }).waitFor({ state: "hidden" });
+    await expect.poll(() => panel.locator('[data-look-status][role="alert"]:visible').count()).toBe(2);
     expect(plans).toHaveLength(2 + attempt);
     const plan = plans[1 + attempt]!;
     expect(plan.sent).toMatchObject({
@@ -93,15 +97,17 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
     expect(plan.status).toBe(400);
     expect(plan.reply.error).toMatch(/\S/);
     expect(plan.reply.refused.map(r => r.key).sort()).toEqual(Object.keys(bad).sort());
-    const reasons = plan.reply.refused.map(({ key, reason }) => {
+    // T115 puts each message at its own field and removes the duplicate banner.
+    expect(await status.count()).toBe(2);
+    for (const { key, reason } of plan.reply.refused) {
       const name = names.get(key)!;
       expect(name, key).toMatch(/\S/);
       expect(reason, key).toMatch(/\S/);
-      return reason.toLowerCase().includes(name.toLowerCase()) ? reason : name + ": " + reason;
-    });
-    expect.soft(await status.innerText()).toBe(reasons.join(" "));
-    expect.soft(await said.innerText()).toMatch(/^Different here: [^:]+: /);
-    expect.soft((await said.innerText()).endsWith(": " + reasons.join(" "))).toBe(true);
+      const alert = row(key).locator('[data-look-status][role="alert"]');
+      expect(await alert.isVisible(), key).toBe(true);
+      expect.soft(await alert.innerText()).toBe(name + " needs a valid value.");
+    }
+    expect(await said.isVisible()).toBe(false);
     expect(writes).toEqual([]);
     expect(stored()).toEqual(before);
     for (const [key, value] of Object.entries(bad)) {

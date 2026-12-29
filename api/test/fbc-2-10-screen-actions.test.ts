@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { BoardPage } from "../src/admin/leadgen/quotes-tabs/shared";
+import { confirmEs5 } from "../src/admin/leadgen/studio/messages";
 import { module as outline } from "../src/admin/leadgen/studio/outline";
 import admin from "../src/admin/router";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
@@ -76,7 +77,29 @@ async function mount(f: Fixture) {
   }
   root.all().forEach(trackFocus);
   const create = document.createElement;
-  document.createElement = tag => trackFocus(create(tag));
+  // T229.2 uses the CMS question. Supply only the missing native dialog lifecycle.
+  const questions: MiniNode[] = [];
+  document.createElement = tag => {
+    const node = trackFocus(create(tag));
+    if (tag === "dialog") Object.assign(node, {
+      showModal() { node.setAttribute("open", ""); questions.push(node); },
+      close(returnValue: string) { Object.assign(node, { returnValue }); node.fire("close"); },
+      remove() { node.parentNode!.removeChild(node); },
+    });
+    return node;
+  };
+  async function answer(choice: "Cancel" | "Delete", title?: string) {
+    const dialog = document.querySelector("dialog[open]")!;
+    const heading = dialog.querySelector("b")!.textContent;
+    if (title) expect(heading).toBe(title);
+    expect(dialog.getAttribute("aria-label")).toBe(heading);
+    expect(dialog.querySelector("p")!.textContent).toBe("Only from this version of the funnel.");
+    const buttons = dialog.querySelectorAll("button");
+    expect(buttons.map(b => b.textContent)).toEqual(["Cancel", "Delete"]);
+    buttons.find(b => b.textContent === choice)!.click();
+    await Promise.resolve();
+    expect(document.querySelector("dialog")).toBeNull();
+  }
 
   const reads: Tree[] = [], copies: Copy[] = [];
   const puts: { status: number; body: { pages: SubmittedPage[]; clear_all?: boolean }; tag: string | null }[] = [];
@@ -98,9 +121,9 @@ async function mount(f: Fixture) {
     on: (name: string, handler: (detail: { qid: string | null }) => void) => handlers.set(name, handler),
     issues: () => [], undo: vi.fn(), redo: vi.fn(),
   };
-  const confirm = vi.fn((_message: string) => true);
+  const confirmStep = runInNewContext("("+confirmEs5+")", { document });
   runInNewContext(outline.script, {
-    window: { addEventListener() {}, confirm, location: { search: "?quote_id=" + f.quote.public_id },
+    window: { addEventListener() {}, __studio: { messages: { confirmStep } }, location: { search: "?quote_id=" + f.quote.public_id },
       __LG_INSPECTOR__: { module: (_name: string, impl: { mount(root: MiniNode, bridge: typeof studio): void }) => impl.mount(root, studio) } },
     document, fetch, TextEncoder, URLSearchParams, crypto, setTimeout() {}, clearTimeout() {},
   });
@@ -110,7 +133,7 @@ async function mount(f: Fixture) {
   const name = root.querySelector("[data-outline-screen-name]")!;
   const key = (key: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) => active.fire("keydown", { key, ...modifiers });
   await vi.waitFor(() => expect(rows()).toHaveLength(4));
-  return { f, root, rows, pick, action, name, key, active: () => active, confirm, puts, copies, reads, calls, studio };
+  return { f, root, rows, pick, action, name, key, active: () => active, questions, answer, puts, copies, reads, calls, studio };
 }
 type UI = Awaited<ReturnType<typeof mount>>;
 
@@ -213,18 +236,18 @@ describe("fn-outline Screen actions, L2-10", () => {
     const uniqueSectionPath = "/sections/" + f.short.public_id;
     const librarySection = await request("GET", uniqueSectionPath);
     ui.pick(ui.rows()[2]!);
-    ui.confirm.mockReturnValueOnce(false);
     ui.action("delete").click();
-    expect(ui.confirm).toHaveBeenCalledWith("Delete “Plan <options>” from this funnel version?");
+    await ui.answer("Cancel", "Delete “Plan <options>”?");
     expect(await f.read()).toEqual(f.initial);
     expect(ui.puts).toHaveLength(0);
     ui.action("delete").click();
+    await ui.answer("Delete");
     expectPages(await saved(ui, 1), [first!, last!]);
     expect(await request("GET", uniqueSectionPath)).toEqual(librarySection);
     undo(ui);
     expectPages(await saved(ui, 2), [first!, middle!, last!]);
     expect(ui.active().textContent).toBe("Plan <options>");
-    expect(ui.confirm).toHaveBeenCalledTimes(2);
+    expect(ui.questions).toHaveLength(2);
   });
 
   it("copies each distinct section, remaps every slot and reuses the same independent copies on redo", async () => {
@@ -317,6 +340,7 @@ describe("fn-outline Screen actions, L2-10", () => {
     expect(JSON.stringify(refused.json.fields)).toContain("archived");
     ui.pick(ui.rows()[2]!);
     expect(ui.key("Delete").defaultPrevented).toBe(true);
+    await ui.answer("Delete");
     await vi.waitFor(() => {
       expect(ui.root.querySelector("[data-outline-order-error]")!.textContent).toContain("Short plan");
       expect(ui.action("delete").disabled).toBe(false);
@@ -356,13 +380,15 @@ describe("fn-outline Screen actions, L2-10", () => {
     const [first, middle, last] = f.initial.funnels[0]!.active_variant_pages;
     ui.pick(ui.rows()[2]!);
     ui.action("delete").click();
+    await ui.answer("Delete");
     expectPages(await saved(ui, 1), [first!, last!]);
     expect(ui.puts[0]!.body.clear_all).toBe(true);
     ui.action("delete").click();
+    await ui.answer("Delete");
     expectPages(await saved(ui, 2), [first!]);
     expect(ui.action("delete").disabled).toBe(true);
     ui.action("delete").click();
-    expect(ui.confirm).toHaveBeenCalledTimes(2);
+    expect(ui.questions).toHaveLength(2);
     undo(ui);
     expectPages(await saved(ui, 3), [first!, last!]);
     undo(ui);

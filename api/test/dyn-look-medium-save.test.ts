@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { chooseElement, studioControl } from "./helpers/part-style";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -11,12 +12,15 @@ describe.skipIf(!hasSqlite)("Medium clears an older exact answer size", () => {
   it.each([390, 1280])("at %i the following headline save keeps the reset", async width => {
     const entry = "part-multi-select", before = editor.part(entry);
     const { page, writes } = editor;
-    const field = (key: string) => page.locator(`[data-insp-control="${entry}/style/${key}"]`).first();
-    const exact = field("exact-answer-text-size").locator("input").first();
-    const medium = field("answer-text-size").locator('[data-insp-option="Medium"]');
+    // T115 puts the two answer size writers together on Answer text.
+    const panel = page.locator(`[data-insp-entry="${entry}"] [data-insp-tab="Style"]`);
+    const exact = panel.locator('[data-look-key="text.size"] input[type=number]');
+    const medium = panel.locator(`[data-look-preset="${entry}/style/answer-text-size"]`).getByRole("button", { name: "Medium", exact: true });
     const style = async () => {
       await editor.tab("Style");
-      await page.locator("[data-insp-entry]:visible details").evaluateAll(rows => rows.forEach((row: any) => { row.open = true; }));
+      await chooseElement(panel, "answer_text");
+      await studioControl(exact).reveal();
+      await medium.waitFor();
     };
     function reset(part: Obj) {
       expect(part.props?.choice_text?.size_px).toBeUndefined();

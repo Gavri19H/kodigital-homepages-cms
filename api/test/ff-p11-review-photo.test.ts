@@ -1,6 +1,7 @@
 // FULL-FF P11: a review's photo comes from the Studio's picture picker (Upload / Library), never a typed file name.
 // Drives the real inspector client (engine + the r6-p11-3 widget) on a Reviews part, with the Studio's picker
 // service standing in for the overlay (it hands back the picked media key exactly as applyMediaPick does).
+import { studioEvents } from "./helpers/mini-dom";
 import { createContext, runInContext } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -31,7 +32,7 @@ function boot(withPicker: boolean) {
   const record: Record_ = { type: "Reviews", question_id: "reviews_one",
     props: { reviews: [{ stars: 5, text: "Great", name: "Dana" }, { stars: 4, text: "Good", name: "Lee", photo: "old/lee.jpg" }] } };
   if (withPicker) {
-    client.studio = {
+    client.studio = { ...studioEvents,
       selected: () => record,
       state: () => ({ public_id: null, content: { components: [record] } }),
       openMediaPicker(target: { input: { value: string }; onpick(): void }) {

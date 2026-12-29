@@ -4,7 +4,7 @@ import { STUDIO_LIBRARY_SCRIPT } from "../src/admin/leadgen/inspector/studio-lib
 import { chromium } from "playwright";
 import { browserArgs } from "./helpers/browser-args";
 import { runInNewContext, Script } from "node:vm";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import { SECTION_STUDIO_SCRIPT, renderSectionStudio, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
@@ -13,7 +13,7 @@ import { lookIssues } from "../src/public/leadgen/dynamic/r6-m02/routes";
 import { bindings, controls, get, parts, sample, type Data } from "./helpers/catalogue-edits";
 import { set } from "./helpers/catalogue-forms";
 import { matchMedia, MutationObserver } from "./helpers/compact-panel-dom";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { openCatalogue } from "./helpers/catalogue-store";
 
 const hasBrowser = existsSync(chromium.executablePath());
@@ -183,14 +183,28 @@ it("saves and resets the whole-funnel look on each question, contact, progress a
     const document = miniDocument(renderInspectorV2({ live: false, quoteId: 16, sectionPublicId: null }, { entries }));
     const window: Data = { location: { search: "?inspector=2" }, confirm: () => true, addEventListener() {} };
     const writes: string[] = [];
+    // The engine flushes the focused field on leaving an inspector panel.
+    for (const panel of document.querySelectorAll("[data-insp-entry]")) {
+      Object.assign(panel, { contains(node: MiniNode | null) {
+        for (let at = node; at; at = at.parentNode) if (at === panel) return true;
+        return false;
+      } });
+    }
+    const { items } = await db.request("GET", "/quotes/16/funnels");
+    const scope = "/dyn/r6-m02/part-looks?quote=16&funnel=" + items[0].public_id;
+    const questions: string[] = [];
+    window.__studio = { messages: { confirmStep: async ({ title }: { title: string }) => { questions.push(title); return true; } } };
     let node: Data;
     const api = new Script(inspectorClientScript() + "\n" + studioRecordsScript() + "\nwindow.__LG_INSPECTOR__").runInNewContext({
-      document, window, URL, URLSearchParams, selectedNode: () => node, setTimeout, clearTimeout,
+      document, window, URL, URLSearchParams, AbortController, AbortSignal, selectedNode: () => node, setTimeout, clearTimeout,
       fetch: async (url: string, init?: RequestInit) => {
+        if (/\/quotes\/16(?:\/funnels)?(?:\?|$)/.test(url))
+          return Response.json(await db.request("GET", url.replace("/api/admin/leadgen", "")));
         if (!url.includes("r6-m02/part-looks")) return Response.json({ items: [], choices: {} });
+        expect(url).toBe("/api/admin/leadgen" + scope);
+        const reply = await db.request(init?.method ?? "GET", scope, init?.body ? JSON.parse(String(init.body)) : undefined);
         if (init?.method === "PUT") writes.push(JSON.parse(String(init.body)).entry);
-        return Response.json(await db.request(init?.method ?? "GET", url.replace("/api/admin/leadgen", ""),
-          init?.body ? JSON.parse(String(init.body)) : undefined));
+        return Response.json(reply);
       },
     });
     const data: Record<string, [string, unknown]> = {
@@ -206,6 +220,8 @@ it("saves and resets the whole-funnel look on each question, contact, progress a
         expect(lookEntryOf(PART_LOOK_TYPES, original)).toBe(entry);
         node = structuredClone(original);
         set(node, path, value);
+        // Selecting a different part moves focus outside the previous panel.
+        if (document.body) Reflect.set(document, "activeElement", document.body);
         api.populate(entry, node, { owner: "part" }, true);
         const field = document.querySelector('[data-insp-control="' + entry + '/style/look-for-the-whole-funnel"]')!;
         expect(field.hidden).toBe(false);
@@ -215,11 +231,11 @@ it("saves and resets the whole-funnel look on each question, contact, progress a
         await turn();
         expect(writes.length).toBe(count);
         const use = field.querySelector("[data-m02-use]")!;
-        expect(use.disabled).toBe(false);
+        await vi.waitFor(() => expect(use.disabled, field.textContent.slice(-160)).toBe(false));
         use.click();
-        await turn();
-        expect(writes.slice(count)).toEqual([entry]);
-        const saved = await db.request("GET", "/dyn/r6-m02/part-looks?quote=16");
+        await vi.waitFor(() => expect(writes.slice(count), field.textContent.slice(-160)).toEqual([entry]));
+        expect(questions).toHaveLength(count + 1);
+        const saved = await db.request("GET", scope);
         const looks = saved.funnels[0].looks;
         expect(looks[entry], field.textContent.slice(-240)).toHaveProperty([path], value);
         const inherited = applyPartLooksToNode(original, looks);

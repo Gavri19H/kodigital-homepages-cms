@@ -189,8 +189,8 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
     if (!added && (populated(savedArea) || !populated(next))) return true;
     var publish = document.querySelector('#lg-publish-status');
     return !publish || publish.getAttribute('data-effective-status') !== 'active' ||
-      window.confirm('Move Facebook tracking from the funnel pixel (' + pixelIds.join(', ') +
-        ') to Connectors? Once the event plan has a cell, it replaces the funnel pixel on the live funnel.');
+      window.confirm('Cancel leaves your changes unsaved. OK saves with the funnel’s Facebook pixel switched ' +
+        (populated(next) ? 'off.' : 'on.'));
   }` : ""}
   var fieldNumber = 0;
   var applyEditor;

@@ -1096,8 +1096,8 @@ const script = String.raw`
       // Size the dialog section inside it, or the unit's content without a frame.
       // Both selectors survive the canvas replacing its markup on edits.
       var sizeDialog = part.width || pickedWidth;
-      if (scope === '#lg-studio-canvas-render' && (sizeDialog || part.height)) {
-        scope += ' :is([data-lg-section],.lg-preview > .lg-content)';
+      if (doc.getElementById('lg-studio-canvas-render') && (sizeDialog || part.height)) {
+        scope = '#lg-studio-canvas-render :is([data-lg-section],.lg-preview > .lg-content)';
       }
       var panelCss = sizeDialog || part.height
         ? scope + '{box-sizing:border-box;margin-inline:auto;overflow:auto;}' : '';

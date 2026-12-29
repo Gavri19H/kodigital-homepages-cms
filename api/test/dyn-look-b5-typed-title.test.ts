@@ -1,3 +1,5 @@
+import { chooseElement, openParents, studioControl } from "./helpers/part-style";
+import { revealSetting } from "./helpers/dyn-look-style-fields";
 // B5 · what the operators of the card builds lost while typing (REPORT-P05-w1-tests-1.md, "EDITOR" 9, 11, 12). In the real editor in
 // Chromium over a fresh in-memory database; every request is answered here.
 //   Break    a line break typed into the title stays, in the editor and on the visitor's page.
@@ -183,30 +185,37 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 120_000);
 
   it("Different here on a part that is not saved yet shows its own values and takes one before Save; a saved part keeps its own", async () => {
-    const here = page.locator('[data-studio-module="different-here"]'), says = here.locator("[data-look-status]");
-    const size = here.locator('[data-look-key="text.size"] input').first();
+    const here = page.locator('[data-insp-entry="part-text"]:visible [data-insp-tab="Style"]'), says = here.locator("[data-look-status]");
+    const size = here.locator('[data-look-key="text.size"] [data-look-input] input[type=number]').first();
     const texts = () => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).content_json).components as Obj[])
       .filter(part => part.type === "TextBlock").map(part => [part.question_id === "q_text" ? "saved" : "new", part.look?.body_text?.["text.size"]]);
     await pick("q_text");
     await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').click();
     const element = here.locator("[data-here-role]");
     await expect.poll(() => element.isEnabled()).toBe(true);
-    await element.selectOption("body_text");
+    await chooseElement(here, "body_text");
     await expect.poll(() => element.isEnabled()).toBe(true);
-    await here.locator('[data-look-key="text.size"] input').first().waitFor({ state: "attached" });
-    expect.soft(await here.locator('[data-look-key="text.size"] input').first().inputValue(), "the saved part").toBe("23");
+    await here.locator('[data-look-key="text.size"] [data-look-input] input[type=number]').first().waitFor({ state: "attached" });
+    expect.soft(await here.locator('[data-look-key="text.size"] [data-look-input] input[type=number]').first().inputValue(), "the saved part").toBe("23");
     // A new text above the saved one is the first text on the page, the place the saved one has in the database.
     await pick("q_title");
-    await page.locator("[data-part-palette]").evaluate(d => { (d as any).open = true; });
-    await page.locator('[data-part-id="part-text"]:visible').first().click();
+    await page.locator('[data-rail-tab="add"]').click();
+    // The first drawing folds the groups that have no room, at 390 the one with Text too; a person opens it.
+    await page.locator('[data-part-group$="Layout"]:not([open])').waitFor();
+    const text = page.locator('[data-part-group] [data-part-id="part-text"]');
+    await openParents(text);
+    await text.click();
+    if (!await here.isVisible()) await page.locator('[data-insp-entry="part-text"]:visible [data-insp-tab-btn="Style"]').click();
     // The new part opens on its own element with its own values: none, and never the saved one's 23.
     await expect.poll(() => element.isEnabled()).toBe(true);
-    if (await element.inputValue() !== "body_text") await element.selectOption("body_text");
+    if (await element.inputValue() !== "body_text") await chooseElement(here, "body_text");
     await size.waitFor({ state: "attached" });
     await expect.poll(() => says.innerText()).toBe("");
     expect.soft(await here.locator("[data-look-key] input[type=number]").evaluateAll(els => els.map(el => (el as any).value).filter(Boolean)), "no other part's values").toEqual([]);
     expect.soft(await here.locator("[data-here-dot]").count(), "nothing is marked as its own yet").toBe(0);
-    if (!await size.isVisible()) await here.locator('[data-look-tab-toggle="text"]').click();
+    // Size offers steps; its own number stands behind "px".
+    await studioControl(here.locator('[data-look-key="text.size"]').first()).pick("px");
+    await size.waitFor({ state: "visible" });
     await size.fill("31");
     await size.blur();
     const loaded = waitForSectionSaved(page);
@@ -218,7 +227,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await page.locator(`[data-outline-path="${path}"] [data-outline-row="part"]`).first().click();
       await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').click();
       await expect.poll(() => element.isEnabled()).toBe(true);
-      await element.selectOption("body_text"); // the saved text has no kind, so its panel opens on Headline
+      await chooseElement(here, "body_text"); // the saved text has no kind, so its panel opens on Headline
       await expect.poll(() => size.inputValue().catch(() => ""), { message: `after Save, the text at ${path}` }).toBe(value);
     }
   }, 120_000);
@@ -282,8 +291,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   });
 
   describe("answers beside a value of Different here", () => {
-    const here = () => page.locator('[data-studio-module="different-here"]'), KEY = "text.size", ROLE = "answer_text";
-    const size = () => here().locator(`[data-look-key="${KEY}"] input`).first();
+    const here = () => page.locator('[data-insp-entry="part-choice"]:visible [data-insp-tab="Style"]'), KEY = "text.size", ROLE = "answer_text";
+    const size = () => here().locator(`[data-look-key="${KEY}"] [data-look-input] input[type=number]`).first();
     const tab = (name: string) => page.locator(`[data-insp-entry="part-choice"] [data-insp-tab-btn="${name}"]`).click();
     const labels = () => page.locator('[data-insp-entry]:visible input[data-choice-field="label"]:visible'); // not "Question label"
     const shown = async () => [await labels().nth(0).inputValue(), await labels().nth(1).inputValue()];
@@ -304,13 +313,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await tab("Style");
       const element = here().locator("[data-here-role]");
       await expect.poll(() => element.isEnabled()).toBe(true);
-      await element.selectOption(ROLE);
+      await chooseElement(here(), ROLE);
       await expect.poll(() => element.isEnabled()).toBe(true);
       await size().waitFor({ state: "attached" });
     };
     const value = async (text: string) => {
       await pick("q_pick"); await open();
-      if (!await size().isVisible()) await here().locator('[data-look-tab-toggle="text"]').click();
+      await revealSetting(size());
       await size().fill(text); await size().blur();
     };
     const label = async (i: number, word: string) => {

@@ -10,7 +10,7 @@ it("the committed P14 ES5 file equals a fresh build from the sources", () => {
 });
 
 it("every P14 entry is an ES5-token, self-contained function source", () => {
-  expect(Object.keys(P14_ES5).sort()).toEqual(["drawAccount", "installCanvas", "installFlow", "installForm", "installSettings",
+  expect(Object.keys(P14_ES5).sort()).toEqual(["accountWidthCss", "drawAccount", "installCanvas", "installFlow", "installForm", "installSettings",
     "registrationParts", "validateAccountSettings"]);
   for (const [name, source] of Object.entries(P14_ES5)) {
     expect(source, name).not.toMatch(/=>|`|\b(?:const|let|async|await)\b/);

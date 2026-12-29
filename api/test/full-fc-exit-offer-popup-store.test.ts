@@ -80,14 +80,14 @@ function page(search: string, quoteId: number | null, content: object) {
     if (url === "/api/admin/leadgen/dyn/screens?quote_id=15") return Response.json({ screens: [{ id: "lgs_other_funnel", name: "Other funnel" }] });
     throw new Error("Unexpected request " + url);
   });
-  const document = miniDocument('<button id="lg-section-save"></button>' + markup);
+  const document = miniDocument('<head></head><button id="lg-section-save"></button>' + markup);
   const window = { location: { search } } as { location: { search: string }; __LG_INSPECTOR__: any };
   const context = createContext({ document, window, URLSearchParams, fetch, dirty: false });
   engine.runInContext(context);
   const client = window.__LG_INSPECTOR__;
   const populated = vi.spyOn(client, "populate");
   const state = { public_id: section, display_mode: "popup", content };
-  client.studio = { state: () => state, selected: () => null };
+  client.studio = { on: vi.fn(), state: () => state, selected: () => null };
   client.records("section", { label: "Section", read: () => ({ public_id: section, display_mode: "popup", dyn: {} }), write() {} });
   records.runInContext(context);
   const panels = () => document.querySelectorAll("[data-insp-entry]").filter(panel => !panel.hidden)

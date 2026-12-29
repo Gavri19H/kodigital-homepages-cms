@@ -42,9 +42,24 @@ async function copiedBeside(p: Page, urls: string[]) {
   for (const u of urls) if (/\bcopied\b/i.test(await seen(await boxOf(p, u)))) beside.push(new URL(u).hostname);
   return beside;
 }
-async function openFlow(p: Page, url: string) {
+async function openFlow(p: Page, url: string, screenLinks = false) {
   await go(p, url);
-  await until(p, button(p, "Make a test link"), () => url.includes("inspector=1") ? press(p, "Flow") : openPlace(p, "dyn-flow"));
+  if (url.includes("inspector=1")) {
+    await until(p, button(p, "Make a test link"), () => press(p, "Flow"));
+    return;
+  }
+  // T120 opens Flow on Visits and links. Test links has its own toggle.
+  const testLinks = p.locator('button[data-insp-screen="scr-test-links"]:visible');
+  await until(p, testLinks, () => openPlace(p, "dyn-flow"));
+  if (screenLinks) {
+    const tab = p.locator('[data-insp-tab-btn="Links to a screen"]:visible');
+    if (!await tab.isVisible()) await p.locator('[data-insp-screen="fn-visits"]:visible').click();
+    await tab.click();
+    await p.locator('[data-l12-part="links"]:visible').waitFor();
+  } else {
+    if (await testLinks.getAttribute("aria-pressed") !== "true") await testLinks.click();
+    await button(p, "Make a test link").waitFor();
+  }
 }
 async function makeLinks(p: Page) {
   await press(p, "Make a test link");
@@ -118,12 +133,14 @@ describe("T39.1: a test link for each site and a read that fails", () => {
     const p = await s.open(); c.look(p);
     await openFlow(p, q.edit);
     const got = (await makeLinks(p)).filter(l => parts(l).mark), mine = got.find(l => parts(l).where === where)!;
-    const said = async () => (await seen(p)).split("\n").filter(w => /^copied\W*$/i.test(w));
+    const said = async () => (await seen(p)).split("\n").filter(w => /^copied( (one|two)\.test)?\W*$/i.test(w)); // T120: the word names its site
     c.is("'Copied' before the press", await said(), []);
-    await (i ? button(await boxOf(p, mine), "Copy link") : button(p, "Copy")).click();
+    const controls = i ? await boxOf(p, mine) : p.locator('.lg-test-links [data-insp-control]:has([data-insp-action="test-link"])');
+    await button(controls, "Copy link").click();
     await p.waitForTimeout(400);
     c.is("on the clipboard", await copied(p), [mine]);
     c.is("'Copied', times", (await said()).length, 1);
+    c.is("'Copied' names this link's site", await said(), [`Copied ${new URL(mine).hostname}`]);
     c.note(`copied ${mine}`);
     await p.context().close();
   }), T);
@@ -145,8 +162,7 @@ describe("T39.1: a test link for each site and a read that fails", () => {
 
   for (const which of ["inspector", "classic"] as const) for (const refused of [0, 1]) it(`row 5: Links to a screen, ${which}, copy ${refused + 1} refused`, () => run(`1.5 ${which}, ${refused + 1} refused`, async c => {
     const p = await s.open(); c.look(p);
-    await openFlow(p, which === "classic" ? classic() : q.edit);
-    if (which === "inspector") await until(p, p.getByText("Links to a screen", { exact: true }).filter({ visible: true }), () => press(p, "Visits and links"));
+    await openFlow(p, which === "classic" ? classic() : q.edit, true);
     const urls = [...new Set(await links(p))];
     c.note(`links ${urls.join(" , ")}`);
     c.is("the addresses", urls.map(l => parts(l).where).sort(), [ONE, TWO].sort());

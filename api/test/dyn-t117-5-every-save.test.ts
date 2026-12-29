@@ -16,6 +16,12 @@ const first = (sel: string) => (page: Page) => page.locator(sel).filter({ visibl
 const shares = (page: Page) => page.locator("input[type=number][data-alloc-input]").filter({ visible: true });
 const often = (page: Page) => field(page, "How often");
 const row = (page: Page) => page.locator('input[type=button][aria-label="Row on · Answer"], input[type=button][aria-label="Row off · Answer"]');
+// 4cee1a05b: each site has its own Launch disclosure, fields and Save.
+const east = (page: Page) => page.locator("details[data-site-id]").filter({ has: page.locator("[data-site-name]", { hasText: /^East$/ }) });
+async function openEast(page: Page) {
+  const site = east(page);
+  if (!await site.evaluate(e => e.hasAttribute("open"))) await site.locator("summary").click();
+}
 const PANELS: Record<string, Panel> = {
   Variables: { tab: "Logic", label: "Variables", named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
   "Pop-up rules": { tab: "Logic", label: "Pop-ups", named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
@@ -27,7 +33,7 @@ const PANELS: Record<string, Panel> = {
       if (!await details.evaluate(e => e.hasAttribute("open"))) await details.locator("summary").first().click();
     },
     ...box(page => field(page, "Name in reports for Details")), to: "kept_way" },
-  Connectors: { tab: "Data", label: "", named: /\bconnect(or|ion)s?\b|\bData\b/i, own: first("button[data-l11-save]"), to: "off",
+  Connectors: { tab: "Data", label: "", named: /\bEvent plan\b/i, own: first("button[data-l11-save]"), to: "off",
     inside: async page => { await page.locator("[data-insp-screen=scr-event-plan]").filter({ visible: true }).first().click(); await settle(page); },
     read: page => row(page).evaluate(e => (e as unknown as { value: string }).value.replace(/[^\w ]/g, "").trim()), write: async page => {
       await page.locator('summary[aria-label="Answer options"]').click();
@@ -38,7 +44,7 @@ const PANELS: Record<string, Panel> = {
     } },
   "A/B shares": { tab: "Launch", label: "A/B", named: /\bA\/B\b|\ballocations?\b|\bshares\b/i, own: page => page.locator("button").filter({ hasText: /^\s*Save allocations\s*$/, visible: true }).first(), to: "70,30",
     read: page => shares(page).evaluateAll(L => L.map(e => (e as unknown as { value: string }).value).join()), write: async (page, v) => { const V = v.split(","); for (let i = 0; i < V.length; i++) await shares(page).nth(i).fill(V[i]!); } },
-  Activation: { tab: "Launch", label: "Activation", named: /\bactivation\b/i, own: first("button[data-save-activation]"), ...box(first('input[aria-label="Address for East"]')), to: "kept-way" },
+  Activation: { tab: "Launch", label: "Activation", named: /\bactivation\b/i, inside: openEast, own: page => east(page).locator("button[data-save-activation]"), ...box(page => east(page).getByLabel("Address", { exact: true })), to: "kept-way" },
   Settings: { tab: "Screens", label: "Settings", named: /(?<!\bflow )\bsettings\b/i, own: first("button[data-funnel-settings-save]"), ...box(page => field(page, "Headline")), to: "Kept words" },
 };
 const NAMES = Object.keys(PANELS), TIMER = "Offer countdown", CALC = "Year number";
@@ -58,8 +64,8 @@ const MORE: Record<string, Panel> = {
   "Variables, a timer's At zero, also": { ...PANELS.Variables!, to: "Hide timer parts", inside: stored(TIMER, "button[data-p15-outcome]"), reach: first1("button[data-l1-save-timer]"),
     read: async page => (await outcomes(page).evaluateAll(L => L.filter(e => e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true").map(e => e.textContent!.trim()))).join(), write: async (page, v) => { await outcomes(page).filter({ hasText: v || "Nothing else" }).first().click(); } },
   "Variables, a calculation": { ...PANELS.Variables!, to: "0", inside: stored(CALC, "button[data-l1-save-calc]"), reach: first1("button[data-l1-save-calc]"), read: async page => (await field(page, "Round to")).inputValue(), write: async (page, v) => { await (await field(page, "Round to")).selectOption(v); } },
-  "Activation, Analytics ID": { ...PANELS.Activation!, to: "G-ABC1234567", inside: async page => { await page.locator("[data-insp-tab-btn]:visible").filter({ hasText: /^\s*Per site\s*$/ }).click(); await settle(page); }, reach: async page => { await page.locator("[data-insp-tab-btn]:visible").filter({ hasText: /^\s*Sites\s*$/ }).click(); await settle(page); },
-    ...box(page => field(page, "Analytics ID for this funnel on this site (East)")) },
+  "Activation, Analytics ID": { ...PANELS.Activation!, to: "G-ABC1234567",
+    ...box(page => east(page).getByLabel("Analytics ID", { exact: true })) },
 };
 const OF = (name: string): Panel => PANELS[name] ?? MORE[name]!, SAVE = /\bsave\b/i, T = { timeout: 420_000 };
 
@@ -159,7 +165,11 @@ async function refused(page: Page, name: string, how: "refused" | "lost" | "let 
 /** Point 6. */
 async function two(page: Page, a: string, b: string, hurt: (after: "both" | "one") => Promise<void> = async () => {}): Promise<Found> {
   const F: Found = []; for (const n of [a, b]) { await to(n); await PANELS[n]!.write(page, PANELS[n]!.to); } await hurt("both");
-  const both = await topSave(page); for (const n of [a, b]) if (!about(both, n).length) F.push({ kind: "both named", saw: `${n} isn't in ${JSON.stringify(both)}` });
+  // T325 uses one compact warning for multiple panels. Both names must be on that line.
+  const both = await topSave(page);
+  const label = (n: string) => n === "Connectors" ? "Event plan" : PANELS[n]!.label;
+  if (!both.some(line => line === `Unsaved: ${label(a)}, ${label(b)}.` || line === `Unsaved: ${label(b)}, ${label(a)}.`))
+    F.push({ kind: "both named", saw: `${label(a)} and ${label(b)} expected in ${JSON.stringify(both)}` });
   await photo(page, a + " and " + b); await to(a); const why = await ownSave(page, a); if (why) return [...F, { kind: "own Save", saw: why }]; if (!await dotIs(page, true)) F.push({ kind: "dot for the other", saw: "no dot" });
   await hurt("one"); await topSave(page); const all = await lines(page), still = all.filter(t => /unsaved|own save|not saved|save (it|them|there|in|under)/i.test(t));
   if (!about(all, b).length) F.push({ kind: "the other named", saw: JSON.stringify(still) }); if (about(still, a).length) F.push({ kind: "only the other named", saw: JSON.stringify(about(still, a)) }); return F;
@@ -180,10 +190,12 @@ async function savedGoes(page: Page, names: string[], hurt: () => Promise<void> 
   }
   await again(); await pick(page, "Launch", "Analytics"); await topSave(page); await hurt(); await pick(page, "Look"); if (!await gone()) F.push({ kind: "Saved. gone at a tab", saw: "" }); return F;
 }
+// T325 treats a 500 as an unconfirmed save, even when the server sent an error body.
+const UNCONFIRMED = "Save not confirmed. Try again.";
 async function refusalStays(page: Page, hurt: () => Promise<void> = async () => {}): Promise<Found> {
   const no = (route: any) => route.request().method() === "PATCH" ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"not now"}' }) : route.fallback(), F: Found = [];
-  await nameIs(page, "Summer"); await page.route("**/*", no); const said = await topSave(page); await page.unroute("**/*", no); if (!said.some(t => /not now/.test(t))) F.push({ kind: "refusal at first", saw: JSON.stringify(said) });
-  await to("Variables"); await OF("Variables").write(page, "Boston"); await hurt(); await page.waitForTimeout(600); const all = await lines(page); if (!all.some(t => /not now/.test(t))) F.push({ kind: "refusal stays", saw: JSON.stringify(all.slice(0, 12)) }); return F;
+  await nameIs(page, "Summer"); await page.route("**/*", no); const said = await topSave(page); await page.unroute("**/*", no); if (!said.includes(UNCONFIRMED)) F.push({ kind: "refusal at first", saw: JSON.stringify(said) });
+  await to("Variables"); await OF("Variables").write(page, "Boston"); await hurt(); await page.waitForTimeout(600); const all = await lines(page); if (!all.includes(UNCONFIRMED)) F.push({ kind: "refusal stays", saw: JSON.stringify(all.slice(0, 12)) }); return F;
 }
 const right = (F: Found) => expect(F, JSON.stringify(F)).toEqual([]);
 for (const width of [390, 1280]) describe(`T117.5 at ${width}`, () => {
@@ -212,7 +224,8 @@ for (const width of [390, 1280]) describe(`T117.5 at ${width}`, () => {
 // The breaks: Flow (and Settings beside it) stand right without them; each plants one fault in the loaded page or in a reply, and the same check must see it.
 const NEAR = (js: string) => `(() => { const run = () => { ${js} }; run(); setInterval(run, 15); })()`;
 const ADD = (text: string) => `document.addEventListener("click", e => { if (e.target.closest("[data-t117=bar] button")?.innerText.trim() === "Save") setTimeout(() => { const p = document.createElement("p"); p.textContent = ${JSON.stringify(text)}; p.style.cssText = "position:fixed;left:20px;bottom:20px;z-index:99999;background:#fff"; document.body.append(p); }, 100); }, true)`;
-const UNNAME = NEAR(`for (const e of document.querySelectorAll("body *")) if (!e.closest("button, script, style") && !e.children.length && /flow/i.test(e.textContent) && /save/i.test(e.textContent)) e.textContent = e.textContent.replace(/flow/ig, "something");`);
+// The line can have a sentence in an element of its own ("Save not confirmed. Try again."): its words are changed text by text.
+const UNNAME = NEAR(`for (const e of document.querySelectorAll("body *")) if (!e.closest("button, script, style") && e.textContent.length < 300 && /save/i.test(e.textContent)) for (const n of e.childNodes) if (n.nodeType === 3 && /flow/i.test(n.data)) n.data = n.data.replace(/flow/ig, "something");`);
 const NODOT = NEAR(`for (const e of document.querySelectorAll(".studio-unsaved")) e.style.visibility = "hidden";`);
 const DOT = NEAR(`const n = document.querySelector("[data-t117-name]"), B = document.querySelector("[data-t117=bar]"); if (n && B) { let d = document.getElementById("t117-dot"); if (!d) { d = document.createElement("span"); d.id = "t117-dot"; } if (d.parentElement !== B) B.append(d); const r = n.getBoundingClientRect(); d.style.cssText = "position:fixed;width:8px;height:8px;background:rgb(224,138,30);left:" + (r.right + 2) + "px;top:" + (r.top + r.height / 2 - 4) + "px"; }`);
 const QUIET = `addEventListener("beforeunload", e => e.stopImmediatePropagation(), true); window.confirm = () => true;`;
@@ -235,7 +248,7 @@ describe("T117.5 breaks at 1280", () => {
   it("T117.5 break row 6: one of two isn't named", T, async () => sees(await two(await open(1280), "Flow", "Settings", js(UNNAME, "both")), "both named"));
   it("T117.5 break row 6: the stored one is named again", T, async () => sees(await two(await open(1280), "Flow", "Settings", js(ADD("Flow has unsaved changes: use its own Save."), "one")), "only the other named"));
   it("T117.5 break row 8: Saved. stays", T, async () => { const page = await open(1280); sees(await savedGoes(page, ["Flow"], async () => { await page.evaluate(`(() => { const p = document.createElement("p"); p.textContent = "Saved."; p.style.cssText = "position:fixed;left:20px;bottom:20px;z-index:99999"; document.body.append(p); })()`); }), "Saved. gone at a change", "Saved. gone at a tab"); });
-  it("T117.5 break row 8: the refusal goes", T, async () => { const page = await open(1280); sees(await refusalStays(page, async () => { await page.evaluate(NEAR(`for (const e of document.querySelectorAll("body *")) if (!e.children.length && /not now/.test(e.textContent)) e.textContent = "";`)); }), "refusal stays"); });
+  it("T117.5 break row 8: the refusal goes", T, async () => { const page = await open(1280); sees(await refusalStays(page, async () => { await page.evaluate(NEAR(`for (const e of document.querySelectorAll("body *")) if (!e.children.length && e.textContent.trim() === ${JSON.stringify(UNCONFIRMED)}) e.textContent = "";`)); }), "refusal stays"); });
   it("T117.5 break row 1: the first press on Save values doesn't store At zero", T, async () => { const page = await withTimer(1280), name = Object.keys(MORE)[0]!; sees(await walk(page, name, async at => { if (at === "change") await page.route("**/*", route => /l1\/variables/.test(route.request().url()) && route.request().method() !== "GET" ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"not now"}' }) : route.fallback()); }), "stored"); });
   it("T117.5 break row 7: the name is refused, the line without the panel", T, async () => { const page = await open(1280); sees(await withName(page, "Flow", async () => { await page.evaluate(UNNAME); await page.route("**/*", route => route.request().method() === "PATCH" ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"not now"}' }) : route.fallback()); }), "name stored", "name and panel: named"); });
 });

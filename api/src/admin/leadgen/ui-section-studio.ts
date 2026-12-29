@@ -83,7 +83,7 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
-import { SAVE_FETCH } from "./save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
@@ -1504,7 +1504,7 @@ const STUDIO_CANVAS_MOTION_CSS = `
 // preview.ts replaces the viewport fallback with the scaled pane height.
 const STUDIO_CANVAS_HEIGHT_CSS = `
 body{min-height:100vh}
-#lg-studio-canvas-render,#lg-studio-canvas-render>:is(.lg-preview,#lg-funnel-root){min-height:inherit!important}
+#lg-studio-canvas-render,:where(#lg-studio-canvas-render)>:where(.lg-preview,#lg-funnel-root){min-height:inherit!important}
 `;
 
 // §6.1.4 canvas srcdoc shell (DEV-66): a COMPLETE same-origin document whose
@@ -5424,8 +5424,15 @@ ${ENGINE_WAY_SCRIPT}
             var own = rows.filter(function (row) {
               return usageRows.some(function (used) { return used.variant_public_id === row.variant_public_id; });
             });
-            // The copy's new screen entries also produce a quote-wide usage row. Only its placements use it.
-            if (inspectorApi.screenId && own.length) { rows = own; liveCount = distinctUsage(own, 'funnel_public_id').length; }
+            // Inherited settings add a quote-wide row even after reopening the copy without a screen ID.
+            // Keep actual shared pages and pop-ups without a placement in that quote.
+            if (own.length) {
+              rows = rows.filter(function (row) {
+                return own.includes(row) || !own.some(function (placed) { return placed.quote_public_id === row.quote_public_id; }) ||
+                  usageRows.some(function (used) { return used.quote_public_id === row.quote_public_id && !used.variant_public_id && used.position != null; });
+              });
+              liveCount = distinctUsage(rows, 'funnel_public_id').length;
+            }
             copy.hidden = !own.length;
             rows.forEach(function (row) { names.set(row.funnel_public_id, row.funnel_name); });
             (own.length ? own : rows).forEach(addCopyChoice);
@@ -6483,7 +6490,7 @@ ${ENGINE_WAY_SCRIPT}
         if (reply.status >= 400 && reply.status < 500) {
           if (patch) uncertainSection = null;
           return { ok: false, status: reply.status, json: function () {
-            if (draft || reply.status === 412) return Promise.resolve({});
+            if (reply.status === 412 || (draft && JSON.stringify(draft) !== JSON.stringify(attempt.form))) return Promise.resolve({});
             return reply.json().catch(function () { return {}; });
           } };
         }
@@ -6534,8 +6541,14 @@ ${ENGINE_WAY_SCRIPT}
             }
             uncertainCreation = false;
             uncertainSection = null;
-            // Successful records may carry advisory text. The editor runs its own checks.
-            delete saved.problems;
+            // Successful saves carry operator warnings at section paths. The content.* diagnostics
+            // used for refused fields belong to the error handler only.
+            var warnings = Array.isArray(saved.problems) ? saved.problems.filter(function (problem) {
+              return problem && problem.severity === 'warning' && typeof problem.message === 'string' &&
+                typeof problem.path === 'string' && !problem.path.startsWith('content.');
+            }) : [];
+            if (warnings.length) saved.problems = warnings;
+            else delete saved.problems;
             delete saved.fields;
             acceptSection(saved, stored, form, draft, merged);
             return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
@@ -6939,8 +6952,21 @@ ${ENGINE_WAY_SCRIPT}
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingInEditor() && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
-        error.textContent = result.unconfirmed ? 'Section saved. Other changes not confirmed. Try again.'
-          : 'Section saved. Other changes not saved. Try again.';
+        var reasons = result.failed.map(function (failure) {
+          var status = failure.status, message = failure.message;
+          if (status === 412) return '${CHANGED_ELSEWHERE}';
+          if (status === 404 || status === 410) return 'The setting was deleted.';
+          if (status >= 400 && status < 500) return 'The server refused the change.';
+          if (message === 'Someone else changed this setting. Save again to use yours.') return message;
+          if (message === 'Not saved. The theme is unchanged.') return 'The theme is unchanged.';
+          if (/Failed to fetch|Load failed|NetworkError when attempting to fetch/.test(message)) {
+            return 'Could not reach the server. Try again.';
+          }
+          return result.unconfirmed ? 'Other changes not confirmed. Try again.'
+            : 'Other changes not saved. Try again.';
+        }).filter(function (reason, i, all) { return all.indexOf(reason) === i; });
+        if (reasons[0] !== '${CHANGED_ELSEWHERE}') reasons[0] = 'Section saved. ' + reasons[0];
+        error.textContent = reasons.join('\\n');
         error.hidden = false;
       }
       markDirty();
@@ -11257,7 +11283,22 @@ ${inspector ? `  function hideCanvasPreviewError() { drawingArrived('canvas'); }
       clearDropClasses();
       dropHint = null;
       var over = doc.elementFromPoint(fx, fy);${inspector ? `
-      // The selection's own marks (its handles, the height handle of m04.ts) lie over the parts: what is under them decides.
+      // The full editor lifts the handles outside the part. A top/bottom grip
+      // still belongs to that part even over a gap or after sliding to a corner.
+      var grip = over && over.closest && over.closest('[data-field-resize-handle][data-fr-hside]');
+      var edge = grip && grip.getAttribute('data-fr-hside');
+      var layer = edge && grip.closest('[data-selection-wrap]');
+      var owner = layer && layer.studioTarget;
+      if (owner && owner.isConnected && owner.getAttribute('data-question-id') === grip.getAttribute('data-field-resize-handle')) {
+        var ownerId = owner.getAttribute('data-question-id');
+        if (ownerId !== qid) {
+          var mode = edge === 'top' ? 'before' : 'after';
+          dropHint = { qid: ownerId, mode: mode };
+          owner.className = withoutClasses(owner.className, DROP_CLASSES) + ' studio-drop-' + mode;
+        }
+        return;
+      }
+      // For other marks, use the part underneath.
       var marks = '[data-selection-chrome],[data-m04-height-handle]';
       if (over && over.closest && over.closest(marks)) {
         over = Array.prototype.filter.call(doc.elementsFromPoint(fx, fy), function (el) { return !el.closest(marks); })[0] || null;

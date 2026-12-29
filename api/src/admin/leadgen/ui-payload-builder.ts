@@ -2411,7 +2411,7 @@ ${builder ? "        var more = control.closest('[data-pb-more]'); if (more) { m
       var labelBtn = el('button', 'lg-pb-node-label', labelText);
       labelBtn.type = 'button';
       labelBtn.setAttribute('data-pb-select', entry.path);
-      labelBtn.title = entry.path;
+      labelBtn.title = ${builder ? "labelText === entry.path ? entry.path : labelText + ' (' + entry.path + ')'" : "entry.path"};
       row.appendChild(labelBtn);
 ${builder ? `      // Label and name are one piece: on a phone the chips and buttons go under it, never between them.
       var words = el('span', 'lg-pb-node-words');

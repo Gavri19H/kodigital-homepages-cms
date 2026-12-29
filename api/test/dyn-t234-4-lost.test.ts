@@ -182,7 +182,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   });
   for (const site of ["West", "East"] as Site[]) it(`T234 lost S5 the first Save of ${site}, Off, is refused with a sure 409`, async () => {
     r = await startRig(width); if (site === "East") { await r.send("East", { on: false }); await r.reload(); }
-    const x = await sureRefusal(site, 409); print("S5", x); expect.soft([x.statuses, x.same, x.line.all], `the refusal alone. ${x.page}`).toEqual([[409], true, 0]); expect.soft(x.fresh, x.page).toContain("Cannot activate this funnel.");
+    const x = await sureRefusal(site, 409); print("S5", x); expect.soft([x.statuses, x.same, x.line.all], `the refusal alone. ${x.page}`).toEqual([[409], true, 0]); expect.soft(x.fresh, x.page).toContain("Not published. Fix the errors below.");
   });
   for (const how of ["500", "lost"] as const) it(`T234 lost S6 lost, refused, then the Turn off gets ${how}`, async () => {
     r = await startRig(width); await lostThenRefused(); const { rule } = r.w.kit, was = await red(); rule.refuse = q => { if (q.method !== "DELETE") return null; rule.refuse = null; return how === "lost" ? "lost" : no500(); };

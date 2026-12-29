@@ -113,7 +113,7 @@ export async function openWindow(kit: Kit, at: Place, where: Where, name: string
       await tap(page, '[data-outline-qid="q_ok"] [data-outline-row]').catch(() => {});
       await tap(page, '[data-insp-tab-btn="Content"]').catch(() => {});
       await page.waitForTimeout(250);
-      if (!await control(w, "style").isVisible()) await tap(page, "summary", /^\s*Message after an answer/).catch(() => {});
+      if (!await control(w, "style").isVisible()) await tap(page, "summary", /^\s*Answer message\s*$/).catch(() => {});
     }
     await page.waitForTimeout(250);
   }

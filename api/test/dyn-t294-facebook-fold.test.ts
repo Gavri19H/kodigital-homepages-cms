@@ -357,7 +357,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       const ring = await inPage<{ mine: boolean; ring: string }>(l, `read(); const c = by('box${i}') ?? by('track'), a = document.activeElement, say = e => css(e).outlineStyle + ' ' + css(e).outlineWidth + ' ' + css(e).outlineColor + ' / ' + css(e).boxShadow;
         return { mine: a === c || c?.contains(a) || !!a && parts().all[${i}] === a, ring: ${i} ? say(c) : [a, by('track')].filter(Boolean).map(say).join(' + ') };`);
       print(`T294 RING | ${width} | ${NAMES[i]} | ${ring.mine ? "reached by Tab" : "NOT the next one by Tab"} | ${ring.ring}`);
-      if (!i && !(ring.mine && ring.ring.includes(RING) && /\b2px\b/.test(ring.ring))) bad.push(`ring of the switch by Tab ${q(ring)}, wanted 2 px ${RING}`);
+      // T266 gives switches the navy focus outline. The fold title retains RING.
+      if (!i && !(ring.mine && ring.ring.includes(ON) && /\b2px\b/.test(ring.ring))) bad.push(`ring of the switch by Tab ${q(ring)}, wanted 2 px ${ON}`);
     }
     end("row 2", bad);
   }, LIMIT);

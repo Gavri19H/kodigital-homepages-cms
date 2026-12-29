@@ -20,7 +20,7 @@ import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 
 const hasBrowser = existsSync(chromium.executablePath());
 
-const live = "8a97af59cbbb672f1ad23a2ec886c446c8109684";
+const live = "a79bca325d6f2d2254aac3cb908dfa28f57a4f15";
 const api = join(import.meta.dirname, "..");
 
 const widths = [390, 1280];
@@ -32,6 +32,17 @@ if (probe.error) throw probe.error;
 // the changed asset filenames, in the generated modules, before rendering.
 // Script selection, order and every byte of the resulting tags remain covered.
 const liveAssets = {
+  "l2.ea6fd156.js": "l2.0022179c.js",
+  "l3-place.4db467a1.js": "l3-place.7678c630.js",
+  "l9.db337250.js": "l9.541baca0.js",
+  "l9-payment.7d4797ef.js": "l9-payment.b1946cb7.js",
+  "l9-onetap.63ec315d.js": "l9-onetap.4728aacf.js",
+  // Release 3 filenames that no longer occur in the current manifests.
+  "l1.bbd57fa7.js": "l1.6caa1ef8.js",
+  "l2.ce0e912d.js": "l2.0022179c.js",
+  "l6-progress.2559b91a.js": "l6-progress.a88a3096.js",
+  "l6-text.e79c99b7.js": "l6-text.92081353.js",
+  "l11-pixels.a397028c.js": "l11-pixels.285069c6.js",
   "engine.ed399dee.js": "engine.bbd5ca1c.js",
   "engine.8b6e790a.js": "engine.bbd5ca1c.js",
   "engine.5a30f6b1.js": "engine.bbd5ca1c.js",
@@ -231,12 +242,41 @@ const liveAssets = {
   "l10.3be9f1e0.js": "l10.9e27b8c8.js",
   "l10-checkout.ccf10b42.js": "l10-checkout.929736d6.js",
   "l10-form.4c016d6e.js": "l10-form.6bbc4825.js",
+  "highlight.06266355.js": "highlight.9f8691e8.js",
+  "inpage-progress.9e434156.js": "inpage-progress.46b4a809.js",
+  "l12.ce950319.js": "l12.4c617857.js",
+  "l2-units.7ec92b5e.js": "l2-units.4c5edb83.js",
+  "l3-compare.6f9619ef.js": "l3-compare.f77816ec.js",
+  "l3-containers.66131a84.js": "l3-containers.afabc8dd.js",
+  "l3-layout.9fed8941.js": "l3-layout.8515e041.js",
+  "l3-place.7214486c.js": "l3-place.7678c630.js",
+  "l3-scratch.36262f17.js": "l3-scratch.d0b2b14c.js",
+  "l3-stick.ce80bc5a.js": "l3-stick.afd79e49.js",
+  "l6-bars.8e762bb3.js": "l6-bars.cd892ee5.js",
+  "l6-cycle.9f868ee4.js": "l6-cycle.5b39a588.js",
+  "l6-progress.ad6bd503.js": "l6-progress.a88a3096.js",
+  "l7.03bc00e8.js": "l7.e1442eab.js",
+  "l7-triggers.5947735f.js": "l7-triggers.c61e478d.js",
+  "l9-onetap.6818a8da.js": "l9-onetap.4728aacf.js",
+  "l9-payment.114b5281.js": "l9-payment.b1946cb7.js",
+  "legal.474a2848.js": "legal.6dc3d5d0.js",
+  "loading-steps.daa15f85.js": "loading-steps.8b573329.js",
+  "r6-p03.5fea1709.js": "r6-p03.0ff6140b.js",
+  "r6-p06-trust.aea3d1f6.js": "r6-p06-trust.35f6a274.js",
+  "r6-p08-story.1fc72d16.js": "r6-p08-story.8734ff48.js",
+  "r6-p09.1b852502.js": "r6-p09.cac582a3.js",
+  "r6-p10.8dfe693c.js": "r6-p10.11584b32.js",
+  "r6-p11.87822c84.js": "r6-p11.cdfc46ce.js",
+  "r6-p13.f824bfc4.js": "r6-p13.923c4776.js",
+  "r6-p14.29024eab.js": "r6-p14.0a830eaf.js",
+  "story.af7fdfa7.js": "story.8935c182.js",
+  "timer.dad99700.js": "timer.41c23ad7.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
 // shell and bundle builders only in these test modules. In particular, never
 // substitute today's presets, registry, projections or styles in the baseline.
-async function renderer(src: string, out: string, fromLive: boolean) {
+async function renderer(src: string, out: string) {
   await build({
     absWorkingDir: api, outfile: out, bundle: true, platform: "node", format: "cjs",
     nodePaths: [join(api, "node_modules")], alias: { "cloudflare:workers": join(api, "test/cloudflare-workers-shim.ts") },
@@ -255,7 +295,7 @@ async function renderer(src: string, out: string, fromLive: boolean) {
         return renderFunnelShell(copy, getFunnelDesign(copy.variant.funnel_design_id), {}, theme, copy.saved_template_defaults);
       }` },
     plugins: [{ name: "shell", setup(builder) {
-      if (!fromLive) builder.onLoad({ filter: /\/dynamic\/(client\/dyn-engine|packs)\.generated\.ts$/ }, ({ path }) => {
+      builder.onLoad({ filter: /\/dynamic\/(client\/dyn-engine|packs)\.generated\.ts$/ }, ({ path }) => {
         let contents = readFileSync(path, "utf8");
         for (const [current, pinned] of Object.entries(liveAssets)) {
           contents = contents.replace('"' + current + '"', '"' + pinned + '"');
@@ -342,7 +382,7 @@ function cases(bundle: Funnel, sections: Funnel["sections"]) {
 type Rendered = Map<string, { html: string; ids: number[]; themed: boolean }>;
 
 it("matches live HTML and CSS hashes for every stored section and funnel default", async () => {
-  checkHashes(await renderCases(false));
+  checkHashes(await renderCases(false), true);
 }, 120_000);
 
 it.skipIf(probe.status !== 0)("reproduces the hashes from live git and compares browser styles when installed", async () => {
@@ -356,7 +396,7 @@ it.skipIf(probe.status !== 0)("reproduces the hashes from live git and compares 
     await context.route("**/*", route => route.abort());
     const left = await context.newPage(), right = await context.newPage();
     for (const [label, { html, ids }] of baseline) {
-      const [previous, next] = await Promise.all([paint(left, html), paint(right, current.get(label)!.html)]);
+      const [previous, next] = await Promise.all([paint(left, outlineMarkup(html, label, true)), paint(right, current.get(label)!.html)]);
       for (const width of widths) {
         expect(previous[width]?.length, label).toBe(ids.length);
         expect(next[width], label + " CSS at " + width).toEqual(previous[width]);
@@ -373,7 +413,7 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
       const archive = execFileSync("git", ["archive", live + ":api/src"], { cwd: join(api, ".."), maxBuffer: 128 << 20 });
       execFileSync("tar", ["-xf", "-", "-C", temp], { input: archive });
     }
-    const render = await renderer(fromLive ? temp : join(api, "src"), join(temp, "render.cjs"), fromLive);
+    const render = await renderer(fromLive ? temp : join(api, "src"), join(temp, "render.cjs"));
     (db.exec as (sql: string) => void)(snapshotToSql(PROD_CONFIG_DIR));
     const d1 = env(db).DB;
     const sections = (db.prepare("SELECT * FROM leadgen_sections ORDER BY id").all() as Funnel["sections"][number]["section"][])
@@ -393,7 +433,7 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
       for (const [name, input] of cases(bundle, sections)) {
         const html = draw(render, input, name);
         pages.set(variant.id + " " + name, {
-          html: fromLive ? expectedMarkup(html, name) : html, themed: savedTheme(input) !== null,
+          html: fromLive ? html.replaceAll("/lg/runtime/24.js", "/lg/runtime/23.js") : html, themed: savedTheme(input) !== null,
           ids: [...input.sections, ...(input.popups ?? [])].map(item => item.section.id),
         });
       }
@@ -406,11 +446,12 @@ async function renderCases(fromLive: boolean): Promise<Rendered> {
   }
 }
 
-function checkHashes(pages: Rendered) {
+function checkHashes(pages: Rendered, current = false) {
   const hashes: Record<string, { html: string; css: string }> = {};
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
-    const html = withoutNameInk(withNumber23(themed ? today : withLogoChip(today))); // a page with a saved theme never had the chip
+    const recorded = current ? outlineMarkup(today, label, false) : today;
+    const html = withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded))); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;
@@ -437,17 +478,23 @@ function checkHashes(pages: Rendered) {
   for (const [key, pair] of Object.entries(hashes)) expect(pair, key).toEqual(expected[key]);
 }
 
-// The only changed field in the stored library is the manual ZIP input
-// on Home Security Zip (38). Dynamic pages now use its saved placeholder.
-// Require the exact live bytes on both sides of that one attribute.
-function expectedMarkup(html: string, name: string) {
-  if (name !== "library") return html;
-  const start = html.indexOf('data-question-id="q_msyf7pev_ev8y"');
-  expect(start).toBeGreaterThan(0);
-  const i = html.indexOf('placeholder="', start);
-  expect(i).toBeLessThan(html.indexOf("</section>", start));
-  expect(html.slice(i, i + 50)).toMatch(/^placeholder="ZIP code" aria-label="ZIP code"/);
-  return html.slice(0, i) + html.slice(i).replace('placeholder="ZIP code"', 'placeholder="Zip Code"');
+// T350 changes only the five synthetic Outline defaults in this corpus.
+// Compare current hashes with the original bytes, and browser styles with
+// the ordered change applied to live. Never transform a stored page.
+function outlineMarkup(html: string, label: string, forward: boolean) {
+  if (!/^(?:1 inline|(?:43|45) (?:inline|saved)) default outline$/.test(label)) return html;
+  const frame = label.startsWith("43 saved") ? "#0F1F3D" : label.startsWith("45 saved") ? "#A00101" : "#1B3A5C";
+  const scope = '[data-funnel-design="default-funnel"] .lg-continue[data-btn-fill="outline"]';
+  const oldRule = `color:${frame};border:2px solid ${frame}}`;
+  const newRule = `color:${frame};--lg-outline-frame:${frame};--lg-outline-ink:var(--lg-outline-frame);border:2px solid ${frame}}
+${scope} > .lg-btn-label{--lg-outline-ink:currentColor;color:var(--lg-outline-ink,var(--lg-filled-ink,inherit))}
+${scope}[data-loading="true"] .lg-btn-spinner{border-color:transparent currentColor currentColor}`;
+  const oldInk = 'data-btn-fill="outline" style="color:#FFFFFF"';
+  const newInk = 'data-btn-fill="outline" style="color:var(--lg-outline-ink,#FFFFFF);--lg-filled-ink:#FFFFFF"';
+  expect(html.split(forward ? oldInk : newInk).length - 1, label).toBe(73);
+  expect(html, label).toContain(forward ? oldRule : newRule);
+  return forward ? html.replace(oldRule, newRule).replaceAll(oldInk, newInk)
+    : html.replace(newRule, oldRule).replaceAll(newInk, oldInk);
 }
 
 // Server markup includes every stylesheet. Also select each screen in the

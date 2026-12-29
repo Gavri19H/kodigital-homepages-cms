@@ -129,12 +129,15 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
     chunk,
     // contract ENGINE-EXT C12, L1-X12 (adapted by L1-INT2-1)
     between(script, "  var studioListeners =", "  var studioBooted ="),
+    between(script, "  function nodeRowId(", "  function setRowPhones("),
+    between(script, "  function clearNodeRow(", "  function countRowMembersInList("),
     between(script, "  function cloneJson(", "  function clearChildren("),
     between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function reopenQuery()", "  // Set at boot"),
     // Save reconciles the entire submitted tree, even on a name-only update.
     // Only the first-save scenario needs a planted form with warnings.
     creating ? "" : between(script, "  function collectSection()", "  function renderZeroOffersWarning()"),
+    between(script, "  function appendContinueToSectionLink(", "  // Scalar strip fields"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
   ].join("\n"), {
     document, window: { location, history: { replaceState }, addEventListener: listen, AbortSignal }, state, URL, URLSearchParams,
@@ -154,9 +157,14 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   save.click();
   await vi.waitFor(() => expect(save.disabled).toBe(false));
   expect(document.getElementById("lg-section-error")!.textContent).toBe("");
-  expect(listen.mock.calls.map(([event]) => event)).toEqual(["pagehide"]);
+  expect(listen.mock.calls.map(([event]) => event)).toEqual(creating ? [] : ["pagehide"]);
   if (creating) {
     expect(problems.length).toBeGreaterThan(0);
+    const proceed = document.querySelector("[data-continue-to-section]");
+    // Warnings keep the editor open until the operator explicitly continues.
+    expect(location.href).toBe(address.href);
+    expect(proceed).not.toBeNull();
+    proceed!.click();
     expect(state.public_id).toBe(state.creation_id);
     expect(replaceState).toHaveBeenCalledExactlyOnceWith(undefined, "", sections + "/" + state.public_id + "/edit?inspector=2");
   } else {

@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
@@ -103,7 +104,7 @@ function openEditor(node: Question) {
   });
   const create = document.createElement;
   document.createElement = tag => Object.assign(create(tag), { insertAdjacentElement: afterEnd });
-  const studio = { state: () => section, selected: () => node };
+  const studio = { ...studioEvents, state: () => section, selected: () => node };
   const window = {} as { __LG_INSPECTOR__: {
     studio: typeof studio;
     select(part: Question): void;

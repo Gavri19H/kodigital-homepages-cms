@@ -624,6 +624,8 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder] #lg-quote-editor [data-preview-stage] iframe{box-sizing:content-box;flex:none;width:390px;margin:14px 0;border:9px solid #141B2B;border-radius:34px;background:#fff}
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-editor-head>#lg-quote-error{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
+[data-builder] #lg-quote-editor>#lg-quote-error[data-panel-warning=true]{color:#8A5A00}
+@media (max-width:460px){[data-builder] #lg-quote-editor>#lg-quote-error[data-panel-warning=true]:has(>span){padding-inline:6px;font-size:10px;letter-spacing:-.025em}}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
 /* 'Save allocations' says its line with the shares. */
 [data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:-2px 0 0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
@@ -680,7 +682,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>button{margin-block:-5px}
 @media(max-width:640px){
   [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save:has(>[role=alert]:not([hidden])){display:contents}
-  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>[role=alert]:not([hidden]){order:1;flex:1 0 100%;text-align:left}
+  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>[role=alert]:not([hidden],:has([data-l11-refused])){order:1;flex:1 0 100%;text-align:left}
 }
 [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-screens>[data-insp-screen],
 [data-builder] #lg-quote-editor :is(.lg-qrow .lg-qtab,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab){
@@ -1321,7 +1323,11 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   &>.lg-qpanel.active{display:flex;flex-direction:column;flex-shrink:1;min-height:0;
     &>*,& .l11-rows>*,& .event-plan>*{flex-shrink:0}
     &>.l11-rows{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
-    & .l11-rows>[data-l11-list]{flex-shrink:1;min-height:0;overflow:auto}
+    /* The connections are a table, and a table can't scroll itself: the card scrolls, between its heads and its foot. Both cover the card's own 10px edge. */
+    &[data-fo-hosting=scr-connections]>.l11-rows{display:block;overflow:auto;
+      &>[data-l11-list]>thead>tr>th{position:sticky;top:0;&::before{content:"";position:absolute;inset:-10px 0 100%;background:#fff}}
+      &>[data-l11-foot]{position:sticky;bottom:-10px;z-index:4;background:#fff}
+    }
     &[data-fo-hosting=scr-event-plan]{
       & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
       & .event-plan>.table-wrapper{flex-shrink:1;border-bottom:1px solid #E1E6EE}
@@ -1331,15 +1337,18 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 }
 /* On a phone Save settings keeps its place and its refusal stands under it. */
 @media(max-width:640px){
-  /* Keep the normal 82px header and 12px bottom clearance. Only the
-     scrolling table gives way as either Save grows to fit its message. */
+  /* The panel keeps the height it has without a message, so the lower Save stays where it is.
+     Only the scrolling table gives way as either Save grows to fit its message. */
   [data-builder] #lg-quote-editor .lg-qpanel.active[data-fo-hosting=scr-event-plan]:has([data-l11-refused]){
-    display:flex;flex-direction:column;max-height:calc(var(--lg-view,100dvh) - 94px);
+    display:flex;flex-direction:column;
     & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;min-height:0}
     & .builder-head{flex-shrink:0}
   }
   [data-builder] #lg-quote-editor .lg-insp-host-save:has([data-l11-refused]){display:contents}
   [data-builder] #lg-quote-editor .lg-insp-host-save>p:has([data-l11-refused]){order:1;flex:1 0 100%;text-align:right}
+  /* The button extends 5px past its flex line. Leave room for the message's own line box. */
+  [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"][data-fo-hosting=scr-event-plan] [data-insp-host]>.builder-head:has([data-l11-refused]){row-gap:10px}
+  [data-builder] #lg-quote-editor [data-fo-hosting=scr-event-plan] [data-insp-host-status]>[data-l11-refused]{display:block;width:fit-content;margin-left:auto}
 }
 [data-builder] #lg-quote-editor .l11-rows :where([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]) :is([data-l11-edit],summary):hover{box-shadow:none!important}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-picker]{padding-top:4px}
@@ -1606,11 +1615,13 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   &>b{display:block;font-size:13px;font-weight:700}
   &>p{margin:4px 0 0;font:inherit;color:inherit}
   &>p:empty{display:none}
+  /* A warning of its own stands on one line where the screen has the room. */
+  &:has([data-insp-save-findings]:not([hidden])){width:fit-content;min-width:min(360px,calc(100vw - 32px));max-width:min(600px,calc(100vw - 32px))}
   &[data-warns]>p{color:#8A5A00}
   &>div{margin:4px 0 0}
   & [data-insp-live-text]{padding:0;border:0;background:none;color:#2A5D93;font:inherit;font-weight:600;cursor:pointer}
   & [data-insp-live-text]:hover{text-decoration:underline}
-  & [data-insp-save-findings]>div{margin:8px 0 0;color:#8A5A00}
+  & [data-insp-save-findings]>div{margin:8px 0 0;color:#8A5A00;white-space:normal;overflow-wrap:anywhere}
   &>button.studio-message-button{display:inline-block;min-height:0;margin:12px 6px 0 0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
     background:#fff;color:#1B3A5C;font:inherit;font-weight:600;cursor:pointer}
   &>button.studio-message-button.is-main{margin-right:0;background:#1B3A5C;color:#fff}
@@ -1676,6 +1687,10 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   & summary>[data-check-said]{flex:0 1 auto;margin:0;color:inherit;white-space:nowrap}
   & summary::before{order:1;width:auto;margin-left:auto}
   & [data-level=warning] [data-check-said]{color:#8A5A00}
+  & [data-check-wrap] [data-check-said]{white-space:normal;overflow-wrap:anywhere;overflow:visible}
+  & button[data-lander-info]{padding:0;border:0;background:none;color:#2A5D93;cursor:pointer;font:16px/17px var(--a-font)}
+  & button[data-lander-info]::before{content:"ⓘ"}
+  & .lg-problem-msg[popover]{max-width:min(38em,90vw);padding:12px;border:1px solid #EEF1F6;border-radius:8px;font:400 13px/1.5 var(--a-font)}
   & [data-check-unavailable]{color:#C0392B;font-weight:600}
   & button[data-check-fix]{display:block;padding:0;border-radius:0;font:600 11.5px/17px var(--a-font)}
 }
@@ -1789,7 +1804,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-media-field{display:flex;flex-wrap:nowrap;gap:6px}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-media-thumb{flex:none;border-color:#E1E6EE;border-radius:5px}
 /* T127 B */
-[data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]{display:grid;grid-template-columns:230px 290px;align-items:stretch;min-height:calc(var(--lg-view,100dvh) - 160px);padding:0;background:#fff;border:0;border-radius:0}
+[data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]{display:grid;grid-template-columns:230px 290px;align-items:stretch;min-height:calc(var(--lg-view,100dvh) - 162px);padding:0;background:#fff;border:0;border-radius:0}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head{display:block;padding:10px 8px;border:0;border-right:1px solid var(--a-line);background:none}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head>.builder-spacer{display:none}
 [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]>.builder-head>.lg-insp-screens{display:block;width:100%;padding:0;border:0;border-radius:0;overflow:visible}
@@ -1874,6 +1889,8 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   &:has(>tbody:not([hidden])>tr:not([hidden])){position:relative;padding-bottom:1px;&::after{content:"";position:absolute;z-index:2;inset:auto 0 0;height:1px;background:#EEF1F6;pointer-events:none}}
   &>:is(thead,tbody)>tr>:is(td,th){padding:6px;border:0;background:white;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);letter-spacing:normal;text-align:left;text-transform:none;vertical-align:middle;white-space:normal}
   &>tbody>tr>:is(td,th){box-shadow:inset 0 1px #EEF1F6}
+  /* The heads draw the line over the first row: a second one stands beside it where the table starts between two pixels. */
+  &>tbody:nth-child(1 of tbody:not([hidden]))>:nth-child(1 of :not([hidden]))>:is(td,th){box-shadow:none}
   &>tbody>tr>:first-child:not([colspan]){font-weight:600}
   &>thead>tr>th{position:relative;z-index:3;padding:5px 6px;box-shadow:0 1px var(--a-line);color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase}
   &>tbody>tr>td>.one-arrow{float:right;color:#6B7688;font-size:10px}
@@ -2114,8 +2131,8 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn{width:28px;margin-right:2px;padding:6px 8px}
  [data-builder][data-builder] .leadgen-tabs:has(>.mobile-menu-btn)>button.mobile-menu-btn svg{width:10px}
 }
-/* T148, T303 — the head and the tabs of a saved offer: the product offer and the lead offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor [data-insp-native=lead-offer]){
+/* T148, T282, T303 — product and lead offer headers and tabs */
+[data-builder] :is(#l8-offer :is([data-insp-native=product-offer],[data-l8-new]),#lg-offer-editor [data-insp-native=lead-offer]){
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
   & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2172,8 +2189,8 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
     & [data-insp-host-save]{position:static}
   }
 }
-/* T148 — saved product offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-modal,#lg-offer-editor [data-insp-tab]:where(:not([data-insp-tab=Partner],[data-insp-tab=Request])),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
+/* T148, T282 — offer controls and cards */
+[data-builder] :is(#l8-offer :is([data-insp-native=product-offer],[data-l8-new]),#lg-offer-modal,#lg-offer-editor [data-insp-tab]:where(:not([data-insp-tab=Partner],[data-insp-tab=Request])),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab]{max-width:540px}
@@ -2218,7 +2235,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l8-issue-path=payment_settings]>.builder-more>.l8-entry{margin-top:10px}
   & [data-lg-quote-id] .form-group>button.btn{margin-top:6px}
   & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"],[data-insp-control$="/keys-and-test/publishable-key"])>.form-label,
-  & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
+  &:where(:not([data-l8-new])) label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}
   & .l8-choices:has(input[type=checkbox]){display:block}
   & label.l8-choice:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
@@ -2227,17 +2244,17 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & .l8-group .l8-choices,& [data-insp-form=joined]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid var(--a-line);border-radius:7px;overflow:hidden}
   & .l8-group label.l8-choice{flex:1;justify-content:center;padding:5px 2px;margin:0;border:0;border-radius:0;font:600 10.5px var(--a-font)}
   & select:has(+[data-choice-bar]){position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-  & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px!important}
+  & select:focus-visible+[data-choice-bar],& :focus-visible:where(:not(input,select,textarea)){outline:2px solid #8CA9CE;outline-offset:-2px!important}
 }
 @media(max-width:900px){
-  [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+  [data-builder] #l8-offer :is([data-insp-native=product-offer],[data-l8-new]) .lg-top-back>span{display:none}
 }
 
 /* T342 — saved product offer: six folds of one kind in Payment; the keys' lines and the ID check */
 [data-builder] #l8-offer [data-insp-native=product-offer]{
   & [data-insp-group$="/apple-pay-domain-file-per-site"]{margin:8px 0;padding:8px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white;&>summary{margin:0;font:600 11.5px/1.45 var(--a-font)}}
   & :is(.card>.builder-more,[data-insp-group$="/apple-pay-domain-file-per-site"])[open]>summary{margin-bottom:9px}
-  & :is([data-l8-settings],[data-lg-quote-id])>.card{& .form-group{margin:0}& .l8-header~*{margin-top:9px}}
+  & :is([data-l8-settings],[data-lg-quote-id])>.card{& .form-group{margin:0}& .l8-header{padding-bottom:4px}& .l8-header~*{margin-top:9px}}
   & [data-insp-control$="/payment/fallback-offer"]{margin-top:8px}
   & [data-l8-settings] .form-group+.l8-grid{margin-top:9px}
   & #l8-rates:empty{display:none}

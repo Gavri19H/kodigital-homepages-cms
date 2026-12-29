@@ -2,8 +2,9 @@ import { afterEach, describe, it } from "vitest";
 import { check, judgeAll, like, LONG, most, print, twoDecimals, typeIn, WAIT } from "./helpers/dyn-t244-offer";
 import { BOX, box, fresh, madeFaults, openWorld, plantedStops, press as pressCreate, stopFaults as windowFaults, tell as tellWindow, type World } from "./helpers/dyn-t265-lead";
 import {
-  boxFaults, CLICK, cardBox, clickAway, clickBox, hold, idleFaults, newLead, openLead, plantedFaults, press, PRICE, reload, savedFaults, saveTwice, showPartner, showRequest, stopFaults, tell, type Lead,
+  boxFaults, CLICK, cardBox, clickAway, clickBox, hold, idleFaults, newLead, openLead, press, PRICE, reload, savedFaults, saveTwice, showPartner, showRequest, stopFaults, tell, type Lead,
 } from "./helpers/dyn-t270";
+import { plantedFaults } from "./helpers/dyn-t270-lead-page-plants";
 
 // T270: a lead offer's Fixed price (bid) is stored as typed, or Save stops at the box; a thousands group that begins with 0 is refused.
 const LIKE = like(BOX), TWO = twoDecimals(BOX), MOST = most(BOX), ABOVE = `${BOX}: enter a price above 0.`;
@@ -77,7 +78,11 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   }, LONG);
 
   it(`T270.2 row 3 ${width}: SAVE on another tab opens Card at the box; a reload brings the stored price back [S0:PRICE-COMMA-REST-2]`, async () => {
-    const l = await open(), findings = [await stops(l, "row 3 Request", "1,299", LIKE, () => showRequest(l))];
+    const l = await open(), findings = [await stops(l, "row 3 Request", "1,299", LIKE, async () => {
+      // T303 puts Request in Offer actions on phones.
+      if (width === 390) await l.page.locator(".offer-head summary[title='Offer actions']").click();
+      await showRequest(l);
+    })];
     await newLead(l);
     findings.push(await stops(l, "row 3 reload", "1,299", LIKE));
     await reload(l);

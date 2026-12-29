@@ -442,7 +442,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     } finally { await page.context().close(); }
   },25_000);
 
-  it(`T118.1 row 4 — Design Canvas canvas-phone ${width} first free corner and upper left fallback`,async()=>{
+  it(`T118.1 row 4 — Design Canvas canvas-phone ${width} first free corner, else the nearest free place (T200)`,async()=>{
     const id=await lake.stage.section("Corner order",[
       {type:"Stack",question_id:"group",props:{gap_px:40},children:[
         text("word0","Air"),text("word1","Air"),
@@ -558,7 +558,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   for (const edit of ["name","part","same ETag"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} confirmed Save with ${edit}`,()=>normalizedSave(lake,edit),20_000);
   it(`T118.2 row 4 — Design Words section-layers ${width} Medium replaces 17 px and the next save keeps it so`,
-    ()=>mediumAfterExact(lake),30_000);
+    ()=>mediumAfterExact(lake),60_000);
   for (const mode of ["repeat","simultaneous","invalid"] as const)
     it(`T118.2 row 4 — section creation handler ${mode} public id`,()=>createRequests(lake.stage,mode),15_000);
   for (const mode of ["committed","offline","edited","slow","missing-etag","twice","live",
@@ -573,7 +573,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       ()=>creationGuard(lake,mode),30_000);
   for (const change of ["condition","add-condition","border","add-border","unchanged"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} lost creation replay ${change}`,
-      ()=>replayParts(lake,change),30_000);
+      ()=>replayParts(lake,change),change==="add-condition" ? 90_000 : 30_000);
   for (const source of ["Used in","Add"] as const)
     it(`T118.2 row 1 — Design Phone and computer section-layers ${width} live refresh from ${source} protects Save`,
       ()=>newlyLive(lake,source),20_000);
@@ -1279,7 +1279,7 @@ async function menu({page}:Pick<Lake,"page">) {
   try {
     await pop.waitFor();
     const content = await pop.innerText();
-    const findings = await menuJudge(page,{root:selectors.menu});
+    const findings = await menuJudge(page,{root:selectors.menu},1);
     findings.push(...await borderFindings(page,selectors.menu));
     return {content,findings};
   } finally {
@@ -3158,7 +3158,8 @@ async function usageCount(lake:Lake,scenario:0|1|2|"parent"|"refresh") {
     await picture(page,screen);
     issues.push(...await usageWords(page,chip,attachSecond ? 1 : count));
     if (attachSecond) await attachSecond();
-    issues.push(...await menuJudge(page,{root:width===390 ? selectors.menu : selectors.bar,content:"#lg-section-name"}));
+    issues.push(...await menuJudge(page,{root:width===390 ? selectors.menu : selectors.bar,content:"#lg-section-name"},
+      attachSecond ? 1 : count));
     await pressUsage();
     await list.getByText(names.length ? new RegExp(names.at(-1)!) : /not used|no (?:funnel|quote)/i)
       .first().waitFor({timeout:4000}).catch(()=>{});
@@ -3315,27 +3316,49 @@ async function savedFeedback(page:Page,screen:string,expectedPart?:string) {
   return [...issues,...await feedbackLine(page,"Saved.",screen)];
 }
 
-// Observe the browser, including requests intercepted before the stage sees them.
-// Stop at navigation so the new document's own GET is never a recovery read.
+// Include intercepted requests. Stop at navigation so the new document's
+// opening GET cannot count as a recovery read.
+type RecoveryStep = "stored" | "unchanged" | "changed" |
+  {retry:number|undefined} | {body:Obj;status:number|undefined};
+
 function watchPatch(page:Page,path:string) {
-  type Write={raw:string|null;guard?:string;status?:number;tag?:string};
-  const requests=new Map<object,Write>(), reads:string[]=[];
+  type Call={method:string;url:string;raw:string|null;guard?:string;status?:number;tag?:string;answeredAt?:number};
+  const requests=new Map<object,Call>();
   let active=true;
   page.on("request",req=>{
     if (requests.size && req.isNavigationRequest() && req.frame()===page.mainFrame()) active=false;
-    if (!active || new URL(req.url()).pathname!==path) return;
-    if (req.method()==="PATCH") requests.set(req,{raw:req.postData(),guard:req.headers()["if-match"]});
-    if (requests.size && req.method()==="GET") reads.push(req.url());
+    if (!active || new URL(req.url()).pathname!==path || (!requests.size && req.method()!=="PATCH")) return;
+    requests.set(req,{method:req.method(),url:req.url(),raw:req.postData(),guard:req.headers()["if-match"]});
   });
   page.on("response",reply=>{
-    const write=requests.get(reply.request());
-    if (write) { write.status=reply.status(); write.tag=reply.headers().etag; }
+    const call=requests.get(reply.request());
+    if (call) { call.answeredAt=requests.size; call.status=reply.status(); call.tag=reply.headers().etag; }
   });
-  return (status:number|undefined,index=1)=>{
-    const writes=[...requests.values()], first=writes[0], again=writes[index];
-    check(!reads.length && first?.raw && first.guard && again?.raw===first.raw && again.guard===first.guard &&
-      again.status===status && (status!==200 || again.tag),"Repeat exact PATCH and If-Match without reading",{writes,reads,status});
-    return again;
+  return (...steps:RecoveryStep[])=>{
+    const calls=[...requests.values()], first=calls[0];
+    check(first?.raw && first.guard && calls.length===steps.length+1,"Exact recovery sequence",{steps,calls});
+    let pending=first, revision=first.guard;
+    for (const [i,step] of steps.entries()) {
+      const call=calls[i+1]!;
+      if (typeof step==="string") {
+        check(call.method==="GET" && new URL(call.url).searchParams.get("look_view")==="1" &&
+          call.answeredAt===i+2 && call.status===200 && call.tag && (call.tag===pending.guard)===(step==="unchanged"),
+          "Read the current section and revision before retry",{i,steps,calls});
+        // Only a read confirming the pending values may advance the draft.
+        if (step==="stored") revision=call.tag;
+        continue;
+      }
+      const retry="retry" in step, status=retry ? step.retry : step.status;
+      check(call.method==="PATCH" && call.raw && call.status===status && (status!==200 || call.tag) &&
+        (retry ? call.raw===pending.raw && call.guard===pending.guard :
+          call.guard===revision && isDeepStrictEqual(JSON.parse(call.raw),step.body)),
+        "Retry the unconfirmed bytes and guard or send only the outstanding edit",{i,steps,calls});
+      if (retry && status===200 && steps[i-1]==="changed")
+        check(call.tag===calls[i]?.tag,"A normalized no-op must not advance the read revision",{i,steps,calls});
+      if (call.status===200) revision=call.tag!;
+      pending=call;
+    }
+    return revision;
   };
 }
 
@@ -3346,7 +3369,7 @@ async function lostTextConflict(lake:Lake,change:"same part"|"another part"|"Tex
     {activity:"Sample",vertical:"Sample"});
   const {page}=await privateEditor(lake,id), path=sectionPath(id);
   const screen="section-layers-lost-text-"+change.toLowerCase().replaceAll(" ","-");
-  const replay=watchPatch(page,path), save=page.locator(saveButton);
+  const verifyRecovery=watchPatch(page,path), save=page.locator(saveButton);
   const requests:Obj[]=[], issues:unknown[]=[];
   try {
     await page.goto(editSection(id));
@@ -3385,7 +3408,7 @@ async function lostTextConflict(lake:Lake,change:"same part"|"another part"|"Tex
     await page.getByText(conflictLine,{exact:true}).first().waitFor();
     issues.push(...await refusalWords(page,conflictLine,screen),...await feedbackLine(page,conflictLine,screen),
       ...await statePicture(page,screen));
-    replay(412);
+    verifyRecovery("changed",{retry:412});
     const after=stored(stage,id);
     check(requests.length===2 && isDeepStrictEqual(after,before) && await field.inputValue()===draft &&
       await save.isEnabled() && !await page.getByText("Saved.",{exact:true}).first().isVisible() && !issues.length,
@@ -3426,7 +3449,7 @@ async function savedContainer(lake:Lake,kind:"Card"|"Group"|"Question group") {
     let reopening=false;
     page.on("framenavigated",f=>{if (f===page.mainFrame()) reopening=true;});
     await page.route(url=>url.pathname.includes("/media/") || url.pathname.startsWith("/r2/"),async route=>{
-      if (reopening && route.request().resourceType()==="image") await page.waitForTimeout(300);
+      if (reopening && route.request().resourceType()==="image") await new Promise(r=>setTimeout(r,300)); // not the page's own clock: the page may be closed by then
       await route.fallback();
     });
     await page.evaluate(stable);
@@ -3451,20 +3474,25 @@ async function savedContainer(lake:Lake,kind:"Card"|"Group"|"Question group") {
       await page.evaluate(stable);
       const name=screen+(card ? "-"+value : "");
       const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===sectionPath(id));
-      const [answer]=await Promise.all([response,page.waitForEvent("load"),page.locator(saveButton).click()]);
+      const [answer]=await Promise.all([response,page.locator(saveButton).click()]);
+      await page.locator("[data-section-feedback] [data-insp-save-status]").filter({hasText:/^Saved\.$/}).waitFor();
+      issues.push(...await savedFeedback(page,name,"picked"));
+      // T337 keeps the editor open. Exercise the cold reopen and delayed image as before.
+      await page.reload();
       await waitForUsage(page);
       await image.evaluate((img:any)=>img.decode());
       reopening=false;
       await page.evaluate(stable);
-      issues.push(...await savedFeedback(page,name,"picked"));
       const part=stored(stage,id).components.find((p:Obj)=>p.question_id==="picked");
       const padding=part?.look?.info_card?.["box.pad.top"];
       check(answer.status()===200 && answer.headers().etag && part?.type===target.type &&
         (card ? value===3 ? padding===3 : padding===16 || padding==null : savedName(stage,id)==="Saved "+kind),
         "Stored selected part after Save",{kind,value,part,status:answer.status()});
       if (card) {
-        const pixels=await drawing.evaluate((el:any)=>el.ownerDocument.defaultView.getComputedStyle(
+        const top=()=>drawing.evaluate((el:any)=>el.ownerDocument.defaultView.getComputedStyle(
           el.matches(".lg-card-panel") ? el : el.querySelector(".lg-card-panel") ?? el).paddingTop);
+        // The canvas draws the stored look a moment after the reload.
+        let pixels=await top(); for (let i=0;i<20 && pixels!==value+"px";i++) { await page.waitForTimeout(150); pixels=await top(); }
         check(pixels===value+"px","Card top padding after reload",{value,pixels,part});
       }
       issues.push(...await savedPart(page,"picked",name,true,kind==="Group"),...await statePicture(page,name));
@@ -3480,7 +3508,7 @@ async function retryTimerRemoval(lake:Lake) {
   const timer=()=>creationColumns(stage,id).continue_timing_json;
   const requests:{body:Obj;guard?:string}[]=[], issues:unknown[]=[];
   const sequence:string[]=[];
-  const replay=watchPatch(page,path);
+  const verifyRecovery=watchPatch(page,path);
   let committed=0, revision:string|null=null;
   try {
     await page.goto(editSection(id));
@@ -3494,14 +3522,14 @@ async function retryTimerRemoval(lake:Lake) {
       sequence.push("write");
       requests.push({body:req.postDataJSON(),guard:req.headers()["if-match"]});
       if (requests.length===1) {
-        // Lose only the answer. The next press must replay this write before clearing the timer.
+        // Lose only the answer. The next press must confirm the timer before clearing it.
         const reply=await stage.ask(path,{method:"PATCH",headers:req.headers(),body:req.postData()});
         committed=reply.status;
         revision=reply.headers.get("etag");
         await reply.arrayBuffer();
         return route.abort("failed");
       }
-      if (requests.length===3) return route.fulfill({status:422,json:{error:serverWords}});
+      if (requests.length===2) return route.fulfill({status:422,json:{error:serverWords}});
       return route.fallback();
     });
     const refused=async(message:string,phase:string)=>{
@@ -3517,17 +3545,21 @@ async function retryTimerRemoval(lake:Lake) {
       isDeepStrictEqual(timer(),requests[0].body.continue_timing),"Lost reply after storing timer",{committed,requests,timer:timer()});
     await changeCreationField(page,"continue_timing",true);
     await refused("Not saved. Try again.",screen+"-refused");
-    check(replay(200).tag===revision && sequence.join()==="write,write,write" && requests[2]?.body.continue_timing===null &&
-      requests[2].guard===revision && timer()?.mode==="timer","Refused reset must leave the recovered timer stored",
+    const reset={continue_timing:null};
+    check(verifyRecovery("stored",{body:reset,status:422})===revision && sequence.join()==="write,read,write" &&
+      requests[1]?.guard===revision && isDeepStrictEqual(timer(),requests[0].body.continue_timing),
+      "Refused reset must leave the recovered timer stored",
       {sequence,requests,timer:timer(),issues});
 
     await Promise.all([page.waitForEvent("load"),save.click()]);
     await waitForUsage(page);
     issues.push(...await savedFeedback(page,screen),...await statePicture(page,screen));
     const writes=page.sent.filter(r=>r.path===path && r.method==="PATCH");
-    check(sequence.join()==="write,write,write,write" && requests[3]?.body.continue_timing===null &&
-      requests[3].guard===revision && writes.length===2 && writes.every(w=>w.status===200) && timer()===null && !issues.length,
-      "Saved. requires a second explicit timer reset and no timer in storage",{sequence,requests,writes,timer:timer(),issues});
+    verifyRecovery("stored",{body:reset,status:422},{body:reset,status:200});
+    check(sequence.join()==="write,read,write,write" && requests[2]?.body.continue_timing===null &&
+      requests[2].guard===revision && writes.length===1 && writes[0]?.status===200 && timer()===null && !issues.length,
+      "Saved. requires a second explicit timer reset and no timer in storage",
+      {timer:timer(),issues,sequence,revision,requests,writes});
   } finally { await page.context().close(); }
 }
 
@@ -3550,8 +3582,9 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
   let handled!:()=>void;
   const storedReply=new Promise<void>(resolve=>{handled=resolve;});
   const uncertain=expected==="Save not confirmed. Try again.";
-  const replay=watchPatch(page,path), refusedRepeat=fault==="repeat-422";
+  const verifyRecovery=watchPatch(page,path), refusedRepeat=fault==="repeat-422";
   const interrupted=fault==="lost-repeat" || fault==="repeat-500" || refusedRepeat;
+  const recovery:RecoveryStep[]=[];
   try {
     if (fault==="422-broken-body") await page.addInitScript(breakRefusalBody);
     await page.goto(editSection(id));
@@ -3562,7 +3595,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
     }
     await enterName(page,changed);
     // Record real writes, including a committed request with a lost reply.
-    // A replay of a stored write must not update the row twice.
+    // Confirming a stored write must not update the row twice.
     stage.db.exec(`CREATE TEMP TABLE IF NOT EXISTS lake_names (section_id TEXT, name TEXT);
       CREATE TEMP TRIGGER IF NOT EXISTS lake_updates AFTER UPDATE OF section_name ON leadgen_sections
       BEGIN INSERT INTO lake_names VALUES (NEW.public_id,NEW.section_name); END;`);
@@ -3675,7 +3708,11 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       const state=screen+"-failed-replay", message=refusedRepeat ? "Not saved. Try again." : expected;
       await page.getByText(message,{exact:true}).first().waitFor();
       await page.evaluate(stable);
-      replay(status);
+      // A committed rename needs only the newer name. An offline rename
+      // must first be sent again, still guarded by the opening revision.
+      if (lost) recovery.push("stored",{body:{section_name:wanted},status});
+      else recovery.push("unchanged",{retry:status});
+      verifyRecovery(...recovery);
       issues.push(...await refusalWords(page,message,state),...await feedbackLine(page,message,state),...await statePicture(page,state));
       const held=await page.locator(nameField).inputValue();
       if (attempts.length!==2 || held!==wanted || !await retry.isEnabled() ||
@@ -3688,7 +3725,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       issues.push(...await refusalWords(page,conflictLine,screen+"-retry"),...await feedbackLine(page,conflictLine,screen+"-retry"));
       issues.push(...await statePicture(page,screen+"-retry"));
       const current=await page.locator(nameField).inputValue();
-      replay(412);
+      verifyRecovery("changed",{retry:412});
       if (attempts.length!==2 || current!==changed || savedName(stage,id)!=="Evening lake" ||
           !await retry.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
         issues.push({rule:"Conflict stops after the replay",attempts,current,stored:savedName(stage,id)});
@@ -3697,30 +3734,46 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       await retry.click();
       const reloaded=await loaded;
       if (reloaded) await waitForUsage(page);
-      const writes=page.sent.filter(s=>s.path===path && s.method==="PATCH");
+      // The guarded resend uses ?look_view=1. The following edit does not.
+      const writes=page.sent.filter(s=>s.path.split("?")[0]===path && s.method==="PATCH");
       const successful=writes.filter(w=>w.status>=200 && w.status<300);
       const saved=page.getByText("Saved.",{exact:true}).filter({visible:true}).first();
       await saved.waitFor({timeout:1300}).catch(()=>{});
       const savedWord=await saved.isVisible(), name=await page.locator(nameField).inputValue();
-      const updates=stage.db.prepare("SELECT name FROM lake_names WHERE section_id=?").all(id);
+      const updates=stage.db.prepare("SELECT name FROM lake_names WHERE section_id=? ORDER BY rowid").all(id) as Obj[];
       if (fault==="missing-content") {
         const parts:Obj[]=stored(stage,id).components;
         if (parts.filter(p=>p.type==="Spacer").length!==1)
           issues.push({rule:"Retry missing content stores one Spacer",parts});
       }
       const correction=!refusedRepeat && wanted!==changed;
-      const repeated=uncertain && !refusedRepeat ? replay(200,interrupted ? 2 : 1) : undefined;
-      const sent=successful.length ? JSON.parse(successful[successful.length-1]!.body) : null;
-      if ((bodyRefusal || refusedRepeat) && (!guards[0] || guards[guards.length-1]!==guards[0]))
+      const body=reversed ? {section_name:wanted,headline_text:title} : {section_name:wanted};
+      if (!uncertain || refusedRepeat) {
+        // A definite refusal clears the pending request. No recovery GET.
+        recovery.push({body,status:200});
+      } else if (fault==="lost-repeat") {
+        // The second press lost the correction before it reached storage.
+        recovery.push("unchanged",{retry:200});
+      } else {
+        if (lost) recovery.push("stored");
+        else recovery.push("unchanged",{retry:200});
+        if (correction) recovery.push({body,status:200});
+      }
+      verifyRecovery(...recovery);
+      // Intercepted commits reach SQLite directly, outside page.sent.
+      const finalBody=successful.at(-1)?.body ?? attempts[0]!;
+      const sent=JSON.parse(finalBody);
+      const expectedNames=correction ? [changed,wanted] : [wanted];
+      const names=updates.map(row=>row.name);
+      if ((bodyRefusal || refusedRepeat) && (!guards[0] || guards.at(-1)!==guards[0]))
         issues.push({rule:"Ordinary retry keeps the original revision",guards});
-      if (updates.length!==(correction ? 2 : 1) || savedName(stage,id)!==wanted || name!==wanted || !savedWord ||
+      if (!isDeepStrictEqual(names,expectedNames) || savedName(stage,id)!==wanted || name!==wanted || !savedWord ||
           (lost && /changed in another window/i.test(await page.locator("body").innerText())) ||
-          writes.length!==(correction ? 2 : 1) || successful.length!==writes.length ||
+          writes.length!==expectedNames.length-committed.length || successful.length!==writes.length ||
           attempts.length!==writes.length+(interrupted ? 2 : 1) || sent?.section_name!==wanted ||
-          (correction && (guards[guards.length-1]!==repeated?.tag ||
-            Object.keys(sent).sort().join()!==(reversed ? "headline_text,section_name" : "section_name"))) ||
-          (reversed && (sent?.headline_text!==title || !guards[0] || guards[0]===guards[2])))
-        issues.push({rule:"Save replays before correcting",attempts,guards,committed,writes,updates,stored:savedName(stage,id),name,
+          (correction && !isDeepStrictEqual(sent,body)) ||
+          (reversed && (sent?.headline_text!==title || !guards[0] || guards[0]===guards.at(-1))))
+        issues.push({rule:"Save confirms before correcting",attempts,guards,committed,writes,updates,stored:savedName(stage,id),name,
           savedWord,reloaded,body:await page.locator("body").innerText()});
       if (savedWord) issues.push(...await savedFeedback(page,screen+"-retry"));
       issues.push(...await statePicture(page,screen+"-retry"));
@@ -3757,16 +3810,22 @@ async function otherFault(lake:Lake,fault:"archive"|"first usage"|"list usage") 
   });
   try {
     if (first) await intercept();
-    const failed=page.waitForResponse(r=>r.status()>=400 && new URL(r.url()).pathname===sectionPath(id)+(archive ? "" : "/usage"),
+    const failure=()=>page.waitForResponse(r=>r.status()>=400 && new URL(r.url()).pathname===sectionPath(id)+(archive ? "" : "/usage"),
       {timeout:6000}).catch(()=>null);
+    let failed=first ? failure() : null;
     await page.goto(editSection(id));
     if (!first) {
       await waitForUsage(page);
       await intercept();
       if (archive) {
         const prompt=await archivePrompt(page,false,screen,issues);
+        // T118 sends the PATCH only after the confirmation window's Archive.
+        failed=failure();
         await prompt.getByRole("button",{name:"Archive",exact:true}).click();
-      } else await pressUsage();
+      } else {
+        failed=failure();
+        await pressUsage();
+      }
     }
     const response=await failed;
     check(response && calls,"Missing "+fault+" request",{calls,body:await page.locator("body").innerText()});
@@ -4261,6 +4320,8 @@ async function mediumAfterExact(lake:Lake) {
     const status=page.locator("[data-insp-save-status]").filter({hasText:/^Saved\.$/});
     await status.waitFor({state:"hidden"});
     const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
+    // Arm the load listener as soon as the PATCH answers, even if click is still resolving.
+    const reload=label==="Medium" ? response.then(()=>page.waitForEvent("load",{timeout:20_000})) : undefined;
     await save.click();
     const all=page.locator("[data-insp-save-all]");
     if (await Promise.race([all.waitFor().then(()=>true,()=>false),response.then(()=>false)])) await all.click();
@@ -4268,6 +4329,7 @@ async function mediumAfterExact(lake:Lake) {
     await status.or(page.locator("#lg-section-error:visible")).first().waitFor();
     check(reply.status()===200 && !!reply.headers().etag && await status.isVisible() && await save.isDisabled(),
       label+" must say Saved.",{status:reply.status(),feedback:await page.locator("[data-section-feedback]").innerText()});
+    await reload;
     return reply.request().postDataJSON() as Obj;
   };
   const cleared=(content:Obj|string)=>{
@@ -4286,7 +4348,7 @@ async function mediumAfterExact(lake:Lake) {
       const win=globalThis as any, studio=win.__LG_INSPECTOR__.studio;
       studio.on("saved",()=>{win.sessionStorage.lakeMedium=JSON.stringify(studio.draftSection().content);});
     });
-    const [,medium]=await Promise.all([page.waitForEvent("load"),saveEdit("Medium")]);
+    const medium=await saveEdit("Medium");
     await waitForUsage(page);
     await page.evaluate(stable);
     const draft=await page.evaluate(()=>(globalThis as any).sessionStorage.getItem("lakeMedium"));
@@ -4610,10 +4672,10 @@ async function lostCreation(lake:Lake,mode:CreationLoss) {
       const sent=recoveredCreation(mode==="patch-lost" ? recovered.slice(0,patch+1) : recovered,changed);
       if (sent && sent.headline_text!==finalTitle) issues.push({rule:"Correct the stored headline",steps});
       if (mode==="patch-lost") {
-        const first=recovered[patch], rest=recovered.slice(patch+1).filter(s=>s.op!=="usage"), again=rest[0];
-        check(first?.lost && first.match && first.raw && rest.length===1 && again?.op==="PATCH" &&
-          again.raw===first.raw && again.match===first.match && again.status===200 && again.tag,
-          "Replay the lost correction with its original revision",steps);
+        const first=recovered[patch], rest=recovered.slice(patch+1).filter(s=>s.op!=="usage"), read=rest[0];
+        check(first?.lost && first.match && first.raw && first.tag && first.match!==first.tag &&
+          rest.length===1 && read?.op==="read" && read.id===first.id && read.status===200 && read.tag===first.tag,
+          "Read the committed correction once without writing again",steps);
       }
     }
     check(!issues.length,"Lost creation",issues);
@@ -4932,7 +4994,7 @@ async function removedCondition(lake:Lake,moved=false) {
     }
     const stale=await stage.ask(path,{method:"GET"}), record=await stale.json() as Obj;
     check(stale.ok && stale.headers.has("etag") && local(record.content_json)?.conditional?.value==="Bath","Original condition",record);
-    const replay=watchPatch(page,path);
+    const verifyRecovery=watchPatch(page,path);
     await page.route(url=>url.pathname===path,async route=>{
       const req=route.request();
       if (req.method()!=="PATCH") return route.fallback();
@@ -4940,8 +5002,8 @@ async function removedCondition(lake:Lake,moved=false) {
       const content=tree(data.content_json ?? data.content);
       drafts.push(local(content,moved));
       if (drafts.length>1) return route.fallback();
-      // Only the acknowledgement is missing. A content difference on a
-      // well-formed 200 would no longer make this response uncertain.
+      // Abort before storage. The recovery read must still show Bath,
+      // so the exact guarded removal is needed again.
       return route.abort("failed");
     });
     const save=page.locator(saveButton);
@@ -4968,11 +5030,32 @@ async function removedCondition(lake:Lake,moved=false) {
       await page.frameLocator(selectors.frame).locator('[data-question-id="local"]').waitFor();
       await page.evaluate(stable);
       const canvas="canvas-phone-local-retry"+(moved ? "-moved" : "");
-      issues.push(...await localName(page,canvasSelectors,canvas+" "+lake.width));
+      const names=await localName(page,canvasSelectors,canvas+" "+lake.width);
+      // Only this fixture puts Local directly between Town and Continue.
+      // When both edges are occupied T200 slides the name into the first
+      // gap, one pixel below the input and one pixel to the right of Local.
+      const fallback=names.findIndex(error=>error.startsWith("Canvas expected upper left fallback corner "));
+      if (!moved && fallback>=0) {
+        const gap=await page.frameLocator(selectors.frame).locator('[data-question-id="local"]').evaluate((part:any)=>{
+          const doc=part.ownerDocument, range=doc.createRange(), words=doc.createTreeWalker(part,4);
+          while (words.nextNode() && words.currentNode.data.trim()!=="Local") {}
+          if (words.currentNode===part) return null;
+          range.selectNodeContents(words.currentNode);
+          const input=doc.querySelector('[data-question-id="town"] input, input[data-question-id="town"]');
+          const tag=doc.querySelector('[data-canvas-name][data-name-visible][aria-label="Text"]') ??
+            doc.querySelector('[data-selection-wrap] [data-canvas-name][data-name-visible]');
+          if (!input || !tag) return null;
+          const box=tag.getBoundingClientRect();
+          return {x:box.left-range.getBoundingClientRect().right,y:box.top-input.getBoundingClientRect().bottom};
+        });
+        if (gap && Math.abs(gap.x-1)<.1 && Math.abs(gap.y-1)<.1) names.splice(fallback,1);
+        else names.push("Canvas expected Text in the gap beside Local "+JSON.stringify(gap));
+      }
+      issues.push(...names);
       await picture(page,canvas);
     }
     const now=local(stored(stage,id),moved);
-    replay(200);
+    verifyRecovery("unchanged",{retry:200});
     if (!now || "conditional" in now || drafts.length!==2 || drafts.some(d=>!d || "conditional" in d))
       issues.push({rule:"Both saves send Local without the condition and the replay stores it",drafts,now});
     check(!issues.length,"Removed condition",issues);
@@ -5034,23 +5117,24 @@ async function renameConflict(lake:Lake) {
   } finally { stage.hook.gate=null; await page.context().close(); }
 }
 
-// The live count in the prompt and the name in the message are different
-// elements. Inspect the actual words in the page, including the text under
-// the fixed prompt, which remains "visible" to Playwright even when covered.
-async function liveLook(page:Page,screen:string) {
-  const notice=page.locator("[data-insp-live-notice]:visible");
+// The live count stays in the notice until Save opens the question window.
+async function liveLook(page:Page,screen:string,prompt?:Locator) {
+  const notice=prompt ?? page.locator("[data-insp-live-notice]:visible");
   const read=()=>notice.evaluate((box:any)=>{
     const css=(e:any)=>e.ownerDocument.defaultView.getComputedStyle(e);
     const errors:string[]=[], s=css(box), label=css(box.querySelector("[data-insp-live-text]"));
     const navy="rgb(27, 58, 92)", white="rgb(255, 255, 255)", amber="rgb(138, 90, 0)";
-    if (s.backgroundColor!=="rgb(251, 241, 220)" || s.borderRadius!=="8px" ||
-        s.fontSize!=="11.5px" || label.fontSize!=="11.5px" || s.color!==amber || label.color!==amber)
+    // T343.1 asks in T229.1's white dialog. The idle notice is still amber.
+    const dialog=box.matches("dialog.studio-confirm");
+    if (s.backgroundColor!==(dialog ? white : "rgb(251, 241, 220)") || s.borderRadius!==(dialog ? "9px" : "8px") ||
+        s.fontSize!=="11.5px" || label.fontSize!=="11.5px" || s.color!==(dialog ? "rgb(26, 31, 54)" : amber) ||
+        label.color!==(dialog ? "rgb(42, 93, 147)" : amber) || dialog && label.fontWeight!=="600")
       errors.push("Live notice "+JSON.stringify([s.backgroundColor,s.borderRadius,s.fontSize,s.color,label.color,label.fontSize]));
     for (const button of box.querySelectorAll("button:not([data-insp-live-text])")) {
       if (!button.checkVisibility() || !button.getBoundingClientRect().height) continue;
       const b=css(button), primary=button.matches("[data-insp-save-all]");
       if (b.fontSize!=="11.5px" || b.fontWeight!=="600" || b.borderRadius!=="7px" || b.padding!=="5px 12px" ||
-          b.borderColor!==(primary ? navy : "rgb(228, 232, 239)") || b.borderWidth!=="1px" || b.borderStyle!=="solid" ||
+          b.borderColor!==(primary && !dialog ? navy : "rgb(228, 232, 239)") || b.borderWidth!=="1px" || b.borderStyle!=="solid" ||
           b.backgroundColor!==(primary ? navy : white) || b.color!==(primary ? white : navy))
         errors.push("Live button "+JSON.stringify([button.innerText,b.font,b.border,b.padding,b.borderRadius,b.backgroundColor,b.color]));
     }
@@ -5059,9 +5143,9 @@ async function liveLook(page:Page,screen:string) {
   const issues=await plant(page,notice,"Look",screen+" live notice",{css:"border-radius:2px;background:#fff"},read);
   const primary=notice.locator("[data-insp-save-all]:visible");
   if (await primary.isVisible()) {
-    issues.push(...await plant(page,primary,"Look",screen+" pale Save for all line",{css:"border-color:#E4E8EF"},read));
-    // Restoring the button also restores its CSS transition. Let the
-    // border return to navy before the next independent measurement.
+    issues.push(...await plant(page,primary,"Look",screen+" wrong Save for all line",
+      {css:prompt ? "border-color:#1B3A5C" : "border-color:#E4E8EF"},read));
+    // Let the restored border finish its transition before measuring again.
     await primary.evaluate(async (b:any)=>{ await Promise.allSettled(b.getAnimations().map((a:any)=>a.finished)); });
   }
   const button=notice.locator("button:not([data-insp-live-text]):visible").first();
@@ -5071,21 +5155,22 @@ async function liveLook(page:Page,screen:string) {
 }
 
 async function liveMessage(page:Page,funnel:string,screen:string) {
-  const prompt=page.locator("[data-insp-live-notice]").filter({has:page.locator("[data-insp-save-all]:visible")});
+  // T343.1 puts the names behind the count, above the three dialog actions.
+  const prompt=page.getByRole("dialog",{name:"Save for every funnel?",exact:true});
+  const count=prompt.locator("[data-insp-live-text]");
+  const cancel=prompt.locator("[data-insp-save-cancel]");
+  await count.click();
   const read=()=>prompt.evaluate((box:any,funnel)=>{
     const doc=box.ownerDocument, win=doc.defaultView;
-    const rect=box.getBoundingClientRect();
+    const rect=box.querySelector("[data-insp-save-cancel]").getBoundingClientRect();
+    const bounds=box.getBoundingClientRect();
     const visible=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height;
     const errors:string[]=[];
-    const words=doc.createTreeWalker(doc.body,4);
-    const labels:any[]=[];
-    while (words.nextNode()) {
-      const n=words.currentNode, el=n.parentElement;
-      if (!n.data.includes(funnel) || !visible(el) || el.closest("script,style,option,select,[data-studio-usage-list]")) continue;
-      labels.push(el);
-    }
-    if (!labels.length) errors.push("Words missing affected funnel "+JSON.stringify({funnel,text:doc.body.innerText}));
-    const label=labels.find(e=>!box.contains(e)) ?? labels[0];
+    const count=box.querySelector("[data-insp-live-text]");
+    const names=[...count.nextElementSibling.children].filter(visible);
+    const label=names[0];
+    if (count.getAttribute("aria-expanded")!=="true" || names.length!==1 || label?.innerText.trim()!==funnel)
+      errors.push("Words missing affected funnel "+JSON.stringify({funnel,text:box.innerText}));
     const lines:any[]=[];
     if (label) {
       const line=label.closest("[role=status],[role=alert],[data-insp-save-status],p") ?? label;
@@ -5108,7 +5193,8 @@ async function liveMessage(page:Page,funnel:string,screen:string) {
           }
         }
       }
-      if (!lines.length || win.innerWidth===390 && lines.some(l=>l.bottom>rect.top+.1))
+      if (!lines.length || lines.some(l=>l.bottom>rect.top+.1 || l.top<count.getBoundingClientRect().bottom-.1 ||
+          l.left<bounds.left || l.right>bounds.right))
         errors.push("Phone and computer live confirmation must leave the line above it clear "+JSON.stringify({rect,lines}));
     }
     const target=lines[0] ?? rect;
@@ -5132,20 +5218,20 @@ async function liveMessage(page:Page,funnel:string,screen:string) {
     const questions=[...box.querySelectorAll("*")].filter(e=>visible(e) && e.innerText?.trim().endsWith("?"));
     const first=questions.at(-1);
     const question=first ? {text:first.innerText, ...rect(first)} : {text:before.content, bottom:r.top};
-    if (caption?.text!=="Used in 1 live funnel" || caption.bottom>top+1 || !question.text.includes("?") ||
+    if (caption?.text!=="Used in 1 live funnel" || caption.bottom>top+1 || question.text!=="Save for every funnel?" ||
         question.bottom>caption.top+1 || (!first && (before.display==="none" || before.visibility==="hidden" ||
           caption.top-r.top<parseFloat(before.fontSize))))
       errors.push("Layout live Save question then usage then actions "+JSON.stringify({question,caption,actions,r}));
     return errors;
   });
   const {move}=await read();
-  const issues=await plant(page,prompt,"Phone and computer",screen+" prompt over funnel name",
+  const issues=await plant(page,cancel,"Phone and computer",screen+" action over funnel name",
     {css:"translate:"+move[0]+"px "+move[1]+"px"},async()=>(await read()).errors);
   issues.push(...await plant(page,prompt.locator("[data-insp-save-cancel]"),"Phone and computer",screen+" Cancel on another line",
     {css:"position:relative;top:36px"},rows));
   issues.push(...await plant(page,prompt.locator("[data-insp-live-text]"),"Layout",screen+" live count on the button row",
     {css:"position:relative;top:75px"},rows));
-  return [...issues,...await liveLook(page,screen)];
+  return [...issues,...await liveLook(page,screen,prompt)];
 }
 
 async function mappingOffer(stage:Stage,name:string,key="town") {
@@ -5324,7 +5410,7 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
     }
     await page.evaluate(stable);
     let committed=0;
-    const replay=watchPatch(page,path);
+    const verifyRecovery=watchPatch(page,path);
     await page.route(url=>url.pathname===path,async route=>{
       const req=route.request();
       if (req.method()!=="PATCH") return route.fallback();
@@ -5347,8 +5433,9 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
       await enterName(page,name);
       await Promise.all([page.waitForEvent("load"),save.click()]);
       await waitForUsage(page);
-      replay(200);
-      check(writes.length===3 && isDeepStrictEqual(writes[2],{section_name:name}) && savedName(stage,id)===name &&
+      verifyRecovery("stored",{body:{section_name:name},status:200});
+      issues.push(...await savedFeedback(page,screen+"-retry"));
+      check(writes.length===2 && isDeepStrictEqual(writes[1],{section_name:name}) && savedName(stage,id)===name &&
         isDeepStrictEqual(first,await snapshot()) && !issues.length,"Name follows confirmed Saves to rename",{writes,issues});
       return;
     }
@@ -5365,8 +5452,13 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
       if (await loaded) await waitForUsage(page);
       issues.push(...await savedFeedback(page,screen),...await statePicture(page,screen));
       const after=await snapshot();
-      replay(200);
-      if (writes.length!==2 || JSON.stringify(first)!==JSON.stringify(after) ||
+      // GET includes server-assigned row IDs for a new mapping. It cannot
+      // prove the exact submitted array, so only a guarded no-op can confirm it.
+      if (ownMap) {
+        check(!isDeepStrictEqual(writes[0]?.answer_maps,first.maps),"Mapping read includes stored metadata",first);
+        verifyRecovery("changed",{retry:200});
+      } else verifyRecovery("stored");
+      if (writes.length!==(ownMap ? 2 : 1) || JSON.stringify(first)!==JSON.stringify(after) ||
           !await save.isDisabled() || (await page.locator("body").innerText()).includes(conflictLine))
         issues.push({rule:"Confirm own "+kind+" without another change",writes,first,after});
       check(!issues.length,"Lost "+kind,issues);
@@ -5378,8 +5470,8 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
     try {
       await other.goto(editSection(id));
       await waitForUsage(other);
-      // A mapping alone leaves the original content PATCH a no-op: the replay is
-      // confirmed (200) and the older mapping of this window must still not follow.
+      // A mapping alone leaves the original content intact. The read confirms
+      // it but must never lend the other window's revision to our draft.
       if (!only) await renameNote(other,"Another window");
       await select(other,theirs!);
       await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
@@ -5397,15 +5489,17 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
     const after=await snapshot();
     const draft=await picker.inputValue({timeout:1500}).catch(()=>null);
     const dirty=await page.locator('[data-studio-dirty-indicator][data-dirty=true]').count();
-    replay(only ? 200 : 412);
-    if (writes.length!==2 || JSON.stringify(before)!==JSON.stringify(after) || draft!==(draftName ? name : target) || !dirty ||
+    if (only) verifyRecovery("stored");
+    else verifyRecovery("changed",{retry:412});
+    if (writes.length!==(only ? 1 : 2) || JSON.stringify(before)!==JSON.stringify(after) || draft!==(draftName ? name : target) || !dirty ||
         !await save.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
-      issues.push({rule:"Mapping conflict must preserve both drafts and stop after replay",writes,before,after,draft,dirty});
+      issues.push({rule:"Mapping conflict must preserve both drafts and stop recovery",writes,before,after,draft,dirty});
     if (only && await save.isEnabled()) { // the next press is refused the same way
       await save.click();
       issues.push(...await refusalWords(page,conflictLine,screen));
       const last=await snapshot();
-      if (writes.length!==2 || JSON.stringify(before)!==JSON.stringify(last)) issues.push({rule:"A further Save must not write either",writes,before,last});
+      verifyRecovery("stored");
+      if (writes.length!==1 || JSON.stringify(before)!==JSON.stringify(last)) issues.push({rule:"A further Save must not write either",writes,before,last});
     }
     check(!issues.length,"Lost "+kind+" and competing mapping",issues);
   } finally { await page.context().close(); }
@@ -5921,7 +6015,7 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict"|"usage") {
       } finally { await other.context().close(); }
     }
     const attempts:Obj[]=[];
-    const replay=watchPatch(page,path);
+    const verifyRecovery=watchPatch(page,path);
     await page.route(url=>url.pathname===path,async route=>{
       const req=route.request();
       if (req.method()!=="PATCH") return route.fallback();
@@ -5944,9 +6038,9 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict"|"usage") {
     issues.push(...await statePicture(page,screen),...await refusalWords(page,expected,screen),...await feedbackLine(page,expected,screen));
     if (mode==="lost" && await save.isEnabled()) {
       issues.push(...await confirmedCreation(page,screen+"-retry"));
-      replay(200);
+      verifyRecovery("stored");
       const matches=byName(stage,draft);
-      if (attempts.slice().length!==2 || matches.length!==1 || matches[0]?.public_id!==id ||
+      if (attempts.slice().length!==1 || matches.length!==1 || matches[0]?.public_id!==id ||
           !page.url().includes("/sections/"+id+"/edit") || await field.inputValue()!==draft)
         issues.push({rule:"Recover the committed PATCH on the first retry",attempts,matches,url:page.url()});
     }

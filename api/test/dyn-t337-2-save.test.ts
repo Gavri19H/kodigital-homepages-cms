@@ -181,7 +181,7 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
         await p.keyboard.press("Space"); await settle(p); await p.waitForTimeout(350);
         t.is("Space: picked", a, await r.shown()); t.is("Space: on the choice", own + " " + a, await r.focus());
       } else {
-        const box = r.control.locator("input").first(); await box.click(); await box.press("Control+A"); await p.keyboard.type(a); await p.waitForTimeout(350);
+        const box = r.control.locator("input").first(); await box.click(); await box.press("ControlOrMeta+A"); await p.keyboard.type(a); await p.waitForTimeout(350);
         t.is("typed: in the box", own, await r.focus(), (await r.focus()).startsWith(own)); t.is("typed: shown", a, await r.shown());
       }
       // A Save that is switched off after it stored can't hold the keyboard: printed as OLD. After a refusal it is on again: judged.

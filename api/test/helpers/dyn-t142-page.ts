@@ -246,6 +246,8 @@ export async function read(p: Page, which: Which, line: string): Promise<Reading
       for (const name of ["aria-label", "aria-description", "title"]) if (clean(e.getAttribute(name))) spoken.push(clean(e.getAttribute(name)));
     }
     const words = (e: any) => { const range = d.createRange(); range.selectNodeContents(e); return [...range.getClientRects()].filter((r: any) => r.width > 1 && r.height > 1); };
+    // Rows are rows of text: the box of a block inside the line is no row.
+    const textRects = (e: any) => { const out: any[] = [], walk = d.createTreeWalker(e, 4); for (let n; n = walk.nextNode();) { const range = d.createRange(); range.selectNodeContents(n); out.push(...[...range.getClientRects()].filter((r: any) => r.width > 1 && r.height > 1)); } return out; };
     const around = (rects: any[]) => ({ l: Math.min(...rects.map(r => r.left)), t: Math.min(...rects.map(r => r.top)), r: Math.max(...rects.map(r => r.right)), b: Math.max(...rects.map(r => r.bottom)) });
     // What a scrolling or clipping parent leaves of a box.
     const left = (e: any, b: any) => { const c = { ...b }; for (let x = e.parentElement; x && x !== d.body; x = x.parentElement) if (style(x).overflowY !== "visible" || style(x).overflowX !== "visible") { const q = x.getBoundingClientRect(); c.l = Math.max(c.l, q.left); c.t = Math.max(c.t, q.top); c.r = Math.min(c.r, q.right); c.b = Math.min(c.b, q.bottom); } return c.r - c.l > 1 && c.b - c.t > 1 ? c : null; };
@@ -271,7 +273,7 @@ export async function read(p: Page, which: Which, line: string): Promise<Reading
       const s = save ? apart(b, box(save.getBoundingClientRect())) : { dx: 9999, dy: 9999 };
       const far = (x: any) => { const q = apart(b, x.b); return Math.hypot(q.dx, q.dy); };
       const nearest = [...saves].sort((a: any, c: any) => far(a) - far(c))[0];
-      return { text: line, where: where(e), drawn: drawn(e) && rects.length > 0, alert: !!e.closest("[role=alert]"), box: b, rows: new Set(rects.map((r: any) => Math.round(r.top))).size,
+      return { text: line, where: where(e), drawn: drawn(e) && rects.length > 0, alert: !!e.closest("[role=alert]"), box: b, rows: new Set(textRects(e).map((r: any) => Math.round(r.top))).size,
         colour: css.color, size: css.fontSize, weight: css.fontWeight, family: css.fontFamily, ground, inWindow: b.l >= -0.5 && b.t >= -0.5 && b.r <= w.innerWidth + 0.5 && b.b <= w.innerHeight + 0.5,
         coveredBy: [...new Set(coveredBy)] as string[], near, dx: s.dx, dy: s.dy, nearest: !nearest ? "none" : save && (nearest.e === save || save.contains(nearest.e)) ? "pressed" : nearest.name + " at " + JSON.stringify(nearest.b) };
     });

@@ -99,6 +99,17 @@ function blockNodes(document: MiniDocument, binding: WidgetBinding) {
 function runEditor(document: MiniDocument) {
   const source = document.querySelectorAll("script").find(script => script.textContent.includes("function collectBody(errors)"))!;
   const form = document.getElementById("lg-editor-form")!;
+  // T288 / 410646600: the shortened Partner caption follows its radio.
+  for (const id of ["lg-parse-rows", "lg-edit-mode-0", "lg-edit-mode-1", "lg-edit-mode-2"]) {
+    const node = document.getElementById(id)!;
+    Object.defineProperties(node, {
+      parentElement: { get: () => node.parentNode },
+      nextSibling: { get: () => {
+        const siblings = node.parentNode?.childNodes;
+        return siblings?.[siblings.indexOf(node) + 1] ?? null;
+      } },
+    });
+  }
   const query = form.querySelector.bind(form);
   form.querySelector = selector => selector.endsWith(":checked")
     ? form.querySelectorAll(selector.slice(0, -8)).find(node => node.checked) ?? null : query(selector);

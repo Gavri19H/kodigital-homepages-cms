@@ -1,3 +1,4 @@
+import { chooseOption, exitControl, panelTrace } from "./helpers/shop-panel";
 // T52.1. Fresh store and private windows in every case. The editor and the visitor
 // use their own routers over the same store. No provider or payment is needed to claim.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -125,7 +126,8 @@ for (const [row, label, expected] of [
     };
     async function openExit() {
       await page.locator('[data-outline-view="part-exit-offer"]:visible').click();
-      await picker(page).waitFor();
+      await exitControl(page, "content/price-list-claim-applies");
+      await picker(page).waitFor().catch(async error => { await panelTrace(page); throw error; });
       await op.settle();
     }
     await op.screen(shop.popup, shop.id);
@@ -165,8 +167,11 @@ async function testLink(shop: Awaited<ReturnType<typeof fixture>>, offer: "A" | 
   const editor = await kit.open(1280, 1000), op = operator(editor, EDITOR);
   await op.board(shop.id, shop.funnel);
   await openPlace(editor, "dyn-flow");
-  const force = editor.locator('[data-insp-control$="/force-a-product-offer"] select:visible, #l12-offer:visible').first();
-  await force.selectOption({ label: offer });
+  // T120 opens Test links from Progress.
+  const test = editor.locator('[data-insp-screen="scr-test-links"]:visible');
+  if (await test.getAttribute("aria-pressed") !== "true") await test.click();
+  const force = editor.locator('[data-insp-entry="scr-test-links"]:visible [data-insp-control$="/force-a-product-offer"] select');
+  await chooseOption(force, offer).catch(async error => { await panelTrace(editor); throw error; });
   expect(await force.inputValue()).toBe(shop[offer].id);
   await op.sends(() => op.button("Make a test link").click(), /\/dyn\/l8\/test-link$/);
   const links = editor.locator('[data-insp-control$="/test-link"] input:visible, #l12-test-link:visible');

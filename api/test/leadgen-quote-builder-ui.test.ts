@@ -41,6 +41,7 @@ import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { BENEFIT_BAR_ICONS } from "../src/admin/leadgen/ui-quotes";
 import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { launchCheckScript } from "../src/admin/leadgen/quotes-tabs/check-list";
 import { miniDocument } from "./helpers/mini-dom";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
@@ -1340,48 +1341,53 @@ describeDb("Activation tab problems[] surfacing (14 §14.2, C2 LIVE)", () => {
     return { html: await page.text(), chromePublicId: chrome.public_id };
   }
 
-  it("compat OFF: the panel SSRs BLOCKED with the section-scope error group, severity chip, §14.1 copy and the Review-slide fix link; chip says Blocked", async () => {
+  // T272 serves the verdict and preflight data, then mounts the shared Check
+  // list. Exercise its shipped renderer against that very same reply.
+  function mountedCheck(html: string, id: string, severity: "error" | "warning") {
+    const document = miniDocument(html);
+    const panel = document.querySelector("#lg-preflight-panel[data-check-list]")!;
+    const byId = (id: string) => document.getElementById(id);
+    const data = JSON.parse(byId("lg-quote-data")!.textContent);
+    const path = `section.${id}.content`;
+    expect(data.preflight.problems).toContainEqual(expect.objectContaining({ scope: "section", path, severity }));
+    const overlap = html.match(/var OVERLAP_PATH = [^;]+;\s*function overlapFixTarget\(path\) \{[\s\S]*?\n  \}/)![0];
+    expect(html).toContain(launchCheckScript);
+    runInNewContext(overlap + launchCheckScript + "\ndrawLaunchCheck(panel, preflight);", {
+      document, window: { addEventListener() {} }, panel, preflight: data.preflight, byId,
+      quotePublicId: byId("lg-quote-editor")!.getAttribute("data-quote-public-id"),
+      clearChildren(el: typeof panel) { while (el.firstChild) el.removeChild(el.firstChild); },
+    });
+    const rows = panel.querySelector('[data-check-rows][aria-label="Findings"]')!;
+    const row = rows.querySelector(`[data-problem-path="${path}"]`)!;
+    expect(row.getAttribute("data-problem-severity")).toBe(severity);
+    expect(row.getAttribute("data-level")).toBe(severity === "error" ? "block" : "warning");
+    expect(row.querySelector("[data-check-icon]")!.getAttribute("aria-label")).toBe(severity === "error" ? "Error" : "Warning");
+    const fix = row.querySelector("a[data-check-fix]")!;
+    expect(fix.textContent).toBe("Fix ›");
+    expect(fix.getAttribute("href")).toBe(`/admin/leadgen/sections/${id}/edit`);
+    return { panel, rows, words: row.querySelector("[data-check-said]")!.textContent };
+  }
+
+  it("compat OFF: Check blocks on section chrome and links to the section", async () => {
     const { html, chromePublicId } = await chromeHarness(false);
-    // blocked state — an error-severity problem alone blocks (zero blocks).
     expect(html).toContain('data-preflight-state="blocked"');
-    // contract C28, L10-02
-    expect(html).toContain("Cannot activate this funnel.");
-    // the problems wrap + the section-scope group with its operator label
-    expect(html).toContain('id="lg-preflight-problems"');
-    expect(html).toContain('data-problem-scope="section"');
-    // P8 M9.3: the scope label was "Slides"; the product has pages and sections, never slides. This still pins that the section-scope heading renders — only the wording moved.
-    expect(html).toContain(">Sections</h4>");
-    // the §14.1 row: severity chip + copy + path identity
-    expect(html).toContain('data-problem-severity="error"');
-    expect(html).toContain('data-severity="error"');
-    expect(html).toContain(`data-problem-path="section.${chromePublicId}.content"`);
-    expect(html).toContain("contains funnel-layout elements"); // MAJOR-1: renamed from "page-frame elements"
-    expect(html).toContain("render twice");
-    // §14.1 full copy: the [Move to funnel layout] remedy SSRs in the message
-    // ("slide"/"[Move to funnel layout]" are Quote-Builder activation copy —
-    // legal vocabulary on this surface per the C6 glossary scope). U15
-    // fix-round (2026-07-15): renamed from "[Move to Quote frame]".
-    expect(html).toContain("[Move to funnel layout] in the Section Builder");
-    // the fix_url deep link with the derived label
-    expect(html).toContain(`href="/admin/leadgen/sections/${chromePublicId}/edit"`);
-    // P8-4 (contract M9 item 2): the derived label used to read "Review slide".
-    // The product has no slides, so the SSR link now reads "Edit Section" —
-    // same link, same href, same strictness, one operator-facing word changed.
-    expect(html).toContain(">Edit Section</a>");
-    // the head publish chip mirrors the verdict (counts include the error)
+    const { panel, rows, words } = mountedCheck(html, chromePublicId, "error");
+    expect(panel.getAttribute("data-preflight-state")).toBe("blocked");
+    expect(rows.querySelector('[data-check-key="passed"]')).toBeNull();
+    expect(words).toContain("contains funnel-layout elements");
+    expect(words).toContain("render twice");
+    expect(words).toContain("[Move to funnel layout] in the Section Builder");
     expect(html).toMatch(/data-publish-verdict="blocked"[^>]*>Blocked \(\d+ errors?\)/);
   });
 
-  it("compat ON: the SAME chrome downgrades to a warning — panel PASS + warning group; chip says Ready (N warnings)", async () => {
+  it("compat ON: Check passes with a warning for the same section and Ready shows the count", async () => {
     const { html, chromePublicId } = await chromeHarness(true);
     expect(html).toContain('data-preflight-state="pass"');
-    expect(html).toContain("Ready to activate — all preflight checks pass.");
-    // the warnings still surface, grouped by scope with their fix links
-    expect(html).toContain('id="lg-preflight-problems"');
-    expect(html).toContain('data-problem-severity="warning"');
-    expect(html).toContain("Legacy override is ON");
-    expect(html).toContain(`href="/admin/leadgen/sections/${chromePublicId}/edit"`);
-    // no error-severity rows anywhere (the page's own script looks for such rows, so it names them)
+    const { panel, rows, words } = mountedCheck(html, chromePublicId, "warning");
+    expect(panel.getAttribute("data-preflight-state")).toBe("pass");
+    expect(rows.querySelector('[data-check-key="passed"]')).not.toBeNull();
+    expect(words).toContain("Legacy override is ON");
+    expect(panel.querySelector('[data-problem-severity="error"]')).toBeNull();
     expect(html.replace(/<script\b[\s\S]*?<\/script>/g, "")).not.toContain('data-problem-severity="error"');
     expect(html).toMatch(/data-publish-verdict="ok"[^>]*>Ready \(\d+ warnings?\)/);
   });

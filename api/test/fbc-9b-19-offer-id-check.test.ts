@@ -375,7 +375,7 @@ describe("product-offer provider ID checks", () => {
     const guideCoupon = guidePrice.querySelector('[name="item_ref"]')!;
     expect(guideCoupon.value).toBe("club");
     const button = form.querySelector('[data-l8-action="check-ids"]')!;
-    expect(button.textContent).toBe("Check every ID with Stripe, PayPro and the app");
+    expect(button.textContent).toBe(mode === "default" ? "Check IDs" : "Check every ID with Stripe, PayPro and the app");
     button.click();
     await vi.waitFor(() => expect(provider.parentNode!.querySelector("[data-l8-id-result]")?.textContent).toMatch(/not found/i));
     expect(guideCoupon.parentNode!.querySelector("[data-l8-id-result]")?.textContent).toContain("Members");

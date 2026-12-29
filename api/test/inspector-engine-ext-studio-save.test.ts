@@ -122,7 +122,7 @@ function studio({ v2 = true, oldParts = false, sectionGroup = true } = {}) {
     between(script, "  function bindForType(", "  function internalFieldsOf("),
     between(script, "  function slugify(", "  function moveNodeTo("),
     between(script, "  function removeNode(", "  function wrapSelection("),
-    between(script, "  function nodeRowId(", "  // A row-id worn by exactly ONE"),
+    between(script, "  function nodeRowId(", "  // A node LEAVES its row"),
     between(script, "  function reopenQuery(", "  // Set at boot when the link"),
     between(script, "  function selectComponent(", "  // §6.2/§6.4 per-choice selection:"),
     between(script, "  function showMoveNote(", "  function doMoveToFrame("),
@@ -288,7 +288,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     expect(ui.put).toHaveBeenCalledWith({ ...ui.theme, button_defaults: {} });
     themeReply.resolve(Response.json({ error: "Version conflict." }, { status: 412 }));
     const error = ui.document.getElementById("lg-section-error")!;
-    await vi.waitFor(() => expect(error.textContent).toBe("Section saved. Other changes not confirmed. Try again."));
+    await vi.waitFor(() => expect(error.textContent).toBe("Changed in another window. Copy your change, reload, then save again."));
     expect(error.hidden).toBe(false);
     expect(ui.location.href).toBe("");
     expect(ui.save.disabled).toBe(false);

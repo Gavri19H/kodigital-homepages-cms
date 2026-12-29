@@ -6,6 +6,7 @@
 // B6:  Amount › Kind of answer → another kind — the Amount-only setting (thousands separators) leaves with the kind.
 // L:   Sections list — Edit / Create / pages / Back open the full editor by default. Classic
 //      bytes unchanged (test/dyn-x5-flag-off-bytes).
+import { studioEvents } from "./helpers/mini-dom";
 import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -81,7 +82,7 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
         fetch: (url: string, init: RequestInit = {}) => admin.request(url, init, environment),
       }) as { studio: unknown; populate(entry: string, section: Section, target: { owner: "section" }): void;
         collectOwners(): { owner: string }[]; saveOwners(): Promise<unknown> };
-      client.studio = { state: () => screen };
+      client.studio = { ...studioEvents, state: () => screen };
       client.populate("section-settings", screen, { owner: "section" });
       document.querySelectorAll("[data-insp-tab-btn]").find(button => button.getAttribute("data-insp-tab-btn") === found.tab)!.click();
       const field = document.querySelector(`[data-insp-control="${found.id}"]`)!;

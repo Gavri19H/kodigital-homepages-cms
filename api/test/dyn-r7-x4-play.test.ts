@@ -28,7 +28,9 @@ function palette() {
     JSON.stringify(view) + '</script><div class="studio-preview-surface"><iframe class="studio-preview-canvas"></iframe></div>' +
     '<div data-studio-canvas><iframe id="lg-studio-canvas-frame"></iframe></div></body></html>');
   const get = (s: string) => document.querySelector(s)!;
-  for (const selector of ['[data-studio-module="add-part"]', '[data-studio-module="outline"]', '[data-studio-library]',
+  // T230 initializes both Maps notices when the inspector boots.
+  for (const selector of ["[data-studio-maps-banner]", "[data-studio-maps-job-risk-banner]",
+    '[data-studio-module="add-part"]', '[data-studio-module="outline"]', '[data-studio-library]',
     '#lg-component-seeds', '#lg-studio-meta', '[data-studio-act="undo"]', '[data-studio-act="redo"]']) {
     get("#lg-section-editor").appendChild(page.querySelector(selector)!);
   }

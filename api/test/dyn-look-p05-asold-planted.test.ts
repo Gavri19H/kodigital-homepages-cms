@@ -464,14 +464,58 @@ describe("W01: a map file joins the guarded list only when every row has a kind"
 
 describe("W01c: the editor leg", () => {
   it("a row whose control still writes the old field → flagged; one that writes its look → passes", async () => {
-    const { editorLeg } = await proof(), row = rowOf(CORNERS);
-    const old = MAP_ROWS.find(r => r.control === "part-choice/style/side-picture-width")!; // today it stores its old field
-    expect(old.look).toEqual([]);
-    expect(verdicts(await editorLeg([row]))).toEqual([[CORNERS, "proven"]]);
-    const claimed = { ...old, kind: "look", look_kind: "value", role: "answer_picture", look: ["size.width"] } as unknown as MapRow;
-    const flagged = await editorLeg([claimed]);
-    expectFlagged(flagged, old);
-    expect(flagged.red[0], "flagged for what it stores, not because the editor did not run").not.toContain("not driven");
+    // T115: the shared proof still locates an inspector row then its option.
+    // Select the part through its Layers row, including when Layers is folded. Keep the proof's
+    // original click, Save, readback, reload and planted old-field verdict.
+    await (await proof()).closeProof();
+    vi.resetModules();
+    vi.doMock("playwright", async original => {
+      const real = await original<typeof import("playwright")>();
+      const chromium = Object.create(real.chromium) as typeof real.chromium;
+      chromium.launch = async options => {
+        const browser = await real.chromium.launch(options);
+        const context = browser.newContext.bind(browser);
+        browser.newContext = async options => {
+          const ctx = await context(options);
+          ctx.on("page", page => {
+            const locate = page.locator.bind(page);
+            page.locator = (selector, settings) => {
+              if (selector.startsWith('[data-outline-qid="')) {
+                const part = locate(selector, settings).locator("[data-outline-row]").first();
+                part.click = async () => {
+                  await part.evaluate(el => (el as unknown as { click(): void }).click());
+                  await locate('[data-insp-entry="part-choice"]:visible').first().waitFor();
+                };
+                return part;
+              }
+              if (selector !== `[data-insp-control="${CORNERS}"]`) return locate(selector, settings);
+              const preset = locate(`[data-insp-entry="part-choice"] [data-look-preset="${CORNERS}"]`);
+              const first = preset.first.bind(preset);
+              preset.first = () => {
+                const row = first(), child = row.locator.bind(row);
+                row.locator = (option, settings) => child(typeof option === "string"
+                  ? option.replace("[data-insp-option=", "[data-look-chip=") : option, settings);
+                return row;
+              };
+              return preset;
+            };
+          });
+          return ctx;
+        };
+        return browser;
+      };
+      return { ...real, chromium };
+    });
+    const { editorLeg, closeProof } = await proof(), row = rowOf(CORNERS);
+    try {
+      const old = MAP_ROWS.find(r => r.control === "part-choice/style/side-picture-width")!; // today it stores its old field
+      expect(old.look).toEqual([]);
+      expect(verdicts(await editorLeg([row]))).toEqual([[CORNERS, "proven"]]);
+      const claimed = { ...old, kind: "look", look_kind: "value", role: "answer_picture", look: ["size.width"] } as unknown as MapRow;
+      const flagged = await editorLeg([claimed]);
+      expectFlagged(flagged, old);
+      expect(flagged.red[0], "flagged for what it stores, not because the editor did not run").not.toContain("not driven");
+    } finally { await closeProof(); vi.doUnmock("playwright"); vi.resetModules(); }
   }, TIMEOUT);
 });
 

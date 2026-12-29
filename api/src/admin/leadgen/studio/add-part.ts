@@ -731,10 +731,16 @@ export const module: StudioModule = {
         var available = Math.min(rail.clientHeight, Math.ceil(window.innerHeight - rail.getBoundingClientRect().top - rail.clientTop));
         // Fold from the end so even collapsed headings and the link have room.
         var sections = groups.querySelectorAll('[data-part-group]');
+        var focusedTile = stacked && groups.querySelector('[data-part-group] [data-part-id]:focus');
         for (var i = sections.length - 1; i >= 0; i--) {
           if (stacked) sections[i].open = sections[i].getAttribute('data-part-group') === 'Parts · Questions';
           else if (rail.scrollHeight > available) sections[i].open = false;
           else break;
+        }
+        // “Add a part inside” can focus a tile before this first measurement.
+        if (focusedTile && !focusedTile.closest('[data-part-group]').open) {
+          var firstOpen = groups.querySelector('[data-part-group][open] [data-part-id]');
+          if (firstOpen) firstOpen.focus();
         }
       });
       initialFolds.observe(groups);

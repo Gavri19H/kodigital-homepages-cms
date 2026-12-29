@@ -1,6 +1,7 @@
 // T164: a funnel's chips on the Screens board name its theme and its template, before and after a save.
 // One stage, one browser page and one board per trial. LISTS = the GETs of all themes and of all saved templates.
 import { afterAll, beforeAll, describe, it } from "vitest";
+import { inFunnelMenu } from "./helpers/t133-funnel-menu";
 import type { Locator, Page } from "playwright";
 import { API, EDITOR, button, next, openStage, seen, words, type Stage } from "./helpers/t39-stage";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
@@ -74,11 +75,19 @@ const plan = (s: Stage, variant: string) => {
 };
 type Ask = { list:List; at:number; status:number; body:string; delivered:boolean };
 type Answer = "real" | "fail" | "hold first templates";
-async function visit(width: number, answer: Answer = "real") {
+async function visit(width: number, answer: Answer = "real", designBoard = false) {
   const s = await openStage({runtimeAssets:true, seedOffers:false, hasTouch:width===390, usVisitor:true});
   const close = async () => { try { await s.close(); } finally { s.db.close(); } };
   try {
     const cover = await seed(s);
+    // T223 leaves an unassigned template blank. Only the second funnel is
+    // seeded with the default. Give both columns a real name to measure.
+    if (designBoard) {
+      const result = s.db.prepare(`UPDATE leadgen_funnels SET frame_template_id =
+        (SELECT frame_template_id FROM leadgen_funnels WHERE public_id = ?)
+        WHERE id = (SELECT funnel_id FROM leadgen_funnel_variants WHERE public_id = ?)`).run(cover.funnel, cover.east);
+      same(result.changes, 1, "set-up: East's template");
+    }
     const p = await s.open(width, width===390 ? 844 : 900);
     p.setDefaultTimeout(5000);
     p.setDefaultNavigationTimeout(10000);
@@ -128,9 +137,9 @@ async function press(at: Locator, hand: Hand) {
   else if (hand==="mouse") await at.click();
   else { await at.focus(); await at.page().keyboard.press("Enter"); }
 }
-/** CHIPS: the two small buttons under the funnel's name, by their place: between its name and its first page. */
-const chipsOf = (p: Page, funnel: string) => visible(col(p,funnel),".lg-pickchip");
-const chips = async (p: Page, funnel = "West") => (await chipsOf(p,funnel).allInnerTexts()).map(x => x.trim());
+const assignments = ".lg-menu-name:visible";
+const chips = (p: Page, funnel = "West") => inFunnelMenu(col(p,funnel), async menu =>
+  (await menu.locator(assignments).allInnerTexts()).map(x => x.trim()));
 const NAMES = ["Warm autumn","Centered card"];
 const named = (p: Page, want: string[]) =>
   until(p,"set-up: at opening West's chips say "+want.join(" and "),async () => JSON.stringify(await chips(p))===JSON.stringify(want),() => chips(p));
@@ -247,22 +256,43 @@ const region: Region = {root:"[data-t164-east]",tabs,tabsAt,fits:true,content:".
 const west = "[data-t164-west]", shared = "[data-t164-shared]";
 const roots = (screen: Screen) => screen==="screens-first" ? [region.root,west,shared] : [region.root,west];
 
-type Chip = {text:string; size:string; weight:string; ground:string; line:string[]; round:number; width:number; height:number; x:number; y:number; right:number; edge:number; cut:boolean; lines:number};
-const chipLook = (p: Page, funnel: string): Promise<Chip[]> => chipsOf(p,funnel).evaluateAll((l:any[]) => l.map(e => {
-  const w = globalThis as any, s = w.getComputedStyle(e), b = e.getBoundingClientRect(), r = w.document.createRange();
-  r.selectNodeContents(e);
-  return {text:e.innerText.trim(), size:s.fontSize, weight:s.fontWeight, ground:s.backgroundColor,
-    line:["Top","Right","Bottom","Left"].map(k => [s["border"+k+"Width"],s["border"+k+"Style"],s["border"+k+"Color"]].join(" ")),
-    round:parseFloat(s.borderTopLeftRadius), width:b.width, height:b.height, x:b.left, y:b.top, right:b.right,
-    edge:e.closest("[data-funnel-col]").getBoundingClientRect().right, cut:e.scrollWidth>e.clientWidth+1,
-    lines:new Set([...r.getClientRects()].map((x:any) => Math.round(x.top))).size};
-}));
-const thin = ["rgb(228, 232, 239)","rgb(225, 230, 238)","rgb(238, 241, 246)"];
+// T133 menu rows carry the names. Measure both the text and its menu frame.
+async function assignmentDesign(menu: Locator, funnel: string): Promise<Finding[]> {
+  const out: Finding[] = [];
+  const say = (rule: Rule, what: string, got: unknown) => out.push({rule,says:funnel+" "+what+" — saw "+JSON.stringify(got)});
+  const all = await menu.locator(assignments).evaluateAll((els:any[]) => els.map(e => {
+    const w=globalThis as any, s=w.getComputedStyle(e), b=e.getBoundingClientRect(), r=w.document.createRange();
+    const item=e.closest("[data-menu-action]"), frame=e.closest("[data-board-menu]"), m=w.getComputedStyle(frame);
+    r.selectNodeContents(e);
+    return {text:e.innerText.trim(), action:item.dataset.menuAction, size:s.fontSize, weight:s.fontWeight,
+      ground:m.backgroundColor, line:["Top","Right","Bottom","Left"].map(k => [m["border"+k+"Width"],m["border"+k+"Style"],m["border"+k+"Color"]].join(" ")),
+      round:m.borderTopLeftRadius, height:b.height, y:b.top, bottom:b.bottom, right:b.right,
+      edge:item.getBoundingClientRect().right, cut:e.scrollWidth>e.clientWidth+1,
+      lines:new Set([...r.getClientRects()].map((x:any) => Math.round(x.top))).size};
+  }));
+  const names=all.map(c=>c.text);
+  out.push(...twice(names));
+  if (all.map(c=>c.action).join()!=="theme,template") say("Minimal","theme and template once in order",all);
+  for (const c of all) {
+    if (c.size!=="10.5px") say("Look","10.5 px letters",c);
+    if (c.weight!=="400") say("Look","weight 400",c);
+    if (c.ground!=="rgb(255, 255, 255)") say("Look","white menu",c);
+    if (c.line.some(l=>l!=="1px solid rgb(214, 221, 232)")) say("Look","thin menu line",c);
+    if (Math.abs(c.height-17)>0.5) say("Look","17 px high",c);
+    if (c.round!=="8px") say("Look","menu radius",c);
+    if (c.lines!==1 || c.cut || c.right>c.edge) say("Phone and computer","whole on one line inside its row",c);
+  }
+  if (all.length===2 && (Math.abs(all[0]!.right-all[1]!.right)>1 || Math.abs(all[1]!.y-all[0]!.bottom-8)>0.5))
+    say("Phone and computer","right aligned in successive rows with 8 px between",all);
+  if (funnel==="East" && JSON.stringify(names)!==JSON.stringify(["Default theme","Centered card"])) say("Words","assignments after a save",names);
+  if (funnel==="West" && JSON.stringify(names)!==JSON.stringify(NAMES)) say("Words","assignments after a save",names);
+  return out;
+}
 async function onePlace(p: Page, screen: Screen) {
   const problems: Finding[] = [];
   for (const root of roots(screen)) {
     problems.push(...twice(await labels(p,root)));
-    for (const css of ["[data-add-page]","[data-funnel-name]",".lg-pickchip","[data-page-card] .lg-page-num","[data-sec-chip] .lg-sc-name"])
+    for (const css of ["[data-add-page]","[data-funnel-name]","[data-page-card] .lg-page-num","[data-sec-chip] .lg-sc-name"])
       problems.push(...twice(await visible(visible(p,root),css).allInnerTexts()));
   }
   return problems;
@@ -280,26 +310,10 @@ async function specifics(v: Visit, screen: Screen): Promise<Finding[]> {
   if (await subTab(p,sub[screen]).getAttribute("aria-selected")!=="true") say("Funnel editor",sub[screen]+" not selected",await seen(p));
   const mark = await dot(p);
   if (!mark.title || mark.dots.length) say("Look","Cover and no unsaved dot after a stored save",mark);
-  // The common settings: each funnel's two chips and its + Page. The ⋯ menus and the last column's heading are not judged here.
   for (const funnel of ["East","West"]) {
     if (await visible(col(p,funnel),"[data-add-page]").count()!==1) say("Minimal","one + Page at "+funnel,await seen(col(p,funnel)));
-    const all = await chipLook(p,funnel);
-    if (all.length!==2) say("Minimal","theme and template chip at "+funnel,all.map(c => c.text));
-    for (const c of all) {
-      const at = "chip of "+funnel+": ";
-      if (c.size!=="11px") say("Look",at+"11 px letters",[c.text,c.size]);
-      if (c.weight!=="600") say("Look",at+"weight 600",[c.text,c.weight]);
-      if (c.ground!=="rgb(255, 255, 255)") say("Look",at+"white ground",[c.text,c.ground]);
-      if (c.line.some(l => !thin.some(t => l==="1px solid "+t))) say("Look",at+"a thin line around",[c.text,c.line]);
-      if (Math.abs(c.height-22)>0.5) say("Look",at+"22 px high",[c.text,c.height]);
-      if (c.round<c.height/2) say("Look",at+"round",[c.text,c.round]);
-      if (c.lines!==1 || c.cut || c.right>c.edge) say("Phone and computer",at+"whole on one line inside its card",c);
-    }
-    if (all.length===2 && (Math.abs(all[0]!.y-all[1]!.y)>1 || all[1]!.x-all[0]!.right<3 || all[1]!.x-all[0]!.right>16))
-      say("Phone and computer","the chips of "+funnel+" side by side, 3 to 16 px between",all.map(c => [c.text,c.x,c.right,c.y]));
+    out.push(...await inFunnelMenu(col(p,funnel),menu=>assignmentDesign(menu,funnel)));
   }
-  const now = await chips(p);
-  if (JSON.stringify(now)!==JSON.stringify(NAMES)) say("Words","West's chips name its theme and template after a save",now);
   if (screen==="screens-first" && !(await seen(visible(p,shared))).includes("Welcome")) say("Minimal","the shared page's screen",await seen(p));
   const lines = await reds(p);
   if (lines.length) say("Words","no red message after a stored save",lines);
@@ -324,7 +338,8 @@ type Break = readonly [what:string, put:string, undo:string];
 const styled = (what: string, find: string, css: string): Break => [what,
   `{ const e=${find}; e.dataset.t164Old=e.style.cssText; e.style.cssText+=${JSON.stringify(";transition:none!important;"+css)}; }`,
   `{ const e=document.querySelector("[data-t164-old]"); e.style.cssText=e.dataset.t164Old; delete e.dataset.t164Old; }`];
-const chip = first(west+" .lg-pickchip");
+const menuFrame = first("[data-board-menu=funnel]");
+const chip = first("[data-board-menu=funnel] .lg-menu-name");
 const breaks = (screen: Screen): Record<Rule,Break[]> => ({
   "Funnel editor":[styled("hid Save",first(header+" button","^\\s*Save\\s*$"),"display:none!important"),
     ["nothing picked in the second row",`{ const e=${first(board+` [data-insp-tab-btn="${sub[screen]}"]`)}; e.setAttribute("aria-selected","false"); e.dataset.t164Sel=""; }`,
@@ -337,9 +352,9 @@ const breaks = (screen: Screen): Record<Rule,Break[]> => ({
     styled("a page not drawn",first(region.root+" [data-page-card]"),"display:none!important")],
   Controls:[],
   Look:[styled("a chip with 13 px letters",chip,"font-size:13px!important;height:22px!important;box-sizing:border-box!important"),
-    styled("a thin chip",chip,"font-weight:400!important"), styled("a pink chip",chip,"background:rgb(255,0,175)!important"),
-    styled("a chip without a line",chip,"border-color:transparent!important"),
-    styled("a chip 30 px high",chip,"height:30px!important;box-sizing:border-box!important"), styled("a square chip",chip,"border-radius:3px!important"),
+    styled("a bold assignment",chip,"font-weight:600!important"), styled("a pink menu",menuFrame,"background:rgb(255,0,175)!important"),
+    styled("a menu without a line",menuFrame,"border-color:transparent!important"),
+    styled("a chip 30 px high",chip,"height:30px!important;box-sizing:border-box!important"), styled("a square menu",menuFrame,"border-radius:3px!important"),
     ["an orange dot in the bar",`{ const x=document.createElement("i"); x.className="studio-unsaved"; x.id="t164-dot";
       x.style.cssText="display:block!important;width:6px!important;height:6px!important;background:rgb(196,122,0)!important"; ${first(header)}.append(x); }`,'document.querySelector("#t164-dot").remove()']],
   Minimal:[styled("no + Page",first(region.root+" [data-add-page]"),"display:none!important"), styled("a missing chip",chip,"display:none!important"),
@@ -348,7 +363,7 @@ const breaks = (screen: Screen): Record<Rule,Break[]> => ({
     styled("a cut chip",chip,"width:30px!important;min-width:0!important;overflow:hidden!important;white-space:nowrap!important;display:inline-block!important"),
     ["a chip on two lines",`{ const e=${chip}; e.dataset.t164Text=e.textContent; e.innerHTML="Two<br>lines"; }`,
       `{ const e=document.querySelector("[data-t164-text]"); e.textContent=e.dataset.t164Text; delete e.dataset.t164Text; }`],
-    styled("a chip below its neighbour",chip,"position:relative!important;top:12px!important")],
+    styled("a displaced assignment",chip,"position:relative!important;top:12px!important")],
 });
 async function prove(v: Visit, screen: Screen, rule: Rule, where: string) {
   const {p} = v;
@@ -359,17 +374,21 @@ async function prove(v: Visit, screen: Screen, rule: Rule, where: string) {
     const [what,html] = faults[rule];
     check(await breakIt(p,region,rule,where+" "+what,plant(html),unplant),where+" missed "+what,html);
   }
-  // The measures of this file: each fault is put in, seen by the same measure, taken out.
   const measure = async () => [...await onePlace(p,screen),...await specifics(v,screen)];
   const prior = await measure();
   for (const [what,put,undo] of breaks(screen)[rule]) {
-    await p.evaluate(put);
-    try {
-      await settle(p);
-      const red = (await measure()).find(f => f.rule===rule && !prior.some(x => x.says===f.says));
-      check(red,where+" missed "+what,prior);
-      noteBreak(rule,where+" "+what,red.says);
-    } finally { await p.evaluate(undo); }
+    const proveOne = async (menu?: Locator) => {
+      await p.evaluate(put);
+      try {
+        await settle(p);
+        const seen = menu ? await assignmentDesign(menu,"West") : await measure();
+        const red = seen.find(f => f.rule===rule && !prior.some(x => x.says===f.says));
+        check(red,where+" missed "+what,prior);
+        noteBreak(rule,where+" "+what,red.says);
+      } finally { await p.evaluate(undo); }
+    };
+    if (put.includes("data-board-menu")) await inFunnelMenu(col(p,"West"),proveOne);
+    else await proveOne();
   }
   await settle(p);
   same((await measure()).map(f => f.says),prior.map(f => f.says),where+" as before once the faults are out");
@@ -380,7 +399,7 @@ function design(width: number) {
     let v: Visit;
     const hand: Hand = width===390 ? "touch" : "mouse";
     beforeAll(async () => {
-      v = await visit(width);
+      v = await visit(width, "real", true);
       await named(v.p,NAMES);
       await addPage(v,hand);
       await v.p.mouse.move(0,0);

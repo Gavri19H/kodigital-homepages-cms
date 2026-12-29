@@ -85,7 +85,7 @@ class PageNode extends MiniNode {
   override set id(value: string) { this.setAttribute("id", value); }
   get isConnected() { return !!this.closest("body"); }
   get dataset() { return { lgDynId: this.getAttribute("data-lg-dyn-id") }; }
-  remove() { this.parentNode?.removeChild(this); }
+  override remove() { this.parentNode?.removeChild(this); }
 }
 
 function storage() {

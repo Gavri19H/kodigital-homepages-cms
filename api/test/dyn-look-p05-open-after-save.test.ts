@@ -271,9 +271,8 @@ describe.skipIf(!hasSqlite)("the section editor stays open after a save with a w
     const { page } = editor;
     await editor.open("part-text", 1280);
     await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').first().evaluate(el => (el as any).click());
-    const panel = page.locator('[data-studio-module="different-here"]');
-    await panel.locator('[data-look-tab-toggle="text"]').click();
-    const field = panel.locator('[data-look-key="text.colour"] input').first();
+    // The side panel stands in groups by meaning: the text colour of Different here stands under Style, in sight at once.
+    const field = page.locator('[data-insp-entry="part-text"] [data-insp-tab="Style"] [data-look-key="text.colour"] input:not([type="color"])').first();
     await field.fill("#7A2E9B");
     await field.blur();
     await press(T + "alignment", "Right");

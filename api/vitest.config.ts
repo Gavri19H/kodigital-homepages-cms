@@ -39,5 +39,7 @@ export default defineConfig({
     // teardown also needs more time. Explicit test and hook limits still win.
     ...(process.env.CI ? { testTimeout: 30_000 } : {}),
     ...(process.env.GITHUB_ACTIONS === "true" ? { testTimeout: 60_000, hookTimeout: 60_000 } : {}),
+    // A check that asks again until it fits: one second is too short on a full machine; a green one ends just as fast.
+    expect: { poll: { timeout: 10_000 } },
   },
 });

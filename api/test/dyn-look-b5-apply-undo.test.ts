@@ -354,7 +354,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator(`[data-apply-choice="${w.template.public_id}"]`).click();
     await page.locator("#lg-tpl-apply-confirm-list").filter({ hasText: "Replaced: " }).waitFor();
   };
-  const UNSURE = /The answer did not arrive/;
+  const UNSURE = /^Save not confirmed\. Try again\.\s+Undo$/;
   const undoWorks = async (button: ReturnType<Page["locator"]>, before: Obj) => {
     await button.click();
     await expect.poll(() => w.row(), { timeout: 8_000 }).toEqual(before);

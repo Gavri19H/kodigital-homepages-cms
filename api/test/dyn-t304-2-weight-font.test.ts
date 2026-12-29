@@ -1,7 +1,7 @@
 // T304.2: ‘Weight’ and ‘Font’ of a Text are one list each, and they show what counts.
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 import { expect, it } from "vitest";
-import { canvas, drawn, FONTS, inWorld, one, pick, place, reload, row, save, says, SLOW, stored, text, undo, wait, WEIGHTS, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
+import { canvas, drawn, FONTS, inWorld, one, pick, place, reload, reset, row, save, says, SLOW, stored, text, undo, wait, WEIGHTS, WIDTHS, type Given } from "./helpers/dyn-t304-rows";
 
 const BOTH: Given = { old: { weight: "bold", font: "system_sans" }, look: { "text.weight": 300, "text.font": "Poppins" } };
 const PLAIN = "The same text with nothing set", SYSTEM = "The same text stored as system sans";
@@ -9,6 +9,27 @@ const NEIGHBOURS = [text("p_plain", PLAIN), text("p_system", SYSTEM, { old: { fo
 const first = (family: string) => family.split(",")[0]!.replace(/["']/g, "").trim();
 
 for (const width of WIDTHS) {
+  for (const [name, key, value, label] of [["Weight", "text.weight", 900, "Black"], ["Letter case", "text.case", "upper", "Upper"]] as const) {
+    it(`T304.2 at ${width}: the first computer press on Font holds after Reset on ${name}`, SLOW, () => inWorld(width, {
+      look: { "text.weight": 700, "text.font": "Inter", "text.font@desktop": "Roboto", [key + "@desktop"]: value },
+    }, [], async (w, p) => {
+      await place(p, name, "computer");
+      expect(says(await row(p, name))).toBe(label);
+      await reset(p, name);
+      if (name === "Weight") await p.locator('select[aria-label="Weight"]:focus').waitFor();
+      expect((await row(p, name)).tools).not.toContain("Reset");
+      expect((await row(p, "Font")).computer).toBe(false);
+      await place(p, "Font", "computer");
+      // Allow the redraw released by blur to finish before checking the first press.
+      await p.waitForTimeout(1500);
+      const font = await row(p, "Font");
+      expect(font.computer).toBe(true);
+      expect(says(font)).toBe("Roboto");
+      await undo(p);
+      await place(p, name, "computer");
+      expect(says(await row(p, name))).toBe(label);
+    }));
+  }
   it(`T304.2 line 1 at ${width}: ‘Bold’ and 300 stored, one list says ‘Light’`, SLOW, () => inWorld(width, BOTH, [], async (w, p) => {
     const r = await row(p, "Weight"); expect(one(r)).toBe(""); expect(r.all[0]!.kind).toBe("list"); expect(r.choices).toEqual(WEIGHTS); expect(says(r)).toBe("Light"); expect(r.boxes, "no box beside it").toBe(0);
     expect((await drawn(p)).weight).toBe(300);

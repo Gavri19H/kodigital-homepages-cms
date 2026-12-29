@@ -205,7 +205,7 @@ function menuLook(bad: string[], what: string, box: Any, menu: Any, s: Any, chos
   if (gap < -0.5 || gap > 6.5 || middle < menu.l || middle > menu.r) bad.push(`${what}: not right under its box, ${n(gap)} px below, from ${n(menu.l)} to ${n(menu.r)}, the box from ${n(box.l)} to ${n(box.r)}`);
   if (menu.l < 0 || menu.t < 0 || menu.r > s.width || menu.b > s.height) bad.push(`${what}: not whole inside the window ${JSON.stringify([menu.l, menu.t, menu.r, menu.b].map(n))}`);
   values(bad, what, menu, { over: WHITE, line: "1px " + MENU_LINE, corner: "8px" });
-  for (const r of menu.rows) { values(bad, `${what}, row ${r.text}`, r, { size: "11.5px", weight: "600", top: "4px", bottom: "4px", left: "7px", right: "7px", lines: "1", over: r.text === chosen ? LIGHT : WHITE }); if (!r.hit) bad.push(`${what}, row ${r.text}: covered or outside`); }
+  for (const r of menu.rows) { values(bad, `${what}, row ${r.text}`, r, { size: "11.5px", weight: "600", top: "4px", bottom: "4px", left: "7px", right: "7px", lines: "1", over: r.text === chosen ? NAVY : WHITE }); if (!r.hit) bad.push(`${what}, row ${r.text}: covered or outside`); }
 }
 
 /* ---------- repair 1: round labels and cards, a very long name, a narrow phone ---------- */
@@ -356,6 +356,11 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     const s = await openActivities(p);
     for (const name of ["All activities", LONG]) if (!s.actMenu.rows.some((r: Any) => r.text === name)) bad.push(`${name} isn't in the menu: ${JSON.stringify(s.actMenu.rows.map((r: Any) => r.text))}`);
     menuLook(bad, "the menu", s.act, s.actMenu, s, "All activities");
+    // T233: hover changes ordinary rows only. The current row stays navy.
+    for (const [name, over] of [["All activities", NAVY], [LONG, LIGHT]] as const) {
+      await entry(p, name).last().hover();
+      await until(p, "hover " + name, q => q.actMenu?.rows.find((r: Any) => r.text === name)?.over === over);
+    }
     await p.keyboard.press("Escape");
     await until(p, "the menu closed by Escape", q => !q.actMenu).catch(error => bad.push(String(error.message)));
   }));

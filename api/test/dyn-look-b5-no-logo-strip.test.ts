@@ -29,12 +29,12 @@ describe("the 'No logo' hint in the section editor", () => {
     ["beside the back arrow and the brand name", "desktop", { brand_name_mode: "show", brand_name: "Coverage desk" }, true],
     ["beside the brand name", "mobile", { brand_name_mode: "show", brand_name: "Coverage desk" }],
     ["beside the brand name", "desktop", { brand_name_mode: "show", brand_name: "Coverage desk" }],
-  ])("%s, %s: it is there, and the screen stands as it does without it", async (_name, device, header, back = false) => {
+  ])("%s, %s: T118 hides the hint, and the screen stands as it does without it", async (_name, device, header, back = false) => {
     frame(header, back ? { back: { ...stored.back, position: "in_header" } } : {});
     await editor.open("part-text", 1280);
     await editor.page.locator(`[data-canvas-viewport="${device}"]`).first().evaluate(el => (el as unknown as { click(): void }).click());
     const canvas = await (await editor.page.waitForSelector("#lg-studio-canvas-frame")).contentFrame() as Frame;
-    await canvas.waitForSelector(HINT);
+    await expect.poll(() => canvas.evaluate(selector => !!(globalThis as any).document.querySelector(selector), HINT)).toBe(true);
     await editor.page.waitForTimeout(1500); // the editor draws again after the button
     const seen = await canvas.evaluate(([hint, link]) => {
       const d = (globalThis as any).document;
@@ -44,11 +44,11 @@ describe("the 'No logo' hint in the section editor", () => {
       const hit = (a: any, b: any) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
       const kept = [...d.querySelectorAll(".lg-frame-brand-name,.lg-frame-back")].filter((el: any) => el.getClientRects().length);
       const covers = kept.filter((el: any) => hints.some(h => hit(h, rect(el)))).map((el: any) => el.className), own = hints.length === 2 && hit(hints[0], hints[1]);
-      const box = hints[0], shown = box.width > 0 && box.height > 0, withHint = boxes(), kinds = kept.map((el: any) => el.classList.contains("lg-frame-back") ? "back" : "brand").sort();
+      const shown = hints.some(box => box.width > 0 || box.height > 0), withHint = boxes(), kinds = kept.map((el: any) => el.classList.contains("lg-frame-back") ? "back" : "brand").sort();
       for (const el of d.querySelectorAll(`.lg-header-inner>div:has(>${hint}),${hint},${link}`)) el.remove();
       return { shown, covers, own, kinds, withHint, without: boxes() };
     }, [HINT, LINK]);
-    expect(seen.shown, "the hint can be seen").toBe(true);
+    expect(seen.shown, "T118 hides the hint and its link").toBe(false);
     expect(seen.covers, "what the hint or its link lies on").toEqual([]);
     expect(seen.own, "the link lies on the hint").toBe(false);
     // Back may stand in its own row too; what this case put into the header has to be there.

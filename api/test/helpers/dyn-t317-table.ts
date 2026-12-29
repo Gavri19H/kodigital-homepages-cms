@@ -156,10 +156,14 @@ export async function press(p: Ed, name: string, word: string): Promise<void> {
   await p.waitForTimeout(300); await quiet(p); }
 /** Save, "Save for all" when it asks, and the screen loaded anew. Gives back the answer's status. */
 export async function save(p: Ed, section: string): Promise<number> {
+  // Save navigates back to the section. Do not abort that navigation with the test's reload.
+  const returned = p.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null);
   const heard = p.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === `${API}/sections/${section}`, { timeout: 9000 }).then(r => r.status(), () => 0); let done = false; void heard.then(() => { done = true; });
   await p.locator("#lg-section-save").click(); const all = p.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true });
   while (!done) { if (await all.count().catch(() => 0)) { await all.click().catch(() => {}); break; } await p.waitForTimeout(50); }
-  const status = await heard; await p.waitForTimeout(900); return status; }
+  const status = await heard;
+  if (status === 200 && !await returned) throw new Error("Save did not return to the section");
+  return status; }
 export async function reload(p: Ed, tab: string): Promise<void> { await again(p).catch(async () => { await p.waitForTimeout(1500); await again(p); }); await open(p, tab); }
 
 /* ---------- the walk ---------- */

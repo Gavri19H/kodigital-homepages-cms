@@ -635,8 +635,9 @@ async function bootStudio(env: Env, html: string, opts: { rulesIsland?: boolean 
   registry.set("lg-preflight-panel", preflightPanel);
   // initPublishControls() indexes the SSR activation rows once at boot.
   const activationRows: FakeNode[] = [];
-  for (const m of html.matchAll(/<div class="lg-activation-row" data-site-id="([^"]*)">([\s\S]*?)<\/div>/g)) {
-    const row = makeNode("div");
+  // 4cee1a05b: a site's controls are inside its own disclosure.
+  for (const m of html.matchAll(/<details class="lg-site-row" data-site-id="([^"]*)">([\s\S]*?)<\/details>/g)) {
+    const row = makeNode("details");
     row.attrs["data-site-id"] = m[1]!;
     const toggle = makeNode("input");
     toggle.checked = /data-site-enabled checked/.test(m[2]!);
@@ -646,6 +647,14 @@ async function bootStudio(env: Env, html: string, opts: { rulesIsland?: boolean 
     link.attrs["href"] = /<a href="([^"]*)"[^>]*data-preview-url/.exec(m[2]!)?.[1] ?? "";
     const save = control("button", "data-save-activation");
     save.parentNode = row;
+    for (const attr of ["data-site-name", "data-site-state", "data-site-saved", "data-address-name", "data-address-off"]) {
+      const span = makeNode("span");
+      const match = new RegExp('<span ' + attr + '[^>]*>([^<]*)</span>').exec(m[2]!);
+      expect(match, attr).not.toBeNull();
+      span.textContent = match![1]!;
+      row.sel["[" + attr + "]"] = span;
+    }
+    row.sel["[data-deactivate]"] = control("button", "data-deactivate");
     row.sel["[data-site-enabled]"] = toggle;
     row.sel["[data-site-slug]"] = address;
     row.sel["[data-preview-url]"] = link;
@@ -1309,7 +1318,10 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
     const panel = studio.byId("lg-preflight-panel");
     expect(panel.attrs["data-preflight-state"]).toBe("blocked");
     // contract C28, L10-02
-    expect(textOf(panel)).toContain("Cannot activate this funnel.");
+    // T272: Launch check marks each blocking row with an Error icon.
+    const blocks = findByAttr(panel, "data-preflight-code", "orphaned_provider_fields");
+    expect(blocks).toHaveLength(1);
+    expect(findByAttr(blocks[0], "aria-label", "Error")).toHaveLength(1);
     expect(textOf(panel)).toContain("Mapped provider fields no longer exist in the active payload schema");
     expect(textOf(panel)).toContain("data.gone");
 
@@ -1331,7 +1343,8 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
     expect(badge.attrs["data-publish-warnings"]).toBe(String(expected.warnings));
     expect(textOf(badge)).toBe(expected.text);
     expect(panel.attrs["data-preflight-state"]).toBe("pass");
-    expect(textOf(panel)).toContain("Ready to activate");
+    expect(textOf(panel)).toContain("8 passed");
+    expect(findByAttr(panel, "aria-label", "Passed")).toHaveLength(1);
   });
 });
 
@@ -1576,11 +1589,10 @@ describeDb("quote builder EXECUTED island — Phase D C2 LIVE activation 409 →
     // --- the panel re-rendered BLOCKED with grouped problems + fix link ------
     const panel = studio.byId("lg-preflight-panel");
     expect(panel.attrs["data-preflight-state"]).toBe("blocked");
-    const wrap = findById(panel, "lg-preflight-problems");
-    expect(wrap, "problems wrap rendered").not.toBeNull();
-    const sectionGroups = findByAttr(wrap!, "data-problem-scope", "section");
-    expect(sectionGroups).toHaveLength(1);
-    const errorRows = findByAttr(sectionGroups[0]!, "data-problem-severity", "error");
+    const lists = findByAttr(panel, "data-check-rows", "");
+    expect(lists, "one Launch check list").toHaveLength(1);
+    const errorRows = findByAttr(lists[0], "data-problem-severity", "error");
+    expect(errorRows.filter(row => row.attrs["data-problem-path"]?.startsWith("section."))).toHaveLength(1);
     expect(errorRows.length).toBeGreaterThan(0);
     const chromeRow = errorRows.find((r) => r.attrs["data-problem-path"] === `section.${chrome.public_id}.content`);
     expect(chromeRow, "the C2 chrome row rendered").toBeDefined();
@@ -1589,10 +1601,7 @@ describeDb("quote builder EXECUTED island — Phase D C2 LIVE activation 409 →
     const link = (chromeRow!.children as FakeNode[]).find((c) => c.tag === "a");
     expect(link, "fix link rendered").toBeDefined();
     expect(link!.attrs["href"]).toBe(`/admin/leadgen/sections/${chrome.public_id}/edit`);
-    // P8-4 (contract M9 item 2): the client island's problemRowNode used to
-    // label this link "Review slide". The product has no slides — same node,
-    // same exact-equality assertion, the new operator-facing word.
-    expect(textOf(link)).toBe("Edit Section");
+    expect(textOf(link)).toBe("Fix ›");
     // the publish chip flipped to the blocked verdict with the error count
     expect(studio.byId("lg-publish-badge").attrs["data-publish-verdict"]).toBe("blocked");
 
@@ -1618,8 +1627,9 @@ describeDb("quote builder EXECUTED island — Phase D C2 LIVE activation 409 →
     // panel: PASS + the downgraded warning row still surfaced in its group
     const panel2 = reloaded.byId("lg-preflight-panel");
     expect(panel2.attrs["data-preflight-state"]).toBe("pass");
-    const wrap2 = findById(panel2, "lg-preflight-problems");
-    expect(wrap2, "warning groups still rendered").not.toBeNull();
+    const lists2 = findByAttr(panel2, "data-check-rows", "");
+    expect(lists2, "Launch check still rendered").toHaveLength(1);
+    const wrap2 = lists2[0];
     const warnRows = findByAttr(wrap2!, "data-problem-severity", "warning");
     expect(warnRows.some((r) => textOf(r).includes("Legacy override is ON"))).toBe(true);
     expect(findByAttr(wrap2!, "data-problem-severity", "error")).toHaveLength(0);

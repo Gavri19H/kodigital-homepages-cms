@@ -9,6 +9,7 @@ import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/i
 import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { savedParts } from "./helpers/catalogue-saved-parts";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -67,6 +68,8 @@ function open(node: Part, options: { sectionsList?: boolean; fetch?: (url: strin
   const group = dynInspectorGroups().find(item => item.key === "count_up")!;
   runInNewContext("(function(){" + group.script + "})();", scope);
   const client = inspector.runInNewContext(scope);
+  // No whole-funnel look destinations in this part-only fixture.
+  client.lookFunnels = async () => [];
   client.studio = { selected: () => node, state: () => ({ public_id: sectionId, content }), on() {},
     select: () => client.select(node), afterModelChange: vi.fn() };
   client.select(node);
@@ -202,7 +205,6 @@ it("groups existing and new stat numbers horizontally and preserves the selected
   expect(group.children!.map(c => c.props.number)).toEqual([formats.number, { num: 150 }, { num: 150 }]);
   expect(new Set(group.children!.map(c => c.question_id)).size).toBe(3);
   ui.valid();
-  const { savedParts } = await import("./helpers/catalogue-saved-parts");
   const drawn = await savedParts([group]);
   expect(drawn.html).toContain("horizontal");
   expect(drawn.html.match(/data-lg-dyn="BigNumber"/g)).toHaveLength(3);

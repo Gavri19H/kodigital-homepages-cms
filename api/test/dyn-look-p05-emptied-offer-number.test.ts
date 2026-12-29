@@ -9,19 +9,20 @@ import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-edito
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const TIMEOUT = 600_000;
+const PRICE_AT_BOX = "Fixed price (bid): enter a price like 1299.00.";
 const PRICE = "This offer needs a price. Type a number, or change how it gets its price.";
 /** What the row holds after its box is emptied, or why the save is refused. */
 const EMPTY: Record<string, { is: unknown } | { says: string }> = {
   clickout_meta_value_multiplier: { is: 1 },
   clickout_meta_value: { is: null },
-  static_bid_value: { says: PRICE },
+  static_bid_value: { says: PRICE_AT_BOX },
   static_order: { is: null },
   cap_amount: { is: null },
   carrier_normalization_version: { says: "The card matching version must be a whole number, 1 or more." },
 };
 const SEND_ONLY = { offer_type: "cpa", send_only_json: '{"display":"send_only","accept":{"kind":"any_ok"}}', static_logo_url: "https://studio.test/logo.png", static_headline: "Local" };
 /** Stored alone, these take along what the page had read (T327). */
-const READ_ALONG = new Set(["cap_amount", "clickout_meta_value", "clickout_meta_value_multiplier", "static_order"]);
+const READ_ALONG = new Set(["cap_amount", "clickout_meta_value", "clickout_meta_value_multiplier", "static_order", "static_bid_value"]);
 /** Lists to pick from, stored as a number. */
 const LISTS = new Set(["quote_id"]);
 const BOXES = SPEC_FILES.flatMap(file => Object.entries(file.bindings)).flatMap(([id, b]) =>
@@ -103,7 +104,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
     const { said, sent } = await put(id, "");
     expect(sent).toEqual(alone(null, before[path]));
     if ("says" in want) {
-      expect(said).toBe("Could not save: " + want.says);
+      expect(said).toBe(path === "static_bid_value" ? want.says : "Could not save: " + want.says);
       expect(row(table, record)).toEqual(before);
       expect(await shows(id), "the old number is still there").toBe(old);
     } else {
@@ -145,7 +146,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       set({ bid_source: "response", static_bid_value: null });
       await open();
       await how(1);
-      expect(await press()).toBe("Could not save: " + PRICE);
+      expect(await press(/^Fixed price \(bid\):/)).toBe(PRICE_AT_BOX);
       expect(now()).toEqual({ bid_source: "response", static_bid_value: null });
       await type(PRICE_BOX, "9");
       expect(await press()).toBe("Saved.");
@@ -156,7 +157,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       set({ bid_source: "response", static_bid_value: null });
       await open();
       await how(1);
-      for (let i = 0; i < 2; i++) expect(await press()).toBe("Could not save: " + PRICE);
+      for (let i = 0; i < 2; i++) expect(await press(/^Fixed price \(bid\):/)).toBe(PRICE_AT_BOX);
       expect(now()).toEqual({ bid_source: "response", static_bid_value: null });
     });
 
@@ -174,7 +175,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       await how(2);
       await how(1);
       await type(PRICE_BOX, "");
-      expect(await press()).toBe("Could not save: " + PRICE);
+      expect(await press(/^Fixed price \(bid\):/)).toBe(PRICE_AT_BOX);
       await type(PRICE_BOX, "12.5");
       await how(2);
       expect(await press()).toBe("Saved.");

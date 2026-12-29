@@ -17,6 +17,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { __resetDynamicRegistryForTests, dynComponents } from "../src/public/leadgen/dynamic/registry";
 import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
+import { mapsNotices } from "./helpers/studio-maps-notices";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -53,13 +54,15 @@ const saveSection = (content: Content) => request<Section>("POST", "/sections", 
 async function openOutline(id: string) {
   const served = miniDocument(await page(db, "/admin/leadgen/sections/" + id + "/edit?inspector=2"));
   const document = miniDocument("<html><body></body></html>");
-  for (const selector of ['[data-studio-module="outline"]', "[data-studio-breadcrumb]", "#lg-studio-meta",
+  for (const selector of [...mapsNotices, '[data-studio-module="outline"]', "[data-studio-breadcrumb]", "#lg-studio-meta",
     "#lg-section-data", "#lg-section-save", "#lg-section-name", "#lg-section-activity", "#lg-section-vertical",
     "#lg-section-headline", "#lg-section-subheadline", "[data-studio-dirty-indicator]"]) {
     document.body!.appendChild(served.querySelector(selector)!);
   }
   const bindings = env(db);
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, bindings));
+  // With focus in no control, the browser reports the body on Save.
+  Object.defineProperty(document, "activeElement", { get: () => document.body });
   const studio = runInNewContext(SECTION_STUDIO_SCRIPT + "\nwindow.__LG_INSPECTOR__.studio", {
     document, window: { document, location: { search: "?inspector=2" }, addEventListener() {} },
     fetch, URLSearchParams, setTimeout() {}, clearTimeout() {},

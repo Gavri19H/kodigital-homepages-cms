@@ -1,6 +1,7 @@
 // FIX-X2 (release blocker): "could not be found — open the old editor" and "Not available on this page." must appear
 // nowhere. Three controls showed them: Studio › Answer → offer mapping › "Offers on this section" and its Unlock / Open
 // buttons row; the lead offer's Request › "Remove the saved token"; the traffic split's Try a visitor › "Bucket".
+import { studioEvents } from "./helpers/mini-dom";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -115,7 +116,7 @@ describe("FIX-X2 offer slots never say the editor part could not be found", () =
   });
 
   it("moves the offers table with its states, and a Payload click outside the drawer still reaches the drawer's handler", () => {
-    const studio = { state: () => ({ public_id: "lgs_1", answer_maps: [{ question_id: "q_cars" }], content: { components: [] } }),
+    const studio = { ...studioEvents, state: () => ({ public_id: "lgs_1", answer_maps: [{ question_id: "q_cars" }], content: { components: [] } }),
       selected: () => null };
     const { document, field } = open([OFFERS, BUTTONS], studio);
     const drawer = document.querySelector('[data-studio-drawer-panel="mapping"]')!;
@@ -139,7 +140,7 @@ describe("FIX-X2 offer slots never say the editor part could not be found", () =
   });
 
   it("a section with no question that records an answer says so on the buttons row", () => {
-    const studio = { state: () => ({ public_id: "lgs_1", answer_maps: [], content: { components: [{ type: "TextBlock", question_id: "q_t" }] } }),
+    const studio = { ...studioEvents, state: () => ({ public_id: "lgs_1", answer_maps: [], content: { components: [{ type: "TextBlock", question_id: "q_t" }] } }),
       selected: () => null };
     const { field } = open([BUTTONS], studio);
     expect(field(BUTTONS).textContent).toContain("This section has no question that records an answer");

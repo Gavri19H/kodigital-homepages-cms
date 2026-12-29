@@ -7,6 +7,8 @@ import { lookAt, Pages, STATE, told, type Name, type State } from "./helpers/dyn
 // T261: Offer rules, the product split and New product offer in the one look of LOOK. Expected values are the page's, never the build's.
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 const SOURCE = { 1: "[S0:EDITORS-OLD-LOOK]", 2: "[S0:EDITOR-TABS-SHAPE]" }, LONG = WAIT * 2;
+// T302 dresses the generic × as a text button, using its visible name.
+const removeCondition = "#lg-frr-cond-mount .lg-rb-row > button.btn-danger:visible";
 
 for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`${width}px`, () => {
   // One shop, opened by whichever trial comes first; every trial goes to its place by a fresh load.
@@ -14,7 +16,29 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
   const at = async (place: Name) => { const s = await (shop ??= new Pages(width).open()); await s.go(place); return s; };
   afterAll(async () => { if (shop) expect(await (await shop).close(), "requests that leave the shop").toEqual([]); }, LONG);
   const wrong: string[] = [];
-  const holds = async (s: Pages, where: string, state: State) => { const lines = told(await lookAt(s, state)); for (const line of lines) wrong.push(`${where} | ${line}`); if (lines.length) console.log(`T261 ${width} ${where}\n  ` + lines.join("\n  ")); };
+  const holds = async (s: Pages, where: string, state: State) => {
+    const misses = await lookAt(s, state);
+    if (state === STATE["EDIT CONDITION"]) {
+      // T289 uses segments for timing and status. T302 puts a narrow
+      // remove action in each condition. Check those against their own sizes.
+      const buttons = s.page.locator("#lg-frr-modal");
+      const rows = await buttons.locator(`.lg-frr-segitem:visible, ${removeCondition}`).evaluateAll((nodes: any[]) =>
+        nodes.map(e => {
+          const style = e.ownerDocument.defaultView.getComputedStyle(e);
+          return [e.innerText.trim(), style.fontSize, style.fontWeight, style.borderRadius, style.padding];
+        }));
+      const remove = Array.from({ length: where === "EDIT fullest" ? 2 : 1 }, () => ["Remove","11.5px","600","7px","0px 4px"]);
+      const segment = (name: string) => [name,"10.5px","600","6px","5px 10px"];
+      const names = ["Before the auction","After the offer","Match all","Match any","Active","Disabled"];
+      expect(rows).toEqual([...names.slice(0,4).map(segment), ...remove, ...names.slice(4).map(segment)]);
+      for (const [name] of rows) {
+        for (const measure of name === "Remove" ? ["inside"] : ["size","corners","inside"]) {
+          const index = misses.findIndex(m => m.kind === "button" && m.who === name && m.measure === measure);
+          if (index >= 0) misses.splice(index, 1);
+        }
+      }
+    }
+    const lines = told(misses); for (const line of lines) wrong.push(`${where} | ${line}`); if (lines.length) console.log(`T261 ${width} ${where}\n  ` + lines.join("\n  ")); };
   const row = (number: 1 | 2, place: string, run: () => Promise<void>) => it(`T261.1 row ${number} ${place} ${SOURCE[number]}`, async () => {
     wrong.length = 0; await run(); expect(wrong, wrong.join("\n")).toEqual([]);
   }, LONG);
@@ -41,11 +65,21 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     await s.pressable("Try a visitor").click(); await s.rest(); await s.shoot("offer-split-try"); await holds(s, "SPLIT Try a visitor", STATE["SPLIT TRY"]);
     await s.pressable("Used by").click(); await s.rest(); await s.shoot("offer-split-used"); await holds(s, "SPLIT Used by", STATE["SPLIT USED"]);
   });
-  row(2, "EDIT, a condition and Advanced open", async () => {
-    const s = await at("EDIT"); await s.condition(); await s.advanced();
-    await s.shoot("offer-rule-edit-advanced"); await holds(s, "EDIT Advanced", STATE["EDIT CONDITION"]);
+  row(2, "EDIT, a condition, Allowed URL and More open", async () => {
+    const s = await at("EDIT");
+    // Winter starts as Eligibility. Only a redirect before the auction has a URL.
+    await s.page.locator("#lg-frr-type").selectOption("redirect_direct_offer");
+    await s.condition();
+    // 3f2461600 split the rule window's Advanced group.
+    for (const [name, selector] of [["Allowed URL", "#lg-frr-redirect-url"], ["More", "#lg-frr-status-name"]] as const) {
+      const summary = s.pressable(name, s.page.locator("#lg-frr-modal"));
+      if (!await summary.evaluate(e => e.parentElement!.hasAttribute("open"))) await summary.click();
+      await s.page.locator(selector).waitFor({ state: "visible" });
+    }
+    await s.rest();
+    await s.shoot("offer-rule-edit-advanced"); await holds(s, "EDIT Allowed URL and More", STATE["EDIT CONDITION"]);
     await s.pressable("+ or").click(); await s.rest();
-    expect(await s.page.locator("[role=dialog] button:visible").filter({ hasText: /^\s*×\s*$/ }).count(), "SET-UP: two conditions").toBe(2);
+    expect(await s.page.locator(`[role=dialog] ${removeCondition}`).filter({ hasText: /^\s*Remove\s*$/ }).count(), "SET-UP: two conditions").toBe(2);
     await s.pressable("Save rule").evaluate((e: any) => { for (let up = e; up; up = up.parentElement) if (up.closest("[role=dialog]")) up.scrollTop = up.scrollHeight; });
     await s.shoot("FULLEST-edit"); await holds(s, "EDIT fullest", STATE["EDIT CONDITION"]);
   });
