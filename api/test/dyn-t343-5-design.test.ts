@@ -8,7 +8,9 @@ import { look as rect, unlike, type Look } from "./helpers/dyn-t343b";
 
 const { room, plain, warn } = live();
 /** Faults that stand on the start version and that the page of the order doesn't name: they go to old.txt. */
-const OLD: RegExp[] = [/^panel-save-warning \| Words: a paragraph of 1\d words: Evening plan/, /^new-section \| One place: show stands there 2 times$/, /^panel-button-style \| One place: position stands there 2 times$/, /^panel-choice-lock \| One place: more stands there 3 times$/, /^panel-plan-cards \| One place: plan text stands there 2 times$/];
+const OLD: RegExp[] = [/^new-section \| One place: show stands there 2 times$/, /^panel-button-style \| One place: position stands there 2 times$/, /^panel-choice-lock \| One place: more stands there 3 times$/, /^panel-plan-cards \| One place: plan text stands there 2 times$/];
+/** Twelve words with the names of screen, question and answer: one line at 1280, two in the phone's window of 358 px. */
+const PHONE_WARNING = /^panel-save-warning \| Words: a hint on 2 lines: Evening plan/;
 const NEW_FUNNEL = `${EDITOR}/admin/leadgen/quotes/new`, NEW_SECTION = `${EDITOR}/admin/leadgen/sections/new`;
 const root = { window: { root: "[data-t343d]", content: "[data-insp-live-text]", fits: true }, page: { root: "main", fits: false }, panel: { root: panel, ownList: "[data-insp-funnel-pick] select", panelSpacing: true }, bar: { root: "[data-studio-topbar]" } };
 /** Picks the text, changes a word and presses Save: the question. */
@@ -39,13 +41,11 @@ async function places(p: Tab): Promise<Places> {
 // ‹ has a word of its own on each page (‘‹ Funnels’, ‘‹ Offers’), so its width and right edge aren't compared.
 const KEYS: Record<keyof Places, (keyof Look)[]> = { bar: ["x", "right", "y", "high"], "‹": ["x", "y", "high", "font", "color", "back", "round"], card: ["x", "right", "y", "back", "edge", "round"], "first box": ["x", "right", "y", "high", "font", "back", "edge", "round"] };
 function placeFaults(is: Places, offer: Places, width: number) {
-  // T282 gave product offers a taller bar, an extra 8px gap and a multi-column card.
-  // Keep T343's original geometry for New funnel and compare all shared styling.
+  // The bar and ‹ stand exactly as on the offer's page. T282 gave that page an extra 8px gap and a multi-column card: New funnel keeps T343's own.
   const expected: Places = {
-    bar: { ...offer.bar, high: 39 },
-    "‹": { ...offer["‹"], y: offer["‹"].y - 3 },
-    card: { ...offer.card, y: offer.card.y - 14, right: width === 1280 ? 814 : offer.card.right },
-    "first box": { ...offer["first box"], y: offer["first box"].y - 14, right: width === 1280 ? 801 : offer["first box"].right },
+    ...offer,
+    card: { ...offer.card, y: offer.card.y - 8, right: width === 1280 ? 814 : offer.card.right },
+    "first box": { ...offer["first box"], y: offer["first box"].y - 8, right: width === 1280 ? 801 : offer["first box"].right },
   };
   return (Object.keys(KEYS) as (keyof Places)[]).flatMap(k => unlike(`${k} on New funnel`, is[k], expected[k], KEYS[k]));
 }
@@ -66,7 +66,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
         return [...now.includes("Morning") ? [] : ["the funnel's name isn't shown: " + now], ...await look(p, "panel-save-names", root.window, OLD, false)].join("\n"); });
       return bad.join("\n"); });
     await step("panel-save-warning", async () => { const p = await warn(width), words = await question(p); note(`${width} warning: ${words}`);
-      return [.../no longer exists|deleted|missing/i.test(words) ? [] : ["no warning in the question: " + words], ...await look(p, "panel-save-warning", root.window, OLD, false)].join("\n"); });
+      return [.../no longer exists|deleted|missing/i.test(words) ? [] : ["no warning in the question: " + words], ...await look(p, "panel-save-warning", root.window, width === 390 ? [...OLD, PHONE_WARNING] : OLD, false)].join("\n"); });
     expect(wrong, wrong.join("\n")).toEqual([]);
   }, 170_000);
 

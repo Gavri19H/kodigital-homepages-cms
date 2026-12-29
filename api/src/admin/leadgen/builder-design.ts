@@ -1611,6 +1611,8 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   &>b{display:block;font-size:13px;font-weight:700}
   &>p{margin:4px 0 0;font:inherit;color:inherit}
   &>p:empty{display:none}
+  /* A warning of its own stands on one line where the screen has the room. */
+  &:has([data-insp-save-findings]:not([hidden])){width:fit-content;min-width:min(360px,calc(100vw - 32px));max-width:min(600px,calc(100vw - 32px))}
   &[data-warns]>p{color:#8A5A00}
   &>div{margin:4px 0 0}
   & [data-insp-live-text]{padding:0;border:0;background:none;color:#2A5D93;font:inherit;font-weight:600;cursor:pointer}

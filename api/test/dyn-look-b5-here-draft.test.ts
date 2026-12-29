@@ -82,8 +82,9 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     const at = (await save.boundingBox())!;
     const under = () => editor.page.evaluate(([x, y]) => (globalThis as any).document.elementFromPoint(x, y)?.closest("button")?.id, [at.x + at.width / 2, at.y + at.height / 2] as const);
     const plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
-    // Everything in the panel but the row's dot and Reset (S0 4151), with its status line.
-    const drawn = () => panel().evaluate((el: any) => { const copy = el.cloneNode(true); copy.querySelectorAll("[data-here-dot],[data-look-reset]").forEach((x: any) => x.remove()); return copy.innerHTML as string; });
+    // Everything in the panel but the row's dot and Reset (S0 4151), with its status line. A closed tab's hover text
+    // (look-panel/shell.ts summary) draws nothing: it names the typed value, checked below.
+    const drawn = () => panel().evaluate((el: any) => { const copy = el.cloneNode(true); copy.querySelectorAll("[data-here-dot],[data-look-reset]").forEach((x: any) => x.remove()); copy.querySelectorAll("[data-look-tab-toggle][title]").forEach((x: any) => x.removeAttribute("title")); return copy.innerHTML as string; });
     const before = await drawn(), said = await panel().locator("[data-look-status]").textContent();
     expect(await save.isEnabled(), "the first press must reach Save").toBe(true);
     await editor.page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -93,6 +94,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     expect([await save.boundingBox(), await under(), plans().length]).toEqual([at, "lg-section-save", 0]);
     expect([await save.isEnabled(), patches().length]).toEqual([true, 0]);
     expect(await drawn() === before, "nothing but the dot and Reset changed under the pointer").toBe(true);
+    expect(await panel().locator("[data-look-tab-toggle][title]").evaluateAll((all: any[]) => all.map(e => e.title).join(" "))).toMatch(/\bSize 12 px\b/);
     expect([await panel().locator("[data-look-status]").textContent(), await editor.page.evaluate(() => (globalThis as any).document.activeElement?.id)]).toEqual([said, "lg-section-save"]);
     const loaded = waitForSectionSaved(editor.page), all = editor.page.locator("[data-insp-save-all]");
     await editor.page.mouse.up();

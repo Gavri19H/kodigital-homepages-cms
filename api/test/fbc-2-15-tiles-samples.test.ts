@@ -42,6 +42,8 @@ function palette(sectionId: string | null, fetch: Fetch) {
     document.body!.appendChild(page.querySelector(selector)!);
   }
   const confirm = vi.fn((_notice: string) => false);
+  // The way without a question window (the small page has one now); the window itself is pressed in Chromium, dyn-t118-lake.
+  Object.assign(document.querySelector("[data-part-card-confirm]") ?? {}, { showModal: undefined });
   const inspector = runInNewContext(SECTION_STUDIO_SCRIPT + "\nwindow.__LG_INSPECTOR__", {
     document, window: { document, location: {}, fetch, confirm, addEventListener() {} }, fetch, setTimeout() {}, clearTimeout() {},
   }) as { studio: Studio; seedNewPart(type: string): object };

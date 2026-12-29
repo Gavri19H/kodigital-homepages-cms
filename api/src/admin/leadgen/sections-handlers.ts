@@ -2905,10 +2905,11 @@ function previewDynRoleCss(
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
   // The canvas can be drawn before its funnel is known (the pickers still load): a stored look value shows then too.
   const stored = looks && flattenComponents(nodes).some(node => Object.keys(previewObject((node as { look?: unknown }).look) ?? {}).length > 0);
-  if (!stored && decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
-    previewOverride: page.previewOverride }) !== "dyn") return "";
+  const dyn = decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
+    previewOverride: page.previewOverride }) === "dyn";
+  if (!dyn && !stored) return "";
   const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) + storyPhotoCss(flattenComponents(nodes), roles) +
-    (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
+    (inspector && dyn ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
   if (!looks) return css;
   const { levels, parts, design, at } = looks;
   return css + (visitorSheet ? "" : themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design, ...at })) +
