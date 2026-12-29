@@ -280,6 +280,9 @@ export const STUDIO_TOKENS = {
 
 export type StudioColorToken = keyof typeof STUDIO_COLOR;
 
+// The painted markers and connecting lines extend beyond the step numbers.
+export const STUDIO_STEP_SHAPES = ":is([data-l9-steps],[data-lg-inpage-progress]) li > [aria-hidden=true],[data-lg-step-track]";
+
 export const STUDIO_CHIP_LAYOUT = {
   rowGap: 8,
   minHeight: 24,

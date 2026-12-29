@@ -89,6 +89,8 @@ registerInspectorWidget({
             else original.click();
           });
         });
+        // The generic picker may have supplied actions before this slot mounted.
+        if (choose.pictureActions) choose.pictureActions.remove();
         choose.hidden = true;
         choose.parentNode.appendChild(slot.mediaActions);
       }

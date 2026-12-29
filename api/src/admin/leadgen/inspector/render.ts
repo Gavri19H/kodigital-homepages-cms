@@ -760,6 +760,7 @@ const DRAWN_CONTENT: Readonly<Record<string, readonly string[]>> = {
   "part-foldout": ["items", "first-item-starts-open", "only-one-open-at-a-time"],
   "part-checkout": ["offer-from", "warnings-on-this-part", "show"],
   "part-plan-cards": ["offer-from", "plans-shown", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
+  "part-in-page-progress": ["step-names-for-this-part"],
   "part-addon-offer": ["offer-from", "visitor-picks"],
 };
 // "After" of these parts holds only their Action rows; what Content does not draw stands before it, and part-panel.ts folds it into More.
@@ -772,6 +773,8 @@ const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
 const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "part-scratch/action/when-revealed": "After reveal", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
   "part-plan-cards/action/discount-while-a-timer-runs": "Timed sale price", "part-plan-cards/style/layout": "Plans look",
+  "part-in-page-progress/content/steps": "Funnel steps",
+  "part-in-page-progress/content/step-names-for-this-part": "Steps",
   "how-it-appears": "Entrance", "keeps-drawing-attention": "Loop", "when-it-turns-on": "When enabled",
   "width-in-its-row": "Row width", "side-by-side-with-the-next-part": "Beside next part",
   "fine-tune-position-up-to-48-px-each-way": "Adjust position", "pull-up-over-the-part-above": "Overlap above",

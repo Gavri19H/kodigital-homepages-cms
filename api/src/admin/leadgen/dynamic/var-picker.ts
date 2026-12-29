@@ -469,8 +469,10 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
             (item.screen && item.screen.toLowerCase().indexOf(query) !== -1);
         });
         if (!matches.length) return;
-        var section = document.createElement('fieldset');
-        var legend = document.createElement('legend');
+${shortNames ? `        var folded = !query && /^(App account|This moment|Timers|Calculations)$/i.test(heading);
+        var section = document.createElement(folded ? 'details' : 'fieldset');
+        var legend = document.createElement(folded ? 'summary' : 'legend');` : `        var section = document.createElement('fieldset');
+        var legend = document.createElement('legend');`}
         legend.textContent = ${shortNames ? "heading" : heading};
         section.appendChild(legend);
         matches.forEach(function (item) {

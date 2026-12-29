@@ -52,6 +52,11 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     box.setAttribute("data-part-fold", name);
     const title = doc.createElement("summary");
     title.textContent = name;
+    if (name === "Size") {
+      const entry = tab.closest("[data-insp-entry]")?.dataset.inspEntry;
+      if (entry === "part-text") title.textContent = "Width and typography";
+      if (["part-choice", "part-multi-select", "part-picture-answers"].includes(entry)) title.textContent = "Dimensions and typography";
+    }
     box.appendChild(title);
     const next = Array.from<any>(tab.children).find(child => order.indexOf(child.dataset.partFold) > order.indexOf(name));
     tab.insertBefore(box, next || null);
@@ -63,7 +68,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
   }
   function everyday(entry: string, tab: string, name: string) {
     if (entry === "part-rating" && name === "Value") return false;
-    if (entry === "part-picture-answers" && tab === "Content" && name === "Message per answer") return false;
+    if (tab === "Content" && ["part-picture-answers", "part-choice"].includes(entry) && name === "Message per answer") return false;
+    if (tab === "Content" && entry === "part-number" && name === "Units") return false;
     if (tab === "Content" && name === "Question label" &&
         ["part-address", "part-picture-answers", "part-number"].includes(entry)) return false;
     if (tab === "Content") return /^(Saves to|Required|Must be answered|Question label|Question|Questions|Answers|Saved as|Units|Lowest|Highest|Boxes|Address boxes|First name|Last name|Left column|Right column|Plans shown|Visitor picks|Answers come from|Asks for|Ask for|Tick box text|Headline|Subheadline|Text|Kind|Number|Picture|Show|Left picture.*|Right picture.*|Rows|Items|Inside|Slides|Steps|Fills|Starts at|Ends at|Bars|Loop words|Centre word|Value|Stars|Reviews|Timer|Message per answer|Hidden text|Stages|Offer from|Fields|.* link|Older parts|Older types|Action|Label)$/i.test(name)

@@ -8,6 +8,7 @@
 // Visitor, canvas and Play drawing: dynamic/r6-m04/height.ts (server markup).
 import { registerInspectorWidget } from "../../adapter";
 import { HEIGHT_PX_GRID, HEIGHT_PX_MAX, HEIGHT_PX_MIN } from "../../../../../public/leadgen/dynamic/r6-m04/height";
+import { STUDIO_STEP_SHAPES } from "../../../studio-tokens";
 import { IDS } from "./m04-ids";
 
 export const WIDGET_ID = IDS[0]!;
@@ -125,7 +126,7 @@ registerInspectorWidget({
     if (!doc || !active || !active.qid || !doc.querySelectorAll) return null;
     var found = null;
     Array.prototype.forEach.call(doc.querySelectorAll('[data-question-id],[data-lg-dyn-id]'), function (el) {
-      if (!found && (el.getAttribute('data-question-id') || el.getAttribute('data-lg-dyn-id')) === active.qid) found = el;
+      if (!found && (!el.getClientRects || el.getClientRects().length) && (el.getAttribute('data-question-id') || el.getAttribute('data-lg-dyn-id')) === active.qid) found = el;
     });
     return found;
   }
@@ -135,10 +136,15 @@ registerInspectorWidget({
     if (!el) return null;
     var tick = el.querySelector('.l2-tick-label');
     if (tick) return tick;
-    if (active.slot.m04Account) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
+    if (active.slot.m04Account) return el.tagName === 'INPUT' ? el : (el.querySelector('input:not([type=hidden])') || el);
     if (el.classList.contains('lg-vehicle')) return el.querySelector('input') || el;
     if (M04_ANSWERS[active.type] === 1) return el.querySelector('[data-lg-choice]') || el;
-    if (M04_INPUTS[active.type] === 1) return el.tagName === 'INPUT' ? el : (el.querySelector('input') || el);
+    if (M04_INPUTS[active.type] === 1) {
+      if (el.tagName === 'INPUT') return el;
+      return Array.prototype.find.call(el.querySelectorAll('input'), function (box) {
+        return box.type !== 'hidden' && (!box.getClientRects || box.getClientRects().length);
+      }) || el;
+    }
     if (M04_SELECTS[active.type] === 1) return el.tagName === 'SELECT' ? el : (el.querySelector('select, input') || el);
     return el;
   }
@@ -205,11 +211,25 @@ registerInspectorWidget({
       words.push(bounds);
       rows.push(bounds.top - 15, bounds.bottom + 3);
     });
-    rows.sort(function (a, b) { return Math.abs(a-y) - Math.abs(b-y); });
-    rows.push(rect.bottom + 2, rect.top - 14);
+    if (doc.createTreeWalker && doc.querySelectorAll) {
+      Array.prototype.forEach.call(doc.querySelectorAll('img,svg,canvas,hr,video,button,input,textarea,select,[role=button],[data-lg-choice],${STUDIO_STEP_SHAPES}'), function (el) {
+        if (el.closest('[data-selection-wrap],[data-canvas-name],[data-container-chip],.lg-frame-background,.lg-bg-panel-img')) return;
+        var r = el.getBoundingClientRect();
+        if (!r.width || !r.height || r.bottom < rect.top - 16 || r.top > rect.bottom + 16) return;
+        words.push(r);
+        rows.push(r.top - 14, r.bottom + 2);
+      });
+    }
+    // A clear patch in the middle of a tall part is not its resize edge.
+    rows.push(rect.bottom + 2, rect.top - 14, rect.bottom - 12, rect.top);
+    // A short grip can fit at the side even when the button spans the centre.
+    words.forEach(function (r) { rows.push(r.bottom, r.top - 12); });
+    rows.sort(function (a, b) {
+      return Math.abs(a - y) - Math.abs(b - y);
+    });
     function fit(width) {
       var x = centre - width / 2;
-      var columns = [x];
+      var columns = [x, rect.left, rect.right - width, rect.left - width, rect.right];
       words.forEach(function (r) { columns.push(r.left - width - 2, r.right + 2); });
       columns.sort(function (a, b) { return Math.abs(a-x) - Math.abs(b-x); });
       for (var i = 0; i < rows.length; i++) {
@@ -217,7 +237,10 @@ registerInspectorWidget({
         if (top < 0 || top < rect.top - 14 || top > rect.bottom + 2) continue;
         for (var j = 0; j < columns.length; j++) {
           var left = columns[j];
-          if (left < rect.left || left + width > rect.right) continue;
+          if (left < 0 || left + width > (doc.documentElement && doc.documentElement.clientWidth || rect.right) ||
+              left + width < rect.left || left > rect.right) continue;
+          if (Math.min(Math.abs(top + 6 - rect.bottom), Math.abs(top + 6 - rect.top),
+              Math.abs(left + width / 2 - rect.left), Math.abs(left + width / 2 - rect.right)) > width) continue;
           if (words.some(function (r) {
             return r.right > left && r.left < left + width && r.bottom > top && r.top < top + 12;
           })) continue;

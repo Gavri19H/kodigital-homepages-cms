@@ -4,7 +4,7 @@ import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { listOpenCss } from "../../../public/leadgen/dynamic/l2/shared/choice-look-css";
 import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
 import { layoutToastRow } from "../../../public/leadgen/dynamic/r6-p11/toast-model";
-import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
+import { STUDIO_CHIP_LAYOUT, STUDIO_STEP_SHAPES } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
@@ -460,10 +460,29 @@ export const module = {
         // Remove answer and question rows before measuring the full editor's frame.
         region.querySelectorAll('[data-add-ghost-row]:has([data-choice-ghost],[data-question-ghost])').forEach(function (row) { row.remove(); });
         var part = region.querySelector('[data-selection-wrap] > [data-question-id]');
-        if (!part) return;
+        if (!part) {
+          // Containers use their own chip and height grip. They need the
+          // same cut-out border without acquiring field resize listeners.
+          var container = region.querySelector('.studio-selected-node[data-question-id]:has(> [data-container-chip])');
+          if (container) {
+            var frame = doc.createElement('span');
+            frame.setAttribute('data-selection-wrap','1');
+            frame.style.cssText = 'position:fixed;pointer-events:none;z-index:10;margin:0;padding:0;border:0';
+            frame.studioTarget = container;
+            frame.appendChild(doc.createElement('div')).setAttribute('data-selection-chrome','');
+            region.appendChild(frame);
+            alignSelection([]);
+          }
+          return;
+        }
         var layer = part.parentNode;
         var origin = layer.getBoundingClientRect(), box = part.getBoundingClientRect();
-        layer.studioTarget = part;
+        // A question can also mark a hidden form field with the same ID.
+        layer.studioTarget = box.width && box.height ? part :
+          Array.from(region.querySelectorAll('[data-question-id]')).find(function (candidate) {
+            var bounds = candidate.getBoundingClientRect();
+            return candidate.getAttribute('data-question-id') === part.getAttribute('data-question-id') && bounds.width && bounds.height;
+          }) || part;
         layer.parentNode.insertBefore(part, layer);
         layer.style.cssText = 'position:fixed;pointer-events:none;z-index:10;margin:0;padding:0;border:0';
         region.appendChild(layer);
@@ -493,19 +512,32 @@ export const module = {
         var outline = layer.firstElementChild;
         outline.style.cssText = 'position:absolute;inset:-1px;border:2px solid #1B3A5C;border-radius:6px;pointer-events:none';
         // Break the line where a neighbour or a choice remove button crosses it.
+        // Merge overlapping text and control intervals on each edge.
+        // Two overlapping holes in an even-odd path would repaint the frame.
         var cut = ['0 0','100% 0','100% 100%','0 100%','0 0'];
-        obstacles.forEach(function (r) {
-          if (r.own) return;
-          if (r.right < x-1 || r.left > endX+1 || r.bottom < y-1 || r.top > endY+1 ||
-              (r.left > x+1 && r.right < endX-1 && r.top > y+1 && r.bottom < endY-1)) return;
-          var l = Math.max(0, r.left-x), t = Math.max(0, r.top-y);
-          var b = Math.min(h+2, r.bottom-y+2), e = Math.min(w+2, r.right-x+2);
-          function point(a, b) { return a + 'px ' + b + 'px'; }
-          cut.push(point(l,t), point(e,t), point(e,b), point(l,b), point(l,t), '0 0');
-        });
+        function strip(vertical, start, end, lo, hi) {
+          var spans = [];
+          obstacles.forEach(function (r) {
+            if (r.own) return;
+            var l = r.left-x, t = r.top-y, b = r.bottom-y+2, e = r.right-x+2;
+            if (vertical ? e <= start || l >= end : b <= start || t >= end) return;
+            var a = Math.max(lo, vertical ? t : l), z = Math.min(hi, vertical ? b : e);
+            if (a < z) spans.push([a,z]);
+          });
+          function point(u,v) { return (vertical ? v : u) + 'px ' + (vertical ? u : v) + 'px'; }
+          spans.sort(function (a,b) { return a[0]-b[0]; }).forEach(function (span) {
+            var a = Math.max(lo, span[0]), z = span[1];
+            if (z <= a) return;
+            cut.push(point(a,start),point(z,start),point(z,end),point(a,end),point(a,start),'0 0');
+            lo = z;
+          });
+        }
+        strip(false,0,4,0,w+2);
+        strip(false,h-2,h+2,0,w+2);
+        strip(true,0,4,4,h-2);
+        strip(true,w-2,w+2,4,h-2);
         outline.style.clipPath = cut.length > 5 ? 'polygon(evenodd,' + cut.join(',') + ')' : '';
-        // Slide along the same edge if a corner is occupied. Keep the original
-        // handle nodes, resize axes and mouse listeners.
+        // Keep the original resize axes and listeners.
         layer.querySelectorAll('span[data-selection-chrome]').forEach(function (handle) {
           var fx = handle.studioX, fy = handle.studioY;
           handle.hidden = true;
@@ -554,7 +586,8 @@ export const module = {
         var paneTop = Math.max(0, (Math.max(0, y) - frame.top) / scale);
         var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
         var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
-        var selected = region.querySelector('.studio-selected-node[data-question-id]');
+        var selection = region.querySelector('[data-selection-wrap]');
+        var selected = selection && selection.studioTarget || region.querySelector('.studio-selected-node[data-question-id]');
         // Recheck the phone after image loads and frame resizes until the first user input.
         var reopened = region.studioReopenedPart;
         if (reopened && reopened.isConnected === false) reopened = null;
@@ -643,19 +676,21 @@ export const module = {
         }
         var blocked = [];
         function protect(r, owner) {
-          if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push({
+          // Keep the full perimeter clear, including edges outside the scroll port.
+          // Nested parts can cross a container's frame even when its own controls do not.
+          if (r.width && r.height) blocked.push({
             left:r.left, right:r.right, top:r.top, bottom:r.bottom,
-            own: owner && selected && (selected.contains(owner) || owner.contains(selected))
+            own: owner && selected && (owner.contains(selected) || owner.closest(targets) === selected)
           });
         }
-        var walker = doc.createTreeWalker(region, 4), range = doc.createRange(), text;
+        var walker = doc.createTreeWalker(doc.body, 4), range = doc.createRange(), text;
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
           // The selected name must clear the whole line, including its leading.
           Array.prototype.forEach.call(range.getClientRects(), function (r) { protect(r, text.parentElement); });
         }
-        region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
+        doc.body.querySelectorAll('img,svg,canvas,hr,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle,${STUDIO_STEP_SHAPES}').forEach(function (el) {
           // A picture behind the parts leaves the room free.
           if (!el.closest(names + ',.lg-frame-background,.lg-bg-panel-img')) protect(el.getBoundingClientRect(), el);
         });
@@ -669,9 +704,19 @@ export const module = {
           var gap = (pixels + 0.1) / scale;
           return {left:r.left-gap, right:r.right+gap, top:r.top-gap, bottom:r.bottom+gap};
         }
-        blocked = blocked.map(function (r) { return padObstacle(r, 3); });
-        function place(tag, anchor, near, picked, optional) {
+        blocked = blocked.map(function (r) { return padObstacle(r, 3); }).filter(function (r) {
+          return r.right > left && r.left < right && r.bottom > top && r.top < bottom;
+        });
+        function place(tag, anchor, near, picked, optional, narrow) {
           tag.style.left = tag.style.top = '0px';
+          // Allow a compact single line between tightly spaced questions.
+          if (picked && !optional) {
+            tag.style.width = narrow ? 'min-content' : '';
+            tag.style.overflowWrap = narrow ? 'normal' : '';
+            tag.style.setProperty('padding',narrow ? '1px 2px' : '1px 4px','important');
+            tag.style.setProperty('line-height','1.15','important');
+            tag.style.setProperty('min-height','0','important');
+          }
           var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
           if (!w || !h || w > right - left || h > bottom - top) return;
           function show(x, y) {
@@ -693,16 +738,25 @@ export const module = {
               show(x, y);
               return true;
             }
-            if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
+            if (corner(first, anchor.top + 5) || corner(last, anchor.top + 5) ||
+                corner(first, anchor.bottom - h - 5) || corner(last, anchor.bottom - h - 5) ||
+                corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
                 corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
             if (optional) return;
           }
           var ideal = Math.max(top, Math.min(bottom - h, near ? near.top - h / 2 : anchor.top - h - 2));
           var preferred = near ? near.left + 2 : anchor.left;
-          var rows = [ideal, top, bottom - h];
+          var rows = [ideal, top, bottom - h, anchor.top, anchor.bottom - h];
           blocked.sort(function (a, b) { return a.left - b.left; });
           blocked.forEach(function (r) { rows.push(r.top - h, r.bottom); });
-          rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
+          // Prefer the nearest clear row on either side of the picked part.
+          function distance(y) {
+            return picked ? Math.max(0, anchor.top - y - h, y - anchor.bottom) : 0;
+          }
+          rows.push(anchor.bottom + 1);
+          rows.sort(function (a, b) {
+            return distance(a) - distance(b) || Math.abs(a - ideal) - Math.abs(b - ideal);
+          });
           for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
             if (row < top || row + h > bottom) continue;
@@ -719,6 +773,16 @@ export const module = {
             });
             gap(right);
             if (best === null) continue;
+            // Try wrapping at spaces before moving the name past another part.
+            if (distance(row) > h) {
+              if (narrow) return;
+              if (tag.textContent.indexOf(" ") >= 0) {
+                place(tag, anchor, near, picked, optional, true);
+                if (tag.hasAttribute('data-name-visible')) return;
+                tag.style.width = tag.style.overflowWrap = '';
+                tag.style.setProperty('padding','1px 4px','important');
+              }
+            }
             show(best, row);
             return;
           }

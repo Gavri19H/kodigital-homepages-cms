@@ -9348,7 +9348,21 @@ ${inspector ? `    if (winnerText !== null && strip) {
       showRefusal('This Section already shows its ' + bindNoun(ref.node.bind) + ' — the shared ' + bindNoun(ref.node.bind) + ' cannot be duplicated.');
       return null;
     }
-    var clone = cloneJson(ref.node);
+    var clone = cloneJson(ref.node);${inspector ? `
+    // The focused widget may still own a draft when the outline command fires.
+    // Snapshot it before changing selection, including a child of a copied card.
+    var active = selectedNode();
+    if (active && inspectorApi.collect) {
+      var draft = inspectorApi.collect(active);
+      if (draft && draft.changed) {
+        function withDraft(item) {
+          if (item.question_id === active.question_id) return cloneJson(draft.record);
+          if (item.children) item.children = item.children.map(withDraft);
+          return item;
+        }
+        clone = withDraft(clone);
+      }
+    }` : ""}
     regenerateIds(clone);
     // CONDUCTOR FIX (P3 review MINOR-1): duplicateNode used to preserve
     // layout.row on the clone AND insert it immediately after the original
@@ -11880,7 +11894,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     var header = document.querySelector('${inspector ? "[data-builder-scope]" : "[data-studio-scope-header]"}');${inspector ? `
     var count = document.querySelector('[data-used-count]');
     var used = document.querySelector('[data-studio-usage]');
-    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');
+    if (used && usageQuoteCount !== null) used.textContent = 'In ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');
     if (count) count.textContent = usageQuoteCount === null ? '' : '· ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');` : ""}
     if (!header) { return; }
     var node = selectedNode();
