@@ -103,15 +103,13 @@ for (const width of [390, 1280]) {
   });
 }
 
-it("the old wait misses a 900 ms response and the wrapped wait sees it", async () => {
+it("a fixed wait misses a 900 ms response and ready() sees it", async () => {
   await page.goto(url);
   await page.evaluate(`void fetch('/late').then(r => r.text()).then(t => document.title = t)`);
   await exactWait(page, 50);
   expect(await page.title()).toBe("");
-  const start = Date.now();
-  await page.waitForTimeout(50);
+  expect(await ready(page)).toBe(true);
   expect(await page.title()).toBe("answered");
-  expect(Date.now() - start).toBeGreaterThanOrEqual(50);
 });
 
 it("follows short timers through a chain, including callback arguments", async () => {
@@ -144,7 +142,7 @@ it("tracks canvas XHR, redraws and finite motion across frames", async () => {
     };
     xhr.send();
   });
-  await page.frames()[1]!.waitForTimeout(10);
+  expect(await ready(page)).toBe(true);
   expect(await canvas.textContent()).toBe("done");
 }, 10_000);
 

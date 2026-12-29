@@ -154,19 +154,7 @@ export async function ready(page: Page, { most = MOST } = {}): Promise<boolean> 
   } finally { clearTimeout(alarm!); }
 }
 
-const original = Symbol("original frame wait");
+// A fixed wait is only a fixed wait: a test that needs the page at rest calls ready() itself.
 export function exactWait(target: Page | Frame, ms: number): Promise<void> {
-  const frame = "mainFrame" in target ? target.mainFrame() : target;
-  return ((frame as any)[original] ?? frame.waitForTimeout).call(frame, ms);
-}
-
-// Page delegates to its main frame. Hook the shared Frame prototype only once.
-export function wrapWait(page: Page, missed: () => void) {
-  const proto = Object.getPrototypeOf(page.mainFrame());
-  if (proto[original]) return;
-  proto[original] = proto.waitForTimeout;
-  proto.waitForTimeout = async function (this: Frame, ms: number) {
-    await exactWait(this, ms);
-    if (!await ready(this.page())) missed();
-  };
+  return target.waitForTimeout(ms);
 }

@@ -1,7 +1,7 @@
 import { afterAll, expect } from "vitest";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { chromium as core } from "playwright-core";
-import { installReady, watchRequests, wrapWait } from "./helpers/page-ready";
+import { installReady, watchRequests } from "./helpers/page-ready";
 import { onGitHub, slower, SLOWER } from "./github-limits";
 
 export function setDynamicLanesForTestFile(testPath: string | undefined): void {
@@ -62,11 +62,6 @@ if (onGitHub() && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(expect.getState().testPath 
 }
 
 const simulate = onGitHub() && process.env.LG_AS_GITHUB === "1";
-const counts = globalThis as typeof globalThis & { __lgNeverAtRest: number };
-counts.__lgNeverAtRest = 0;
-afterAll(() => {
-  if (counts.__lgNeverAtRest) console.info(`never at rest: ${counts.__lgNeverAtRest}`);
-});
 
 async function prepare(context: BrowserContext) {
   limits?.(context);
@@ -75,7 +70,6 @@ async function prepare(context: BrowserContext) {
   const throttling = new WeakMap<Page, Promise<unknown>>();
   function attach(page: Page) {
     watchRequests(page);
-    wrapWait(page, () => counts.__lgNeverAtRest++);
     pageLimits?.(page);
     page.on("domcontentloaded", () => void page.evaluate(() => (globalThis as any).__lgRest?.sameDocument()).catch(() => {}));
     if (simulate) {
