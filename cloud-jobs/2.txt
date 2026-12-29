@@ -1,3 +1,5 @@
-looks/s0/join-2
-dyn-t326-1-values
-dyn-t326-1-destination
+looks/d2/t323
+dyn-t323-1-screens
+dyn-t323-2-sheet
+dyn-t323-3-boxes
+dyn-t323-4-save
