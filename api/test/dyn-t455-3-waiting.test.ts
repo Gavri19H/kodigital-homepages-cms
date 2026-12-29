@@ -7,7 +7,7 @@ import { startRig, type Rig } from "./helpers/dyn-t11-rig";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { AFTER_ACCOUNT, BUYER, closeBrowser, hasBrowser, MAKE, openShop, type Shop } from "./helpers/t28-shop";
-import { at, came, Checks, Eye, fresh, sleep, space, stands, until, type Obj, type Seen } from "./helpers/dyn-t455-c";
+import { at, came, Checks, Eye, fresh, pixels, settled, sleep, space, stands, until, type Obj, type Seen } from "./helpers/dyn-t455-c";
 
 const WIDTHS = [390, 1280], LIMIT = 220_000;
 
@@ -161,14 +161,16 @@ describe.skipIf(!hasBrowser)("T455.2 account screen", () => {
     } });
     const box = it.page.locator("input:visible").first();
     await box.waitFor();
-    await until("the older engine's script", () => asked.some(x => /^\/lg\/runtime\/\d+\.js$/.test(x)));
+    const older = () => asked.filter(x => /^\/lg\/runtime\/\d+\.js$/.test(x)).length, newer = () => asked.filter(x => x.includes("/lg/runtime/dyn/engine.")).length;
+    await until("any engine's script", () => older() + newer());
     await it.quiet(1000);
     const type = await box.getAttribute("type");
     await box.pressSequentially(PASSWORD, { delay: 10 });
     await it.press(MAKE);
     await it.sees(AFTER_ACCOUNT);
     await it.quiet(1500);
-    process.stdout.write(`T455 | T455.2-7 and T455.2-8 | older engine 390 | NOT HERE: the same Password box is type=${type}, the button only goes on, requests to the app account ${it.side.app28.length}, scripts of the newer engine ${asked.filter(x => x.includes("/runtime/dyn/")).length}\n`);
+    process.stdout.write(`T455 | T455.2-7 and T455.2-8 | older engine 390 | NOT HERE: ${newer() ? "a page with the hidden Password box loads the newer engine's script though its funnel has no newer mark, so no account screen runs on the older engine" : "the older engine only goes on"} (scripts asked for: older ${older()}, newer ${newer()}; the box is type=${type}; requests to the app account ${it.side.app28.length})\n`);
+    if (newer()) expect(older(), "only the newer engine's script").toBe(0);
     expect(it.side.app28).toEqual([]);
   }, LIMIT);
 });
@@ -267,9 +269,9 @@ describe("T455.2 Continue before the script", () => {
       const seen = await eye.read();
       const stored = await page.evaluate(`(() => { const out = {}; for (const k of Object.keys(sessionStorage)) try { for (const [n, a] of Object.entries(JSON.parse(sessionStorage[k]).answers ?? {})) out[n] = a.value + " " + a.answer_source; } catch {} return out; })()`);
       const signs = () => page.evaluate(`[...document.querySelectorAll("[aria-busy=true],[data-loading=true]")].filter(e => e.checkVisibility()).length`) as Promise<number>;
-      const result = { seen, release, from, stored, errors, requests: [...requests].sort(), left: await signs(), words: seen.log.at(-1)!.words,
+      const result = { seen, release, from, stored, errors, look: await eye.look(), rest: await page.evaluate("window.__t455.rests.includes(window.__t455.look())") as boolean, picture: undefined as Buffer | undefined, requests: [...requests].sort(), left: await signs(), words: seen.log.at(-1)!.words,
         events: events.map(e => [e.event_type, e.internal_field, e.answer_value_normalized, e.answer_source ?? e.validation_error_type].filter(x => x !== undefined && x !== "").join(" ")).sort(), back: undefined as string | undefined };
-      if (goesOn && o.hold) {
+      if (goesOn) {
         const back = page.locator("[data-lg-back]:visible").first();
         if (phone) await back.tap(); else await back.click();
         await came(async () => !(await eye.read()).log.at(-1)!.gone, 5000);
@@ -277,12 +279,14 @@ describe("T455.2 Continue before the script", () => {
         const f = (await eye.read()).log.at(-1)!;
         result.back = f.gone ? "screen 1 did not come" : f.on || await signs() ? "a sign on Continue" : "no sign";
       }
+      // Screen 1 at rest: after Back, or with the hold sentence on it.
+      if (o.presses) result.picture = await settled(page, phone);
       return result;
     } finally { await ctx.close(); }
   }
   type Result = Awaited<ReturnType<typeof visit>>;
 
-  function judge(c: Checks, what: string, held: Result, ordinary: Result, goesOn: boolean) {
+  async function judge(c: Checks, what: string, held: Result, ordinary: Result, goesOn: boolean) {
     const seen = held.seen, sentence = goesOn ? [] : fresh(ordinary.seen, ordinary.seen.log.at(-1)), tap = seen.taps[0];
     if (!goesOn) c.say(`${what}: the ordinary visit's hold sentence`, "one", sentence, sentence.length === 1);
     if (tap === undefined) throw new Error("SET-UP: the press did not land on Continue");
@@ -290,8 +294,11 @@ describe("T455.2 Continue before the script", () => {
     c.say(`${what}: carried out when the script runs`, goesOn ? "screen 2" : sentence, done ? `${done.t - held.release} ms after the script was let go` : held.words, !!done);
     stands(c, what, seen, tap, done?.t ?? held.release, [...sentence, "SCREEN 2"]);
     c.same(`${what}: Continue keeps its size and place under the sign`, seen.log[0]!.box, at(seen, held.release)!.box);
-    c.same(`${what}: then the sign goes`, { sign: false, marks: 0 }, { sign: seen.log.at(-1)!.on, marks: held.left });
+    const gone = goesOn || held.rest || held.look === ordinary.look;
+    c.say(`${what}: then the sign goes`, "Continue as in the ordinary visit, no mark left", gone && !held.left ? "the same" : `${held.left} marks, ${held.look.slice(0, 160)} beside ${ordinary.look.slice(0, 160)}`, gone && !held.left);
     if (goesOn) c.same(`${what}: Back to screen 1`, "no sign", held.back);
+    const differ = await pixels(browser, held.picture!, ordinary.picture!);
+    c.say(`${what}: screen 1 at rest looks as in the ordinary visit`, "0 pixels differ", `${differ} pixels`, differ === 0);
     c.same(`${what}: words at the end as in the ordinary visit`, ordinary.words, held.words);
     c.same(`${what}: stored as in the ordinary visit`, ordinary.stored, held.stored);
     c.same(`${what}: events as in the ordinary visit`, ordinary.events, held.events);
@@ -305,8 +312,8 @@ describe("T455.2 Continue before the script", () => {
     it(`T455.2-11 held 3 s ${engine} ${width}`, async () => {
       const c = new Checks("T455.2-11 " + engine, width);
       for (const next of ["text box", "list"] as const)
-        judge(c, `valid, cursor in the box, then a ${next}`, await visit({ ...all, ...zip, next, hold: 3000 }), await visit({ ...all, ...zip, next, hold: 0 }), true);
-      judge(c, "no answer", await visit({ ...all, ...none, hold: 3000 }), await visit({ ...all, ...none, hold: 0 }), false);
+        await judge(c, `valid, cursor in the box, then a ${next}`, await visit({ ...all, ...zip, next, hold: 3000 }), await visit({ ...all, ...zip, next, hold: 0 }), true);
+      await judge(c, "no answer", await visit({ ...all, ...none, hold: 3000 }), await visit({ ...all, ...none, hold: 0 }), false);
       const still = await visit({ ...all, typed: "10001", presses: 0, hold: 3000 });
       c.same("no press: no sign, no new words", [], [...new Set(still.seen.log.flatMap(f => [...(f.on ? ["a sign"] : []), ...fresh(still.seen, f)]))]);
       c.same("no press: nothing left or sent of a press", [], still.events.filter(e => /continue|validation/.test(e)));
@@ -314,14 +321,14 @@ describe("T455.2 Continue before the script", () => {
     }, LIMIT);
     it(`T455.2-11 pressed twice, and an Apple browser ${engine} ${width}`, async () => {
       const c = new Checks("T455.2-11 " + engine, width), once = await visit({ ...all, ...zip, hold: 0 });
-      judge(c, "pressed twice", await visit({ ...all, ...zip, presses: 2, hold: 3000 }), once, true);
-      judge(c, "Apple browser, valid", await visit({ ...all, ...zip, apple: true, hold: 3000 }), await visit({ ...all, ...zip, apple: true, hold: 0 }), true);
-      judge(c, "Apple browser, no answer", await visit({ ...all, ...none, apple: true, hold: 3000 }), await visit({ ...all, ...none, apple: true, hold: 0 }), false);
+      await judge(c, "pressed twice", await visit({ ...all, ...zip, presses: 2, hold: 3000 }), once, true);
+      await judge(c, "Apple browser, valid", await visit({ ...all, ...zip, apple: true, hold: 3000 }), await visit({ ...all, ...zip, apple: true, hold: 0 }), true);
+      await judge(c, "Apple browser, no answer", await visit({ ...all, ...none, apple: true, hold: 3000 }), await visit({ ...all, ...none, apple: true, hold: 0 }), false);
       c.done();
     }, LIMIT);
     it(`T455.2-11 held 20 s ${engine} ${width}`, async () => {
       const c = new Checks("T455.2-11 " + engine, width);
-      judge(c, "valid, held 20 s", await visit({ ...all, ...zip, hold: 20_000 }), await visit({ ...all, ...zip, hold: 0 }), true);
+      await judge(c, "valid, held 20 s", await visit({ ...all, ...zip, hold: 20_000 }), await visit({ ...all, ...zip, hold: 0 }), true);
       c.done();
     }, LIMIT);
   }

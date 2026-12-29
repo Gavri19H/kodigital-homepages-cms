@@ -1,6 +1,6 @@
 // T455, cases 7, 8 and 11: what a button shows from the press until the press is carried out, frame by frame, as a visitor
 // sees it (colours, spinner, words), never by an attribute alone. Also the distance between a button and its sentence.
-import type { Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { expect } from "vitest";
 
 export type Obj = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -29,20 +29,20 @@ const SEEN = `const seen = e => e.checkVisibility({ checkOpacity: true, checkVis
     while (walk.nextNode()) { const n = walk.currentNode, e = n.parentElement;
       if (n.data.trim() && !/^(SCRIPT|STYLE|TEMPLATE|OPTION|NOSCRIPT|TEXTAREA)$/.test(e.tagName) && seen(e) && e.getBoundingClientRect().width > 1) out.push(n); }
     return out; };`;
-/** At rest a button may look different under the mouse or with the focus: those looks are read first and are no sign. */
-const WATCH = (label: string, hover: boolean) => `(async () => { ${SEEN}
+/** At rest a button may look different under the mouse, under the finger (a phone keeps that look after the tap) or with the
+ *  focus: those looks are read first, without a fade between them, and are no sign. */
+const SETUP = (label: string) => `(() => { ${SEEN}
   const button = [...document.querySelectorAll("button,a,[role=button]")].find(e => seen(e) && e.textContent.trim() === ${JSON.stringify(label)});
   if (!button) throw Error("SET-UP: no button " + ${JSON.stringify(label)});
+  button.setAttribute("data-t455", "");
+  document.head.append(Object.assign(document.createElement("style"), { textContent: ["", "::before", "::after"].flatMap(p => ["[data-t455]" + p, "[data-t455] *" + p]).join() + "{transition:none!important}" }));
   const look = () => !button.isConnected || !seen(button) ? "gone" : JSON.stringify([button.textContent.trim(), ...[button, ...button.querySelectorAll("*")].flatMap(e =>
     [null, "::before", "::after"].map(p => { const c = getComputedStyle(e, p); if (p && (c.content === "none" || c.content === "normal")) return 0;
       return [c.display, c.visibility, c.opacity, c.color, c.backgroundColor, c.backgroundImage, c.borderColor, c.animationName, ...(p ? [c.content, c.width, c.height] : [])].join(); }))]);
-  const wait = ms => new Promise(r => setTimeout(r, ms)), W = window.__t455 = { button, log: [], taps: [], rests: [look()], base: nodes().map(n => n.data.trim()) };
-  const before = document.activeElement;
-  button.focus({ preventScroll: true }); await wait(300); W.rests.push(look());
-  ${hover ? `await window.t455Hover(...(r => [r.x + r.width / 2, r.y + r.height / 2])(button.getBoundingClientRect())); await wait(400); W.rests.push(look());
-  button.blur(); await wait(300); W.rests.push(look()); await window.t455Hover(2, 2);` : "button.blur();"}
-  if (before && before !== document.body) before.focus({ preventScroll: true });
-  await wait(300); W.rests.push(look());
+  window.__t455 = { button, look, nodes, log: [], taps: [], rests: [], base: nodes().map(n => n.data.trim()) };
+})()`;
+const STATES = [[], ["hover"], ["hover", "active"], ["active"]].flatMap(one => [one, [...one, "focus"], [...one, "focus", "focus-visible"]]);
+const WATCH = `(() => { const W = window.__t455, { button, look, nodes } = W;
   addEventListener("click", e => { if (e.isTrusted && button.contains(e.target)) W.taps.push(Date.now()); }, true);
   let was = "";
   const frame = () => { requestAnimationFrame(frame);
@@ -56,11 +56,22 @@ export interface Seen { log: Frame[]; taps: number[]; base: string[] }
 export class Eye {
   constructor(readonly page: Page, readonly phone: boolean) {}
   static async on(page: Page, label: string, phone: boolean) {
-    if (!phone) await page.exposeFunction("t455Hover", (x: number, y: number) => page.mouse.move(x, y));
-    await page.evaluate(WATCH(label, !phone));
+    await page.evaluate(SETUP(label));
+    const tools = await page.context().newCDPSession(page);
+    await tools.send("DOM.enable"); await tools.send("CSS.enable");
+    const { root } = await tools.send("DOM.getDocument", { depth: 0 });
+    const { nodeId } = await tools.send("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-t455]" });
+    for (const forcedPseudoClasses of STATES) {
+      await tools.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses });
+      await page.evaluate("void window.__t455.rests.push(window.__t455.look())");
+    }
+    await tools.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+    await tools.detach();
+    await page.evaluate(WATCH);
     return new Eye(page, phone);
   }
   read = async () => JSON.parse(await this.page.evaluate("(({log,taps,base})=>JSON.stringify({log,taps,base}))(window.__t455)") as string) as Seen;
+  look = () => this.page.evaluate("window.__t455.look()") as Promise<string>;
   /** A finger or the mouse on the place where the button is, whatever it says or shows by now. */
   async press() {
     const at = await this.page.evaluate(`(b => { const y = b.getBoundingClientRect(); if (y.top < 0 || y.bottom > innerHeight) b.scrollIntoView({ block: "center", behavior: "instant" });
@@ -109,3 +120,21 @@ export const space = (page: Page, sentences: string[], long?: string) => page.ev
   all[0].data = was;
   return { gap: Math.round(gap * 10) / 10, cut, lines, neighbours: next };
 })()`) as Promise<{ gap: number; cut: string[]; lines: number; neighbours: number[] } | null>;
+
+/** The page at rest: no finger, mouse or cursor on it. */
+export async function settled(page: Page, phone: boolean) {
+  await page.evaluate("document.activeElement?.blur?.()");
+  if (phone) await page.touchscreen.tap(3, 840); else await page.mouse.move(2, 2);
+  await sleep(700);
+  return page.screenshot({ animations: "disabled", caret: "hide" });
+}
+/** How many pixels of two pictures a person could tell apart. */
+export async function pixels(browser: Browser, a: Buffer, b: Buffer) {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(`(async () => { const read = async s => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode();
+      const c = Object.assign(document.createElement("canvas"), { width: i.width, height: i.height }).getContext("2d"); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height); };
+      const a = await read("${a.toString("base64")}"), b = await read("${b.toString("base64")}"); if (a.width !== b.width || a.height !== b.height) return -1;
+      let n = 0; for (let i = 0; i < a.data.length; i += 4) if ([0, 1, 2].some(k => Math.abs(a.data[i + k] - b.data[i + k]) > 16)) n++; return n; })()`) as number;
+  } finally { await page.close(); }
+}
