@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { dot, enter, go, inWorld, openFolds, press, reads, scan, until, type World } from "./helpers/dyn-t127-page";
 import { SETTINGS, control, use, type Setting } from "./helpers/dyn-t355-2";
 import { lines, pressSave } from "./helpers/dyn-t355-3";
+import { newStage } from "./helpers/dyn-t156-title";
+import { addCardPart, sampleFrame } from "./helpers/dyn-t427-frame";
 const T = { timeout: 120_000 }, FRAME = /\/(frame|progress)(\?.*)?$/, CHANGED = /changed in another tab/;
 type Place = "Images" | "Free text";
 const KEY = { Images: "images", "Free text": "free_text" } as const;
@@ -87,10 +89,30 @@ for (const [i,width] of [390,1280].entries()) {
       await use(w,await control(w,SETTINGS.content),"500");await pressSave(w);
       verify("Content width 500",[out,JSON.stringify(w.row().theme?.looks??{}).includes("500"),w.row().frame?.section_slot?.max_width_px],[[],true,undefined]);
     }));
-    it("T427.2-24 order:196 theme precedence "+width,T,()=>inWorld(width,{},async w=>{
-      await control(w,SETTINGS.content);
-      const words=await js(w.page,'T127.place().innerText');
-      if(!/theme.{0,40}(width|overrid|wins|first|priority|instead)|width.{0,40}theme/i.test(words.replace(/\n/g," "))) throw Error("Open Content width → "+words.replace(/\s+/g," ").slice(0,220)+", expected when theme width wins");
+    for(const themed of [true,false])it("T427.2-24 order:196 "+(themed?"theme precedence ":"no theme width ")+width,T,()=>inWorld(width,{},async w=>{
+      await send(w,f=>{ f.section_slot={...f.section_slot,max_width_px:640}; });
+      const theme={...w.row().theme,looks:themed?{column:{"size.width@desktop":"520px"}}:{}};
+      w.kit.database.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify(theme),w.funnel);
+      await enter(w);
+      await control(w,SETTINGS.content);await js(w.page,"T127.place()");
+      const box=w.page.locator('[data-t127=place] [data-frame-key="section_slot.max_width_px"]:visible');
+      const words=await box.evaluate(e=>e.closest(".form-group").innerText.replace(/\s+/g," ").trim());
+      const note=/theme.{0,40}(width|overrid|wins|first|priority|instead|520)|width.{0,40}theme/i.test(words);
+      verify("Content width, "+words,note,themed);
+    }));
+    for(const live of [true,false])it("T427.2-17 P07:R8-028 "+(live?"live Add Card, cancel and agree ":"non-live Add Card without confirmation ")+width,T,async()=>{
+      const stage=await newStage();
+      try{await addCardPart(stage,width,live);}finally{await stage.close();}
+    });
+    it("T427.2-17 P07:R8-028 non-live Remove without confirmation "+width,T,()=>inWorld(width,{},async w=>{
+      w.kit.database.prepare("UPDATE leadgen_site_quotes SET enabled = 0 WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?)").run(w.quote);
+      await send(w,f=>{ f.section_slot={...f.section_slot,card:"card"}; });
+      await enter(w);
+      const card=await find(w,["Layout Background","Settings Page frame / Background"],/card/i,/choice|list/,/^Template$/);
+      const n=w.asked.length;
+      await pick(w,card,/^None$/);
+      if(!await isOpen(w))await pressSave(w);
+      verify("Remove without consent",[await isOpen(w),w.asked.slice(n),stored(w)["section_slot.card"]],[false,[],'"bare"']);
     }));
     it("T427.2-17 P07:R8-028 live Remove, cancel and agree "+width,T,()=>inWorld(width,{},async w=>{
       const built=()=>w.kit.database.prepare("SELECT name,frame_json,is_default FROM leadgen_frame_templates ORDER BY id").all();
@@ -222,7 +244,6 @@ for(const [i,width] of [390,1280].entries()){
   });
 }
 
-import { sampleFrame } from "./helpers/dyn-t427-frame";
 for(const [i,width] of [390,1280].entries()) describe("piece "+(17+i),()=>{
   let sample;
   const read=()=>sample??=sampleFrame(width);

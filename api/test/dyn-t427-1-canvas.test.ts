@@ -1,7 +1,7 @@
 // @ts-nocheck -- T156 and T334 stages, T200 design regions.
 import { describe,it,afterAll } from "vitest";
-import { newStage,inlet,openSection } from "./helpers/dyn-t156-title";
-import { editSection } from "./helpers/t39-stage";
+import { newStage,heading,panel as sectionPanel,TITLE } from "./helpers/dyn-t156-title";
+import { canvasDress,canvasReady,frameScreens,sectionUrl,regionLook,localStyle,screenStore } from "./helpers/dyn-t427-frame";
 import { setup,edit } from "./helpers/dyn-t334-page";
 import { settle } from "./helpers/dyn-t229-pieces";
 import { saveSection } from "./helpers/dyn-look-section-save";
@@ -16,7 +16,7 @@ const list: Region = { root: rail, content: "[data-outline-words]", tabs: ["Laye
 const desk: Region = { root: canvas, content: frame };
 const T={timeout:120000};
 const assertSame=(action,got,want)=>{
- if(JSON.stringify(got)!==JSON.stringify(want))throw Error(action+" → "+JSON.stringify(got).slice(0,500)+", expected "+JSON.stringify(want).slice(0,500));
+ if(JSON.stringify(got)!==JSON.stringify(want))throw Error(action+" → "+JSON.stringify(got)+", expected "+JSON.stringify(want));
 };
 async function design(p){
  const issues=[];
@@ -25,33 +25,37 @@ async function design(p){
  }
  return issues.map(x=>x.rule+" "+x.says);
 }
-async function readCanvas(p){
- await settle(p);
- return p.frameLocator(frame).locator("body").evaluate(b=>{
-   const read=s=>[...b.querySelectorAll(s)].filter(e=>e.getBoundingClientRect().width).map(e=>{
-     const r=e.getBoundingClientRect(),css=getComputedStyle(e);
-     return [Math.round(r.width),Math.round(r.x),css.backgroundColor,css.color,css.borderRadius];
-   });
-   return ["[data-frame-region]","[data-lg-back]",".lg-question-card",".lg-frame-slot","[data-question-id]"].map(read);
- });
+async function alone(run){
+ const stage=await newStage();
+ try{await run(stage);}finally{await stage.close();}
 }
 for(const [i,width] of [390,1280].entries())describe("piece "+(13+i),()=>{
- let stage,room;
- afterAll(async()=>{await stage?.close();await room?.close();},60000);
- it("T427.1-1 S0:CANVAS-OTHER-DRESS-AFTER-SAVE "+width,T,async()=>{
-   stage=await newStage();const stored=await inlet(stage);
-   const {page,title}=await openSection(stage,width,"stored",stored);
-   await title.fill("Along the lake");await title.press("Tab");
-   await page.frameLocator(frame).getByText("Along the lake",{exact:true}).first().waitFor();
-   const before=await readCanvas(page);
-   if(!before[0].length)throw Error("Open by quote_id → no frame regions before Save, expected framed canvas");
-   await saveSection(page);
-   const after=await readCanvas(page);
-   await page.reload();await page.frameLocator(frame).getByText("Along the lake",{exact:true}).first().waitFor();
-   if(width===1280&&await page.locator('[data-canvas-switch="desktop"]').getAttribute("aria-pressed")!=="true")await page.locator('[data-canvas-switch="desktop"]').click();
-   const again=await readCanvas(page);
-   assertSame("Save by quote_id",after,before);assertSame("Reload",again,before);
- });
+ let room;
+ afterAll(async()=>{await room?.close();},60000);
+ for(const chosen of [true,false])it("T427.1-1 S0:CANVAS-OTHER-DRESS-AFTER-SAVE "+(chosen?"funnel chosen ":"quote_id only ")+width,T,()=>alone(async stage=>{
+   const {id,f}=await frameScreens(stage,true),p=await stage.open(width,width===390?844:900);
+   await p.goto(sectionUrl(id,f,chosen));await canvasReady(p,width);
+   const title=p.locator(heading);
+   if(!await title.isVisible())await p.locator(section).first().click();
+   if(!await title.isVisible())await p.locator(sectionPanel+' [data-insp-tab-btn="Content"]').click();
+   await title.fill(TITLE);await title.press("Tab");
+   const read=async()=>{
+     await p.frameLocator(frame).getByText(TITLE,{exact:true}).first().waitFor();
+     await canvasReady(p,width);
+     return canvasDress(p);
+   };
+   const before=await read();
+   await Promise.all([p.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/sections/"+id+"/usage")),saveSection(p)]);
+   const after=await read();
+   await p.reload();const again=await read();
+   if(!again.address.length||!again.card.length)throw Error("Reload, expected Address and a card → "+JSON.stringify(again));
+   assertSame("Save and reload",after,again);
+   if(chosen||before.slot.length||before.head.length||before.progress.length){
+     const missing=Object.keys(before).filter(key=>!before[key].length);
+     if(missing.length)throw Error("Before Save, missing "+missing.join(", ")+" → "+JSON.stringify(before));
+     assertSame("Before Save and after Save",after,before);
+   }
+ }));
  it("T427.1-2 S0:PREVIEW-STICKY-AS-TIMER "+width,T,async()=>{
    room=await newStage();const r=await setup(room,"part-sticky",width);
    for(const name of ["first","second"]){
@@ -75,45 +79,52 @@ for(const [i,width] of [390,1280].entries())describe("piece "+(13+i),()=>{
  });
 });
 for(const [i,width] of [390,1280].entries())describe("piece "+(15+i),()=>{
- let stage,ready;
- afterAll(async()=>{await stage?.close();},60000);
- const open=()=>ready??=(async()=>{
-   stage=await newStage();
-   const next={type:"ContinueButton",question_id:"next",props:{label:"Continue"}};
-   const id=await stage.section("Welcome",[{type:"QuestionHeadline",question_id:"heading",bind:"section_headline"},next]);
-   const second=await stage.section("Details",[next]),f=await stage.funnel("Frame",id,[second]);
-   await stage.send("PUT","/funnels/"+f.funnel+"/frame",{frame_config_json:{version:1,template:"centered",progress:{style:"bar"},footer:{enabled:true,blocks:[{type:"about",text:"Footer words"}]}}});
-   const page=await stage.open(width,width===390?844:900);
-   await page.goto(editSection(id,f.id));
-   await page.locator("[data-outline-current-section]").first().waitFor();
-   if(width===1280)await page.locator('[data-canvas-switch="desktop"]').click();
-   await page.frameLocator(frame).getByText("Continue",{exact:true}).first().waitFor();
-   await settle(page);return page;
- })();
- it("T427.2-22 P06:ST-049 canvas design "+width,T,async()=>{
-   const p=await open();assertSame("Open canvas",await design(p),[]);
- });
- for(const name of ["header","progress","footer"])it("T427.2-22 P06:ST-049 Different here "+name+" "+width,T,async()=>{
-   const p=await open();
-   const region=p.frameLocator(frame).locator(name==="header"?'[data-frame-region="header"],[data-frame-region="logo"]':'[data-frame-region="'+name+'"]').first();
-   await region.click();
-   const panel=p.locator('[data-frame-panel][data-frame-element="'+name+'"]');
-   await panel.waitFor();
-   await panel.locator('[data-frame-tab="Style"]').click();
-   const controls=panel.locator('[data-frame-here] :is(select,input,button,[role=radio]):visible:not([data-frame-screen])');
-   if(!await controls.count()) throw Error("Pick "+name+" Style → "+(await panel.innerText()).replace(/\s+/g," ")+", expected an editable local look");
- });
- it("T427.2-15 order:190 frame migration "+width,T,async()=>{
-   const p=await open();
-   const legacy=await stage.section("Legacy",[{type:"ProgressBar",question_id:"oldprogress",props:{mode:"percent"}},{type:"ContinueButton",question_id:"go",props:{label:"Continue"}}]);
-   const f=await stage.funnel("Old",legacy,[await stage.section("End",[{type:"ContinueButton",question_id:"end",props:{label:"Continue"}}])]);
-   await p.goto(editSection(legacy,f.id));await p.locator("[data-outline-current-section]").first().waitFor();await settle(p);
+ const open=async stage=>{
+   const screens=await frameScreens(stage,false),p=await stage.open(width,width===390?844:900);
+   await p.goto(sectionUrl(screens.id,screens.f));await canvasReady(p,width);
+   return {p,...screens};
+ };
+ it("T427.2-22 P06:ST-049 canvas design "+width,T,()=>alone(async stage=>{
+   const {p}=await open(stage);assertSame("Open canvas",await design(p),[]);
+ }));
+ for(const name of ["header","progress","footer"])it("T427.2-22 P06:ST-049 Different here "+name+" "+width,T,()=>alone(async stage=>{
+   const {p,id,second,f}=await open(stage);
+   const other=await stage.open(width,width===390?844:900);
+   await other.goto(sectionUrl(second,f));await canvasReady(other,width);
+   const before=await regionLook(p,name),neighbour=await regionLook(other,name);
+   if(!before.length||!neighbour.length)throw Error(name+" absent before edit → "+JSON.stringify({before,neighbour}));
+   const otherChoice=await (await localStyle(other,name)).read();
+   const saved=()=>screenStore(stage,id,f.id),original=saved();
+   const here=await localStyle(p,name),initial=await here.read();
+   await here.change();await canvasReady(p,width);
+   const picked=await here.read(),draft=await regionLook(p,name);
+   if(JSON.stringify(picked)===JSON.stringify(initial))throw Error(name+" unchanged in Style → "+JSON.stringify(picked));
+   await saveSection(p);
+   if(saved()===original)throw Error(name+" not stored after Save → "+JSON.stringify(picked));
+   await p.reload();await canvasReady(p,width);
+   const drawn=await regionLook(p,name);
+   await other.reload();await canvasReady(other,width);
+   assertSame(name+" on Details after reload",await regionLook(other,name),neighbour);
+   assertSame(name+" choice on Details after reload",await (await localStyle(other,name)).read(),otherChoice);
+   if(!drawn.length||JSON.stringify(drawn)===JSON.stringify(before))throw Error(name+" look not drawn on Welcome → "+JSON.stringify({picked,before,drawn}));
+   assertSame(name+" on Welcome after reload",drawn,draft);
+   const reopened=await localStyle(p,name);
+   assertSame(name+" saved choice",await reopened.read(),picked);
+ }));
+ it("T427.2-15 order:190 frame migration "+width,T,()=>alone(async stage=>{
+   const p=await stage.open(width,width===390?844:900);
+   const legacy=await stage.section("Legacy",[{type:"ProgressBar",question_id:"oldprogress",props:{mode:"percent",percent:40}},{type:"ContinueButton",question_id:"go",props:{label:"Continue"}}]);
+   const start=await stage.section("Start",[{type:"ContinueButton",question_id:"start",props:{label:"Continue"}}]);
+   const f=await stage.funnel("Old",start,[legacy]);
+   await p.goto(sectionUrl(legacy,f));await canvasReady(p,width);
    const inside=p.frameLocator(frame);
+   await inside.locator('[data-question-id="oldprogress"]').first().waitFor();
    const count=await inside.locator("[data-frame-badge]:visible").count()+await p.locator(".studio-cell-canvas [data-frame-badge]:visible").count();
    assertSame("Open legacy ProgressBar, overlays",count,0);
    const row=p.locator('[data-outline-qid="oldprogress"] [data-outline-row]').first();
    if(!await row.isVisible())await p.getByRole("button",{name:"Layers",exact:true}).first().click();
    await row.click();
-   assertSame("Select legacy ProgressBar, migration action",await p.getByText("Move to funnel layout",{exact:true}).filter({visible:true}).count(),1);
- });
+   await settle(p);
+   assertSame("Select legacy ProgressBar, migration action",await p.locator('[data-frame-move="oldprogress"]:visible').count(),1);
+ }));
 });
