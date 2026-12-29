@@ -731,13 +731,6 @@ ${choiceBarScript}    function shape(group) {
       entry.querySelectorAll('[data-l2=sets-value][placeholder="plan key"]').forEach(function (field) {
         field.placeholder = 'Plan name';
       });
-      if (entry.dataset.inspEntry === 'part-answers-table') {
-        entry.querySelectorAll('.form-help,[role=status]').forEach(function (line) {
-          if (!line.textContent.includes('Undo')) return;
-          var end = line.lastChild;
-          if (end && end.nodeType === 3 && /[-–—] *$/.test(end.data)) end.data = end.data.replace(/ *[-–—] *$/, '');
-        });
-      }
       var help = entry.querySelector('[data-l2=sets-body]>.form-help');
       if (help && help.textContent.includes('plan key')) help.textContent = 'Leave blank to keep existing values.';
 

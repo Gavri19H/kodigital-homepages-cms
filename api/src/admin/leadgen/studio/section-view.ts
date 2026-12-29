@@ -299,7 +299,10 @@ ${studioPanel} th[data-message-label]+td>textarea{
  padding:6px 8px}
 ${studioPanel} [data-insp-widget-slot="r6-p14-2"]>output{display:block;flex:0 0 100%;white-space:nowrap;font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
 ${studioPanel} .lg-choice-list{gap:var(--item-gap);margin-bottom:0}
-${studioPanel} :is([data-inspector-choices],[data-other-values],[data-l2=after-popup-answers]){overflow-y:auto;overscroll-behavior:contain}
+${studioPanel} :is([data-inspector-choices],[data-other-values],[data-l2=after-popup-answers],[data-l2=sets-rows],[data-m07-rows],[data-l2=after-messages]){overflow-y:auto;overscroll-behavior:contain}
+/* Six switch rows even when the pop-up fields were hidden during measurement. */
+${studioPanel} [data-l2=after-popup-answers]{max-height:calc(6 * (11.5px * 1.45 + 7px))}
+${studioPanel} :is([data-l2=sets-rows],[data-m07-rows],[data-l2=after-messages]){max-height:50vh}
 ${studioPanel} :is(.lg-choice-row,[data-l2=after-popup-answers]>label){flex-shrink:0}
 ${studioPanel} .lg-choice-row{padding-bottom:6px;row-gap:4px;border-bottom:1px solid #EEF1F6}
 /* In the short list keep the answer, emoji and More on one line.

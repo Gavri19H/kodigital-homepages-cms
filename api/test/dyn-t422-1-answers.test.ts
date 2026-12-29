@@ -48,6 +48,22 @@ async function add(r:Panel,out:Issues) {
     return [list.children.length,row.ownerDocument.activeElement===row.querySelector('[data-choice-field=label]'),
       k.top>=b.top-1 && k.bottom<=b.bottom+1];
   });
+  const clipped=await answers.last().evaluate((row:any)=>{
+    const win=row.ownerDocument.defaultView;
+    const buttons=Array.from(row.querySelectorAll("button"),(b:any)=>b).filter(b=>b.getClientRects().length);
+    if(!buttons.length) return ["missing buttons"];
+    return [row,...buttons].filter(el=>{
+      const b=el.getBoundingClientRect();
+      if(b.top< -1||b.bottom>win.innerHeight+1) return true;
+      for(let a=el.parentElement;a;a=a.parentElement) {
+        if(win.getComputedStyle(a).overflowY==="visible") continue;
+        const top=a.getBoundingClientRect().top+a.clientTop;
+        if(b.top<top-1||b.bottom>top+a.clientHeight+1) return true;
+      }
+      return false;
+    }).map(el=>el.outerHTML.slice(0,90));
+  });
+  check(out,"Check new answer and all its buttons",clipped,"inside list and panel",!clipped.length);
   check(out,"Add choice at end",seen,"41st row visible with cursor",seen.join()==="41,true,true");
 }
 async function provider(r:Panel){
@@ -115,6 +131,7 @@ async function tables(r:Panel,out:Issues) {
   await record(out,"Open Answer message",async()=>{
     await unfold(r.p,r.id("action/message-after-an-answer/message-per-answer"));
     await table(r.p,r.field("action/message-after-an-answer/message-per-answer"),out,"Answer message");
+    await compact(r.field("action/message-after-an-answer/message-per-answer").locator("[data-m07-rows]:visible"),out,"Answer message");
     await design(r.p,"messages",out);
   });
   await record(out,"Press Provider values",async()=>{
@@ -128,6 +145,26 @@ async function tables(r:Panel,out:Issues) {
     await r.open();
   });
 }
+async function compact(list:Locator,out:Issues,name:string) {
+  const seen=await list.evaluate((el:any)=>{
+    const win=el.ownerDocument.defaultView, top=el.getBoundingClientRect().top+el.clientTop;
+    const old=el.scrollTop;
+    el.scrollTop=el.scrollHeight;
+    const last=el.lastElementChild.getBoundingClientRect();
+    const reached=last.top>=top-1 && last.bottom<=top+el.clientHeight+1;
+    el.scrollTop=old;
+    return [el.children.length,el.scrollHeight>el.clientHeight,el.clientHeight<=win.innerHeight*.6,reached];
+  });
+  check(out,"Scroll "+name+" to last",seen,"40 answers in a short panel with last reachable",seen.join()==="40,true,true,true");
+}
+async function undo(r:Panel,out:Issues) {
+  await r.p.frameLocator("#lg-studio-canvas-frame").locator('[data-lg-choice="year_3"]').first().click();
+  await r.p.locator('[data-toolbar-cluster="choice"] [data-choice-act="delete"]').click();
+  const toast=r.p.locator("[data-studio-undo-toast]");
+  const words=await toast.evaluate((el:any)=>[el.firstChild.textContent.trim(),el.querySelector("button").innerText]);
+  check(out,"Delete 1983 on canvas",words,"1983 deleted beside Undo",words.join()==="1983 deleted,Undo");
+  await toast.locator("button").click();
+}
 async function full(r:Panel,out:Issues) {
   await openTable(r);
   const at=visible(r.p,TABLE).first();
@@ -137,10 +174,14 @@ async function full(r:Panel,out:Issues) {
     !/plan key|["“](?:run|walk|19\d\d|20\d\d)["”]|enable\s+[“"]?other|Undo[^\n]*[-–—]\s*$/im.test(words));
   const matching=at.getByText("Matching answers",{exact:true}).filter({visible:true}).first();
   await record(out,"Open Matching answers",async()=>{
+    await at.locator('[data-l2=after-then]:visible').selectOption("popup");
+    await matching.waitFor({state:"visible"});
     if(!await matching.count()) throw Error("expected Matching answers");
     const group=matching.locator("xpath=ancestor::*[count(.//input[@type='checkbox'])>=40][1]");
+    await six(at.locator("[data-l2=after-popup-answers]>label:visible"),out,"Matching answer rows");
     await six(group.locator("input[type=checkbox]:visible"),out,"Matching answers");
   });
+  await record(out,"Scroll When picked, set",()=>compact(at.locator("[data-l2=sets-rows]:visible"),out,"When picked, set"));
   const offer=at.locator('[data-l2=sets-rows] fieldset:visible').first();
   check(out,"Open offer fields",await offer.count(),"stacked offer fields",await offer.count()>0);
   if(await offer.count()) {
@@ -149,7 +190,7 @@ async function full(r:Panel,out:Issues) {
   }
   await design(r.p,"full-answers",out);
 }
-piece(4,"choice",many,[[2,list],[3,gaps],[6,tables],[4,async(r,out)=>{await full(r,out);await r.open();await add(r,out);}]]);
+piece(4,"choice",many,[[2,list],[3,gaps],[6,tables],[4,async(r,out)=>{await full(r,out);await r.open();await add(r,out);await record(out,"Undo deletion",()=>undo(r,out));}]]);
 piece(5,"picture-answers",c=>{delete c.props.other;},[[5,async(r,out)=>{
   const id="content/add-an-other-answer-that-opens-a-longer-list";
   await unfold(r.p,r.id(id));

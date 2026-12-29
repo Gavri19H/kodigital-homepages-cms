@@ -10055,7 +10055,7 @@ ${inspector ? `  function renderBindBanner() {
     el.setAttribute('data-studio-undo-toast', '');
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'polite');
-    el.appendChild(document.createTextNode(label + ' deleted \\u2014 '));
+    el.appendChild(document.createTextNode(label + ' deleted${inspector ? "" : " \\u2014 "}'));
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.appendChild(document.createTextNode('Undo'));
@@ -20957,7 +20957,7 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
       var label = c && c.lastElementChild && c.lastElementChild.querySelector('[data-choice-field="label"]');
       if (label) {
         label.focus({ preventScroll: true });
-        label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        c.lastElementChild.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }` : ""}
     });
   }
