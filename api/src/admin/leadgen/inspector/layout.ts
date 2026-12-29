@@ -1,3 +1,5 @@
+import { VALUE_NAME_SCRIPT } from "../dynamic/value-names";
+
 // WI-37: how the inspector's rows sit, as the approved prototype draws them (studio-prototype.html, .segA): a choice of one
 // is a joined row of buttons where its words fit on one row, otherwise a list in Studio; a unit stands beside its number; a row or a
 // group with nothing in it is not shown, and the count-up numbers are there only while their switch is on.
@@ -117,6 +119,9 @@ ${goneScript}${choiceBarScript}    function tidy() { form.querySelectorAll('${of
   }`;
 
 export const inspectorLayoutStyles = `
+[data-builder-studio] [data-field-name]:not(:has(+ :is(input,select,textarea))),
+[data-builder-studio] [data-field-name]:has(+ :is([hidden],[style*="display: none"])):not(:has(+ select + [data-choice-bar])) { display:none!important; }
+
 [data-insp-root] .studio-map-part { display: flex; gap: 4px; margin: 8px 0 4px; white-space: nowrap; text-transform: none; letter-spacing: normal; font-size: 11.5px; font-weight: 600; color: var(--a-ink); }
 [data-insp-root] .studio-map-part > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--a-muted); }
 [data-insp-root] :is([data-insp-empty]:not(:has(input, select, textarea, button, dialog, [role="dialog"])), [data-insp-off]) { display: none !important; }
@@ -223,8 +228,206 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       } else if (!tile && own) own.remove();
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
-    var listNames = {
+${VALUE_NAME_SCRIPT}    var listNames = {
+      'Add a part inside': 'Add inner part',
+      'End of this year': 'Year end',
+      'kg shown in lbs': 'kg to lbs', 'lbs shown in kg': 'lbs to kg',
+      'cm shown in inches': 'cm to inches', 'cm shown in ft + in': 'cm to ft/in',
+      "In the visitor's unit": "Visitor’s unit", 'A, B and C': 'A, B & C',
+      'Add picture for an answer': 'Add answer picture',
+      '+ Add logo (Upload · Library)': '+ Add logo',
+      'Paste question / answer pairs': 'Paste Q&A pairs',
+      'Same as bar colour': 'Match bar colour',
+      'A and B and C': 'And between items',
+      'Country name (IL → Israel)': 'Country name',
+      '— only when marked Required —': 'Follow Required setting',
+      'Email is already a customer': 'Existing customer email',
+      'Coupon id (payment provider)': 'Provider coupon ID',
+      'First or returning purchase': 'Purchase kind',
+      'Bought an add-on on this visit': 'Add-on bought',
+      'Final predicted value after add-ons': 'Final predicted value',
+      'Measurement ID of this site': 'Measurement ID',
+      'All ad details (first and latest)': 'All ad details',
+      'Device (mobile or desktop)': 'Device type',
+      'Seconds on this screen': 'Seconds here', 'Seconds in the funnel': 'Funnel seconds',
+      'Label set by an answer': 'Answer label',
+      'Position in ranked list': 'Rank', 'Items shown in ranked list': 'Ranked items shown',
+      'Plan length in days': 'Plan days',
+      'First letter of a value': 'Value’s first letter',
+      '+ Open a pop-up when it ends': '+ Pop-up at end',
+      '+ Value for another offer': '+ Another offer value',
+      'From a button, linked words or a revealed scratch card': 'Button, link, scratch',
+
+      'Send a fixed value': 'Fixed value', 'Send a calculated date': 'Calculated date', 'Send mixed types of values': 'Mixed values',
+      'No funnel uses this pop-up yet': 'No linked funnel',
+      'Show a message, then move on': 'Message, then on',
+      'Show a message and stay': 'Message and stay',
+      'Came back from payment without paying': 'Came back unpaid',
+      'Blend start and end': 'Blend endpoints',
       'One of several options': 'One of several',
+      'Round, picture rises above': 'Raised circle',
+      'Round photo rising above': 'Raised circle',
+      'Same as the band': 'Match band',
+      'Soft box in a theme colour': 'Soft box',
+      'Soft pill in a theme colour': 'Soft pill',
+      'Apply a saved look': 'Apply look',
+      'A colour per bar': 'Individual bar colours',
+      'A glow keeps travelling round the loop': 'Looping glow',
+      'A number of weeks': 'Weeks',
+      'A range (from – to)': 'Date range',
+      'Add the matching new part': 'Add matching part',
+      'After the last point': 'After last point',
+      'All at the end': 'All at end',
+      'Appear with the words': 'With words',
+      'Appears at the value': 'At value',
+      'Apply a price list': 'Apply prices',
+      'As soon as the answer is valid': 'On valid answer',
+      'At the bottom of the screen': 'Screen bottom',
+      'Back to the funnel default': 'Use funnel default',
+      'Band above the card': 'Band above card',
+      'Big digits, small cents': 'Small cents',
+      'Bottom of the screen': 'Screen bottom',
+      'Bubble over the handle': 'Above handle',
+      'By tap order of an answer': 'By tap order',
+      'By the tap order of an answer': 'By tap order',
+      'Calendar on the page': 'Inline calendar',
+      'Card over dimmed page': 'Dim behind card',
+      'Circle on the left': 'Circle left',
+      'Close and carry on': 'Close and continue',
+      'Count down from the old price': 'Count down',
+      'Count one after another': 'Count in sequence',
+      'Crop and focus point': 'Crop and focus',
+      'Day · Month · Year boxes': 'Day · Month · Year',
+      'Delete (asks first on live screens)': 'Delete',
+      'Draw between the words': 'Between words',
+      'Drop a set here': 'Drop set here',
+      'Edit on the offer ›': 'Edit offer ›',
+      'End of the row': 'Row end',
+      'Fades into the page': 'Fade into page',
+      'Fades up after it': 'Fade up afterwards',
+      'First unit on the left': 'First unit left',
+      'Format of a value…': 'Value format',
+      'From today to a date': 'Today to date',
+      'From where the visitor is': 'Visitor location',
+      'Go to a chosen screen': 'Choose screen',
+      'Go to a screen': 'Go to screen',
+      'Go to the next screen': 'Next screen',
+      'Hidden until their turn': 'Show in sequence',
+      'Label above, value with icon': 'Above with icon',
+      'Label left, answer right': 'Label left',
+      'Label on the photo': 'On photo',
+      'Label under the photo': 'Below photo',
+      'Leaving the page (desktop)': 'Leaving on desktop',
+      'Letters and spaces only': 'Letters and spaces',
+      'Light up last, one by one': 'Light up last',
+      'Light up with the rest': 'Light up together',
+      'List with tick boxes': 'Checkbox list',
+      'Loop until the screen ends': 'Loop throughout',
+      'Months between the dates': 'Months between dates',
+      'Move a box out': 'Move box out',
+      'Move on after a delay': 'Wait then continue',
+      'Move on at once': 'Continue immediately',
+      'Once per screen visit': 'Once per visit',
+      'One at a time': 'One by one',
+      'One box with calendar': 'Box with calendar',
+      'Only by a button': 'Button only',
+      'Only the visitor’s store': 'Visitor’s store only',
+      'Open on top (today)': 'Open on top',
+      'Over a set time': 'Fixed duration',
+      'Photo with label bar': 'Photo and bar',
+      'Pick a theme colour': 'Choose theme colour',
+      'Picks it and opens the checkout': 'Choose and pay',
+      'Picture on the right': 'Picture right',
+      'Pop in as the line reaches them': 'As line arrives',
+      'Pops in after the line': 'After line',
+      'Pops in when the marker stops': 'When marker stops',
+      'Put it in a card': 'Add to card',
+      'Rise from the bottom': 'Rise from below',
+      'Same as the others': 'Match others',
+      'Same as the part': 'Match part',
+      'Scroll slowly in a loop': 'Slow loop',
+      'Second unit on the left': 'Second unit left',
+      'Sheet on phones, card on desktop': 'Sheet / desktop card',
+      'Side by side (stacks on phones)': 'Stack on phones',
+      'Slides from the lowest end to the value': 'Slide from minimum',
+      'Slides once to show it moves': 'Slide once',
+      'Slows at the end': 'Slow finish',
+      'Stay on the last slide': 'Keep last slide',
+      'Stay on the screen': 'Stay here',
+      'Stays until the screen changes': 'Until screen changes',
+      'Stops and starts like real loading': 'Start and stop',
+      'Take it out of the card': 'Leave card',
+      'The first picture inside': 'First picture',
+      'The visitor scrolls to the end': 'Scrolled to end',
+      'Three side by side': 'Three across',
+      'Tick in one by one': 'Tick in sequence',
+      'Tick replaces the number': 'Tick replaces number',
+      'Top of the screen': 'Screen top',
+      'Two side by side': 'Two across',
+      'Underlined, in brand colour': 'Brand underline',
+      'Use this look for every part of this kind': 'Set as default',
+      'When scrolled into view': 'When in view',
+      'When the part above finishes': 'After previous part',
+      'Wiggles until first touch': 'Wiggle until touched',
+      'With a line under': 'Underlined',
+      'With the section timing': 'Use section timing',
+      'Words at start and end': 'Start and end',
+      '▶ Replay on the sample': 'Replay sample',
+      'After time on the screen': 'After delay',
+      'When the visitor tries to leave': 'On exit',
+      'When a timer ends': 'When timer ends',
+      'When a rule is true': 'When rule matches',
+      'When a part reaches N %': 'At part percentage',
+      'Nothing on its screen': 'Nothing',
+      'Nothing: the timer that opened it has ended': 'Timer already ended',
+      'Seconds on the screen': 'Seconds here',
+      'Could not load timers': 'Timers unavailable',
+      'Saved with the section': 'Saved with section',
+      'Screen to go to': 'Destination screen',
+      'Could not load screens': 'Screens unavailable',
+      'Funnel default (Part and motion defaults › Short messages)': 'Funnel default',
+      'Saved screen (not in this funnel)': 'Other funnel’s screen',
+      'Close, keep today’s prices': 'Close, keep prices',
+      'Apply price, next pop-up': 'Price then pop-up',
+      'Apply price, go to:': 'Price then screen',
+      'Set by the auction': 'Auction decides',
+      'The offer just paid': 'Paid offer',
+      'Payment methods from the offer': 'Offer payment methods',
+      'Feature unlock (one payment)': 'One-time unlock',
+      'App account (Funnel connections)': 'App account',
+      'Go on without sending an email': 'Skip email',
+      'Send a set-password email and go on': 'Send password link',
+      'Same offer the visitor just paid with': 'Same paid offer',
+      'Could not load add-ons': 'Add-ons unavailable',
+      'No add-ons in this offer': 'No add-ons',
+      'No screens in this funnel': 'No screens',
+      'Scroll to a part on this screen': 'Scroll to part',
+      'Scroll to a part': 'Scroll to part',
+      'Choose a price list': 'Choose price list',
+      'Choose an offer or auction': 'Offer or auction',
+      'Order: as listed above': 'As listed',
+      'Weeks (Week 1 to N, one per point)': 'Week numbers',
+      'Waiting for a timer': 'Choose timer',
+      'When the screen shows': 'On screen entry',
+      'After the part before it': 'After previous part',
+      'Pick a saved look…': 'Pick saved look',
+      'Name of this look': 'Look name',
+      'Saved look to apply': 'Saved look',
+      'ZIP code (5 digits)': 'Five-digit ZIP',
+      'All funnels using this section': 'All linked funnels',
+      'Box to move out': 'Box to move',
+      'Open in the Auction ›': 'Open auction ›',
+      'The date from the date rule': 'Date rule',
+      'Crop to the box': 'Crop to fit',
+      'Keep the face in frame': 'Keep face visible',
+      'Pick from the library': 'Pick from library',
+      'Choose from the Media library': 'Choose media',
+      'Not on the first screen': 'After first screen',
+      'Place on the picture': 'On picture',
+      'A line joins each item': 'Join with line',
+      'Pull up over the part above': 'Overlap previous part',
+      'The first picture in this container': 'First picture',
+      'Use the time for each bar': 'Per bar',
       'Design default (up to 320 px when unpinned)': 'Design default',
       'Stuck to the bottom after the first part scrolls away': 'Stuck after scrolling',
       'Bottom, after the first part scrolls away': 'Bottom after scrolling',
@@ -238,7 +441,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
       'Ring starts full, only the number counts':'Ring starts full',
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
-      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show', 'One of several options':'One of several',
+      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
       'Custom (drag the edge)': 'Custom', 'Yes (up to 3 in a row)': 'Yes',
       'Keep side by side on phones': 'Keep on phones', 'Keep side by side': 'Side by side',
       'When the answers on this screen are valid': 'Answers are valid', 'When a part finishes': 'A part finishes',
@@ -253,7 +456,19 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       'part-checkout/animation/when-the-total-changes': { 'Count to the new price':'Count' }
     };
     function shortChoice(item, word) {
+      if (item.tagName === 'OPTION') {
+        // The destination belongs to the operator. Only shorten the action around it.
+        if (item.closest('[data-insp-entry=part-exit-offer]') && word.startsWith('Apply price, go to: '))
+          return word.replace('Apply price, go to: ', 'Apply price → ');
+        if (item.closest('[data-insp-entry=part-create-account]') && word.startsWith('Go to: '))
+          return word.endsWith(' (next screen)') && !item.value ? 'Next: ' + word.slice('Go to: '.length, -' (next screen)'.length) : word;
+      }
       if (item.closest('[data-m06-answer],[data-entry-list],[data-studio-user-name]')) return word;
+      if (item.closest('[data-look-key="size.width"],[data-look-key="size.max_width"],[data-insp-control="part-card/style/width"],[data-look-preset="part-card/style/width"]')) {
+        if (word === 'L') return 'Large';
+        if (word === 'M') return 'Medium';
+        if (word === 'S') return 'Small';
+      }
       var row = item.closest('[data-insp-entry=part-checkout] [data-insp-control]');
       var own = row && checkoutNames[row.dataset.inspControl];
       if (own && Object.hasOwn(own, word)) return own[word];
@@ -554,6 +769,7 @@ ${choiceBarScript}    function shape(group) {
       }
     }
     var wordsFor = {
+      '+ New timer in Funnel › Values': 'Logic › Variables',
       'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
       'This section is not in a funnel yet. Add it to a funnel to choose a pop-up.':'Add this section to a funnel first.',
       'This section is not in a funnel yet. Add it to a funnel to choose a screen.':'Add this section to a funnel first.',
@@ -643,6 +859,45 @@ ${choiceBarScript}    function shape(group) {
       });
     }
     var highlightPickerId = 0;
+    var fieldNameIndex = 0;
+    // Some widgets supply only accessible names for the fields of a compound row.
+    // Keep the widget's own nodes, order, ids and edit handlers intact.
+    function labelFields(entry) {
+      var names = {
+        'Exact card height':'Card height', 'Minimum answer height':'Minimum answer height',
+        'Country code':'Country code', 'Typing pattern':'Typing pattern',
+        'First name answer key':'First name key', 'Last name answer key':'Last name key',
+        'How to highlight the selected words':'Highlight style',
+        'Use a value':'Saved value', 'Required when field':'Field',
+        'Required-when operator':'Comparison', 'Required-when value':'Value',
+        'Required-when choice value':'Choice', 'Required-when boolean value':'Value',
+        'Picture link':'Picture link', 'Emoji':'Emoji', 'Title':'Title'
+      };
+      entry.querySelectorAll('input[aria-label],select[aria-label],textarea[aria-label]').forEach(function (field) {
+        var text = field.getAttribute('aria-label');
+        var name = Object.hasOwn(names, text) ? names[text] :
+          field.closest('div[data-insp-list]') && /^(Text|Picture|Title|Tab|Stays|Icon) [0-9]+$/.test(text) ? text : '';
+        if (!name || field.closest('label') || field.closest('[data-studio-colour],[data-look-control=colour]')) return;
+        var label = field.studioFieldName;
+        if (label && label.isConnected) {
+          if (label.textContent !== name) label.textContent = name;
+          return;
+        }
+        if (field.labels?.length || field.hasAttribute('aria-labelledby')) return;
+        var row = field.closest('[data-insp-control]');
+        var caption = row && row.querySelector(':scope > .form-label');
+        if (caption && caption.textContent.trim() === text) return;
+        label = document.createElement('label');
+        label.setAttribute('data-insp-label', '');
+        label.setAttribute('data-field-name', '');
+        label.className = 'form-label';
+        if (!field.id) field.id = 'studio-field-' + (++fieldNameIndex);
+        label.htmlFor = field.id;
+        label.textContent = name;
+        field.before(label);
+        field.studioFieldName = label;
+      });
+    }
     function studioWords(entry) {
       // Only the Studio panel uses the short captions. Keep the original
       // choice values and the shared inspector templates intact.
@@ -658,11 +913,9 @@ ${choiceBarScript}    function shape(group) {
       if (help && help.firstChild && help.firstChild.nodeType === 3 && help.firstChild.data.indexOf('Turn the ZIP') === 0)
         help.firstChild.data = 'Allow/block by state, city or ZIP. ';
       entry.querySelectorAll('.form-label,option').forEach(function (el) {
-        var short = el.textContent === 'Also fill these fields from the resolved address' ? 'Fill address fields' :
-          el.textContent === 'Came back from payment without paying' ? 'Returned without paying' : '';
-        if (short) {
+        if (el.textContent === 'Also fill these fields from the resolved address') {
           if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.value = el.value;
-          el.textContent = short;
+          el.textContent = 'Fill address fields';
         }
       });
       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
@@ -675,6 +928,31 @@ ${choiceBarScript}    function shape(group) {
           if (suffix.textContent !== text) suffix.textContent = text;
         });
       }
+      entry.querySelectorAll('[data-choice-field=analytics_id]').forEach(function (input) {
+        if (input.placeholder !== 'Analytics ID') input.placeholder = 'Analytics ID';
+      });
+      entry.querySelectorAll('.lg-choice-valuebox [data-choice-field=value]').forEach(function (input) {
+        if (input.previousElementSibling?.hasAttribute('data-value-label')) return;
+        var label = document.createElement('label');
+        label.className = 'lg-choice-cell-label';
+        label.setAttribute('data-value-label', '');
+        label.textContent = 'Fixed value';
+        if (!input.id) input.id = 'studio-value-' + (++fieldNameIndex);
+        label.htmlFor = input.id;
+        input.before(label);
+      });
+      // Presets, unit pickers and their numeric fields share the setting's visible caption.
+      entry.querySelectorAll('[data-look-key]').forEach(function (row) {
+        var caption = row.querySelector(':scope > [data-part-caption]');
+        if (!caption) return;
+        if (!caption.id) caption.id = 'studio-setting-' + (++fieldNameIndex);
+        row.querySelectorAll('input:not([aria-labelledby]),select:not([aria-labelledby])').forEach(function (input) {
+          if (!input.closest('label') && !input.labels?.length) input.setAttribute('aria-labelledby', caption.id);
+        });
+      });
+      entry.querySelectorAll('.lg-choice-cell-label,.lg-choice-style-label').forEach(function (name) {
+        name.toggleAttribute('data-insp-label', true);
+      });
       var palette = state && state.design_overrides && state.design_overrides.palette || {};
       entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
       if (entry.matches('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer]')) messageLabels(entry);
@@ -693,7 +971,43 @@ ${choiceBarScript}    function shape(group) {
           if (name && option.textContent !== name) option.textContent = name;
         });
       });
-      entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+      entry.querySelectorAll('[data-insp-rule-summary]').forEach(function (summary) {
+        var longName = 'Came back from payment without paying';
+        if (summary.textContent.includes(longName)) summary.textContent = summary.textContent.replaceAll(longName, listNames[longName]);
+      });
+      entry.querySelectorAll('option,a[data-insp-timer-values],.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+        // Offer and destination pickers mix generated actions with editable names.
+        if (el.tagName === 'OPTION' && el.closest('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer],[data-insp-entry=part-exit-offer],[data-insp-entry=part-create-account]')) {
+          var original = el.text.trim();
+          var action = original;
+          if (original === 'Close, keep today’s prices' ||
+              original === 'Choose an offer or auction' && !el.value ||
+              original === 'Same offer the visitor just paid with' && el.value === 'follow_payment' ||
+              original === 'Apply price, next pop-up') action = listNames[original];
+          else if (/^(Apply price, go to: |Go to: )/.test(original)) action = shortChoice(el, original);
+          if (action !== original && el.label !== action) el.label = action;
+        }
+        // Mixed lists also contain operator names. Only caption built-in entries.
+        if (el.tagName === 'OPTION') {
+          var builtIn = el.text.trim();
+          // Value pickers can prefix the reference with the source kind.
+          var readyId = el.value.match(/ready:(click_aleid|click_alart|link_discount_code|link_referral_code|screen_report_name|ab_report_name)$/);
+          if (readyId) {
+            var valueName = nameOf({ id: readyId[0], label: builtIn });
+            if (el.label !== valueName) el.label = valueName;
+          }
+          var moment = el.value.match(/ready:m_[a-z0-9_]+$/);
+          if (moment && builtIn.startsWith('This moment: ')) {
+            var eventName = nameOf({ id: moment[0], label: builtIn });
+            if (el.label !== eventName) el.label = eventName;
+          }
+          var fixed = /^(?:.*:)?ready:/.test(el.value) || el.value === 'dyn:l11:already_customer' ||
+            el.value === 'dyn:l9:back_from_payment' ||
+            el.closest('[data-inspector-reqcond=when]') && !el.value ||
+            el.value === 'country_name' || el.value === 'list_each';
+          if (el.closest('[data-insp-control$="/middle-colour"]') && builtIn === 'Blend start and end') fixed = true;
+          if (fixed && Object.hasOwn(listNames, builtIn) && el.label !== listNames[builtIn]) el.label = listNames[builtIn];
+        }
         if (el.closest(entryLists + ',select[data-insp-list],[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
         Array.from(el.childNodes).forEach(function (node) {
@@ -706,13 +1020,16 @@ ${choiceBarScript}    function shape(group) {
           if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
           if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+          if (el.tagName === 'BUTTON' && /^Provider values: [0-9]+[/][0-9]+ Offers$/.test(text))
+            short = text.replace('Provider values: ', 'Mapped: ');
           if (text === 'disabled' && el.querySelector('[data-choice-disabled]')) short = 'Disabled';
           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
           if (el.matches('.form-label') && text === 'Overlay colour' && el.closest('[data-insp-control="part-beforeafter/style/overlay-colour"]')) short = 'Label colour';
           if (el.matches('.form-label') && text === 'Fill colour' && el.closest('[data-insp-control="part-ring-loader/style/fill-colour"]')) short = 'Ring colour';
           if (text === 'Box corner radius' && el.closest('[data-part-fold="Corners"]')) short = 'All corners';
           if (entry.dataset.inspEntry === 'part-car' && el.matches('[data-part-caption]') && text === 'Columns') short = 'Answers per row';
-          if (el.matches('label:has(input[name=lg-l3-stick])') && Object.hasOwn(listNames,text)) short = listNames[text];
+          // Some widgets build their own labels and buttons outside the standard choice bar.
+          if (el.matches('label,button,option,[data-part-caption],.form-label,legend') && short === text) short = shortChoice(el, text);
           if (el.matches('[data-m07-label]') && text.startsWith('Message for ')) {
             var value = text.slice(12).replace(/^[“"]|[”"]$/g, '');
             var letters = Array.from(value);
@@ -724,7 +1041,6 @@ ${choiceBarScript}    function shape(group) {
             return plan ? 'More in ' + plan.replace(/^Option /, '') : 'Plan details';
           });
           if (el.tagName === 'OPTION') {
-            if (Object.hasOwn(listNames,text)) short = listNames[text];
             short = short.replace(/^ButtonAnswerGroup /,'Choice ');
             if (/^q_/.test(text) && state && state.content) {
               var part = (state.content.components || []).find(function (part) {
@@ -737,9 +1053,12 @@ ${choiceBarScript}    function shape(group) {
           if (short === text) return;
           if (el.tagName === 'OPTION') {
             // Legacy widgets still use option text when matching a stored choice.
-            if (el.label !== short) el.label = short;
+            if (el.closest('[data-l2=after-then],[data-look-key]') && el.hasAttribute('value')) {
+              node.data = short;
+            } else if (el.label !== short) el.label = short;
             return;
           }
+          if (el.hasAttribute('data-insp-action') && !el.hasAttribute('data-studio-caption')) el.setAttribute('data-studio-caption', text);
           node.data = node.data.replace(text, short);
         });
       });
@@ -843,6 +1162,7 @@ ${choiceBarScript}    function shape(group) {
         row.after(picker.parentElement);
       }
       studioWords(entry);
+      labelFields(entry);
       compactRows(entry);
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
@@ -901,6 +1221,7 @@ ${choiceBarScript}    function shape(group) {
       entry.querySelectorAll('[data-insp-widget-slot]:not(:has(*)),' +
         'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
+        if (words.startsWith('No funnel uses this screen yet. Add it to a funnel')) note.textContent = 'Add this screen to a funnel first.';
         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
         if (words === '% of text size (80–300)') note.textContent = '% (80-300)';
         if (words === 's (funnel default 2 to 10)') note.textContent = 's (2–10)';
@@ -1050,7 +1371,7 @@ ${choiceBarScript}    function shape(group) {
         entry.querySelectorAll('select:not([multiple])').forEach(function (select) {
           var option = select.selectedOptions[0];
           if (!option || select.closest('[data-studio-colour],[data-look-control=colour]')) return;
-          var customTitle = select.inspButtons && option.title;
+          var customTitle = (select.inspButtons || option.hasAttribute('data-saved-destination')) && option.title;
           if (option.text.length > 15 || select.inspTitle || customTitle) {
             var title = customTitle || (!option.text.startsWith('Go to:') && option.title && select.hasAttribute('data-entry-list') ? option.title : option.text);
             if (select.title !== title) select.title = title;

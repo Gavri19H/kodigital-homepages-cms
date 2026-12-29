@@ -568,6 +568,7 @@ export function offerFieldsScript(): string {
       var buttons = mode.querySelectorAll('[data-insp-option]');
       var view = { keys: readPath(record, 'props.products'), multiple: null, edited: false };
       slot.addonView = view;
+      slot.previousAddons = record.previousAddons;
       function update(keys) {
         view.keys = keys;
         view.edited = true;
@@ -632,7 +633,14 @@ export function offerFieldsScript(): string {
           view.multiple = several;
           var first = readPath(record, 'props.picked_first');
           if (!choices.has(first) || selected.indexOf(first) < 0) first = selected.find(function (key) { return choices.has(key); });
-          update(several ? undefined : [first || choices.keys().next().value]);
+          // An absent product list means every add-on. Keep an explicit selection in its original order.
+          var owner = JSON.stringify([record.question_id, slot.addonSource.value]);
+          var previous = slot.previousAddons || record.previousAddons;
+          var restored = previous && previous.owner === owner ? previous.keys : undefined;
+          slot.previousAddons = { owner: owner, keys: view.keys };
+          if (several) update(restored);
+          else update(restored && restored.length === 1 && choices.has(restored[0])
+            ? restored : [first || choices.keys().next().value]);
           draw();
         };
         view.changeProducts = function () {
@@ -679,6 +687,10 @@ export function offerFieldsScript(): string {
         writePath(record, 'props.products', slot.addonView.keys);
         writePath(slot.checkoutDraft, 'props.products', slot.addonView.keys);
         slot.checkoutPaths.add('props.products');
+        // Only props go through the checkout projection. Keep the inactive filter on the part.
+        writePath(record, 'previousAddons', slot.previousAddons);
+        writePath(slot.checkoutDraft, 'previousAddons', slot.previousAddons);
+        slot.checkoutPaths.add('previousAddons');
       }
     };
 

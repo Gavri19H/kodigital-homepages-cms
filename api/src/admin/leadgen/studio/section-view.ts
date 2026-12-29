@@ -172,7 +172,7 @@ ${studioPanel} [data-insp-control$="/fine-tune-position-up-to-48-px-each-way"] :
 body:has([data-builder-studio]) .lg-media-picker-panel :is(.btn,.studio-tab){font:600 11.5px/1.45 var(--a-font);padding:5px 8px;min-width:0;max-width:100%;border-radius:6px}
 body:has([data-builder-studio]) .lg-media-picker-panel [data-library-drop]{display:block;margin:6px 0;color:#667085;font-size:11px}
 ${studioPanel} [data-part-shortcut]{order:-1;flex:1 0 100%}
-${studioPanel} [data-part-shortcut]>.form-label,
+${studioPanel} [data-part-shortcut]:not([data-insp-control$="/exact-card-height"])>.form-label,
 ${studioPanel} [data-part-shortcut=empty],
 ${studioPanel} [data-look-key]:is(:has([data-here-dot]),[data-look-editing*="@desktop"]) [data-part-shortcut=original],
 ${studioPanel} [data-look-key]:has([data-part-shortcut=original]:not([hidden])):not(:has([data-here-dot]),[data-look-editing*="@desktop"])>[data-look-input]{display:none}
@@ -378,7 +378,7 @@ ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-sho
 ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-shown"]) .studio-pair>*{min-width:0;max-width:100%;box-sizing:border-box}
 ${studioPanel} [data-insp-control$="/plans-shown"] label:has(>input[type=checkbox]){flex:1 0 100%}
 
-${studioPanel} [data-part-pixels]:not([hidden])>.form-label,${studioPanel} [data-size-pixels]:not(:has([data-here-dot]))>[data-part-caption]{display:none}
+${studioPanel} [data-size-pixels]:not(:has([data-here-dot]))>[data-part-caption]{display:none}
 ${studioPanel} [data-part-pixels]{margin:4px 0 0!important}
 ${studioPanel} [data-look-key][data-look-editing*="@desktop"] [data-part-shortcut]{display:none}
 ${studioPanel} [data-insp-control$="/answers-come-from"] [data-vehicle-source-wrap]>.form-label:first-child{display:none}
@@ -429,11 +429,17 @@ ${studioPanel} [data-plan-key] td>.form-label{flex-basis:100%}
 ${studioPanel} [data-plain-value]{white-space:normal;overflow-wrap:anywhere;font:400 11.5px/1.45 var(--insp-font)}
 ${studioPanel} [data-insp-control]:has(>[data-plain-value])>:is(.form-help,input){display:none}
 ${studioPanel} [data-plain-value] a{display:block}
+${studioPanel} [data-value-label]{display:block;margin-top:var(--label-gap)}
+${studioPanel} [data-value-label]:has(+ [hidden]){display:none!important}
+${studioPanel} table[data-older-types]{width:100%;table-layout:fixed}
+${studioPanel} table[data-older-types] td{vertical-align:top;white-space:normal;overflow-wrap:anywhere;text-transform:none}
+${studioPanel} table[data-older-types] td+td{text-align:right}
+${studioPanel} [data-l4-list-note][role=alert]{color:#C0392B}
 ${studioPanel} [data-answer-more] :is([data-choice-cell=title],[data-choice-cell=subtitle],.lg-choice-style){display:none!important}
 ${studioPanel} [data-insp-control$="/answer-details-open-a-row/btns-6"] .lg-insp-buttons{display:flex;gap:4px;flex-wrap:nowrap}
 ${studioPanel} [data-insp-control$="/answer-details-open-a-row/btns-6"] button{padding:5px 12px!important;margin:0}
-${studioPanel} [data-insp-tab] [data-insp-control$="/saved-looks"] :is(.lg-insp-buttons,[data-m01-actions],div:has(>button+button)){display:flex;gap:4px;flex-wrap:nowrap!important}
-${studioPanel} [data-insp-control$="/saved-looks"] button{background:#fff!important;color:#1B3A5C!important;border:1px solid #E1E6EE!important;padding:5px 12px!important;margin:0}
+${studioPanel} [data-insp-tab] [data-insp-control$="/saved-looks"] :is(.lg-insp-buttons,[data-m01-actions],div:has(>button+button)){display:flex;gap:4px;flex-wrap:wrap!important}
+${studioPanel} [data-insp-control$="/saved-looks"] button{flex:0 0 auto!important;white-space:nowrap;background:#fff!important;color:#1B3A5C!important;border:1px solid #E1E6EE!important;padding:5px 12px!important;margin:0}
 ${studioPanel} table:has([data-p06-row-how]) :is(thead,tbody){display:block}
 ${studioPanel} table:has([data-p06-row-how]) tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
 ${studioPanel} table:has([data-p06-row-how]) :is(th,td){padding:3px 0!important;min-width:0}

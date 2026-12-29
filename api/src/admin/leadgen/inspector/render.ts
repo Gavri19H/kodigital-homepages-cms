@@ -225,7 +225,9 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
       // The other columns in this table are the section's mapped offer names.
       const columns = control.id === "part-answers-table/action/where-each-answer-goes" ? ["Answer"] : control.cols ?? [];
       const headers = columns.map(col => `<th scope="col">${escapeHtml(col)}</th>`).join("");
-      body = `<table><thead><tr>${headers}</tr></thead><tbody></tbody></table>`;
+      body = binding?.kind === "readonly" && binding.describe === "older-summary"
+        ? '<table data-older-types><tbody></tbody></table>'
+        : `<table><thead><tr>${headers}</tr></thead><tbody></tbody></table>`;
     } else if ((!binding || binding.kind === "readonly") && type === "list") {
       body = "<ul></ul>";
     }

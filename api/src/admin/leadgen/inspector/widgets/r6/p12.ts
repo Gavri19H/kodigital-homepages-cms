@@ -120,7 +120,7 @@ registerInspectorWidget({
     }
     function showLinks(record, slot, ctx) {
       var timer = readPath(record, 'props.timer_id');
-      if (!timer) { element('p', slot, 'Pick a timer in Funnel › Values.'); return; }
+      if (!timer) { element('p', slot, 'Pick a timer first.'); return; }
       across(slot, ctx, function (q) {
         var id = encodeURIComponent(q.id);
         return Promise.all([read('dyn/l7/settings?quote=' + id),

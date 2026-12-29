@@ -307,6 +307,16 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (merged && before && Object.hasOwn(before.edits, key) && restored(before, key, value)) {
       delete next.edits[key];
     }
+    // Phone placement defaults to zero even when the base offset is set.
+    // Edit and reset both in one history step, keeping a separate phone choice.
+    if (merged && (key === "place.offset_x" || key === "place.offset_y")) {
+      const phone = key + "@phone";
+      const saved = partOf(at.qid).node?.look?.[at.role];
+      if (saved?.[phone] == null || saved[phone] === saved[key]) {
+        if (Object.hasOwn(next.edits, key)) next.edits[phone] = value;
+        else delete next.edits[phone];
+      }
+    }
     const remaining = Object.keys(next.edits);
     if (remaining.length) delete reasons[id(next)];
     // No server key exists on a lost reply. Remember the edit itself,
@@ -735,6 +745,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             for (const field of fields) {
               const box = field?.querySelector("[data-insp-input]");
               if (field === source || !box?.value) continue;
+              // A typed card height overrides the minimum while present. Keep the minimum for later.
+              if (entry === "part-choice" && source === fields[0] && field === fields[1]) continue;
               box.value = "";
               inspector.onInput(field.dataset.inspControl);
             }

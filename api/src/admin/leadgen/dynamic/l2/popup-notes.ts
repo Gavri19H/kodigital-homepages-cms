@@ -11,7 +11,8 @@ export const savedDestinationScript = `
       return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(id), { credentials: 'same-origin' });
     }).then(function (response) {
       if (response.status === 404) {
-        option.textContent = 'Deleted ' + noun + ' · ' + id;
+        option.title = id;
+        option.textContent = 'Deleted ' + noun;
         return true;
       }
       if (response.ok && noun === 'pop-up') return response.json().then(function (section) {

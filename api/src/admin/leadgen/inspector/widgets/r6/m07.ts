@@ -49,25 +49,26 @@ const styles = `<style>
 </style>`;
 
 // One message field: a plain textarea that becomes text + variable chips once a variable is picked.
-function messageRow(label: string, hiddenLabel: boolean): string {
+function messageRow(label: string, placeholder: string): string {
   return `<div class="form-group l2-message-row">
-      <label class="${hiddenLabel ? "m07-hidden-label" : "form-label"}" data-m07-label>${escapeHtml(label)}</label>
-      <textarea class="form-input" data-m07-message rows="2" maxlength="${MESSAGE_MAX}" placeholder="${escapeHtml(validPlaceholder)}"></textarea>
+      <label class="m07-hidden-label" data-m07-label>${escapeHtml(label)}</label>
+      <textarea class="form-input" data-m07-message rows="2" maxlength="${MESSAGE_MAX}" placeholder="${escapeHtml(placeholder)}"></textarea>
       <div class="form-input l2-message-parts" role="group" hidden></div>
       ${renderVarPickerButton("")}
     </div>`;
 }
 
 function validHtml(): string {
-  return `${styles}<div data-m07="valid">${messageRow("Message when the answer is valid", true)}</div>`;
+  return `${styles}<div data-m07="valid">${messageRow("Message when the answer is valid", validPlaceholder)}</div>`;
 }
 
 function perAnswerHtml(): string {
   return `${styles}<div data-m07="per-answer">
-    <p class="form-help" data-m07-mode-note hidden>These messages show when “After an answer” is “Show a message, then move on” or “Show a message and stay”.</p>
+    <p class="form-help" data-m07-mode-note hidden>Choose a message action first.</p>
+    <p class="form-help">Example: Nice, {first name}!</p>
     <div class="m07-row m07-head" aria-hidden="true"><span>${escapeHtml(answerCol!)}</span><span>${escapeHtml(messageCol!)}</span></div>
     <div data-m07-rows></div>
-    <template data-m07-row-template><div class="m07-row"><span class="m07-answer" data-m07-answer></span>${messageRow("", true)}</div></template>
+    <template data-m07-row-template><div class="m07-row"><span class="m07-answer" data-m07-answer></span>${messageRow("", "Optional")}</div></template>
     <p class="form-help" data-m07-empty hidden>Add answers to this question first.</p>
     <div class="form-group" data-m07-vehicle hidden>
       <label class="form-label" data-m07-vehicle-label>Add a message for an answer</label>
