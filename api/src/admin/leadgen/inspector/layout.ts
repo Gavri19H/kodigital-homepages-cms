@@ -1,3 +1,5 @@
+import { VALUE_NAME_SCRIPT } from "../dynamic/value-names";
+
 // WI-37: how the inspector's rows sit, as the approved prototype draws them (studio-prototype.html, .segA): a choice of one
 // is a joined row of buttons where its words fit on one row, otherwise a list in Studio; a unit stands beside its number; a row or a
 // group with nothing in it is not shown, and the count-up numbers are there only while their switch is on.
@@ -226,7 +228,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       } else if (!tile && own) own.remove();
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
-    var listNames = {
+${VALUE_NAME_SCRIPT}    var listNames = {
       'Add a part inside': 'Add inner part',
       'End of this year': 'Year end',
       'kg shown in lbs': 'kg to lbs', 'lbs shown in kg': 'lbs to kg',
@@ -935,7 +937,14 @@ ${choiceBarScript}    function shape(group) {
         // Mixed lists also contain operator names. Only caption built-in entries.
         if (el.tagName === 'OPTION') {
           var builtIn = el.text.trim();
+          // Value pickers can prefix the reference with the source kind.
+          var moment = el.value.match(/ready:m_[a-z0-9_]+$/);
+          if (moment && builtIn.startsWith('This moment: ')) {
+            var eventName = nameOf({ id: moment[0], label: builtIn });
+            if (el.label !== eventName) el.label = eventName;
+          }
           var fixed = /^(?:.*:)?ready:/.test(el.value) || el.value === 'dyn:l11:already_customer' ||
+            el.value === 'dyn:l9:back_from_payment' ||
             el.closest('[data-inspector-reqcond=when]') && !el.value ||
             el.value === 'country_name' || el.value === 'list_each';
           if (fixed && Object.hasOwn(listNames, builtIn) && el.label !== listNames[builtIn]) el.label = listNames[builtIn];

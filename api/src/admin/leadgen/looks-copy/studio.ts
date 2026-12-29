@@ -288,6 +288,16 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (merged && before && Object.hasOwn(before.edits, key) && restored(before, key, value)) {
       delete next.edits[key];
     }
+    // Phone placement defaults to zero even when the base offset is set.
+    // Edit and reset both in one history step, keeping a separate phone choice.
+    if (merged && (key === "place.offset_x" || key === "place.offset_y")) {
+      const phone = key + "@phone";
+      const saved = partOf(at.qid).node?.look?.[at.role];
+      if (saved?.[phone] == null || saved[phone] === saved[key]) {
+        if (Object.hasOwn(next.edits, key)) next.edits[phone] = value;
+        else delete next.edits[phone];
+      }
+    }
     const remaining = Object.keys(next.edits);
     if (remaining.length) delete reasons[id(next)];
     // No server key exists on a lost reply. Remember the edit itself,

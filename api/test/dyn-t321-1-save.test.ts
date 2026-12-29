@@ -235,12 +235,22 @@ for (const width of widths) for(const batch of ["choices","horizontal","vertical
     if(batch==="choices") test(9,"text","Show when payment condition",async r=>{
       await reveal(r,"Show when");
       const root=area(r.p);
-      const add=root.getByText("+ Add condition",{exact:true}).filter({visible:true}).first();
-      if(await add.count()) {await add.click();await settle(r.p)}
-      const label=await root.locator("select:visible option").evaluateAll((opts:any[])=>opts.filter(o=>
-        /back_from_payment/.test(o.value) || /Came back unpaid|Came back from payment/.test(o.label)).map(o=>o.label));
-      const direct=await root.getByText("Came back unpaid",{exact:true}).filter({visible:true}).count();
-      report("Show when, Add condition",direct || label.includes("Came back unpaid")?[]:["expected Came back unpaid, saw "+N(label)]);
+      const field=root.locator('[data-inspector-cond="when"]:visible');
+      const value=root.locator('[data-inspector-cond="value-enum"]:visible');
+      const payment="dyn:l9:back_from_payment";
+      await root.locator("[data-rules-add-condition]:visible").click();
+      await settle(r.p);
+      const option=field.locator('option[value="'+payment+'"]');
+      verify("Show when payment name",await option.evaluate((o:any)=>o.label),"Came back unpaid");
+      await field.selectOption({label:"Came back unpaid"});
+      await value.selectOption("yes");
+      await settle(r.p);
+      expect(me(await r.save(false)).conditional).toEqual({when:payment,op:"eq",value:"yes"});
+      await r.reload();
+      await reveal(r,"Show when");
+      verify("Reloaded payment field",await field.inputValue(),payment);
+      verify("Reloaded payment name",await field.evaluate((o:any)=>o.selectedOptions[0].label),"Came back unpaid");
+      verify("Reloaded payment value",await value.inputValue(),"yes");
     });
     if(batch==="choices") for(const part of ["text","choice","card"]) test(part==="card"?12:part==="text"?13:9,part,"shortened "+part+" choice",choices);
     if(batch==="failure" || batch==="repeat") for(const id of batch==="failure"?[16,17,18]:[19,20,21])
