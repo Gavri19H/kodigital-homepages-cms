@@ -82,7 +82,7 @@ for(const width of widths){
       await look(get(3),root,"window");
       await get(3).try("Create an Offer",async()=>{
         await compact(root); await labels(root);
-        const size=await root.getByText("Create an Offer",{exact:true}).first().evaluate((e:any)=>parseFloat(getComputedStyle(e).fontSize));
+        const size=await root.getByText("Create an Offer",{exact:true}).first().evaluate((e:any)=>parseFloat((globalThis as any).getComputedStyle(e).fontSize));
         check(size<=16,"dialog heading at most 16px",size);
       });
       await get(11).try("Create Offer with -5",async()=>{
@@ -109,7 +109,7 @@ for(const width of widths){
           await get(3).try(name+" fit",()=>compact(root));
           await openFolds(root);
           await look(get(3),root,name);
-          const tiny=await visible(root,"pre,code").evaluateAll(es=>es.filter(e=>parseFloat(getComputedStyle(e).fontSize)<14||/mono/i.test(getComputedStyle(e).fontFamily)).map(e=>e.textContent?.slice(0,40)));
+          const tiny=await visible(root,"pre,code").evaluateAll(es=>es.filter(e=>parseFloat((globalThis as any).getComputedStyle(e).fontSize)<14||/mono/i.test((globalThis as any).getComputedStyle(e).fontFamily)).map(e=>e.textContent?.slice(0,40)));
           check(!tiny.length,"examples and replies in house text",tiny);
           await labels(root);
         });
@@ -134,7 +134,7 @@ for(const width of widths){
       const sel=visible(root,'[data-rule-field="action"]').last();
       await sel.selectOption({label:"Block"}); await settle(p);
       const result=await sel.evaluate((e:any)=>{
-        const s=getComputedStyle(e), c=e.ownerDocument.createElement("canvas").getContext("2d");c.font=s.font;
+        const s=(globalThis as any).getComputedStyle(e), c=e.ownerDocument.createElement("canvas").getContext("2d");c.font=s.font;
         return {free:e.clientWidth-parseFloat(s.paddingLeft)-Math.max(20,parseFloat(s.paddingRight)),need:c.measureText(e.selectedOptions[0].text).width};
       });
       await look(r,root,"block");
@@ -270,7 +270,7 @@ for(const width of widths){
       await r.try("unchanged feedback",async()=>{
         const note=p.getByText(/Nothing has been changed/i).first();
         if(await note.count()){
-          const size=await note.evaluate((e:any)=>getComputedStyle(e).fontSize);
+          const size=await note.evaluate((e:any)=>(globalThis as any).getComputedStyle(e).fontSize);
           check(parseFloat(size)>=14,"unchanged message at least 14px",size);
         }
       });

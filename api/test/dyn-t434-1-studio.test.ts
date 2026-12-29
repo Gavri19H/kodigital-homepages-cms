@@ -183,6 +183,7 @@ for(const width of [390,1280] as const) describe("piece "+(width===390?11:12),()
   // The words of this part are the section's own headline.
   const headline = () => (editor.db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(editor.ids.sections[PART]!) as { headline_text: string }).headline_text;
   const saveOn = () => editor.page.locator("#lg-section-save").isEnabled();
+  const refusedSave = () => stoppedAt(editor.page, "Not changed. Try again.");
 
   it("T434.1-3 P08:R4-11 Save pressed straight after a number: nothing moves under the pointer, one request, one write "+width, async () => {
     await open();
@@ -329,7 +330,7 @@ for(const width of [390,1280] as const) describe("piece "+(width===390?11:12),()
       await expect.poll(()=>stored()).toBe(37);
       await expect.poll(async()=>reads>0 || (await page.locator("body").innerText()).includes("Save not confirmed. Try again.")).toBe(true);
       if(await save.isEnabled())await save.click();
-      await expect.poll(()=>reads,"Lost Save must read back before sending again").toBeGreaterThan(0);
+      await expect.poll(()=>reads,{message:"Lost Save must read back before sending again"}).toBeGreaterThan(0);
       expect(sends,"Lost answer and second press duplicated the PATCH").toBe(1);
       await editor.open(PART,width);
       await editor.tab("Style");

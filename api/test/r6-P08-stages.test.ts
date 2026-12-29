@@ -14,7 +14,7 @@ import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { __resetDynamicRegistryForTests, packsFor } from "../src/public/leadgen/dynamic/registry";
-import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { miniDocument, miniWindow, MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
@@ -68,7 +68,7 @@ beforeAll(() => {
 });
 function editView(node: Stored) {
   const document = miniDocument("<main>" + html + "</main>");
-  const window: { __LG_INSPECTOR__?: Inspector } = {};
+  const window: ReturnType<typeof miniWindow> & { __LG_INSPECTOR__?: Inspector } = miniWindow();
   script.runInNewContext({ document, window, Event });
   const api = window.__LG_INSPECTOR__!;
   Object.assign(api, { studio: { selected: () => node, state: () => ({ content: { components: [...walk.components, node] } }), on() {} } });

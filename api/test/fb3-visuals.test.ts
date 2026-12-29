@@ -13,7 +13,7 @@ import { projectCheckout, renderCheckoutSkeleton, renderPricedCheckout } from ".
 import { dynComponents, packsFor } from "../src/public/leadgen/dynamic/registry";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../src/public/leadgen/dynamic/shared/actions";
 import { mediaUrl } from "../src/public/view-models/media-url";
-import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { miniDocument, miniWindow, MiniNode } from "./helpers/mini-dom";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { walkFit } from "./fixtures/prod-config-fixture/r7-render.json";
 
@@ -36,7 +36,7 @@ function inspect(node: Part, entry: string, quoteId: number | null = null) {
   const html = renderInspectorV2({ live: true, sectionPublicId: null, quoteId }, { entries: [entry] });
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   const location = new URL("https://studio.example/admin/leadgen/sections/edit?inspector=2");
-  const window = { location, __LG_STUDIO_DYN__: { _groups: Object.create(null),
+  const window = { ...miniWindow(), location, __LG_STUDIO_DYN__: { _groups: Object.create(null),
     group(key: string, impl: unknown) { this._groups[key] = impl; } },
     __LG_INSPECTOR__: undefined as unknown as {
       select(node: Part): void; collect(node: Part): { changed: boolean; record: Part };

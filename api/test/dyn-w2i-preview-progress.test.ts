@@ -164,13 +164,15 @@ describe("W2-I 3: POST /sections/preview (Preview in a funnel)", () => {
     expect(el.innerHTML).toContain("width:33.33333333333333%");
   });
 
-  it("hides the progress row (Back beside it included) on a screen it is hidden on, as the visitor pack does", async () => {
+  it("hides progress and omits Back on the first screen, then draws Back beside progress", async () => {
     const el = await host("dyn_counter", ids[0]!);
     expect(el.children).toHaveLength(0);
     const region = el.closest('[data-frame-region="progress"]')!;
     expect(region.hasAttribute("hidden")).toBe(true);
     expect(region.getAttribute("style")).toContain("display:none");
-    expect(region.querySelector('[data-frame-region="back"]')).not.toBeNull();
+    expect(region.querySelector('[data-frame-region="back"]')).toBeNull();
+    const later = await host("dyn_counter", ids[2]!);
+    expect(later.closest('[data-frame-region="progress"]')!.querySelector('[data-frame-region="back"]')).not.toBeNull();
   });
 
   it("keeps the earlier preview for a screen that is not in this version", async () => {

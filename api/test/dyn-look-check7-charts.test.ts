@@ -23,7 +23,7 @@ function chart(id: string, serial: number): LeadgenComponentNode {
   return node as LeadgenComponentNode;
 }
 
-it("validates exactly one Studio tile per Visual kind with its drawable defaults and a visible ring count", () => {
+it("validates exactly one Studio tile per Visual kind with a drawable example and a visible ring count", () => {
   const ids = Object.keys(ADD_PART_TYPES).filter(id => ADD_PART_TYPES[id]!.type === "Visual");
   expect(Object.keys(parts).sort()).toEqual(ids.sort());
   expect(Object.values(tiles).sort()).toEqual(ids);
@@ -31,7 +31,9 @@ it("validates exactly one Studio tile per Visual kind with its drawable defaults
     const id = tiles[kind];
     const node = chart(id, serial);
     const expected = defaultVisualProps(kind);
-    expect(ADD_PART_TYPES[id]!.defaultProps).toEqual(expected);
+    const tile = kind === "line" ? { ...expected, start: null, end: null }
+      : kind === "scale" ? { ...expected, start: null } : expected;
+    expect(ADD_PART_TYPES[id]!.defaultProps).toEqual(tile);
     if (kind === "ring") expected.fill.show = "number";
     expect(node.props, id).toEqual(expected);
     expect(validateVisualProps(node.props), id).toEqual([]);

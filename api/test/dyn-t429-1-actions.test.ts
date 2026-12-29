@@ -82,7 +82,7 @@ async function observe(r:Room) {
       const h=v.getByText(title,{exact:true});
       check(await h.count()===1,"Save → expected heading "+title,await v.locator("body").innerText());
       const pos=await h.evaluate(e=>[!!e.closest("button,a,[data-lg-choice],[role=radio],[tabindex='0']"),
-        Array.from(e.ownerDocument.querySelectorAll("[data-lg-choice]")).filter(b=>!!(b.compareDocumentPosition(e)&4)).length]);
+        [...e.ownerDocument.querySelectorAll("[data-lg-choice]")].filter(b=>!!(b.compareDocumentPosition(e)&4)).length]);
       expect.soft(pos,"expected inert "+title+" before option "+i).toEqual([false,i]);
       expect.soft(rows[i]?.[1],"bold Menu "+i).toBeGreaterThanOrEqual(600);
       const sub=v.getByText("Ingredients "+i,{exact:true});
@@ -107,7 +107,7 @@ async function observe(r:Room) {
     check(seen.length===2&&seen[0]![1]===seen[1]![1]&&seen.every(a=>a[2]),"Both stores expected side by side, icons right",seen);
     for(const i of [0,1]) await inspect(stores.nth(i),"Store "+i,"outline");
     const region=v.locator("[data-question-id=second],[data-lg-dyn-id=second]").first();
-    const band=await region.evaluate(e=>Array.from(e.querySelectorAll("*")).some(n=>{
+    const band=await region.evaluate(e=>[...e.querySelectorAll("*")].some(n=>{
       const [red,green,blue]=((globalThis as any).getComputedStyle(n).backgroundColor.match(/\d+/g)??[]).map(Number);
       return /@|email/i.test(n.textContent??"")&&green!>red!&&green!>=blue!&&blue!>175;
     }));
@@ -188,7 +188,7 @@ for(const [idx,[id,entry,label]] of entries.entries()) describe("piece "+(7+idx)
     check(version && version!==source,"Fork expected new A/B version",Object.keys(fork));
     const pages=await r.s.send("GET","/variants/"+version);
     const data=JSON.stringify(pages);
-    check(data.includes(r.sections.second)||data.includes(JSON.stringify(saved)), "A/B expected retained section "+label,data.slice(0,220));
+    check(data.includes(r.sections.second!)||data.includes(JSON.stringify(saved)), "A/B expected retained section "+label,data.slice(0,220));
     expect.soft(await read(r),"source after fork").toEqual(saved);
   });
   for(const way of ["refused","lost","twice","stale"] as const) trial(id+" "+way+" "+width,entry,width,async r=>{

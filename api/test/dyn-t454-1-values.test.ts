@@ -48,7 +48,8 @@ describe("piece 1", () => {
     vi.stubGlobal("document", { createElement: () => ({}), head: {
       append: (script: { onerror(event: Event): void }) => script.onerror(new Event("error")),
     } });
-    await import("../src/public/leadgen/dynamic/client/registry");
+    const path = "../src/public/leadgen/dynamic/client/registry";
+    await import(path);
     const failure = await host.__LG_DYN__!.loadPack(url).then(() => "resolved", String);
     expect(failure).toContain(url);
     expect(failure).toMatch(/failed|cannot load|could not load|load error/i);
@@ -76,8 +77,12 @@ describe("piece 1", () => {
 
   check(17, "Open missing reward from rule → one warning naming missing section", null, async () => {
     vi.stubGlobal("window", { __LG_DYN__: {} });
-    const { popupHooks, open } = await import("../src/public/leadgen/dynamic/l7/client/popup");
-    popupHooks.boot!({ config: { sections: [] } } as unknown as Parameters<NonNullable<typeof popupHooks.boot>>[0]);
+    const path = "../src/public/leadgen/dynamic/l7/client/popup";
+    const { popupHooks, open }: {
+      popupHooks: { boot(api: { config: { sections: [] } }): void };
+      open(id: string, source: string, rule: string): boolean;
+    } = await import(path);
+    popupHooks.boot({ config: { sections: [] } });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(open("reward_t454", "rule", "rule_t454")).toBe(false);
     expect(warn.mock.calls.flat().join(" ")).toMatch(/reward_t454.*not delivered/i);

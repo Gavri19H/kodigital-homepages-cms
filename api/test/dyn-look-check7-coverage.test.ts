@@ -171,15 +171,22 @@ async function visitorScripts() {
 function checkScripts(html: string, required: Map<string, string>, resolve = runtimeScript) {
   const scripts = [...html.matchAll(/<script\b[^>]*?\bsrc=["']([^"']*\/lg\/runtime\/[^"']+)["']/g)].map(m => m[1]!);
   const links = [...html.matchAll(/<link\b(?=[^>]*\bas=["']script["'])[^>]*?\bhref=["']([^"']+)["']/g)].map(m => m[1]!);
-  const missing = [...required.keys()].filter(url => !scripts.includes(url));
+  const checkout = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*\bdata-checkout-packs="([^"]*)"[^>]*>/g)];
+  const deferred = checkout.flatMap(match => match[2]!.split(" "));
+  const all = [...scripts, ...deferred];
+  const missing = [...required.keys()].filter(url => !all.includes(url));
   if (missing.length) throw new Error(`Missing required scripts: ${missing.join(", ")}`);
-  for (const url of new Set([...scripts, ...links])) {
+  for (const url of new Set([...all, ...links])) {
     const bytes = resolve(url);
     if (!bytes || bytes !== required.get(url)) throw new Error(`Missing or wrong runtime bytes for ${url}`);
   }
-  expect(scripts).toEqual([...required.keys()]);
+  const expected = [...required.keys()];
+  const lazy = (url: string) => /\/(?:l9-[\w-]+|l10)\./.test(url);
+  expect(checkout.map(match => match[1])).toEqual([path + LG_DYN_PACKS.l9!.file]);
+  expect(deferred).toEqual(expected.filter(lazy));
+  expect(scripts).toEqual(expected.filter(url => !lazy(url)));
   expect(links).toContain(path + LG_DYN_ENGINE_FILE);
-  return scripts.length;
+  return all.length;
 }
 
 it("serves the exact engine, first and later packs and every runtime URL referenced by the visitor page", async () => {
@@ -196,7 +203,11 @@ it("names the omitted addable id in a separately saved and resolved version", as
 
 it("names the missing required script whether its tag or its bytes are absent", async () => {
   const { html, required, later } = await visitorScripts();
-  const missing = path + LG_DYN_PACKS[later.at(-1)!]!.file;
+  const missing = path + LG_DYN_PACKS.l9!.file;
+  expect(later).toContain("l9");
+  const deferred = path + LG_DYN_PACKS["l9-memory"]!.file;
+  expect(() => checkScripts(html.replace(deferred, ""), required)).toThrow(`Missing required scripts: ${deferred}`);
+  expect(() => checkScripts(html, required, url => url === deferred ? undefined : runtimeScript(url))).toThrow(deferred);
   expect(() => checkScripts(html.replace(`src="${missing}"`, ""), required)).toThrow(`Missing required scripts: ${missing}`);
   expect(() => checkScripts(html, required, url => url === missing ? undefined : runtimeScript(url))).toThrow(missing);
 });

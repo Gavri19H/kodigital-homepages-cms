@@ -247,8 +247,7 @@ async function readRegions(p: Page, regions: Region[], photo?: string, held: Hel
           const s = e.ownerDocument.defaultView.getComputedStyle(e);
           return s.fontSize + "/" + s.fontWeight;
         });
-        if (style === "13px/700") take("Look", "box in 13 px instead of 11.5: Section name");
-        else all.push(issue("Look", "Section name expected 13px/700", style));
+        if (style !== "11.5px/400") all.push(issue("Look", "Section name expected 11.5px/400", style));
       }
       if (r.root === topMenu()) {
         const entries = await p.locator(r.root).locator("button, a, summary, [role=menuitem]").filter(visible).evaluateAll((es: any[]) =>

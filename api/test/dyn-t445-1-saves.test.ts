@@ -9,7 +9,7 @@ import { fresh, idle, open, press, alerts, testRow, verify, type Trial } from ".
 const list = /\/variants\/[^/]+\/rules(?:\?|$)/;
 const mutation = /\/variants\/[^/]+\/rules(?:\/[^/]+(?:\/duplicate)?)?$/;
 const visible = (t:Trial)=>t.p.locator(WINDOW).isVisible();
-const twice = (t:Trial)=>inWindow(t.p,"Save rule").evaluate((b:HTMLButtonElement)=>{b.click(); b.click();});
+const twice = (t:Trial)=>inWindow(t.p,"Save rule").evaluate(b=>{b.click(); b.click();});
 const line = async (t:Trial)=>until(t.p,()=>alerts(t),s=>!!s,3000);
 function suite(piece:number, register:(row:(n:number,what:string,run:(t:Trial)=>Promise<void>,seed?:Parameters<typeof open>[1])=>void)=>void) {
   describe("piece "+piece,()=>{

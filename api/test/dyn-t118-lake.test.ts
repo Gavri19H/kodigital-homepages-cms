@@ -1258,7 +1258,7 @@ async function bar({page,width}:Lake) {
           color:s.color,bg:s.backgroundColor,weight:s.fontWeight,size:s.fontSize};
       }).sort((a,b)=>a.x-b.x);
   });
-  const usage=/^used in 1 funnel$/i;
+  const usage=/^In 1 funnel$/;
   const expected = [narrow?/^‹$/:/^‹ Sections$/, /^Lake$/, /^Active$/, ...narrow?[]:[usage],
     /^Checks\b/, /^⋯$/, narrow?/^▶$/:/^(▶ )?Preview$/, /^Save$/];
   const truncated = !!seen[1]?.cut || seen[1]?.words.endsWith("…");
@@ -1269,7 +1269,7 @@ async function bar({page,width}:Lake) {
     (i===1 && truncated ? (m.overflow==="ellipsis" || /^L(?:a|ak)?…$/.test(m.words)) : expected[i]!.test(m.words) && !m.cut)
     && m.x>=0 && m.end<=width && m.top>=0 && Math.abs(m.y-seen[0]!.y)<=2 &&
     (!i || m.x>=seen[i-1]!.end-0.5));
-  check(correct && (!narrow || spoken.every(n=>n===1) && /used in 1 funnel/i.test(details.content))
+  check(correct && (!narrow || spoken.every(n=>n===1) && /\bIn 1 funnel\b/.test(details.content))
     && (!truncated || /\bLake\b/.test(details.content)), "Layout section bar", {seen,spoken,menu:details.content});
 }
 
@@ -1463,7 +1463,7 @@ async function appearance({page}:Lake, screen:Screen) {
   if (screen==="add-parts") return;
   const top=await style(selectors.bar), name=await style("#lg-section-name"), status=await style("[data-studio-status]");
   const save=await style("#lg-section-save");
-  check(top.bg===white && top.padding==="8px 12px" && top.gap==="8px" && name.weight==="700" && name.size==="13px" &&
+  check(top.bg===white && top.padding==="8px 12px" && top.gap==="8px" && name.weight==="400" && name.size==="11.5px" &&
     status.color==="rgb(31, 138, 91)" && status.bg==="rgb(227, 244, 236)" && status.radius==="999px" &&
     save.bg===navy && save.color===white && save.radius==="7px", "Look top bar",{top,name,status,save});
 }
@@ -1666,7 +1666,7 @@ async function moreMenu(lake:Lake) {
 // Waiting for a response must not turn the old wording into a setup failure.
 async function waitForUsage(page:Page) {
   await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>
-    /used in \\d+|not used|no (?:quote|funnel)/i.test(e.textContent))`,undefined,{timeout:5000});
+    /^In \\d+ funnels?$/.test(e.textContent))`,undefined,{timeout:5000});
 }
 
 function usageControls(page:Page) {
@@ -3864,7 +3864,7 @@ async function otherFault(lake:Lake,fault:"archive"|"first usage"|"list usage") 
         if (retried) await retried.finished();
         await waitForUsage(page).catch(()=>{});
         const count=await page.locator("[data-studio-usage]").allTextContents();
-        if (!count.some(text=>/^used in 1 funnel$/i.test(text.trim()))) issues.push({rule:"Words retry usage count",count});
+        if (!count.some(text=>/^In 1 funnel$/.test(text.trim()))) issues.push({rule:"Words retry usage count",count});
         if (!await list.isVisible() && retried) await pressUsage();
         await list.getByText(/Lake walk/).first().waitFor({timeout:3500}).catch(()=>{});
         const text=await list.allInnerTexts();
@@ -4697,7 +4697,7 @@ async function newlyLive(lake:Lake,source:"Used in"|"Add") {
     await page.goto(editSection(id));
     await waitForUsage(page);
     const initial=await page.locator("[data-studio-usage]").allTextContents();
-    check(initial.some(t=>/^used in 0 funnels$/i.test(t.trim())),"Initially unused",initial);
+    check(initial.some(t=>/^In 0 funnels$/.test(t.trim())),"Initially unused",initial);
     const q=await stage.send("POST","/quotes",{quote_name:prefix+" walk",funnel_name:route,activity:"Sample",
       verticals:["Sample"],status:"active"});
     const funnel=q.funnels[0];

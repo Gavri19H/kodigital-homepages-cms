@@ -13,10 +13,10 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
   const status = view.public_id ? view.status : "New";
   const start = `<a href="/admin/leadgen/sections" class="studio-back" aria-label="Sections">‹<span> Sections</span></a>
     <input id="lg-section-name" name="section_name" required aria-label="Section name" title="Section*" placeholder="Name" value="${escapeHtml(view.section_name)}">
-    <span class="studio-unsaved" data-studio-dirty-indicator data-dirty="false" role="status" title="Unsaved changes">Unsaved changes</span>
     <span class="studio-status" data-studio-status="${escapeHtml(status)}">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>
     <button type="button" class="studio-usage"${view.public_id ? "" : " hidden"} data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>
     <span class="builder-spacer"></span>
+    <span data-studio-dirty-indicator data-dirty="false" role="status" title="Unsaved changes"><span class="studio-unsaved" aria-hidden="true"></span>Unsaved changes</span>
     <button type="button" class="studio-chip-fit" data-studio-validation-chip data-issue-count="0" aria-live="polite">Checks</button>`;
   const actions = `<strong data-full-section-name hidden></strong>
         <button type="button" data-studio-act="undo" title="Undo">Undo</button>

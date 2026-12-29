@@ -1,4 +1,4 @@
-import { studioEvents } from "./helpers/mini-dom";
+import { miniWindow, studioEvents } from "./helpers/mini-dom";
 import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
 import { createContext, runInContext, Script } from "node:vm";
@@ -41,7 +41,7 @@ beforeAll(async () => {
 
 function open(entry: string, part: Part) {
   const document = miniDocument(renderInspectorV2({ live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] }));
-  const api = client.runInNewContext({ document, window: {}, selectedNode: () => part });
+  const api = client.runInNewContext({ document, window: miniWindow(), selectedNode: () => part });
   api.select(part);
   const save = () => api.collect(part) as { changed: boolean; record: Part };
   expect(save()).toEqual({ changed: false, record: part });
@@ -168,7 +168,7 @@ it("A36 Walk 38 selects Timer bar in Screen settings, saves only Flow and reload
         try { return await admin.request(url, init, environment); }
         finally { requests--; }
       }
-      const context = createContext({ document, window: { location }, fetch, location, URLSearchParams });
+      const context = createContext({ document, window: { ...miniWindow(), location }, fetch, location, URLSearchParams });
       const api = client.runInContext(context);
       const section = { public_id: id };
       api.studio = { ...studioEvents, state: () => section };
@@ -361,7 +361,7 @@ it("A29/A36 Studio resolves the saved rank and timer formulas and Play gets the 
     renderInspectorV2({ live: false, sectionPublicId: section, quoteId: 16 }, { entries: ["part-in-page-progress", "part-card"] }));
   const fetch = async (url: string) => ({ ok: true, json: async () => ({ settings: url.includes("l12/flow") ? flow : variables }) });
   const window = {
-    __lgP12MountPacks() {},
+    ...miniWindow(), __lgP12MountPacks() {},
     __lgP12MountCalc(local: unknown) { runInContext(packs["l1-calc"]!.js, createContext({ window: local, document })); },
   };
   const editor = client.runInNewContext({ window, document, fetch, CSS: { escape: String }, MutationObserver: class {} });

@@ -157,7 +157,7 @@ it("resolves both names to the same saved sample, keeping one answer in the pick
   }
 });
 
-it("protects a labelled sample still used by the original id in saved text", async () => {
+it("clears a labelled sample without losing the original answer id used in saved text", async () => {
   ensureDynamicRegistered();
   const bindings = placedQuestions([{ ...weight, question_key: "current_weight" }, {
     type: "TextBlock", question_id: "summary", props: { text: "Weight {{v:p}}", dyn: { vars: { spans: pick(weightRef).spans } } },
@@ -167,8 +167,13 @@ it("protects a labelled sample still used by the original id in saved text", asy
   }, bindings, ctxCapture().ctx);
   expect((await put({ "answer:current_weight": 92 })).status).toBe(200);
   const response = await put({});
-  expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ issues: [{ code: "variable_in_use", path: "answer:current_weight" }] });
+  expect(response.status).toBe(200);
+  const get = (suffix: string) => admin.request("/api/admin/leadgen/dyn/l1/variables?quote_id=1" + suffix, {}, bindings, ctxCapture().ctx);
+  expect((await (await get("")).json() as { settings: { samples: object } }).settings.samples).toEqual({});
+  const refs = await (await get("&answer_refs=1")).json() as { groups: { items: { id: string; questionId: string }[] }[] };
+  for (const id of [weightRef, "answer:current_weight"]) {
+    expect(refs.groups[0]!.items).toContainEqual(expect.objectContaining({ id, questionId: weight.question_id }));
+  }
 });
 
 const publicPin = { type: "FreeTextQuestion", question_id: "public", question_key: "q_pin", internal_field: "public_field",

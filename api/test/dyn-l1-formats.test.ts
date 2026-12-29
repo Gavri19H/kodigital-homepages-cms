@@ -15,7 +15,7 @@ const labels = [
   ["kg_lbs", "kg shown in lbs"], ["lbs_kg", "lbs shown in kg"], ["cm_in", "cm shown in inches"],
   ["cm_ftin", "cm shown in ft + in"], ["unit_visitor", "In the visitor's unit"], ["date_md_long", "March 1"],
   ["date_md_short", "Mar 1"], ["date_long", "March 1, 2027"], ["date_medium", "Mar 01, 2027"],
-  ["weekday", "Monday"], ["month", "March"], ["year", "2027"], ["money", "$12.34"], ["money_whole", "$12"],
+  ["weekday", "Monday"], ["month", "March"], ["month_year_code", "mar27"], ["year", "2027"], ["money", "$12.34"], ["money_whole", "$12"],
   ["mmss", "07:04"], ["hmmss", "1:02:03"], ["minutes", "7 min"], ["words", "As words"], ["yesno", "Yes / No"],
   ["list", "A, B and C"], ["list_each", "A and B and C"],
   ["text_lower", "lower case"], ["text_capitalised", "Capitalised"], ["text_caps", "CAPITALS"],
@@ -23,9 +23,10 @@ const labels = [
 ];
 
 describe("the format picker", () => {
-  it("offers exactly the 33 format ids and labels in plan order", () => {
+  it("offers exactly the 34 format ids and labels in plan order", () => {
     // contract fn-values-picker/format/letters, L5b-08
-    expect(FORMAT_DEFS).toHaveLength(33);
+    expect(FORMAT_DEFS).toHaveLength(34);
+    expect(formatValue("2027-03-01", "month_year_code", english)).toBe("mar27");
     expect(FORMAT_DEFS.map(({ id, label }) => [id, label])).toEqual(labels);
     for (const def of FORMAT_DEFS) expect(def.for.length, def.id).toBeGreaterThan(0);
   });

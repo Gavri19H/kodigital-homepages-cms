@@ -75,7 +75,6 @@ async function pick(p: Page, t: Trial, add = false, design?: Finding[]) {
     await tile.scrollIntoViewIfNeeded();
     if (t.row === 1) await picture(p, "add");
     if (design) {
-      // The editable section name is the bar title. The generic box rule assumes 11.5px.
       const title = p.locator("[data-studio-topbar] :is(input,button,span):visible").filter({ visible: true });
       const titleFault = () => title.evaluateAll(es => {
         const seen = es.map((e: any) => {
@@ -83,13 +82,12 @@ async function pick(p: Page, t: Trial, add = false, design?: Finding[]) {
           return { name: e.value || e.innerText || e.title, size: s.fontSize, weight: s.fontWeight };
         });
         const name = seen.find(t => /^Desti/.test(t.name));
-        return name?.size === "13px" && Number(name.weight) >= 700 ? "" : "Section name must be 13px bold, saw " + JSON.stringify(seen);
+        return name?.size === "11.5px" && name.weight === "400" ? "" : "Section name must be 11.5px regular, saw " + JSON.stringify(seen);
       });
       const problem = await titleFault();
       if (problem) design.push({ rule: "Look", says: problem });
       for (const [state, root] of [["Add", ".studio-cell-library"], ["Section bar", "[data-studio-topbar]"]] as const)
         for (const f of await judge(p, { root })) {
-          if (state === "Section bar" && f.rule === "Look" && f.says === "box in 13 px instead of 11.5: Section name") continue;
           design.push({ ...f, says: state + " " + f.says });
         }
     }

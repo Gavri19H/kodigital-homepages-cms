@@ -165,7 +165,7 @@ for (const width of widths) {
       await p.locator("#lg-parse-save").click();
       const alert=p.locator('#lg-parse-errors:visible,[role=alert]:visible').filter({hasText:/saved|confirmed|network/i}).first();
       await wait(()=>alert.isVisible(),5000);
-      const msg=await alert.count()?await alert.evaluate((e:any)=>[e.innerText.trim(),!!e.closest('[role=alert]')||!!e.querySelector('[role=alert]'),getComputedStyle(e.querySelector(".form-error")||e).fontSize]):[];
+      const msg=await alert.count()?await alert.evaluate((e:any)=>[e.innerText.trim(),!!e.closest('[role=alert]')||!!e.querySelector('[role=alert]'),(globalThis as any).getComputedStyle(e.querySelector(".form-error")||e).fontSize]):[];
       check(msg[0]==="Save not confirmed. Try again." && msg[1] && parseFloat(msg[2])>=14,
         "14px alert Save not confirmed. Try again.",msg);
     }));

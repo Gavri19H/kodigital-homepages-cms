@@ -115,8 +115,8 @@ describe("piece 3", () => {
       await row(11,"Prices More",async check => {
         if (!await list.count()) await add(p,"price list");
         if (!await list.locator("details[open]").count()) await more(list).click();
-        const kind = await picked(p,"List kind");
-        check("List kind",kind.words,"sale label of up to three words",/sale/i.test(kind.words) && kind.words.split(/\s+/).length<=3);
+        const kind = (await picked(p,"List kind")).join(" ");
+        check("List kind",kind,"sale label of up to three words",/sale/i.test(kind) && kind.split(/\s+/).length<=3);
         for (const name of ["starts_at","ends_at"]) {
           const shape = await field(list,name).evaluate((e:any)=>[(globalThis as any).getComputedStyle(e).fontFamily,(globalThis as any).getComputedStyle(e).fontSize,e.getBoundingClientRect().height]);
           check(name,shape,"Inter 11.5px at standard box height",String(shape[0]).includes("Inter") && shape[1] === "11.5px" && shape[2] === (await rect(field(list,"list_name"))).height);

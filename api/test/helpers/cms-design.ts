@@ -411,7 +411,15 @@ export function twice(labels: readonly string[]): Finding[] {
 }
 /** The labels a person sees in the region now, for `twice`. */
 export async function labels(page: Page, root: string): Promise<string[]> {
-  return page.evaluate(`[...document.querySelectorAll(${JSON.stringify(root + " :is(label, legend, summary, .form-label)")})].filter(e => e.checkVisibility()).map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(' ').trim()).filter(Boolean)`) as Promise<string[]>;
+  return page.evaluate(`(() => {
+    const words = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").trim();
+    return [...document.querySelectorAll(${JSON.stringify(root + " :is(label, legend, summary, .form-label)")})]
+      .filter(e => e.checkVisibility()).map(e => {
+        // As in T136, the visible row label distinguishes Title Show from Subtitle Show.
+        const label = words(e), head = e.closest(".studio-title-row")?.querySelector("label[for]");
+        return head && head !== e && head.checkVisibility() && label ? words(head) + " " + label : label;
+      }).filter(Boolean);
+  })()`) as Promise<string[]>;
 }
 async function pictureProblem(checkInter: typeof missingInter): Promise<string | undefined> {
   await document.fonts.ready;

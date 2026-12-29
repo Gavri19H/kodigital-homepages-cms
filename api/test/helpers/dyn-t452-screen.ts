@@ -28,7 +28,9 @@ export async function design(p:Page, name:string, region:string, state=true) {
     const words = await canvasWords(p);
     if(words.length) bad.push("Canvas "+words.join(","));
     const tabs = await p.locator(panel).locator("[data-insp-tab-btn]:visible").allInnerTexts();
-    if(tabs.length && tabs.join("|")!=="Content|Style|Animation|Show when") bad.push("Side panel "+tabs.join("|"));
+    const section = await p.locator(panel).locator("[data-insp-entry=section-settings]:visible").count();
+    const expected = section ? "Content|Timing|Show when" : "Content|Style|Animation|Show when";
+    if((section || tabs.length) && tabs.join("|")!==expected) bad.push("Side panel "+tabs.join("|"));
   }
   check("Design "+name,bad,[]);
 }

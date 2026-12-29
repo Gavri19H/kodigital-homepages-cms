@@ -182,7 +182,7 @@ it("Skip restores the draft and recorded answer and shows the notice when final 
   expect(fetch).not.toHaveBeenCalled();
   expect(input.value).toBe("Ada Lovelace");
   expect(answers().first_name).toBe("Ada");
-  expect(document.querySelector(".lg-runtime-notice")?.textContent).toBe("There isn't another screen to skip to.");
+  expect(document.querySelector(".lg-runtime-notice")?.textContent).toBe("Please answer this question.");
 });
 
 it("keeps the final answer cleared while Continue waits for a routing checkpoint", async () => {

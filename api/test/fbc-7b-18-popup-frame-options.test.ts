@@ -21,6 +21,7 @@ it.each([
   ["close_button", "none", "none"], ["close_button", "top_right", "top_right"],
   ["tap_outside_closes", false, "false"], ["tap_outside_closes", true, "true"],
   ["width_desktop", 280, "280px"], ["width_desktop", 400, "400px"], ["width_desktop", 720, "720px"],
+  ["width_desktop", 721, "721px"], ["width_desktop", 960, "960px"],
   ["shape", "full", "full"],
 ] as const)("validates and publishes %s = %s from the saved theme", (key, value, cssValue) => {
   const settings = { [key]: value };
@@ -32,7 +33,7 @@ it.each([
 it.each([
   { key: "close_button", values: ["right", true, null], message: /none.*top right/i },
   { key: "tap_outside_closes", values: ["false", 0, 1, null], message: /tap.*outside/i },
-  { key: "width_desktop", values: [279, 721, 400.5, "400", NaN, Infinity, null], message: /whole.*280.*720/i },
+  { key: "width_desktop", values: [279, 961, 400.5, "400", NaN, Infinity, null], message: /^Enter a desktop width of 280 to 960 pixels\.$/ },
   { key: "shape", values: ["fullscreen", "", 1], message: /full screen/i },
 ])("rejects invalid $key choices with a correction and the original projection", ({ key, values, message }) => {
   for (const value of values) {

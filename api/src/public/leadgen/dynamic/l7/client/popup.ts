@@ -20,6 +20,7 @@ export interface PopupSection extends LgSectionConfig {
 }
 
 let engine: LgDynEngineApi | undefined;
+const missingRules = new Set<string>();
 // T5: [main host, host of a pop-up stacked over the main one].
 const hosts: HTMLElement[] = [];
 
@@ -59,6 +60,7 @@ function boot(api: LgDynEngineApi): void {
   const sameSections = engine?.config.sections === api.config.sections;
   engine = api;
   if (sameSections) return;
+  missingRules.clear();
   close("screen");
   api.config.sections.forEach((section: PopupSection, index) => {
     if (section.display_mode !== "popup") return;
@@ -316,7 +318,11 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   if (active?.section === section && isOpen()) return false;
   const el = section ? engine.sectionEl(index) as LgDynSectionHost | null : null;
   if (!section || !el?.parentNode || el.getAttribute("data-lg-section-id") !== sectionPublicId) {
-    console.warn(`Pop-up section "${sectionPublicId}" was not delivered.`);
+    // A matching condition can poll repeatedly. Report each missing rule once per page.
+    if (rule === undefined || !missingRules.has(rule)) {
+      if (rule !== undefined) missingRules.add(rule);
+      console.warn(`Pop-up section "${sectionPublicId}" was not delivered.`);
+    }
     return false;
   }
   if (stack && isOpen() && !under) {

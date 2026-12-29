@@ -42,9 +42,9 @@ for (const width of widths) {
     it(title(9,width),async()=>{
       const w=await world(["part-text"],width===390);
       try {
-        const errors=await walk(w,"text",{
+        const errors=await walk(w,"text",width,{
           rows:["words-appear"],
-          look:async p=>inspectPart(p as never,"T430-typed-"+width)
+          look:async p=>inspectPart(p,"T430-typed-"+width)
         });
         check("Save Words appear → Typed out",errors,"progressive visitor playback, restored on reset",!errors.length);
       } finally { await w.close(); }

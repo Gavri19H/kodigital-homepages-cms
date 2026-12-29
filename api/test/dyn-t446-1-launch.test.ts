@@ -159,7 +159,7 @@ for(const width of [390,1280]){
     it(title(16,width),()=>launch("launch-check",title(16),width,async(t:any)=>{
       await warned(t);
       const chip=t.p.locator("[data-publish-warnings]").first();
-      const look=await chip.evaluate((e:any)=>({text:e.textContent,ink:getComputedStyle(e).color}));
+      const look=await chip.evaluate((e:any)=>({text:e.textContent,ink:(globalThis as any).getComputedStyle(e).color}));
       verify("Funnel menu expected warning colour "+WARN,/warning/i.test(look.text)&&look.ink===WARN?[]:[JSON.stringify(look)]);
     }),100000);
   });

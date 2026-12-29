@@ -137,7 +137,7 @@ body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:4
 [data-builder] :is(.btn-danger,#lg-section-archive,[data-outline-act=delete]){color:#A3302A;background:#fff}
 [data-builder] :is(button,.btn,summary):where(:not(.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn,.lg-qr-swi,[data-builder-studio] :is([data-insp-action=nudge],[data-insp-action=remove-from-row])[aria-disabled=true])):not(:disabled):hover{box-shadow:inset 0 0 0 1px #91a4ba;text-decoration:none}
 [data-builder] :is(button,.btn):is(:disabled,[aria-disabled=true]){
-  cursor:default;opacity:1!important;color:#515E70!important;background:#EEF1F6!important;border-color:#D6DDE8!important;box-shadow:none!important
+  cursor:default;opacity:1!important;color:#2A3346!important;background:#EEF1F6!important;border-color:#D6DDE8!important;box-shadow:none!important
 }
 [data-builder] :is(input,select,textarea){min-width:0;max-width:100%;font-family:var(--a-font);accent-color:var(--a-navy)}
 [data-builder] :is(select,textarea,input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=range],[type=color],[type=hidden])) {
@@ -268,12 +268,13 @@ body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:4
 [data-builder-studio] .studio-topbar[data-studio-topbar]{position:relative;z-index:20;flex-wrap:nowrap;font-size:12.5px}
 [data-builder-studio] .studio-topbar{--bar-chip:600 11.5px/1.45 var(--a-font)}
 [data-builder-studio] .studio-topbar .studio-back{flex:none;background:var(--a-tint);color:var(--a-muted);border-radius:7px;padding:5px 12px;font:var(--bar-chip);white-space:nowrap}
-[data-builder-studio] #lg-section-name{font:700 13px/1.45 var(--a-font);field-sizing:content;min-width:0;max-width:min(32vw,360px);
+[data-builder-studio] #lg-section-name{font:400 11.5px/1.45 var(--a-font);field-sizing:content;min-width:0;max-width:min(32vw,360px);
   width:auto;min-height:0;border:0;border-radius:7px;background:none;padding:6px 8px;text-overflow:ellipsis}
 [data-builder-studio] #lg-section-name:is(:hover,:focus,:placeholder-shown){box-shadow:0 0 0 1px var(--a-line)}
 [data-builder-studio] #lg-section-name::placeholder{color:#8A93A3;opacity:1}
-[data-builder] :is(.studio-topbar,.lg-editor-head)>:has(+.studio-unsaved){margin-right:6px}
-[data-builder] :is(.studio-topbar,.lg-editor-head)>.studio-unsaved{position:relative;left:-10px;flex:none;width:6px;height:6px;margin-right:-14px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
+[data-builder] .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
+[data-builder] .lg-editor-head>:has(+.studio-unsaved){margin-right:6px}
+[data-builder] .lg-editor-head>.studio-unsaved{position:relative;left:-10px;margin-right:-14px}
 [data-builder-studio] .studio-status,[data-builder-studio] .studio-topbar .studio-usage{flex:none;border:0;border-radius:999px;padding:2px 8px;font:600 10.5px/14px var(--a-font);white-space:nowrap}
 [data-builder-studio] .studio-status{background:var(--a-tint);color:var(--a-muted)}
 [data-builder-studio] .studio-status[data-studio-status=active]{background:#e3f4ec;color:#1f8a5b}
@@ -342,7 +343,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] .studio-canvas-switch.studio-preview-device{border-color:var(--a-line);flex:none;width:150px;margin:0;background:#fff;border-radius:7px}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{display:none}
-[data-builder-studio] .studio-topbar[data-studio-topbar]>.studio-unsaved{position:sticky;left:4px;right:4px;z-index:2;width:auto;height:auto;margin:0;padding:2px 4px;border-radius:4px;background:white;color:#8A5A00;font:600 11.5px/1.4 var(--a-font);white-space:nowrap}
+[data-builder-studio] [data-studio-dirty-indicator]{display:inline-flex;align-items:center;gap:4px;flex:none;padding:2px 4px 2px 0;border-radius:4px;background:white;color:#8A5A00;font:600 11.5px/1.4 var(--a-font);white-space:nowrap}
 [data-builder-studio] button.studio-usage-link{color:var(--a-blue,#2563eb);background:none;border:0;padding:0;cursor:pointer}
 [data-builder-studio] button.studio-usage-link:hover{text-decoration:underline}
 [data-builder-studio] [data-studio-module-region=top]{display:contents}
@@ -515,6 +516,10 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
  [data-builder-studio] .builder-desk .studio-cell-canvas[data-device=desktop]{border-inline-width:4px !important;border-radius:10px !important}
  [data-builder-studio] .studio-topbar :is(.studio-back,[data-preview-show]) span{display:none}
  [data-builder-studio] .studio-topbar .builder-context .builder-pop{left:5vw;right:5vw;top:52px;max-height:calc(100dvh - 60px);grid-auto-rows:max-content;box-sizing:border-box}
+ /* Keep the actions in one row. Only the unsaved message gets a second line. */
+ [data-builder-studio] .studio-topbar[data-studio-topbar]{flex-wrap:wrap;row-gap:0}
+ [data-builder-studio] #lg-section-name{flex:1 1 0}
+ [data-builder-studio] [data-studio-dirty-indicator]{order:1;flex-basis:100%;justify-content:flex-end}
  [data-builder-studio] .studio-topbar .builder-spacer{display:none}
  [data-builder-studio] .studio-topbar [data-studio-validation-chip]{margin-left:auto}
  [data-builder-studio] [data-studio-module=play] .builder-pop{bottom:auto;top:12vh;right:5vw}
@@ -2190,7 +2195,6 @@ ${panelPieces}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
   & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
-  & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
   & .offer-state{position:relative;flex:none;font:600 10.5px/1.4 var(--a-font);border-radius:999px;background:#E3F4EC;color:#1F8A5B;padding:2px 8px}
   & [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font:600 11px/1.45 var(--a-font)}
   & .studio-tabs{flex-wrap:nowrap;gap:4px;margin:0;padding:0 0 8px}

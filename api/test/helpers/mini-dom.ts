@@ -523,6 +523,9 @@ const parentMethods = {
     child.parentNode = parent;
     return child;
   },
+  before(this: MiniNode, child: MiniNode): void {
+    parentMethods.insertAdjacentElement.call(this, "beforebegin", child);
+  },
   after(this: MiniNode, child: MiniNode): void {
     parentMethods.insertAdjacentElement.call(this, "afterend", child);
   },
@@ -826,6 +829,7 @@ export interface MiniDocument {
   querySelector(sel: string): MiniNode | null;
   querySelectorAll(sel: string): MiniNode[];
   createElement(tag: string): MiniNode;
+  createElementNS(namespace: string, tag: string): MiniNode;
   createTextNode(text: string): MiniNode;
   createDocumentFragment(): MiniNode;
   importNode(node: MiniNode, deep: boolean): MiniNode;
@@ -834,6 +838,17 @@ export interface MiniDocument {
   head: MiniNode | null;
   body: MiniNode | null;
   readyState: string;
+}
+
+// VM globals are separate from Node's. Keep listeners local to each page.
+export function miniWindow() {
+  const events = new EventTarget();
+  return {
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    dispatchEvent: events.dispatchEvent.bind(events),
+    AbortController, AbortSignal, Event, CustomEvent,
+  };
 }
 
 export function miniDocument(html: string): MiniDocument {
@@ -855,6 +870,7 @@ export function miniDocument(html: string): MiniDocument {
     querySelector: (sel) => root.querySelector(sel),
     querySelectorAll: (sel) => root.querySelectorAll(sel),
     createElement: (tag) => new MiniNode(tag, 1, doc),
+    createElementNS: (namespace, tag) => Object.assign(doc.createElement(tag), { namespaceURI: namespace }),
     createTextNode: (text) => {
       const t = new MiniNode("#text", 3, doc);
       t.text = String(text);

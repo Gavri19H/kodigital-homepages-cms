@@ -349,8 +349,8 @@ export async function titleBar(p: Page, reference?: Awaited<ReturnType<typeof ti
     return { padding: [c.paddingLeft, c.paddingRight], family: c.fontFamily, size: c.fontSize, weight: c.fontWeight };
   });
   if (padding.some(x => x !== "8px")) bad.push("name padding " + N(padding));
-  if (!/^["']?Inter\b/.test(family) || size !== "13px" || weight !== "700")
-    bad.push("section name must be Inter 13px bold (700) " + N({ family, size, weight }));
+  if (!/^["']?Inter\b/.test(family) || size !== "11.5px" || weight !== "400")
+    bad.push("section name must be Inter 11.5px regular (400) " + N({ family, size, weight }));
   for (const control of [name(p), button(p, "Save"), button(p, "Preview")]) {
     const cut = await notWhole(control);
     if (cut) bad.push(cut);

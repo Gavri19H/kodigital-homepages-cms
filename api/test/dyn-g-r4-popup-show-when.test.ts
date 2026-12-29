@@ -19,6 +19,7 @@ import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynRuleFieldProvider,
 } from "../src/public/leadgen/dynamic/registry";
 import type { LgSectionConfig } from "../src/public/leadgen/runtime/state";
+import { panelNote } from "../src/admin/leadgen/studio/messages";
 import { miniDocument, MiniNode, type MiniEvent } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -212,7 +213,7 @@ describe("N-8 Pop-ups tab Only when control (real quote editor page)", () => {
     const document = editorDocument(html);
     const panel = document.querySelector('[data-panel="dyn-popups"]')!;
     panel.hidden = false;
-    runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: {}, fetch: vi.fn(request) });
+    runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: { __studio: { messages: { panelNote } } }, fetch: vi.fn(request) });
     const save = panel.querySelector("[data-l7-save]")!;
     // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
     await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));

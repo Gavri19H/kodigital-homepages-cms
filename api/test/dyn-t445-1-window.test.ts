@@ -56,8 +56,8 @@ shared(1, row => {
     await newRule(t.p);
     const creating = await del(t);
     await put(t.p,{field:"season",op:"in"});
-    const label = await entry(t).evaluate((e:HTMLInputElement)=>Array.from(e.labels ?? [],l=>l.innerText).join(" ") ||
-      (e.getAttribute("aria-labelledby")||"").split(" ").map(id=>e.ownerDocument.getElementById(id)?.innerText).join(" "));
+    const label = await entry(t).evaluate(e=>[...(e.labels ?? [])].map(l=>l.innerText).join(" ") ||
+      (e.getAttribute("aria-labelledby")||"").split(" ").map((id:string)=>e.ownerDocument.getElementById(id)?.innerText).join(" "));
     await cancel(t.p); await t.h.edit("Winter");
     const editing = await del(t);
     verify(!creating && editing && label.trim(),{creating,editing,label},"Delete only on Edit and a visible caption for the extra value");
@@ -84,7 +84,7 @@ shared(1, row => {
     const {p,w}=t;
     await fresh(t,"Hints"); await pickType(p,"Redirect to offer");
     await pick(p,"When to redirect","After the offer"); await pickOffer(p,w.offers.long);
-    const description = (id:string)=>p.locator("#lg-frr-"+id).evaluate(e=>(e.getAttribute("aria-describedby")||"").split(" ").map(i=>e.ownerDocument.getElementById(i)?.textContent).join(" "));
+    const description = (id:string)=>p.locator("#lg-frr-"+id).evaluate(e=>(e.getAttribute("aria-describedby")||"").split(" ").map((i:string)=>e.ownerDocument.getElementById(i)?.textContent).join(" "));
     const hints = await Promise.all(["priority","seconds","redirect-pct"].map(description));
     const seconds = p.locator("#lg-frr-seconds");
     await seconds.fill(""); await press(t);

@@ -118,7 +118,7 @@ it("shows the first answer from the served HTML while its motion pack is still d
   }
 });
 
-it("shows parts following a None theme while the same screen's authored slide stays pending", async () => {
+it("shows parts following a None theme and the pending slide while the motion pack loads", async () => {
   const { served } = await serveShell([
     { type: "QuestionGrid", question_id: "grid", children: [
       { ...question, props: { dyn: { motion: { loop: "pulse" } } } },
@@ -130,10 +130,10 @@ it("shows parts following a None theme while the same screen's authored slide st
   const rules = firstPaintRules(doc.querySelectorAll("head style").map(style => style.textContent));
   const tree = parseDom(doc.querySelector("body")!.innerHTML);
   for (const [attr, id, expected] of [
-    ["data-question-id", "q1", 1], ["data-lg-dyn-id", "stars", 1], ["data-question-id", "slide", 0],
+    ["data-question-id", "q1", 1], ["data-lg-dyn-id", "stars", 1], ["data-question-id", "slide", 1],
   ] as const) {
     const part = tree.find(el => el.attrs.get(attr) === id)!;
-    if (expected === 0) expect(part.attrs.get("data-lg-motion")).toBe("pending");
+    if (id === "slide") expect(part.attrs.get("data-lg-motion")).toBe("pending");
     const opacity = computedStyle(rules, part, tree).get("opacity");
     expect(Number(opacity?.value ?? 1), `Initial opacity of ${id} from ${opacity?.selector}`).toBe(expected);
   }

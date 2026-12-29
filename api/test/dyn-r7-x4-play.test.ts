@@ -9,7 +9,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { evaluateComponents, conditionMet } from "../src/public/leadgen/runtime/dependencies";
-import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { miniDocument, miniWindow, MiniNode } from "./helpers/mini-dom";
 import { call, createDb } from "./helpers/x06-a2-sqlite";
 
 beforeAll(ensureDynamicRegistered);
@@ -34,11 +34,9 @@ function palette() {
     '#lg-component-seeds', '#lg-studio-meta', '[data-studio-act="undo"]', '[data-studio-act="redo"]']) {
     get("#lg-section-editor").appendChild(page.querySelector(selector)!);
   }
-  const modal = get("[data-part-card-confirm]");
-  Object.assign(modal, { showModal: () => modal.setAttribute("open", ""), close: () => modal.removeAttribute("open") });
   const fetch = async () => Response.json({ live_funnels: 1, items: [], funnels: [] });
   const { studio } = runInNewContext(SECTION_STUDIO_SCRIPT + "\nwindow.__LG_INSPECTOR__", {
-    document, window: { document, location: {search: "?inspector=2"}, fetch, addEventListener() {} },
+    ...miniWindow(), document, window: { ...miniWindow(), document, location: {search: "?inspector=2"}, fetch },
     fetch, crypto, URLSearchParams, TextEncoder, setTimeout() {}, clearTimeout() {},
   });
   function drag(id: string, onto: MiniNode, clientY: number) {
@@ -52,7 +50,7 @@ function palette() {
     tile.fire("dragend");
   }
   const components = () => studio.state().content.components as Part[];
-  return { get, drag, components, studio, modal };
+  return { get, drag, components, studio, document };
 }
 
 it.each([".studio-preview-canvas", "#lg-studio-canvas-frame"])("X4 A4 drops from the palette into %s after a frame reload", selector => {
@@ -69,15 +67,26 @@ it.each([".studio-preview-canvas", "#lg-studio-canvas-frame"])("X4 A4 drops from
 });
 
 it("X4 A4 drops a Card once in Outline, asks on drop, and distinguishes the two panels", async () => {
-  const { get, drag, components, modal, studio } = palette();
+  const { get, drag, components, document, studio } = palette();
   const date = components().find(node => node.type === "DateQuestion")!;
   const target = () => get('[data-outline-qid="' + date.question_id + '"]');
   const before = structuredClone(components());
   for (const action of ["cancel", "accept"]) {
     drag("part-card", target(), 2);
-    await vi.waitFor(() => expect(modal.hasAttribute("open")).toBe(true));
+    const modal = await vi.waitFor(() => {
+      const dialog = document.querySelector("dialog.studio-confirm[open]");
+      expect(dialog).not.toBeNull();
+      return dialog!;
+    });
+    expect(modal.textContent).toContain("Live in 1 funnel.");
+    expect(document.querySelectorAll("dialog[open]")).toHaveLength(1);
     expect(components()).toEqual(before);
-    get("[data-part-card-" + action + "]").click();
+    const buttons = modal.querySelectorAll("button");
+    expect(buttons.map(b => b.textContent).sort()).toEqual(["Add card", "Cancel"]);
+    buttons.find(b => b.textContent === (action === "cancel" ? "Cancel" : "Add card"))!.click();
+    await Promise.resolve();
+    expect(modal.parentNode).toBeNull();
+    if (action === "cancel") expect(components()).toEqual(before);
   }
   const card = components()[before.findIndex(node => node.type === "DateQuestion")]!;
   expect(card.type).toBe("CardPanel");

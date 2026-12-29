@@ -184,10 +184,14 @@ describe("dynamic section storage and copy actions", () => {
   });
 
   it("shares screens by default and copies every quote setting before invoking the quote step", async () => {
-    const { quote, a, b } = await quoteWithPages();
+    const { quote, a, b, shared } = await quoteWithPages();
     const copy = await json<Quote>("POST", `/quotes/${quote.public_id}/duplicate`, {}, 201);
-    expect(copy).toMatchObject({ quote_name: "Original (copy)", copied: { sections: 5 } });
-    expect(await loadSharedPages(bindings.DB, copy.id)).toEqual([]);
+    expect(copy).toMatchObject({ quote_name: "Original (copy)", copied: { sections: 6 } });
+    const entry = await loadSharedPages(bindings.DB, copy.id);
+    expect(entry).toMatchObject([{ name: "Entry", position: 0, slots: [
+      { position: 0, candidates: [{ section: { id: shared.id } }] },
+    ] }]);
+    expect(entry[0]!.public_id).not.toBe((await loadSharedPages(bindings.DB, quote.id))[0]!.public_id);
     const pages = await loadVariantPages(bindings.DB, copy.funnels[0]!.variants[0]!.id);
     expect(sectionsFromPages(pages).map(s => s.section.id)).toEqual([a.id, b.id, b.id, a.id]);
     expect(settings(copy.id)).toEqual(settings(quote.id));

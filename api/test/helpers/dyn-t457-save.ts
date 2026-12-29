@@ -47,7 +47,7 @@ export async function saving(w: World, one: One, width: Width, p: Ed, replies: R
       if (mode === "twice") {
         if (replies.asked.length===start) throw Error("first press did not send");
         if (!await p.locator("#lg-section-save").isDisabled()) red.push("Save pending → expected disabled Save");
-        await p.locator("#lg-section-save").evaluate((e: HTMLButtonElement) => e.click());
+        await p.locator("#lg-section-save").evaluate(e => e.click());
       }
     } finally { replies.release(); }
     if (mode === "refused") {

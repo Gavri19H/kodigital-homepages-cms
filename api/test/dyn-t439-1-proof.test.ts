@@ -147,7 +147,8 @@ describe("piece 8", () => {
       vi.stubGlobal("window", { innerWidth: width, history: { state: null, replaceState: vi.fn() }, location: { href: origin + "/start?lg_pp_return=1&outcome=declined", origin },
         get sessionStorage() { throw new Error("Storage blocked"); }, parent: { postMessage } });
       try {
-        const { consumePayProReturn } = await import("../src/public/leadgen/dynamic/l10/client/paypro");
+        const path = "../src/public/leadgen/dynamic/l10/client/paypro";
+        const { consumePayProReturn }: { consumePayProReturn(quote: string): unknown } = await import(path);
         const result = consumePayProReturn("lgq_checkout");
         expect(postMessage, "Return declined with storage blocked, saw " + result + " and " + postMessage.mock.calls.length + " messages, expected decline in parent")
           .toHaveBeenCalledWith(expect.objectContaining({ type: "returned", outcome: "declined" }), origin);

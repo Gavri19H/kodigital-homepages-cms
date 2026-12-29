@@ -473,6 +473,8 @@ describe("L7 visitor pop-up rules", () => {
     expect(h.runtime.c("back")).not.toBe(true);
     expect(h.shown()).toEqual([]);
     expect(JSON.parse(storage.getItem(storageKey) ?? "{}")).not.toHaveProperty("offer");
+    expect(warn).toHaveBeenCalledExactlyOnceWith(`Pop-up section "${discount}" was not delivered.`);
+    warn.mockClear();
     parent.appendChild(target);
     expect(h.runtime.c("back")).toBe(true);
     expect(h.visiblePopup()).toBe(discount);

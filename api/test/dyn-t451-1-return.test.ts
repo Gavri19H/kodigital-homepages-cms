@@ -45,7 +45,7 @@ async function pay(visit: Visit, email: string, options: { exit?: boolean; plan?
 async function claimDiscount(visit: Visit) {
   await visit.page.waitForTimeout(500);
   const before = now(visit);
-  await visit.page.evaluate(() => globalThis.history.back());
+  await visit.page.evaluate(() => (globalThis as any).history.back());
   await button(visit, CLAIM).click().catch(error => { throw new Error(`SET-UP: no exit discount; before "${before.slice(0, 200)}", after "${now(visit).slice(0, 200)}" ${String(error).slice(0, 80)}`); });
 }
 

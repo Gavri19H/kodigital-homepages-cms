@@ -13,7 +13,7 @@ import { spec } from "../src/admin/leadgen/inspector/spec/parts-motion";
 import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { defaultVisualProps } from "../src/public/leadgen/dynamic/l6/visual-model";
-import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { miniDocument, miniWindow, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
 afterAll(() => vi.unstubAllGlobals());
@@ -86,7 +86,7 @@ function set(node: Part, path: string, value: unknown) {
 const code = new Script(inspectorClientScript());
 function open(entry: string, node: Part) {
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const window = {} as { __LG_INSPECTOR__: {
+  const window = miniWindow() as ReturnType<typeof miniWindow> & { __LG_INSPECTOR__: {
     select(part: Part): void;
     collect(part: Part): { changed: boolean; record: Part };
     changes(): unknown[];

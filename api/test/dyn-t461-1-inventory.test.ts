@@ -22,7 +22,7 @@ describe("piece 1", () => {
   it("T461.1-4 P09:R7-256 deployment inventory 0085–0095", () => {
     const range = (file: string) => /^00(?:8[5-9]|9[0-5])_.*\.sql$/.test(file);
     const disk = readdirSync(new URL("../migrations/", import.meta.url)).filter(range).sort();
-    const listed = Array.from(read("../../.github/workflows/deploy.yml").matchAll(/^\s*#\s*-\s*(\S+\.sql)\s*$/gm), m => m[1]).filter(range).sort();
+    const listed = Array.from(read("../../.github/workflows/deploy.yml").matchAll(/^\s*#\s*-\s*(\S+\.sql)\s*$/gm), m => m[1]!).filter(range).sort();
     const diff = [...new Set([...disk, ...listed])].filter(f => !disk.includes(f) || listed.filter(l => l === f).length !== 1);
     expect(diff.length, "Read deploy.yml → " + diff.join(", ") + " differ, expected each disk file exactly once").toBe(0);
   });
@@ -33,7 +33,7 @@ describe("piece 1", () => {
       ["MAX_BUNDLE_BYTES", LEADGEN_RUNTIME_JS, LEADGEN_RUNTIME_JS_BYTES, 57344, 57339],
       ["LG_DYN_ENGINE_MAX_BYTES", LG_DYN_ENGINE_JS, LG_DYN_ENGINE_BYTES, 65536, 65491],
     ] as const) {
-      const cap = Number(build.match(new RegExp("export const " + name + " = ([0-9_]+)"))?.[1].replaceAll("_", ""));
+      const cap = Number(build.match(new RegExp("export const " + name + " = ([0-9_]+)"))?.[1]!.replaceAll("_", ""));
       const bytes = Buffer.byteLength(script);
       expect.soft(cap === limit && (limit !== 65536 || LG_DYN_ENGINE_MAX_BYTES === limit),
         "Read " + name + " → " + cap + ", expected unchanged " + limit).toBe(true);

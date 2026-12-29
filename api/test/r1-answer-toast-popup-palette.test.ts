@@ -12,7 +12,7 @@ import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
 import { popupsThemeGroup } from "../src/public/leadgen/dynamic/l7/theme-popups";
 import { __resetDynamicRegistryForTests, dynSectionFields } from "../src/public/leadgen/dynamic/registry";
-import { MiniNode, miniDocument } from "./helpers/mini-dom";
+import { MiniNode, miniDocument, miniWindow } from "./helpers/mini-dom";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -194,7 +194,7 @@ describe.skipIf(!rows.length)("the Answer toast view is bound to the question's 
     (question.props!.dyn as Record<string, unknown>).after_answer = stored;
     const before = JSON.stringify(question);
     const document = miniDocument(renderInspectorV2({ live: true, quoteId: 17, sectionPublicId: "walk" }, { entries: [toast] }));
-    const client: Client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+    const client: Client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: miniWindow() });
     client.populate(toast, question);
     expect(document.querySelector(`[data-insp-entry="${toast}"]`)!.hidden).toBe(false);
     expect(client.changes()).toEqual([]);
@@ -263,7 +263,7 @@ describe.skipIf(!rows.length)("Pop-up inside a section in + Add part", () => {
     const themeBefore = JSON.stringify(theme);
     const sectionBefore = JSON.stringify(section);
     const document = miniDocument(renderInspectorV2({ live: true, quoteId: 17, sectionPublicId: section.public_id }, { entries: [popup] }));
-    const client: Client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+    const client: Client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: miniWindow() });
     client.records("theme", { label: "Theme", read: () => theme, write: vi.fn() });
     client.populate(popup, section, { owner: "section" });
     expect(client.changes()).toEqual([]);

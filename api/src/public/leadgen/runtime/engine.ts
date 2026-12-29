@@ -60,11 +60,14 @@ import {
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
 /*LG_DYN*/ import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
 import type { PublicConnectorsPlan } from "../dynamic/l11/shared/project";
-import { validateValue, type LgSectionValidationFailure } from "./validation";
+import { validateValue } from "./validation";
 import type { PopupSection } from "../dynamic/l7/client/popup";
 import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
 /*LG_DYN*/ if (__LG_DYN__) {
   var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
+}
+function answeredSections(answers: Record<string, LgAnswerEntry>): Set<string> {
+  return new Set(Object.values(answers).map(entry => entry.section_public_id));
 } /*END_LG_DYN*/
 
 export const LG_ENGINE_VERSION = "25"; // tracks LEADGEN_TEMPLATE_VERSION (cache-keys.ts)
@@ -345,6 +348,12 @@ interface LgPlanWinner {
   section_public_id: string;
   assignment_reason: string;
 }
+
+// Dynamic checkpoints reuse the original winner for pages already passed.
+type PlanSlot = [
+  page: number, slot: string, reason: string,
+  /*LG_DYN*/ winner: LgPlanWinner, /*END_LG_DYN*/
+];
 
 interface LgAttempt {
   funnel_attempt_id: string;
@@ -768,7 +777,7 @@ export class LgEngine {
   // page_plan (legacy funnel — every section counts as its own page,
   // byte-identical to pre-P3a). pageIds[pageIndex] is the page's public_id
   // (analytics dim); its length is the progress denominator.
-  private planMeta: Map<string, [number, string, string]> | null = null;
+  private planMeta: Map<string, PlanSlot> | null = null;
   private pageIds: string[] = [];
   // Round-4 P4a (D-2): the server-computed checkpoint-page anchor section ids
   // to POST /lg/ck at. Short field name (`ckpts`) — private class
@@ -944,15 +953,8 @@ export class LgEngine {
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
         sectionValid: index => {
-          const section = this.config.sections[index];
-          if (!section) return false;
-          const deps = this.dependencyState(section);
-          const failures = validateSection(section.components, this.evalAnswers(), deps.components);
-          if (failures.length) {
-            const sectionEl = render.sectionElementAt(this.root, index);
-            if (sectionEl) this.dynWaiveNoDate(sectionEl, failures);
-          }
-          return failures.length === 0;
+          const section = config.sections[index];
+          return !!section && this.sectionPassesAt(index, section, true);
         },
         pageValid: () => this.visiblePageIndices().every(i => this.config.sections[i] === undefined || api.sectionValid(i)),
         onRecheck: cb => { this.dynRecheck?.push(cb); },
@@ -1047,9 +1049,9 @@ export class LgEngine {
     const restored = attempt && hit;
     /*LG_DYN*/ if (__LG_DYN__ && restored) {
       // The bound snapshot already identifies the section that supplied each answer.
-      const answeredSections = new Set(Object.values(restored.snapshot.answers).map(entry => entry.section_public_id));
+      const answered = answeredSections(restored.snapshot.answers);
       for (const section of config.sections as PopupSection[]) {
-        if (section.display_mode === "popup" && answeredSections.has(section.section_public_id)) section.lgPopupOpened = true;
+        if (section.display_mode === "popup" && answered.has(section.section_public_id)) section.lgPopupOpened = true;
       }
     } /*END_LG_DYN*/
     if (attempt) {
@@ -1290,23 +1292,17 @@ export class LgEngine {
       components: s.components.filter((c) => !NON_ANSWER_PRODUCING_TYPES.includes(c.type)),
     }));
     /*LG_DYN*/ if (__LG_DYN__) {
-      for (const section of sections as PopupSection[]) {
-        const conditions = section.lgPopupConditions;
-        if (section.lgPopupOpened && conditions) {
-          // Only the step walk needs the synthetic gate. Keep each producer's authored condition.
-          section.components = section.components.map(part => ({ ...part, conditional: conditions.get(part.question_id) }));
-        }
-      }
       // A named Scratch reveal owns an answer even though its layout has no internal_field.
-      // Give the existing hidden-field projection the same owner and condition as a question.
-      // In an opened pop-up it takes its own condition back, like a question beside it (L7b-23).
       (this.config.sections as PopupSection[]).forEach((section, i) => {
-        const opened = section.lgPopupOpened ? section.lgPopupConditions : undefined;
+        const projected = sections[i]!;
         for (const part of section.components) {
           const field = (part as { dyn?: { scratch?: { saved_as?: string } } }).dyn?.scratch?.saved_as;
-          if (!field) continue;
-          const conditional = opened ? opened.get(part.question_id) : part.conditional;
-          sections[i]!.components.push({ ...part, conditional, internal_field: field });
+          if (field) projected.components.push({ ...part, internal_field: field });
+        }
+        // Restore authored conditions for all producers, including Scratch, in an opened popup.
+        const conditions = section.lgPopupConditions;
+        if (section.lgPopupOpened && conditions) {
+          projected.components = projected.components.map(part => ({ ...part, conditional: conditions.get(part.question_id) }));
         }
       });
     } /*END_LG_DYN*/
@@ -1803,12 +1799,15 @@ export class LgEngine {
   // Round-4 P4a (D-2): (re)build the page-plan lookup from a flat winners list
   // (init AND a checkpoint switch share this — the P3 plan-application machinery).
   private applyPlan(winners: LgPlanWinner[]): void {
-    const meta = new Map<string, [number, string, string]>();
+    const meta = new Map<string, PlanSlot>();
     const ids: string[] = [];
     for (const w of winners) {
       let page = ids.indexOf(w.page_id);
       if (page === -1) page = ids.push(w.page_id) - 1;
-      meta.set(w.section_public_id, [page, String(w.slot_id), w.assignment_reason]);
+      meta.set(w.section_public_id, [
+        page, String(w.slot_id), w.assignment_reason,
+        /*LG_DYN*/ w, /*END_LG_DYN*/
+      ]);
     }
     this.planMeta = meta;
     this.pageIds = ids;
@@ -1925,8 +1924,13 @@ export class LgEngine {
     // ONE extra key; the runtime spread inside setEnvelope/enqueue still
     // copies it through to the actual wire payload unchanged (TS types never
     // affect what a plain object spread actually carries at runtime).
-    this.beacons.setEnvelope({ funnel_variant_id: out.v, assignment_reason: out.ar, routed_from_variant: ov } as Partial<LgEnvelopeBase>);
-    /*LG_DYN*/ if (route) this.beacons.setEnvelope({ routed_from_variant: route.from === out.v ? undefined : route.from } as Partial<LgEnvelopeBase>); /*END_LG_DYN*/
+    this.beacons.setEnvelope({
+      funnel_variant_id: out.v,
+      assignment_reason: out.ar,
+      routed_from_variant:
+        /*LG_DYN*/ route ? (route.from === out.v ? undefined : route.from) : /*END_LG_DYN*/
+        ov,
+    } as Partial<LgEnvelopeBase>);
     // Overwrite config's binding fields IN PLACE with the target's so the
     // auction (buildAuctionRequest) re-validates against the TARGET; the
     // re-issued token rides the store (a plain field write — memory-only, sent
@@ -1937,14 +1941,17 @@ export class LgEngine {
     cfg.content_version = out.cv;
     st.signed_config_token = out.k;
     /*LG_DYN*/ if (__LG_DYN__) {
-      const from = route?.from ?? ov, ckpts = route?.ckpts ?? this.ckpts;
+      const { from, ckpts } = route || { from: ov, ckpts: this.ckpts };
       const { back_stack } = st, at = back_stack.indexOf(this.si);
-      const shown = new Set([...(at < 0 ? back_stack : back_stack.slice(0, at)), this.si].flatMap(i => this.pageIndicesFor(cfg.sections[i]!.section_public_id)));
-      const passed = [...shown].map(i => cfg.sections[i]!.section_public_id);
+      const idOf = (i: number) => cfg.sections[i]!.section_public_id;
+      const shown = new Set([...(at < 0 ? back_stack : back_stack.slice(0, at)), this.si].flatMap(i => this.pageIndicesFor(idOf(i))));
+      const passed = [...shown].map(idOf);
       const { pp } = out;
       // Pages passed come first, so Back finds them and none is shown twice.
-      const kept = [...(this.planMeta ?? [])].filter(([id]) => passed.includes(id))
-        .map(([id, [page, slot, reason]]) => ({ section_public_id: id, page_id: this.pageIds[page]!, slot_id: slot, assignment_reason: reason }) as unknown as LgPlanWinner);
+      const kept: LgPlanWinner[] = [];
+      for (const [id, [, , , winner]] of this.planMeta || []) {
+        if (passed.includes(id)) kept.push(winner);
+      }
       const plan = [...kept, ...pp.filter(w => !passed.includes(w.section_public_id))];
       this.applyPlan(plan);
       this.order = plan.map(w => cfg.sections.findIndex(s => s.section_public_id === w.section_public_id));
@@ -1954,7 +1961,7 @@ export class LgEngine {
       this.ckpts = home ? ckpts : ckpts.filter(id => passed.includes(id));
       this.routeMark(home ? "" : from);
       if (home) { this.advance(); return; }
-      const visible = this.visibleIndexes(), idOf = (i: number) => cfg.sections[i]!.section_public_id;
+      const visible = this.visibleIndexes();
       if (reloaded !== undefined && visible.includes(reloaded)) {
         store.setSectionIndex(reloaded);
         this.enterPage(null);
@@ -1962,7 +1969,7 @@ export class LgEngine {
         return;
       }
       // A screen answered here before (Back, another answer) is shown again in its place, as Continue would.
-      const given = new Set(Object.values(st.answers).map(entry => entry.section_public_id));
+      const given = answeredSections(st.answers);
       const again = visible.find(i => !passed.includes(idOf(i)) && (idOf(i) === out.r || given.has(idOf(i))));
       if (again !== undefined) out.r = idOf(this.pageIndicesFor(idOf(again)).find(i => visible.includes(i))!);
     } else { /*END_LG_DYN*/
@@ -2113,25 +2120,32 @@ export class LgEngine {
   }
 
   // ----- validation + navigation (§3.5.4–5) --------------------------------
-  /*LG_DYN*/ private dynWaiveNoDate(sectionEl: Element, failures: LgSectionValidationFailure[]): void {
-    // The pack marks only an explicitly checked No specific date row for this visit.
-    sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
-      const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
-      const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
-      if (required !== -1) failures.splice(required, 1);
-    });
-  } /*END_LG_DYN*/
 
   // Validates ONE section AT A GIVEN INDEX (same-screen pages: the section
   // being checked is not necessarily this.si's anchor — every visible
   // section of the current page is checked in turn by handleContinue below).
-  private sectionPassesAt(index: number, section: LgSectionConfig): boolean {
+  private sectionPassesAt(
+    index: number, section: LgSectionConfig,
+    /*LG_DYN*/ silent = false, /*END_LG_DYN*/
+  ): boolean {
     const deps = this.dependencyState(section);
     const failures = validateSection(section.components, this.evalAnswers(), deps.components);
+    /*LG_DYN*/ if (silent && !failures.length) return true; /*END_LG_DYN*/
     const sectionEl = render.sectionElementAt(this.root, index);
-    if (sectionEl !== null) render.clearFieldErrors(sectionEl);
-    /*LG_DYN*/ if (__LG_DYN__ && sectionEl && failures.length) this.dynWaiveNoDate(sectionEl, failures); /*END_LG_DYN*/
+    if (sectionEl !== null
+      /*LG_DYN*/ && !silent /*END_LG_DYN*/
+    ) render.clearFieldErrors(sectionEl);
+    /*LG_DYN*/ if (__LG_DYN__ && sectionEl && failures.length) {
+      // The pack marks only an explicitly checked No specific date row for this visit.
+      sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
+        const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
+        const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
+        if (required !== -1) failures.splice(required, 1);
+      });
+    } /*END_LG_DYN*/
     if (failures.length === 0) return true;
+    /*LG_DYN*/ if (silent) return false; // No painting or events during a live validity probe.
+    /*END_LG_DYN*/
 
     const seen = new Set<string>();
     for (const failure of failures) {
@@ -2184,9 +2198,13 @@ export class LgEngine {
       const part = submit?.getAttribute("data-question-id");
       const screen = submit?.closest(render.SECTION_SEL)?.getAttribute("data-lg-section-id") ?? section?.section_public_id;
       if (submit && part && screen && taps?.some(cell => {
-        if (cell.op !== "set_password" || (cell.r?.screens?.length && !cell.r.screens.includes(screen)) ||
-          (cell.r?.parts?.length && !cell.r.parts.includes(part))) return false;
-        if (cell.r?.screens?.length || cell.r?.parts?.length) return true;
+        if (cell.op !== "set_password") return false;
+        const { screens, parts } = cell.r || {};
+        const byScreen = screens?.length;
+        const byPart = parts?.length;
+        if (byScreen || byPart) {
+          return (!byScreen || screens.includes(screen)) && (!byPart || parts.includes(part));
+        }
         const source = cell.f?.find(field => field.n === "password")?.s;
         if (!source || !("template" in source)) return false;
         const picked = Object.values(source.spans).map(span => span.var);

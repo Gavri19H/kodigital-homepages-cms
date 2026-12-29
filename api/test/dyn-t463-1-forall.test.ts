@@ -276,8 +276,10 @@ async function shared(t: Trial) {
   const read = async (q: Tab) => {
     const notice = at(q, panel + " [data-insp-live-text]");
     await notice.waitFor();
+    const usageChip = visible(q, top).locator("[data-studio-usage]");
+    same("Usage count in the bar or More", await usageChip.allTextContents(), ["In 2 funnels"]);
     return {query:new URL(q.url()).search, usage:await notice.innerText(),
-      head:await visible(q, top).getByText(/^Used in /).filter({ visible:true }).allInnerTexts(), padding:await padding(q)};
+      head:await usageChip.filter({visible:true}).allInnerTexts(), padding:await padding(q)};
   };
   const opened = await read(fresh), current = await read(p);
   const store = stored(s, id).components.find((x: Obj) => x.question_id === "first_card").look?.info_card;
@@ -285,7 +287,7 @@ async function shared(t: Trial) {
   await picture(p, "T463-desktop");
   same("one stored Desktop change", [a.asked.map(w => w.status), store?.["box.pad.top@desktop"], store?.["box.pad.top"]], [[200],3,undefined]);
   same("Used in, address and padding", {current, opened, result}, {current:opened,
-    opened:{query:new URL(fresh.url()).search, usage:"Used in 2 live funnels", head:width === 390 ? [] : ["Used in 2 funnels"], padding:"3"}, result:"load"});
+    opened:{query:new URL(fresh.url()).search, usage:"Used in 2 live funnels", head:width === 390 ? [] : ["In 2 funnels"], padding:"3"}, result:"load"});
 }
 
 async function ordinary(t: Trial) {

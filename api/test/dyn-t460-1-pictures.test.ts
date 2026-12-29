@@ -3,7 +3,7 @@
 import { afterAll, describe, it } from "vitest";
 import { cases, check, step, widths } from "./helpers/dyn-t460-cases";
 import { design } from "./helpers/dyn-t460-design";
-import { js, openEditor, quiet, reload, style, vis, visit, world, type Ed, type One, type Tab, type World } from "./helpers/dyn-t308-page";
+import { js, openEditor, phone, quiet, reload, style, vis, visit, world, type Ed, type One, type Tab, type World } from "./helpers/dyn-t308-page";
 import { saveSection } from "./helpers/dyn-look-section-save";
 import { editor } from "./helpers/t41-stage";
 import { picture } from "./helpers/cms-design";

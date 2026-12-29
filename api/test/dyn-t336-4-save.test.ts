@@ -308,7 +308,8 @@ for (const screen of screens) for (const [i, title] of cases.entries()) {
 }
 
 const confirmation = (p: Page) => p.locator("[data-insp-save-status]:visible").filter({ hasText: /^Saved\.$/ });
-const unsaved = (p: Page) => p.locator("[data-studio-topbar] .studio-unsaved:visible").filter({ hasText: "Unsaved changes" });
+const unsaved = (p: Page) => p.locator("[data-studio-topbar] [data-studio-dirty-indicator]:visible")
+  .filter({ hasText: "Unsaved changes" }).locator(".studio-unsaved:visible");
 
 async function checkHead(r: ColourRow, log: Report, step: string) {
   const { p } = r;

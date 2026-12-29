@@ -29,13 +29,17 @@ for(const width of [375,390,1280]) describe("piece "+(width===375?8:width===390?
       await a.click();
       const target=p.locator("#tm-panel-"+id);
       const clear=await target.evaluate(async e=>{
-        await new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())));
+        const win=globalThis as any;
+        await new Promise<void>(r=>win.requestAnimationFrame(()=>win.requestAnimationFrame(()=>r())));
         const b=e.getBoundingClientRect(), x=b.left+b.width/2;
-        return b.top>=0 && b.top<innerHeight && e.contains(document.elementFromPoint(x,b.top+3));
+        return b.top>=0 && b.top<win.innerHeight && e.contains(win.document.elementFromPoint(x,b.top+3));
       });
       if(!clear)problems.push(id+" covered");
     }
-    if(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth)) problems.push("page wider than viewport");
+    if(await p.evaluate(()=>{
+      const win=globalThis as any;
+      return win.document.documentElement.scrollWidth>win.innerWidth;
+    })) problems.push("page wider than viewport");
     expect.soft(problems.length,"Press Colours, Type, Shapes found "+problems.join(", ")+" expected separate links and clear targets").toBe(0);
     await design(center,"Theme jump links");
   },time);
@@ -70,7 +74,7 @@ for(const width of [375,390,1280]) describe("piece "+(width===375?8:width===390?
       const views=await previews.evaluateAll(nodes=>nodes.map(n=>{
         const b=n.getBoundingClientRect();
         return {left:b.left,right:b.right,y:b.top,body:JSON.parse(n.getAttribute("data-tm-preview-body")!),
-          words:(n as HTMLIFrameElement).contentDocument?.body?.innerText.trim()};
+          words:n.contentDocument?.body?.innerText.trim()};
       }));
       expect(views.length,"Open Themes comparison saw "+views.length+" previews, expected two").toBe(2);
       const [a,b]=[views[0]!,views[1]!];

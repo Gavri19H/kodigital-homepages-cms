@@ -69,8 +69,9 @@ export async function matrix(role: RoleDef, place: Place, width: Width) {
       if (!baseline) for (const [key, value] of Object.entries(look)) {
         const set = saved.get(key) ?? new Set<string>();
         // Item fields are stored by item identity.
-        for (const v of typeof value === "object" && value && "items" in value ? Object.values(value.items) : [value])
-          set.add(JSON.stringify(v));
+        const values = typeof value === "object" && value && "items" in value
+          ? Object.values(value.items as Record<string, LookValue>) : [value];
+        for (const v of values) set.add(JSON.stringify(v));
         saved.set(key, set);
       }
       return html;

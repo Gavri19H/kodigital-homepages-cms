@@ -1,8 +1,8 @@
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../../src/public/leadgen/dynamic/client/dyn-engine.generated";
-import type { VisualProps } from "../../src/public/leadgen/dynamic/l6/visual-model";
+import { defaultVisualProps, type VisualProps } from "../../src/public/leadgen/dynamic/l6/visual-model";
 import { LG_DYN_PACKS } from "../../src/public/leadgen/dynamic/packs.generated";
 
-// makePart clones each Visual tile's own defaultVisualProps, including its data.
+// The new line and scale tiles leave their inputs blank. Fill them for the drawing check.
 function keepDefaults(): void {}
 
 export const parts: Readonly<Record<string, (node: Record<string, unknown>) => void>> = {
@@ -10,10 +10,13 @@ export const parts: Readonly<Record<string, (node: Record<string, unknown>) => v
     // The client only creates the ring's count when the fill shows a value.
     (node.props as VisualProps).fill.show = "number";
   },
-  "part-line-chart": keepDefaults,
+  "part-line-chart": node => {
+    const { start, end } = defaultVisualProps("line");
+    Object.assign(node.props as VisualProps, { start, end });
+  },
   "part-bars-chart": keepDefaults,
   "part-cycle": keepDefaults,
-  "part-scale": keepDefaults,
+  "part-scale": node => { (node.props as VisualProps).start = defaultVisualProps("scale").start; },
 };
 
 // The catalogue keeps its Studio defaults. On the chart_drawing screen the two

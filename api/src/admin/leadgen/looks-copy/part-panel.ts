@@ -1028,15 +1028,18 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       toggle.type = "button";
       toggle.textContent = "Each corner";
       toggle.setAttribute("role", "switch");
-      commonCorner.after(toggle);
+      const switches = doc.createElement("div");
+      switches.setAttribute("data-studio-switches", "");
+      switches.appendChild(toggle);
+      commonCorner.after(switches);
       const disclose = (open: boolean) => {
         toggle.setAttribute("aria-checked", String(open));
         for (const field of corners) field.hidden = !open;
       };
       toggle.onclick = () => disclose(toggle.getAttribute("aria-checked") !== "true");
-      toggle.after(...corners);
+      switches.after(...corners);
       disclose(corners.some(field => data.values[field.dataset.lookKey] != null));
-      restore.push(() => { toggle.remove(); for (const field of corners) field.hidden = false; });
+      restore.push(() => { switches.remove(); for (const field of corners) field.hidden = false; });
     }
     animation?.querySelector("[data-phase-bar]")?.remove();
     if (animation && keys.has("motion.in.type") && keys.has("motion.out.type")) {

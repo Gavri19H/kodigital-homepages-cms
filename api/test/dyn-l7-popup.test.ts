@@ -423,14 +423,15 @@ describe("L7 pop-up pages", () => {
     ]);
   });
 
-  it("keeps an undelivered target quiet during rule polling and reports it once when requested by action", async () => {
+  it("reports an undelivered target once across repeated polls and again for a direct action", async () => {
     const h = visit({ rules: [{ id: "guest-offer", popup: "offer-not-delivered", where: ["start"], once: false,
       trigger: { kind: "condition", condition: { when: "membership", op: "eq", value: "guest" } },
     }] });
     const warn = vi.fn();
     h.sandbox.console = { warn };
     await vi.advanceTimersByTimeAsync(3000);
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Pop-up section "offer-not-delivered" was not delivered.');
+    warn.mockClear();
     h.open("offer-not-delivered");
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("offer-not-delivered"));
     expect(h.find(openHost)).toBeNull();

@@ -113,7 +113,7 @@ function visit(...pages: LeadgenComponentNode[][]) {
   let country = "US";
   const register = vi.fn<(name: string, hooks: Hooks) => void>();
   const window = Object.assign(new EventTarget(), {
-    __LG_DYN__: { register, actions: {}, vars: (key: string) => key === "ready:country" ? country : undefined },
+    __LG_DYN__: { register, actions: {}, vars: (key: string) => key === "ready:visitor_country" ? country : undefined },
   });
   runInNewContext(pack, {
     window, document: doc, Event, CustomEvent, navigator: { language: "en" },
@@ -130,7 +130,7 @@ function visit(...pages: LeadgenComponentNode[][]) {
   });
   return { doc, screens, setCountry(code: string) {
     country = code;
-    window.dispatchEvent(new CustomEvent(EVENT_DYN_VARS, { detail: { ids: ["ready:country"] } }));
+    window.dispatchEvent(new CustomEvent(EVENT_DYN_VARS, { detail: { ids: ["ready:visitor_country"] } }));
   } };
 }
 

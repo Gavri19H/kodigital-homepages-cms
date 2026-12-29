@@ -388,6 +388,7 @@ async function reveal(width: number, declined: boolean) {
     const input = page.getByLabel("Test card");
     await input.fill("still here");
     const old = await input.elementHandle();
+    if (!old) throw new Error("Test card input missing after typing");
     const count = answers.length;
     await page.locator("[data-lg-section]:visible [data-lg-continue]").first().evaluate((el: any) => el.click());
     await page.waitForTimeout(100);

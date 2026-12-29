@@ -16,7 +16,7 @@ import { serveFunnelShell } from "../src/public/leadgen/serve";
 import type { PublicSiteVariables } from "../src/public/middleware";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
-import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { miniDocument, miniWindow, type MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
@@ -185,7 +185,7 @@ describe("editor controls", () => {
     return { inspector, field };
   }
   function runInNewContextSafe(document: ReturnType<typeof miniDocument>): Inspector {
-    return runInContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", createContext({ document, window: {} })) as Inspector;
+    return runInContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", createContext({ document, window: miniWindow() })) as Inspector;
   }
   const pick = (field: MiniNode, option: string) =>
     field.querySelectorAll("[data-insp-option]").find(button => button.getAttribute("data-insp-option") === option)!.click();

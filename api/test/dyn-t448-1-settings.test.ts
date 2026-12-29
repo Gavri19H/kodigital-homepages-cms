@@ -100,7 +100,7 @@ describe("piece 4",()=>{
   visit([22],"old engine",async(width,check)=>{
     const w=await startWorld(width,{set:true}),p=w.page;
     try{
-      await markOlderEngine(w.kit.database,w.ids.West!);
+      await markOlderEngine(w.kit.database as Parameters<typeof markOlderEngine>[0],w.ids.West!);
       await enter(w);await open(w);
       await put(p,"bots",false,S);
       await save(p);

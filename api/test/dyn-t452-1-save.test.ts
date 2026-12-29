@@ -6,6 +6,7 @@ import {world,phone,panel} from "./helpers/dyn-t226-page";
 import {Row,setup} from "./helpers/dyn-t309-table";
 import {setting,remove,arrange} from "./helpers/dyn-t331-pieces";
 import {check,design,focused,long,named,press} from "./helpers/dyn-t452-screen";
+import {labels,noteBreak,twice} from "./helpers/cms-design";
 import type {Locator,Page} from "playwright";
 import {EDITOR} from "./helpers/t39-stage";
 
@@ -171,7 +172,7 @@ for (const [i,width] of [390,1280].entries()) {
   });
 }
 
-import {animation,choose,openEditor,readRow,reload,save as storeChanges} from "./helpers/dyn-t226-page";
+import {animation,choose,openEditor,readRow,reload,save as storeChanges,timing} from "./helpers/dyn-t226-page";
 import {API} from "./helpers/t39-stage";
 for(const [i,width] of [390,1280].entries()){
   describe("piece "+(14+i),()=>{
@@ -225,6 +226,18 @@ for(const [i,width] of [390,1280].entries()){
       await fill(activity);await settle(p);
       check("Correct first of two missing → second stays marked",[await invalid(activity),await invalid(vertical)],[false,true]);
       await design(p,"refused-fields",panel);
+      // A second Show beside Title must still fail even though Subtitle has its own Show.
+      const toggle=show(r).locator("..");
+      await toggle.evaluate((label:any)=>{
+        const copy=label.cloneNode(true);
+        copy.id="t452-second-show";
+        label.after(copy);
+      });
+      try {
+        const duplicate=twice(await labels(p,panel)).find(f=>f.says==="title show stands there 2 times");
+        check("Duplicate Title Show → One place",duplicate?.rule,"One place");
+        if(duplicate) noteBreak(duplicate.rule,"Duplicate Title Show "+width,duplicate.says);
+      } finally {await p.locator("#t452-second-show").evaluate((label:any)=>label.remove());}
     }),60000);
   });
   describe("piece "+(16+i),()=>{
@@ -232,8 +245,10 @@ for(const [i,width] of [390,1280].entries()){
       const w=await world(["part-email"]);
       try {
         const one=w.parts.get("part-email")!,p=await openEditor(w.s,one,width);
-        await animation(p,one.q);await choose(p,"After previous");await storeChanges(p);await reload(p);
-        await animation(p,one.q);
+        const starts=async()=>{await animation(p,one.q);await timing(p);};
+        await starts();await choose(p,"After previous");await storeChanges(p);await reload(p);
+        await starts();
+        check("Reopen → After previous",(await readRow(p)).picked,"After previous");
         await choose(p,"With screen");
         const path=new URL(one.edit).pathname.split("/sections/")[1]!.split("/")[0];
         const mine=(m:string,u:string)=>m==="PATCH"&&u.endsWith("/sections/"+path);
@@ -241,7 +256,7 @@ for(const [i,width] of [390,1280].entries()){
         p.on("request",r=>{if(mine(r.method(),new URL(r.url()).pathname)) n++;});
         const error=await pressAndHear(p,p.locator("#lg-section-save"),mine,line(p,"Saved."));
         check("Starts → With screen → Save for all → Saved. once, clean",[error,n,await dot(p,false)],["",1,""]);
-        await reload(p);await animation(p,one.q);
+        await reload(p);await starts();
         check("Reopen → With screen",(await readRow(p)).picked,"With screen");
       } finally {await w.close();}
     },100000);
@@ -260,9 +275,9 @@ for(const [i,width] of [390,1280].entries()) describe("piece "+(21+i),()=>{
       const entry=p.locator('[data-insp-entry="part-popup"]:visible').first();
       const shape=entry.locator('[data-insp-control$="/shape"]').first();
       if(!await shape.isVisible()) await entry.locator('[data-insp-tab-btn=Style]').click();
-      const option=shape.getByText(/^Card$/i).first();
-      if(await shape.locator("select:visible").count()) await shape.locator("select:visible").selectOption({label:"Card"});
-      else await option.click();
+      const choices=shape.getByRole("combobox",{name:"Shape",exact:true});
+      await choices.selectOption({label:"Dim behind card"});
+      check("Shape → Dim behind card",await choices.locator("option:checked").innerText(),"Dim behind card");
       const quote=new URL(f.edit).searchParams.get("quote_id");
       const path="/dyn/l7/settings?quote="+quote;
       await w.s.send("PUT",path,{rules:[{id:"part-popup",popup:f.id,trigger:{kind:"leave"},where:[w.parts.get("part-defaults")!.edit.split("/sections/")[1]!.split("/")[0]],shape:"sheet",panel:"button_primary_bg"}]});
@@ -270,8 +285,13 @@ for(const [i,width] of [390,1280].entries()) describe("piece "+(21+i),()=>{
       const all=press(p,"Save for all");
       if(await all.isVisible()) await all.click();
       await expect.poll(()=>status(p)).toMatch(/changed|save again|reload/i);
-      const text=await status(p);
-      check("Save Shape after another window → name Shape, Sheet and recovery: "+text,[/shape/i.test(text),/sheet/i.test(text),/reload|save again/i.test(text),/saved the section|section saved/i.test(text)],[true,true,true,false]);
+      // T453.2-20 uses the same conflict sentence for every setting. Check both values independently.
+      check("Save after another window → only the conflict and recovery",await status(p),
+        "Changed in another window. Copy your change, reload, then save again.");
+      const rule=(await w.s.send("GET",path)).rules.find((item:Obj)=>item.id==="part-popup");
+      check("Conflicting Shape → card draft stays dirty, other window's sheet stays stored",
+        [await choices.locator("option:checked").innerText(),await dot(p,true),rule?.shape],
+        ["Dim behind card","","sheet"]);
       await design(p,"conflicting-owner",bar);
     } finally {await w.close();}
   },90000);
@@ -279,30 +299,19 @@ for(const [i,width] of [390,1280].entries()) describe("piece "+(21+i),()=>{
     const w=await world(["part-cycle"]);
     try {
       const f=await setup(w,"cycle"),p=await editor(w.s,width);
-      const r=new Row(w,"cycle",{...setting,prepare:undefined},f,p);
-      await r.start(false);
-      const height=async()=>{
-        await p.locator('[data-outline-qid="'+f.q+'"] [data-outline-row]').first().click();
-        const entry=p.locator('[data-insp-entry=part-cycle]:visible').first();
-        const control=entry.locator('[data-insp-control$="/height"]').first();
-        for(const tab of ["Style","Content"]){
-          await entry.locator('[data-insp-tab-btn="'+tab+'"]').click();
-          if(await control.isVisible()) break;
-        }
-        return control.locator("input:visible,select:visible").first();
-      };
-      const first=await height(),original=await first.inputValue();
-      const set=async(box:Locator,value:string)=>{
-        if(await box.evaluate((e:any)=>e.tagName==="SELECT")) await box.selectOption(value);
-        else await box.fill(value);
-        await box.blur();
-      };
-      const values=await first.locator("option").evaluateAll((es:any[])=>es.filter(e=>!e.disabled).map(e=>String(e.value)));
-      await set(first,values.find(v=>v!==original)??String((Number(original)||100)+10));
-      await saved(r);
-      await set(await height(),original);
-      await saved(r);
-      check("Reopen → default Height",await (await height()).inputValue(),original);
+      const r=new Row(w,"cycle",{...setting,slug:"height",prepare:undefined},f,p);
+      await r.start();
+      const picked=()=>r.control.getByRole("button",{pressed:true}).allInnerTexts();
+      const storedHeight=async()=>(await stored(r)).content_json.components.find((c:Obj)=>c.question_id===f.q).design_overrides?.size?.height;
+      check("Default Height",await picked(),["Auto"]);
+      for(const [label,value] of [["Large","large"],["Auto",undefined]] as const){
+        await r.press(label);
+        check("Height → "+label,await picked(),[label]);
+        await saved(r);
+        check("Stored Height → "+label,await storedHeight(),value);
+        await r.reload();
+        check("Reopen → "+label,await picked(),[label]);
+      }
     } finally {await w.close();}
   },100000);
 });
