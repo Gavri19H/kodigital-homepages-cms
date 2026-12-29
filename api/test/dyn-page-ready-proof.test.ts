@@ -159,17 +159,19 @@ it("ignores endless animation, long timers, intervals and a held route after a w
   expect(Date.now() - start).toBeGreaterThanOrEqual(HELD);
 });
 
-it("ignores an animation that begins much later, waits for one that begins soon", async () => {
+it("does not wait for the fail-safe of a part, but for every other animation, late or soon", async () => {
+  const css = (rule: string) => page.evaluate(r => { const st = (globalThis as any).document.createElement("style");
+    st.textContent = `@keyframes lg-dyn-failsafe{to{opacity:1}} @keyframes other{to{opacity:.5}} body{animation:${r}}`; (globalThis as any).document.head.append(st); }, rule);
   await page.goto(url);
   let start = Date.now();
-  await page.evaluate(`void document.body.animate({opacity:[.5,1]}, {duration:300, delay:60000, fill:"both"})`);
+  await css("lg-dyn-failsafe 0s 60s forwards");
   expect(await ready(page)).toBe(true);
   expect(Date.now() - start).toBeLessThan(4000);
-  start = Date.now();
-  await page.evaluate(`void document.body.animate({opacity:[.5,1]}, {duration:400, delay:800, fill:"both"})`);
+  await page.goto(url); start = Date.now();
+  await css("other .4s 2s forwards");
   expect(await ready(page)).toBe(true);
-  expect(Date.now() - start).toBeGreaterThanOrEqual(1100);
-}, 15_000);
+  expect(Date.now() - start).toBeGreaterThanOrEqual(2300);
+}, 20_000);
 
 it("sees a change in a popup opened on an address", async () => {
   await page.goto(url);

@@ -86,12 +86,13 @@ export function installReady(wider: number) {
       timers.delete(id);
       changes++;
     }
-    // Like a timer, an animation that only begins in more than a second is no work under way (lg-dyn-failsafe shows a page
-    // whose script never came: counted as motion it kept every canvas "moving" for its whole delay).
+    // Only lg-dyn-failsafe (l5/theme-motion.ts) is no motion while it waits: it shows a part whose script never came, after
+    // ten seconds. Counted as motion it kept every page with such a part "moving" for its whole delay.
     if (timers.size || doc.getAnimations().some((a: any) => {
       if (!a.pending && a.playState !== "running") return false;
       const time = a.effect?.getComputedTiming();
-      return Number.isFinite(time?.endTime) && time.delay - (Number(a.currentTime) || 0) <= 1000;
+      if (a.animationName === "lg-dyn-failsafe" && time.delay - (Number(a.currentTime) || 0) > 1000) return false;
+      return Number.isFinite(time?.endTime);
     }) || doc.fonts.status !== "loaded") return -1;
     return changes;
   }
