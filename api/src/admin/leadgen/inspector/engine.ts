@@ -909,7 +909,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   ${ownColoursScript}
   // An older number outside today's limits: the readers of these settings leave it out, so the page is drawn as with nothing
   // stored and the box says that. The record keeps the number until a new one is typed. (Title has its own Size row for it.)
-  var leavesOut = /^props[.](dyn(?![.]title_appearance)|choice_text|addon_look|bars[.]height_px|bars[.]segments[.]count|scale[.]blocks[.]count|line[.]points|fill[.]seconds|fill_seconds|show_at_most|stars)([.]|$)/;
+  // Not so in a field's or a button's own look, where one such number switches off the whole group, nor for the answers'
+  // circle size, which still changes the page: those boxes name the stored number.
+  var leavesOut = /^props[.](dyn(?![.](title_appearance|field_appearance|button_look|choice_look[.]circle_size)([.]|$))|choice_text|addon_look|bars[.]height_px|bars[.]segments[.]count|scale[.]blocks[.]count|line[.]points|fill[.]seconds|fill_seconds|show_at_most|stars)([.]|$)/;
   function leftOut(binding, path, value) {
     var limits = binding.number;
     return !!limits && typeof value === 'number' && leavesOut.test(path) && (value < limits.min || value > limits.max);

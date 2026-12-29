@@ -39,6 +39,10 @@ import { draftAsStored, funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEn
 import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from "./model";
 
 type Obj = Record<string, unknown>;
+// dynamic/l2/answer-cards.ts leaves an answer's height outside these limits out: its box is empty, the number stays stored.
+const ANSWER_HEIGHT_LIMITS: Record<string, readonly [number, number]> = {
+  "props.dyn.choice_look.card_height": [8, 640], "props.dyn.choice_look.min_height": [24, 320],
+};
 type Engine = "dyn" | "classic";
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const words = (s: string) => s.replace(/[._]/g, " ");
@@ -257,6 +261,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   if (scope === "part" && typeof role === "string" && isObj(reply["values"])) for (const r of partRows) {
     const key = r.draws?.[0], old = (r.binding?.path ?? "").split(".").reduce<unknown>((v, k) => isObj(v) ? v[k] : undefined, isObj(current) ? current["node"] : undefined);
     if (!key || r.role !== role || r.binding.valueMap?.length || typeof old !== "number" || reply["values"][key] != null || !partRows.some(name => sameSize(name, r))) continue;
+    const [min, max] = ANSWER_HEIGHT_LIMITS[r.binding.path ?? ""] ?? [-Infinity, Infinity];
+    if (old < min || old > max) continue;
     reply["values"][key] = key === "size.height" ? old + "px" : old;
   }
   // T320.2: the number typed on an answer's card is stored as its words' own: the card's box shows it.
