@@ -42,7 +42,7 @@ export const funnelRuleFields: Readonly<Record<string, ScalarBinding>> = {
     { option: "Who is turned away", stored: "disqualification" },
     { option: "Who enters the auction", stored: "auction_entry" },
   ] }),
-  [rule("Order")]: field("priority", { number: { min: 1, max: 100, step: 1 } }),
+  [rule("Order")]: field("priority", { number: { min: 0, step: 1 } }),
   [rule("Status")]: field("status", { valueMap: [
     { option: "On", stored: "active" }, { option: "Off", stored: "disabled" },
   ] }),

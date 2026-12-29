@@ -1615,6 +1615,7 @@ export const RULES_BUILDER_SCRIPT = `(function () {
 
   function writeOut(state, silent) {
     var json = state.mode === 'raw' ? state.raw : serializeRows(state.rows);
+    if (state.original && json === state.initial) { json = state.original; }
     if (state.out) {
       state.out.value = json;
       if (!silent) { fire(state.out, 'input'); fire(state.out, 'change'); }
@@ -1928,7 +1929,10 @@ export const RULES_BUILDER_SCRIPT = `(function () {
         zone.appendChild(answerPick);
         zone.appendChild(addAnswer);
       }
-      zone.appendChild(entry);
+      var caption = el('label', 'form-label');
+      caption.textContent = 'New value';
+      caption.appendChild(entry);
+      zone.appendChild(caption);
       if (!clock) { zone.appendChild(entryType); }
       zone.appendChild(addBtn);
       return;
@@ -2552,6 +2556,8 @@ export const RULES_BUILDER_SCRIPT = `(function () {
     nameSavedClusters(state);
     wireCard(state);
     renderCardBody(state);
+    state.initial = serializeRows(state.rows);
+    state.original = typeof rawText === 'string' ? rawText : JSON.stringify(rawText);
     writeOut(state, true);
     return {
       state: state,
@@ -4085,7 +4091,7 @@ function nativeRuleWindow(typeOpts: string): string {
     `<h3 id="lg-frr-modal-title">New rule</h3>` +
     `<div class="lg-frr-two">` +
     `<div class="form-group"><label class="form-label" for="lg-frr-name">Rule name</label><input id="lg-frr-name" class="form-input" type="text" maxlength="80" /></div>` +
-    `<div class="form-group"><label class="form-label" for="lg-frr-priority">Priority</label><input id="lg-frr-priority" class="form-input" type="number" min="1" max="100" step="1" value="100" /><p class="form-help">Lowest first</p></div>` +
+    `<div class="form-group"><label class="form-label" for="lg-frr-priority">Priority</label><input id="lg-frr-priority" class="form-input" type="number" min="0" step="1" value="100" /><p class="form-help">Lowest first</p></div>` +
     `</div>` +
     `<div class="form-group"><label class="form-label" for="lg-frr-type">Rule type</label><select id="lg-frr-type" class="form-select">${typeOpts}</select></div>` +
     line("eligibility", "Only matching visitors get offers.") +
@@ -4270,7 +4276,13 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var win = null, lines = {}, rowBusy = {}, reads = 0;
   var lateLine = false; // the line above the list is a new rule's late refusal
   var lostSave = null, known = {}; // the new rule whose lost Save that line speaks of; every rule id seen so far
-  var UNSAVED = 'Network error saving the rule.';
+  var UNSAVED = 'Save not confirmed. Try again.';
+  function newRuleId() {
+    var alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', id = '', time = Date.now();
+    for (var i = 0; i < 10; i++) { id = alphabet[time % 32] + id; time = Math.floor(time / 32); }
+    crypto.getRandomValues(new Uint8Array(16)).forEach(function (n) { id += alphabet[n % 32]; });
+    return 'lgfr_' + id;
+  }
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
   var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', PRESS_ELSEWHERE = '${CHANGED_PRESS}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
@@ -4363,7 +4375,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
       var opt = el('option'); opt.value = funnels[i].public_id; txt(opt, funnels[i].funnel_name || funnels[i].public_id);
       funnelSel.appendChild(opt);
     }
-    funnelSel.disabled = funnels.length === 0;
+    funnelSel.disabled = funnels.length === 0;${allowFallback ? "\n    if (!funnels.length) { txt(emptyMsg, 'No funnels yet.'); }" : ""}
   }
   function populateVariantSelect(variants) {
     resetSelect(variantSel, '— choose a variant —');
@@ -4372,7 +4384,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
       var opt = el('option'); opt.value = variants[i].public_id; txt(opt, variants[i].variant_label || variants[i].public_id);
       variantSel.appendChild(opt);
     }
-    variantSel.disabled = variants.length === 0;
+    variantSel.disabled = variants.length === 0;${allowFallback ? "\n    if (!variants.length) { txt(emptyMsg, 'No variants yet.'); }" : ""}
   }
 
   function showBody(on) {
@@ -4399,7 +4411,7 @@ ${allowFallback ? `  // After every change of a picker, by hand or by the link: 
     loadQuote(currentQuotePub, function (entry) {
       if (!entry${withVersion ? " || request !== latestQuoteRequest" : ""}) { return; }
       populateFunnelSelect(entry.funnels);${withVersion ? `
-      var version = boot.default_version_public_id;
+      var version = boot.default_version_public_id;${allowFallback ? "\n      try { version = version || sessionStorage.getItem(location.pathname + ':' + currentQuotePub); } catch (e) {}" : ""}
       if (request !== 1 || currentQuotePub !== boot.default_quote_public_id || !version) { return; }
       for (var i = 0; i < entry.funnels.length; i++) {
         var funnel = entry.funnels[i];
@@ -4446,7 +4458,7 @@ ${allowFallback ? `  // After every change of a picker, by hand or by the link: 
   }
   function onVariantChange() {
     ${allowFallback ? "unread = false; " : ""}showTopError('');
-    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; asked = []; listed = false; picked();\n    var visit = pressed = {}, variant = currentVariantPub, before = Object.assign({}, copied);" : ""}
+    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; asked = []; listed = false; picked(); renderTable();\n    try { sessionStorage.setItem(location.pathname + ':' + currentQuotePub, currentVariantPub); } catch (e) {}\n    if (currentVariantPub) { showBody(false); txt(emptyMsg, 'Loading…'); }\n    var visit = pressed = {}, variant = currentVariantPub, before = Object.assign({}, copied);" : ""}
     if (currentVariantPub === '') { showBody(false); return; }
     loadVariantFields(currentVariantPub, function () {});
     refetchRules()${allowFallback ? `.then(function (items) {
@@ -4500,7 +4512,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   // ---- a rule changed in another window ----------------------------------------
   ${SAVE_FETCH}
   function held(rule, variant) {
-    return { pub: rule.public_id, name: rule.rule_name, etag: rule.etag, sent: null, lost: false,
+    return { original: rule, pub: rule.public_id, name: rule.rule_name, etag: rule.etag, sent: null, lost: false,
       url: API + '/variants/' + encodeURIComponent(variant || currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id) };
   }
   // The answer is saved, refused or, with neither, not sure.
@@ -4521,13 +4533,24 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   // With no sure answer the next press sends the very same request once more; what was typed since goes after it.
   function writeRule(mine, now) {
     var again = mine.sent, send = again || now;
-    return sendRule(mine, 'PATCH', send).then(function (res) {
+    var attempt = again ? refetchRules().then(function (items) {
+      if (!items) { return { saved: false, refused: false }; }
+      var latest = ruleIn(items, mine.pub), sent = JSON.parse(send);
+      if (latest && latest.etag === mine.etag) { return sendRule(mine, 'PATCH', send); }
+      if (!latest || Object.keys(mine.original).some(function (key) {
+        if (key === 'etag' || key === 'updated_at' || key === 'conditions_hash' || key === 'enabled') { return false; }
+        var expected = key in sent ? sent[key] : mine.original[key];
+        return JSON.stringify(expected) !== JSON.stringify(latest[key]) && !(expected == null && latest[key] == null);
+      })) { return { saved: false, refused: true, status: 412 }; }
+      return { saved: true, body: latest };
+    }) : sendRule(mine, 'PATCH', send);
+    return attempt.then(function (res) {
       mine.sent = res.saved || res.refused ? null : send;
       if (mine.sent) { mine.lost = true; } // the list is read when its window closes, however the repeat ends
       // The repeated request is refused for its values, so it stored nothing: what stands in the window now goes instead.
       if (!res.saved) { return again && res.status === 400 && send !== now ? writeRule(mine, now) : res; }
       // A first no-op can reflect someone else's change. Keep the open draft's revision.
-      if (again || !res.body.unchanged) { mine.etag = res.body.etag; }
+      if (again || !res.body.unchanged) { mine.etag = res.body.etag; mine.original = res.body; }
       return send !== now ? writeRule(mine, now) : res;
     });
   }
@@ -4554,12 +4577,23 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     for (i = 0; i < rows.length; i++) { if (rows[i].getAttribute('data-rule-public-id') === pub) { tableBody.insertBefore(lines[pub], rows[i].nextSibling); } }
     // Into sight up and down only: the table keeps its place sideways.
     var left = bodyWrap.scrollLeft;
-    qs(lines[pub], '[role=alert]').scrollIntoView({ block: 'nearest' }); bodyWrap.scrollLeft = left;
+    qs(lines[pub], '[role=alert]').scrollIntoView({ block: 'center' }); bodyWrap.scrollLeft = left;
   }
   // This line outlives every reading of the list: only a press that sends, or another variant, takes it away.
   function unsureStands() { return !!topError && !topError.hidden && topError.textContent === UNSURE; }
   // Refused or not sure, above the list and in sight.
-  function refuseTop(msg) { showTopError(msg); topError.scrollIntoView({ block: 'nearest' }); }
+  function refuseTop(msg) { showTopError(msg); topError.scrollIntoView({ block: 'center' }); }
+  var notices = {};
+  function clearNotice(id) {
+    if (notices[id]) { notices[id].remove(); delete notices[id]; }
+  }
+  function lateNotice(id, name, message) {
+    clearNotice(id);
+    var note = notices[id] = el('div', 'alert alert-error');
+    note.setAttribute('role', 'alert'); note.style.color = '#C0392B'; note.style.overflowWrap = 'anywhere';
+    txt(note, (name || 'Rule') + ': ' + message);
+    topError.parentNode.insertBefore(note, topError); note.scrollIntoView({ block: 'center' });
+  }
   // The CMS question before a Delete, with the rule's own name.
   function askDelete(name) {
     name = (name || '').trim();
@@ -4569,15 +4603,15 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   // Did a press without an answer take effect? A copy is looked for with the rule's values at the press and with those it has now.
   function took(want, items) {
     var rule = ruleIn(items, want.pub);
-    if (want.had) {
-      return [want.rule, rule].some(function (from) {
-        return !!from && !!storedRule(items, { had: Object.assign({}, want.had, answered), sent: JSON.stringify(Object.assign({}, from, { rule_name: from.rule_name ? from.rule_name + ' (copy)' : '' })) });
-      });
-    }
+    if (want.key) { return !!ruleIn(items, want.key); }
     return want.status ? !!rule && (rule.status === 'disabled') === (want.status === 'disabled') : !rule;
   }
   // The newest reading has ended, with null when it failed: only now a press without an answer is spoken of, or never when it took effect.
   function judge(items) {
+    if (items) { items.forEach(function (rule) {
+      var line = notices[rule.public_id];
+      if (line && line.textContent.indexOf(UNSURE) !== -1 && rule.public_id === (lostSave && lostSave.key)) { clearNotice(rule.public_id); }
+    }); }
     var waiting = asked;
     asked = [];
     if (items && said && took(said, items)) { showTopError(''); }
@@ -4636,15 +4670,16 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       var open = win === mine;
       delete rowBusy[mine.pub];
       if (res.saved) {
-        mine.sent = null; mine.lost = false;
-        if (open && (now === null || JSON.stringify(collectBody()) === now)) { closeModal(); } // else typed while it was saved
+        mine.sent = null; mine.lost = false; clearNotice(mine.pub);
+        if (open && (now === null || (!addressOff() && JSON.stringify(collectBody()) === now))) { closeModal(); } // else typed while it was saved
         refetchRules();
       } else if (!open && variant !== currentVariantPub) { return; } // never over another variant's list
       else if (res.status === 412 && !open) { refuseRow(mine.pub); }
       else {
         var unsure = now === null && !res.refused;
-        (open ? showModalError : showTopError)(res.status === 412 ? ELSEWHERE : mine.sent || unsure ? UNSURE :
-          now === null ? NOT_SAVED : fieldsErrorText(res.body));
+        var message = res.status === 412 ? ELSEWHERE : mine.sent || unsure ? UNSURE : NOT_SAVED;
+        if (open) { showModalError(message); }
+        else { lateNotice(mine.pub, now ? JSON.parse(now).rule_name : mine.name, message); }
         if (!open && (mine.lost || unsure)) { readAgain(mine.pub); }
         else if (unsure) { refetchRules(); } // the list behind the window
       }
@@ -4652,12 +4687,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   }
   // The rule a new rule's Save stored: the one its answer named, else one this page didn't know at that Save, with what was sent.
   function storedRule(items, mine) {
-    var want = mine.sent ? JSON.parse(mine.sent) : null;
-    return items.filter(function (rule) {
-      if (!rule || mine.pub || !want) { return !!rule && !!mine.pub && rule.public_id === mine.pub; }
-      return !mine.had[rule.public_id] && (rule.rule_name || '').trim() === want.rule_name.trim() && rule.rule_type === want.rule_type && rule.priority === want.priority &&
-        (rule.status === 'disabled') === (want.status === 'disabled') && (rule.match_mode === 'any') === (want.match_mode === 'any');
-    })[0] || null;
+    return ruleIn(items, mine.pub || mine.key);
   }
   // A new rule: its answer closes or marks only the window that sent it. busy from the press until the reading and the write have ended.
   function createRule(mine, now) {
@@ -4668,12 +4698,12 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       mine.busy = false;
       if (win === mine) { showModalError(msg); }
       else if (variant === currentVariantPub) { // never over another variant's list
-        showTopError(msg); lateLine = true;
+        lateNotice(mine.key, JSON.parse(now).rule_name, msg); lateLine = true;
         if (now === mine.sent) { lostSave = mine; } // other words than were sent are stored nowhere: their line stays
         if (mine.sent || mine.lost) { readAgain(mine.pub); }
       }
     }
-    function unchanged() { return win === mine && JSON.stringify(collectBody()) === now; }
+    function unchanged() { return win === mine && !addressOff() && JSON.stringify(collectBody()) === now; }
     // From here on the window is the stored rule's Edit rule, with the list's revision: the POST's answer has none.
     function adopt(items) {
       var rule = storedRule(items, mine);
@@ -4684,11 +4714,11 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     }
     function post() {
       mine.sent = null; mine.had = Object.assign({}, known);
-      saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: now })
+      saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules', { method: 'POST', headers: { 'Idempotency-Key': mine.key, 'content-type': 'application/json' }, body: now })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
         .then(function (res) {
           if (res.status >= 500) { throw new Error('not sure'); }
-          if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
+          if (!res.ok) { refuse(NOT_SAVED); return; }
           if (res.body && res.body.public_id) { mine.pub = res.body.public_id; known[mine.pub] = true; } else { mine.sent = now; }
           if (win !== mine || unchanged()) {
             if (win === mine) { closeModal(); }
@@ -4807,14 +4837,14 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
     (!before ? sendCopy(rule, variant) : readFirst().then(function (items) {
       if (!items || variant !== currentVariantPub || mark.visit !== pressed) { return; }
       delete copied[pub];
-      if (!took(before, items)) { return sendCopy(ruleIn(items, pub) || rule, variant); }
+      if (!took(before, items)) { return sendCopy(ruleIn(items, pub) || rule, variant, before.key); }
     })).then(function () { if (copying[pub] === mark) { delete copying[pub]; } });
   }
-  function sendCopy(rule, variant) {
-    var want = { pub: rule.public_id, rule: rule, had: Object.assign({}, known) }, status = 0, mark = copying[want.pub];
+  function sendCopy(rule, variant, key) {
+    var want = { pub: rule.public_id, key: key || newRuleId() }, status = 0, mark = copying[want.pub];
     mark.visit = null;
     if (!lateLine) { showTopError(''); }
-    return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST' })
+    return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST', headers: { 'Idempotency-Key': want.key } })
       .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
       .then(function (body) {
         mark.visit = pressed;
@@ -4907,7 +4937,7 @@ ${allowFallback ? TRIM_ROWS + OFFER_RULE_ROWS + `  // The bars show what the lis
   // An address with its switch off would be stored nowhere: Save rule refuses it, and this line goes once that is not so any more.
   var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or empty the box.';
   function addressOff() { return typeEl.value === 'redirect_direct_offer' && !isAfterTiming() && !allowlistedEl.checked && redirectUrlEl.value.trim() !== ''; }
-  function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(''); } }
+  function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(win && win.sent ? UNSURE : ''); } }
   modal.addEventListener('change', function () { paintBars(); nameOffer(); clearAddressOff(); });
 ` : ""}  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
   // 0068: the Offer the rule being edited already targets (a send-only one
@@ -4960,7 +4990,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', function () { popul
 
   function openModal(rule) {
     editingPublicId = rule ? rule.public_id : null;
-${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = false;
+${allowFallback ? `    returnFocus = document.activeElement; win = rule ? held(rule) : { isNew: true, key: newRuleId() };
 ` : ""}    txt(byId('lg-frr-modal-title'), rule ? 'Edit rule' : 'New rule');
     nameEl.value = rule && rule.rule_name ? rule.rule_name : '';
     typeEl.value = rule ? rule.rule_type : 'eligibility';
@@ -4994,9 +5024,9 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
     if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
     mountedConditions = null;
     modal.hidden = false;
-    var mountFor = currentVariantPub;
+    var mountFor = currentVariantPub;${allowFallback ? " var owner = win; deleteBtn.hidden = !rule; nameEl.focus();" : ""}
     loadVariantFields(mountFor, function (fields) {
-      if (mountFor !== currentVariantPub || modal.hidden) { return; }
+      if (mountFor !== currentVariantPub || modal.hidden${allowFallback ? ' || owner !== win' : ''}) { return; }
       if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
       if (window.lgRulesBuilder && condMount) {
         try { mountedConditions = window.lgRulesBuilder.mount(condMount, raw, condOut, { fields: fields, match: matchEl.value }); } catch (e) { mountedConditions = null; }${allowFallback ? "\n        condMount.setAttribute('data-lg-frr-rows', ''); dressConditions();" : ""}
@@ -5004,7 +5034,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });
   }
-  function closeModal() { modal.hidden = true; editingPublicId = null;${allowFallback ? ` var mine = win; win = null; if (mine && (mine.sent || mine.lost) && !mine.busy && !rowBusy[mine.pub]) { readAgain(mine.pub); }` : ""} }
+  function closeModal() { modal.hidden = true; editingPublicId = null;${allowFallback ? ` var mine = win; win = null; if (returnFocus) { returnFocus.focus(); } if (mine && (mine.sent || mine.lost) && !mine.busy && !rowBusy[mine.pub]) { if (mine.sent) { lateNotice(mine.pub || mine.key, JSON.parse(mine.sent).rule_name, UNSURE); } readAgain(mine.pub); }` : ""} }
 
   // As typed: the save refuses what is no whole number from 0. Only an empty box is 100 (a number box hides text: badInput).
   function typedPriority() {
@@ -5057,10 +5087,20 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
     // F11: an empty "Show the offer for (seconds)" would read as "Straight
     // away" on the server, so it is refused here with the save's own words.
     if (body.rule_type === 'redirect_direct_offer' && isAfterTiming() && body.redirect_show_seconds === null) {
+      ${allowFallback ? "      secondsEl.setAttribute('aria-invalid', 'true'); secondsEl.setAttribute('aria-describedby', secondsEl.id + '-help ' + modalError.id);" : ""}
       showModalError('\u201c${allowFallback ? "Seconds" : "Show the offer for (seconds)"}\u201d must be a whole number from 2 to 30.');
       return;
     }
 ${allowFallback ? `    if (addressOff()) { rawUrlWrap.open = true; showModalError(ADDRESS_OFF); return; }
+    var custom = qsa(condMount, '.lg-rb-row');
+    for (var i = 0; i < custom.length; i++) {
+      var field = qs(custom[i], '[aria-label="Custom field name"]'), entry = qs(custom[i], '.lg-rb-chip-entry');
+      if (field && field.getClientRects().length && !field.value.trim()) { showModalError('Condition ' + (i + 1) + ' needs a field name.'); field.focus(); return; }
+      if (entry && entry.value) { showModalError('Add the new value before saving.'); entry.focus(); return; }
+    }
+    if (body.rule_type === 'redirect_direct_offer' && !isAfterTiming() && !body.redirect_url && (quoteCache[currentQuotePub] || { offers: [] }).offers.some(function (offer) {
+      return String(offer.id) === offerEl.value && offer.has_own_click_url === false;
+    })) { showModalError('This offer needs an allowed URL.'); return; }
     if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
 ` : ""}    var url = editingPublicId
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
@@ -5091,6 +5131,25 @@ ${allowFallback ? `    if (win) {
   var cancelBtn = qs(modal, '[data-lg-frr-cancel]');
   var deleteBtn = qs(modal, '[data-lg-frr-delete]');
 ${allowFallback ? `  if (saveBtn && modalError) { saveBtn.parentNode.appendChild(modalError); }
+  [priorityEl, secondsEl, redirectPctEl].forEach(function (input) {
+    var hint = input.parentNode.querySelector('.form-help');
+    if (!hint) { return; }
+    hint.id = input.id + '-help'; input.setAttribute('aria-describedby', hint.id);
+    input.addEventListener('input', function () {
+      input.removeAttribute('aria-invalid'); input.setAttribute('aria-describedby', hint.id);
+    });
+  });
+  var returnFocus;
+  modal.addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab') { return; }
+    var boxes = Array.prototype.filter.call(modal.querySelectorAll('button,input,select,textarea,a[href],[tabindex]'), function (box) {
+      return !box.disabled && box.tabIndex >= 0 && box.getClientRects().length;
+    });
+    var next = boxes.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1);
+    if (boxes.length && (next < 0 || next >= boxes.length)) {
+      e.preventDefault(); boxes[next < 0 ? boxes.length - 1 : 0].focus();
+    }
+  });
 ` : ""}  if (saveBtn) { saveBtn.addEventListener('click', save); }
   if (cancelBtn) { cancelBtn.addEventListener('click', closeModal); }
   if (deleteBtn) { deleteBtn.addEventListener('click', deleteFromModal); }
