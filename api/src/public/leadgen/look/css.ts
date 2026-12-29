@@ -314,7 +314,23 @@ export const LOOK_CSS_TABLE: {
         return [["max-width", cap], ["margin-inline", "auto"]];
       },
     },
-    one("size.max_height", "max-height", px),
+    {
+      keys: ["size.max_height"],
+      write: c => {
+        const height = px(c.get("size.max_height"));
+        const cap: Decl[] = [["max-height", height]];
+        if (c.role === "answer_list") {
+          // A percentage of an auto-height question has no definite reference.
+          // Use the answers' natural height, with a viewport fallback for older browsers.
+          if (height.endsWith("%")) {
+            cap.push(["max-height", height.slice(0, -1) + "vh"],
+              ["max-height", `calc-size(max-content, size * ${parseFloat(height) / 100})`]);
+          }
+          cap.push(["overflow-y", "auto"]);
+        }
+        return cap;
+      },
+    },
     one("place.above", "margin-top", px),
     one("place.below", "margin-bottom", px),
     one("place.left", "margin-left", sideMargin),
@@ -1164,10 +1180,6 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         ["margin-right", "auto"],
       ]));
       out.push(rule(canvas, [["left", "var(--lg-pin-start,0px)"], ["right", "auto"]]));
-      // The fixed canvas pin's resting width already includes its viewport inset.
-      out.push(rule(canvas.map(s => s + "[data-lg-pin-sizing]"), [
-        ["--lg-rest-edge", "calc((var(--lg-pin-space,100%) - var(--lg-pin-width))/2)"],
-      ]));
     }
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
     const spinner = `state.${name}.spinner`;

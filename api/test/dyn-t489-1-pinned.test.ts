@@ -1,3 +1,8 @@
+import { phoneProgress } from "../src/public/leadgen/dynamic/l6/client/progress-slot";
+import { lookCss } from "../src/public/leadgen/look/css";
+import { toastStyle, layoutToastRow } from "../src/public/leadgen/dynamic/r6-p11/toast-model";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openStage, put, type Obj, type Stage } from "./helpers/dyn-t317-table";
 import { canvas } from "./helpers/dyn-t317-pieces";
@@ -39,14 +44,14 @@ for (const width of [390, 1280]) describe(String(width), () => {
   afterAll(async () => { await stage?.close(); }, 30000);
 
   async function draw(start: Obj, words: string[], look: Obj | undefined,
-    check: (page: Page, frame: Frame) => Promise<void>, select = false) {
+    check: (page: Page, frame: Frame) => Promise<void>, select = false, inset = true) {
     const f = await put(stage, { start, words });
     if (look) {
       const path = "/sections/" + f.section;
       const { content_json } = await stage.send("GET", path);
       const button = content_json.components.at(-1);
       button.props = { label: "Next", dyn: { stick: { to: "bottom" },
-        button_look: { fade: true, inset_px: 20, bottom_px: 16, max_width_px: 448 } } };
+        button_look: { fade: true, bottom_px: 16, ...(inset ? { inset_px: 20, max_width_px: 448 } : {}) } } };
       if (Object.keys(look).length) button.look = { pinned_bar: look };
       await stage.send("PATCH", path, { content_json });
     }
@@ -66,6 +71,12 @@ for (const width of [390, 1280]) describe(String(width), () => {
     } finally { await p.context().close(); }
   }
 
+  it("T489 browser 16 resting width without inset or cap " + width, async () => {
+    await draw({ type: "CardPanel", props: {} }, [prose.repeat(45)], {}, async (v, frame) => {
+      near((await measure(frame)).width, (await measure(v)).width, "resting width");
+    }, false, false);
+  }, 90000);
+
   it("T489.1 line 1 stuck sides fill the remaining space and a cap stays centred " + width, async () => {
     const rest = new Map<string, Awaited<ReturnType<typeof measure>>>();
     for (const look of [{}, { "state.stuck.left": 40 }, { "state.stuck.right": 40 },
@@ -76,6 +87,7 @@ for (const width of [390, 1280]) describe(String(width), () => {
           const label = where + " " + JSON.stringify(look);
           if (!rest.has(where)) {
             rest.set(where, box);
+            if (where === "canvas") near(box.width, rest.get("visitor")!.width, label + " row 16 rest");
             if (where === "visitor") {
               near(box.width, width === 390 ? 308 : 448, label);
               near(box.footer!, box.width, label + " footer at rest");
@@ -196,4 +208,46 @@ for (const width of [390, 1280]) describe(String(width), () => {
       expect(result.layer).toBeGreaterThan(result.fadeLayer);
     }, true);
   }, 60000);
+});
+
+describe("T489 repair", () => {
+  it("10 scrolls capped answers and resolves percentages against natural height", () => {
+    for (const height of [90, "50%"]) {
+      const sheet = lookCss(".x", { answer_list: { "size.max_height": height } } as never,
+        { mobileMax: "480px", desktopMin: "640px" } as never, { partScope: ".x" });
+      expect.soft(sheet).toContain("overflow-y:auto");
+      if (height === "50%") expect(sheet).toContain("calc-size(max-content, size * 0.5)");
+      else expect.soft(sheet).toContain("max-height:90px");
+    }
+  });
+
+  it("11 the progress pack handles the phone slot", () => {
+    let parent = "frame";
+    let resize = () => {};
+    const phone = { matches: true, addEventListener(_: string, fn: () => void) { resize = fn; } };
+    const slot = { prepend(el: unknown) { expect(el).toBe(bar); parent = "slot"; } };
+    const bar = { hasAttribute: () => false, before() {}, setAttribute() {} };
+    const root = { querySelector: (s: string) => s.endsWith(".lg-frame-slot") ? slot : bar };
+    phoneProgress({
+      querySelector: () => root,
+      createComment: () => ({ after(el: unknown) { expect(el).toBe(bar); parent = "frame"; } }),
+      defaultView: { getComputedStyle: () => ({ getPropertyValue: () => "480px" }), matchMedia: () => phone },
+    });
+    expect(parent).toBe("slot");
+    phone.matches = false;
+    resize();
+    expect(parent).toBe("frame");
+    expect(LG_DYN_PACKS["l6-progress"]!.js).toContain("lg-frame--m-progress-in_card");
+  });
+
+  it("25 beside layout preserves the authored vertical margins", () => {
+    for (const extra of [{ space: "xl" }, { pull_up: "lg" }] as const) {
+      const margin = toastStyle({ position: "inline", ...extra } as never).match(/margin-block[^;]*/)?.[0];
+      expect(margin).toBeTruthy();
+      const part = () => ({ style: { margin: "", display: "", verticalAlign: "", maxWidth: "" } });
+      const node = part();
+      layoutToastRow(node, part());
+      expect(node.style.margin).toBe("");
+    }
+  });
 });

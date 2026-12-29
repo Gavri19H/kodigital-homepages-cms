@@ -1331,6 +1331,7 @@ function dynamicRuntimeTags(
   const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel),
     markupPackParts(config, markup), marker, mergeThemeLooks(looks?.saved, looks?.funnel), { first: markup?.[0]?.nodes, all: looks?.parts });
   const first = [...new Set([...packs.first, ...framePacks])];
+  if (looks?.frame?.mobile?.progress_position === "in_card" && !first.includes("l6-progress")) first.push("l6-progress");
   const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names
     .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
