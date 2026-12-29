@@ -41,9 +41,10 @@ export function funnelOwnDyn(themeJson: unknown): ThemeDyn | undefined {
 function withPageMotion(dyn: ThemeRecord["dyn"], saved: Looks | undefined, funnel: Looks | undefined): ThemeRecord["dyn"] {
   if (!saved && !funnel) return dyn;
   const page = { ...saved?.page, ...funnel?.page } as Record<string, unknown>;
+  const curve = page["motion.in.curve"];
   const ms = page["motion.in.duration_ms"], type = page["motion.in.type"];
-  if (typeof ms !== "number" && typeof type !== "string" && !hasPartMotion(saved) && !hasPartMotion(funnel)) return dyn;
-  return { ...dyn, motion: { ...dyn?.motion, ...(typeof ms === "number" && { look_ms: ms }), ...(typeof type === "string" && { enter: type }) } } as ThemeDyn;
+  if (curve == null && typeof ms !== "number" && typeof type !== "string" && !hasPartMotion(saved) && !hasPartMotion(funnel)) return dyn;
+  return { ...dyn, motion: { ...dyn?.motion, ...(curve != null && { look_curve: curve }), ...(typeof ms === "number" && { look_ms: ms }), ...(typeof type === "string" && { enter: type }) } } as ThemeDyn;
 }
 
 // C-34 precedence, per setting: saved theme value > the funnel's own value > the group default (applied by the

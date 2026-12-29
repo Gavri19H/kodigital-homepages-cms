@@ -246,8 +246,33 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       select.value = value === undefined ? "" : String(value);
       select.addEventListener("change", function () {
         var v = select.value;
+        if (control.curve && v === "custom") return;
         done(v === "" ? null : control.kind === "toggle" ? v === "true" : v);
       });
+      if (control.curve) {
+        var pair = el("div", { style: "display:grid;gap:4px;min-width:0" });
+        var custom = el("input", { type: "text", "aria-label": "Custom curve", placeholder: "0.2, 0.8, 0.2, 1" });
+        custom.value = Array.isArray(value) ? value.join(", ") : "";
+        if (Array.isArray(value)) { option(select, "custom", "Custom"); select.value = "custom"; }
+        function points() {
+          const raw = String(custom.value).trim();
+          const parts = raw.split(",").map(x => x.trim());
+          const valid = parts.length === 4 && parts.every((x, i) =>
+            /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(x) && (i % 2 ? +x >= -2 && +x <= 3 : +x >= 0 && +x <= 1));
+          custom.setCustomValidity(!raw || valid ? "" : "Enter four curve values.");
+          custom.setAttribute("aria-invalid", String(!!raw && !valid));
+          return valid ? parts.map(Number) : null;
+        }
+        custom.addEventListener("input", points);
+        custom.addEventListener("change", () => {
+          const value = points();
+          if (value || !custom.value.trim()) done(value);
+        });
+        track(custom);
+        pair.appendChild(select);
+        pair.appendChild(custom);
+        return pair;
+      }
       return select;
     }
     if (control.kind === "number") {

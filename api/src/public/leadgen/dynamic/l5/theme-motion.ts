@@ -60,9 +60,13 @@ export function motionThemeCssVars(value: Record<string, unknown>): Record<strin
   const enter = typeof value.enter === "string" && Object.hasOwn(LOOK_ENTER_FROM, value.enter) ? value.enter : MOTION_THEME_DEFAULTS.enter;
   const screen = MOTION_THEME_OPTIONS.screen.find(option => option === value.screen) ?? MOTION_THEME_DEFAULTS.screen;
   const ms = `${typeof value.look_ms === "number" ? value.look_ms : MOTION_SPEED_MS[speed]}ms`;
+  const curve = value.look_curve;
+  const ease = Array.isArray(curve) && curve.length === 4 && curve.every(Number.isFinite)
+    ? "cubic-bezier(" + curve.join(",") + ")"
+    : typeof curve === "string" && /^(linear|ease(-in|-out|-in-out)?)$/.test(curve) ? curve : "cubic-bezier(.22,1,.36,1)";
   return {
     "--lg-dyn-motion-ms": ms,
-    "--lg-dyn-motion-ease": "cubic-bezier(.22,1,.36,1)",
+    "--lg-dyn-motion-ease": ease,
     "--lg-dyn-motion-from": LOOK_ENTER_FROM[enter]!,
     "--lg-dyn-motion-from-opacity": enter === "none" ? "1" : "0",
     "--lg-dyn-motion-screen-from": MOTION_SCREEN_FROM[screen],

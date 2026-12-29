@@ -74,6 +74,11 @@ ${builder ? `    if (gap !== undefined && (!motion || !motion.enter || motion.en
     var duration = part.enter === 'none' ? 0 : (motion?.durationMs ?? enterMs) / 1000;
     part.customTime = motion?.customTime;
     part.reveal = duration;
+    if (motion?.staggerMs != null) {
+      var props = node.props || {};
+      var children = node.children?.length || props.options?.length || props.items?.length || props.answers?.length || node.options?.length || 0;
+      part.reveal += Math.max(0, children - 1) * motion.staggerMs / 1000;
+    }
 ` : ""}    if (dyn.count_up) { part.countUp = seconds(dyn.count_up.seconds, 1.5, 10); }
     var limit = dyn.limit;
     if (container && limit && limit.reveal === 'one_by_one') {
@@ -161,7 +166,7 @@ ${builder ? `    var draft = state;
 `}    var labels = nodes.map(partLabel);
     // One edit fires both input and change. Keep the drawn rows when nothing
     // moved so a reader never holds rows that were just swapped out.
-    var key = JSON.stringify([rows, labels, ${builder ? "nodes.map(function (part) { return part.question_id; }), " : ""}nodes.indexOf(node)]);
+    var key = JSON.stringify([rows, labels, ${builder ? "draft.continue_timing, draft.content?.continue_timing, gap, nodes.map(function (part) { return part.question_id; }), " : ""}nodes.indexOf(node)]);
     if (drawn && drawn.key === key && host.firstChild === drawn.strip) { return; }
     var total = rows.reduce(function (end, row) {
       return row.end === null ? end : Math.max(end, Math.ceil(row.end));
@@ -192,20 +197,57 @@ ${builder ? `    var draft = state;
       range.textContent = timing.start === null ? 'On scroll' : timing.start + ' s to ' + timing.end + ' s';
       row.appendChild(label);
       row.appendChild(range);
-      if (timing.start !== null) {
+      if (gap !== undefined && index && (window.__LG_INSPECTOR__?.partMotion?.(nodes[index])?.start || 'show') === 'show') row.setAttribute('data-follows','');
+      {
         var track = document.createElement('div');
         track.setAttribute('data-timing-track', '');
         var bar = document.createElement('i');
         bar.style.left = timing.start / total * 100 + '%';
         bar.style.width = (timing.end - timing.start) / total * 100 + '%';
         if (timing.start === total) bar.style.transform = 'translateX(-100%)';
+        if (timing.start === null) bar.style.visibility = 'hidden';
+        bar.addEventListener('pointerdown', function (event) {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          var x = event.clientX, width = track.getBoundingClientRect().width;
+          function position(e) { return Math.max(0, Math.min(30, Math.round((timing.start + (e.clientX - x) * total / width) * 10) / 10)); }
+          function drag(e) { bar.style.left = Math.min(100, position(e) / total * 100) + '%'; }
+          function end(e) {
+            window.removeEventListener('pointermove', drag);
+            window.removeEventListener('pointerup', end);
+            window.removeEventListener('pointercancel', end);
+            if (e.type === 'pointercancel' || Math.abs(e.clientX - x) < 3) { bar.style.left = timing.start / total * 100 + '%'; return; }
+            var value = position(e);
+            if (!row.querySelector('[data-part-start]')) pick();
+            var target = '[data-part-start="' + CSS.escape(nodes[index].question_id) + '"] ';
+            var select = document.querySelector(target + '[data-timing-starts]');
+            if (!select) return;
+            select.value = 'delay';
+            select.dispatchEvent(new Event('change',{bubbles:true}));
+            var input = document.querySelector(target + '[data-timing-wait] input');
+            if (input) { input.value = String(value); input.dispatchEvent(new Event('change',{bubbles:true})); }
+          }
+          window.addEventListener('pointermove', drag);
+          window.addEventListener('pointerup', end);
+          window.addEventListener('pointercancel', end);
+        });
         track.appendChild(bar);
         row.appendChild(track);
       }
       strip.appendChild(row);
     });
     var scale = document.createElement('footer');
-    scale.textContent = '0 s – ' + total + ' s';
+    scale.style.cssText = 'display:flex;justify-content:space-between';
+    [0, total/2, total].forEach(function (n) { scale.appendChild(document.createElement('span')).textContent = +n.toFixed(2) + ' s'; });
+    var move = draft.continue_timing || draft.content?.continue_timing;
+    if (move?.mode === 'timer') {
+      var time = move.delay_s ?? move.seconds ?? move.after_s ?? 0;
+      var marker = document.createElement('span');
+      strip.style.position = 'relative';
+      marker.style.cssText = 'position:absolute;top:0;bottom:0;width:2px;background:#C0392B;pointer-events:none;left:' + Math.min(99, 100*time/total) + '%';
+      strip.appendChild(marker);
+      scale.appendChild(document.createElement('span')).textContent = 'Moves on ' + time + ' s';
+    }
 ` : `var strip = document.createElement('div');
     strip.className = 'lg-l5-strip';
     strip.style.minWidth = total * (String(total).length + 5) + 'ch';

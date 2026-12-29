@@ -1,14 +1,15 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 
 export const MOTION_ENTERS = ["theme", "fade", "slide", "pop", "none"] as const;
-export const PART_MOTION_ENTERS = [...MOTION_ENTERS, "fade_up", "fade_down"] as const;
+export const PART_MOTION_ENTERS = [...MOTION_ENTERS, "fade_up", "fade_down", "grow"] as const;
 export const MOTION_STARTS = ["show", "delay", "after_prev", "scroll"] as const;
 export const MOTION_LOOPS = ["pulse", "shine", "float"] as const;
+const PART_MOTION_LOOPS = [...MOTION_LOOPS, "zoom", "wiggle", "marquee"] as const;
 
 const choices = {
   enter: { options: PART_MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Fade up, Fade down, Slide, Pop or None." },
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
-  loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
+  loop: { options: PART_MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
   turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
   hidden_question_appears: { options: ["none", "slide_down", "fade"], default: "none", message: "Choose None, Slide down or Fade for when a hidden question appears." },
   line_draws: { options: ["no", "left", "centre"], default: "no", message: "Choose No, From the left or From the centre for how the line draws in." },

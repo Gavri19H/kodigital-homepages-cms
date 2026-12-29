@@ -29,6 +29,7 @@ type MotionSection = LgDynSection & { dyn?: { reveal?: { reveal: "one_by_one"; g
 type EntryLook = {
   enter?: Exclude<SchedulePart["enter"], "theme">;
   start?: SchedulePart["start"];
+  direction?: string;
   distance?: string;
   durationMs?: number;
   delayMs?: number;
@@ -59,6 +60,7 @@ const easeProperty = "--lg-dyn-motion-ease";
 const threshold = 0.3;
 
 let hosts = new WeakMap<Part, HTMLElement>();
+const exiting = new WeakMap<HTMLElement, () => void>();
 const visits = new Map<number, () => void>();
 let currentPage: (() => number) | undefined;
 let initialPage: InitialPage | undefined;
@@ -103,11 +105,21 @@ function entryLook(el: HTMLElement, part: Part): EntryLook | undefined {
       staggerMs === undefined && !curve && (!loop || loop === "none") &&
       // "None", or a loop's time or end alone, is no movement: it goes with the loop the part has already.
       !((loop || loopMs !== undefined || untilTouch) && (part.dyn?.motion?.loop ?? "none") !== "none")) return;
-  return { enter, start, distance, curve, durationMs, delayMs, staggerMs, loop, loopMs, untilTouch };
+  return { enter, start, distance, direction: read("direction"), curve, durationMs, delayMs, staggerMs, loop, loopMs, untilTouch };
 }
 
 // Feed the existing lg-dyn-enter keyframes for this visit only. A later visit can
 // have a different computed look (including no look at all after a width change).
+function translation(direction: string | undefined, distance: string | undefined, from: string, out: boolean) {
+  const fallback = parseFloat(from.split("(")[1]!) || 0;
+  const sign = out ? 1 : -1;
+  const x = direction ? sign * (direction.includes("left") ? -1 : direction.includes("right") ? 1 : 0) : +from.startsWith("translateX");
+  const y = direction ? sign * (direction.includes("up") ? -1 : direction.includes("down") ? 1 : 0) : Math.sign(fallback) * +from.startsWith("translateY");
+  const size = (axis: number, unit: string) => distance === "own" ? axis * 100 + "%"
+    : distance === "screen" ? axis * 100 + unit : axis * (distance ? parseFloat(distance) : Math.abs(fallback)) + "px";
+  return "translate(" + size(x, "vw") + "," + size(y, "vh") + ")";
+}
+
 function applyEntryLook(el: HTMLElement, look: EntryLook, theme: CSSStyleDeclaration): () => void {
   const prior = new Map<string, string>();
   function set(key: string, value: string): void {
@@ -115,13 +127,12 @@ function applyEntryLook(el: HTMLElement, look: EntryLook, theme: CSSStyleDeclara
     el.style.setProperty(key, value, "important");
   }
   const effect = look.enter;
-  if (effect || look.distance) {
+  if (effect || look.distance || look.direction) {
     const from = effect ? enterFrom[effect] :
       (el.style.getPropertyValue(fromProperty) || theme.getPropertyValue(fromProperty)).trim();
     const axis = /^translate([XY])\(/.exec(from);
-    if (axis && look.distance) {
-      const distance = effect === "fade_down" ? -parseFloat(look.distance) + "px" : look.distance;
-      set(fromProperty, `translate${axis[1]}(${distance})`);
+    if (axis && (look.distance || look.direction)) {
+      set(fromProperty, translation(look.direction, look.distance, from, false));
     } else if (effect) set(fromProperty, from);
   }
   if (effect) set(opacityProperty, effect === "none" ? "1" : "0");
@@ -424,6 +435,8 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
   const reveal = section.dyn?.reveal;
   const gap = reveal?.reveal === "one_by_one" ? reveal.gap_s ?? 0.4 : undefined;
   const parts = gap === undefined ? sectionParts(section) : armSectionParts(section, root);
+  exiting.get(root)?.();
+  const outgoing: Array<() => Animation[]> = [];
   let active = true;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const cleanup: (() => void)[] = [];
@@ -432,6 +445,21 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
   for (const part of parts) {
     const el = partHost(part, root);
     if (!el) continue;
+    const readOut = (key: string) => getComputedStyle(el).getPropertyValue("--lg-look-play-out-" + key).trim();
+    const exitType = readOut("type");
+    if (exitType && exitType !== "none" && !el.hasAttribute("data-lg-stick-motion")) {
+      outgoing.push(() => {
+        const gap = parseFloat(readOut("stagger_ms")) || 0;
+        const children = gap ? Array.from(el.children).filter(passesLimit) : [];
+        const from = enterFrom[exitType === "scale" ? "pop" : exitType === "slide" ? "fade_up" : exitType as keyof typeof enterFrom] || "none";
+        const transform = from.startsWith("translate") ? translation(readOut("direction"), readOut("distance"), from, true) : from;
+        const duration = readOut("duration_ms");
+        return (children.length ? children : [el]).map((item, i) => item.animate(
+          [{ opacity: 1, transform: "none" }, { opacity: 0, transform }],
+          { duration: duration ? parseFloat(duration) : enterMs, delay: (parseFloat(readOut("delay_ms")) || 0) + i * gap,
+            easing: readOut("curve") || "ease", fill: "both" }));
+      });
+    }
     const look = entryLook(el, part);
     if (!look) continue;
     looks.set(part, look);
@@ -462,6 +490,25 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
   }
 
   visits.set(sectionIndex, () => {
+    // The visibility hook runs just before hidden is set. Keep the outgoing
+    // section painted in place, outside layout and inert, until its last item.
+    if (outgoing.length && !root.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const rect = root.getBoundingClientRect();
+      const prior = root.style.cssText, inert = root.inert;
+      const animations = outgoing.flatMap(play => play());
+      root.inert = true;
+      root.style.cssText += ";display:" + getComputedStyle(root).display + "!important;position:fixed;pointer-events:none;z-index:2;top:" +
+        rect.top + "px;left:" + rect.left + "px;width:" + rect.width + "px;margin:0";
+      const finish = () => {
+        if (exiting.get(root) !== finish) return;
+        exiting.delete(root);
+        for (const animation of animations) animation.cancel();
+        root.style.cssText = prior;
+        root.inert = inert;
+      };
+      exiting.set(root, finish);
+      void Promise.allSettled(animations.map(a => a.finished)).then(finish);
+    }
     active = false;
     for (const timer of timers) clearTimeout(timer);
     for (const release of cleanup) release();
@@ -564,6 +611,11 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
       const el = hosts.get(part);
       if (!el || !scheduled(part)) return;
       const input = inputs[index]!;
+    if (input.enter === "slide" || input.look?.direction || input.look?.distance === "screen") {
+      const old = root.style.overflowX;
+      root.style.overflowX = "clip";
+      cleanup.unshift(() => { root.style.overflowX = old; });
+    }
       const look = input.look;
       const predecessor = parts[index - 1];
       const followsPrevious = input.start === "after_prev" || row.after !== undefined;

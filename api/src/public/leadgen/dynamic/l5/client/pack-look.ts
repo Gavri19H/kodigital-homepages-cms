@@ -2,8 +2,8 @@
 // (l5 motion.ts, l7 popup.ts, l3 stick.ts) keep their bytes, so this pack gives them the values under the name they
 // read. It loads only with a stored movement (registry.ts LOOK_PACKS).
 // ponytail: ends when the look player of PLAN-P04 W29 reads the new names itself.
-const entry = ["type", "distance", "duration_ms", "delay_ms", "curve"];
-const read = { in: [...entry, "start", "stagger_ms"], out: entry, loop: ["effect", "duration_ms", "repeat"] };
+const entry = ["type", "distance", "duration_ms", "delay_ms", "curve", "direction", "stagger_ms"];
+const read = { in: [...entry, "start"], out: entry, loop: ["effect", "duration_ms", "repeat"] };
 const names = Object.entries(read).flatMap(([phase, values]) => values.map(value => `${phase}-${value}`));
 
 const style = document.createElement("style");

@@ -950,7 +950,7 @@
           5000
         ],
         "only_on_phase": [
-          "in"
+          "in", "out"
         ],
         "v2": "wait between the element's items (answers one after another)"
       },
@@ -1043,7 +1043,7 @@
     "size": 9,
     "place": 21,
     "states": 152,
-    "motion": 28,
+    "motion": 29,
     "total": 255
   },
   "roles": [

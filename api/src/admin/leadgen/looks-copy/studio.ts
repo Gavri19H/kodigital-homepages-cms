@@ -309,6 +309,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // The element that IS the part (its box carries the part's id): a look's start and wait play there alone (l5/client/motion.ts partHost).
   // Every other part keeps them in its own motion setting. A new kind of part does too, until it is named here.
   const outer: Record<string, string> = {
+    "part-contact": "group_box", "part-car": "answer_list", "part-slider": "input", "part-sticky": "pinned_bar",
     "part-headline": "headline", "part-subheadline": "sub_line", "part-legal": "legal_text", "part-picture": "picture",
     "part-beforeafter": "picture", "part-divider": "divider", "part-card": "info_card", "part-group": "group_box",
     "part-question-group": "group_box", "part-choice": "answer_list", "part-picture-answers": "answer_list",
@@ -322,11 +323,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       return role === "helper_text" ? undefined : role;
     }
     // A gap has no line, and a dropdown with a search box stands inside a box of its own.
-    if (node.type === "Spacer" && node.props?.variant !== "line" || node.type === "SearchableDropdownQuestion" && entry === "part-dropdown") return;
+    if (node.type === "Spacer" && node.props?.variant !== "line") return;
     // Car and Contact are boxes around their fields, so they keep their start in the part's own setting too.
-    if (entry !== "part-sticky") return outer[entry];
-    return timingId === node.question_id && timingRole || drawn[entry]?.kinds[node.props?.role || "heading"]
-      || roles[entry]?.find(r => !["slot", "field_label", "error_text", "pinned_bar", "chart_label"].includes(r.role))?.role;
+    return outer[entry] ?? roles[entry]?.find(r =>
+      ["answer_list", "input", "group_box", "picture", "info_card", "body_text", "button", "headline", "chip"].includes(r.role))?.role;
   }
   // An earlier editor stored a Contact's start in a look. The page plays the one of its box, and the one of its fields on each field that is
   // a part itself (not Name). It counts while the Contact has no start of its own. A Car's never plays: its box is no part.
@@ -356,9 +356,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const read = (key: string) => (pending && Object.hasOwn(pending, key) ? pending[key] : values?.[key]) ?? grey?.[key];
     const atWidth = (key: string) => (wide ? read(key + "@desktop") : undefined) ?? read(key);
     const start = atWidth("motion.in.start"), wait = atWidth("motion.in.delay_ms");
-    const enter = atWidth("motion.in.type"), duration = atWidth("motion.in.duration_ms");
-    if (start == null && wait == null && enter == null && duration == null) return old;
-    return { ...old, enter: enter ?? old?.enter, durationMs: duration, customTime: duration != null || wait != null,
+    const enter = atWidth("motion.in.type"), duration = atWidth("motion.in.duration_ms"), stagger = atWidth("motion.in.stagger_ms");
+    if (start == null && wait == null && enter == null && duration == null && stagger == null) return old;
+    return { ...old, enter: enter ?? old?.enter, durationMs: duration, staggerMs: stagger, customTime: duration != null || wait != null || stagger != null,
       start: start ?? old?.start ?? "show",
       delay_s: wait != null ? wait / 1000 : start === "show" ? 0 : old?.delay_s ?? 0 };
   }
@@ -498,7 +498,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             return (got?.start ?? "show") === starts && (got?.delay_s ?? 0) === wait;
           });
         };
-        const [value, time] = ([[null, null], [starts, null], [null, ms]] as const).find(([a, b]) => holds(a, b)) ?? [starts, ms];
+        const [value, time] = desktop ? [starts, ms] as const : ([[null, null], [starts, null], [null, ms]] as const).find(([a, b]) => holds(a, b)) ?? [starts, ms];
         for (const [key, next] of [[start, value], [delay, time]] as const) {
           const now = waiting && Object.hasOwn(waiting, key) ? waiting[key] : values[key];
           if ((now ?? null) !== next) edit(key, next);
@@ -538,13 +538,17 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       toggle.disabled = !loaded;
       toggle.setAttribute("aria-pressed", String(desktop));
       toggle.addEventListener("click", () => { desktop = !desktop; drawTiming(); });
-      const rows = Array.from<any>(host.children);
+      const rows = Array.from<any>(host.children).filter(child => !child.hasAttribute("data-start-bar"));
       for (const [index, key] of [start, delay].entries()) {
         const row = add(host, "div");
         row.setAttribute("data-look-key", key.split("@")[0]);
         row.setAttribute("data-look-editing", key);
         rows[index].before(row);
         row.appendChild(rows[index]);
+        if (!index) {
+          const choices = host.querySelector("[data-start-bar]");
+          if (choices) row.appendChild(choices);
+        }
         const heading = index ? rows[index] : row.insertBefore(add(row, "div"), rows[index]);
         if (!index) {
           heading.setAttribute("data-timing-heading", "");
@@ -596,6 +600,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       remember(qid, role, data);
       defaults = Object.fromEntries(Object.entries(data.values || {}).filter(([key]) =>
         !Object.hasOwn(node.look?.[role] || {}, key) && data.sources?.[key]?.from !== "part"));
+      inherited.set(qid + ":" + role, { ...defaults, ...data.grey });
       loaded = true;
       drawTiming();
     }).catch(error => {
