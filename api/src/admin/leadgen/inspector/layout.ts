@@ -402,8 +402,12 @@ ${choiceBarScript}    function shape(group) {
       var list = entry.querySelector('[data-defaults-list]');
       if (list) {
         if (active) list.value = active.getAttribute('data-insp-tab-btn');
-        list.onchange = function () {
-          entry.querySelectorAll('[data-insp-tab-btn]')[list.selectedIndex].click();
+        list.oninput = list.onchange = function () {
+          var value = list.value;
+          var button = Array.prototype.find.call(entry.querySelectorAll('[data-insp-tab-btn]'), function (el) {
+            return el.getAttribute('data-insp-tab-btn') === value;
+          });
+          if (button && button.getAttribute('aria-selected') !== 'true') button.click();
           list.focus({ preventScroll: true });
         };
       }

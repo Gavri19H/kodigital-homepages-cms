@@ -9,7 +9,7 @@ export const accent = "#7541AC";
 export const bar = ".tm-topbar-v2";
 export const buttons = "[data-insp-screens] [data-insp-screen]";
 export const field = '[data-insp-control="theme-colours/main/more-colours-8/accent"] [data-colour-code]';
-export const topSave = (p: Page) => p.getByRole("button", {name:"Save", exact:true}).first();
+export const topSave = (p: Page) => p.locator(".tm-topbar-v2 [data-insp-host-save]:visible").or(p.getByRole("button", {name:"Save", exact:true})).first();
 export const title = "Winter collection for the annual neighbourhood walking challenge";
 export async function library(width: Width, name = "Autumn", uses = 1) {
   const w = await startWorld(width);

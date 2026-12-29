@@ -214,6 +214,9 @@ export function screenHostScript(inStudio: boolean): string {
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
                 return 'Choose 1 to 365 whole days.';
               }
+              if (failure.owner === 'theme' && failure.message !== 'Someone else changed this setting. Save again to use yours.') {
+                return failure.status >= 400 && failure.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.';
+              }
               if (tab && inspector.lookRefused(failure)) return 'Not saved. Try again.';
               return 'Could not save: ' + failure.message;
             }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' ')
@@ -325,6 +328,12 @@ export function savedThemeProviderScript(themeId: string): string {
         if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
         return refused[path] >= turn; // a press from before the refusal is no second one
       }).length) throw clash;
+      // A retry may be reading back our own write after its reply was lost.
+      if (changed.every(function (path) { return same(stored.item, record, path); })) {
+        changed.forEach(function (path) { put(loaded, path, stored.item); });
+        dropEmpty(loaded);
+        return;
+      }
       var next = JSON.parse(JSON.stringify(stored.item));
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);

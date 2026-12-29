@@ -194,7 +194,7 @@ export const ownColoursScript = `
         if (compact) {
           var option = select.options[select.selectedIndex];
           var name = option && option.textContent;
-          code.placeholder = name && !hex ? (name === 'Follows the theme' ? 'Theme' : name) : '#RRGGBB';
+          code.placeholder = name && !hex ? (name === 'Follows the theme' ? (select.getAttribute('data-insp-inherited-colour') === 'text' ? 'Text' : 'Theme') : name) : '#RRGGBB';
           // data-insp-colour can be a token, not an HTML colour value.
           // The panel resolves that token against the active palette.
           if (!hex && option && /^#[0-9a-f]{6}$/i.test(option.getAttribute('data-insp-colour'))) picker.value = option.getAttribute('data-insp-colour');

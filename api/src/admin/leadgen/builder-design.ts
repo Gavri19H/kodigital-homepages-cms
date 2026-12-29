@@ -846,6 +846,11 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] .tm-device a{color:var(--a-muted);padding:5px 8px;border:1px solid var(--a-line);border-radius:8px 0 0 8px}
 [data-builder] .tm-device a:last-child{border-radius:0 8px 8px 0}
 [data-builder] .tm-device a[aria-current]{background:var(--a-navy);color:#fff;box-shadow:none}
+@media(min-width:901px){
+[data-builder] #lg-quote-editor .lg-themes .lg-lib-card{box-sizing:border-box;height:40px;flex:none;scroll-snap-align:start}
+[data-builder] #lg-quote-editor .lg-themes #lg-theme-chooser-list{display:block;flex:none;max-height:round(down,calc(100dvh - 280px),40px);scroll-snap-type:y mandatory}
+}
+[data-builder] :is(.builder-theme,#lg-quote-editor) [data-colour-control]>.form-label{font:700 9.5px/1.45 var(--a-font)}
 [data-builder] .tm-topbar-v2.builder-head{flex-wrap:nowrap;gap:8px;padding:8px 12px;position:sticky;top:0;z-index:51;background:white}
 [data-builder] .tm-topbar-v2 .builder-title{font-size:13px}
 [data-builder] [data-insp-control="part-defaults/buttons/size"]{display:none!important}
@@ -870,7 +875,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] .tm-topbar-v2 .builder-spacer{display:none}
  [data-builder] #lg-quote-editor:has(.lg-themes:not([hidden])) .lg-editor-head{position:sticky;top:0;z-index:51;background:white}
 }
-[data-builder] #lg-quote-editor :is([data-l6-no-steps],#lg-tpl-progress-numbered-note,[data-font-note]),
+[data-builder] #lg-quote-editor :is([data-l6-no-steps],[data-numbered-label],#lg-tpl-progress-numbered-note,[data-font-note]):not([hidden]),
 [data-builder] .builder-theme [data-font-note]{display:block;font:400 11.5px/1.45 var(--a-font);margin:6px 0 0;padding:0;border:0;background:none;color:var(--a-muted)}
 [data-builder] #lg-quote-editor [data-l6-no-steps]{color:#8A5A00}
 [data-builder] #lg-quote-editor #lg-tpl-progress-numbered-note.lg-hidden{display:none}

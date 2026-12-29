@@ -230,7 +230,7 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
   }
   if (binding?.kind === "link") return "";
 
-  const label = escapeHtml(control.label);
+  const label = escapeHtml(control.id.endsWith("/tap-outside-closes-the-pop-up") ? "Tap outside closes" : control.label);
   const input = `data-insp-input aria-label="${label}"${disabled}`;
   const hint = !disabled && control.placeholder !== undefined ? ` placeholder="${escapeHtml(control.placeholder)}"` : "";
   const absent = binding?.kind === "scalar" ? binding.absentOption ?? "" : "";
@@ -365,7 +365,7 @@ function renderControlRow(
     control = { ...control, label: shortLabels[control.label]! };
   }
   const id = escapeHtml(control.id);
-  const label = escapeHtml(control.label);
+  const label = escapeHtml(control.id.endsWith("/tap-outside-closes-the-pop-up") ? "Tap outside closes" : control.label);
   if (control.t === "note") return "";
 
   const pending = !binding && !coveredBy;

@@ -160,13 +160,13 @@ for(const width of widths) describe("piece "+(width===390?4:30)+" "+width,()=>{
   },90000);
 });
 for(const width of widths) describe("piece 5 "+width,()=>{
-  for(const [style,css] of [["Named steps","[data-l6-no-steps]"],["Numbered","#lg-tpl-progress-numbered-note"],["font","[data-font-note]"]] as const)
+  for(const [style,css] of [["Named steps","[data-l6-no-steps]"],["Numbered","[data-numbered-label]"],["font","[data-font-note]"]] as const)
     it(notes+" "+width+" "+style,async()=>{
       const r=new Rows();
       await inWorld(width,{thick:true},async(w,p)=>{
         if(style==="font") {
           await go(w,"Settings Fonts and text sizes");
-          const select=p.locator("select[data-font-field]").first();
+          const select=p.locator("select[data-font-field]:visible").first();
           for(const value of await select.locator("option").evaluateAll((es:any[])=>es.map(e=>String(e.value)))) {
             await select.selectOption(value,{timeout:1500});
             if(await p.locator(css+":visible").count()) break;

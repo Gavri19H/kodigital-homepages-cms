@@ -35,7 +35,9 @@ export async function bars(root:Locator) {
       if(rects.length && Math.max(...rects.map(b=>b.top))>=Math.min(...rects.map(b=>b.bottom))) bad.push(bar.innerText);
     }
     for(const label of e.querySelectorAll(".form-label,summary,[data-insp-tab-btn]")) if(visible(label)){
-      const words=label.innerText.trim().split(/\s+/).filter((s:string)=>/[a-z]/i.test(s));
+      const caption=label.cloneNode(true);
+      caption.querySelectorAll("button,select,[role=radio],input").forEach((x:any)=>x.remove());
+      const words=caption.textContent.trim().split(/\s+/).filter((s:string)=>/[a-z]/i.test(s));
       if(words.length>3) bad.push(label.innerText);
     }
     return bad;

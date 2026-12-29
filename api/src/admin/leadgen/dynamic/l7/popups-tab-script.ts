@@ -440,7 +440,42 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     colourBox.appendChild(panel);
     function paintPanel() { spot.style.backgroundColor = palette[panel.value || 'card_background'] || panel.value; }
     paintPanel();
-    more.addEventListener('click', function () { panel.focus(); if (panel.showPicker) panel.showPicker(); });
+    var menu = append(colourBox, 'span');
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', 'Panel colour');
+    menu.setAttribute('data-colour-menu', '');
+    menu.hidden = true;
+    more.setAttribute('aria-haspopup', 'listbox');
+    function closePanel() { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); }
+    more.addEventListener('click', function (event) {
+      event.preventDefault();
+      if (!menu.hidden) { closePanel(); return; }
+      menu.textContent = '';
+      Array.prototype.forEach.call(panel.options, function (option) {
+        var choice = append(menu, 'button');
+        choice.type = 'button';
+        choice.setAttribute('role', 'option');
+        choice.setAttribute('aria-selected', String(option.selected));
+        var chip = append(choice, 'i');
+        chip.style.cssText = 'display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:6px';
+        chip.style.background = palette[option.value || 'card_background'] || option.value;
+        choice.appendChild(document.createTextNode(option.textContent));
+        choice.onclick = function (ev) {
+          ev.preventDefault();
+          panel.value = option.value;
+          closePanel();
+          panel.dispatchEvent(new Event('change', { bubbles: true }));
+          more.focus({ preventScroll: true });
+        };
+      });
+      menu.hidden = false;
+      more.setAttribute('aria-expanded', 'true');
+      menu.querySelector('button').focus({ preventScroll: true });
+    });
+    colourBox.addEventListener('focusout', function (ev) { if (!colourBox.contains(ev.relatedTarget)) closePanel(); });
+    colourBox.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !menu.hidden) { ev.preventDefault(); closePanel(); more.focus({ preventScroll: true }); }
+    });
     panel.addEventListener('change', function () {
       paintPanel();
       if (panel.value) rule.panel = panel.value;

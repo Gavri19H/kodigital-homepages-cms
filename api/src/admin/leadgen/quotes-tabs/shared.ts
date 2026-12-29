@@ -1515,6 +1515,62 @@ export const PICK_SCRIPT = `
       if (NAMES[option.value]) option.textContent = NAMES[option.value];
     });
   });
+  // Keep the frame select as the source of the choices and of the saved value.
+  // The same menu positioning and close handlers serve the rail and Redirect.
+  function redirectMenu(select) {
+    if (select.redirectMenu) return;
+    var pick = document.createElement('details'), box = document.createElement('summary'), menu = document.createElement('div');
+    var host = select.closest('.lg-el-colour');
+    if (!host) return;
+    pick.className = 'lg-pick';
+    box.className = 'lg-pick-box';
+    box.setAttribute('aria-haspopup', 'dialog');
+    menu.className = 'lg-pick-menu';
+    menu.setAttribute('role', 'dialog');
+    menu.setAttribute('aria-label', select.getAttribute('aria-label'));
+    pick.appendChild(box);
+    pick.appendChild(menu);
+    pick.style.flex = '1';
+    pick.style.minWidth = '0';
+    select.hidden = true;
+    select.redirectMenu = pick;
+    host.insertBefore(pick, select);
+    function show() {
+      var option = select.options[select.selectedIndex];
+      var words = option ? option.textContent : 'Theme';
+      if (box.textContent !== words) box.textContent = words;
+      box.setAttribute('aria-label', select.getAttribute('aria-label') + ': ' + words);
+    }
+    function choices() {
+      menu.textContent = '';
+      Array.prototype.forEach.call(select.options, function (option) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'lg-pick-row';
+        button.textContent = option.textContent;
+        button.disabled = option.disabled || select.disabled;
+        button.setAttribute('role', 'menuitemradio');
+        button.setAttribute('aria-checked', String(option.selected));
+        button.onclick = function () {
+          select.value = option.value;
+          show();
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        menu.appendChild(button);
+      });
+    }
+    show();
+    box.addEventListener('click', choices);
+    select.addEventListener('change', show);
+    new MutationObserver(show).observe(select, { childList: true, subtree: true, attributes: true });
+    var spot = host.querySelector('[data-el-spot]');
+    if (spot) new MutationObserver(show).observe(spot, { attributes: true });
+  }
+  function redirectMenus() {
+    Array.prototype.forEach.call(editor.querySelectorAll('[data-insp-control^="tpl/redirect."] select[data-el-colour]'), redirectMenu);
+  }
+  redirectMenus();
+  if (typeof MutationObserver === 'function') new MutationObserver(redirectMenus).observe(editor, { childList: true, subtree: true });
   function opened() { return editor.querySelector('.lg-pick[open]'); }
   function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus({ preventScroll: true }); }
   // Only the wide Themes rail has room for a menu beside it.

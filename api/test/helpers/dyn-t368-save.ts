@@ -1,6 +1,6 @@
 import { need } from "./dyn-t368-cases";
 import { choose, own, readColour } from "./dyn-t368-colours";
-import { field, open, saveFor, studio, type View } from "./dyn-t368-page";
+import { field, open, saveFor, roles, studio, type View } from "./dyn-t368-page";
 import { eyes, stored } from "./t41-stage";
 import { settle } from "./dyn-t308-pieces";
 
@@ -39,7 +39,7 @@ async function edit(v:View,other=false) {
   const before=await value(v);
   const code=other?"#643210":own;
   const target=v.k==="theme-page"?(before===code.toLowerCase()?"#154876":code):
-    other?"error":before==="success" || before==="#2e7d4f"?"accent":"success";
+    v.k==="popup-rule"?(other?"text_primary":before==="page_background"?"button_primary_bg":"page_background"):other?"error":before==="success" || before===roles.success?.toLowerCase()?"accent":"success";
   await choose(v,target);
   const changed=await value(v);
   need(changed && changed!==before,{before,changed},target+" changes the setting");
@@ -55,7 +55,12 @@ async function verify(v:View,want:string) {
 async function copy(v:View,want:string) {
   const {w,one,p}=v;
   if(studio(v.k)) {
-    await eyes(p,"[data-outline-act=duplicate]").click();
+    const duplicate=eyes(p,"[data-outline-act=duplicate]");
+    if(!await duplicate.isVisible()) {
+      const row=p.locator("[data-outline-act=duplicate]").first();
+      await row.evaluate((e:any)=>{for(let a=e.parentElement;a;a=a.parentElement) if(a.tagName==="DETAILS") a.open=true;});
+    }
+    await duplicate.click();
     await settle(p);
     v.wire.asked.length=0;
     await press(v); await written(v);
@@ -78,7 +83,7 @@ async function copy(v:View,want:string) {
       need(actual===want,actual,"fork still shows "+want);
     }finally{await ab.close();}
   }else{
-    const slots=db.prepare("SELECT s.* FROM leadgen_funnel_page_slots s JOIN leadgen_funnel_pages p ON p.id=s.page_id JOIN leadgen_funnel_variants v ON v.id=p.variant_id WHERE v.public_id=? ORDER BY p.position,s.position");
+    const slots=db.prepare("SELECT s.*, link.section_id FROM leadgen_funnel_page_slots s LEFT JOIN leadgen_funnel_variant_sections link ON link.slot_id=s.id JOIN leadgen_funnel_pages p ON p.id=s.page_id JOIN leadgen_funnel_variants v ON v.id=p.variant_id WHERE v.public_id=? ORDER BY p.position,s.position,link.position");
     const original=slots.all(main.id) as Record<string,unknown>[], copied=slots.all(fork.public_id) as Record<string,unknown>[];
     need(original.length && copied.length===original.length && original.every((r,i)=>r.section_id!=null && r.section_id===copied[i]?.section_id),copied,"same saved sections in the new version");
     await verify(v,want);
@@ -138,6 +143,7 @@ export async function saveCase(v:View,n:number) {
       const box=await b.boundingBox();
       if(box)await p.mouse.click(box.x+box.width/2,box.y+box.height/2);
     }
+    if(studio(v.k)) await p.waitForLoadState("domcontentloaded");
     await settle(p);
     need(!/Save not confirmed|Not saved/i.test(await messages()),await messages(),"lost reply reconciled");
   }

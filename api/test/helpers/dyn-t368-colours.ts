@@ -86,13 +86,13 @@ export async function painted(v:View, name:string,hex:string) {
 }
 export async function corners(v:View) {
   const row=await field(v);
-  const opener=eyes(row,"summary,[aria-haspopup],select");
+  const opener=eyes(row,v.k==="popup-rule"?"[aria-haspopup=listbox]":"summary,[aria-haspopup],select");
   if(await opener.evaluate((x:any)=>x.tagName==="SELECT")) {
     await opener.focus();
     await opener.press("Alt+ArrowDown");
   } else await opener.click();
   await settle(v.p);
-  const spots=await v.p.locator("[data-role-pick],.lg-harmony-chip,[data-l7-rule] [role=option] [style*=background],[role=option] [style*=background],.lg-pick-menu [style*=background],[role=menu] [style*=background]").filter({visible:true})
+  const spots=await v.p.locator("[data-role-pick],.lg-harmony-chip,[data-l7-rule] [role=option] i,[data-l7-rule] [role=option] [style*=background],[role=option] [style*=background],.lg-pick-menu [style*=background],[role=menu] [style*=background]").filter({visible:true})
     .evaluateAll((xs:any[])=>xs.filter(x=>!xs.some(y=>x!==y&&x.contains(y))).map(x=>x.ownerDocument.defaultView.getComputedStyle(x).borderRadius));
   await v.p.keyboard.press("Escape");
   need(spots.length>1 && new Set(spots).size===1,spots,"visible menu spots with identical corners");

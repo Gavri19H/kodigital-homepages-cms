@@ -7,7 +7,7 @@ import { settle } from "./helpers/dyn-t229-pieces";
 import { close, menu, redirect, Rows, widths } from "./helpers/dyn-t367-rows";
 
 const themes = ["Button background", "Text colour", "Card background", "Card border"];
-const colours = ["Background", "Border", "Badge text", "Badge fill", "Headline", "Text", "Color", "Track"];
+const colours = ["Background", "Border", "Badge text", "Badge fill", "Headline", "Text", "Colour", "Track"];
 const at = async (box: Locator) => ({
   box: await box.boundingBox(),
   scroll: await box.evaluate((e: any) => {

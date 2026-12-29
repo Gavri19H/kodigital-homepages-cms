@@ -35,7 +35,9 @@ async function bench(place:Place,width:Width,buttons=false) {
     return {w,p,variant:w.mainA,kit:w.kit,change,
       read:async()=>String(w.theme(w.a).palette?.accent).toUpperCase(),
       draft:async()=>{
-        await openAccent(p);
+        const row=p.locator("[data-theme-role=accent]");
+        await row.evaluate((e:any)=>{ for(let a=e.parentElement;a;a=a.parentElement) if(a.tagName==="DETAILS") a.open=true; });
+        await row.locator("summary").first().click();
         const input=p.locator('[data-theme-role=accent] .lg-pick-menu input:not([type=color]):visible').first();
         const value=await input.inputValue({timeout:1800});
         await closeBox(p); return value.toUpperCase();
@@ -67,8 +69,6 @@ async function run(place:Place,width:Width,way:number,buttons=false,offline=fals
   const b=await bench(place,width,buttons),{p,w}=b,r=new Rows();
   try {
     const initial=await b.read();
-    await b.change();
-    await settle(p);
     const saveButton=topSave(p);
     const sent:string[]=[],order:string[]=[];
     let broken=offline,pending=0;
@@ -94,6 +94,12 @@ async function run(place:Place,width:Width,way:number,buttons=false,offline=fals
       r.check("read edited field",seen,b.target,seen===b.target);
     };
     if(way===5) {
+      await b.change();
+      await settle(p);
+      if(place==="themes" && sent.length) {
+        await idle(); await expectStored(b.target,"autosaved before leaving");
+        await b.reload(); await expectDraft(); return;
+      }
       const dialogs:string[]=[];
       p.removeAllListeners("dialog");
       p.on("dialog",d=>{dialogs.push(d.type());void d.dismiss();});
@@ -114,11 +120,14 @@ async function run(place:Place,width:Width,way:number,buttons=false,offline=fals
         if(!writing(req)||!first) return route.fallback();
         first=false;
         if(way===1) return route.fulfill({status:400,json:{error:"zebra_internal",message:"Zebra database failure"}});
-        await b.kit.ask(new URL(req.url()).pathname+new URL(req.url()).search,
+        const response=await b.kit.ask(new URL(req.url()).pathname+new URL(req.url()).search,
           {method:req.method(),headers:req.headers(),body:req.postData()});
+        if(!response.ok) throw Error("lost reply fixture failed "+response.status);
         return route.abort("connectionreset");
       });
     }
+    await b.change();
+    await settle(p);
     if(way===0) await finger(p,saveButton,r);
     else if(way===4) await saveButton.evaluate((e:any)=>{e.click();e.click();});
     else await saveButton.press("Enter",{timeout:3000});
