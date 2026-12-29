@@ -191,7 +191,7 @@ describe.skipIf(skipLiveCopy)("row-relative inspector bindings on the live secti
     expect(ui.api.collect(part)).toEqual({ record: grid, changed: false });
   });
 
-  it("keeps an emptied live layout on selection change and preserves concurrent siblings", () => {
+  it("removes a layout emptied by Auto on selection change and preserves concurrent siblings", () => {
     for (const withSibling of [false, true]) {
       const part = structuredClone(widthOnly);
       const ui = inspector({ width });
@@ -200,9 +200,8 @@ describe.skipIf(skipLiveCopy)("row-relative inspector bindings on the live secti
       ui.input("width").fire("input");
       if (withSibling) part.layout!.align = "center";
       ui.api.select(null);
-      if (withSibling) expect(part.layout).toEqual({ align: "center" });
-      // contract existing-funnels#A4, L1-16: the loaded layout survives the clear.
-      else expect(part.layout).toEqual({});
+      if (withSibling) expect(part.layout).toStrictEqual({ align: "center" });
+      else expect(part).not.toHaveProperty("layout");
     }
   });
 

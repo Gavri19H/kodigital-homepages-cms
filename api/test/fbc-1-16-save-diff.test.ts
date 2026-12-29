@@ -185,7 +185,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     const write = vi.fn();
     ui.client.records("section", { label: "Section", read: () => section, write });
     ui.client.populate("fn-outline", section);
-    expect(part.layout).toEqual({});
+    expect(part).not.toHaveProperty("layout");
     ui.type(sectionName, section.section_name + " edited");
     expect(ui.client.changes()).toEqual([widthChange,
       { control: sectionName, path: "section_name", label: "Section name", part: null }]);

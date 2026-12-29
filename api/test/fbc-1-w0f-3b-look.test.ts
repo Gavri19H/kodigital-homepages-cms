@@ -215,7 +215,7 @@ describe("catalogue inspector on W0 live-copy records", () => {
     const ui = openSection(12);
     const part = ui.view.content.components.find(node => node.type === "ButtonAnswerGroup")!;
     const roles = JSON.parse(ui.document.getElementById("lg-studio-meta")!.textContent).roles;
-    const section = { ...ui.view, design_overrides: { palette: { button_primary_bg: "accent" } } };
+    const section = Object.assign(ui.view, { design_overrides: { palette: { button_primary_bg: "accent" } } });
     // Both saved palette forms use the real Section drawer producer, which paints the remap
     // onto its own swatch. The V2 reader must preserve an explicit part role and the absent path.
     const paintSection = runInNewContext([studioFunction("isHexColor"), studioFunction("renderSectionOverrideSwatches"),
@@ -235,8 +235,13 @@ describe("catalogue inspector on W0 live-copy records", () => {
 
       select.value = "button_primary_bg";
       select.fire("change");
-      expect(swatch.style.backgroundColor).toBe(roles.button_primary_bg);
+      // An explicit role also resolves through the section palette (presets.ts, ovColor).
+      expect(swatch.style.backgroundColor).toBe(expected);
       expect(ui.client.collect(part).record.design_overrides?.buttonBackground).toBe("button_primary_bg");
+      select.value = "brand_primary";
+      select.fire("change");
+      expect(swatch.style.backgroundColor).toBe(roles.brand_primary);
+      expect(ui.client.collect(part).record.design_overrides?.buttonBackground).toBe("brand_primary");
       select.value = "Funnel default";
       select.fire("change");
       expect(swatch.style.backgroundColor).toBe(expected);

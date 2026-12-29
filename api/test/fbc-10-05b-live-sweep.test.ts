@@ -291,7 +291,12 @@ describe.skipIf(skip)("contract C22, L10-05b — Studio saves on the W0 live cop
     const { public_id } = sections.find(section => section.id === 13)!;
     const classicBody = (await openStudio(current, public_id)).collect();
     const inspectorBody = (await openStudio(current, public_id, true)).collect();
-    expect(inspectorBody).toEqual(classicBody);
+    // sameSectionValues treats these defaults as unset. Even on a write, parseDynamicSectionFields
+    // stores all three as NULL and the public resolver's omitUnsetDynamicSectionColumns drops them.
+    const defaults = { dyn: {}, display_mode: "screen", continue_timing: null };
+    for (const key of Object.keys(defaults)) expect(classicBody).not.toHaveProperty(key);
+    // Both collectors run in separate VM contexts. Compare their own keys and values in one realm.
+    expect(structuredClone(inspectorBody)).toStrictEqual(structuredClone({ ...classicBody, ...defaults }));
     const writes = current.db.prepare("SELECT total_changes() AS writes");
     const initial = writes.get();
     const result = await current.patch(public_id, inspectorBody);

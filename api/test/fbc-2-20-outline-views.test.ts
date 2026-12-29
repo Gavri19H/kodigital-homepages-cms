@@ -69,7 +69,8 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
     // Boot the shipped island with its outline, inspector, and section Save controls.
     for (const selector of ['[data-studio-module="outline"]', "#lg-studio-meta", "#lg-section-data", "#lg-inspector-bootstrap",
       "[data-insp-root]", "#lg-section-save", "#lg-section-name", "#lg-section-activity", "#lg-section-vertical",
-      "#lg-section-headline", "#lg-section-subheadline", "[data-studio-dirty-indicator]"]) {
+      "#lg-section-headline", "#lg-section-subheadline", "[data-studio-dirty-indicator]",
+      "[data-studio-maps-job-risk-banner]", "[data-studio-maps-banner]"]) {
       if (!document.querySelector(selector)) document.body!.appendChild(rendered.querySelector(selector)!);
     }
     const panel = (entry: string) => document.querySelector(`[data-insp-entry="${entry}"]`)!;
