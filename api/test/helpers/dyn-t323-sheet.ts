@@ -112,7 +112,10 @@ export class Sheet {
   }
   async load(page: Page, p: Place) {
     await page.goto("about:blank"); await page.goto(`${EDITOR}/admin/leadgen/sections/${p.popup}/edit`);
-    await vis(page, "[data-outline-row=part]").first().waitFor(); await page.waitForTimeout(1200);
+    await vis(page, "[data-outline-row=part]").first().waitFor(); await page.waitForTimeout(1200); await this.settings(page);
+  }
+  /** Screen settings, tab Look, by the way a person takes. */
+  async settings(page: Page) {
     await this.press(vis(page, ".builder-menu summary").first()); await page.waitForTimeout(300);
     await this.press(page.getByText("Funnel screens", { exact: true }).filter({ visible: true }).first()); await page.waitForTimeout(500);
     const row = vis(page, "[data-insp-screen=screen-settings]");
@@ -151,6 +154,40 @@ export class Sheet {
     const row = await this.need(page, "font");
     return row.evaluate((r: any) => { const s = r.querySelector("select"); if (s) return s.selectedOptions[0]?.textContent.trim() ?? "";
       return [...r.querySelectorAll("button, [role=radio], input:checked")].filter((e: any) => e.matches("[aria-pressed=true], [aria-checked=true], [aria-selected=true], .active, .is-active, :checked")).map((e: any) => (e.innerText || e.closest("label")?.innerText || "").trim()).join("+"); });
+  }
+  /** The menu that holds this button, opened by what a person presses for it (T338's way): "" when the button is in sight then. */
+  async openMenu(page: Page, way: "undo" | "redo"): Promise<string> {
+    for (const b of await page.locator(`[data-studio-act="${way}"]`).all()) {
+      const opener = await b.evaluateHandle((b: any) => {
+        for (let e = b.parentElement; e; e = e.parentElement) {
+          const at = e.tagName === "DETAILS" ? !e.open && e.querySelector(":scope > summary")
+            : !e.checkVisibility() && (e.id && b.ownerDocument.querySelector(`[aria-controls="${e.id}"],[popovertarget="${e.id}"]`) || e.previousElementSibling?.matches("button") && e.previousElementSibling);
+          if (at && at.checkVisibility()) return at;
+        }
+        return null;
+      });
+      const at = opener.asElement(); if (!at) continue;
+      await at.click(); await settle(page); if (await b.isVisible()) return "";
+    }
+    return "no button in sight, no menu that shows it";
+  }
+  /** Undo or Redo: the button in sight, else the menu's line, else the keys. `ok` is false when none of the three did it. `read` reads the row. */
+  async step(page: Page, way: "undo" | "redo", read: () => Promise<string>): Promise<{ ok: boolean; how: string }> {
+    const back = async () => { if (!await vis(page, PANEL).count()) await this.settings(page); };
+    const b = vis(page, `[data-studio-act="${way}"]`).first(), inSight = await b.count() > 0, was = await read();
+    let no = inSight ? "" : await this.openMenu(page, way);
+    if (!no && await b.isDisabled()) no = "its button is grey";
+    if (!no) { await this.press(b); await settle(page); await page.waitForTimeout(700); await back(); return { ok: true, how: inSight ? "the button in sight" : "the menu's line" }; }
+    await page.evaluate("document.activeElement?.blur()");
+    const keys = way === "undo" ? "Control+z" : "Control+Shift+z"; await page.keyboard.press(keys); await settle(page);
+    for (const end = Date.now() + 3000; Date.now() < end; await page.waitForTimeout(200)) { await back(); if (await read() !== was) return { ok: true, how: `the keys ${keys} (${no})` }; }
+    return { ok: false, how: `${no}; ${keys} changed nothing` };
+  }
+  /** Undo, then Redo, each judged by what the row shows. */
+  async undoRedo(page: Page, c: Case, first: string, now: string, read: () => Promise<string>) {
+    for (const [way, want] of [["undo", first], ["redo", now]] as const) {
+      const did = await this.step(page, way, read); c.say(`${way}: can be done`, "button, menu or keys", did.how, did.ok); c.same(`${way}: the row shows`, want, await read());
+    }
   }
   /** Save, "Save for all" when asked. The status, or null when nothing was sent within `ms`. */
   async save(page: Page, p: Place, ms = 12_000): Promise<number | null> {

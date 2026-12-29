@@ -9,7 +9,7 @@ let s: Sheet;
 const OWN: Record<Time, { of: (v: Seen) => number[]; ran: (v: Seen) => number[]; others: (v: Seen) => object }> = {
   enter_ms: { of: v => [v.open.sheet], ran: v => [v.open.sheetRan], others: v => ({ shadeIn: v.open.shade, down: v.close.sheet, shadeOut: v.close.shade }) },
   exit_ms: { of: v => [v.close.sheet], ran: v => [v.close.sheetRan], others: v => ({ up: v.open.sheet, shadeIn: v.open.shade }) },
-  backdrop_ms: { of: v => [v.open.shade, v.close.shade], ran: v => [v.open.shadeRan, v.close.shadeRan], others: v => ({ up: v.open.sheet, down: v.close.sheet }) },
+  backdrop_ms: { of: v => [v.open.shade], ran: v => [v.open.shadeRan], others: v => ({ up: v.open.sheet, down: v.close.sheet }) },
 };
 const OTHERS = { backdrop_ms: 900, enter_ms: 600, exit_ms: 750 };
 
@@ -31,6 +31,7 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
     c.same("set-up: opens as", "sheet", before.shape); c.same("first shown", "Theme", await s.font(page));
     for (const [name, stored] of FONTS) {
       await s.choose(page, name); c.same(`${name}: panel after the press`, name, await s.font(page));
+      if (name === "Lexend") await s.undoRedo(page, c, "Theme", name, () => s.font(page));
       const drawn = await s.canvas(page); c.say(`${name}: canvas`, `every text in ${name}`, drawn, drawn.length > 0 && drawn.every(f => f.endsWith(": " + name)));
       c.same(`${name}: Save answers`, 200, await s.save(page, at)); await s.load(page, at);
       c.same(`${name}: panel after reload`, name, await s.font(page)); const again = await s.canvas(page); c.say(`${name}: canvas after reload`, `every text in ${name}`, again, again.length > 0 && again.every(f => f.endsWith(": " + name)));
@@ -49,21 +50,21 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
   for (const [n, key] of [["2", "backdrop_ms"], ["8", "exit_ms"], ["9", "enter_ms"]] as [string, Time][]) {
     it(`T323.1-${n} ${NAME[key]} ${width}`, async () => {
       const c = new Case(`T323.1-${n} ${NAME[key]}`, width), at = await s.place(), before = await s.visit(at), rest = s.rest(at), page = await s.editor(at), first = (await s.box(page, key)).value;
-      c.same("set-up: opens as", "sheet", before.shape); c.note("before the first press", [first, times(before)]); let undoTried = false;
+      c.same("set-up: opens as", "sheet", before.shape); c.note("before the first press", [first, times(before)]);
       for (const ms of [700, 0, 1, 5000]) {
         await s.type(page, key, String(ms)); c.same(`${ms}: box after typing`, String(ms), (await s.box(page, key)).value);
-        if (!undoTried) { undoTried = true; const undo = page.locator("button[aria-label^=Undo], button[title^=Undo]").filter({ visible: true }).first(), redo = page.locator("button[aria-label^=Redo], button[title^=Redo]").filter({ visible: true }).first();
-          if (!await undo.count() || !await redo.count()) c.note("NOT HERE", "no Undo and Redo in sight in the top bar");
-          else { await s.press(undo); await page.waitForTimeout(700); c.same("Undo: box", first, (await s.box(page, key)).value); await s.press(redo); await page.waitForTimeout(700); c.same("Redo: box", String(ms), (await s.box(page, key)).value); } }
+        if (ms === 700) await s.undoRedo(page, c, first, String(ms), async () => (await s.box(page, key)).value);
         c.same(`${ms}: Save answers`, 200, await s.save(page, at)); await s.load(page, at);
         c.same(`${ms}: box after reload`, String(ms), (await s.box(page, key)).value);
         c.same(`${ms}: stored, once`, ms, s.value(at, key)); c.same(`${ms}: nothing else stored`, [[key], true], [Object.keys(s.stored(at)[0]?.value ?? {}), s.rest(at) === rest]);
         const v = await s.visit(at), own = OWN[key]; c.same(`${ms}: visitor, computed`, own.of(v).map(() => ms), own.of(v));
         c.say(`${ms}: visitor, real movement`, own.of(v).map(() => ms), own.ran(v), own.ran(v).every(r => ranFor(r, ms)));
         c.same(`${ms}: the other movements stay`, own.others(before), own.others(v));
+        // The closing fade alone is asked at S0: printed here, held strictly in "the other times set".
+        if (key === "backdrop_ms") c.note(`${ms}: the shade on closing, Sheet slides down empty`, `${before.close.shade} before, ${v.close.shade} now, moved ${v.close.shadeRan}`);
         if (key === "exit_ms") c.note(`${ms}: the shade on closing, Backdrop fade empty`, `${before.close.shade} before, ${v.close.shade} now`);
       }
-      c.note("canvas", "NOT HERE: the canvas shows the pop-up standing still, no opening or closing"); c.note("places outside the section that hold it", s.elsewhere());
+      c.note("canvas", "movement on the canvas is not measured by this trial"); c.note("places outside the section that hold it", s.elsewhere());
       await s.type(page, key, ""); c.same("back: Save answers", 200, await s.save(page, at)); await s.load(page, at);
       c.same("back: box", first, (await s.box(page, key)).value); c.same("back: stored", null, s.value(at, key)); c.same("back: the rest of the row", true, s.rest(at) === rest); c.same("back: visitor", times(before), times(await s.visit(at)));
       c.end();
@@ -101,7 +102,7 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
     c.note("without the rows", [plain.shape, plain.font, plain.open, plain.close]);
     c.same("without the rows: moves", STAYS, times(plain));
     for (const [key, sheet, want] of [["font", { font: "poppins" }, STAYS], ["up", { enter_ms: 1000 }, { ...STAYS, up: 1000 }], ["down", { exit_ms: 1000 }, { ...STAYS, down: 1000, shadeOut: 1000 }],
-      ["fade", { backdrop_ms: 1000 }, { ...STAYS, shadeIn: 1000, shadeOut: 1000 }]] as const) {
+      ["fade", { backdrop_ms: 1000 }, { ...STAYS, shadeIn: 1000 }]] as const) {
       const v = await s.visit(await s.place({ sheet })); c.same(`stored ${key}: moves`, want, times(v));
       if (key === "font") c.say("stored font: words", "Poppins", v.font, v.font.every(f => f.endsWith(": Poppins"))); else c.same(`stored ${key}: words`, plain.font, v.font);
     }
@@ -111,5 +112,5 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
     c.end();
   }, T);
 });
-/** Read on the start version 44786ac7a: a sheet with no times of its own. */
-const STAYS = { up: 350, shadeIn: 0, down: 0, shadeOut: 0 };
+/** A sheet with no times of its own, read on the start version 44786ac7a, run t323-B1, the same at 390 and 1280. */
+const STAYS = { up: 400, shadeIn: 0, down: 400, shadeOut: 0 };

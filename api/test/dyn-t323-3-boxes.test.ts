@@ -1,5 +1,5 @@
 // T323.1-10: Backdrop fade, Sheet slides up and Sheet slides down stand in small boxes with unit. Written from the page alone.
-// Wanted: DESIGN.md line 45, "Number in a sentence: … the number in a small box (corner 5, bold)"; its width is that of a finished small box with a unit (decision 4).
+// Wanted: DESIGN.md line 45, "Number in a sentence: … the number in a small box (corner 5, bold)"; decision 7: at most 70 px wide, lower than 35, corner 5, weight 700, "ms" right after it.
 // RUN (from api): npx vitest run -t "T323.1-10" test/dyn-t323-3-boxes.test.ts
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
 import type { Page } from "playwright";
@@ -31,13 +31,11 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
         await page.evaluate(`document.querySelectorAll("[data-insp-entry] details:not([open])").forEach(d => { if (d.checkVisibility()) d.open = true; })`); await page.waitForTimeout(300);
         finished.push(...(await sizes(page, "[data-insp-entry]")).filter(x => x.unit && x.sameLine)); }
     }
-    const small = finished.filter(x => x.w <= x.row / 2), most = small.length ? Math.max(...small.map(x => x.w)) : null;
-    c.note("finished boxes with a unit", [...new Set(finished.map(x => `${x.name} ${x.w}x${x.h} corner ${x.corner} weight ${x.weight} ${x.unit}`))].slice(0, 12)); c.note("widest finished small box", most ?? "none in this editor: only the limit of half the row is held");
+    c.note("finished boxes with a unit", [...new Set(finished.map(x => `${x.name} ${x.w}x${x.h} corner ${x.corner} weight ${x.weight} ${x.unit}`))].slice(0, 12));
     const judge = (all: Size[], where: string) => { for (const key of TIMES) {
       const b = all.find(x => x.name.endsWith(ROW[key])); if (!b) { c.note(`${where}: ${NAME[key]}`, "NOT HERE: no such box in sight"); continue; }
-      const limit = most ?? Math.floor(b.row / 2);
-      c.note(`${where}: ${NAME[key]}`, b); c.say(`${where}: ${NAME[key]} small`, `at most ${limit} px wide`, `${b.w} of ${b.row} px`, b.w <= limit + 1);
-      c.say(`${where}: ${NAME[key]} unit`, "ms or s beside the box, 0 to 16 px off", [b.unit, b.gap, b.sameLine], /^(ms|s)$/.test(b.unit) && b.sameLine && b.gap !== null && b.gap >= 0 && b.gap <= 16);
+      c.note(`${where}: ${NAME[key]}`, b); c.say(`${where}: ${NAME[key]} small`, "at most 70 px wide, lower than 35 px, corner 5px, weight 700", `${b.w} wide, ${b.h} high, corner ${b.corner}, weight ${b.weight}`, b.w <= 70 && b.h < 35 && b.corner === "5px" && b.weight === "700");
+      c.say(`${where}: ${NAME[key]} unit`, "ms on the same line, 0 to 12 px after the box", [b.unit, b.gap, b.sameLine], b.unit === "ms" && b.sameLine && b.gap !== null && b.gap >= 0 && b.gap <= 12);
       c.same(`${where}: ${NAME[key]} holds 5000 uncut`, ["5000", false], [b.value, b.cut]);
     } };
     judge(here, "Screen settings");
