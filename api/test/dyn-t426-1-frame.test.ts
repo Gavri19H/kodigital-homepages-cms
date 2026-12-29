@@ -37,6 +37,11 @@ describe("piece 5",()=>{
       await p.addInitScript(`(()=>{
         if(window!==top)return;
         window.firstPaints=[];
+        window.unmasked=false;
+        new MutationObserver(()=>{
+          const f=document.querySelector("#lg-studio-canvas-frame");
+          if(f?.closest("[data-awaiting-frame]")&&f.style.opacity!=="0")window.unmasked=true;
+        }).observe(document,{childList:true,subtree:true});
         function sample(){
           const frame=document.querySelector("#lg-studio-canvas-frame"),d=frame?.contentDocument;
           const part=d?.querySelector('[data-question-id="q_words"]');
@@ -57,6 +62,11 @@ describe("piece 5",()=>{
     row(1,width,"open first section, inspect first visible frame",async()=>{
       const {paints}=await first();
       if(!paints[0])throw Error("first frame "+(paints.length?"plain":"missing")+" expected funnel progress from first paint");
+    });
+    row(1,width,"the frame is masked from insertion, even before editor styles arrive",async()=>{
+      const {paints}=await first();
+      if(await both.editor.evaluate("window.unmasked")||!paints.length||paints.some(ok=>!ok))
+        throw Error("plain section exposed during opening "+JSON.stringify(paints));
     });
     row(5,width,"open first screen, check Back",async()=>{
       const {visitor,canvas}=await first();

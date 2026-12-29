@@ -1893,7 +1893,7 @@ export function renderStudioCanvas(
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
     ${workspace ? "" : renderFrameHintSkeleton("top")}
-    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
+    <iframe id="lg-studio-canvas-frame"${workspace ? ' style="opacity:0!important"' : ""} class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
     ${workspace ? "" : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
     ${workspace ? "" : '<div class="studio-canvas-hidden" data-canvas-hidden hidden></div>'}
@@ -4837,7 +4837,10 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
     });
     region.innerHTML = html;
     var desk = document.querySelector('[data-awaiting-frame]');
-    if (desk) desk.removeAttribute('data-awaiting-frame');
+    if (desk) {
+      desk.removeAttribute('data-awaiting-frame');
+      document.getElementById('lg-studio-canvas-frame').style.removeProperty('opacity');
+    }
     region.querySelectorAll('img[src]').forEach(function (img) {
       var matches = loaded.get(source(img));
       if (!matches || !matches.length) return;
@@ -6697,7 +6700,11 @@ ${ENGINE_WAY_SCRIPT}
   function drawingFailed(which, again) {
     failedDrawings[which] = again;
     var existing = document.querySelector('[data-studio-canvas-preview-error]');
-    if (existing) { existing.querySelector('button').disabled = false; return; }
+    if (existing) {
+      existing.querySelector('span').textContent = 'Preview failed to update';
+      existing.querySelector('button').disabled = false;
+      return;
+    }
     var el = document.createElement('div');
     el.className = 'studio-preview-controls';
     el.setAttribute('data-studio-canvas-preview-error', '');
@@ -6708,6 +6715,7 @@ ${ENGINE_WAY_SCRIPT}
     btn.textContent = 'Retry';
     btn.addEventListener('click', function () {
       btn.disabled = true;
+      el.querySelector('span').textContent = 'Updating preview…';
       Object.keys(failedDrawings).forEach(function (key) { failedDrawings[key](); });
     });
     el.appendChild(btn);

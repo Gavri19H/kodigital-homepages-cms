@@ -69,6 +69,13 @@ describe("piece 3",()=>{
     return {summary:look(summary),prices:prices.map(e=>[words(e),lines(e),e.scrollWidth>e.clientWidth+1&&e.clientWidth>0])}`},width);
   match(3,width,"Checkout, Summary, Boxed",checkout,["summary"],s=>s.summary[3]==="solid"&&parseFloat(s.summary[4])>0&&parseFloat(s.summary[6])>0);
   match(4,width,"Checkout, prices fit on one line",checkout,["prices"],s=>s.prices.length>0&&s.prices.every((v:any)=>v[1]===1&&!v[2]));
+  const handreviews=compare({part:"reviews",read:`const card=first("[data-lg-review-card]"),nav=first("[data-lg-slide-nav]"),track=first("[data-lg-slide-track]");
+    return {height:part.offsetHeight,edge:getComputedStyle(card).borderTop,fill:getComputedStyle(card).backgroundColor,dots:nav?.children.length||0,track:track?.children.length||0}`},width);
+  match(11,width,"reviews  visitor geometry and decoration",handreviews,["height","edge","fill","dots","track"],s=>s.dots>1&&s.track>1);
+  match(19,width,"reviews  visitor geometry and decoration",handreviews,["height","edge","fill","dots","track"],s=>s.dots>1&&s.track>1);
+  const handMarquee=compare({part:"reviews",edit:p=>{p.layout="carousel";p.dyn.show_as={mode:"slides",scroll_s:20};},read:`const card=first("[data-lg-review-card]"),nav=first("[data-lg-slide-nav]"),track=first("[data-lg-slide-track]");
+    return {height:part.offsetHeight,edge:getComputedStyle(card).borderTop,fill:getComputedStyle(card).backgroundColor,dots:nav?.children.length||0,track:track?.children.length||0}`},width);
+  match(21,width,"reviews  visitor geometry and decoration",handMarquee,["height","edge","fill","dots","track"],s=>s.height>0);
   const reviews=compare({part:"reviews",read:`
     const cards=all("figure"),a=cards[0],b=cards[1];
     return {height:box(part)[1],first:words(a),stacked:!!b&&rect(b).top>=rect(a).bottom-1}`},width);
@@ -90,11 +97,30 @@ describe("piece 4",()=>{
     const slide=first("[data-lg-story-slide]")||part;
     return {frame:[look(part),look(slide)],size:box(slide),text:words(slide)}`},width);
   for(const n of [13,14])match(n,width,"Story Card frame",story,["frame","size","text"],s=>!!s.text);
+  const handslidestabs=compare({part:"slides",edit:p=>{p.dyn.show_as.nav="tabs";p.dyn.show_as.labels=["First","Second"];delete p.dyn.show_as.autoplay_s;},read:`const nav=first("[data-lg-slide-nav]"),track=first("[data-lg-slide-track]");
+    return {height:part.offsetHeight,controls:nav?[...nav.children].map(b=>[b.textContent,b.offsetWidth]):[],slides:track?.children.length,peek:track?.children[1]?.offsetLeft-track?.offsetLeft<track?.offsetWidth}`},width);
+  match(14,width,"slides tabs visitor geometry and decoration",handslidestabs,["height","controls","slides","peek"],s=>s.slides===2&&s.controls.length===2);
+  match(19,width,"slides tabs visitor geometry and decoration",handslidestabs,["height","controls","slides","peek"],s=>s.slides===2&&s.controls.length===2);
+  match(24,width,"slides tabs visitor geometry and decoration",handslidestabs,["height","controls","slides","peek"],s=>s.slides===2&&s.controls.length===2);
+  const handslidesdots=compare({part:"slides",edit:p=>{p.dyn.show_as.nav="dots";p.dyn.show_as.labels=["First","Second"];delete p.dyn.show_as.autoplay_s;},read:`const nav=first("[data-lg-slide-nav]"),track=first("[data-lg-slide-track]");
+    return {height:part.offsetHeight,controls:nav?[...nav.children].map(b=>[b.textContent,b.offsetWidth]):[],slides:track?.children.length,peek:track?.children[1]?.offsetLeft-track?.offsetLeft<track?.offsetWidth}`},width);
+  match(24,width,"slides dots visitor geometry and decoration",handslidesdots,["height","controls","slides","peek"],s=>s.slides===2&&s.controls.length===2);
+  const handslidesdashes=compare({part:"slides",edit:p=>{p.dyn.show_as.nav="dashes";p.dyn.show_as.labels=["First","Second"];delete p.dyn.show_as.autoplay_s;},read:`const nav=first("[data-lg-slide-nav]"),track=first("[data-lg-slide-track]");
+    return {height:part.offsetHeight,controls:nav?[...nav.children].map(b=>[b.textContent,b.offsetWidth]):[],slides:track?.children.length,peek:track?.children[1]?.offsetLeft-track?.offsetLeft<track?.offsetWidth}`},width);
+  match(24,width,"slides dashes visitor geometry and decoration",handslidesdashes,["height","controls","slides","peek"],s=>s.slides===2&&s.controls.length===2);
+  const handslidesarrows=compare({part:"slides",edit:p=>{p.dyn.show_as.nav="arrows";p.dyn.show_as.labels=["First","Second"];delete p.dyn.show_as.autoplay_s;},read:`const nav=first("[data-lg-slide-nav]"),track=first("[data-lg-slide-track]");
+    return {height:part.offsetHeight,controls:nav?[...nav.children].map(b=>[b.textContent,b.offsetWidth]):[],slides:track?.children.length,peek:track?.children[1]?.offsetLeft-track?.offsetLeft<track?.offsetWidth}`},width);
+  match(24,width,"slides arrows visitor geometry and decoration",handslidesarrows,["height","controls","slides","peek"],s=>s.slides===2&&s.controls.length===2);
   const slides=compare({part:"slides",edit:p=>{p.dyn.show_as.nav="tabs";p.dyn.show_as.labels=["First","Second"];delete p.dyn.show_as.autoplay_s;},read:`
     const nav=first("[data-lg-slide-nav]"),buttons=nav?all("button,[role=tab]",nav):[];
     return {labels:buttons.map(words),tabs:buttons.map(e=>[box(e),look(e)]),rail:look(nav)}`},width);
   match(14,width,"Slides, Tabs show their names",slides,["labels"],s=>s.labels[0]==="First"&&s.labels[1]==="Second");
   match(24,width,"Slides Tabs, control pictures",slides,["tabs","rail","labels"],s=>s.tabs.length>=2);
+  const handscratch=compare({part:"scratch",edit:p=>{p.dyn.scratch.cover_pattern="stripes";},read:`const cover=first("[data-lg-scratch-cover]"),hint=first("[data-lg-scratch-hint]"),ctx=cover?.getContext("2d");
+    const tones=new Set();if(ctx)for(let i=0;i<cover.width;i+=2)tones.add(String(ctx.getImageData(i,5,1,1).data));
+    return {stripes:tones.size>1,hand:!!hint?.querySelector("svg"),height:part.offsetHeight}`},width);
+  match(14,width,"scratch  visitor geometry and decoration",handscratch,["stripes","hand","height"],s=>s.stripes);
+  match(21,width,"scratch  visitor geometry and decoration",handscratch,["stripes","hand","height"],s=>s.stripes);
   const scratch=compare({part:"scratch",edit:p=>{p.dyn.scratch.cover_pattern="stripes";},read:`
     const stripe=first("[data-lg-scratch-cover],[data-lg-scratch-preview]");
     let pattern=stripe&&css(stripe).backgroundImage.includes("repeating-linear-gradient");
@@ -110,6 +136,10 @@ describe("piece 4",()=>{
     return {cover:box(stripe),pattern}`},width);
   match(14,width,"Scratch Stripes",scratch,["pattern","cover"],s=>!!s.pattern);
   match(21,width,"Scratch cover before selection",scratch,["cover"],s=>s.cover[0]>0);
+  const handfold=compare({part:"foldout",read:`const toggle=first("[data-lg-fold-toggle]"),title=toggle?.firstElementChild;
+    return {height:part.offsetHeight,font:title&&getComputedStyle(title).font,edge:toggle&&getComputedStyle(toggle.parentElement).borderTop,line:title&&getComputedStyle(title).borderTop}`},width);
+  match(14,width,"fold  visitor geometry and decoration",handfold,["height","font","edge","line"],s=>!!s.font);
+  match(21,width,"fold  visitor geometry and decoration",handfold,["height","font","edge","line"],s=>!!s.font);
   const fold=compare({part:"foldout",read:`
     const head=first("summary,button,[role=button]")||part.firstElementChild;
     return {frame:look(part),head:look(head),height:box(part)[1]}`},width);
@@ -165,6 +195,8 @@ describe("piece 7",()=>{
           const panel=part.closest("section"),content=panel.querySelector(".lg-question-card")||panel,
             a=rect(panel),b=rect(content),pad=css(content),
             children=[...content.children].filter(seen);
+          const close=panel.querySelector("[data-lg-dyn-popup-x]");
+          if(!close||!rect(close).width)throw Error("Expected visible close button");
           return {outer:[a.width,a.height],inner:[b.width,b.height],pad:[parseFloat(pad.paddingTop),parseFloat(pad.paddingBottom)],
             insets:[rect(children[0]).top-a.top,a.bottom-rect(children.at(-1)).bottom]}`;
         for(const [height,wide] of [["s","m"],["m","m"],["l","m"],["m","s"],["m","l"],["auto","m"]] as const){
@@ -178,6 +210,7 @@ describe("piece 7",()=>{
             try {
               await visit(v,one,width);await canvas(p,one,modeOf(width));
               const a=await inspect(p,one,true,read),b=await inspect(v,one,false,read);
+              if(Math.abs(a.inner[1]-b.inner[1])>1)errors.push("Content height "+a.inner[1]+" visitor "+b.inner[1]);
               for(const k of Object.keys(b))if(!b[k].every((n:number,i:number)=>Math.abs(n-a[k][i])<=1))
                 errors.push(height+"/"+wide+" "+k+" "+N(a[k])+" expected "+N(b[k]));
             }finally{await v.context().close();}
@@ -262,6 +295,11 @@ describe("piece 9",()=>{
     const h=first("[data-question-id]",d.body);
     return {overlap:rect(part).top<rect(h).bottom-1,height:box(part)[1]}`},width);
   match(20,width,"Timer clears headline",timer,["overlap","height"],s=>!s.overlap&&s.height>0);
+  const handDivider=compare({part:"divider",edit:p=>{p.dyn.divider_look.word_middle_line="Between";},read:`
+    const line=first(".lg-divider-row");
+    return {height:part.offsetHeight,border:line&&css(line).borderTopWidth}`},width);
+  match(21,width,"Divider has one rule",handDivider,["height","border"],s=>s.border==="0px");
+  match(19,width,"Divider row height",handDivider,["height","border"],s=>s.border==="0px");
   const divider=compare({part:"divider",edit:p=>{p.dyn.divider_look.word_middle_line="Between";},read:'return {word:words(part)}'},width);
   match(21,width,"Divider word row",divider,["word"],s=>s.word.includes("Between"));
   const body=compare({part:"foldout",edit:p=>{p.dyn.show_as.first_open=true;},read:`

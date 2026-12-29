@@ -49,7 +49,7 @@ type LayoutPreview = {
 // Written with ES5 tokens (var / function, no const, let or arrows): the inspector's inline script embeds this source
 // (widgets/r6/p07.ts embedFn) and the inspector-engine-client gate refuses those tokens.
 export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], answers: Record<string, unknown> = {},
-  barWidth = rankBarWidth, barRules = rankBarCss, preview: LayoutPreview = {}): () => void {
+  barWidth = rankBarWidth, barRules = rankBarCss, preview: LayoutPreview = {}, visitorParts = false): () => void {
   function partId(el: CanvasElement) { return el.getAttribute("data-question-id") || el.getAttribute("data-lg-dyn-id")!; }
   var hosts = new Map(Array.from(doc.querySelectorAll("[data-question-id],[data-lg-dyn-id]"), function (el) { return [partId(el), el] as [string, CanvasElement]; }));
   var selectors = new Map<CanvasElement, string>();
@@ -288,7 +288,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       if (animations.length) style(host, "animation:" + animations.join(","));
     }
     if (dyn.corner) onCorner(host, dyn.corner.at, node.type);
-    if (node.type === "Reviews" && dyn.show_as && dyn.show_as.peek && dyn.show_as.start_s) {
+    if (!visitorParts && node.type === "Reviews" && dyn.show_as && dyn.show_as.peek && dyn.show_as.start_s) {
       var reviews = Array.from(host.querySelectorAll("[data-lg-review-card]")).filter(function (card) {
         return card.getAttribute("hidden") === null;
       });
@@ -311,7 +311,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     var picture = children.find(function (n) { return n.type === "ImageBlock"; });
     var pictureHost = picture && hosts.get(picture.question_id);
     var source = pictureHost && pictureHost.querySelector<CanvasImage>("img");
-    if (dyn.scratch) {
+    if (dyn.scratch && !visitorParts) {
       style(host, "position:relative;isolation:isolate");
       var cover = add(host, "div", "cover");
       cover.textContent = dyn.scratch.text || "";
@@ -401,7 +401,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       var gapS = Number(dyn.limit.gap_s === undefined || dyn.limit.gap_s === null ? .4 : dyn.limit.gap_s);
       slots.forEach(function (el, i) { style(el, "animation:studio-layout-appear .3s ease-out " + (gapS * i) + "s backwards"); });
     }
-    var show = dyn.show_as;
+    var show = visitorParts ? undefined : dyn.show_as;
     if (show && show.mode === "slides") deck(host, slots, show);
     if (show && show.mode === "collapsible" && dyn.display_details) {
       var size: Record<string, string> = { small: ".875rem", medium: "1rem", large: "1.25rem" };

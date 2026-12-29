@@ -68,7 +68,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     var text = String(s).replace(/[._]/g, " ");
     if (!studioPart) return text;
     var names: Record<string, string> = {
-      xs: "Extra small", s: "Small", sm: "Small", m: "Medium", md: "Medium", l: "Large", lg: "Large", xl: "Extra large",
+      xs: "Extra small", s: "Small", sm: "Small", m: "Medium", md: "Medium", l: "Large", lg: "Large", xl: "Extra large", xxl: "Huge",
+      "-xs": "Overlap extra small", "-sm": "Overlap small", "-md": "Overlap medium",
+      "-lg": "Overlap large", "-xl": "Overlap extra large", "-xxl": "Overlap huge",
       center: "Centre", list: "List with circles", cards: "Tall cards", picture_right: "Picture on right",
       brand_primary: "Brand", brand_secondary: "Second brand", surface_wash: "Soft fill", text_primary: "Text",
       text_muted: "Muted text", card_background: "Card", page_background: "Page", border: "Border",

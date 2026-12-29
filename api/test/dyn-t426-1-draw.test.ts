@@ -217,6 +217,13 @@ describe("piece 1", () => {
         bad.push("failure at "+JSON.stringify(r)+" expected visible while typing");
       if(width===1280 && r && b && r.y-b.y-b.height>16)
         bad.push("gap "+(r.y-b.y-b.height)+" expected at most 16px");
+      const inkGap=await p.evaluate(`(()=>{
+        const words=document.querySelector('[data-studio-canvas-preview-error] span'),device=document.querySelector('.studio-canvas-switch');
+        if(!words||!device)return Infinity;
+        const range=document.createRange();range.selectNodeContents(words);
+        return range.getBoundingClientRect().top-device.getBoundingClientRect().bottom;
+      })()`) as number;
+      if(width===1280&&inkGap>16)bad.push("failure text below width switch by "+inkGap);
       const from=l.asked.length;
       let release!:()=>void;
       l.way="right"; l.hold=new Promise<void>(r=>release=r);
@@ -226,6 +233,9 @@ describe("piece 1", () => {
         await p.evaluate(stable);
         const busy=await p.evaluate(`(()=>{const el=document.querySelector('[data-studio-canvas-preview-error]');
           return el && (/updating|trying|loading|retrying|working|…/i.test(el.innerText)||!!el.querySelector('button:disabled,progress,[role=progressbar],.spinner,svg:has(animate)')||el.getAnimations({subtree:true}).length>0)})()`);
+        const working=await p.evaluate("document.querySelector('[data-studio-canvas-preview-error]')?.innerText||''") as string;
+        if(!/updating|trying|loading|retrying|working/i.test(working)||/failed/i.test(working))
+          bad.push("Retry should report progress, saw "+working);
         if(!busy)bad.push("Retry unchanged, expected visible work in progress");
       } finally { release(); l.hold=null; }
       bad.push(...await quiet(p,l,from,"Retry"));

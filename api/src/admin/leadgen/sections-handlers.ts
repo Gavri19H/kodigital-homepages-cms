@@ -18,8 +18,8 @@ import { servedFirstSql } from "../../leadgen/served-version";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import { popupLook, popupLookCss, projectPopupPart } from "../../public/leadgen/dynamic/r6-p09/model";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
-import { funnelColourCss } from "../../public/leadgen/designs/colour";
-import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
+import { funnelColourCss, isFunnelTokenRole, ownColourInk } from "../../public/leadgen/designs/colour";
+import { POPUP_PANEL_TEXT, type PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 import { screenBackgroundCss } from "./studio/screen-background";
 import {
@@ -2949,6 +2949,10 @@ async function previewRuntimeScripts(
     const pack = LG_DYN_PACKS[name];
     if (pack) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
   }
+  if (names.includes("reviews") && !names.includes("l3-containers")) {
+    const slides = LG_DYN_PACKS["l3-containers"];
+    if (slides) scripts += `<script type="text/plain" data-studio-review-slides>${inlineJs(slides.js)}</script>`;
+  }
   return scripts;
 }
 
@@ -3412,17 +3416,25 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const screenLabel = `01 · ${sectionCtx.headline_text}`;
     // The scriptless canvas has no L7 dialog to paint the section.
     let panel = "";
+    let close = "";
     if (inspector && body.display_mode === "popup") {
       const quote = frame.liveConfig?.dyn?.quote;
       const screen = (quote?.flow as L12PublicSettings | undefined)?.screens?.find(row => row.section === sectionPublicId);
       const rule = (quote?.popups as PopupsSettings | undefined)?.rules.find(row => row.popup === sectionPublicId);
       const colour = rule?.panel ?? (screen?.background === "role" && screen.background_role);
-      if (colour) panel = ` style="background-color:${funnelColourCss(colour, "var(--lg-card)")}"`;
+      const ink = rule?.panel && (isFunnelTokenRole(rule.panel)
+        ? funnelColourCss(POPUP_PANEL_TEXT[rule.panel as keyof typeof POPUP_PANEL_TEXT])
+        : ownColourInk(rule.panel));
+      if (colour) panel = ` style="background-color:${funnelColourCss(colour, "var(--lg-card)")}${ink ? ";color:" + ink : ""}"`;
+      if (rule?.panel) panel += ` data-lg-dyn-panel="${escapeHtml(rule.panel)}"`;
+      if (!body.runtime && popupLook(projectPopupPart(previewObject(body.dyn)?.popup_part)).close !== "none") {
+        close = '<button type="button" tabindex="-1" aria-label="Close" data-lg-dyn-popup-x>✕</button>';
+      }
     }
     const sectionsHtml = draftInHeader ? "" :
       `<section data-lg-section data-lg-section-id="${escapeHtml(sectionPublicId)}"` +
       ` data-lg-index="0" data-screen-label="${escapeHtml(screenLabel)}"${panel}>` +
-      rendered +
+      rendered + close +
       `</section>`;
     // Use real funnel and quote IDs. Use the resolved variant's ID and content
     // version when pinned, otherwise the same preview placeholder as the events doc.
@@ -3511,7 +3523,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       css += `${box}{position:relative;box-sizing:border-box;flex:none;left:50%;transform:translateX(-50%);
         margin:0;width:${look.width ? "100vw" : "calc(100vw - 48px)"};max-width:420px;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);
         padding:max(44px,2.75rem) var(--lg-space-md,1rem) var(--lg-space-md,1rem);overflow:auto}
-        ${box}>.lg-question-card{margin:0;padding:0;border:0;box-shadow:none;background:transparent}
+        ${box}>.lg-question-card{margin:0;padding:0;border:0;border-radius:inherit;box-shadow:none;background:transparent;width:100%;max-width:none;box-sizing:border-box;overflow-wrap:normal}
+        ${box}[data-lg-dyn-panel] :is(.lg-headline,.lg-subheadline){color:inherit}
+        ${box} .lg-headline{text-align:center}
+        ${box} [data-lg-continue]{box-sizing:border-box;width:100%;max-width:none}
+        ${box}>[data-lg-dyn-popup-x]{position:absolute;inset-block-start:0;inset-inline-end:0;width:2.75rem;height:2.75rem;min-width:44px;min-height:44px;border:0;border-radius:inherit;background:transparent;color:inherit;font:inherit;pointer-events:none}
         @media(min-width:640px){${box}{width:var(--lg-dyn-popups-width-desktop,480px)}}`;
       // As in the open dialog, space belongs to the panel, never the inner card.
       css += popupLookCss(box, look).replaceAll("calc(100% - 24px)", "calc(100vw - 24px)");
