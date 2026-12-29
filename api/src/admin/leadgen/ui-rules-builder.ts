@@ -4546,6 +4546,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   }
   function refuseRow(pub, message) {
     if (message) {
+      if (lines[pub]) { lines[pub].remove(); delete lines[pub]; } // the newest answer replaces the older line
       var rows = qsa(tableBody, '[data-frr-row]');
       for (var i = 0; i < rows.length; i++) {
         if (rows[i].getAttribute('data-rule-public-id') !== pub) continue;
@@ -4633,8 +4634,9 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     sendRule(mine, status ? 'PATCH' : 'DELETE', status ? JSON.stringify({ status: status }) : null).then(function (res) {
       delete rowBusy[mine.pub];
       if (variant !== currentVariantPub) { return; } // never over another variant's list
-      if (res.saved) { refetchRules(); }
-      else if (res.status === 404 || res.status === 412) { refuseRow(mine.pub); }
+      // 404: another window deleted it.
+      if (res.status === 404 || res.status === 412) { refuseRow(mine.pub); }
+      else if (res.saved) { refetchRules(); }
       else if (!res.refused) { asked.push({ pub: mine.pub, status: status }); readAgain(mine.pub); }
       else { refuseRow(mine.pub, NOT_SAVED); }
     });

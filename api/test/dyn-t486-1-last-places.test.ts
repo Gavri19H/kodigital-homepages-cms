@@ -85,7 +85,9 @@ describe("T486.1 last places", () => {
             [r.left + 1, r.right - 1].every(x => [r.top + 1, r.bottom - 1].every(y => e.contains(doc.elementFromPoint(x, y))));
         }), true);
         await picture(p, "data-plan-rule");
-        await visible(cell, "[name=how_often]").selectOption("page");
+        // How often is drawn as a bar; its select is hidden behind it.
+        await hit(visible(cell, "[role=group][aria-label='How often']"), /^Once per page$/);
+        c.is("Correction taken", await cell.locator("[name=how_often]").inputValue(), "page");
         c.is("Correction clears refusal", await status.textContent(), "");
       } finally { await p.close(); }
     });
@@ -119,6 +121,17 @@ describe("T486.1 last places", () => {
         c.is("Gap to page card", a && b && Math.round(b.y - a.y - a.height), 6);
         c.is("Pages unchanged", pages(), before);
         await picture(p, "screens-engine");
+        // The same refusal without a link keeps the same distance.
+        await card.focus();
+        await visible(col, "[data-add-section]").first().click();
+        const plain = await deny(p, { error, funnels: [w.q.funnel], how: "Use Move to the new engine" }, 409);
+        try {
+          await visible(p, "[data-template-menu]").getByText("Welcome", { exact: true }).first().click();
+          await rest(p);
+        } finally { c.is("Add section without link requests", await plain(), 1); }
+        await line(c, p, alert, "Add section without link", "Engines would switch. Check the funnel.", error);
+        const d = await alert.boundingBox(), e = await card.boundingBox();
+        c.is("Gap to page card without link", d && e && Math.round(e.y - d.y - d.height), 6);
       } finally { await p.close(); }
     });
   }
