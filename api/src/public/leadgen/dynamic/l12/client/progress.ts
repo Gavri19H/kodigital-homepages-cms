@@ -53,7 +53,7 @@ function readSavedProgress(local: PageStorage | undefined, config: ProgressConfi
 
 // Return the screen parameter consumed by a successful handoff to the engine.
 export function restoreBeforeBoot(
-  { config, flow, local, session, search, now }: ProgressInput & { search: string },
+  { config, flow, local, session, search, now, consumeOnResume }: ProgressInput & { search: string; consumeOnResume?: boolean },
 ): string | undefined {
   if (!session || !Array.isArray(config.sections)) return;
   const screen = flow.links?.length ? new URLSearchParams(search).get("lg_screen") : null;
@@ -62,7 +62,10 @@ export function restoreBeforeBoot(
   if (!flow.remember && !link) return;
 
   try {
-    if (newestSessionSnapshot(session, tuple => tuple.section_order_hash === config.section_order_hash)) return;
+    if (newestSessionSnapshot(session, tuple => tuple.section_order_hash === config.section_order_hash)) {
+      // Existing progress wins, but this load still consumes an allowed link.
+      return consumeOnResume ? link?.section : undefined;
+    }
     const { funnel_variant_id, section_order_hash, content_version } = config;
     const tuple = { funnel_variant_id, section_order_hash, content_version };
     let snapshot = readSavedProgress(local, config, now);

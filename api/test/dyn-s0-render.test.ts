@@ -14,3 +14,14 @@ it("sizes the classic image inside its exact wrapper", () => {
   expect(html.match(/<img [^>]+>/)?.[0]).toMatch(/width:100%.*height:124px/);
   expect(html).toContain("width:206px");
 });
+
+it.each(["QuestionHeadline", "Subheadline", "TextBlock"] as const)("hides %s values before the variable pack, even inside highlights", type => {
+  for (const words of [[], ["s1"], ["Hello {{v:s1}}"]]) {
+    const html = renderComponent({ type, question_id:"welcome", props:{ role:"body", text:"Hello {{v:s1}} s1!",
+      dyn:{highlight:{words}} } }, design);
+    const visible = html.replace(/<span data-lg-pending-value hidden>.*?<\/span>/g, "").replace(/<[^>]+>/g, "");
+    expect(visible).toBe("Hello  s1!");
+    expect(html).toContain("<span data-lg-pending-value hidden>{{v:s1}}</span>");
+    if (words.includes("s1")) expect(html).toMatch(/<strong[^>]*>s1<\/strong>!/);
+  }
+});

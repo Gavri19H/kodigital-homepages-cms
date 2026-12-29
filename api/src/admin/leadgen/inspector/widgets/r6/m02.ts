@@ -113,8 +113,9 @@ registerInspectorWidget({
   function m02Target(view) {
     if (!view.funnels) return null;
     if (view.funnels.length === 1) return view.funnels[0];
-    var head = document.querySelector('[data-insp-funnel-pick] select');
-    var picked = head ? head.value : view.picker.value;
+    // The page picker can default to the first preview. Only an explicit
+    // choice here (or a single eligible funnel) authorizes a whole-funnel write.
+    var picked = view.picker.value;
     return view.funnels.filter(function (funnel) { return funnel.funnel === picked; })[0] || null;
   }
   function m02Enable(button, on, why) {
@@ -143,7 +144,7 @@ registerInspectorWidget({
       var heading = row.querySelector('.form-label');
       if (heading) heading.textContent = ${jsonForScriptTag(FUNNEL_LOOK_HEADING)};
     }
-    view.pickLabel.hidden = !!document.querySelector('[data-insp-funnel-pick] select') || !view.funnels || view.funnels.length < 2;
+    view.pickLabel.hidden = !view.funnels || view.funnels.length < 2;
     m02Enable(view.use, !!m02Target(view), view.funnels ? m02Hint(view) : 'Loading the funnel…');
     var target = m02Target(view);
     view.clear.hidden = !(target && target.own[view.entry]);
@@ -223,59 +224,70 @@ registerInspectorWidget({
       var value = m02Read(part, path);
       if (value !== undefined) look[path] = JSON.parse(JSON.stringify(value));
     });
-    if (!reset && !Object.keys(look).length) {
-      m02Note(view, 'Change the style of this part first.');
-      return;
+    var inspector = window.__LG_INSPECTOR__;
+    if (!reset && inspector.pressFunnelLook && inspector.pressFunnelLook({
+      entry: view.entry, id: part && part.question_id, look: look, name: view.name.toLowerCase(),
+      funnel: target.funnel, funnelName: target.name, say: function (text, refused) {
+        m02Show(slot, refused ? 'Not saved. ' + text : text);
+      }
+    }, function () { if (target === m02Target(view)) saveDefault(); })) return;
+    saveDefault();
+
+    function saveDefault() {
+      if (!reset && !Object.keys(look).length) {
+        m02Note(view, 'Change the style of this part first.');
+        return;
+      }
+      var kind = view.name.toLowerCase();
+      var entry = view.entry;
+      var local = entry === 'part-foldout' || entry === 'part-story' ? 'Letter case' :
+        entry === 'part-scratch' || entry === 'part-group' ? 'Height' : '';
+      var stays = local ? local + ' stays on this part.' : '';
+      function update(saved) {
+        target.looks = saved.looks;
+        target.own = saved.own;
+        target.revision = saved.revision;
+        target.pending = null;
+        m02Show(slot, reset ? 'Funnel default reset for ' + target.name + '.' : stays ? 'Saved. ' + stays : 'Saved for the whole funnel: ' + target.name + '.');
+      }
+      function check() {
+        return m02Request(target.query).then(function (saved) {
+          var pending = target.pending;
+          if (JSON.stringify(saved.own[pending.entry] || null) === JSON.stringify(pending.look)) {
+            update(saved);
+            return pending.entry === entry && JSON.stringify(pending.look) === JSON.stringify(look);
+          }
+          if (saved.revision !== target.revision) throw 412;
+          return false;
+        }, function () { throw 0; }); // A failed read says nothing about the preceding PUT.
+      }
+      window.__studio.messages.confirmStep({ title: reset ? 'Reset the ' + kind + ' default in ' + target.name + '?' : 'Use this look for every ' + kind + ' in ' + target.name + '?',
+        body: (!reset && stays) || 'Parts with their own look keep it.', confirm: reset ? 'Reset' : 'Use', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes || target !== m02Target(view) || target.saving) return;
+        target.saving = true;
+        m02Note(view, 'Saving…');
+        var uncertain = 'Save not confirmed. Try again.';
+        (target.pending ? check() : Promise.resolve(false)).then(function (landed) {
+          if (landed) return;
+          target.pending = { entry: entry, look: look };
+          return m02Request(target.query, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entry: entry, look: look, revision: target.revision, previous: target.own[entry] || null })
+          }).then(update, function (status) {
+            if (status && status.status >= 400 && status.status < 500) throw status;
+            return check().then(function (stored) { if (!stored) throw 0; });
+          });
+        }).then(function () {
+          view.uncertain = false;
+        }, function (failure) {
+          var status = failure && failure.status || failure;
+          var reason = failure && typeof failure.message === 'string' ? failure.message : '';
+          view.uncertain = !(status >= 400 && status < 500);
+          if (!view.uncertain) target.pending = null;
+          m02Show(slot, view.uncertain ? uncertain : status === 412 ? ${jsonForScriptTag(CHANGED_ELSEWHERE)} : reason ? 'Not saved. ' + reason : 'Not saved. Try again.');
+        }).finally(function () { target.saving = false; });
+      });
     }
-    var kind = view.name.toLowerCase();
-    var entry = view.entry;
-    var local = entry === 'part-foldout' || entry === 'part-story' ? 'Letter case' :
-      entry === 'part-scratch' || entry === 'part-group' ? 'Height' : '';
-    var stays = local ? local + ' stays on this part.' : '';
-    function update(saved) {
-      target.looks = saved.looks;
-      target.own = saved.own;
-      target.revision = saved.revision;
-      target.pending = null;
-      m02Show(slot, reset ? 'Funnel default reset for ' + target.name + '.' : stays ? 'Saved. ' + stays : 'Saved for the whole funnel: ' + target.name + '.');
-    }
-    function check() {
-      return m02Request(target.query).then(function (saved) {
-        var pending = target.pending;
-        if (JSON.stringify(saved.own[pending.entry] || null) === JSON.stringify(pending.look)) {
-          update(saved);
-          return pending.entry === entry && JSON.stringify(pending.look) === JSON.stringify(look);
-        }
-        if (saved.revision !== target.revision) throw 412;
-        return false;
-      }, function () { throw 0; }); // A failed read says nothing about the preceding PUT.
-    }
-    window.__studio.messages.confirmStep({ title: reset ? 'Reset the ' + kind + ' default in ' + target.name + '?' : 'Use this look for every ' + kind + ' in ' + target.name + '?',
-      body: (!reset && stays) || 'Parts with their own look keep it.', confirm: reset ? 'Reset' : 'Use', cancel: 'Cancel' }).then(function (yes) {
-      if (!yes || target !== m02Target(view) || target.saving) return;
-      target.saving = true;
-      m02Note(view, 'Saving…');
-      var uncertain = 'Save not confirmed. Try again.';
-      (target.pending ? check() : Promise.resolve(false)).then(function (landed) {
-        if (landed) return;
-        target.pending = { entry: entry, look: look };
-        return m02Request(target.query, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entry: entry, look: look, revision: target.revision, previous: target.own[entry] || null })
-        }).then(update, function (status) {
-          if (status && status.status >= 400 && status.status < 500) throw status;
-          return check().then(function (stored) { if (!stored) throw 0; });
-        });
-      }).then(function () {
-        view.uncertain = false;
-      }, function (failure) {
-        var status = failure && failure.status || failure;
-        var reason = failure && typeof failure.message === 'string' ? failure.message : '';
-        view.uncertain = !(status >= 400 && status < 500);
-        if (!view.uncertain) target.pending = null;
-        m02Show(slot, view.uncertain ? uncertain : status === 412 ? ${jsonForScriptTag(CHANGED_ELSEWHERE)} : reason ? 'Not saved. ' + reason : 'Not saved. Try again.');
-      }).finally(function () { target.saving = false; });
-    });
   }
   // FULL-U1 (sweep B1): the look paths this part can give back to the funnel default — never what makes it its kind
   // or content it needs (a bars chart's bars and direction, a scratch card's cover).

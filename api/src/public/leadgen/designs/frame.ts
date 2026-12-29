@@ -1813,9 +1813,9 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   );
 
   const initial = input.headerScreen?.initialProgress;
-  if (initial && frame.progress.style === "dyn_sections" && initial.screens[0]) {
+  if (initial && initial.screens[0] && (frame.progress.style === "dyn_sections" || frame.progress.style === "dyn_counter")) {
     const position = frame.progress.position;
-    progressAt[position] = withDynProgressPreview(progressAt[position], initial.settings, initial.screens, initial.screens[0]);
+    progressAt[position] = withDynProgressPreview(progressAt[position], initial.settings, initial.screens, initial.screens[0], undefined, input.headerScreen?.counter_number);
   }
 
   const trustAt: Record<EffectiveFrameConfig["trust_strip"]["placement"], string> = {

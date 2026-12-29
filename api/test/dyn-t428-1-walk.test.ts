@@ -249,3 +249,25 @@ describe("piece 7", () => {
     } finally { db.close(); }
   });
 });
+
+import { expect } from "vitest";
+import { approved } from "./helpers/dyn-t428-copy";
+import { one } from "./helpers/dyn-look-s6-dom";
+it("describes theme rules in After without exceptions and a refused Save changes nothing", async () => {
+  const db = seed();
+  try {
+    const p = approved();
+    p.parts = [];
+    p.counts.exceptions = p.counts.partKeys = 0;
+    const before = storedState(db);
+    const ui = await studio(db, p);
+    await ui.preview("after");
+    // The router may still be drawing after the harness has dispatched the request.
+    await expect.poll(() => (one(ui.root, "data-copy-frame") as any).srcdoc, { timeout: 3000 }).toContain("Synthetic one");
+    expect(ui.requests.at(-1).copy_looks.headline["text.size"]).toBe(28);
+    expect(one(ui.root, "data-copy-preview-status").textContent).toMatch(/3 theme rules.*no exceptions/i);
+    await ui.save("refused");
+    expect(ui.status()).toContain("Not saved");
+    expect(storedState(db)).toEqual(before);
+  } finally { db.close(); }
+});

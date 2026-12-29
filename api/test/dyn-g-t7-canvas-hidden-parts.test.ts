@@ -256,3 +256,15 @@ it("opens the selected hidden part's visibility rules after the selection resets
     expect(calls).toEqual(["q", full ? "Show when" : "rules"]);
   }
 });
+
+it("offers Rules for a hidden classic TextBlock with a stored age condition", () => {
+  const tabs = STUDIO_SRC.slice(STUDIO_SRC.indexOf("var RULES_EXCLUDED_TEXT_TYPES"), STUDIO_SRC.indexOf("var advancedOpen = false", STUDIO_SRC.indexOf("var RULES_EXCLUDED_TEXT_TYPES")));
+  const code = runInNewContext("`"+tabs+"`", {dyn:false});
+  const node = {type:"TextBlock", question_id:"tip", props:{role:"body",text:"Your options"}, conditional:{when:AGE,op:"eq",value:"30-39"}};
+  const calls:string[] = [];
+  runInNewContext(code + sliceIslandFunction("hiddenPickHandler") + ';hiddenPickHandler("tip")()', {
+    selectComponent: (id:string) => calls.push(id), selectedNode: () => node, typeMeta:(type:string) => studioTypeMeta()[type],
+    FRAME_SCOPE_STUDIO_TYPES:{}, setInspectorTab: (tab:string) => calls.push(tab),
+  });
+  expect(calls).toEqual(["tip","rules"]);
+});

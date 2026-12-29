@@ -331,3 +331,13 @@ describe("built L12 progress pack", () => {
     expect(localStorage.getItem(progressKey)).toBeNull();
   });
 });
+
+it.each(["returning","anyone"] as const)("strips an allowed %s screen link when this tab already has progress", who => {
+  const page = packPage(links(who), "?lg_screen=lgs_paywall&colour=red#details");
+  const { sessionStorage, location } = page.window;
+  const saved = JSON.stringify(snapshot());
+  sessionStorage.setItem(attemptKey, saved);
+  page.run();
+  expect(location.href).toBe("https://quote.example/lg/walk?colour=red#details");
+  expect(sessionStorage.getItem(attemptKey)).toBe(saved);
+});

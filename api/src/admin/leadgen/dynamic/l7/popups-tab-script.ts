@@ -537,7 +537,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
 
   function addRule(popup) {
     // A library pick chooses the section only. Leave When for the operator.
-    var rule = { id: newId(), popup: popup, trigger: { kind: popup ? '' : 'after_answer' }, where: [], ${v2 ? NEW_RULE_OPTIONS : "once: true"} };
+    var rule = { id: newId(), popup: popup, trigger: { kind: popup ? '' : 'after_answer' }, where: [], ${NEW_RULE_OPTIONS} };
     data.rules.push(rule);
     empty.hidden = true;
     edited();
@@ -619,7 +619,11 @@ ${v2 ? `    ${SAVE_FETCH}
         method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag },
         body: JSON.stringify({ rules: data.rules })
       }).then(function (response) {
-        if (response.ok) return confirmed(response.headers.get('ETag'), sent);
+        if (response.ok) {
+          var version = response.headers.get('ETag');
+          if (!version || !version.trim()) return refused(true);
+          return confirmed(version, sent);
+        }
         if (response.status >= 500) throw new Error();
         pendingRules = undefined;
         refused(false);
@@ -697,6 +701,10 @@ ${v2 ? `    ${SAVE_FETCH}
   }).then(function (settings) {
     data = settings;
     function warnPlaced(name) {
+      if (!window.__studio || !window.__studio.messages || !window.__studio.messages.panelNote) {
+        append(warnings, 'p').textContent = name + ' is also placed on a page. Remove it from the page; pop-ups open from these rules.';
+        return;
+      }
       window.__studio.messages.panelNote(append(warnings, 'div', ''), {
         kind: 'warning', text: name + ' is on a page. Check the first page too.'
       });

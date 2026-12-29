@@ -1,3 +1,4 @@
+import { NEW_RULE_DEFAULTS } from "./rule-defaults";
 import { validatePopups, type PopupsSettings } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody } from "../../offers-handlers";
@@ -55,8 +56,13 @@ export const removeNewPopupRoute: DynAdminRoute = {
     if (!drops && popup.status === "archived") return c.json({ removed: true });
     const untouched = body?.["untouched"] === true;
     // As studio/new-popup.ts storeRule writes it; the page sends the shape it gave. Anything else on the rule was set by a person.
-    const made = { popup: popup.public_id, trigger: { kind: "manual" }, where: [], once: false, shape: body?.["shape"] };
-    const ruleChanged = rules.some(({ id: _id, ...rule }) => rule.popup === popup.public_id && JSON.stringify({ ...made, shape: undefined, ...rule }) !== JSON.stringify(made));
+    const made = { popup: popup.public_id, trigger: { kind: "manual" }, where: [], ...NEW_RULE_DEFAULTS, shape: body?.["shape"] };
+    const ruleChanged = rules.some(({ id: _id, ...rule }) => {
+      if (rule.popup !== popup.public_id) return false;
+      const original = rule.once === false && rule.if_another_open === undefined
+        ? { ...made, once: false, if_another_open: undefined } : made;
+      return JSON.stringify({ ...original, shape: undefined, ...rule }) !== JSON.stringify(original);
+    });
     if (untouched && (ruleChanged || popup.updated_at !== popup.created_at)) {
       // "changed": the page can ask the person and send it again without "untouched".
       return c.json({ error: `“${popup.section_name}” stays. Somebody changed it since it was made.`, changed: true }, 409);

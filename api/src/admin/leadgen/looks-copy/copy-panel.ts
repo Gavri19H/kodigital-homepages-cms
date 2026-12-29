@@ -266,9 +266,10 @@ export function copyLookPanel(root: any, o: {
       if (token !== previews) return;
       var p = (reply && reply.preview) || {};
       frame.srcdoc = "<!doctype html><style>body{margin:0}" + (p.css || "") + "</style>" + (p.mobile || p.desktop || p.html || "");
+      var rules = Object.keys(proposal.theme).reduce((count, role) => count + Object.keys(proposal.theme[role]).length, 0);
       var note = mode === "before" ? "Before: the section as it is now."
-        : drawn ? "After: " + drawn + (drawn === 1 ? " exception" : " exceptions") + " drawn on this section."
-          : "After: no exception is for this section, so it looks the same as Before.";
+        : "After: " + (rules || "no") + (rules === 1 ? " theme rule" : " theme rules") + " and "
+          + (drawn || "no") + (drawn === 1 ? " exception" : " exceptions") + " for this section.";
       previewStatus.textContent = note + (missing.length ? " This section has no " + missing.join(", ") + "." : "");
     }).catch(function (error: Error) { if (token === previews) { previewStatus.setAttribute("role", "alert"); previewStatus.textContent = error.message; } });
   }

@@ -85,3 +85,9 @@ it("a rule whose pop-up is archived between the check and the write is not store
   expect(state()).toEqual(["archived", null]);
   expect((await send("PUT", "/dyn/l7/settings?quote=" + quote, { rules: [rule()] })).status, "and later neither").toBe(400);
 });
+
+it("takes back an untouched menu rule with visit and queue defaults", async () => {
+  store(JSON.stringify({rules:[rule({once:"screen_visit",if_another_open:"wait_then_open"})]}));
+  expect((await send("POST","/dyn/l7/new-popup/remove",{quote,popup,untouched:true})).status).toBe(200);
+  expect(state()).toEqual(["archived",null]);
+});

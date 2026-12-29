@@ -6648,7 +6648,13 @@ ${ENGINE_WAY_SCRIPT}
         });
       }
       // Ask for the opening view on replay. The read-back header would also reset missing look fields.
-      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), reading ? viewOptions : attempt.options)
+      var query = draft ? '?look_view=1' : '';
+      if (patch && !reading && !copyRevision && window.location && window.location.search) {
+        new URLSearchParams(window.location.search).forEach(function (value, key) {
+          if (key === 'funnel' || key === 'funnel_id') query += (query ? '&' : '?') + key + '=' + encodeURIComponent(value);
+        });
+      }
+      return sendRequest(attempt.url + query, reading ? viewOptions : attempt.options)
         .then(read).catch(function (error) {
           return reading && uncertainSection && error && error.name === 'SyntaxError' ? null : unconfirmed();
         });
@@ -7404,7 +7410,7 @@ ${inspector ? `  // Undo and Redo of "Use this part's" move the section's box to
     if (!state.answer_maps) { state.answer_maps = []; }
     if (!state.selected_offers) { state.selected_offers = []; }
     // in place: other code holds these arrays
-${inspector ? `    if (carryRenamedKeys.places) { carryRenamedKeys.places.clear(); }
+${inspector ? `    if (typeof carryRenamedKeys !== 'undefined' && carryRenamedKeys.places) { carryRenamedKeys.places.clear(); }
 ` : ""}    state.answer_maps.length = 0;
     for (i = 0; i < (snap.m || []).length; i++) { state.answer_maps.push(snap.m[i]); }
     state.selected_offers.length = 0;
@@ -12001,13 +12007,13 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
     if (missing.length === 0) { return; }
     var note = document.createElement('span');
     note.className = 'form-help';
-    note.appendChild(document.createTextNode(${inspector ? "'Not on the page at the start'" : `onlyAnswers
+    note.appendChild(document.createTextNode(typeof inspectorApi !== 'undefined' && inspectorApi ? 'Not on the page at the start' : onlyAnswers
       ? (missing.length === 1
         ? 'Not on the page at the start \\u2014 a rule shows this question once the visitor answers:'
         : 'Not on the page at the start \\u2014 a rule shows these questions once the visitor answers:')
       : (missing.length === 1
         ? 'Not on the page at the start \\u2014 a rule shows this part once it matches:'
-        : 'Not on the page at the start \\u2014 a rule shows these parts once it matches:')`}));
+        : 'Not on the page at the start \\u2014 a rule shows these parts once it matches:')));
     host.appendChild(note);
     var btn, text;
     for (i = 0; i < missing.length; i++) {
@@ -12023,11 +12029,13 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
         text = '\\u201C' + (text.length > 24 ? text.slice(0, 24) + '\\u2026' : text) + '\\u201D';
       }
       if (text === '') { text = typeLabel(missing[i].type); }
-${inspector ? `      // Reuse the Layers name, including its number when two names match.
-      var layer = document.querySelector('[data-outline-qid="' + CSS.escape(missing[i].question_id) + '"] [data-outline-row=part]');
-      if (layer && layer.textContent) text = layer.textContent;
-      btn.title = text;
-` : ""}      btn.appendChild(document.createTextNode(text));
+      if (typeof inspectorApi !== 'undefined' && inspectorApi) {
+        // Reuse the Layers name, including its number when two names match.
+        var layer = document.querySelector('[data-outline-qid="' + CSS.escape(missing[i].question_id) + '"] [data-outline-row=part]');
+        if (layer && layer.textContent) text = layer.textContent;
+        btn.title = text;
+      }
+      btn.appendChild(document.createTextNode(text));
       btn.addEventListener('click', hiddenPickHandler(missing[i].question_id));
       host.appendChild(btn);
     }
@@ -12707,11 +12715,12 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     if (hasContent${dyn ? " || hasDynTab(node, 'content')" : ""}) { tabs.push('content'); }
     // Style: any visual selection (§8.5 "any visual selection").
     tabs.push('style');${dyn?.motion ? "\n    if (hasDynTab(node, 'motion')) { tabs.push('motion'); }" : ""}
+    // A stored condition must remain reachable even on a legacy text part.
     // Rules: the contract's table EXCLUDES it for the bound headline/
     // subheadline/Text row and the Continue-button row — both are
     // Content·Style ONLY. Every other selection (fields, choices,
     // containers) keeps the dependency evaluator.
-    if (!isBound && !isContinue && RULES_EXCLUDED_TEXT_TYPES[node.type] !== 1) { tabs.push('rules'); }
+    if (node.conditional || (!isBound && !isContinue && RULES_EXCLUDED_TEXT_TYPES[node.type] !== 1)) { tabs.push('rules'); }
     // Maps: ZIP/Address types only (§8.2 "*Maps only for ZIP/Address types").
     if (meta.maps) { tabs.push('maps'); }
     // Offers: answer-producing types only (folds the old 'mapping' tab).
@@ -24047,7 +24056,7 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
   function refusedLine(changed, refused, way, fields, body) {
     if (changed) return ${JSON.stringify(CHANGED_ELSEWHERE)};
     if (!refused) return 'Save not confirmed. Try again.';
-    if (way && body && body.copy_for && body.copy_for.length && body.error) return 'Not saved. ' + body.error;
+    if (way && body && body.error) return 'Not saved. ' + body.error;
     if (way) return 'Not saved. Move this funnel to the new engine first.';
     if ('section_name' in fields) return 'Section name missing. Enter a name.';
     return Object.keys(fields).length ? 'Not saved. Check the marked part.' : 'Not saved. Try again.';

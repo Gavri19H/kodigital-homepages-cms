@@ -31,7 +31,7 @@ export const bindings: Record<string, Binding> = {
     absentOption: "Theme pop-up frame", valueMap: [
       { option: "Card over dimmed page", stored: "card" }, { option: "Sheet from bottom", stored: "sheet" },
       { option: "Full screen", stored: "full" }, { option: "Sheet on phones, card on desktop", stored: "sheet_card" },
-      { option: "Small toast", stored: "toast" },
+      { option: "Small toast", stored: "toast" }, { option: "Side drawer", stored: "side_drawer" },
     ],
   },
   [exitStyle + "panel-colour"]: {

@@ -130,7 +130,7 @@ function load(): void {
   if (flow.remember || flow.links?.length) {
     // Deferred packs run at interactive, before the engine's DOMContentLoaded scan.
     if (document.querySelector('[data-lg-ready="1"]')) console.warn("l12 pack loaded after boot");
-    else consumedScreen = restoreBeforeBoot({ ...progress, search, now });
+    else consumedScreen = restoreBeforeBoot({ ...progress, search, now, consumeOnResume: true });
   }
 
   let cookie = "";

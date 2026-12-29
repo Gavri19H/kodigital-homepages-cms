@@ -1620,7 +1620,7 @@ async function prepareSectionPatch(c: AdminContext, checkOnly = false, copy?: Co
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   // Studio may name a funnel by public ID or numeric ID. A section can also
   // belong to its quote through a shared page or a pop-up/header setting.
-  const scopes = [body.funnel_id, body.funnel_public_id, body.funnel, c.req.query("funnel_id"), c.req.query("funnel")]
+  const scopes = [body.funnel_id, body.funnel_public_id, body.funnel, ...(c.req.queries("funnel_id") ?? []), ...(c.req.queries("funnel") ?? [])]
     .filter(value => value !== undefined);
   if (!copy && scopes.length) {
     const db = c.env.DB;

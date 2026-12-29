@@ -1334,7 +1334,7 @@ export function renderQuestionHeadline(
   // use; absent override falls to the SAME design.headline.color already
   // unconditionally emitted here (byte-identical when unauthored).
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
-  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
+  const content = highlightedText(node, design, {}, text ?? "", ctx);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
     style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) }) +
@@ -1356,12 +1356,10 @@ export function renderSubheadline(
   );
   // v3.1 R3b E2-C1: wire the pre-existing Style-tab "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
-  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
+  const content = highlightedText(node, design, {}, text ?? "", ctx);
   return (
     `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) })}>` +
-    // The text pack reads textContent, including hidden spans. Reveal only
-    // spans it has populated with a resolved data-lg-var child.
-    `${content.replace(SPAN_TOKEN_RE, '<span data-lg-pending-value hidden>$&</span>')}</p>`
+    `${content}</p>`
   );
 }
 
@@ -5265,6 +5263,17 @@ function highlightedText(
   node: LeadgenComponentNode, design: DefaultFunnelDesign, extra: Record<string, string>, text = propStr(node, "text") ?? "",
   ctx?: LeadgenSectionRenderCtx,
 ): string {
+  // A highlight can begin inside a token or cross it. Only highlight the
+  // literal runs. The variable pack can still read the hidden template.
+  if (text.includes("{{v:")) {
+    let at = 0, html = "";
+    for (const token of text.matchAll(SPAN_TOKEN_RE)) {
+      html += highlightedText(node, design, extra, text.slice(at, token.index), ctx);
+      html += `<span data-lg-pending-value hidden>${token[0]}</span>`;
+      at = token.index + token[0].length;
+    }
+    if (at) return html + highlightedText(node, design, extra, text.slice(at), ctx);
+  }
   const picked = dynOption(node, "highlight");
   const colours = picked?.colours;
   const boldColour = (word: string): string => {

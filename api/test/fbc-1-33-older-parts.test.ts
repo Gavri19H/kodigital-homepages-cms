@@ -330,3 +330,15 @@ it("offers a new in-page bar beside an older progress bar without replacing it",
   expect(insert).toHaveBeenCalledWith("InPageProgress", { where: "after", ref: "old" }, null, expect.objectContaining({ look: "bar" }));
   expect(matchingNewPart(part)?.type).toBe("InPageProgress");
 });
+
+it.each([
+  ["StepIndicator", {steps:5, current:2}, "InPageProgress", {look:"dots", current:2}],
+  ["HeaderLogo", {logoMediaId:"brand.png", siteName:"Acme"}, "ImageBlock", {source:"media", logoMediaId:"brand.png", alt:"Acme"}],
+  ["HeaderLogo", {}, "ImageBlock", {source:"auto_logo"}],
+] as const)("adds a matching sibling for %s in one click", (type,props,replacement,values) => {
+  const part = { type, question_id:"old", props } as Part;
+  const insert = vi.fn();
+  action({record:part,studio:{insert}});
+  expect(insert).toHaveBeenCalledExactlyOnceWith(replacement, {where:"after",ref:"old"}, null, expect.objectContaining(values));
+  expectParity(part);
+});

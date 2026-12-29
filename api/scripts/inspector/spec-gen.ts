@@ -82,6 +82,10 @@ export function generateCatalogue(specsDir: string): { entries: CatalogueEntry[]
           if (id === "part-card/style/background" && !control.options.some(item => item.label === "Faint fill")) {
             control.options = [...control.options, { label: "Faint fill", isNew: false, m: "m-card" }];
           }
+          if ((id === "part-exit-offer/style/shape" || id === "part-popup/style/shape") &&
+              !control.options.some(item => item.label === "Side drawer")) {
+            control.options.push({ label: "Side drawer", isNew: false });
+          }
           control.drawn = spec.on;
           break;
         case "btns":

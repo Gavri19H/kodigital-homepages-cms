@@ -299,3 +299,22 @@ it("draws the first named step before the deferred progress pack", async () => {
     expect(html).toContain("About you");
   } finally { vi.unstubAllGlobals(); }
 });
+
+it.each(["dyn_counter","dyn_sections"] as const)("paints %s without named steps before scripts run", async style => {
+  const { headerScreenFor } = await import("../src/public/leadgen/dynamic/l6/progress-types");
+  const { ensureDynamicRegistered } = await import("../src/public/leadgen/dynamic");
+  const { vi } = await import("vitest");
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  try {
+    ensureDynamicRegistered();
+    const { frame } = effectiveFrame("centered", { progress: { style } });
+    const headerScreen = headerScreenFor({sections:["one","popup","two"].map(section_public_id => ({
+      section_public_id, display_mode:section_public_id === "popup" ? "popup" : undefined
+    })), dyn:{quote:{}}});
+    const html = renderQuoteFrame({ frame, effectiveTokens: TOKENS, siteBranding: BRANDING, sectionCount: 2, root: ROOT,
+      sectionsHtml: "", bannersMountHtml: LG_BANNERS_MOUNT_HTML, headerScreen });
+    expect(html).toContain('data-lg-progress-fill');
+    expect(html).toContain('aria-valuemax="2"');
+    expect(html).toContain(style === "dyn_counter" ? " / 2</span>" : "data-lg-dyn-seg");
+  } finally { vi.unstubAllGlobals(); }
+});

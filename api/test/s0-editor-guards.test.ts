@@ -107,3 +107,91 @@ it("names the blocking funnel in the shared screen refusal", () => {
   const refused = runInNewContext(line + "\n} refusedLine");
   expect(refused(false,true,{}, {}, {error:'"River" still runs the older engine.', copy_for:[{}]})).toContain("River");
 });
+
+import { popupsThemeTab } from "../src/admin/leadgen/dynamic/l7/theme-tab";
+import { inspectorBootstrapJson } from "../src/admin/leadgen/inspector/engine";
+import { bindings as exitBindings } from "../src/admin/leadgen/inspector/spec/offer-parts/part-exit-offer";
+it("selects Side drawer in the theme and exit offer shape lists", () => {
+  const html = popupsThemeTab.render({roles:{},typography:{},controls:{},dyn:{popups:{shape:"side_drawer"}}} as any);
+  expect(html).toContain('value="side_drawer" checked> Side drawer');
+  expect(exitBindings["part-exit-offer/style/shape"]).toMatchObject({
+    valueMap:expect.arrayContaining([{option:"Side drawer", stored:"side_drawer"}])
+  });
+});
+it("refuses an emptied answer even if it copies every field of a deleted older answer", () => {
+  expect(exempt([first,second], [{...first, analytics_id:""}])).toEqual([false]);
+  expect(exempt([first,second], [{...first, analytics_id:"  "}, {...second, label:"New", value:"z", analytics_id:"c"}])).toEqual([false,false]);
+});
+it("names the older funnel blocking a shared first page without a copy option", () => {
+  const line = slice("ui-section-studio","function refusedLine(", "\n  }").replace(/\$\{JSON.stringify\(CHANGED_ELSEWHERE\)\}/, "'changed'");
+  const refused = runInNewContext(line+"\n} refusedLine");
+  expect(refused(false,true,{}, {}, {error:'"River" still runs the older engine.'})).toBe('Not saved. "River" still runs the older engine.');
+});
+
+import { vi } from "vitest";
+import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
+import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
+async function lookBox(two:boolean) {
+  const source = inspectorWidgets().find(w=>w.id==="r6-m02")!.source;
+  if (source.kind !== "script") throw Error();
+  const document = miniDocument('<div data-insp-root><div data-insp-funnel-pick><select><option value="lgf_a">River</option></select></div><div id="slot">'+source.html()+'</div></div>');
+  const slot = document.querySelector("#slot")!;
+  const calls:any[] = [];
+  const rows = [{public_id:"lgf_a",quote_id:1,funnel_name:"River"},{public_id:"lgf_b",quote_id:2,funnel_name:"Hill"}].slice(0,two?2:1);
+  const own:any = {lgf_a:{},lgf_b:{}};
+  const fetch = async (path:string,init:RequestInit={}) => {
+    const url = new URL(path,"https://test.local");
+    const body = init.body && JSON.parse(String(init.body));
+    const id = url.searchParams.get("funnel") || body?.funnel;
+    if (init.method && (!two || body.save !== false)) calls.push({path:url.pathname,id,body});
+    if (url.pathname.endsWith("/funnel-look") && two) return Response.json({today:true});
+    if (url.pathname.endsWith("/funnel-look")) return Response.json({error:"Check the funnel look.",issues:[{message:"Select a smaller corner."}]},{status:400});
+    if (body) {
+      if (body.look) own[id][body.entry] = body.look;
+      else delete own[id][body.entry];
+    }
+    return Response.json({funnels:[{name:rows.find(r=>r.public_id===id)!.funnel_name, own:own[id], revision:"v",looks:own[id]}]});
+  };
+  let widget:any;
+  const inspector:any = {widget(_:string,def:any){widget=def},collect:(record:any)=>({record})};
+  const window = {__LG_INSPECTOR__:inspector,__studio:{messages:{confirmStep:async()=>true}},location:{pathname:"/sections/lgs_test/edit",search:""}};
+  const data = JSON.parse(inspectorBootstrapJson());
+  const context = {fetch,document,window,URLSearchParams,data};
+  const script = studioRecordsScript();
+  runInNewContext(script.slice(script.indexOf("function request(path,"),script.indexOf("// Opening a record uses")) +
+    script.slice(script.indexOf("inspector.pressFunnelLook ="),script.indexOf("function own(object,")),
+    {...context,inspector,saveFetch:fetch,funnelContext:async()=>rows[0]});
+  inspector.lookFunnels = async()=>rows;
+  runInNewContext(source.script,context);
+  const ctx={controlId:"part-text/style/look-for-the-whole-funnel"};
+  widget.mount(slot,ctx);
+  widget.populate({question_id:"tip",type:"TextBlock",props:{role:"body"},design_overrides:{featureColor:"success"}},slot,ctx);
+  slot.fire("focusin");
+  await vi.waitFor(()=>expect((slot as any).m02.funnels).toHaveLength(rows.length));
+  return {slot,calls,own,note:slot.querySelector("[data-m02-note]")!,use:slot.querySelector("[data-m02-use]")!};
+}
+it("waits for an explicit choice, saves only Hill and clears only Hill", async()=>{
+  const {slot,calls,own,note,use} = await lookBox(true);
+  expect(note.textContent).toBe("Pick the funnel first.");
+  expect(use.disabled).toBe(true);
+  expect(slot.querySelector("[data-m02-pick-label]")!.hidden).toBe(false);
+  const pick = slot.querySelector("[data-m02-funnel]")!;
+  pick.value="lgf_b";
+  pick.fire("change");
+  use.click();
+  await vi.waitFor(()=>expect(note.textContent).toContain("Saved for the whole funnel: Hill."));
+  expect(own).toEqual({lgf_a:{},lgf_b:{"part-text":{"design_overrides.featureColor":"success"}}});
+  slot.querySelector("[data-m02-clear]")!.click();
+  await vi.waitFor(()=>expect(note.textContent).toBe("Funnel default reset for Hill."));
+  expect(own).toEqual({lgf_a:{},lgf_b:{}});
+  expect(calls.map(c=>c.id)).toEqual(["lgf_b","lgf_b"]);
+});
+it("asks the press route and shows its refusal beside Use for whole funnel",async()=>{
+  const {calls,note,use}=await lookBox(false);
+  use.click();
+  await vi.waitFor(()=>expect(calls.length).toBe(1));
+  expect(calls[0].path).toBe("/api/admin/leadgen/dyn/r6-m02/funnel-look");
+  expect(note.getAttribute("role")).toBe("alert");
+  expect(note.hidden).toBe(false);
+  expect(note.textContent).toBe("Not saved. Select a smaller corner.");
+});

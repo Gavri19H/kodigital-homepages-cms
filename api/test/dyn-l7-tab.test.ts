@@ -564,3 +564,64 @@ it("clears only the chosen funnel default with the revision it read", async () =
   expect((reset.json.funnels as any[])[0].own).toEqual({});
   expect((await call(sqlite, "PUT", path, body)).status).toBe(412);
 });
+
+it("keeps an untagged successful PUT unconfirmed until the next press, even with a tagged GET", async () => {
+  expect((await put([exitRule])).ok).toBe(true);
+  const tab = dynQuoteTabs().find(tab => tab.key === "popups")!;
+  const document = miniDocument(await tab.render({db:bindings.DB,quoteId}));
+  const methods:string[] = [];
+  const fetch = async (path:string, init?:RequestInit) => {
+    methods.push(init?.method || "GET");
+    const response = await admin.request(path,init,bindings);
+    if (init?.method !== "PUT") return response;
+    const copy = new Response(response.body,response);
+    copy.headers.delete("ETag");
+    return copy;
+  };
+  runInNewContext(tab.script!, {document,window:{crypto,__studio:{messages:{panelNote(){}}}},crypto,fetch});
+  const save = document.querySelector("[data-l7-save]")!;
+  const status = document.querySelector("[data-l7-status]")!;
+  await vi.waitFor(() => expect(document.querySelector("[data-l7-rows] tr")).toBeTruthy());
+  changeField(document.querySelector("[data-l7-rows] tr")!, "once", "always");
+  save.click();
+  await vi.waitFor(() => expect(save.ariaBusy).toBe("false"));
+  expect(status.textContent).toBe("Save not confirmed. Try again.");
+  expect(methods).toEqual(["GET","PUT"]);
+  save.click();
+  await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+  expect(methods).toEqual(["GET","PUT","GET"]);
+});
+
+it("queues a new classic Back rule and leaves a saved rule's overlap and frequency alone", async () => {
+  expect((await put([exitRule])).ok).toBe(true);
+  const tab = dynQuoteTabs().find(tab => tab.key === "popups")!;
+  const document = miniDocument(await tab.render({db:bindings.DB,quoteId}));
+  const fetch = (path:string, init?:RequestInit) => admin.request(path,init,bindings);
+  runInNewContext(tab.classicScript!, {document,window:{crypto},crypto,fetch});
+  const rows = () => document.querySelectorAll("[data-l7-rows] tr");
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  document.querySelector("[data-l7-add]")!.click();
+  changeField(rows()[1]!, "popup", libraryPopup.section_public_id);
+  changeField(rows()[1]!, "kind", "back_press");
+  document.querySelector("[data-l7-save]")!.click();
+  await vi.waitFor(() => expect(document.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));
+  expect((await get()).json.rules).toEqual([exitRule,expect.objectContaining({once:"screen_visit",if_another_open:"wait_then_open"})]);
+});
+
+import { readFileSync } from "node:fs";
+it("refuses the ordinary Studio Save of a popup opened with another funnel's ID",async()=>{
+  const source=readFileSync("src/admin/leadgen/ui-section-studio.ts","utf8");
+  const wrong=(await bindings.DB.prepare("SELECT public_id FROM leadgen_funnels WHERE id=18").first<any>())!.public_id;
+  const state={public_id:discount.section_public_id};
+  const path="/api/admin/leadgen/sections/"+state.public_id;
+  const submit=runInNewContext(source.slice(source.indexOf("function submitInspectorSectionNow("),source.indexOf("function makeInspectorNode("))+"submitInspectorSectionNow",{
+    state,window:{location:{search:"?funnel="+wrong}},URLSearchParams,document:miniDocument(""),
+    uncertainCreation:false,replayConflict:null,uncertainSection:null,pendingSectionEdit:()=>false,inspectorApi:{},
+    collectSection:()=>({section_name:"Wrong funnel"}),savedSectionBody:{},inspectorMapsEdited:()=>false,guardedSave:false,
+  });
+  const reply=await submit(path,{method:"PATCH",headers:{"Content-Type":"application/json"}},
+    (url:string,init:RequestInit)=>admin.request(url,init,bindings));
+  expect(reply.status).toBe(409);
+  expect((await reply.json()).error).toBe("This section does not belong to the selected funnel.");
+  expect((await call(sqlite,"GET",path)).json.section_name).toBe(discount.name);
+});

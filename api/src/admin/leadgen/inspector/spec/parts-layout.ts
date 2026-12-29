@@ -64,17 +64,23 @@ function plainCopy(html: unknown): string {
   return decodeHtmlEntities(text).replace(/\s+/g, " ").trim();
 }
 
-function isRow(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 // The same names the Studio uses for BackgroundPanel fills and gradients.
-const panelLooks = new Map([
+export const panelLooks = new Map([
   ["card", "Card background"], ["wash", "Soft fill"], ["ghost", "Faint fill"],
   ["page", "Page background"], ["primary", "Brand primary"], ["accent", "Accent"],
 ]);
 
 export function olderPartSummary(node: LeadgenComponentNode): string {
+  return describeOlderPart(node, plainCopy, isPendingMediaRef, funnelTokenRoleLabel, panelLooks);
+}
+
+// Also embedded in Studio. Only the HTML reader and the label sources differ between hosts.
+export function describeOlderPart(node: LeadgenComponentNode, plainCopy: (html: unknown) => string,
+  isPendingMediaRef: (value: string) => boolean, funnelTokenRoleLabel: (value: string) => string,
+  panelLooks: Map<string, string>): string {
+  function isRow(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
   const props = node.props;
   if (!props || Object.keys(props).length === 0) return "Nothing stored";
   const details: string[] = [];
@@ -187,9 +193,27 @@ export function olderPartSummary(node: LeadgenComponentNode): string {
 
 export const PROGRESS_REPLACEMENT = { type: "InPageProgress", props: { look: "bar", dyn: { limit: { reveal: "one_by_one" } } } };
 
+export function frameReplacement(node: LeadgenComponentNode) {
+  const props = node.props || {};
+  if (node.type === "StepIndicator") {
+    const steps = Number(props.steps), current = Number(props.current);
+    return { type: "InPageProgress", props: { look: "dots", labels: "hidden",
+      ...(Number.isInteger(steps) && steps > 0 && steps <= 8 && { step_names: Array.from({length: steps}, (_, i) => String(i + 1)) }),
+      ...(Number.isInteger(current) && current > 0 && current <= 8 && { current, current_step_from: "fixed" }) } };
+  }
+  if (node.type === "HeaderLogo") {
+    const media = typeof props.logoMediaId === "string" && props.logoMediaId.trim();
+    return { type: "ImageBlock", props: {
+      ...(media && media !== "__pending__" ? { source: "media", logoMediaId: media } : { source: "auto_logo" }),
+      ...(typeof props.siteName === "string" && { alt: props.siteName }),
+    } };
+  }
+  return null;
+}
+
 export function matchingNewPart(node: LeadgenComponentNode): { type: string; props: Record<string, unknown> } | null {
   if (node.type === "ProgressBar") return structuredClone(PROGRESS_REPLACEMENT);
-  if (!primitiveViewOfNode(node)) return null;
+  if (!primitiveViewOfNode(node)) return frameReplacement(node);
   const { type, props } = rewriteRetiredNodeToPrimitive(node);
   // The rewrite preserves question_id. A new sibling must get its identity from Studio insert.
   return { type, props: props ?? {} };

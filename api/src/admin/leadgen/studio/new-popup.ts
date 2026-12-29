@@ -1,3 +1,5 @@
+import { NEW_RULE_OPTIONS } from "../dynamic/l7/rule-defaults";
+
 // WI-07 (R8-044): the action menus make the pop-up they open. "Open checkout sheet" and "Open scratch card" on a Button
 // (dynamic/l4/button-inspector.ts), "Open reward sheet" and "Open checkout sheet" on a Scratch card
 // (r6-p08/scratch-editor.ts). The pop-up is an ordinary section in Pop-up mode, made of the Add tab's own parts.
@@ -168,7 +170,7 @@ export const newPopupScript = String.raw`
   function storeRule(kind, popup, tries) {
     return hasRule(popup).then(function (now) {
       if (now.stored) return;
-      var rule = { id: 'menu-' + Date.now().toString(36), popup: popup.id, trigger: { kind: 'manual' }, where: [], once: false };
+      var rule = { id: 'menu-' + Date.now().toString(36), popup: popup.id, trigger: { kind: 'manual' }, where: [], ${NEW_RULE_OPTIONS} };
       if (kinds[kind].shape) rule.shape = kinds[kind].shape;
       return request(settings(popup.quote), 'PUT', { rules: now.rules.concat(rule) }, now.tag).catch(function (error) {
         if (error.status === 412 && tries) return storeRule(kind, popup, tries - 1);

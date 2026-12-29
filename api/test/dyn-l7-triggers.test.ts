@@ -560,3 +560,23 @@ describe("G-E split leave triggers and once per screen visit", () => {
     expect(h.shown()).toHaveLength(2);
   });
 });
+
+import { newPopupScript } from "../src/admin/leadgen/studio/new-popup";
+import { runInNewContext } from "node:vm";
+it("lets Back leave after one dismissal of a menu-created rule per visit", async () => {
+  const store = runInNewContext(newPopupScript.slice(newPopupScript.indexOf("function storeRule("),newPopupScript.indexOf("function giveRule("))+"storeRule", {
+    hasRule:async()=>({rules:[]}), kinds:{scratch:{}}, settings:()=>"", request:async (_url:string,_method:string,body:any)=>body.rules[0],
+  });
+  const created = await store("scratch",{id:discount},1);
+  const h = await visit([{...created, trigger:{kind:"back_press"}}], {start:1});
+  for (let i=0; i<2; i++) {
+    expect(h.runtime.c("back")).toBe(true);
+    expect(h.visiblePopup()).toBe(discount);
+    h.close();
+    expect(h.runtime.c("back")).toBeFalsy();
+    expect(h.visiblePopup()).toBeNull();
+    await h.show(0);
+    await h.show(1);
+  }
+  expect(created.if_another_open).toBe("wait_then_open");
+});

@@ -19,7 +19,7 @@ const messages = {
   backdrop_ms: durationMessage,
   enter_ms: durationMessage,
   exit_ms: durationMessage,
-  shape: "Choose Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.",
+  shape: "Choose Card over dimmed page, Sheet from bottom, Side drawer, Full screen, Sheet on phones, card on desktop, or Small toast.",
   corner: "Choose Square, Small, Medium, or Large corners.",
   shadow: "Choose None, Soft, or Strong for the shadow.",
   panel_colour: "Choose a colour for the pop-up panel.",

@@ -40,6 +40,9 @@ function storedAnswers(sent: unknown[], stored: unknown[]): Map<number, Row> {
       left.delete(before);
     });
   }
+  // A disappeared ID with no surviving match could be any of the
+  // blank answers, even one identical to a deleted legacy answer.
+  if ([...left].some(old => rank(old) === 0)) found.clear();
   return found;
 }
 

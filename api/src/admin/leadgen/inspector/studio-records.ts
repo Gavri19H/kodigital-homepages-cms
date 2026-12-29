@@ -15,7 +15,7 @@ import type { sectionRowToApi } from "../sections-handlers";
 import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
 import "./engine";
-import { PROGRESS_REPLACEMENT } from "./spec/parts-layout";
+import { PROGRESS_REPLACEMENT, frameReplacement, describeOlderPart, panelLooks } from "./spec/parts-layout";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 
 // The frame sanitizer uses HTML 4 named references plus apos. Send its decoded
@@ -132,8 +132,7 @@ export function studioRecordsScript(): string {
   };
   // FIX-X4 (M3): Outline › Kept parts › Read-only types lists these (studio-screen-actions.ts).
   inspector.olderPartNames = olderNames;
-  var panelLooks = { card: 'Card background', wash: 'Soft fill', ghost: 'Faint fill',
-    page: 'Page background', primary: 'Brand primary', accent: 'Accent' };
+  var panelLooks = new Map(${jsonForScriptTag([...panelLooks])});
   var tokenLabels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
   var entities = ${olderEntities};
   function decodeCopy(text) {
@@ -217,125 +216,15 @@ export function studioRecordsScript(): string {
     return decodeCopy(out).replace(/\s+/g, ' ').trim();
   }
 
-  // Client twins of parts-layout.ts:olderPartSummary and matchingNewPart.
-  function olderPartRows(node) {
-    var props = node.props;
-    if (!props || !Object.keys(props).length) return [['Settings', 'Nothing stored']];
-    var details = [];
-    function add(label, value) {
-      if (typeof value === 'string' && value.trim()) details.push([label, value]);
-      else if (typeof value === 'number' && isFinite(value)) details.push([label, String(value)]);
-      else if (typeof value === 'boolean') details.push([label, value ? 'On' : 'Off']);
-    }
-    function picture(label, value) {
-      if (typeof value === 'string' && value.trim() === ${jsonForScriptTag(MEDIA_PENDING_REF)}) details.push([label, 'Awaiting selection']);
-      else add(label, value);
-    }
-    function isRow(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
-    function link(label, value) {
-      if (!isRow(value)) return;
-      add(label, value.label);
-      add('Phone number', value.tel);
-      add('Link address', value.href);
-    }
-    function steps(current, total) {
-      if (typeof current === 'number' && typeof total === 'number') details.push(['Step', current + ' of ' + total]);
-      else {
-        add('Current step', current);
-        add('Total steps', total);
-      }
-    }
-    switch (node.type) {
-      case 'HeaderBar':
-        picture('Logo', props.logoMediaId);
-        add('Logo description', props.logoAlt);
-        add('Back', props.back);
-        add('Back label', props.backLabel);
-        add('Secure badge', props.secure);
-        add('Secure badge text', props.secureText);
-        link('Button', props.cta);
-        break;
-      case 'FooterBar':
-        add('Legal text', olderPlainCopy(props.legalHtml));
-        if (Array.isArray(props.trustMessages)) props.trustMessages.forEach(function (line) { add('Trust line', line); });
-        if (Array.isArray(props.links)) props.links.forEach(function (row) { link('Link', row); });
-        break;
-      case 'StepIndicator':
-        steps(props.current, props.steps);
-        break;
-      case 'ProgressBar':
-        add('Show progress as', props.mode === 'step' ? 'Steps' : props.mode === 'percent' ? 'Percent' : props.mode);
-        steps(props.step, props.totalSteps);
-        if (typeof props.percent === 'number') details.push(['Complete', props.percent + '%']);
-        else add('Percent complete', props.percent);
-        add('Label', props.label);
-        break;
-      case 'HeaderLogo':
-        picture('Logo picture', props.logoMediaId);
-        add('Logo address', props.logoUrl);
-        add('Site name', props.siteName);
-        add('Accent text', props.accent);
-        break;
-      case 'BackButton':
-        add('Label', props.label);
-        break;
-      case 'DisclosureLink':
-        add('Link label', props.label);
-        add('Pop-up text', olderPlainCopy(props.panelHtml == null ? props.html : props.panelHtml));
-        break;
-      case 'BackgroundPanel':
-        if (typeof props.background === 'string') add('Background', own(panelLooks, props.background) ? panelLooks[props.background] : props.background);
-        if (typeof props.gradient === 'string') add('Gradient', own(panelLooks, props.gradient) ? panelLooks[props.gradient] : props.gradient);
-        picture('Picture', props.imageMediaId);
-        break;
-      case 'AutoAdvanceButton':
-        add('Label', props.label);
-        var colours = node.design_overrides || {};
-        if (typeof colours.buttonBackground === 'string') add('Button colour', tokenLabels[colours.buttonBackground] || colours.buttonBackground);
-        if (typeof colours.buttonText === 'string') add('Text colour', tokenLabels[colours.buttonText] || colours.buttonText);
-        break;
-      case 'SuccessState':
-        add('Heading', props.heading);
-        add('Message', props.message);
-        add('Icon', props.icon);
-        break;
-      case 'ReassuranceBadge':
-      case 'SecureFormBadge':
-        add('Icon', props.icon);
-        add('Text', props.text);
-        if (node.type === 'SecureFormBadge' && Array.isArray(props.items)) {
-          var labels = props.items.map(function (item) {
-            if (typeof item === 'string') return item.trim();
-            if (!isRow(item)) return '';
-            return [item.icon, item.text == null ? item.label : item.text].filter(function (v) {
-              return typeof v === 'string';
-            }).join(' ').trim();
-          }).filter(Boolean);
-          var count = props.items.length;
-          var quantity = count + (count === 1 ? ' item' : ' items');
-          details.push(['Items', labels.length ? quantity + ' (' + labels.join(', ') + ')' : quantity]);
-        }
-        break;
-      case 'ValidationError':
-        add('Text', props.text);
-        break;
-    }
-    if (details.length) return details;
-    var stored = Object.keys(props).some(function (key) {
-      var value = props[key];
-      if (typeof value === 'string') return value.trim().length > 0;
-      if (value && typeof value === 'object') return Object.keys(value).length > 0;
-      return value != null;
-    });
-    return [['Settings', stored ? 'Other stored settings' : 'Nothing stored']];
-  }
+  var describeOlderPart = ${embedFn(describeOlderPart)};
+  var frameReplacement = ${embedFn(frameReplacement)};
   function matchingNewPart(node) {
     if (!node) return null;
     if (node.type === 'ProgressBar') return ${jsonForScriptTag(PROGRESS_REPLACEMENT)};
     if (node.type === 'LogoStrip') return { type: 'ImageBlock', props: { source: 'auto_logo' } };
     var roles = { CategoryLabel: 'category_label', HelperText: 'helper', LegalNote: 'legal',
       ReassuranceBadge: 'reassurance', SecureFormBadge: 'secure_badge' };
-    if (!own(roles, node.type)) return null;
+    if (!own(roles, node.type)) return frameReplacement(node);
     var props = node.props || {};
     var next = { role: roles[node.type] };
     var text = next.role === 'legal' ? props.html : props.text;
@@ -346,7 +235,9 @@ export function studioRecordsScript(): string {
   if (typeof inspector.readonly === 'function') {
     inspector.readonly('older-summary', function (node) {
       var name = own(olderNames, node.type) ? olderNames[node.type] : 'Older part';
-      return { rows: [['Type', name]].concat(olderPartRows(node)) };
+      return { rows: [[name, describeOlderPart(node, olderPlainCopy,
+        function (value) { return value.trim() === ${jsonForScriptTag(MEDIA_PENDING_REF)}; },
+        function (role) { return tokenLabels[role] || role; }, panelLooks)]] };
     });
   }
   if (typeof inspector.action === 'function') {
@@ -633,7 +524,8 @@ export function studioRecordsScript(): string {
     if (!${JSON.stringify(FUNNEL_LOOK_ROLES)}.length) return false;
     var found = window.location.pathname.match(/\/sections\/([^/]+)\/edit/);
     var save = document.getElementById('lg-section-save');
-    funnelContext().then(function (row) {
+    var selected = press.funnel ? Promise.resolve({ public_id: press.funnel, funnel_name: press.funnelName }) : funnelContext();
+    selected.then(function (row) {
       if (!row || !found) return today();
       function send(store) {
         return request('/dyn/r6-m02/funnel-look', {
