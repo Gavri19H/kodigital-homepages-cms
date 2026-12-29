@@ -20,6 +20,8 @@ export interface Sent { to: string; body: Obj }
 export const MAIN: Record<Engine, RegExp> = { older: /^\/lg\/runtime\/\d+\.js$/, newer: /^\/lg\/runtime\/dyn\/engine\.[^/]+\.js$/ };
 export const THANKS = "We will call you", CARDS = ["Harborline Cover", "Fernhill Mutual"];
 const UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36";
+// Without a name of its own the browser calls itself headless, and the page's guard refuses such a visitor's end as a robot (403).
+const DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const FIELDS = ["pick_one", "pick_two", "how_many", "note"];
 
@@ -52,6 +54,7 @@ export const pick = (key: string, answers: string[], movesOn: boolean): Obj => (
   props: { label: "Pick one", auto_advance: movesOn }, choices: answers.map((label) => ({ label, value: label.toLowerCase().replace(/\W+/g, "_"), analytics_id: label.toLowerCase().replace(/\W+/g, "_") })) });
 export const box = (type: "NumberInputQuestion" | "FreeTextQuestion", key: string): Obj => ({
   type, question_id: "q_" + key, question_key: key, internal_field: key, answer_type: type === "NumberInputQuestion" ? "number" : "string", required: true, props: { label: "Your answer" } });
+/** back: the place of Back; "off" is a funnel that has no Back at all. */
 export interface Plan { engine: Engine; screens: Obj[][]; back?: string; end?: End; moments?: boolean }
 
 /* ---------- in the page ---------- */
@@ -150,7 +153,7 @@ export async function openGround() {
       await api("PATCH", "/variants/" + v, { auction_id: auction.id }).catch(() => api("PUT", "/variants/" + v, { auction_id: auction.id }));
     }
     await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "below_unit" },
-      back: { style: "text", position: p.back ?? "in_card", label: "Back", history_fallback: false } } });
+      back: { style: p.back === "off" ? "hidden" : "text", position: p.back === "off" ? "in_card" : p.back ?? "in_card", label: "Back", history_fallback: false } } });
     const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
     await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: ids[0] }] });
     if (p.moments) {
@@ -175,7 +178,7 @@ export async function openGround() {
     constructor(readonly engine: Engine, readonly width: Width) {}
     async start(slug: string, held: boolean) {
       const phone = this.width < 768, gate = new Promise<void>((r) => { this.letGo = r; });
-      const ctx = await browser.newContext({ viewport: { width: this.width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, ...(phone && { userAgent: UA }) });
+      const ctx = await browser.newContext({ viewport: { width: this.width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, userAgent: phone ? UA : DESKTOP });
       open.add(this);
       const page = this.page = await ctx.newPage(); page.setDefaultTimeout(8000);
       page.on("pageerror", (e) => this.errors.push(e.message));
@@ -198,6 +201,7 @@ export async function openGround() {
       const answer = await page.goto(`${rig.origin}/lg/${slug}`, { waitUntil: "commit" });
       if (answer?.status() !== 200) throw new Error("visitor page: " + answer?.status());
       await this.until("screen 1", async () => /^\w+$/.test((await this.see()).screen.replace("nothing", "+")));
+      this.path.push((await this.see()).screen);
       await this.until("the main script of the " + this.engine + " engine", () => this.asked > 0);
       if (!held) await this.runs();
       return this;
@@ -256,10 +260,13 @@ export async function openGround() {
     stored = (): Promise<Record<string, string>> => this.page.evaluate(`(() => { const out = {};
       for (const k of Object.keys(sessionStorage)) { try { for (const [n, a] of Object.entries(JSON.parse(sessionStorage[k]).answers ?? {})) out[n] = String(a.value); } catch {} }
       return Object.fromEntries(Object.entries(out).sort()); })()`);
-    async quiet() { const t = Date.now(); while (Date.now() - t < 6000 && (Date.now() - t < 700 || Date.now() - this.lastTrack < 1000)) await sleep(50); }
+    /** Everything told has gone out: the page collects its events for 800 ms before it sends them, so a shorter wait misses the last ones. */
+    async quiet() { const t = Date.now(); while (Date.now() - t < 6000 && (Date.now() - t < 1500 || Date.now() - this.lastTrack < 1000)) await sleep(50); }
     /** The events as type, question and answer. */
     told(from = 0) { return this.events.slice(from).map((e) => [e.event_type, e.internal_field, e.answer_value_normalized].filter((x) => x !== undefined && x !== null && x !== "").join(" ")); }
     sent(): Sent[] { return log.slice(this.from); }
+    /** Every request to a partner's own address (the moments' connection aside). */
+    partners() { return this.sent().filter((s) => s.to !== "moments").map((s) => `${s.to}.example ${JSON.stringify(s.body.lead ?? s.body)}`); }
     leads() { return this.sent().filter((s) => s.to !== "moments").map((s) => s.body.lead ?? s.body); }
     moments() { return this.sent().filter((s) => s.to === "moments").map((s) => [s.body.moment, s.body.question, s.body.given].filter(Boolean).join(" ")); }
     async picture(name: string) { const dir = process.env.HAND_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await this.page.screenshot({ path: `${dir}/t455-${name}-${this.engine}-${this.width}.png` }); } }

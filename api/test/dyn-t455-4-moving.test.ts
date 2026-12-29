@@ -55,10 +55,16 @@ async function doubleTap(engine: Engine, width: Width) {
   const x = next;
 
   await c.part("fast single presses", async () => {
-    const v = await ground.visit(slug, engine, width), began = Date.now();
-    for (const [words, comes] of [["Continue", "W2"], ["Continue", "P1"], ["Answer a0", "P2"], ["Answer b0", "T1"]] as const) { await v.sincePress(450); await v.press(words); await v.comes(comes); }
+    const v = await ground.visit(slug, engine, width), began = Date.now(), after: number[] = [];
+    let stood = 0;
+    for (const [words, comes] of [["Continue", "W2"], ["Continue", "P1"], ["Answer a0", "P2"], ["Answer b0", "T1"]] as const) {
+      await v.sincePress(450); if (stood) after.push(Date.now() - stood);
+      await v.press(words); await v.comes(comes); stood = Date.now();
+    }
     c.note("four presses, each 450 ms after the one before, took", Date.now() - began + " ms");
     await finish(v);
+    c.is(`a visitor's fastest deliberate press here comes 450 ms after the press before (${after.join(", ")} ms after the new screen stood): no answer is lost`,
+      ["answer_a0", "answer_b0"], v.leads().flatMap((l) => [l.pick_one, l.pick_two]));
     c.is("fast single presses: screens", PATH, v.path);
     c.is("fast single presses: the lead is that of the ordinary visit", usual?.leads, v.leads());
     c.is("fast single presses: the events are those of the ordinary visit", sorted(usual?.told ?? []), sorted(v.told()));
@@ -96,7 +102,7 @@ async function doubleTap(engine: Engine, width: Width) {
       c.is(at + ", Continue over Continue: one screen on", "W2", now.screen);
     });
     await c.part(at + ", Continue over an answer", async () => {
-      const w = v && (await v.see()).screen === "W2" ? v : await on("W2"), from = w.events.length;
+      const w = v && (await v.see()).screen === "W2" ? v : await on("W2"); await w.quiet(); const from = w.events.length;
       const hit = await w.twice(x, gap), now = await w.rests(); await w.quiet();
       c.note(at + ", Continue over an answer: the presses", hit);
       c.is(at + ", Continue over an answer: one screen on", "P1", now.screen);
@@ -108,7 +114,7 @@ async function doubleTap(engine: Engine, width: Width) {
     });
     await c.part(at + ", an answer that moves on over an answer", async () => {
       const clean = v && (await v.see()).screen === "P1" && !Object.keys(await v.stored()).length;
-      const w = clean ? v! : await on("P1"), from = w.events.length;
+      const w = clean ? v! : await on("P1"); await w.quiet(); const from = w.events.length;
       const hit = await w.twice(x, gap), now = await w.rests(); await w.quiet();
       c.note(at + ", an answer over an answer: the presses", hit);
       c.is(at + ", an answer over an answer: one screen on", "P2", now.screen);
@@ -131,15 +137,27 @@ async function doubleTap(engine: Engine, width: Width) {
 const PLACES = ["in_card", "in_header", "under_header_left", "beside_progress", "below_card", "footer"];
 const jump = (engine: Engine, back: string) => once(`jump ${engine} ${back}`, () => ground.funnel({ engine, back, screens: [
   [title("J1"), pick("pick_one", ["Harbor view", "Meadow view", "Hilltop view"], false), go], [title("J2"), box("FreeTextQuestion", "note"), go]] }));
+/** The top of the card in px at 390 (at 1280 all of it lies 8 lower), as the version before draws it: [a first screen once the script
+ *  has run, so without Back; a screen with Back]. Beside the header or the progress bar the row keeps its height either way. */
+const CARD: Record<string, [number, number]> = { in_card: [64, 108], in_header: [108, 108], under_header_left: [64, 116], beside_progress: [100, 100], below_card: [64, 64], footer: [64, 64] };
+/** Places where Back has a line of its own: without Back the page is the page of a funnel that has none. */
+const OWN_LINE = ["in_card", "under_header_left", "below_card", "footer"];
 /** What stood in both pictures and stands elsewhere now, or has another height. */
 const moved = (was: View, is: View) => Object.keys(was.places).filter((k) => k in is.places && k !== "words Back" && [0, 1, 3].some((i) => Math.abs(was.places[k]![i]! - is.places[k]![i]!) > 0.5))
   .map((k) => `${k} ${[0, 1, 3].map((i) => Math.round(10 * (is.places[k]![i]! - was.places[k]![i]!)) / 10).join("/")}`);
 
 async function backJump(engine: Engine, width: Width) {
   const c = new Lines("T455.2-10", width);
+  const top = (what: string, place: string, withBack: 0 | 1, is: View) => {
+    const want = CARD[place]![withBack] + (width === 1280 ? 8 : 0), saw = is.places.card?.[1];
+    c.ok(what, want + " px", saw !== undefined && Math.abs(saw - want) <= 1, saw === undefined ? "no card" : saw + " px");
+  };
+  let without: View | undefined;
+  await c.part("a funnel without Back", async () => { const v = await ground.visit(await jump(engine, "off"), engine, width); without = await v.rests(); c.is("a funnel without Back: none is there", false, without.back); await v.close(); });
   const walk = async (v: Visitor, where: string, first: View) => {
     await v.press("Meadow view"); await v.press("Continue"); await v.comes("J2"); const two = await v.rests();
     c.is(where + ": Back is there on the second screen", true, two.back);
+    top(where + ": the second screen, top of the card (with Back)", where.split(",")[0]!, 1, two);
     if (!two.back) return;
     await v.pressBack(); await v.comes("J1"); const again = await v.rests(); await v.quiet();
     c.is(where + ": Back leads to the first screen, its answer marked", ["J1", ["Meadow view"]], [again.screen, again.shown]);
@@ -151,9 +169,15 @@ async function backJump(engine: Engine, width: Width) {
     await sleep(500);
     const early = await v.see(); await v.picture("10-held-" + place);
     c.is(place + ": Back before the script runs", false, early.back);
+    top(place + ": the first paint, top of the card as today AFTER the script (no gap where Back would be)", place, 0, early);
     await v.release();
     const late = await v.rests(), frames = (await v.frames()).filter((f) => f.screen === "J1"), span = (k: "card" | "head") => Math.round(10 * (Math.max(...frames.map((f) => f[k])) - Math.min(...frames.map((f) => f[k])))) / 10;
     c.is(place + ": Back after the script ran", false, late.back);
+    top(place + ": after the script, top of the card as today", place, 0, late);
+    if (without && OWN_LINE.includes(place)) {
+      c.is(place + ": the first paint stands as in a funnel without Back, no gap above or below the card", [], moved(without, early));
+      c.is(place + ": after the script it stands as in a funnel without Back", [], moved(without, late));
+    }
     c.is(place + ": what moved as the script ran (left/top/height)", [], moved(early, late));
     c.ok(place + ": card and headline from the first paint on, px between their highest and lowest place", "0", span("card") <= 0.5 && span("head") <= 0.5, `${span("card")} and ${span("head")}`);
     c.note(place + ": each change from the first paint on", frames.map((f) => `${f.at} ms card ${f.card} headline ${f.head} Back ${f.back ? "seen" : "not seen"}`).join("; ") + ` | layout shift ${(await v.shift()).toFixed(4)}`);
@@ -168,6 +192,7 @@ async function backJump(engine: Engine, width: Width) {
       await o.press("Continue"); await o.comes("J2"); await o.quiet(); await o.page.reload();
       const loaded = await o.rests();
       c.is(place + ": after a reload on the second screen it is still there, with Back", ["J2", true], [loaded.screen, loaded.back]);
+      top(place + ": after a reload on the second screen, top of the card (with Back)", place, 1, loaded);
       await o.close();
     }
     await v.close();
@@ -183,6 +208,8 @@ const end = (engine: Engine, kind: End) => once(`end ${engine} ${kind}`, () => g
 async function fromEnd(engine: Engine, width: Width, kind: End) {
   const c = new Lines("T455.2-12", width), slug = await end(engine, kind), last = kind === "offers" ? "Upper road" : "Tamberlyn";
   const GIVEN: Record<string, string> = { E1: "Meadow view", E2: "42", E3: last };
+  /** What the visitor has answered before the end; at the end the page empties its store, so it can't be read there. */
+  const ANSWERS = { how_many: "42", ...(kind !== "offers" && { note: last }), pick_one: "meadow_view", ...(kind === "offers" && { pick_two: value(last) }) };
   /** A visit through to the end; what stood on each screen just before Continue, and at the end. */
   const through = async () => {
     const v = await ground.visit(slug, engine, width), stood: Record<string, View> = {};
@@ -192,7 +219,7 @@ async function fromEnd(engine: Engine, width: Width, kind: End) {
       stood[screen] = await v.rests(500); await v.press("Continue");
     }
     await v.comes("end"); stood.end = await v.rests(1000); await v.quiet();
-    return { v, stood, told: v.events.length, leads: v.leads().length, moments: v.moments().length, auctions: v.auctions, kept: await v.stored() };
+    return { v, stood, told: v.events.length, leads: v.leads().length, partners: v.partners().length, moments: v.moments().length, auctions: v.auctions, kept: await v.stored() };
   };
   type Through = Awaited<ReturnType<typeof through>>;
   /** Continue until the end stands there, at most three times; the screens that came. */
@@ -206,16 +233,23 @@ async function fromEnd(engine: Engine, width: Width, kind: End) {
     c.is(`${what}: the screen`, screen, now.screen);
     c.is(`${what}: its answer`, [GIVEN[screen]], now.shown);
     c.is(`${what}: nothing of the end stands with it (words more, words less than before)`, [[], []], [now.words.filter((w) => !was.words.includes(w)), was.words.filter((w) => !now.words.includes(w))]);
-    c.is(`${what}: the stored answers stay`, t.kept, await t.v.stored());
+    c.is(`${what}: the answers given before the end are stored`, ANSWERS, await t.v.stored());
     return now;
   };
   const unchanged = async (t: Through, what: string) => {
     const now = await t.v.rests(1000); await t.v.quiet();
     c.is(`${what}: the end as it was`, [t.stood.end!.screen, sorted(t.stood.end!.words)], [now.screen, sorted(now.words)]);
-    c.is(`${what}: new leads to partners`, [], t.v.leads().slice(t.leads));
-    c.is(`${what}: the funnel is told complete no second time`, [], t.v.told(t.told).filter((e) => /^quote_complete/.test(e)));
-    c.is(`${what}: no answer is told again`, [], t.v.told(t.told).filter((e) => /^answer/.test(e)));
-    c.is(`${what}: a partner of the moments hears no answer and no end again`, [], t.v.moments().slice(t.moments).filter((m) => /^(answer|quote_completed)/.test(m)));
+    // X93 (13), judged on the way back to the end. Where the end was not reached, "nothing new" proves nothing: then the line says so, unless something did go out.
+    const nothing = (words: string, saw: unknown[]) => now.screen === "end" || saw.length ? c.is(`${what}: ${words}`, [], saw) : c.note(`${what}: ${words}`, "NOT JUDGED YET: the end was not reached again; nothing went out so far");
+    const told = t.v.told(t.told), own = told.filter((e) => /^answer/.test(e));
+    // X131: the same value told once more in one more answer_change is no fault.
+    const same = new Set(Object.entries(ANSWERS).map(([k, v]) => `answer_change ${k} ${v}`));
+    nothing("new leads to partners", t.v.leads().slice(t.leads));
+    nothing("a partner's address is asked anew", t.v.partners().slice(t.partners));
+    nothing("the funnel is told complete a second time (quote_complete)", told.filter((e) => /^quote_complete/.test(e)));
+    nothing("answers told anew (one more answer_change of the same value aside, X131)", own.filter((e, i) => !same.has(e) || own.indexOf(e) !== i));
+    nothing("a partner of the moments hears an answer or the end again", t.v.moments().slice(t.moments).filter((m) => /^(answer|quote_completed)/.test(m)));
+    c.note(`${what}: new requests to our own offers address (printed, not judged)`, String(t.v.auctions - t.auctions));
     c.note(`${what}: everything new since the end`, { events: t.v.told(t.told), moments: t.v.moments().slice(t.moments), auctionRequests: t.v.auctions - t.auctions, errors: t.v.errors });
   };
 
