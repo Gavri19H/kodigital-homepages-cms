@@ -215,4 +215,9 @@ for (const width of WIDTHS) describe(`${width}`, () => {
 });
 
 /** The Preview of the pop-up as the start version 44786ac7a draws it: "<phone|desktop> <width>". Filled from the BEFORE lines of the run on that version. */
-const BEFORE: Record<string, string> = {};
+const BEFORE: Record<string, string> = {
+  "phone 390": "header -; logo -; back -; sections 24,325,342,194; pop-up 0,0,390,844; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
+  "desktop 390": "header -; logo -; back -; sections 430,295,420,211; pop-up 0,0,1280,800; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
+  "phone 1280": "header -; logo -; back -; sections 24,325,342,194; pop-up 0,0,390,844; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
+  "desktop 1280": "header -; logo -; back -; sections 430,295,420,211; pop-up 0,0,1280,800; ground rgba(0, 0, 0, 0); words A pop-up Words of the pop-up Continue ✕",
+};
