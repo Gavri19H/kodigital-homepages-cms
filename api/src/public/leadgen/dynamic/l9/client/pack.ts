@@ -627,18 +627,18 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     // A provisional regular price must not seed a price-change animation.
     let pending = false;
     function displayed(row: OfferProduct, typed: ReturnType<typeof productPrice>, charge?: Charge, covered = false) {
-      if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription" && typed.list) {
-        const verified = !covered && readPrice(row, row, typed.list.id);
-        if (!verified) {
-          pending = true;
-          return { cents: row.regular_cents, savingPct: 0 };
+      if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription") {
+        if (typed.list || !row.trial_days && (row.first_cents == null || typed.expired)) {
+          if (!covered) charge = readPrice(row, row, typed.list?.id);
+          if (!charge) {
+            pending = true;
+            return { cents: row.regular_cents, savingPct: 0 };
+          }
+        } else if (typed.crossed !== undefined) {
+          // Never display a guessed introductory comparison while waiting.
+          const value = covered ? undefined : readPrice(row, row)?.cents;
+          charge = { cents: typed.cents, currency: answer!.currency.code, regular: value ?? typed.cents };
         }
-        charge = verified;
-      }
-      if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription" && typed.crossed !== undefined && !typed.list) {
-        // Never display a guessed introductory comparison while waiting.
-        const value = covered ? undefined : readPrice(row, row)?.cents;
-        charge = { cents: typed.cents, currency: answer!.currency.code, regular: value ?? typed.cents };
       }
       return chargedPrice(answer!, typed, charge);
     }

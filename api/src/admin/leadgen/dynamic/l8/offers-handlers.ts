@@ -1,3 +1,4 @@
+import { chargeUnits, majorAmount } from "../../../../public/leadgen/dynamic/l10/client/money";
 import { creation } from "../../create-once";
 import type { Env } from "../../../../env";
 import { productOfferKeyCipher, productOfferKeyGet, VaultError } from "../../../../leadgen/dyn-vault";
@@ -114,7 +115,7 @@ export async function readOfferHandler(c: AdminContext): Promise<Response> {
 
 type StripeIdKind = "stripe_price" | "stripe_coupon";
 type OfferId = { path: string; kind: StripeIdKind | "paypro_product" | "app_plan"; id: string };
-type IdResult = { status: "found" | "not_found" | "not_checked"; name?: string; reason?: string };
+type IdResult = { charge?: { amount: number; currency: string }; mismatch?: boolean; status: "found" | "not_found" | "not_checked"; name?: string; reason?: string };
 export type OfferIdCheck = {
   offer: string;
   verdict: "ok" | "problems" | "unchecked";
@@ -122,7 +123,7 @@ export type OfferIdCheck = {
 };
 
 function idVerdict(rows: OfferIdCheck["rows"]): OfferIdCheck["verdict"] {
-  if (rows.some(row => row.status === "not_found")) return "problems";
+  if (rows.some(row => row.mismatch || row.status === "not_found")) return "problems";
   return rows.some(row => row.status === "not_checked") ? "unchecked" : "ok";
 }
 
@@ -156,6 +157,8 @@ async function offerStripeApi(env: Env, doc: OfferDoc, fetchImpl: typeof fetch):
 }
 
 type StripeItem = {
+  unit_amount?: number;
+  currency?: string;
   id?: string;
   name?: string;
   nickname?: string;
@@ -180,7 +183,9 @@ async function checkStripeId(api: StripeApi, kind: StripeIdKind, id: string): Pr
     });
     if (item?.id !== id) return { status: "not_checked", reason: "Stripe returned an unexpected record." };
     if (item.deleted === true) return { status: "not_found" };
-    return { status: "found", name: stripeItemName(kind, item) ?? id };
+    return { status: "found", name: stripeItemName(kind, item) ?? id,
+      ...(price && Number.isSafeInteger(item.unit_amount) && item.currency &&
+        { charge: { amount: item.unit_amount!, currency: item.currency.toUpperCase() } }) };
   } catch (error) {
     if (error instanceof StripeApiError) {
       if (error.status === 404) return { status: "not_found" };
@@ -212,6 +217,22 @@ async function checkAppPlan(base: string | undefined, id: string, fetchImpl: typ
     }
     return { status: "not_checked", reason };
   }
+}
+
+// An amount can change in the editor without changing the ID. Recompare even a cached lookup.
+function comparePrices(doc: OfferDoc, rows: OfferIdCheck["rows"]): OfferIdCheck {
+  for (const row of rows) {
+    const index = /^products\[(\d+)\]\.provider_ref$/.exec(row.path);
+    if (!index || !row.charge || row.kind !== "stripe_price") continue;
+    const plan = doc.products[Number(index[1])];
+    if (row.mismatch) { delete row.mismatch; delete row.reason; }
+    if (plan?.kind !== "subscription" || plan.addon_route || doc.payment_settings?.plan_source === "app_account") continue;
+    const { amount, currency } = row.charge;
+    if (doc.settings.currency.code === currency && chargeUnits(plan.regular_cents, currency, "stripe") === amount) continue;
+    row.mismatch = true;
+    row.reason = `Stripe charges ${currency} ${majorAmount(amount, currency).toFixed(2)}. Check Regular price and Price ID.`;
+  }
+  return { offer: doc.id ?? "", verdict: idVerdict(rows), rows };
 }
 
 export async function checkOfferIds(env: Env, doc: OfferDoc, opts?: { fetchImpl?: typeof fetch }): Promise<OfferIdCheck> {
@@ -248,7 +269,7 @@ export async function checkOfferIds(env: Env, doc: OfferDoc, opts?: { fetchImpl?
     }
     rows.push({ ...field, ...result });
   }
-  return { offer: doc.id ?? "", verdict: idVerdict(rows), rows };
+  return comparePrices(doc, rows);
 }
 
 const idCheckCacheKey = (offer: string) => `lg:offer-id-check:v1:${offer}`;
@@ -283,7 +304,7 @@ async function savedIdCheck(env: Env, id: string, doc?: OfferDoc): Promise<Offer
       })) {
     throw new Error("Invalid saved offer ID check");
   }
-  return check;
+  return comparePrices(current, check.rows);
 }
 
 /** The editor reads the last check. Only the explicit ID check supplies a provider client and updates it. */
@@ -299,7 +320,7 @@ export async function offerIdVerdict(env: Env, offerPublicId: string, opts?: { f
     if (!latest) return null;
     if (version === await idCheckVersion(env, latest, storedOfferIds(latest))) {
       await env.CACHE.put(idCheckCacheKey(offerPublicId), JSON.stringify({ version, check: checked }));
-      return checked;
+      return comparePrices(latest, checked.rows);
     }
     current = latest;
   }
@@ -484,6 +505,8 @@ async function splitPriceListsCheck(db: D1Database, offer: ReadyFacts): Promise<
 function providerReadyRow(check: string, provider: string, rows?: OfferIdCheck["rows"]): OfferReadyRow {
   if (!rows) return { check, ok: null, detail: `Checked in the ${provider} ID check.` };
   if (!rows.length) return { check, ok: null, detail: "No saved IDs to check." };
+  const mismatch = rows.find(row => row.mismatch);
+  if (mismatch) return { check, ok: false, detail: mismatch.reason!, fix: "Check Regular price and Price ID." };
   const missing = rows.find(row => row.status === "not_found");
   if (missing) return { check, ok: false, detail: `“${missing.id}” was not found in ${provider === "app plan" ? "the app" : provider}.`,
     fix: "Open Keys and test to see the ID check." };

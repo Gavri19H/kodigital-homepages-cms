@@ -49,8 +49,8 @@ export function checkoutLayoutCss(): string {
 [data-l9-selected=tick] ${picked}::after{content:"\\2713";position:absolute;inset-inline-end:var(--lg-space-xs);inset-block-end:0}
 [data-l9-crossed-look=strike_muted] [data-l9-crossed]{color:var(--l9-filled-muted,var(--lg-dyn-ink-checkout-card-muted,${role("text_muted")}))}
 [data-l9-crossed-look=strike_colour] [data-l9-crossed]{color:var(--l9-filled-crossed,var(--lg-dyn-ink-checkout-card-crossed,var(--lg-dyn-checkout-crossed-colour)))}
-.l9-cards > [data-l9-plan]{flex:1 1 8em;padding:var(--lg-space-md);text-align:center}
-.l9-cards{grid-template-columns:repeat(auto-fit,minmax(min(8em,100%),1fr))}
+.l9-cards > [data-l9-plan]{flex:1 1 var(--l9-min,8em);padding:var(--lg-space-md);text-align:center}
+.l9-cards{grid-template-columns:repeat(auto-fit,minmax(min(var(--l9-min,8em),100%),1fr))}
 [data-l9-mode=buy] .l9-cards:has(> [data-l9-plan]:nth-of-type(3)){display:grid}
 .l9-cards .l9-row{display:grid;justify-items:center;justify-content:center;gap:var(--lg-space-xs)}
 .l9-cards [data-l9-popular]{overflow-wrap:normal}
@@ -74,6 +74,10 @@ export function checkoutLayoutCss(): string {
 .l9-list [data-l9-popular],.l9-panel > [data-l9-popular]{display:block;text-align:center;padding:var(--lg-space-xs);background:${role("accent")};color:var(--lg-dyn-ink-checkout-ribbon,${role("button_primary_text")})}
 .l9-prices{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--lg-space-xs)}
 .l9-cards .l9-prices{justify-content:center}
+@media(max-width:480px){
+.l9-cards:has([data-l9-crossed]){--l9-min:11em}
+.l9-cards .l9-prices{flex-wrap:nowrap;white-space:nowrap}
+}
 .l9-list .l9-info .l9-prices,.l9-panel .l9-info .l9-prices{margin-top:var(--lg-space-xs);font-size:.875em}
 .l9-info [data-l9-crossed] ~ [data-l9-price]{color:var(--l9-filled-price,var(--lg-dyn-ink-checkout-card-price,${role("success")}))}
 .l9-list .l9-amount,.l9-panel .l9-amount{max-inline-size:45%;text-align:end}

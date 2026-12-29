@@ -86,6 +86,7 @@ export const productOfferHost = String.raw`
     say(left[0].message);
     root.drawIssues(left);
   }
+  root.refuseDuplicates = function (issues) { refuse(issues, standing()); };
   inspector.on('changes', paintOffer);
   // Typing is compared one turn later, so it is compared here first.
   window.addEventListener('beforeunload', function (event) {

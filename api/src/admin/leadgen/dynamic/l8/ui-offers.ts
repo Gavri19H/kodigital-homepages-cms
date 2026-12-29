@@ -190,7 +190,8 @@ function productCard(products: OfferProduct[], builder: boolean, product?: Offer
     </div>
     <div data-l8-product-labels>${(product?.labels ?? []).map(label => productLabelRow(controls, label)).join("")}</div>
     <div class="l8-actions">${button("Add product label", "add-product-label")}${button("Remove product", "remove-product")}</div>${rule ? `
-    <p class="form-help" data-l8-plan-rule>${escapeHtml(rule.full)}</p>` : ""}${builder ? "</details>" : ""}
+    <p class="form-help" data-l8-plan-rule${builder && rule.invalid ? ' role="alert"' : ""}>${escapeHtml(builder && rule.invalid && product?.kind === "one_time" && !product.addon
+      ? "Turn on Add-on or choose a subscription." : rule.full)}</p>` : ""}${builder ? "</details>" : ""}
   </div>`;
 }
 

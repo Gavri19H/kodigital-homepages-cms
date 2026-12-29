@@ -124,8 +124,8 @@ body:has(#l8-offer [data-insp-entry]) :is(.admin-sidebar,.admin-nav) :is(.active
   & [data-l8-new] .builder-more[open]>summary {margin-bottom:9px}
   & .l8-issue{color:#C0392B}
   @media(max-width:640px){
-    & :is(table:has([data-l8-label]),table:has([data-l8-label]) tbody,[data-l8-label],[data-l8-label] td){display:block;width:100%;min-width:0;box-sizing:border-box}
-    & table:has([data-l8-label]) thead{display:none}
+    & :is(table[aria-labelledby=l8-labels-title],#l8-labels,[data-l8-label],[data-l8-label] td){display:block;width:100%;min-width:0;box-sizing:border-box}
+    & table[aria-labelledby=l8-labels-title] thead{display:none}
     & [data-l8-label] td{padding:4px 0;overflow-wrap:normal}
   }
 }

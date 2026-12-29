@@ -2309,6 +2309,9 @@ ${panelPieces}
 
 /* T342 — saved product offer: six folds of one kind in Payment; the keys' lines and the ID check */
 [data-builder] #l8-offer [data-insp-native=product-offer]{
+  & .builder-head{position:sticky;top:var(--header-h,0px);z-index:51;background:white}
+  & .card:has(#l8-labels),& .card:has(#l8-labels) :is(details,.table-wrapper){min-width:0;max-width:100%;box-sizing:border-box}
+  & [data-l8-static-label]>.l8-issue{--refusal-gap:-2px}
   & [data-insp-group$="/apple-pay-domain-file-per-site"]{margin:8px 0;padding:8px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white;&>summary{margin:0;font:600 11.5px/1.45 var(--a-font)}}
   & :is(.card>.builder-more,[data-insp-group$="/apple-pay-domain-file-per-site"])[open]>summary{margin-bottom:9px}
   & :is([data-l8-settings],[data-lg-quote-id])>.card{& .form-group{margin:0}& .l8-header{padding-bottom:4px}& .l8-header~*{margin-top:9px}}

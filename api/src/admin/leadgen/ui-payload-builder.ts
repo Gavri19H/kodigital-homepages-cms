@@ -5052,7 +5052,14 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     var answer = lostSends.length || (guarded && foundStored) ? readFirst() : send();
     answer.then(over, over);
     // An example may take as long as it needs, but Save doesn't wait longer for it.
-    return answer;
+    return answer.then(function (res) {
+      if (guarded && res.ok && res.body && res.body.version) {
+        // Both buttons store these fields, including when a lost answer was verified.
+        savedSchemaJson = '{"version":' + res.body.version + ',"root":' + sent.root + '}';
+        window.setTimeout(function () { if (window.lgPayloadBuilder.onStored) window.lgPayloadBuilder.onStored(); }, 0);
+      }
+      return res;
+    });
   }
   // The sentence stands at the button just pressed and goes at the next press, wherever that is.
   function clearElsewhere() {
@@ -5117,9 +5124,7 @@ ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixe
     }
     var restoreSaveFocus = saveBtn && document.activeElement === saveBtn;
 ` : ""}    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
-${builder ? `    // What is typed while this runs is not covered by its answer.
-    var sentRoot = JSON.stringify(buildSchemaJson().root);
-` : `    var versionBefore = activeVersion;
+${builder ? "" : `    var versionBefore = activeVersion;
     var settled = false;
     var timer = window.setTimeout(function () {
       if (settled) { return; }
@@ -5134,7 +5139,7 @@ ${builder ? "" : `      if (settled) { return; }
 `}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving');${builder ? " if (restoreSaveFocus && document.activeElement === document.body) saveBtn.focus();" : ""} }
       if (res.ok && res.body && res.body.version) {
         activeVersion = res.body.version;
-${builder ? "" : "        renameLog = []; // the server moved the mapping rows with this version\n"}        savedSchemaJson = ${builder ? `'{"version":' + activeVersion + ',"root":' + sentRoot + '}'` : "JSON.stringify(buildSchemaJson())"};
+${builder ? "" : "        renameLog = []; // the server moved the mapping rows with this version\n"}${builder ? "" : "        savedSchemaJson = JSON.stringify(buildSchemaJson());"}
 ${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = ${builder ? "'Version ' + res.body.version" : "'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'"}; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version

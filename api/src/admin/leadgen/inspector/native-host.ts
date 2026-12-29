@@ -965,6 +965,8 @@ function nativeAfterHostScript(page: NativePage): string {
       // FULL-U1 (sweep SB-1): a moved picker that is a column of an inspector record (Day ends at → the lead offer
       // row) saves with that record, never as an edit of the page's own form.
       if (slot.hasAttribute('data-offers-legacy-record')) return;
+      // Versioned inputs have their own comparison, including fields rebuilt on selection.
+      if (form.id === 'lg-editor-form' && el.closest('[data-pb-shell],[data-pb-field],[data-parse-input],#lg-parse-carriers-path')) return;
       if (form.id === 'l8-offer' && el.matches('[name=plan_source],[name=identity],[name=app_api_base],[data-l8-id-picker],[data-l8-keys] *')) return;
       var name = el.name || el.id || '';
       if (form.id === 'l8-offer' && (name === 'product_name' || name === 'list_name')) {
@@ -1045,6 +1047,7 @@ function nativeAfterHostScript(page: NativePage): string {
   if (inspector.on) inspector.on('changes', paintSummary);
   // The blocks move on open; take the opening state once the page's own scripts have drawn them.
   window.setTimeout(function () {
+    if (window.lgPayloadBuilder) window.lgPayloadBuilder.onStored = legacyCheck;
     legacyOpened = legacyState();
     legacyOpenedFields = legacyFields().map(function (field) { return field.text; });
   }, 0);

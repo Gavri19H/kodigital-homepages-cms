@@ -26,9 +26,14 @@ export const planPriceScript = String.raw`
     var line = row.querySelector(':scope > .form-help') || document.createElement('p');
     line.className = 'form-help';
     line.textContent = text;
+    var price = field(row, 'regular'), ref = field(row, 'provider_ref');
+    if (product.kind === 'subscription' && ref.value && ref.value === ref.defaultValue &&
+        price.value !== price.defaultValue && form.querySelector('[name=provider][value=stripe]:checked')) {
+      line.textContent += ' · Stripe charges by Price ID.';
+    }
     row.querySelector('details').before(line);
     var full = row.querySelector('[data-l8-plan-rule]');
-    if (full) full.remove();
+    if (full && !(product.kind === 'one_time' && !product.addon)) full.remove();
   }
 
 
@@ -48,10 +53,10 @@ export const planPriceScript = String.raw`
     });
   }
   form.addEventListener('input', function (event) {
-    if (/^(regular|first|count|trial_days|offer_currency)$/.test(event.target.name)) refreshPlanPrices();
+    if (/^(regular|first|count|trial_days|offer_currency|provider_ref)$/.test(event.target.name)) refreshPlanPrices();
   });
   form.addEventListener('change', function (event) {
-    if (/^(kind|unit|renews_into)$/.test(event.target.name)) refreshPlanPrices();
+    if (/^(kind|unit|renews_into|provider|addon)$/.test(event.target.name)) refreshPlanPrices();
   });
   all(form, '[data-l8-product]').forEach(function (row) {
     field(row, 'unit').querySelector('[value=once]').disabled = value(row, 'kind') === 'subscription';
@@ -102,7 +107,8 @@ export const offerSave = String.raw`
   // Label, box and line whole between the CMS's bar and the window's lower edge, with the start of the plan when it fits.
   function placeIssue(target, note) {
     var bar = document.querySelector('.admin-header');
-    var top = (bar ? bar.getBoundingClientRect().height : 0) + 8;
+    var head = form.querySelector('.builder-head');
+    var top = (bar ? bar.getBoundingClientRect().height : 0) + (head ? head.getBoundingClientRect().height : 0) + 8;
     var end = Math.max(note.getBoundingClientRect().bottom, target.getBoundingClientRect().bottom) + 8;
     var start = ['[data-l8-product]', 'label', '.l8-group,[data-insp-control]'].map(function (selector) {
       return target.closest(selector);

@@ -24,6 +24,7 @@ function idMessage(offer: DynPaymentOffer, row: IdRow): string {
   const item = /^price_lists\[(\d+)\]\.items\[(\d+)\]/.exec(row.path);
   const productId = item && offer.price_lists[Number(item[1])]?.items[Number(item[2])]?.product_id;
   const plan = product ? offer.products[Number(product[1])] : offer.products.find(p => p.id === productId);
+  if (row.mismatch) return (plan ? (plan.name ?? plan.id) + ": " : "") + row.reason;
   const [kind, provider] = providers[row.kind];
   const label = row.path.endsWith(".intro_provider_ref") ? "Intro price" : kind;
   const outcome = row.status === "not_found" ? `is not found in ${provider}`
@@ -37,8 +38,8 @@ async function offerIdProblems(env: Env, id: string) {
   if (!check || check.verdict === "ok") return [];
   const offer = await dynProductOfferReader()?.read(env.DB, env, id);
   if (!offer) return [];
-  return check.rows.filter(row => row.status !== "found").map(row => ({
-    path: row.path, level: row.status === "not_found" ? "block" as const : "warning" as const, message: idMessage(offer, row),
+  return check.rows.filter(row => row.mismatch || row.status !== "found").map(row => ({
+    path: row.path, level: row.mismatch || row.status === "not_found" ? "block" as const : "warning" as const, message: idMessage(offer, row),
   }));
 }
 

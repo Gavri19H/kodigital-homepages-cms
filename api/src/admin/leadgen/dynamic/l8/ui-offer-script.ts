@@ -286,13 +286,17 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     var result = 'not checked' + (row.reason ? ' \u2014 ' + row.reason : '');
     if (row.status === 'found') result = row.name ? row.name + ' found' : 'found';
     if (row.status === 'not_found') result = 'not found in ' + (row.kind === 'app_plan' ? 'the app' : 'Stripe');
-    var tr = document.createElement('tr');
+${searchIds ? `    if (row.mismatch) {
+      result = row.reason;
+      if (matchesSavedId && product) input = field(product, 'regular');
+    }
+` : ""}    var tr = document.createElement('tr');
     tr.setAttribute('data-l8-id-path', row.path);
-    [where, row.id, result].forEach(function (text) { ${searchIds ? "var td = tr.appendChild(document.createElement('td')); td.textContent = td.title = text;" : "tr.appendChild(document.createElement('td')).textContent = text;"} });${searchIds ? "\n    idResultLine(tr.children[2], row.status === 'found' && row.name);" : ""}
+    [where, row.id, result].forEach(function (text) { ${searchIds ? "var td = tr.appendChild(document.createElement('td')); td.textContent = td.title = text;" : "tr.appendChild(document.createElement('td')).textContent = text;"} });${searchIds ? "\n    idResultLine(tr.children[2], !row.mismatch && row.status === 'found' && row.name);" : ""}
     checkBody.appendChild(tr);
     if (!matchesSavedId) return;
     var note = document.createElement('span');
-    note.className = row.status === 'not_found' ? 'form-error' : 'form-help';
+    note.className = ${searchIds ? "row.mismatch || " : ""}row.status === 'not_found' ? 'form-error' : 'form-help';
     note.setAttribute('id', idLabel(input).id + '-result');
     note.setAttribute('data-l8-id-result', '');
     note.textContent = result;
@@ -409,7 +413,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
   }
   function invalidateIdEdit(input, name) {
     if (name === 'provider' || name === 'mode' || name === 'app_api_base') resetIdReads();
-    else if (input.closest(idInputs) || name === 'list_name' || name === 'product_name') clearIdCheck();
+    else if (${searchIds ? "name === 'regular' || " : ""}input.closest(idInputs) || name === 'list_name' || name === 'product_name') clearIdCheck();
   }
   function toggleKeyRows() {
     if (!keyRows) return;
@@ -703,8 +707,8 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       labels[name.value] = value(rows[i], 'static_value');
     }
     if (duplicates.length) {
-      showIssues(duplicates);
-      duplicates[0].target.focus();
+      ${searchIds ? "if (form.refuseDuplicates) form.refuseDuplicates(duplicates); else " : ""}showIssues(duplicates);
+      duplicates[0].target.focus(${searchIds ? "{ preventScroll: true }" : ""});
       return null;
     }
     return {
@@ -797,7 +801,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       targets[prefix + 'on'] = row.querySelector('.l8-choices');
     });
     all(form, '[data-l8-static-label]').forEach(function (row) {
-      targets['label_settings.static.' + value(row, 'static_name')] = ${newOffer ? "field(row, 'static_name')" : "row"};
+      targets['label_settings.static.' + value(row, 'static_name')] = ${newOffer || searchIds ? "field(row, 'static_name')" : "row"};
     });
     return targets;
   }
@@ -837,7 +841,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
         noteId = 'l8-issue-' + index;
         note = document.createElement('span');
         note.setAttribute('id', noteId);
-        ${searchIds ? "" : "note.setAttribute('role', 'alert'); "}note.className = 'form-error l8-issue';
+        note.setAttribute('role', 'alert'); note.className = 'form-error l8-issue';
         ${searchIds ? `var label = target.closest('label');
         if (label) {
           // Both prices share one row. Keep their messages below the pair.
@@ -915,7 +919,9 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       return response.json().then(function (saved) {
         if (!response.ok) {
           fields.disabled = false;
-          if (Array.isArray(saved.issues) && saved.issues.length) {
+          ${searchIds ? `if (archive || duplicate) {
+            showIssues([{ message: retry }]);
+          } else ` : ""}if (Array.isArray(saved.issues) && saved.issues.length) {
             var targets = duplicate ? savedIssueTargets : issueTargets();
             showIssues(saved.issues.map(function (issue) {
               // All entries in these two lists share an editor control or checkbox group.

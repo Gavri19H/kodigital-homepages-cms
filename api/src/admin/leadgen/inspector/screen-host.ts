@@ -177,7 +177,8 @@ export function screenHostScript(inStudio: boolean): string {
   var themeSaveLabel = Array.isArray(window.__LG_THEME_FUNNELS__) && document.querySelector('[data-insp-save-label]');
   function paintSave() {
     if (!save) return;
-    save.disabled = !(inspector.canSave && inspector.canSave());
+    // Product offers use aria-disabled and guard the press in hostSave. Keep Save in the tab order.
+    save.disabled = !save.closest('[data-insp-native="product-offer"]') && !(inspector.canSave && inspector.canSave());
     if (themeSaveLabel) save.textContent = save.disabled ? 'Save' : themeSaveLabel.textContent;
   }
   if (inspector.on) inspector.on('changes', paintSave);
