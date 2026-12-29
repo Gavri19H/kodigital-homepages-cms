@@ -1,4 +1,4 @@
-import { withNumber23, withoutNameInk } from "./helpers/recorded-page";
+import { withNumber23, withoutFirstMoment, withoutNameInk } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -457,7 +457,7 @@ function checkHashes(pages: Rendered, current = false) {
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
     const recorded = current ? outlineMarkup(today, label, false) : today;
-    const html = withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded))); // a page with a saved theme never had the chip
+    const html = withoutFirstMoment(withoutNameInk(withNumber23(themed ? recorded : withLogoChip(recorded)))); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;
