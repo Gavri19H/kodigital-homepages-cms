@@ -1,0 +1,27 @@
+{
+ "dyn-canvas-opening.test.ts": [],
+ "dyn-section-save-feedback.test.ts": [],
+ "dyn-page-ready-proof.test.ts": [],
+ "dyn-section-save.test.ts": [],
+ "dyn-finish-size.test.ts": [],
+ "dyn-t16-save-stores-the-press.test.ts": [],
+ "dyn-t139-screens.test.ts": [
+  "1280px > T139.1 row 11 dimmed presses without AbortSignal.timeout",
+  "1280px > T139.1 row 12 unanswered shared New section releases the open picker",
+  "390px > T139.1 row 11 dimmed presses without AbortSignal.timeout",
+  "390px > T139.1 row 12 unanswered shared New section releases the open picker"
+ ],
+ "dyn-t335-4-one-save.test.ts": [
+  "1280px > T335.4 line 1 late button 1280",
+  "390px > T335.4 line 1 late button 390"
+ ],
+ "dyn-t118-lake.test.ts": [
+  "1280px > T118.1 row 4 \u2014 Design Canvas canvas-phone 1280 reopens the whole Card after Top padding 3 then 16",
+  "1280px > T118.1 row 4 \u2014 Design Canvas canvas-phone 1280 reopens the whole Question group after Save",
+  "390px > T118.1 row 4 \u2014 Design Canvas canvas-phone 390 reopens the whole Card after Top padding 3 then 16",
+  "390px > T118.1 row 4 \u2014 Design Canvas canvas-phone 390 reopens the whole Question group after Save"
+ ],
+ "dyn-t235-1-parts.test.ts": [
+  "loop 5 > T235.1 loop part-phone"
+ ]
+}
