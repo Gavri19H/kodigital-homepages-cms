@@ -24,7 +24,7 @@ import { CHANGED_ELSEWHERE, CREATE_FETCH, SAVE_FETCH, SAVE_TIMEOUT } from "../sa
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
-import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
+import { ENGINE_REFUSAL_SCRIPT, ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
 import { embedFn } from "../embed-fn";
 import { DELETE_FUNNEL_SCRIPT, SETTINGS_SCRIPT } from "./funnel-menu";
@@ -1111,12 +1111,21 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     if (!el) return;
     el.textContent = text;${inspectorHost ? `
     if (id === 'lg-quote-error') {
-      var retry = text.indexOf('Unsaved changes in ') === 0 ? text.indexOf(UNSURE) : -1;
-      el.setAttribute('data-panel-warning', String(retry >= 0 || !!panelsSaid && !panelsSaid.before && text === panelsSaid.text));
-      if (retry >= 0) {
+      var before = panelsSaid && panelsSaid.text === text ? panelsSaid.before : text;
+      var warning = text.match(/(?:^| )(Unsaved changes in |Unsaved: )/);
+      el.setAttribute('data-panel-warning', String(!before || !!warning && !warning.index));
+      if (warning && warning.index) {
+        var tail = document.createElement('span');
+        tail.setAttribute('data-panel-warning', 'true');
+        tail.textContent = text.slice(warning.index);
+        el.textContent = text.slice(0, warning.index);
+        el.appendChild(tail);
+      } else if (warning && text.indexOf(UNSURE) >= 0) {
         // Keep the retry sentence independently readable within the same alert.
+        var retry = text.indexOf(UNSURE);
         var sentence = document.createElement('span');
         sentence.textContent = UNSURE;
+        sentence.style.color = '#C0392B';
         el.replaceChildren(text.slice(0, retry), sentence, text.slice(retry + UNSURE.length));
       }
     }` : ""}
@@ -1940,7 +1949,8 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   }
 
   function saveFailureText(res, what) {
-    var msg = (res.body && res.body.error) ? (what + ': ' + res.body.error) : (what + ' failed');
+${inspectorHost ? `    return res.status === 412 ? '${CHANGED_ELSEWHERE}' : res.status >= 400 && res.status < 500 ? REFUSED : UNSURE;
+` : `    var msg = (res.body && res.body.error) ? (what + ': ' + res.body.error) : (what + ' failed');
     if (res.body && res.body.fields) { msg = msg + ': ' + JSON.stringify(res.body.fields); }
     if (res.body && res.body.problems && res.body.problems.length) {
       var lines = [];
@@ -1949,7 +1959,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       msg = msg + ' \\u2014 ' + lines.join(' ');
     }
     return msg;
-  }
+`}  }
 
   // R2 P2 tail (item 2): PRESET_ROLE_BRIDGE, PRESET_EXTRA_ROLE_BRIDGE,
   // hasAnyKey, inlineThemeFromPreset — the SAME resolve algorithm quotes-
@@ -5793,21 +5803,21 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
           return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });`}
         })${publish && inspectorHost ? ")" : ""}.then(function (res) {
           el.disabled = false;${publish && inspectorHost ? `
-          // A reason the page can name keeps its words: what blocks going On, or the address.
-          var named = res.status === 409 || (res.body && res.body.fields) || (payload.slug || '').trim().toLowerCase() === 'dyn';
           // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
           if (res.ok || res.status === 412) site.unsure = site.sentOff = null;
           if (!stored && res.ok || res.status === 412) site.unresolved = false;
           site.refused = res.status === 412 || (site.refused && !res.ok);
           if (res.status === 412) { site.elsewhere = true; }
-          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : ((site.sentOn || site.unresolved || site.sentOff) && !res.ok) ? 'Save not confirmed. Try again.' : (res.ok || named) ? '' : 'Not saved. Try again.');
+          var reason = res.ok || res.status === 412 ? '' : siteRefusal(res);
+          var prior = site.refused ? '${CHANGED_ELSEWHERE}' : !res.ok && (site.sentOn || site.unresolved) ? UNSURE : '';
+          siteLine(site, prior || reason);
           if (res.status === 412) { site.sentOn = null; return; }
-          // Keep the conflict and the result of this press separately readable.
-          if (site.refused && !named) {
+          // Keep the earlier warning and the result of this press separately readable.
+          if (prior && reason) {
             var told = site.row.querySelector('[data-site-line]');
             var conflict = document.createElement('span'), refusal = document.createElement('span');
-            conflict.textContent = told.textContent;
-            refusal.textContent = 'Not saved. Try again.';
+            conflict.textContent = prior;
+            refusal.textContent = reason;
             told.replaceChildren(conflict, ' ', refusal);
           }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
@@ -5841,7 +5851,7 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
             ${inspectorHost ? "checkRefused = true;\n            showMsg('lg-quote-error', NOT_PUBLISHED);" : `showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');`}
             return;
           }
-          ${publish && inspectorHost ? "if (!named) { return; }\n          " : ""}showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
+          ${publish && inspectorHost ? "" : "showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));"}
         }).catch(function () {
           el.disabled = false;
           ${publish && inspectorHost ? `site.unresolved = true;
@@ -6322,7 +6332,10 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     if (barSaid) barSaid.text = text;
     if (typingSaid) typingSaid = text;
     if (text) showMsg('lg-quote-error', text);
-    else line.hidden = true;
+    else {
+      line.hidden = true;
+      if (!anythingUnsaved()) showMsg('lg-quote-ok', 'Saved.');
+    }
   };
   function pageSave(funnelBase) {
     var generation = themeSaves.generation;
@@ -6371,13 +6384,13 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         var layoutUnsure = text === UNSURE && names.length === 1 && failed.some(function (failure) {
           return failure.owner === 'frame' || failure.owner === 'quote-area:progress';
         });
-        if (names.length && !layoutUnsure && text !== refusedTheme && text !== refusedPlace && text !== REFUSED) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text === '${CHANGED_ELSEWHERE}') text += ' Unsaved changes in ' + names.join(', ') + '.';
+        else if (names.length && !layoutUnsure && text !== refusedTheme && text !== refusedPlace && text !== REFUSED) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // These stand beside their fields under Name (board-ab-editor.ts).
       ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });
       // Never a plain 'Saved.' while a panel with a Save of its own holds something: it is named.
-      // A refused theme value stands alone.
-      var open = text === refusedTheme ? [] : openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
+      var open = openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
       if (open.length) {
         id = 'lg-quote-error';
         text = (before + panelsText(open, before)).trim();
@@ -6397,9 +6410,9 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         throw new Error('The selected funnel changed. Review your changes and save again.');
       }
     }
-    // Templates > Layout has settings the inspector stores (Progress > Width): refused or unsure is said as for all others.
-    function layoutSaid(failure) {
-      if (['frame', 'quote-area:progress'].indexOf(failure.owner) === -1 || !failure.status || failure.status === 412) return failure.message;
+    function ownerRefusal(failure) {
+      if (!failure.status) return failure.message;
+      if (failure.status === 412) return '${CHANGED_ELSEWHERE}';
       return failure.status < 500 ? REFUSED : UNSURE;
     }
     function saveOwners(skip) {
@@ -6418,7 +6431,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           }
           return true;
         });
-        if (errors.length) throw new Error(errors.map(function (failure) { return inspector.lookRefused && inspector.lookRefused(failure) ? 'Not saved. Try again.' : layoutSaid(failure); }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
+        if (errors.length) throw new Error(errors.map(ownerRefusal).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' '));
         if (themeConflict || (report.saved || []).some(function (owner) { return owner === 'theme' || owner === 'funnel-theme'; })) renewFrame = true;
         checkTarget();
       });
@@ -7187,14 +7200,14 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     if (!nearEl || !nearEl.parentNode) { board.insertBefore(p, board.firstChild); return; }
     var host = nearEl.parentNode; var before = nearEl.nextSibling;
     // "+ section" is too narrow to hold the message: it takes a whole row of the page's card.
-    if (isRowFlow(host) && !(nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section'))) {
+    if (${inspectorHost ? "(nearEl.hasAttribute && nearEl.hasAttribute('data-funnel-col')) || " : ""}isRowFlow(host) && !(nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section'))) {
       host = (nearEl.querySelector ? nearEl.querySelector('.lg-col-body') : null) || nearEl;
       before = host.firstChild;
     }
     if (isRowFlow(host)) { p.style.flex = '1 0 100%'; }
     host.insertBefore(p, before);
   }
-${ENGINE_WAY_SCRIPT}
+${ENGINE_WAY_SCRIPT}${inspectorHost ? ENGINE_REFUSAL_SCRIPT : ""}
   function showInlineErr(nearEl, msg, body) {
     clearInlineErrs();
     var saved = document.getElementById('lg-quote-ok');
@@ -7337,11 +7350,13 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
           else { showInlineErr(null, pageConflict); }
           return;
         }` : ""}
-        if (onError) { onError(firstFieldError(res.body), res.body); return; }
-        showInlineErr(nearEl, firstFieldError(res.body), res.body); return;
+        ${inspectorHost ? `var msg = res.status >= 500 ? 'Save not confirmed. Try again.' : engineRefusal(res.body) || pageNotSaved;
+        if (onError) { onError(msg, res.body); return; }
+        showInlineErr(nearEl, msg, res.body); return;` : `if (onError) { onError(firstFieldError(res.body), res.body); return; }
+        showInlineErr(nearEl, firstFieldError(res.body), res.body); return;`}
       }
       reloadPage();
-    });
+    }${inspectorHost ? ", function () { suppressNextLibClick = false; (onError || function (msg) { showInlineErr(nearEl, msg); })('Save not confirmed. Try again.'); }" : ""});
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.
@@ -8029,7 +8044,7 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
       }).then(function ${inspectorHost ? "placeCreated" : ""}(res) {
         anchor.removeAttribute('aria-busy');${inspectorHost ? "\n        if (!res) return;" : ""}
         var section = res.body;
-        if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, firstFieldError(section)); return; }
+        if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, ${inspectorHost ? "res.status >= 400 && res.status < 500 ? pageNotSaved : 'Save not confirmed. Try again.'" : "firstFieldError(section)"}); return; }
         ${inspectorHost ? `// The refresh replaces both the target cards and the picker library.
         if (target && (sendingPages || drawingPages)) {
           waitingSections.push(function () { placeCreated(res); });
@@ -8046,7 +8061,7 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
         ` : ""}addSection(section.public_id);
       }, function () {
         anchor.removeAttribute('aria-busy');
-        showInlineErr(anchor, 'Could not confirm section creation. Reload the board to check the section library.');
+        showInlineErr(anchor, '${inspectorHost ? "Save not confirmed. Try again." : "Could not confirm section creation. Reload the board to check the section library."}');
       });
     }, true);
   }
@@ -9540,9 +9555,10 @@ ${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer o
       body: JSON.stringify({ status: status })
     }).then(function (response) {
       return response.json()${inspectorHost ? ".catch(function () { return {}; })" : ""}.then(function (body) {
-${inspectorHost ? `        if (response.ok && ['draft','active','archived'].indexOf(body.status) < 0) throw new Error('Save not confirmed. Try again.');
+${inspectorHost ? `        if (response.ok && ['draft','active','archived'].indexOf(body.status) < 0) throw new Error(UNSURE);
         // 409 names its reason: the sites it is live on.
-        if (!response.ok) throw new Error((response.status === 409 && body.error) || (response.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.'));
+        if (!response.ok) throw new Error(status === 'archived' && response.status === 409 && /Turn it off there first/.test(body && body.error)
+          ? 'Not archived. Turn off all sites first.' : response.status < 500 ? REFUSED : UNSURE);
 ` : `        if (!response.ok) throw new Error(body.error || 'Could not change the funnel status.');
 `}        showPublishStatus(body.status);
       });
@@ -9629,16 +9645,30 @@ ${inspectorHost ? `  function sameSettings(a, b) {
   }
 
   // One line per site, beside its own buttons.
-  function siteLine(site, words) {
-    var line = site.row.querySelector('[data-site-line]');
+  function siteRefusal(res) {
+    var body = res.body || {}, fields = body.fields || {};
+    if (res.status === 409 && body.error === 'quote_activation_blocked') return '';
+    if (fields.duplicate_slug || fields.root_conflict) return 'Address taken. Choose another.';
+    if (fields.slug) return 'Not saved. Use small letters, digits and hyphens.';
+    if (/^The address .* is reserved[.]/.test(body.error)) return 'Reserved address. Choose another.';
+    if (/is archived[.] Reactivate it first/.test(body.error)) return 'Funnel archived. Copy your changes before reloading.';
+    return REFUSED;
+  }
+
+  function launchLine(control, name, words) {
+    var line = control.parentNode.querySelector('[' + name + ']');
     if (!line && words) {
       line = document.createElement('p');
-      line.setAttribute('data-site-line', '');
+      line.setAttribute(name, '');
       line.setAttribute('role', 'alert');
-      site.save.parentNode.appendChild(line);
+      control.parentNode.appendChild(line);
     }
     if (words) line.textContent = words;
     else if (line) line.parentNode.removeChild(line);
+  }
+
+  function siteLine(site, words) {
+    launchLine(site.save, 'data-site-line', words);
     showDeactivate(site);
   }
 
@@ -9670,11 +9700,11 @@ ${inspectorHost ? `  function sameSettings(a, b) {
 ` : ""}  function publishWrite(action${inspectorHost ? ", pressed" : ""}) {
     if (publishBusy) return;
     publishBusy = true;
-${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-quote-error');
+${inspectorHost ? "    publishPressed = pressed || '';\n    launchLine(byId('lg-publish-status'), 'data-status-line', '');\n    if (!panelsSaid) " : "    "}hideMsg('lg-quote-error');
     hideMsg('lg-quote-ok');
     ${inspectorHost ? "return " : ""}action().catch(function (error) {
-      showMsg('lg-quote-error', error.message || 'Could not save. Try again.');
-    }).then(function () { publishBusy = false;${inspectorHost ? " publishPressed = ''; if (Object.keys(publishSites).some(function (id) { return publishSites[id].sentOff; })) showMsg('lg-quote-error', 'Save not confirmed. Try again.');" : ""} });
+      ${inspectorHost ? "if (pressed && error.message && error.message !== UNSURE) return launchLine(byId('lg-publish-status'), 'data-status-line', error.message);\n      " : ""}showMsg('lg-quote-error', error.message || ${inspectorHost ? "UNSURE" : "'Could not save. Try again.'"});
+    }).then(function () { publishBusy = false;${inspectorHost ? " publishPressed = ''; if (Object.keys(publishSites).some(function (id) { return publishSites[id].sentOff; })) showMsg('lg-quote-error', UNSURE);" : ""} });
   }
 
   // Only the top-level Analytics ID belongs to this editor. Keep the other JSON
@@ -9781,7 +9811,7 @@ ${inspectorHost ? "    var question = byId('lg-publish-confirm-title');\n    if 
         return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
       });
     } };
-${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = false;
+${inspectorHost ? "    if (!panelsSaid) hideMsg('lg-quote-error');\n" : ""}    card.hidden = false;
     revealPublishControl(card.querySelector('[data-publish-cancel]'));
   }
 
@@ -10218,12 +10248,12 @@ ${CREATE_FETCH}
       var controls = dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled');
       dialog.inert = true;
       controls.forEach(function (control) { control.disabled = true; });
-      f.pendingPages.finishDialog = function (message, failure) {
+      f.pendingPages.finishDialog = function (message, failure, body) {
         dialog.inert = false;
         controls.forEach(function (control) { control.disabled = false; });
         delete f.pendingPages.finishDialog;
         if (message) {
-          onError(message);
+          onError(message, body);
           var line = dialog.querySelector('[data-ab-error],[data-ruled-error]');
           if (failure && line) line.setAttribute('data-pages-refusal', failure);
         } else if (dialog === abDialog) closeSharedAbEditor();
@@ -10278,13 +10308,14 @@ ${CREATE_FETCH}
       resumeSections();
     }
     function refused(r, stale, body) {
-      var conflict = r.status === 409 || r.status === 412;
+      var engine = engineRefusal(body);
       var fields = body && body.fields || {};
-      var msg = fields.engine ? 'Check the page engine.' :
+      var msg = stale ? pageConflict : engine ? engine :
+        fields.engine ? 'Check the page engine.' :
         fields.pages ? 'Check the page contents.' :
         r.status === 404 ? 'This version no longer exists.' :
         body && (body.code === 'would_empty' || /would empty every page/i.test(body.error)) ? 'This would empty every page. Reload first.' :
-        conflict ? pageConflict : pageNotSaved;
+        pageNotSaved;
       var finishDialog = f.pendingPages.finishDialog;
       retryFocus = false;
       heldPages = null;
@@ -10297,7 +10328,7 @@ ${CREATE_FETCH}
         f.pages = JSON.parse(JSON.stringify(original.pages));
         f.pages_tag = original.pages_tag;
       }
-      if (finishDialog) finishDialog(msg, conflict ? null : placementFailures);
+      if (finishDialog) finishDialog(msg, stale || engine ? null : placementFailures, body);
       delete f.pendingPages;
       drawConfirmed();
       if (!f.confirmed) drawDraft(f);
@@ -10308,7 +10339,7 @@ ${CREATE_FETCH}
         nameLines();
         if (!finishDialog && alertRow.scrollIntoView) alertRow.scrollIntoView({ block: 'nearest' });
       } else if (!finishDialog) {
-        if (conflict && msg === pageConflict) showInlineErr(placementColumn(f), msg);
+        if (engine) showInlineErr(placementColumn(f), msg, body);
         else {
           clearInlineErrs();
           var row = pageRefusal(f, placementFailures, msg);
@@ -10324,7 +10355,7 @@ ${CREATE_FETCH}
         if (r.status === 412) return refused(r, true);
         // Other 409s, including unreadable replies, keep the existing rollback.
         return r.json().then(function (body) {
-          refused(r, body && (body.error === 'The pages changed. Reload the board and try again.' ||
+          refused(r, r.status === 409 && body && (body.error === 'The pages changed. Reload the board and try again.' ||
             body.error === 'The pages changed while you were saving. Please try again.'), body);
         }, function () { refused(r, false); });
       }

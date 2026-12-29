@@ -835,7 +835,7 @@ ${inline ? VALUE_NAME_SCRIPT : ""}  function variableLabels(quoteId) {
     };
   }
 
-  function openCell(moment, connector, original) {
+  function openCell(moment, connector, original${inline ? ", refusal" : ""}) {
 ${inline ? String.raw`    if (opened && save.cellUnsaved()) {
       gridStatus.textContent = 'Save or cancel the open event first.';
       revealEditor();
@@ -941,7 +941,19 @@ ${inline ? String.raw`      shapeField(editor.row);
     function showProblem(problem) {
       shown = problem;
 ${inline ? String.raw`      var line = find('[data-l11-cell-status]');
-      if (problem && problem.kind === 'event') {
+      if (problem && problem.kind === 'server') {
+        var field = form.querySelectorAll('[data-l11-cell-field]')[problem.index];
+        var box = field || (problem.code === 'invalid_frequency' ? find('[name=how_often]').closest('label') :
+          problem.code === 'invalid_action' ? find('[data-l11-action]:not([hidden]),[data-l11-amplitude]:not([hidden])') :
+          find('[data-l11-cell-fields]').closest('fieldset'));
+        if (box) {
+          if (box.tagName === 'LABEL') box.after(line);
+          else box.appendChild(line);
+          for (var parent = line.parentElement; parent && parent !== form; parent = parent.parentElement) {
+            if (parent.tagName === 'DETAILS') parent.open = true;
+          }
+        }
+      } else if (problem && problem.kind === 'event') {
         var label = eventName.closest('label');
         if (!label.parentNode.classList.contains('plan-event')) {
           var box = document.createElement('div');
@@ -1004,7 +1016,10 @@ ${inline ? String.raw`    shapeForm(form);
     opened = { connectorId: connector.id, moment: moment, start: snapshot(form) };
     dialog.setAttribute('open', '');
     placeEditor();
+    if (refusal) showProblem(refusal);
     revealEditor();
+    if (refusal) find('[data-l11-cell-status]').scrollIntoView({ block: refusal.code === 'invalid_frequency' ? 'center' : 'nearest' });
+    return true;
 ` : `    if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');`}
   }
@@ -1243,7 +1258,13 @@ ${inline ? "    // The second press of a double-click on Copy lands here once th
     var connector = area.connectors.find(function (item) { return item.id === id; });
     if (connector) openCell(moment, connector, cellsAt(area, moment).find(function (cell) { return cell.key === key; }));
   });
-  var save = panel.querySelector('[data-l11-save]');
+  var save = panel.querySelector('[data-l11-save]');${inline ? String.raw`
+  save.refusedCell = function (moment, sent, index, code, message) {
+    var area = access.get();
+    var connector = area.connectors.find(function (item) { return item.id === sent.connector_id; });
+    var cell = cellsAt(area, moment, true).find(function (item) { return item.key === sent.key && item.connector_id === sent.connector_id; });
+    return connector && cell && openCell(moment, connector, cell, { kind: 'server', index: index, code: code, message: message });
+  };` : ""}
 ${inline ? String.raw`  var observedStores = save.storedCount;
   save.cellUnsaved = function () {
     return !!opened && (snapshot(dialog) !== opened.start || Array.from(dialog.querySelectorAll('[data-l11-unit]')).some(function (input) { return input.value !== input.defaultValue; }));

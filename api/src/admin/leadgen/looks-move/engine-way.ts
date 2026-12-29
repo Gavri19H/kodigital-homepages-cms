@@ -2,6 +2,12 @@
 // section editor, the funnel board and the Variables tab put it after the refusal's own sentence. ES5: it stands in their scripts.
 // `editCopy` = what makes the copy, where a copy can be made (the section editor); elsewhere the button leads, in a new tab
 // so nothing typed is lost, to "Move to the new engine" of the older funnel.
+export const ENGINE_REFUSAL_SCRIPT = `
+  function engineRefusal(body) {
+    if (!body || (body.how !== 'Use Move to the new engine' && body.error !== "This save would switch the funnel's engine")) return '';
+    return body.fix_url ? 'Move to the new engine first.' : 'Engines would switch. Check the funnel.';
+  }`;
+
 export const ENGINE_WAY_SCRIPT = `
   function engineWay(body, editCopy) {
     if (!body || !body.fix_url) { return null; }

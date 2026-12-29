@@ -4280,7 +4280,6 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var win = null, lines = {}, rowBusy = {}, reads = 0;
   var lateLine = false; // the line above the list is a new rule's late refusal
   var lostSave = null, known = {}; // the new rule whose lost Save that line speaks of; every rule id seen so far
-  var UNSAVED = 'Save not confirmed. Try again.';
   function newRuleId() {
     var alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', id = '', time = Date.now();
     for (var i = 0; i < 10; i++) { id = alphabet[time % 32] + id; time = Math.floor(time / 32); }
@@ -4318,16 +4317,15 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
   // API keeps its machine code; the operator reads the words only.
   function plainReason(text) { return String(text).replace(/(^|; )[a-z][a-z0-9_]*: /g, '$1')${allowFallback ? ".replace('Show the offer for (seconds)', 'Seconds')" : ""}; }
-  function fieldsErrorText(body) {${allowFallback ? "\n    return NOT_SAVED;" : `
-    if (!body) { return 'Something went wrong.'; }
+  function fieldsErrorText(body) {
+${allowFallback ? "    if (!body || !body.fields) return NOT_SAVED;\n" : ""}    if (!body) { return 'Something went wrong.'; }
     if (body.fields && typeof body.fields === 'object') {
       var lines = [];
       var k;
       for (k in body.fields) { if (Object.prototype.hasOwnProperty.call(body.fields, k)) { lines.push(plainReason(body.fields[k])); } }
       if (lines.length > 0) { return lines.join('\\n'); }
     }
-    if (typeof body.error === 'string') { return body.error; }
-    return 'Something went wrong.';`}
+    ${allowFallback ? "return NOT_SAVED;" : "if (typeof body.error === 'string') { return body.error; }\n    return 'Something went wrong.';"}
   }
 
   // ---- quote -> funnel(+variants) / fields / offers loading -----------------
@@ -4570,7 +4568,26 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       if (read) { delete rowBusy[pub]; } else { rowBusy[pub] = 'unread'; }
     }
   }
-  function refuseRow(pub) {
+  function clearRowRefusals() {
+    qsa(tableBody, '[data-rule-refusal]').forEach(function (note) { note.remove(); });
+  }
+  function refuseRow(pub, message) {
+    if (message) {
+      if (lines[pub]) { lines[pub].remove(); delete lines[pub]; } // the newest answer replaces the older line
+      var rows = qsa(tableBody, '[data-frr-row]');
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute('data-rule-public-id') !== pub) continue;
+        var note = qs(rows[i], '[data-rule-refusal]') || el('p');
+        note.setAttribute('data-rule-refusal', '');
+        note.setAttribute('role', 'alert');
+        note.textContent = message;
+        rows[i].lastElementChild.appendChild(note);
+        note.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return;
+      }
+      refuseTop(message);
+      return;
+    }
     if (!ruleByPub(pub)) { refuseTop(PRESS_ELSEWHERE); return; }
     if (!lines[pub]) {
       var tr = el('tr'), td = el('td'), line = el('p');
@@ -4656,10 +4673,10 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       delete rowBusy[mine.pub];
       if (variant !== currentVariantPub) { return; } // never over another variant's list
       // 404: another window deleted it.
-      if (res.status === 412 || res.status === 404) { refuseRow(mine.pub); }
+      if (res.status === 404 || res.status === 412) { refuseRow(mine.pub); }
       else if (res.saved) { refetchRules(); }
       else if (!res.refused) { asked.push({ pub: mine.pub, status: status }); readAgain(mine.pub); }
-      else { refuseTop(NOT_SAVED); }
+      else { refuseRow(mine.pub, NOT_SAVED); }
     });
   }
   // One request of a rule at a time, from its window or its row. now is the draft of a Save, null for a Delete.
@@ -4681,7 +4698,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       else if (res.status === 412 && !open) { refuseRow(mine.pub); }
       else {
         var unsure = now === null && !res.refused;
-        var message = res.status === 412 ? ELSEWHERE : mine.sent || unsure ? UNSURE : NOT_SAVED;
+        var message = res.status === 412 ? ELSEWHERE : mine.sent || unsure ? UNSURE : now === null ? NOT_SAVED : fieldsErrorText(res.body);
         if (open) { showModalError(message); }
         else { lateNotice(mine.pub, now ? JSON.parse(now).rule_name : mine.name, message); }
         if (!open && (mine.lost || unsure)) { readAgain(mine.pub); }
@@ -4722,7 +4739,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
         .then(function (res) {
           if (res.status >= 500) { throw new Error('not sure'); }
-          if (!res.ok) { refuse(NOT_SAVED); return; }
+          if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
           if (res.body && res.body.public_id) { mine.pub = res.body.public_id; known[mine.pub] = true; } else { mine.sent = now; }
           if (win !== mine || unchanged()) {
             if (win === mine) { closeModal(); }
@@ -4732,7 +4749,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
           return Promise.race([refetchRules(), new Promise(function (late) { setTimeout(late, 3000); })]).then(function (items) {
             if (win !== mine) { mine.busy = false; return; }
             if (items && adopt(items)) { return; }
-            mine.lost = true; refuse(items && mine.pub ? ELSEWHERE : UNSAVED);
+            mine.lost = true; refuse(items && mine.pub ? ELSEWHERE : UNSURE);
           });
         }).then(null, function () { if (!mine.pub) { mine.sent = now; } refuse(UNSURE); }); // perhaps stored: the list is read before the next Save, or once its window is gone
     }
@@ -4740,7 +4757,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     // Perhaps stored, or no list yet to know the older rules by: read first, and write nothing when that fails.
     refetchRules().then(function (items) {
       var same = now === mine.sent;
-      if (!items) { refuse(UNSAVED); }
+      if (!items) { refuse(UNSURE); }
       else if (adopt(items)) { if (!same) { changeWindow(mine, now); } else if (unchanged()) { closeModal(); } }
       else if (mine.pub) { refuse(ELSEWHERE); } // deleted meanwhile: never made again
       else { post(); }
@@ -4820,7 +4837,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       if (!tr) { return; }
       var pub = tr.getAttribute('data-rule-public-id');
       var rule = ruleByPub(pub);
-      if (!rule) { return; }${allowFallback ? "\n      if (hasAttr(ev.target, 'type')) { ev.target.focus({ preventScroll: true }); } // not every browser does it for a mouse\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { pressUnread(rule, ev.target); } return; }\n      if (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-delete')) { pressed[pub] = {}; }" : ""}
+      if (!rule) { return; }${allowFallback ? "\n      if (hasAttr(ev.target, 'type')) { ev.target.focus({ preventScroll: true }); } // not every browser does it for a mouse\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { pressUnread(rule, ev.target); } return; }\n      clearRowRefusals();\n      if (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-delete')) { pressed[pub] = {}; }" : ""}
       if (hasAttr(ev.target, 'data-frr-edit')) { openModal(rule); return; }
       if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(${allowFallback ? "rule" : "pub"}); return; }
       if (hasAttr(ev.target, 'data-frr-toggle')) { toggleRule(rule); return; }
@@ -4830,7 +4847,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   function closestRow(node) { var n = node; while (n && n !== tableBody) { if (n.getAttribute && n.hasAttribute && n.hasAttribute('data-frr-row')) { return n; } n = n.parentNode; } return null; }
   function hasAttr(node, attr) { return !!(node && node.hasAttribute && node.hasAttribute(attr)); }
 
-  if (newBtn) { newBtn.addEventListener('click', function () { openModal(null); }); }
+  if (newBtn) { newBtn.addEventListener('click', function () {${allowFallback ? " clearRowRefusals();" : ""} openModal(null); }); }
 
 ${allowFallback ? `  // After a Duplicate without an answer the rule's next one reads the list first, and sends only when the copy isn't there.
   function duplicateRule(rule) {
@@ -4855,8 +4872,8 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
         var refused = status >= 400 && status < 500, lost = !refused && (status < 200 || status >= 300 || !body);
         if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
         if (variant !== currentVariantPub) { return; } // never over another variant's list
-        if (lost) { asked.push(want); } else if (status === 412) { refuseRow(want.pub); } else if (refused) { refuseTop(NOT_SAVED); }
-        if (!refused || status === 404) { return refetchRules(); }
+        if (lost) { asked.push(want); } else if (status === 404 || status === 412) { refuseRow(want.pub); } else if (refused) { refuseRow(want.pub, NOT_SAVED); }
+        if (!refused) { return refetchRules(); }
       });
   }
 ` : `  function duplicateRule(pub) {
