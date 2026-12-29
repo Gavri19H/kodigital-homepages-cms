@@ -224,6 +224,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
+      'One of several options': 'One of several',
       'Design default (up to 320 px when unpinned)': 'Design default',
       'Stuck to the bottom after the first part scrolls away': 'Stuck after scrolling',
       'Bottom, after the first part scrolls away': 'Bottom after scrolling',

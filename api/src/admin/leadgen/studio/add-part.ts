@@ -859,7 +859,15 @@ export const module: StudioModule = {
         // The same view as the outline's pop-up row: the open section is the pop-up (display_mode popup).
         var section = typeof sectionProvider !== 'undefined' && sectionProvider.read();
         if (section && section.display_mode === 'popup') window.__LG_INSPECTOR__.openView('part-popup', section, { owner: 'section' });
-        else refuse('Set Show as to A pop-up first.', button.getAttribute('data-part-hint'));
+        else if (window.__studio && window.__studio.openSection) {
+          window.__studio.openSection('Content');
+          var show = document.querySelector('[data-insp-entry="section-settings"] [aria-label="Show as"]');
+          if (show) {
+            var first = show.querySelector('button,input,select');
+            if (first) first.focus();
+            show.scrollIntoView({ block: 'nearest' });
+          }
+        } else refuse('Set Show as to A pop-up first.', button.getAttribute('data-part-hint'));
         return;
       }
       if (!button.hasAttribute('data-part-seed')) {

@@ -7206,7 +7206,8 @@ ${inspector ? "    // First: it reads what waits in the panel, which still belon
     updateHistoryButtons();
     if (typeof renderVehicleHeadlineTip !== 'undefined') { renderVehicleHeadlineTip(); }
     scheduleCanvasRender();
-    selectComponent(selectedQuestionId);
+    selectComponent(selectedQuestionId);${inspector ? `
+    if (!selectedQuestionId && window.__studio.openSection) window.__studio.openSection('Content');` : ""}
     // the mapping came back too: repaint every surface that reads it
     if (typeof renderOffersPanel !== 'undefined') { renderOffersPanel(); }
   }
@@ -9227,7 +9228,8 @@ ${inspector ? `    if (winnerText !== null && strip) {
     ref.list.splice(ref.index, 1);${inspector ? `
     if (!hiding) dissolveIfRemainder(ref.list, nodeRowId(ref.node));` : ""}
     if (selectedQuestionId === qid) { selectedQuestionId = null; }
-    afterModelChange();
+    afterModelChange();${inspector ? `
+    if (!selectedQuestionId && window.__studio.openSection) window.__studio.openSection('Content');` : ""}
     return true;
   }
   function regenerateIds(node) {
@@ -21378,7 +21380,7 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
     for (i = 0; i < values.length; i++) {
       o = document.createElement('option');
       o.value = values[i];
-      o.textContent = values[i];
+      o.textContent = ${inspector ? "sel === activitySel && values[i] === 'quote_funnel' ? 'Quote funnel' : " : ""}values[i];
       sel.appendChild(o);
     }
     sel.value = current;

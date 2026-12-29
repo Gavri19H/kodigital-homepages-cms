@@ -616,22 +616,35 @@ ${savedDestinationScript}
     });
   }
   var p13Rows = Object.create(null);
-  function p13Repaint(describe) { readonly(describe, p13Providers[describe]); }
+  function p13Repaint(describe) {
+    var provider = p13Providers[describe];
+    if (describe.indexOf('p13-addon-') !== 0) return readonly(describe, provider);
+    p13Api.partRows(describe, function (field, record) {
+      var rows = provider(record).rows;
+      if (describe === 'p13-addon-charges') {
+        var kinds = Array.from(new Set(rows.map(function (row) { return row[1] || row[0]; })));
+        rows = kinds.length === 1 ? [['Billing', kinds[0]]] : rows;
+      }
+      p13DrawRows(field, rows);
+    });
+  }
   function p13OfferRows(describe, record, build) {
     var source = record && record.props && record.props.source;
-    if (!source) return { rows: [['Pick the offer first (Offer from).']] };
-    if (source.follow_payment) return { rows: [['From the offer the visitor just paid with.']] };
-    if (!source.offer) return { rows: [['From the offer the traffic split sends each visitor to.']] };
+    if (!source) return { rows: [['Pick an offer first']] };
+    if (source.auction) return { rows: [['Set by the auction']] };
+    if (source.follow_payment) return { rows: [['From the paid offer']] };
+    if (!source.offer) return { rows: [['Pick an offer first']] };
     var key = describe + ':' + source.offer + ':' + JSON.stringify(record.props.products || null);
     if (p13Rows[key]) return p13Rows[key];
+    p13Rows[key] = { rows: [['Loading…']] };
     p13Offer(source.offer).then(function (offer) {
       p13Rows[key] = { rows: build(offer, record) };
       p13Repaint(describe);
     }, function () {
-      p13Rows[key] = { rows: [['The offer could not be loaded.']] };
+      p13Rows[key] = { rows: [['Offer not loaded']] };
       p13Repaint(describe);
     });
-    return { rows: [['Loading the offer…']] };
+    return p13Rows[key];
   }
   // Checkout: Payment methods and If payment fails, one line each. An answer is kept under its offer's id and the rows
   // are always drawn for the offer picked now, so a late answer of another offer never shows.
@@ -745,7 +758,7 @@ ${savedDestinationScript}
         var rows = p13Addons(offer, part).map(function (product) {
           var regular = product.regular_cents, first = product.first_cents;
           var now = first != null ? first : regular;
-          return [product.name || product.key, now !== regular ? p13Money(regular, offer) : '—', p13Money(now, offer) + ' (from the offer)'];
+          return [product.name || product.key, now !== regular ? p13Money(regular, offer) + ' → ' + p13Money(now, offer) : p13Money(now, offer)];
         });
         return rows.length ? rows : [['This offer has no add-on products.']];
       });
@@ -753,7 +766,7 @@ ${savedDestinationScript}
     'p13-addon-charges': function (record) {
       return p13OfferRows('p13-addon-charges', record, function (offer, part) {
         var rows = p13Addons(offer, part).map(function (product) {
-          return [product.name || product.key, product.kind === 'subscription' ? 'Special add-on (subscription)' : 'Feature unlock (one payment)'];
+          return [product.name || product.key, product.kind === 'subscription' ? 'Subscription' : 'One payment'];
         });
         return rows.length ? rows : [['This offer has no add-on products.']];
       });

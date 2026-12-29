@@ -504,7 +504,7 @@ export function studioRecordsScript(): string {
       });
     });
   }
-  function pickFunnel(rows) {
+  function pickFunnel(rows, requested) {
     if (!rows.length) return null;
     if (rows.length === 1) return rows[0];
     var label = document.createElement('label');
@@ -527,7 +527,9 @@ export function studioRecordsScript(): string {
       option.textContent = row.funnel_name || row.public_id;
       select.appendChild(option);
     });
-    if (!themes) select.title = rows[0].funnel_name || rows[0].public_id;
+    var picked = rows.find(function (row) { return row.public_id === requested; }) || rows[0];
+    select.value = picked.public_id;
+    if (!themes) select.title = picked.funnel_name || picked.public_id;
     // Another funnel's records load on a fresh page (the same ?funnel= path a funnel link opens).
     select.addEventListener('change', function () {
       var params = new URLSearchParams(window.location.search);
@@ -538,7 +540,7 @@ export function studioRecordsScript(): string {
     label.appendChild(select);
     if (typeof root.insertBefore === 'function' && root.firstChild) root.insertBefore(label, root.firstChild);
     else root.appendChild(label);
-    return rows[0];
+    return picked;
   }
   function resolveFunnel() {
     var search = window.location && window.location.search;
@@ -546,12 +548,13 @@ export function studioRecordsScript(): string {
     if (!requested.length) return defaultFunnel();
     var fallback = function () { return sectionRef() ? defaultFunnel() : null; };
     if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(fallback());
+    if (sectionRef()) return defaultFunnel(requested[0]);
     return funnelRow(requested[0]).then(function (row) { return row || fallback(); }, function (error) {
       if (error.status === 404 && sectionRef()) return defaultFunnel();
       throw error;
     });
   }
-  function defaultFunnel() {
+  function defaultFunnel(requested) {
     // X3 (ruling 3c): the Themes page edits the funnels that show the selected theme (ui-theme-manager.ts).
     if (!quote && Array.isArray(themeFunnels)) {
       return Promise.all(themeFunnels.map(function (id) {
@@ -567,7 +570,7 @@ export function studioRecordsScript(): string {
       if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows);
       if (!pid) return null;
       return sectionFunnels(pid, rows, quote).then(function (using) {
-        return pickFunnel(using.length ? using : rows || []);
+        return pickFunnel(using.length ? using : rows || [], requested);
       });
     });
   }
