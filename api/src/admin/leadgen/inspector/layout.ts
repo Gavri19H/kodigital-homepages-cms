@@ -794,7 +794,7 @@ ${choiceBarScript}    function shape(group) {
         if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
         group.repeatLabel = repeat ? caption : null;
       });
-      // A row that moved to another fold lost its mark when its old fold let go of it.
+      // A row that moved to another fold lost its mark when its old fold gave it up.
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
         if (group.firstSetting && !group.firstSetting.hasAttribute('data-first-setting')) group.firstSetting.setAttribute('data-first-setting', '');
       });
