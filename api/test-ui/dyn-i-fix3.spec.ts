@@ -53,7 +53,11 @@ test("an ordinary link to a test-marked quote sends test CAPI and Amplitude even
   const fold = flow.locator('details:not([open]):has([data-insp-control$="/treat-every-visit-as-a-test"]) > summary:visible');
   if (await fold.count()) await fold.click();
   await allVisits.getByRole("switch").check();
-  await flow.locator("[data-l12-save]:visible").click();
+  const [saved] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === LG_API + "/dyn/l12/flow"),
+    flow.locator("[data-l12-save]:visible").click(),
+  ]);
+  expect(saved.ok(), `Test all visits returned HTTP ${saved.status()}`).toBe(true);
   await expect(flow.locator("[data-l12-status]:visible")).toHaveText("Saved");
 
   await page.addInitScript(() => {
@@ -95,8 +99,9 @@ test("editing a copied connector key leaves the original key's last four charact
   expect(copied.plan[0]!.cells[0]!.connector_id).toBe(copiedId);
 
   const panel = await openConnectors(page, copy.public_id);
-  await panel.locator("[data-l11-edit]").click();
-  const editor = panel.locator("[data-l11-editor]");
+  const card = panel.locator(`[data-l11-card="${copiedId}"]:visible`);
+  await card.locator("[data-l11-edit]").click();
+  const editor = card.locator("[data-l11-editor]:visible");
   await expect(editor.getByText("•••• 1111", { exact: true })).toBeVisible();
   await editor.getByRole("button", { name: "Replace", exact: true }).click();
   await editor.getByLabel("Amplitude API key").fill("fixture-copy-2222");
@@ -123,7 +128,8 @@ test("reloading with an unsaved connector prompts before leaving the quote", asy
   await panel.locator('[data-l11-choice="web"]').click();
   const editor = panel.locator("[data-l11-editor]");
   await editor.getByLabel("Name", { exact: true }).fill("Unsaved partner");
-  await editor.locator("summary", { hasText: "Request" }).click();
+  const requestFold = editor.locator("details").filter({ has: page.locator("summary", { hasText: /^Request$/ }) });
+  if (await requestFold.getAttribute("open") === null) await requestFold.locator(":scope > summary").click();
   await editor.getByLabel("Address", { exact: true }).fill(MOCK_URL + "/hook/unsaved");
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await expect(panel.locator("[data-l11-status]")).toHaveText("Unsaved changes");

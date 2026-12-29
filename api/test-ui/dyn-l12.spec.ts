@@ -4,7 +4,7 @@ import {
 } from "@playwright/test";
 import { DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";
 import { openPlace } from "../test/helpers/quote-tabs";
-import { createProductOffer, walkLikeOffer } from "./dyn-l8-seed";
+import { attachCheckout, createProductOffer, walkLikeOffer } from "./dyn-l8-seed";
 import { flowPath, putFlow, seedL12Quote, type L12Quote } from "./dyn-l12-seed";
 import { fetchSectionDetail } from "./leadgen-e-seed";
 import { json, LG_API, ready, shellUrl, type Created } from "./leadgen-rework-acceptance-helpers";
@@ -327,20 +327,30 @@ for (const viewport of [{ width: 375, height: 812 }, desktop]) {
     await capture(page, testInfo, "ordinary-visit");
 
     const offer = await createProductOffer(request, walkLikeOffer("paypro"));
+    // Test links lists only offers used by this quote.
+    await attachCheckout(request, ordinary, { offer: offer.id });
     const panel = await openFlow(page, ordinary);
     await panel.locator('[data-insp-screen="scr-test-links"]').click();
     const mark = panel.locator('[data-insp-control$="/mark-as-a-test-visit"]').getByRole("switch");
     const make = panel.locator('[data-insp-action="test-link"]:visible').filter({ hasText: /^Make test link$/ });
     await expect(mark).toBeChecked();
-    const minted = page.waitForResponse(response => response.request().method() === "POST"
-      && new URL(response.url()).pathname === `${LG_API}/dyn/l8/test-link`);
-    await make.click();
-    const response = await minted;
-    expect(response.status()).toBe(200);
-    expect(response.request().postDataJSON()).toEqual({ quote: ordinary.quotePublicId, mark: true });
     const input = panel.locator('[data-insp-control="scr-test-links/content/test-link"] [data-insp-input]');
-    await expect(input).toHaveValue(/[?&]lg_test=[^&#]+/);
-    const url = localVisitorLink(ordinary, await input.inputValue());
+    async function mint(marked: boolean) {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `${LG_API}/dyn/l8/test-link`),
+        make.click(),
+      ]);
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual({
+        quote: ordinary.quotePublicId, mark: marked, ...(!marked && { force: offer.id }),
+      });
+      const result = await response.json() as { url: string };
+      await expect(input).toBeVisible();
+      await expect.poll(async () => (await input.inputValue()) === result.url, { message: "show the newly minted link" }).toBe(true);
+      await expect(input).toHaveValue(marked ? /[?&]lg_test=[^&#]+/ : /[?&]lg_offer=[^&#]+/);
+      return localVisitorLink(ordinary, await input.inputValue());
+    }
+    const url = await mint(true);
     const token = new URL(url).searchParams.get("lg_test");
     expect(Boolean(token), "generated link has a test token in its query").toBe(true);
     const signed = await newVisitorPage(context, viewport, url);
@@ -349,12 +359,12 @@ for (const viewport of [{ width: 375, height: 812 }, desktop]) {
     await expect.poll(() => signed.url().includes("lg_test")).toBe(false);
     await capture(signed, testInfo, "signed-test-visit");
 
-    await panel.locator('[data-insp-control$="/force-a-product-offer"] select:visible').selectOption({ label: offer.name });
+    const force = panel.locator('[data-insp-control$="/force-a-product-offer"] select:visible');
+    await force.selectOption(offer.id);
+    await expect(force.locator("option:checked")).toHaveText(offer.name);
     await mark.uncheck();
     await expect(input).toHaveValue("");
-    await make.click();
-    await expect(input).toHaveValue(/[?&]lg_offer=[^&#]+/);
-    const forcedUrl = localVisitorLink(ordinary, await input.inputValue());
+    const forcedUrl = await mint(false);
     expect(new URL(forcedUrl).searchParams.has("lg_test")).toBe(false);
     const forced = await newVisitorPage(context, viewport, forcedUrl);
     await expectReadyValues(forced, { "ready:test_visit": false });

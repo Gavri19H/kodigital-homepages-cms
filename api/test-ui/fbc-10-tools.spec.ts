@@ -27,7 +27,11 @@ test("C1: a new funnel creates its first shared and funnel-page sections from th
   const sharedSectionId = await shared.getAttribute("data-section-public-id");
 
   await page.locator("[data-funnel-col] [data-add-page]").click();
-  await page.locator("[data-page-card] [data-add-section]").click();
+  // The provisional first page has no section picker until the board reads back its page id.
+  const card = page.locator("[data-page-card]");
+  await expect(card).toHaveAttribute("data-page-public-id", /.+/, { timeout: 20_000 });
+  await card.hover();
+  await card.locator("[data-add-section]").click();
   await expect(items).toHaveText(["+ New section", "New section"]);
   await items.first().click();
   const placed = page.locator("[data-page-card] [data-sec-chip]");

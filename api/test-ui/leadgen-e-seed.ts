@@ -173,7 +173,7 @@ export interface PatternScaffold {
 // "activation.shared_page: needs at least one section" — confirmed live
 // this phase (reproduced + root-caused: this precondition post-dates the
 // pre-rework version of this helper, which never needed it).
-async function seedTrivialSharedPage(
+export async function seedTrivialSharedPage(
   request: APIRequestContext,
   quotePublicId: string,
   opts: { activity: string; vertical: string; uniq: string },
@@ -291,6 +291,23 @@ export async function activateQuoteOnSite(
   siteId: string,
   slug: string,
 ): Promise<void> {
+  // These three fixtures end in a text-only result (offer, account or paywall).
+  // Give that page a real way out before preflight, without changing its id,
+  // timer start, or page order. Leave other callers, including byte pins, alone.
+  if (["dyn-l1", "dyn-l11", "dyn-l12"].includes(slug)) {
+    type ResultPage = { slots: Array<{ candidates: Array<{ section_id: string }> }> };
+    const structure = await json<{ funnels: Array<{ active_variant_pages: ResultPage[] }> }>(
+      await request.get(`${LG_API}/quotes/${quotePublicId}/structure`), `result page (${slug})`,
+    );
+    const id = structure.funnels[0]!.active_variant_pages.at(-1)!.slots[0]!.candidates[0]!.section_id;
+    const { components } = (await fetchSectionDetail(request, id)).content_json;
+    if (components.length && components.every(node => node.type === "TextBlock")) {
+      const finish = { type: "ContinueButton", question_id: "result_continue", props: { label: "Continue" } };
+      await json(await request.patch(`${LG_API}/sections/${id}`, {
+        data: { content_json: { components: [...components, finish] } },
+      }), `add result Continue (${slug})`);
+    }
+  }
   const res = await request.put(`${LG_API}/quotes/${quotePublicId}/activation/${siteId}`, {
     data: { enabled: true, slug },
   });
