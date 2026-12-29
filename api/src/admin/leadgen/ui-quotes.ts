@@ -922,8 +922,8 @@ const NEW_FUNNEL_SCRIPT = String.raw`
   }
   function call(path, method, body, signal) {
     return fetch(path, {
-      method: method, credentials: 'same-origin', signal: signal,
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      method: method, credentials: 'same-origin', signal: signal || AbortSignal.timeout(15000),
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json', ...(method === 'POST' ? { 'Idempotency-Key': lost.key } : {}) },
       body: body && JSON.stringify(body)
     }).then(function (answer) {
       if (answer.status >= 500) throw new Error('no answer');
@@ -938,7 +938,7 @@ const NEW_FUNNEL_SCRIPT = String.raw`
   }
   function create(sent) {
     return newest(sent.activity).then(function (items) {
-      lost = { sent: sent, after: Math.max.apply(null, [0].concat(items.map(function (one) { return one.id; }))) };
+      lost = { key: crypto.randomUUID(), sent: sent, after: Math.max.apply(null, [0].concat(items.map(function (one) { return one.id; }))) };
       return call(api, 'POST', sent).catch(function (error) {
         if (error.refused) lost = null; // For sure not stored: the only answer that forgets it.
         throw error;
@@ -950,10 +950,8 @@ const NEW_FUNNEL_SCRIPT = String.raw`
     if (!lost) return create(sent);
     var before = lost;
     return (before.id ? Promise.resolve(before.id) : newest(before.sent.activity).then(function (items) {
-      var own = items.find(function (one) {
-        return one.id > before.after && one.quote_name === before.sent.quote_name && JSON.stringify(one.verticals_json) === JSON.stringify(before.sent.verticals);
-      });
-      return own && own.public_id;
+      // Replay the same press, even when another author used the same name.
+      return call(api, 'POST', before.sent).then(function (quote) { return quote.public_id; });
     })).then(function (id) {
       if (!id) return create(sent);
       before.id = id;

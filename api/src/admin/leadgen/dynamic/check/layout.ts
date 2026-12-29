@@ -80,8 +80,7 @@ export const orderDiffers: CheckRule = async (model, { db }) => {
     if (!swapped) continue;
     findings.push({ rule: "order_differs", key: `order_differs.${version.public_id}`, level: "warning",
       message: `“${version.funnel_name}”: “${names.get(swapped[0]!)}” comes before “${names.get(swapped[1]!)}” in variant ${base.variant_label}, ` +
-        `but after it in variant ${version.variant_label}. Moving a page changes only the variant you move it in. ` +
-        "If the order is not what you are testing, move the page in the other variant too." });
+        `but after it in variant ${version.variant_label}. Restore the original page order in variant A.` });
   }
   return findings;
 };

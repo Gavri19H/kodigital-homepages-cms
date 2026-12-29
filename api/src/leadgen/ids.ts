@@ -70,9 +70,14 @@ function encodeTime(now: number): string {
 }
 
 // 80 bits of CSPRNG entropy → 16 Crockford chars (5 bits per char).
-function encodeRandom(): string {
-  const bytes = new Uint8Array(10);
-  crypto.getRandomValues(bytes);
+// A repeated create races on the existing unique public_id in the atomic insert.
+export async function quoteIdForPress(key: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+  const time = digest.slice(0, 6).reduce((n, byte) => n * 256 + byte, 0);
+  return PUBLIC_ID_PREFIXES.quote + encodeTime(time) + encodeRandom(digest.slice(6, 16));
+}
+
+function encodeRandom(bytes = crypto.getRandomValues(new Uint8Array(10))): string {
   let out = "";
   let buffer = 0;
   let bitCount = 0;

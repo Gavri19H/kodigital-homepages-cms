@@ -2,6 +2,7 @@ import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import { baseTokenForRole, FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { PLAIN_JSON_SCRIPT } from "../slots";
+import { SAVE_FETCH } from "../../save-fetch";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
 
 // Panel colour choices: the theme's card colour (as before), then the theme colours
@@ -593,7 +594,8 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.setAttribute('role', 'status'); status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
-${v2 ? `    function refused(uncertain) {
+${v2 ? `    ${SAVE_FETCH}
+    function refused(uncertain) {
       status.setAttribute('role', 'alert');
       status.style.color = uncertain ? '#8A5A00' : '#C0392B';
       status.textContent = uncertain ? 'Save not confirmed. Try again.' : 'Not saved. Try again.';
@@ -611,7 +613,7 @@ ${v2 ? `    function refused(uncertain) {
     }
     function writeRules() {
       pendingRules = sent;
-      return fetch(url, {
+      return saveFetch(url, {
         method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
         body: JSON.stringify({ rules: data.rules })
       }).then(function (response) {
@@ -625,7 +627,7 @@ ${v2 ? `    function refused(uncertain) {
       });
     }
     function reconcile(retry) {
-      return fetch(url, { cache: 'no-store' }).then(function (response) {
+      return saveFetch(url, { cache: 'no-store' }).then(function (response) {
         if (!response.ok) throw new Error();
         var version = response.headers.get('ETag');
         return response.json().then(function (stored) {

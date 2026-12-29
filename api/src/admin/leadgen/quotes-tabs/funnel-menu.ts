@@ -220,7 +220,7 @@ export const SETTINGS_SCRIPT = String.raw`
           return fsSend(method, url, body, opened, half, (again || 0) + 1);
         });
       }
-      var error = fsRefusal(res, half);
+      var error = fsRefusal(res, half || opened.partialTracking);
       if (error.unsure) { settled(false); error.message = 'Save not confirmed. Try again.'; }
       throw error;
     }, function () { settled(false); throw new Error('Save not confirmed. Try again.'); });

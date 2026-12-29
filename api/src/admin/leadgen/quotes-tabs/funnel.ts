@@ -2128,7 +2128,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      allStored = false; saveRunning = true; sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
+      allStored = false; saveRunning = true; savePanels(); sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
       if (themeSaves.takePending && Object.keys(pressedTheme).length) themeSaves.takePending(saveTargetFunnelPublicId());
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
       retryLists();
@@ -5239,7 +5239,16 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   loadThemePresetOptions();
   // Board Template chips are on the FIRST tab painted (the builder itself),
   // so this one has no tab-switch analogue to lean on -- eager at boot only.
-  loadTemplateRecordNames();
+  loadTemplateRecordNames();${inspectorHost ? `
+  // Retry the two lists independently until each has painted.
+  function retryNames(delay) {
+    window.setTimeout(function () {
+      if (!chipNames.theme.taken) loadThemePresetOptions();
+      if (!chipNames.template.taken) loadTemplateRecordNames();
+      if (!chipNames.theme.taken || !chipNames.template.taken) retryNames(Math.min(30000, delay * 2));
+    }, delay);
+  }
+  retryNames(750);` : ""}
 
   (function () {
     var selects = root.querySelectorAll('[data-site-select]');
@@ -5710,6 +5719,7 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
               el.disabled = false;
               if (!site.sentOn) { site.sentOff = null; }
               if (site.confirmed) { el.click(); }
+              el.focus();
             });
           };
           // Stored On before that Save: visitors lose it, so this asks too.
@@ -5875,6 +5885,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           if (r.ok && (!seen || ((seen.slug || '') === site.slug && sameSettings(seen.settings_overrides_json, siteOverrides[siteId])))) {
             site.etag = r.headers.get('ETag') || site.etag;
           }
+          if (r.status === 404 && site.sentOn) throw new Error();
           if (r.status < 500) { site.sentOff = null; }
           if (r.status === 412) { siteLine(site, '${CHANGED_ELSEWHERE}'); }` : ""}
           return r.json().then(function (j) { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: j }; }, function () { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: null }; });
@@ -5890,7 +5901,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           publishSites[siteId].toggle.checked = false;
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
           publishSites[siteId].row.setAttribute('data-draft-saved', publishSites[siteId].slug);` : ""}
-          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');${publish && inspectorHost ? "\n          if (site.refused) { return; }" : ""}
+          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');${publish && inspectorHost ? "\n          if (site.refused) { site.elsewhere = false; showDeactivate(site); site.save.focus(); return; }" : ""}
           if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
@@ -6154,10 +6165,22 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   }
   // Every panel with a Save of its own, one row each: its name, whether something in it is unsaved now, whether its Save runs,
   // and a place for that Save. The bar's line, the dot behind the name and the question before leaving read these rows and the page's own flags.
+  root.setAttribute('data-header-save', '');
   function panelRow(name, selector, own, owner, busy) {
     function button() { return document.querySelector(selector); }
     function here() { var at = button(); return !!at && !!(own ? own(at) : at.unsaved && at.unsaved()); }
-    return { name: name, save: null, unsaved: function (drafts) { return !!owner && drafts.indexOf(owner) !== -1 || here(); },
+    return { name: name, save: function (pressed) {
+      var target = button();
+      if (selector === '[data-save-activation]') {
+        ${publish ? `var id = Object.keys(publishSites || {}).find(function (id) {
+          var s = publishSites[id];
+          return s.unsure || s.sentOn || s.toggle.checked !== s.enabled || s.address.value.trim() !== s.slug || siteAnalyticsEdited(s.analytics);
+        });
+        if (!id || pendingPublish || !publishSites[id].row.closest('[data-panel].active')) return;
+        target = publishSites[id].save;` : "return;"}
+      }
+      if (target && !target.disabled && target.ariaBusy !== 'true' && !pressed.has(target)) { pressed.add(target); target.click(); }
+    }, unsaved: function (drafts) { return !!owner && drafts.indexOf(owner) !== -1 || here(); },
       saving: function () { return here() && !!(busy ? busy() : button().disabled || button().ariaBusy === 'true'); } };
   }
   // A place is named as its tab is called.
@@ -6216,6 +6239,12 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
     }, '', function () { return false; })
   ];
+  function savePanels() {
+    var pressed = new Set();
+    openPanels().forEach(function (row) {
+      if (!row.saving()) row.save(pressed);
+    });
+  }
   function openPanels() {
     var inspector = window.__LG_INSPECTOR__, drafts = [];
     try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).reduce(function (list, change) {
@@ -6227,7 +6256,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   function panelsText(rows, after) {
     var saving = rows.filter(function (row) { return row.saving(); }), open = rows.filter(function (row) { return saving.indexOf(row) === -1; });
     var names = open.map(function (row) { return row.name; }).join(', ');
-    return (open.length && (after || open.length > 1) ? ' Unsaved: ' + names + '.' : open.length ? ' Unsaved changes in ' + names + '.' + ' They have a Save of their own.' : '') +
+    return (open.length && (after || open.length > 1) ? ' Unsaved: ' + names + '.' : open.length ? ' Unsaved changes in ' + names + '.' : '') +
       saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
   }
   // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.
@@ -6340,6 +6369,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       }
       panelsSaid = open.length ? { before: before, rows: open, text: text } : null;
       if (id === 'lg-quote-ok' && window.__lgPagesUnsaved && window.__lgPagesUnsaved()) {
+        if (window.__lgNameHeld && window.__lgNameHeld()) { showMsg('lg-quote-error', 'Funnel name still open.'); return; }
         text = before;
         if (!text) return;
       }
@@ -6549,6 +6579,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     // Before the host check: the A/B tab stands inside the settings host and has its own save.
     if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
+    if (closestAttr(el, 'data-funnel-name')) return;
     // Connectors counts what Done took over and what its Save stored; what is typed in its open window is asked for below.
     var box = el.closest && el.closest('[data-panel="dyn-connectors"] :is(dialog,[data-l11-editor])');
     if (box) { if (el.type !== 'password') { boxTyped = box; } return; }
@@ -6737,11 +6768,14 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
       if (renewal && (heldPages || hasPageConflict())) {
         window.__lgBoardOld = true;
         shell.removeAttribute('inert');
-        Array.from(shell.children).forEach(function (child) { child.removeAttribute('inert'); });
         pageNotice();
+        sayHeld('Reload', true);
+        Array.from(shell.querySelectorAll('button,input,select,textarea,[tabindex],[contenteditable],a')).forEach(function (control) {
+          if (!control.closest('[data-pages-retry]')) control.setAttribute('inert', '');
+        });
         return;
       }
-      if (savedPages || window.__lgPagesUnsaved()) {
+      if (!renewal && (savedPages || window.__lgPagesUnsaved())) {
         if (savedPages) drawConfirmed();
         showInlineErr(null, 'Board not refreshed. Check your changes before reloading.');
         return;
@@ -6749,7 +6783,7 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
       if (!renewal && read < boardReads) { return; }
       if (!renewal) { window.location.reload(); return; }
       window.__lgBoardOld = true;
-      if (boardShown()) { sayHeld('Reload', true); }
+      if (boardShown()) { shell.setAttribute('inert', ''); sayHeld('Reload', true); }
     }` : ""}
     var panel = document.querySelector('[data-panel="builder"]');
     var scroller = document.querySelector('[data-board]');
@@ -6786,7 +6820,7 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
     for (obi = 0; obi < oldBodies.length; obi++) {
       colScroll[colKeyOf(oldBodies[obi], obi)] = oldBodies[obi].scrollTop;
     }
-    return ${inspectorHost ? "(savedPages ? saveFetch : fetch)" : "fetch"}(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+    return ${inspectorHost ? "(savedPages || renewal ? saveFetch : fetch)" : "fetch"}(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         ${inspectorHost ? `if (waits()) { return; }
@@ -6796,12 +6830,20 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var fresh = doc.querySelector('[data-panel="builder"]');
         if (!fresh${inspectorHost ? " || (savedPages && !Array.isArray(readBoardBlob(fresh.querySelector('#lg-board-data')).funnels))" : ""}) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
-        ${inspectorHost ? `panel = document.querySelector('[data-panel="builder"]');
-        ` : ""}panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
+        ${inspectorHost ? `var editing = currentRename();
+        panel = document.querySelector('[data-panel="builder"]');
+` : ""}panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
         ${inspectorHost ? "boardDrawn = read;\n        var previous = BOARD.funnels;\n        " : ""}rebindBoardRefs();${inspectorHost ? `
         restoreDrafts(previous);
         if (window.__lgChipNames) { window.__lgChipNames.paint(); }
         restoreNames();
+        var editingCol = editing && placementColumn({ public_id: editing.pub });
+        if (editingCol) {
+          var title = editingCol.querySelector('[data-funnel-name]');
+          beginRename(title, editing.pub);
+          title.textContent = editing.text;
+          window.getSelection().collapse(title, title.childNodes.length);
+        }
         var renewed = window.__lgBoardRenewed;
         if (renewal) { window.__lgBoardRenewal = false; window.__lgBoardRenewed = null; }` : ""}
         // T11: the head-bar publish chip and its reasons live OUTSIDE the
@@ -6885,7 +6927,7 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     again.style.cssText = 'min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;font:inherit;white-space:nowrap';
     again.textContent = 'Reload';
     // What was typed since is asked for first.
-    again.addEventListener('click', function () { if (boardDraft()) { window.__lgRenewBoard(); } else { window.location.reload(); } });
+    again.addEventListener('click', function () { if (boardDraft() || window.__lgPagesUnsaved()) { window.__lgRenewBoard(); } else { window.location.reload(); } });
     line.appendChild(again);
   }
   // True while the renewal has to wait; it asks again by itself, so a save, Cancel or the old value typed back lets it go on.
@@ -7368,6 +7410,9 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
     menuCtx = ctx || {};${inspectorHost ? `
     if (name === 'funnel') {
       var column = anchor.closest('[data-funnel-col]');
+      var columns = board.querySelectorAll('[data-funnel-col]');
+      menuEl.querySelector('[data-menu-action="move-right"]').hidden = column === columns[columns.length - 1];
+      menuEl.querySelector('[data-menu-action="move-left"]').hidden = column === columns[0];
       ['theme', 'template'].forEach(function (kind) {
         var chip = column.querySelector('[data-' + kind + '-picker]');
         var value = menuEl.querySelector('[data-menu-action="' + kind + '"] .lg-menu-name');
@@ -7728,7 +7773,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     ` : ""}btn.disabled = true;
     var checked = pixelChanged${inspectorHost ? " && nextPixel !== opened.pixel" : ""} ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
       return funnelPixelQuestion(connectors, opened.pixel, nextPixel);
-    }).catch(function () { throw new Error(${inspectorHost ? "'Facebook tracking could not be checked. Try again.'" : "'Conversions could not check Facebook tracking. Try again.'"}); }) : Promise.resolve(null);
+    }).catch(function () { throw new Error(${inspectorHost ? "'Pixel not checked. Try again.'" : "'Conversions could not check Facebook tracking. Try again.'"}); }) : Promise.resolve(null);
     checked${inspectorHost ? `.then(function (question) {
       if (!question || opened !== fsettings || dialog !== fsettingsEl || px.value !== draft || fsWaits()) { return true; }
       var answer = window.__studio.messages.confirmStep(question);
@@ -7755,7 +7800,10 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
       var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), Object.assign({ read: readOf(changes) }, changes), opened)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
         if (!res.ok) { throw new Error(firstFieldError(res.body)); }
         Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
-        opened.fields = fields;${inspectorHost ? "\n        if (changes.auction_id !== undefined) { delete opened.missingAuction; }\n        if (res.body.content_version) { opened.saved.content_version = res.body.content_version; }" : ""}
+        opened.fields = fields;${inspectorHost ? `
+        if (changes.auction_id !== undefined) { delete opened.missingAuction; }
+        opened.partialTracking = pixelChanged || botChanged || priorChanged;
+        if (res.body.content_version) { opened.saved.content_version = res.body.content_version; }` : ""}
       }) : Promise.resolve();
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }
@@ -7802,6 +7850,7 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
       if (!unsure && (key === 'Escape' || held && next === held.name)) {
         delete names[pub];
         showName(pub, (funnelByPublic(pub) || f).name);
+        if (!nameHeld() && window.__lgPanelsStale) reloadPage(false, true);
         return;
       }
       if (key === 'Escape' || next === '' || next === original && !(held && key === 'Enter')) {
@@ -7948,7 +7997,7 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
           BOARD.sections.push({ public_id: section.public_id, name: section.section_name, activity: section.activity, vertical: section.vertical });
         }
         ${inspectorHost ? `if (target && failuresAtCreation !== placementFailures) {
-          if (!pageRefusedSince(failuresAtCreation)) showInlineErr(placementColumn(target.model), pageNotSaved);
+          if (!pageRefusedSince(failuresAtCreation)) sectionNotice(target.pub, 'Section created but not added.');
           return;
         }
         ` : ""}addSection(section.public_id);
@@ -9049,7 +9098,7 @@ ${inspectorHost ? "" : "      if (!window.confirm('Delete variant ' + vlabel + '
         }).catch(function () { vsay('The server did not answer. Reload the page to see whether variant ' + vlabel + ' is still here.'); });
       };
 ${inspectorHost ? `      window.__studio.messages.confirmStep({
-        title: 'Delete version ' + vlabel + '?', body: 'Its pages and rules go for good.', confirm: 'Delete', cancel: 'Cancel'
+        title: dv.getAttribute('data-variant-label') ? 'Delete version ' + vlabel + '?' : 'Delete this version?', body: 'Its pages and rules go for good.', confirm: 'Delete', cancel: 'Cancel'
       }).then(function (yes) {
       if (!yes || dv.disabled) { return; }
 ` : ""}      dv.disabled = true;
@@ -9400,7 +9449,11 @@ ${inspectorHost ? "    var siteRow = control.closest('details[data-site-id]');\n
       if (typeof submittedOverrides === 'string') originalOverrides[id] = submittedOverrides;
       else delete originalOverrides[id];
     }
-    site.enabled = saved.enabled;
+    ${inspectorHost ? `if (!site.enabled && saved.enabled) {
+      var branding = site.row.querySelector('[data-branding-site]');
+      if (branding) branding.dispatchEvent(new Event('lg:branding', { bubbles: true }));
+    }
+    ` : ""}site.enabled = saved.enabled;
     site.slug = saved.slug || '';
     site.link.setAttribute('href', saved.preview_url);
     site.link.textContent = saved.preview_url;
@@ -9505,8 +9558,8 @@ ${inspectorHost ? `  function sameSettings(a, b) {
     return switchOff(id, site.etag).then(function (done) {
       var r = done.reply, tag = r.headers.get('ETag');
       // 404: there is no row, so it is off too.
-      if (!r.ok && r.status !== 404) throw new Error();
-      if (done.row) return Object.assign({}, done.row, { enabled: false, etag: tag || done.row.etag });
+      if (!r.ok) throw new Error();
+    if (done.row) return Object.assign({}, done.row, { enabled: false, etag: tag || done.row.etag });
       site.etag = tag || site.etag;
       return null;
     }).then(function (row) {
@@ -9623,8 +9676,8 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
     var analyticsId = site.analytics && site.analytics.value.trim();
     var analyticsChanged = siteAnalyticsEdited(site.analytics) && analyticsId !== siteAnalyticsId(siteOverrides[id]);
     var slug = (payload.slug || '').trim();
-    if (site.enabled === payload.enabled && (site.slug === (payload.slug || '') || site.slug === slug) && !analyticsChanged) return;
-    closePublishReview();
+    ${inspectorHost ? "closePublishReview();\n    " : ""}if (site.enabled === payload.enabled && (site.slug === (payload.slug || '') || site.slug === slug) && !analyticsChanged) return;
+    ${inspectorHost ? "" : "closePublishReview();"}
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
 ${inspectorHost ? `    if (!payload.enabled) {
@@ -9633,7 +9686,7 @@ ${inspectorHost ? `    if (!payload.enabled) {
       askTurnOff(site.name).then(function (yes) {
         if (!yes || publishBusy) return;
         if (site.toggle.checked || site.address.value.trim() !== slug || (site.analytics && site.analytics.value !== typedId)) {
-          showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
+          ${inspectorHost ? "site.row.open = true; siteLine(site, 'The site settings changed. Save again to review them.'); site.save.focus();" : "showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');"}
           return;
         }
         publishWrite(submit);
@@ -9676,7 +9729,7 @@ ${inspectorHost ? "    var question = byId('lg-publish-confirm-title');\n    if 
     var draftId = site.analytics && site.analytics.value;
     pendingPublish = { site: site, confirm: function () {
       if (!site.toggle.checked || site.address.value.trim() !== slug || (site.analytics && site.analytics.value !== draftId)) {
-        showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
+        ${inspectorHost ? "site.row.open = true; siteLine(site, 'The site settings changed. Save again to review them.'); site.save.focus();" : "showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');"}
         return;
       }
       if (!checkAllowsPublish(function () { site.save.click(); }${inspectorHost ? ", true" : ""})) return;
@@ -9721,7 +9774,11 @@ ${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = fals
         return response.json();
       })`}.then(function (body) {
         var live = body.sites.filter(function (site) { return site.enabled; });
-        if (live.length !== liveSites.length || live.some(function (s) { return liveSites.indexOf(publishSites[s.site_id]) < 0; })) {
+        ${inspectorHost ? `live.forEach(function (row) {
+          var site = publishSites[row.site_id];
+          if (site && !site.enabled) { site.elsewhere = true; showDeactivate(site); }
+        });
+        ` : ""}if (live.length !== liveSites.length || live.some(function (s) { return liveSites.indexOf(publishSites[s.site_id]) < 0; })) {
           throw new Error('${inspectorHost ? CHANGED_ELSEWHERE : "The live sites changed. Reload to review them."}');
         }
         return live.reduce(function (previous, saved) {
@@ -9876,7 +9933,11 @@ function boardPlacementScript(): string {
   function hasPageConflict() {
     return (BOARD.funnels || []).some(function (f) { return f.pagesConflict; });
   }
-  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages || hasPageConflict() || Object.keys(names).length > 0; };
+  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages || hasPageConflict() || nameHeld(); };
+  window.__lgNameHeld = nameHeld;
+  function currentRename() {
+    var el = board.querySelector('[data-funnel-name][data-editing="1"]');
+    return el && { pub: el.closest('[data-funnel-col]').getAttribute('data-funnel-public-id'), text: el.textContent }; };
 
   function newSlotId() {
     function visit(slot) { temporarySlot = Math.min(temporarySlot, slot.slot_id); }
@@ -9925,14 +9986,15 @@ function boardPlacementScript(): string {
         !row.closest('.lg-board-guard.lg-hidden,.lg-board-guard[hidden]');
     });
   }
-  function pageRefusal(f, failure) {
+  function pageRefusal(f, failure, message) {
+    f.pageReason = message;
     f.pageRefusal = failure;
     var col = placementColumn(f);
     if (!col) return;
     var old = col.querySelector('[data-pages-refusal]');
     if (old) old.remove();
     if (!failure) return;
-    var row = pageAlert(col, pageNotSaved);
+    var row = pageAlert(col, message || pageNotSaved);
     row.setAttribute('data-pages-refusal', failure);
     return row;
   }
@@ -10058,7 +10120,7 @@ function boardPlacementScript(): string {
       var fresh = funnelByPublic(f.public_id);
       if (!fresh || fresh.active_variant_public_id !== f.active_variant_public_id) return;
       if (f.pageRefusal) {
-        pageRefusal(fresh, f.pageRefusal);
+        pageRefusal(fresh, f.pageRefusal, f.pageReason);
         return;
       }
       f.name = fresh.name;
@@ -10170,9 +10232,14 @@ function boardPlacementScript(): string {
       pageNotice();
       resumeSections();
     }
-    function refused(r, stale) {
+    function refused(r, stale, body) {
       var conflict = r.status === 409 || r.status === 412;
-      var msg = conflict ? pageConflict : pageNotSaved;
+      var fields = body && body.fields || {};
+      var msg = fields.engine ? 'Check the page engine.' :
+        fields.pages ? 'Check the page contents.' :
+        r.status === 404 ? 'This version no longer exists.' :
+        body && (body.code === 'would_empty' || /would empty every page/i.test(body.error)) ? 'This would empty every page. Reload first.' :
+        conflict ? pageConflict : pageNotSaved;
       var finishDialog = f.pendingPages.finishDialog;
       retryFocus = false;
       heldPages = null;
@@ -10196,10 +10263,10 @@ function boardPlacementScript(): string {
         nameLines();
         if (!finishDialog && alertRow.scrollIntoView) alertRow.scrollIntoView({ block: 'nearest' });
       } else if (!finishDialog) {
-        if (conflict) showInlineErr(placementColumn(f), msg);
+        if (conflict && msg === pageConflict) showInlineErr(placementColumn(f), msg);
         else {
           clearInlineErrs();
-          var row = pageRefusal(f, placementFailures);
+          var row = pageRefusal(f, placementFailures, msg);
           if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
         }
       }
@@ -10209,11 +10276,11 @@ function boardPlacementScript(): string {
     }
     saveFetch(request.url, { method: 'PUT', credentials: 'same-origin', headers: headers, body: request.body }).then(function (r) {
       if (r.status >= 400 && r.status < 500) {
-        if (r.status !== 409) return refused(r, r.status === 412);
+        if (r.status === 412) return refused(r, true);
         // Other 409s, including unreadable replies, keep the existing rollback.
         return r.json().then(function (body) {
           refused(r, body && (body.error === 'The pages changed. Reload the board and try again.' ||
-            body.error === 'The pages changed while you were saving. Please try again.'));
+            body.error === 'The pages changed while you were saving. Please try again.'), body);
         }, function () { refused(r, false); });
       }
       if (r.status !== 200) return uncertain();
@@ -10251,7 +10318,7 @@ function boardPlacementScript(): string {
 
   // Names by funnel from the press until stored or taken back: name and tag as opened here, typed, the one sent
   // request that has no sure answer (held), its line. A board drawn again never swaps in the other window's tag.
-  function nameOpen() { return !!board.querySelector('[data-funnel-name][data-editing="1"]'); }
+  function nameOpen() { return !!board && !!board.querySelector('[data-funnel-name][data-editing="1"]'); }
   function nameHeld() { return Object.keys(names).length > 0 || nameOpen(); }
   function showName(pub, text, line) {
     var col = placementColumn({ public_id: pub });
@@ -10320,10 +10387,8 @@ function boardPlacementScript(): string {
       }
       return r.json().catch(function () { return null; }).then(function (body) {
         if (r.status >= 400 && r.status < 500) {
-          delete names[pub];
-          showName(pub, held.name);
-          showInlineErr(null, firstFieldError(body), body);
-          return;
+          held.sent = null;
+          return stays(pageNotSaved);
         }
         if (r.status !== 200 || !body || typeof body.name_tag !== 'string') return uncertain();
         var f = funnelByPublic(pub);

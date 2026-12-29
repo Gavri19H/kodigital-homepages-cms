@@ -106,7 +106,7 @@ async function openEditor(inspect = false) {
   }
   runInNewContext(script, ctx);
   function site(id: string) {
-    const row = document.querySelector('#lg-activation-list [data-site-id="' + id + '"]')!;
+    const row = document.querySelector('details[data-site-id="' + id + '"]')!;
     return { save: row.querySelector("[data-save-activation]")!, toggle: row.querySelector("[data-site-enabled]")!,
       slug: row.querySelector("[data-site-slug]")!, analytics: row.querySelector("[data-site-analytics]")! };
   }
