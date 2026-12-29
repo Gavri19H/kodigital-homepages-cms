@@ -830,20 +830,20 @@ const BACK_ROUND_CHEVRON_SVG =
   '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M11 4L6 9L11 14" ' +
   'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-// With history_fallback only the browser knows whether the first screen keeps Back. This line stands right behind the
-// button and decides before the first paint as the engine does (engine.ts historyFallbackArmed and setBackVisible): the
-// visitor came from a page of this site, or this funnel's saved visit has a screen to go back to. Then it takes itself
+// Only the browser knows whether the page opens with Back. This line stands right behind the button and decides before
+// the first paint as the engine does (engine.ts historyFallbackArmed and setBackVisible): this funnel's saved visit has
+// a screen to go back to, or, with history_fallback, the visitor came from a page of this site. Then it takes itself
 // off the page. STATIC (no interpolation) so nothing here needs escaping.
 const BACK_FIRST_PAINT = "<script>" +
-  '(function(s){var v=false;try{var r=document.referrer;v=r!==""&&new URL(r).origin===location.origin}catch(_){}' +
+  '(function(s){var v=false;try{var r=document.referrer;v=s.parentNode.dataset.historyFallback=="true"&&r!==""&&new URL(r).origin===location.origin}catch(_){}' +
   'try{v=v||Object.values(sessionStorage).some(function(x){return x.includes(\'"funnel_variant_id":"\'+' +
   's.closest("#lg-funnel-root").dataset.funnelVariantId+\'"\')&&/"back_stack":\\[\\d/.test(x)})}catch(_){}' +
   's.previousElementSibling.hidden=!v;s.remove()})(document.currentScript)</script>';
 
 // 11 §11.2 back — one affordance per frame_config.back; the BackButton preset
-// emits the engine's [data-lg-back] hook. The visitor's page opens in the state
-// setBackVisible gives an empty back_stack (hidden on the first Section), so
-// nothing moves when the engine starts; with history_fallback BACK_FIRST_PAINT decides.
+// emits the engine's [data-lg-back] hook. On the visitor's page BACK_FIRST_PAINT
+// opens it in the state setBackVisible will give it, so nothing moves when the
+// engine starts.
 // history_fallback rides as a data attribute for the engine's additive tweak.
 function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens, visitorPage = false): string {
   const { back, background, footer, progress } = frame;
@@ -871,7 +871,7 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens, 
   const round = back.style === "round_icon" && !back.label.trim() && registeredFrameProgressStyle(progress.style);
   let btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
   if (back.style === "round_icon") btn = btn.replace(/<\/button>$/, `${BACK_ROUND_CHEVRON_SVG}</button>`);
-  if (visitorPage) btn = back.history_fallback ? btn + BACK_FIRST_PAINT : btn.replace(" data-lg-back", " data-lg-back hidden");
+  if (visitorPage) btn += BACK_FIRST_PAINT;
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }
