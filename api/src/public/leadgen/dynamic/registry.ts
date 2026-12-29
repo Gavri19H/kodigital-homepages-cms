@@ -353,18 +353,37 @@ function dynFields(node: object): Record<string, unknown> | undefined {
   return "dyn" in node && isRecord(node.dyn) ? node.dyn : undefined;
 }
 
+// Both projections keep tree order, but either can flatten a layout. A rule
+// can keep it only in storage, a markup look only in the drawing. Match the
+// common parts once so their option packs still follow registry order.
+function* packParts(stored: PublicSectionComponent[], drawn?: PublicSectionComponent[]):
+  Generator<[PublicSectionComponent, PublicSectionComponent?]> {
+  const markup = drawn && componentsIn(drawn);
+  let next: PublicSectionComponent | undefined = markup?.next().value;
+  const key = (part: PublicSectionComponent) => part.type + ":" + part.question_id;
+  let storedKeys: Set<string> | undefined;
+  for (const part of componentsIn(stored)) {
+    while (next && (next.type !== part.type || next.question_id !== part.question_id)) {
+      storedKeys ??= new Set(Array.from(componentsIn(stored), key));
+      if (storedKeys.has(key(next))) break;
+      yield [next];
+      next = markup?.next().value;
+    }
+    if (next && next.type === part.type && next.question_id === part.question_id) {
+      yield [part, next];
+      next = markup?.next().value;
+    } else yield [part];
+  }
+  if (next) yield [next];
+  if (markup) for (const part of markup) yield [part];
+}
+
 function* sectionPacks(
   section: PublicSectionConfig,
   themeDyn?: Record<string, unknown> | null,
   markupParts?: PublicSectionComponent[],
 ): Generator<string> {
-  const markup = markupParts && componentsIn(markupParts);
-  let next: PublicSectionComponent | undefined = markup?.next().value;
-  for (const component of componentsIn(section.components)) {
-    // The stored projection can also include rule-only layouts. Consume the drawing
-    // copy only at its matching part, including children of question grids.
-    const view = next?.type === component.type && next.question_id === component.question_id ? next : undefined;
-    if (view) next = markup?.next().value;
+  for (const [component, view] of packParts(section.components, markupParts)) {
     const definition = dynComponents().find(def => def.type === component.type);
     if (definition) yield* definition.packs;
     // A movement saved as a look of the part is played by the same pack as one saved in its motion group.

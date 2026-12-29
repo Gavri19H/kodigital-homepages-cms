@@ -99,17 +99,20 @@ for (const [index,width] of widths.entries()) describe("piece "+(4+index),()=>{
 
   const group={type:"Stack",props:{direction:"horizontal",mobile:"keep",gap:"s"}};
   const anchor=corner("Group",{type:"Stack",props:{}});
-  // Each choice saves, reloads and measures both drawings. Keep every transition,
-  // including Bottom left to Bottom right, in independently reproducible runs.
-  for(const picks of [["Top right","Bottom left"],["Bottom left","Bottom right","Top left","No"]])
+  // Each press saves, reloads and measures two drawings. Give each adjacent
+  // transition its own run so no case has to fit four reloads into one timeout.
+  const corners=["Top right","Bottom left","Bottom right","Top left","No"];
+  for(const picks of corners.slice(1).map((next,i)=>[corners[i]!,next]))
     page(anchor.start,anchor.words,async(p,slug,id,log)=>{
     await open(p,"Style");
     const old=await visit(s,slug,anchor,width);
     for (const name of picks) {
       await settings(p,id,anchor.setting,name);
-      for (const drawing of [await snapCanvas(p,anchor,at(width)),await visit(s,slug,anchor,width)]) {
-        const error=anchor.page(old,drawing,width,name);
-        if (error) record(log,3,name,error,"chosen corner after reload");
+      const canvasView=await snapCanvas(p,anchor,at(width));
+      const visitorView=await visit(s,slug,anchor,width);
+      for (const [where,drawing] of [["canvas",canvasView],["visitor",visitorView]] as const) {
+        const error=old.missing || drawing.missing || anchor.page(old,drawing,width,name);
+        if (error) record(log,3,where+" "+name,error,"chosen corner after reload");
       }
     }
   },undefined,anchor.above)(3,"T425.1-3 P03:ST-154 Overlap corner "+picks.join(" to "));

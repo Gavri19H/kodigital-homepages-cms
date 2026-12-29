@@ -1,5 +1,10 @@
 // Same catalogue, adapter, panel model and drawer used by Check 7. No DOM or browser.
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
+import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { projectSectionComponents } from "../src/public/leadgen/config-dto";
+import { packsFor } from "../src/public/leadgen/dynamic/registry";
+import { markupRecord } from "../src/public/leadgen/look/reader";
+import { partLookRows } from "../src/public/leadgen/look/write-through";
 import { renderStudioInspector } from "../src/admin/leadgen/ui-section-studio";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
@@ -22,6 +27,35 @@ const demand = (action:string, actual:unknown, wanted:string, ok:unknown) => {
 };
 
 describe("piece 3",()=>{
+  it("T425.1-3 P03:ST-154 loads the corner script and still sees the following part",()=>{
+    const text: LeadgenComponentNode = {type:"TextBlock",question_id:"label",props:{role:"body",text:"New"}};
+    const above: LeadgenComponentNode = {type:"Stack",question_id:"above",children:[{...text,question_id:"heading"}],
+      conditional:{when:"age",op:"gte",value:18}};
+    const corners = {tr:"top_right",bl:"bottom_left",br:"bottom_right",tl:"top_left"};
+    for (const [anchor,at] of Object.entries(corners)) {
+      const badge: LeadgenComponentNode = {type:"Stack",question_id:"badge",children:[text],
+        look:{group_box:{"place.anchor":anchor}}};
+      const stored = projectSectionComponents([above,badge],true);
+      const drawn = markupRecord(badge,badge.look,partLookRows(badge));
+      const view = projectSectionComponents([above,drawn]);
+      expect(stored.map(c=>c.question_id)).toEqual(["above","heading","label"]);
+      expect(view.map(c=>c.question_id)).toEqual(["heading","badge","label"]);
+      expect(view[1]?.dyn?.corner).toEqual({at});
+      // A later markup option must still match its own stored part.
+      view[2]!.dyn = {text_motion:{words_appear:"typed_out"}};
+      const config = {sections:[{components:stored}]} as Parameters<typeof packsFor>[0];
+      expect(packsFor(config,undefined,undefined,true).first).not.toContain("l3-place");
+      const packs = packsFor(config,undefined,[view],true).first;
+      expect(packs.filter(p=>p==="l3-place" || p==="l3")).toEqual(["l3-place","l3"]);
+    }
+    // The other containers still publish a corner directly from their props.
+    for (const type of ["Stack","GridContainer","Columns","CardPanel"] as const) {
+      const components = projectSectionComponents([above,{type,question_id:"badge",children:[text],
+        props:{dyn:{corner:{at:"top_right"}}}}]);
+      const config = {sections:[{components}]} as Parameters<typeof packsFor>[0];
+      expect(packsFor(config,undefined,[components],true).first).toContain("l3-place");
+    }
+  });
   it("T425.1-4 P02:OM-13 desktop values across the catalogue",()=>{
     const base=MAP_ROWS.filter(r=>r.kind==="look" && !r.desktop &&
       r.look.some(k=>/^(size\.|place\.(layout|align|gap|columns|above|below|left|right)$|box\.pad_|text\.size$)/.test(k) && !k.includes("@")));
