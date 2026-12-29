@@ -3,6 +3,7 @@
 import type { Page } from "playwright";
 import { EDITOR, type Obj } from "./t02-nothing-lost";
 import { settle } from "./dyn-t247-pieces";
+import { leaving, watched } from "./dyn-t323-asked";
 import { Funnel, Lines, N, PANEL, type Key, type Kit, type Seen } from "./dyn-t323-screens";
 
 export const HIDE = "Hide on this screen";
@@ -17,9 +18,9 @@ export const ADDRESS = {
   public: (f: Funnel, section = f.middle) => `/admin/leadgen/sections/${section}/edit?quote_id=${f.q.id}&funnel=${f.q.funnel}`,
 };
 export async function openAt(f: Funnel, address: string) {
-  f.editor ??= await f.kit.open(f.width, f.width === 390 ? 844 : 900);
+  f.editor ??= watched(await f.kit.open(f.width, f.width === 390 ? 844 : 900));
   const p = f.editor;
-  await p.goto("about:blank"); await p.goto(EDITOR + address); await ready(f);
+  await leaving(p, () => p.goto("about:blank")); await p.goto(EDITOR + address); await ready(f);
 }
 /** The editor has its parts, and its canvas shows the device this trial is about. */
 export async function ready(f: Funnel) {
@@ -72,7 +73,7 @@ export async function otherScreen(f: Funnel, section: string): Promise<string> {
     await f.press(p.getByText("Funnel screens", { exact: true }).filter({ visible: true }).first()); await p.waitForTimeout(700); await layers();
   }
   if (!await link().count()) return `no link to the screen in sight after ${tried.join("; ")}`;
-  await f.press(link()); await p.waitForURL(u => u.pathname.includes(section)); await ready(f); return "";
+  await leaving(p, async () => { await f.press(link()); await p.waitForURL(u => u.pathname.includes(section)); }); await ready(f); return "";
 }
 
 /** What is stored for these funnels, byte for byte: every settings row of their quotes, and the funnel's own frame. */

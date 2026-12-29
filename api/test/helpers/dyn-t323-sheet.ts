@@ -3,6 +3,7 @@
 import type { Locator, Page } from "playwright";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { settle } from "./dyn-t247-pieces";
+import { leaving, questions, watched } from "./dyn-t323-asked";
 import { EDITOR, openKit, VISITOR, type Obj } from "./t02-nothing-lost";
 
 export const WIDTHS = [390, 1280] as const;
@@ -28,7 +29,7 @@ export class Case {
   }
   same(what: string, wanted: unknown, saw: unknown) { this.say(what, wanted, saw, JSON.stringify(wanted) === JSON.stringify(saw)); }
   note(what: string, saw: unknown) { process.stdout.write(`T323 | ${this.name} | PRINTED ${what} ${this.width} | ${typeof saw === "string" ? saw : JSON.stringify(saw)}\n`); }
-  end() { if (this.wrong.length) throw new Error(`${this.wrong.length} wrong:\n${this.wrong.join("\n")}`); }
+  end() { this.wrong.push(...questions()); if (this.wrong.length) throw new Error(`${this.wrong.length} wrong:\n${this.wrong.join("\n")}`); }
 }
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
@@ -103,7 +104,7 @@ export class Sheet {
 
   /* ---------- the editor ---------- */
   async editor(p: Place): Promise<Page> {
-    const page = await this.kit.open(this.width, this.width === 390 ? 844 : 900); this.pages.add(page);
+    const page = watched(await this.kit.open(this.width, this.width === 390 ? 844 : 900)); this.pages.add(page);
     await page.context().route("**/lg/runtime/lgfonts/**", async r => { // the editor's own fonts
       const res = await leadgenPublicRouter.request(new URL(r.request().url()).pathname, undefined, { ...this.kit.env, EDGE_INNER: "1" } as never, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
       await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
@@ -111,7 +112,7 @@ export class Sheet {
     await this.load(page, p); return page;
   }
   async load(page: Page, p: Place) {
-    await page.goto("about:blank"); await page.goto(`${EDITOR}/admin/leadgen/sections/${p.popup}/edit`);
+    await leaving(page, () => page.goto("about:blank")); await page.goto(`${EDITOR}/admin/leadgen/sections/${p.popup}/edit`);
     await vis(page, "[data-outline-row=part]").first().waitFor(); await page.waitForTimeout(1200); await this.settings(page);
   }
   /** Screen settings, tab Look, by the way a person takes. */
@@ -211,7 +212,7 @@ export class Sheet {
 
   /* ---------- the visitor ---------- */
   async visit(p: Place, less = false): Promise<Seen> {
-    this.kit.live(p); const page = await this.kit.open(this.width, this.width === 390 ? 844 : 900), files: string[] = [];
+    this.kit.live(p); const page = watched(await this.kit.open(this.width, this.width === 390 ? 844 : 900)), files: string[] = [];
     page.on("request", r => { if (/lgfonts|\.woff2?/.test(r.url())) files.push(r.url().split("/").pop()!.split("?")[0]!); });
     try {
       if (less) await page.emulateMedia({ reducedMotion: "reduce" });

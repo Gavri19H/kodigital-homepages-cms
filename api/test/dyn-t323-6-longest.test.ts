@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { openKit } from "./helpers/t02-nothing-lost";
+import { questions } from "./helpers/dyn-t323-asked";
 import { panel, toPanel } from "./helpers/dyn-t308-page";
 import { funnel, N, say, Stage, type Kit } from "./helpers/dyn-t323-save";
 import { control, LIB, look, mark, MARKED, NINE, names9, pick, PLANTS, tell } from "./helpers/dyn-t323-look";
@@ -19,7 +20,6 @@ async function longest(s: Stage, screen: string, wrong: string[]) {
     say(`${!ok && old ? "OLD | " : ""}${t}${ok ? "ok" : old ? "OLD" : `WRONG: ${what}`}`); if (!ok && !old) wrong.push(t); };
   const note = (what: string, saw: unknown) => say(`T323 | ${id} | ${what} ${width} | saw ${typeof saw === "string" ? saw : N(saw)} | SEEN`);
   const run = (x: string, at = panel): Promise<any> => p.evaluate(`(() => { const LINE = "Not saved. Try again.", BAR = "[data-no-bar]", FOLDS = true, SKIP = /^(Reset|Remove|Delete|Save|Cancel|Format|Preview|\\{|\\+)/, R = document.querySelector(${N(at)}); if (!R) throw new Error("not on the screen: " + ${N(at)}); ${LIB}\nreturn (${x}); })()`);
-  p.on("dialog", q => { void q.accept().catch(() => {}); });
   // Every option on: 'A pop-up' first, it brings the four rows. Each press waits until the panel rests.
   const no = await pick(s, "Show as", "A pop-up"); line("'A pop-up' chosen", "picked", no || "picked", !no);
   await (screen === "panel-section" ? s.sectionPanel() : s.screen());
@@ -85,7 +85,7 @@ describe.skipIf(!hasSqlite)("T323 the longest state", () => {
         wrong.push(`T323 | T323-longest-${screen} | stopped ${width} | ${String(e).slice(0, 500)}`); say(wrong.at(-1)!);
         if (process.env.D2_PICS) await s?.p.screenshot({ path: `${process.env.D2_PICS}/stopped-longest-${screen}-${width}.png` }).catch(() => {});
       } finally { await s?.p.context().close(); }
-      if (wrong.length) throw new Error(wrong.join("\n"));
+      wrong.push(...questions()); if (wrong.length) throw new Error(wrong.join("\n"));
     }, 220_000);
   });
 });

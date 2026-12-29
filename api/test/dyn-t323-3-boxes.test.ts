@@ -3,6 +3,7 @@
 // RUN (from api): npx vitest run -t "T323.1-10" test/dyn-t323-3-boxes.test.ts
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
 import type { Page } from "playwright";
+import { openOwnSection } from "./helpers/dyn-t323-asked";
 import { Case, NAME, PANEL, ROW, Sheet, vis, WIDTHS, type Time } from "./helpers/dyn-t323-sheet";
 
 const TIMES = ["backdrop_ms", "enter_ms", "exit_ms"] as const, SECTION = "[data-insp-entry=section-settings]";
@@ -42,7 +43,7 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
       c.same(`${where}: ${NAME[key]} holds 5000 uncut`, ["5000", false], [b.value, b.cut]);
     } };
     judge(here, "Screen settings");
-    await s.press(vis(page, "[data-outline-row=section]").first()); await page.waitForTimeout(900);
+    await openOwnSection(page, l => s.press(l), SECTION); await page.waitForTimeout(900);
     const tabs = vis(page, `${SECTION} [role=tab]`), found: Size[] = [];
     for (let i = 0; i < await tabs.count(); i++) { await s.press(tabs.nth(i)); await page.waitForTimeout(400); await page.evaluate(`document.querySelectorAll('${SECTION} details:not([open])').forEach(d => { if (d.checkVisibility()) d.open = true; })`); await page.waitForTimeout(300); found.push(...await sizes(page, SECTION)); }
     judge(found, "Section"); c.end();

@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { openKit, type Obj } from "./helpers/t02-nothing-lost";
+import { watched } from "./helpers/dyn-t323-asked";
 import { FONT, HALF_REFUSED, HALF_UNSURE, HEADER, N, REFUSED, SHOW, SLIDES, SUBTITLE, trial, UNSURE, vis, type Fault, type Kit, type Lines, type SaveStage, type Setting } from "./helpers/dyn-t323-save";
 
 const TOLD = /not saved|not confirmed|another window|changed (in|by|else)|reload|try again/i;
@@ -117,7 +118,7 @@ describe.skipIf(!hasSqlite)("T323 the Save", () => {
         t.is("the page asks", "one question", asked, asked.length === 1);
         if (t.is("stay: the page stands", url, p.url())) { t.is("stay: the choice is kept", at.ours, await s.shown(at)); stay = false; asked.length = 0; await leave(); }
         t.is("leave: asked and gone", "one question, another page", `${N(asked)} ${p.url()}`, asked.length === 1 && p.url() !== url);
-        t.is("nothing stored", at.start, await s.stored(at)); await s.load(); t.is("opened again: the old choice", at.start, await s.shown(at));
+        watched(p); t.is("nothing stored", at.start, await s.stored(at)); await s.load(); t.is("opened again: the old choice", at.start, await s.shown(at));
       });
 
       /** A copy of a part, then a version B with all visitors: the settings stay, on the canvas and for the visitor. */

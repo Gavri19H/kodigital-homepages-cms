@@ -3,6 +3,7 @@
 import type { Locator, Page } from "playwright";
 import { EDITOR, VISITOR, openKit, type Obj } from "./t02-nothing-lost";
 import { settle } from "./dyn-t247-pieces";
+import { leaving, questions, watched } from "./dyn-t323-asked";
 
 export const WIDTHS = [390, 1280] as const;
 export const N = JSON.stringify;
@@ -47,7 +48,7 @@ export class Lines {
     process.stdout.write(s + "\n"); if (!ok) this.bad.push(s); return ok;
   }
   note(what: string, words: string) { process.stdout.write(`T323 | ${this.id} | ${what} ${this.width} | ${words}\n`.slice(0, 900)); }
-  end() { if (this.bad.length) throw new Error(this.bad.join("\n")); }
+  end() { this.bad.push(...questions()); if (this.bad.length) throw new Error(this.bad.join("\n")); }
 }
 
 /** In the page: what stands on the screen that is shown. `doc` = the document's expression. */
@@ -130,9 +131,9 @@ export class Funnel {
   press(l: Locator) { return this.width === 390 ? l.tap() : l.click(); }
   private vis(css: string) { return this.editor!.locator(css).filter({ visible: true }); }
   async open(section = this.middle) {
-    this.editor ??= await this.kit.open(this.width, this.width === 390 ? 844 : 900);
+    this.editor ??= watched(await this.kit.open(this.width, this.width === 390 ? 844 : 900));
     const p = this.editor;
-    await p.goto("about:blank"); await p.goto(`${EDITOR}/admin/leadgen/sections/${section}/edit?funnel=${this.q.funnel}`);
+    await leaving(p, () => p.goto("about:blank")); await p.goto(`${EDITOR}/admin/leadgen/sections/${section}/edit?funnel=${this.q.funnel}`);
     await this.vis("[data-outline-row=part]").first().waitFor(); await p.waitForTimeout(1200);
     // The canvas shows the device this trial is about.
     const size = this.vis(`[data-canvas-switch="${this.width === 390 ? "mobile" : "desktop"}"]`).first();
@@ -259,7 +260,7 @@ export class Funnel {
   }
   /** First, middle, last, Back to the middle, Back to the first where the middle has a Back. */
   async visit(colour?: (p: Page) => Promise<unknown>): Promise<Walk> {
-    const p = await this.kit.open(this.width, this.width === 390 ? 844 : 900), edges: Record<string, string> = {}; let pictures = 0;
+    const p = watched(await this.kit.open(this.width, this.width === 390 ? 844 : 900)), edges: Record<string, string> = {}; let pictures = 0;
     p.on("request", r => { if (r.url().includes(PICTURE)) pictures++; });
     try {
       const [a, b, c] = this.q.sections as [string, string, string];

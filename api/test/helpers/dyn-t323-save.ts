@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { Locator, Page } from "playwright";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { EDITOR, openKit, VISITOR, type Obj } from "./t02-nothing-lost";
+import { leaving, openOwnSection, questions, watched } from "./dyn-t323-asked";
 
 export type Kit = Awaited<ReturnType<typeof openKit>>;
 export const N = JSON.stringify;
@@ -22,7 +23,7 @@ export const funnel = (kit: Kit) => kit.quote(`T323 ${++made}`, ["First screen",
 export class Stage {
   constructor(readonly kit: Kit, readonly p: Page, readonly section: string, readonly width: number) {}
   static async open(kit: Kit, section: string, width: number, before?: (p: Page) => Promise<unknown>) {
-    const p = await kit.open(width, width === 390 ? 844 : 900);
+    const p = watched(await kit.open(width, width === 390 ? 844 : 900));
     await p.context().route("**/lg/runtime/lgfonts/**", async r => { // the editor's own Inter
       const res = await leadgenPublicRouter.request(new URL(r.request().url()).pathname, undefined, { ...kit.env, EDGE_INNER: "1" } as never, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
       await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
@@ -32,7 +33,7 @@ export class Stage {
   }
   press(l: Locator) { return this.width === 390 ? l.tap() : l.click(); }
   async load(query = "") {
-    await this.p.goto("about:blank"); await this.p.goto(`${EDITOR}/admin/leadgen/sections/${this.section}/edit${query}`);
+    await leaving(this.p, () => this.p.goto("about:blank")); await this.p.goto(`${EDITOR}/admin/leadgen/sections/${this.section}/edit${query}`);
     await vis(this.p, "[data-outline-row=part]").first().waitFor(); await this.rest();
   }
   /** Until nothing in the editor or its canvas changes for 700 ms, at most 12 s. */
@@ -58,7 +59,7 @@ export class Stage {
     await this.folds(SCREEN);
   }
   async sectionPanel() {
-    if (!await vis(this.p, SECTION).count()) { await this.press(vis(this.p, "[data-outline-row=section]").first()); await vis(this.p, SECTION).first().waitFor(); await this.rest(); }
+    if (!await vis(this.p, SECTION).count()) { await openOwnSection(this.p, l => this.press(l), SECTION); await this.rest(); }
     await this.folds(SECTION);
   }
   /** Opens every closed fold of the panel by its head (never a menu). */
@@ -99,7 +100,7 @@ export class Lines {
     say(s); if (!ok && !waits) this.bad.push(s); return ok;
   }
   note(what: string, saw: string, mark = "SEEN") { say(`T323 | ${this.id} | ${what} ${this.width} | saw ${saw} | ${mark}`); }
-  end() { if (this.bad.length) throw new Error(this.bad.join("\n")); }
+  end() { this.bad.push(...questions()); if (this.bad.length) throw new Error(this.bad.join("\n")); }
 }
 interface Asked { half: Half | "other"; write: boolean; status: number }
 
@@ -215,7 +216,7 @@ export class SaveStage extends Stage {
   }
   /** The visitor's page, live only for this visit: the first screen, then its button. `sheet`: the pop-up is watched frame by frame from the press on. */
   async visitor(sheet: boolean): Promise<Obj> {
-    this.kit.live(this.quote); const v = await this.kit.open(this.width, this.width === 390 ? 844 : 900), S = ".lg-dyn-popup-host > [data-lg-section]";
+    this.kit.live(this.quote); const v = watched(await this.kit.open(this.width, this.width === 390 ? 844 : 900)), S = ".lg-dyn-popup-host > [data-lg-section]";
     try {
       await v.goto(`${VISITOR}/lg`); const go = vis(v, "button,a").filter({ hasText: sheet ? /^\s*Show offer\s*$/ : /^\s*Continue\s*$/ }).first();
       await go.waitFor({ timeout: 15_000 }); await v.waitForTimeout(1500);

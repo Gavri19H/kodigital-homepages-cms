@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { openKit } from "./helpers/t02-nothing-lost";
+import { questions } from "./helpers/dyn-t323-asked";
 import { frames, js, PAGE, panel, phone, toPanel } from "./helpers/dyn-t308-page";
 import { breakIt, judge as measured, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { funnel, N, say, SCREEN, SECTION, Stage, vis, type Kit } from "./helpers/dyn-t323-save";
@@ -127,7 +128,7 @@ describe.skipIf(!hasSqlite)("T323 the design", () => {
         errors.push(`T323 | Design ${screen} | stopped ${width} | ${String(e).slice(0, 500)}`); say(errors.at(-1)!);
         if (process.env.D2_PICS) await s?.p.screenshot({ path: `${process.env.D2_PICS}/stopped-design-${screen}-${width}.png` }).catch(() => {});
       } finally { await s?.p.context().close(); }
-      if (errors.length) throw new Error(errors.join("\n"));
+      errors.push(...questions()); if (errors.length) throw new Error(errors.join("\n"));
     }, 220_000);
   });
 });
