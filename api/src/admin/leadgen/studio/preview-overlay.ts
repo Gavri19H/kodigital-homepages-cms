@@ -16,8 +16,8 @@ export function quoteThemeName(funnel: Row | undefined, version: Row | undefined
  * The visitor page as one of the overlay's two pages. The page is drawn whole, so its frame grows to the content:
  * viewport heights are fixed to the device first, or the page would grow with its own frame. The policy matches Play's
  * (studio/play.ts playShell): nothing is sent, and no form leaves the page.
- * A page whose buttons open pop-ups (data-preview-opens, studio/play.ts) takes presses: only answering, opening and
- * dismissing pass, and the screen never moves on. Its frame stays as high as the device, where a pop-up opens in sight,
+ * A page with pop-ups or Skip (data-preview-opens, studio/play.ts) takes presses for those actions and answers.
+ * Continue stays put. The frame stays as high as the device, where a pop-up opens in sight,
  * and the page scrolls inside without a scroll bar, which would narrow it.
  */
 export function overlayDocument(html: string, height: number): string {
@@ -27,36 +27,42 @@ export function overlayDocument(html: string, height: number): string {
   var policy = "default-src 'none'; frame-src about:; connect-src 'none'; form-action 'none'; base-uri 'none'; script-src 'unsafe-inline'; " +
     "script-src-attr 'none'; style-src 'unsafe-inline' https: http:; img-src https: http: data: blob:; font-src https: http: data:; " +
     "media-src https: http: data: blob:";
-  var report = "(function(){var last=0;function send(){var h=Math.ceil(document.body.scrollHeight);if(h===last)return;last=h;" +
+  // The root includes the visitor page's margins outside the body.
+  var report = "(function(){var last=0;function send(){var h=document.documentElement.scrollHeight;if(h===last)return;last=h;" +
     "var bg='';[document.documentElement,document.body,document.getElementById('lg-funnel-root')].forEach(function(e){" +
     "var c=e&&getComputedStyle(e).backgroundColor;if(!bg&&c&&!/, 0\\)$/.test(c))bg=c});" +
     "parent.postMessage({type:'lg-overlay-height',height:h,backdrop:bg},'*')}" +
     "new ResizeObserver(send).observe(document.body);addEventListener('load',send,true);send()})();";
-  var presses = "(function(){var d=document,does={},data=d.getElementById('lg-config'),config=JSON.parse(data.textContent);(function walk(v){if(!v||typeof v!=='object')return;" +
+  var presses = "(function(){var d=document,skipping=false,data=d.getElementById('lg-config'),config=JSON.parse(data.textContent);" +
+    "var actions=config.sections.map(function(section){var does=Object.create(null);(function walk(v){if(!v||typeof v!=='object')return;" +
     "var a=v.dyn&&v.dyn.button_action;if(a)[v.question_id,v.dyn_id].forEach(function(id){if(id)does[id]=a.do});if(a)delete a.then_screen;" +
     // Its "Then go to" screen is not in this page: the engine, which starts after this, would say it is unavailable.
-    "Object.keys(v).forEach(function(k){walk(v[k])})})(config.sections);data.textContent=JSON.stringify(config);" +
+    "Object.keys(v).forEach(function(k){walk(v[k])})})(section);return does});data.textContent=JSON.stringify(config);" +
     "function passes(e){var t=e.target;if(!t.closest)return false;var q=t.closest('[data-lg-question],input,select,textarea,label');" +
     // The second press of a quick pair lands on the pop-up that the first one opened.
     "if(e.detail>1&&!q)return false;" +
-    "for(var p=t;p;p=p.parentElement){var a=does[p.getAttribute('data-question-id')]||does[p.getAttribute('data-lg-dyn-id')];" +
+    "var section=t.closest('[data-lg-section]'),does=section&&actions[section.getAttribute('data-lg-index')];" +
+    "for(var p=t;does&&p;p=p.parentElement){var a=does[p.getAttribute('data-question-id')]||does[p.getAttribute('data-lg-dyn-id')];" +
+    // Skip clears the answers and goes to the next visible screen. At the end it calls next() synchronously.
+    "if(a==='skip'){skipping=true;setTimeout(function(){skipping=false},0);return true}" +
     "if(a==='popup_open'||a==='popup_close')return true;if(a&&a!=='continue')return false}" +
     "if(t.closest('a[href],area[href],[data-lg-back]'))return false;if(t.closest('.lg-dyn-popup-host'))return true;" +
     "return !!q&&!t.closest('[data-lg-continue],[data-lg-vgo]')}" +
     "addEventListener('click',function(e){if(passes(e))return;e.preventDefault();e.stopImmediatePropagation()},true);" +
     "addEventListener('keydown',function(e){if(e.key!=='Escape'||d.querySelector('[data-lg-dyn-popup-open]'))return;" +
     "e.preventDefault();parent.postMessage({type:'lg-overlay-escape'},'*')},true);" +
-    "window.__LG_DYN__.register('preview-hold',{beforeNext:function(){return false}})})();";
+    "window.__LG_DYN__.register('preview-hold',{beforeNext:function(){if(!skipping)return false}})})();";
   var opens = /<html[^>]* data-preview-opens/.test(html), script = (opens ? presses : "") + report;
   return html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, px).replace(/ style="[^"]*"/g, px)
-    .replace("<head>", function () { return '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">' + (opens ? "<style>html{scrollbar-width:none}</style>" : ""); })
+    // Bleed a sheet by one source pixel so scaling the iframe cannot expose the page at its bottom edge.
+    .replace("<head>", function () { return '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">' + (opens ? "<style>html{scrollbar-width:none}.lg-dyn-popup-host.lg-dyn-popup--sheet{bottom:-1px}</style>" : ""); })
     .replace(/<\/body>(?![\s\S]*<\/body>)/, function () { return "<script>" + script + "</script></body>"; });
 }
 
 const overlaySizeButton = (key: string, label: string) =>
   `<button type="button" class="studio-chip-fit" data-overlay-show="${key}" aria-pressed="${key === "both"}" title="${label}">${label}</button>`;
 
-export const previewOverlayHtml = `<div class="studio-pv" data-preview-overlay role="dialog" aria-modal="true" aria-label="Preview" tabindex="-1" hidden>
+export const previewOverlayHtml = `<div class="studio-pv" data-preview-overlay role="dialog" aria-modal="true" aria-label="Preview" hidden>
     <div class="studio-pv-bar">
       <b>Preview</b><span class="studio-pv-name" data-overlay-name></span><i class="studio-pv-space"></i>
       <label>Theme <select data-overlay-theme aria-label="Theme"></select></label>
@@ -79,14 +85,14 @@ export const previewOverlayCss = `
     [data-builder-studio] .studio-pv-bar>.studio-pv-name{flex:0 1 auto;opacity:.7;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     [data-builder-studio] .studio-pv-bar>.studio-pv-space{flex:1 0 0}
     [data-builder-studio] .studio-pv-bar label{display:flex;align-items:center;gap:6px;min-width:0;color:#fff;font:600 10.5px/1.45 var(--a-font)}
-    [data-builder-studio] .studio-pv-bar label select:not([multiple]){border:0;border-radius:7px;background-color:#fff;color:#1a1f36;font-size:11.5px;min-height:27px;padding:3px 24px 3px 8px;min-width:0;max-width:300px}
+    [data-builder-studio] .studio-pv-bar label select:not([multiple]){border:1px solid #e1e6ee;border-radius:7px;background-color:#fff;color:#1a1f36;font-size:11.5px;min-height:29px;padding:6px 24px 6px 8px;min-width:0;max-width:300px}
     [data-builder-studio] .studio-pv-seg{display:flex;border:1px solid #e4e8ef;border-radius:7px;overflow:hidden;background:#fff}
     [data-builder-studio] .studio-pv-seg button.studio-chip-fit{min-height:0;padding:5px 10px;border:0;border-radius:0;background:#fff;color:#1a1f36;font:600 10.5px/15px var(--a-font);white-space:nowrap}
     [data-builder-studio] .studio-pv-seg button.studio-chip-fit+button{border-left:1px solid #e4e8ef}
     [data-builder-studio] .studio-pv-seg button.studio-chip-fit[aria-pressed=true]{background:#1b3a5c;color:#fff}
     [data-builder-studio] .studio-pv .studio-pv-bar button:is([aria-pressed=true],.studio-pv-close):focus-visible{outline-color:#fff}
     [data-builder-studio] .studio-pv-replay.studio-chip-fit{min-height:0;padding:5px 12px;border:1px solid #e4e8ef;border-radius:7px;background:#fff;color:#1a1f36;font:600 11.5px/15px var(--a-font);white-space:nowrap}
-    [data-builder-studio] .studio-pv button.studio-pv-close{width:27px;height:27px;padding:0;border:0;border-radius:7px;background:none;color:#fff;font-size:18px;line-height:1}
+    [data-builder-studio] .studio-pv button.studio-pv-close{width:29px;height:29px;padding:0;border:0;border-radius:7px;background:none;color:#fff;font-size:18px;line-height:1}
     [data-builder-studio] .studio-pv-note{--refusal-gap:0px;margin:0 0 10px;padding:5px 8px;border-radius:7px;background:#fff}
     [data-builder-studio] .studio-pv-pages{display:flex;align-items:flex-start;justify-content:center;gap:14px;padding:14px;border-radius:9px;background:#eaf0f6}
     [data-builder-studio] .studio-pv .studio-pv-pages iframe{display:block;max-width:none;border:0;background:#fff;transform-origin:0 0}
@@ -98,12 +104,13 @@ export const previewOverlayCss = `
     [data-builder-studio] .studio-pv-pages[data-show=phone] .studio-pv-desktop,[data-builder-studio] .studio-pv-pages[data-show=desktop] .studio-pv-phone{display:none}
     @media(max-width:700px){
       [data-builder-studio] .studio-pv{inset:6px}
-      [data-builder-studio] .studio-pv-bar{flex-wrap:wrap}
+      [data-builder-studio] .studio-pv-bar{position:relative;flex-wrap:wrap}
+      [data-builder-studio] .studio-pv-bar b{line-height:29px}
       [data-builder-studio] .studio-pv-bar>.studio-pv-space{flex:0 0 100%;height:0;margin-top:-6px}
-      [data-builder-studio] .studio-pv-bar>.studio-pv-name{max-width:calc(100% - 92px)}
+      [data-builder-studio] .studio-pv-bar>.studio-pv-name{max-width:calc(100% - 100px)}
       [data-builder-studio] .studio-pv-bar>label{flex:0 0 100%}
       [data-builder-studio] .studio-pv-bar label select:not([multiple]){flex:1;max-width:none}
-      [data-builder-studio] .studio-pv button.studio-pv-close{position:absolute;top:6px;right:8px}
+      [data-builder-studio] .studio-pv button.studio-pv-close{position:absolute;top:0;right:0}
       [data-builder-studio] .studio-pv-pages{flex-direction:column;align-items:center;padding:10px;gap:12px}
       [data-builder-studio] .studio-pv-pages .studio-pv-phone{flex:none;width:262px}
       [data-builder-studio] .studio-pv-pages .studio-pv-desktop{flex:none;width:100%}
@@ -155,7 +162,7 @@ export const previewOverlayScript = `
         var frame = document.createElement('iframe');
         frame.setAttribute('title', key === 'phone' ? 'Phone page' : 'Desktop page');
         frame.setAttribute('sandbox', 'allow-scripts');
-        // Only a page whose buttons open pop-ups takes presses.
+        // Only a page with pop-ups or Skip takes presses.
         if (!/<html[^>]* data-preview-opens/.test(page.html)) {
           frame.setAttribute('tabindex', '-1');
           frame.setAttribute('inert', '');
@@ -250,7 +257,7 @@ export const previewOverlayScript = `
         var field = document.getElementById('lg-section-name');
         var name = overlay.querySelector('[data-overlay-name]'), turn = ++opening;
         name.title = name.textContent = (field && field.value.trim()) || 'New section';
-        overlay.focus();
+        list.focus();
         overlay.setAttribute('aria-busy', 'true');
         Promise.all([choicesLoaded, read('/themes')]).then(function (loaded) {
           if (overlay.hidden || turn !== opening) return;
@@ -288,7 +295,7 @@ export const previewOverlayScript = `
         window.addEventListener('keydown', function (event) {
           if (overlay.hidden) return;
           if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); closeOverlay(); }
-          else if (!overlay.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); overlay.focus(); }
+          else if (!overlay.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); list.focus(); }
           else {
             event.stopPropagation();
             if (event.key !== 'Tab') return;
@@ -299,7 +306,7 @@ export const previewOverlayScript = `
           }
         }, true);
         // Tab out of a page that takes presses would land in the Studio behind.
-        document.addEventListener('focusin', function (event) { if (!overlay.hidden && !overlay.contains(event.target)) overlay.focus(); });
+        document.addEventListener('focusin', function (event) { if (!overlay.hidden && (event.target === overlay || !overlay.contains(event.target))) list.focus(); });
         window.addEventListener('resize', fitAll);
         window.addEventListener('message', function (event) {
           var data = event.data;
