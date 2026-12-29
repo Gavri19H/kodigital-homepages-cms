@@ -1,9 +1,11 @@
 looks/s0/diag-5
-dyn-t26-already-a-member|
-dyn-t255-2-close|V2
-dyn-look-p05-theme-first|part-cycle
-dyn-t53-2-funnel-page-saves-its-message|
-dyn-t355-4-way-out|F1
-dyn-t355-3-kept|tpl-5
-dyn-t234-4-lost|1280
-dyn-t53-1-section-saves-the-shared-theme|T53.1-3
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
+dyn-t327-2-settings|Picture and Facebook pixel ID in two windows, in the same moment
