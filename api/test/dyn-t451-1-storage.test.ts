@@ -271,7 +271,8 @@ describe("piece 4", () => {
     const path = "/dyn/l1/variables?quote_id=" + q.id;
     const empty = { v: 1, timers: [], samples: {}, calcs: [] };
     const calc = { id: "c1", label: "Pace", tree: { op: "div", args: [{ num: 10 }, { num: 5 }] } };
-    const first = await write(path, { ...empty, calcs: [calc] });
+    const loaded = await t.ask("/api/admin/leadgen" + path, { method: "GET" });
+    const first = await write(path, { ...empty, calcs: [calc] }, { "X-L1-Revision": loaded.headers.get("X-L1-Revision") });
     expect(first.status, await first.text()).toBe(200);
     t.put(q, [post], [planRow("email_given", "JoinNewsletter", [value("speed", "calc:c1")])]);
     const headers = { "X-L1-Removed-Variables": "calc:c1", "X-L1-Revision": first.headers.get("X-L1-Revision")! };

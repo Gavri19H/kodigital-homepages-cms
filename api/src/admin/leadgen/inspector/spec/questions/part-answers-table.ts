@@ -58,8 +58,8 @@ export const part: EntrySpecPart = {
 function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
   return {
     [answers]: {
-      kind: "widget", widget: "answers-table", config: { use: "answers", rows },
-      covers: [answers, ...Object.keys(rows)], owns: ["choices"],
+      kind: "widget", widget: "answers-table", config: { use: "full", rows },
+      covers: [answers, ...Object.keys(rows)], owns: ["choices", "props.other"],
     },
     ...editor("style", ["this-answer-s-own-style/size", "this-answer-s-own-style/colour", "this-answer-s-own-style/text-colour",
       "this-answer-s-own-style/text", "this-answer-s-own-style/text-alignment", "this-answer-s-own-style/picked-look",

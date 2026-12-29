@@ -7338,10 +7338,13 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   // caller owns where the server's message is rendered (the ruled dialog
   // renders it INSIDE itself and stays open); omitted → the pre-existing
   // board-level inline banner, unchanged.
+  var savingSharedSlots = false;
   function saveSharedSlots(putSlots, nearEl, onError) {
-    if (boardSaveBlocked(nearEl)) { return; }
+    if (savingSharedSlots || boardSaveBlocked(nearEl)) { return; }
+    savingSharedSlots = true;
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }${inspectorHost ? ", BOARD.shared_page_tag" : ""}).then(function (res) {
       if (!res.ok) {
+        savingSharedSlots = false;
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
         suppressNextLibClick = false;${inspectorHost ? `
@@ -7355,8 +7358,9 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
         showInlineErr(nearEl, msg, res.body); return;` : `if (onError) { onError(firstFieldError(res.body), res.body); return; }
         showInlineErr(nearEl, firstFieldError(res.body), res.body); return;`}
       }
+      savingSharedSlots = false;
       reloadPage();
-    }${inspectorHost ? ", function () { suppressNextLibClick = false; (onError || function (msg) { showInlineErr(nearEl, msg); })('Save not confirmed. Try again.'); }" : ""});
+    }${inspectorHost ? ", function () { savingSharedSlots = false; suppressNextLibClick = false; (onError || function (msg) { showInlineErr(nearEl, msg); })('Save not confirmed. Try again.'); }" : ""});
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.

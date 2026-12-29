@@ -80,9 +80,15 @@ describe("two editors saving Variables", () => {
     expect(await storedLabel()).toBe("Weight to lose (kg)");
   });
 
-  it("keeps saves without a revision working as before", async () => {
-    expect((await save(withCalc("A"))).status).toBe(200);
-    expect((await save(withCalc("B"))).status).toBe(200);
-    expect(await storedLabel()).toBe("B");
+  // T365.3 line 1: a writer must identify what it loaded, even for the first save.
+  it("refuses a save without a revision and preserves the loaded settings", async () => {
+    const opened = await load();
+    expect((await save(withCalc("A"))).status).toBe(409);
+    expect(await load()).toBe(opened);
+    expect((await save(withCalc("A"), opened)).status).toBe(200);
+    const refused = await save(withCalc("B"));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: stale });
+    expect(await storedLabel()).toBe("A");
   });
 });

@@ -205,9 +205,11 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
       expect(asked,JSON.stringify(asked)).toEqual([]);
     },120_000);
 
-    for (const method of ["PUT","PATCH"]) it("T118.1 row 4 — Design Words canvas-phone "+width+" refused Move "+method,async()=>{
+    // T365.4 line 3. One guarded PATCH, with the part’s location after refusal.
+    it("T118.1 row 4 — Design Words canvas-phone "+width+" refused Move",async()=>{
+      const method = "PATCH";
       const {move}=await pick(name,width), page=editor.page;
-      const path=method==="PUT" ? "**/api/admin/leadgen/funnels/*/frame" : "**/api/admin/leadgen/sections/"+sections[name];
+      const path="**/api/admin/leadgen/sections/"+sections[name];
       const server="PrivateLayoutProblem".padEnd(200,"x");
       let refused=0;
       const intercept: Parameters<typeof page.route>[1]=async route=>{
@@ -220,7 +222,7 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
         const {confirm}=await moveWindow(move);
         expect(refused).toBe(0);
         await confirm.click();
-        const message="Not moved. Try again.";
+        const message="Not moved. It’s still in the section.";
         const line=page.getByText(message,{exact:true}).filter({visible:true}).first();
         await line.waitFor({timeout:4000}).catch(()=>{});
         const measure=async()=>{

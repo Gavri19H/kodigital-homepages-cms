@@ -3946,9 +3946,8 @@ describeDb("P4 fix — B9 §6.4 choiceDisplay-only edits persist (EXECUTED wirin
     probe.sandbox.selectedQuestionId = "q_make";
     probe.run("collectOther()");
     const node = probe.run("findRef('q_make').node") as { props?: { other?: { choices?: Array<Record<string, unknown>> } } };
-    // preserved — the row survives with the value/analytics_id it had, just
-    // no label key (never removed from the array).
-    expect(node.props?.other?.choices).toEqual([{ value: "diesel", analytics_id: "diesel" }]);
+    // T330.1 lines 3–4: keep the row and its missing ID. Never invent one from the value.
+    expect(node.props?.other?.choices).toEqual([{ value: "diesel" }]);
     // VISIBLE in the issues chip — computeIssues() is already sliced via
     // MODEL_FUNCS by studioProbe's own baseline.
     const issues = probe.run("computeIssues()") as Array<{ qid: string; message: string }>;

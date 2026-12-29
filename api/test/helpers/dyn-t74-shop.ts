@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./variables-fixture";
 // Batch T74's set-up: the real worker and the real editor over ONE database in memory, a real Chromium (an ordinary US desktop
 // browser with a mouse, at both widths), the card company's stand-in of T07 and one web address, partner.example, that writes
 // down every request. It sets up and writes down; it judges nothing. Nothing leaves this machine.
@@ -75,7 +76,7 @@ export async function startShop(secure?: SecureShop) {
     return res;
   }
   async function send(method: string, path: string, body?: unknown): Promise<Obj> {
-    const res = await ask(API + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? null : JSON.stringify(body) }), said = await res.text();
+    const res = await ask(API + path, { method, headers: { "content-type": "application/json", ...await fixtureRevision(method, path, () => ask(API + path, { method: "GET" })) }, body: body === undefined ? null : JSON.stringify(body) }), said = await res.text();
     if (!res.ok) throw new Error(`SET-UP ${method} ${path}: ${res.status} ${said.slice(0, 900)}`);
     return res.status === 204 ? {} : JSON.parse(said) as Obj;
   }

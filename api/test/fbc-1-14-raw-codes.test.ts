@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { deletedQuestions, knownRefs, rawCodes, RULES, unknownValues } from "../src/admin/leadgen/dynamic/check/codes";
@@ -17,7 +18,7 @@ let placements: Array<{ section: Id; page: CheckScreen["page"] }>;
 
 async function request<T>(method: string, path: string, body?: unknown, status = 200): Promise<T> {
   const response = await admin.request("/api/admin/leadgen" + path, {
-    method, headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    method, headers: { "content-type": "application/json", ...await fixtureRevision(method, path, () => admin.request("/api/admin/leadgen" + path, {}, bindings)) }, body: JSON.stringify(body),
   }, bindings);
   const data = await response.text();
   expect(response.status, method + " " + path + " " + data.slice(0, 1000)).toBe(status);

@@ -162,8 +162,9 @@ it("clears a labelled sample without losing the original answer id used in saved
   const bindings = placedQuestions([{ ...weight, question_key: "current_weight" }, {
     type: "TextBlock", question_id: "summary", props: { text: "Weight {{v:p}}", dyn: { vars: { spans: pick(weightRef).spans } } },
   }]);
-  const put = (samples: Record<string, number>) => admin.request("/api/admin/leadgen/dyn/l1/variables?quote_id=1", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ v: 1, calcs: [], timers: [], samples }),
+  const url = "/api/admin/leadgen/dyn/l1/variables?quote_id=1";
+  const put = async (samples: Record<string, number>) => admin.request(url, {
+    method: "PUT", headers: { "Content-Type": "application/json", "X-L1-Revision": (await admin.request(url, {}, bindings)).headers.get("X-L1-Revision")! }, body: JSON.stringify({ v: 1, calcs: [], timers: [], samples }),
   }, bindings, ctxCapture().ctx);
   expect((await put({ "answer:current_weight": 92 })).status).toBe(200);
   const response = await put({});

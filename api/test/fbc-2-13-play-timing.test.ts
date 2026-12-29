@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 import { createContext, runInContext, runInNewContext, Script } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
@@ -141,7 +142,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
   });
   afterEach(() => { db.close(); vi.useRealTimers(); });
   async function save<T = Entity>(path: string, body: RecordData, method = "POST"): Promise<T> {
-    const reply = await fetch(api + path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const reply = await fetch(api + path, { method, headers: { "Content-Type": "application/json", ...await fixtureRevision(method, path, () => fetch(api + path, { method: "GET" })) }, body: JSON.stringify(body) });
     const json = await reply.json();
     expect(reply.ok, path + " " + JSON.stringify(json)).toBe(true);
     return json as T;

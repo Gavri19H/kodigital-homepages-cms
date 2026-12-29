@@ -23,6 +23,9 @@ registerInspectorWidget({
   var M05_PRESET_PX = ${JSON.stringify(PRESET_PX)};
   var M05_CUSTOM = ${JSON.stringify(CUSTOM_OPTION)};
   var M05_EDGE = ${JSON.stringify(EDGE_OPTION)};
+  // Height owns size for pruning. These parts keep Width independently on the width leaf
+  // (and the Picture edge flag), so Reset can use the widget's own paths.
+  var M05_PART_WIDTH = /^part-(choice|dropdown|headline|multi-select|number|picture|picture-answers|slider)$/;
   function m05Same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   function m05Custom(width) {
     return width !== null && typeof width === 'object' && typeof width.custom_px === 'number' ? width.custom_px : null;
@@ -49,7 +52,7 @@ registerInspectorWidget({
     var px = m05Custom(view.width);
     if (slot.picturePixels) slot.picturePixels.value = px === null ? '' : String(px);
     view.note.textContent = px !== null
-      ? '≈ ' + px + ' px. Drag the side edge of the part on the canvas to change it.'
+      ? '≈ ' + px + (view.partWidth ? ' px' : ' px. Drag the side edge of the part on the canvas to change it.')
       : shown === null ? 'Saved width kept until you pick one.' : '';
     view.note.hidden = !view.note.textContent;
   }
@@ -136,6 +139,8 @@ registerInspectorWidget({
     mount: function (slot, ctx) {
       var config = ctx.config || {};
       var field = slot.closest('[data-insp-control]');
+      var partWidth = M05_PART_WIDTH.test(ctx.controlId.split('/')[0]);
+      if (field && partWidth) field.canResetOwn = true;
       var caption = field && field.querySelector('.form-label');
       var group = document.createElement('div');
       group.className = 'studio-segmented lg-insp-chips';
@@ -156,7 +161,7 @@ registerInspectorWidget({
       note.hidden = true;
       slot.appendChild(group);
       slot.appendChild(note);
-      slot.r6m05 = { group: group, note: note, path: config.path, edgePath: config.edge || null, controlId: ctx.controlId };
+      slot.r6m05 = { group: group, note: note, path: config.path, edgePath: config.edge || null, controlId: ctx.controlId, partWidth: partWidth };
       slot.setPicturePixels = function (value) {
         var view = slot.r6m05;
         if (m05Same(value, view.width) && !view.edge) return;
@@ -170,7 +175,7 @@ registerInspectorWidget({
         if (!button || button.disabled || !slot.r6m05.loadedOnce) return;
         var view = slot.r6m05;
         var label = button.getAttribute('data-insp-option');
-        if (label === M05_CUSTOM && slot.picturePixels) { slot.picturePixels.focus(); return; }
+        if (label === M05_CUSTOM && slot.picturePixels && m05Shown(view) === M05_CUSTOM) { slot.picturePixels.focus(); return; }
         if (label === m05Shown(view) && !(view.edgePath && label === 'Full' && view.width === undefined)) return;
         if (label === M05_EDGE) {
           view.edge = true;
@@ -191,11 +196,15 @@ registerInspectorWidget({
       var width = readPath(record, view.path);
       view.qid = record && record.question_id;
       view.width = view.loaded = width === undefined ? undefined : cloneRecord(width);
-      view.nodeSeen = width === undefined ? undefined : cloneRecord(width);
+      // Reset redraws from a draft before Studio collects it. Its change event still
+      // sees the old canvas node, which must not be mistaken for another drag.
+      var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
+      var node = view.partWidth && studio && typeof studio.selected === 'function' && studio.selected();
+      var seen = node && node.question_id === view.qid ? readPath(node, view.path) : width;
+      view.nodeSeen = seen === undefined ? undefined : cloneRecord(seen);
       view.edge = view.loadedEdge = view.edgePath ? readPath(record, view.edgePath) : undefined;
       view.loadedOnce = true;
       m05Draw(slot);
-      var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
       if (!view.follows && studio && typeof studio.on === 'function') {
         view.follows = true;
         studio.on('change', function () { m05FollowCanvas(slot); });

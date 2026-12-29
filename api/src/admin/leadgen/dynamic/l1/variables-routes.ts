@@ -304,7 +304,7 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const db = c.env.DB;
   const row = await storedRow(db, id);
   const loaded = c.req.header(VARIABLES_REVISION_HEADER);
-  if (loaded !== undefined && loaded !== await variablesRevision(row?.json)) {
+  if (loaded !== await variablesRevision(row?.json)) {
     return c.json({ error: STALE_SAVE_MESSAGE }, 409);
   }
   const { parseJsonColumn } = await import("../../offers-handlers");

@@ -18,6 +18,9 @@ registerInspectorWidget({
     collect: answers.collect,
     uses: {
       answers,
+      // Both lists already collect on their own events. Reading the live part avoids
+      // collecting a hidden Other list when only a main answer changed.
+      full: { roots: [...answers.roots, "[data-other-editor-block]"], populate: "populateFullAnswers", collect: "", direct: true },
       // Dropdown row inputs already commit via Studio. Fill appends to that same model
       // without asking text inputs to serialize the previously saved answers again.
       range: { roots: answers.roots, populate: "populateRangeAnswers", fill: ["record", "slot"], collect: "", direct: true },
@@ -150,8 +153,7 @@ export const answerRowLocksScript = `
         var stored = row.inspectorProtectedChoice;
         savedRows.set(choice, !!stored);
         if (!stored) return;
-        // In particular, collectOther normally fills a missing analytics ID
-        // from the value. A locked cell must preserve absence and JSON types.
+        // A locked cell must preserve absence and JSON types.
         protectedFields.forEach(function (field) {
           var input = row.querySelector('[data-' + kind + '-field="' + field + '"]');
           var original = stored[field] == null ? '' : String(stored[field]);
@@ -173,6 +175,13 @@ const drawn = Object.fromEntries(rangeGroup.items!.map(control => [control.label
 // A row without a checkbox (a Studio redraw) keeps its saved membership; an unchanged
 // set leaves props.dyn.only_this exactly as stored.
 const onlyThisAnswersScript = `
+function populateFullAnswers(record) {
+  renderChoiceEditor(record);
+  populateOtherEditor(record);
+  var other = record.props && record.props.other;
+  var block = document.querySelector('[data-other-editor-block]');
+  if (block && !(other && other.enabled)) block.hidden = true;
+}
 function paintOnlyThis(record, slot) {
   var saved = record && record.props && record.props.dyn && record.props.dyn.only_this;
   var values = saved && Array.isArray(saved.values) ? saved.values.map(String) : [];

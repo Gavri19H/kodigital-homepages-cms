@@ -1409,6 +1409,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         .filter(function (path, at, all) { return path && all.indexOf(path) === at; });
     }
     if (binding.kind !== 'widget' || !binding.owns || !binding.owns.length) return [];
+    // A widget may reset its own leaves independently of a sibling that maintains their parent.
+    if (fields[id].canResetOwn) return binding.owns.slice();
     var shared = Object.keys(session.bindings).some(function (control) {
       var other = session.bindings[control];
       return other !== binding && (other.kind === 'scalar' && other.path ? [other.path] : other.owns || []).some(function (path) {

@@ -223,6 +223,46 @@ export async function getFunnelFrameHandler(c: AdminContext): Promise<Response> 
   return frameReply(c, funnel.frame_config_json, { ...projection, ...snapshot }, funnel.theme_json);
 }
 
+async function prepareFrameConfig(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>, cleared: string[]) {
+  let themeJson: string | undefined;
+  try {
+    themeJson = await frameLooksThrough(c, funnel, raw, cleared);
+  } catch (error) {
+    // An invalid item can stop look planning before the normal frame check.
+    const validation = validateFrameConfig(frameForValidation(raw, funnel.theme_json));
+    if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+    throw error;
+  }
+  const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
+
+  // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
+  // persisted; warnings (§4.4 manual logo, …) persist WITH the save.
+  const validation = validateFrameConfig(view);
+  if (validation.config === null) {
+    return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+  }
+
+  return { themeJson, view, validation };
+}
+
+// The section PATCH commits both rows. Use the frame editor's validation and
+// look mapping, but leave engine checks and all writes to that single batch.
+export async function prepareFrameMove(c: AdminContext, move: unknown) {
+  if (!isRecord(move) || typeof move.funnel_id !== "string" || !isRecord(move.frame_config_json)) {
+    return c.json({ error: "Invalid page frame" }, 400);
+  }
+  const before = await resolveFunnelRow(c.env.DB, move.funnel_id);
+  if (!before || move.frame_version !== frameVersion(before.frame_config_json, before.theme_json)) return staleEdit(c);
+  const checked = await prepareFrameConfig(c, before, move.frame_config_json, []);
+  if (checked instanceof Response) return checked;
+  const next = rowAfterSave(before, { frame_config_json: JSON.stringify(move.frame_config_json), theme_json: checked.themeJson });
+  if (checked.themeJson !== undefined) {
+    const problems = carriedThemeProblems(parsedJsonRecord(checked.themeJson));
+    if (problems.length) return c.json({ error: "Validation failed", problems }, 400);
+  }
+  return { before, next };
+}
+
 export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> {
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
@@ -275,24 +315,9 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   }
 
   const cleared = Array.isArray(body.cleared) ? body.cleared.filter(path => typeof path === "string") : [];
-  let themeJson: string | undefined;
-  try {
-    themeJson = await frameLooksThrough(c, funnel, raw, cleared);
-  } catch (error) {
-    // An invalid item can stop look planning before the normal frame check.
-    const validation = validateFrameConfig(frameForValidation(raw, funnel.theme_json));
-    if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
-    throw error;
-  }
-  const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
-
-  // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
-  // persisted; warnings (§4.4 manual logo, …) persist WITH the save.
-  const validation = validateFrameConfig(view);
-  if (validation.config === null) {
-    return c.json({ error: "Validation failed", problems: validation.problems }, 400);
-  }
-
+  const checked = await prepareFrameConfig(c, funnel, raw, cleared);
+  if (checked instanceof Response) return checked;
+  const { themeJson, view, validation } = checked;
   const savedDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
 
   // DEV-57: Quote Builder re-PUTs the frame on every Save. A byte-identical save

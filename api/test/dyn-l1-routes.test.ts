@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerL1AdminRoutes } from "../src/admin/leadgen/dynamic/l1/variables-routes";
 import admin from "../src/admin/router";
@@ -78,10 +79,11 @@ describe("L1 Variables admin routes", () => {
       .bind(quoteId, "variables").first<{ json: string; updated_at: string }>();
   }
 
-  function request(method: "GET" | "PUT" | "POST", body?: unknown, id: string | number = publicId) {
+  async function request(method: "GET" | "PUT" | "POST", body?: unknown, id: string | number = publicId) {
     const path = method === "POST" ? endpoint + "/example" : endpoint;
-    return admin.request(path + "?quote_id=" + encodeURIComponent(id), {
-      method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    const url = path + "?quote_id=" + encodeURIComponent(id);
+    return admin.request(url, {
+      method, headers: { "content-type": "application/json", ...await fixtureRevision(method, url, () => admin.request(url, {}, bindings, ctx)) }, body: body === undefined ? undefined : JSON.stringify(body),
     }, bindings, ctx);
   }
 
@@ -159,8 +161,9 @@ describe("L1 Variables admin routes", () => {
   it("accepts exactly 256 KiB and rejects one extra UTF-8 byte without a Content-Length header", async () => {
     const json = JSON.stringify({ ...empty, samples: { "answer:name": "é" } });
     const exact = json + " ".repeat(256 * 1024 - new TextEncoder().encode(json).byteLength);
+    const revision = (await request("GET")).headers.get("X-L1-Revision")!;
     const put = (body: string) => admin.request(endpoint + "?quote_id=" + publicId, {
-      method: "PUT", headers: { "content-type": "application/json" }, body,
+      method: "PUT", headers: { "content-type": "application/json", "X-L1-Revision": revision }, body,
     }, bindings, ctx);
     expect((await put(exact + " ")).status).toBe(413);
     expect(await stored()).toBeNull();

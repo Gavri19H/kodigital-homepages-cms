@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { checkQuoteProblems, loadCheckModel, runCheck } from "../src/admin/leadgen/dynamic/check";
@@ -19,7 +20,7 @@ let variant: Id;
 
 async function request<T = Id>(method: string, path: string, body: unknown, status = 200): Promise<T> {
   const response = await admin.request("/api/admin" + path, {
-    method, headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    method, headers: { "content-type": "application/json", ...await fixtureRevision(method, path, () => admin.request("/api/admin" + path, {}, env)) }, body: JSON.stringify(body),
   }, env);
   const data = await response.text();
   expect(response.status, method + " " + path + " " + data.slice(0, 1200)).toBe(status);

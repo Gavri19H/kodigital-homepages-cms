@@ -129,6 +129,8 @@ it("registers one legacy widget for the answer rows and the Other list", () => {
       kind: "legacy-dom", selector: listSelector, populate: "renderChoiceEditor", collect: "collectChoices",
       uses: {
         answers: { roots: [listSelector, "#lg-choice-add"], populate: "renderChoiceEditor", collect: "collectChoices" },
+        // T330.1 line 3: the same Other rows and missing-ID lines in the Full answers table.
+        full: { roots: [listSelector, "#lg-choice-add", otherSelector], populate: "populateFullAnswers", collect: "", direct: true },
         // contract part-dropdown#N1, L3-16
         range: { roots: [listSelector, "#lg-choice-add"], populate: "populateRangeAnswers", fill: ["record", "slot"], collect: "", direct: true },
         other: { roots: [otherSelector], populate: "populateOtherEditor", collect: "collectOther" },

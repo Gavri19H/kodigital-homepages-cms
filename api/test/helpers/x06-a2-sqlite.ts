@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./variables-fixture";
 // X06 (A2, admin screens): a real in-memory SQLite (node:sqlite) built from
 // EVERY migration in api/migrations, wrapped as a D1Database, plus a tiny
 // request helper over the real admin router. Same set-up as
@@ -123,7 +124,7 @@ export async function call(
     path,
     {
       method,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...await fixtureRevision(method, path, () => admin.request(path, {}, env(sdb))) },
       body: body === undefined ? undefined : JSON.stringify(body),
     },
     env(sdb),

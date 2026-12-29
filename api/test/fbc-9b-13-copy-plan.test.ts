@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UNREADABLE_AREA } from "../src/admin/leadgen/dynamic/l11/routes";
 import admin from "../src/admin/router";
@@ -36,9 +37,9 @@ const pick = (ref: string) => ({ template: "{{v:q}}", spans: { q: { var: ref } }
 let sql: SqliteDb, env: Env, ctx: ExecutionContext;
 let source: Quote, target: Quote, copyPath: string;
 
-function call(method: string, path: string, body?: unknown) {
+async function call(method: string, path: string, body?: unknown) {
   return admin.request("/api/admin/leadgen" + path, {
-    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method, headers: { "Content-Type": "application/json", ...await fixtureRevision(method, path, () => admin.request("/api/admin/leadgen" + path, {}, env)) }, body: JSON.stringify(body),
   }, env, ctx);
 }
 async function request<T = unknown>(method: string, path: string, body?: unknown, status = 200): Promise<T> {

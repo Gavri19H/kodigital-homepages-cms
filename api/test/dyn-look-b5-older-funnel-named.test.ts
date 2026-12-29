@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 // B5 (S0, 23 Dec; "REQUESTS" line 2689 (e)): a save is refused when it would move a funnel to the other engine, also when only
 // a NEIGHBOUR is old. The refusal's own text says which funnel, where its button is and, for a section other funnels
 // use too, that a copy works; every screen shows that text. Real admin router, in-memory database, made-up names.
@@ -19,7 +20,7 @@ describe.skipIf(!hasSqlite)("a refused engine switch names the funnel that is in
   beforeEach(() => { ensureDynamicRegistered(); db = createDb(); });
   afterEach(() => db.close());
   const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; json: Obj }> => {
-    const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "Content-Type": "application/json" },
+    const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "Content-Type": "application/json", ...await fixtureRevision(method, path, () => admin.request("/api/admin/leadgen" + path, {}, env(db))) },
       ...(body !== undefined && { body: JSON.stringify(body) }) }, env(db));
     return { status: res.status, json: await res.json() as Obj };
   };

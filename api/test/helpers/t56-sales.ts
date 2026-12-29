@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./variables-fixture";
 import { planChoice } from "./event-plan-choice";
 // All traffic ends in process. Chromium uses the admin and public routers over
 // the same migrated database. Only the payment and ad platforms are stand-ins.
@@ -130,7 +131,7 @@ function store(browser: Browser) {
   async function api(method: string, path: string, data?: Row): Promise<Row> {
     const { ctx, jobs } = execution();
     const res = await admin.request("/api/admin/leadgen" + path, { method,
-      headers: { "content-type": "application/json" }, body: JSON.stringify(data) }, bindings, ctx);
+      headers: { "content-type": "application/json", ...await fixtureRevision(method, path, () => admin.request("/api/admin/leadgen" + path, {}, bindings)) }, body: JSON.stringify(data) }, bindings, ctx);
     await Promise.all(jobs);
     const body = await res.text();
     if (!res.ok) throw Error(path + " " + res.status + " " + body.slice(0, 400));

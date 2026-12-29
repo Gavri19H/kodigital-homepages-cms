@@ -399,10 +399,9 @@ function nativeOwnersScript(page: NativePage): string {
     function splitStatus(ctx, next) {
       return window.__studio.messages.confirmStep({ title: next === 'archived' ? 'Archive this auction?' : 'Reactivate this auction?', body: '', confirm: next === 'archived' ? 'Archive' : 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
-        return request(api + '/auctions/' + encodeURIComponent(ids.auction), 'PATCH', { status: next }).then(function () {
-          status(ctx.controlId, next === 'archived' ? 'Archived.' : 'Reactivated.');
-          window.location.reload();
-        }, function (error) { status(ctx.controlId, error.message); });
+        return window.lgAuctionStatus(ids.auction, next, null, function (message) {
+          status(ctx.controlId, message);
+        });
       });
     }
     inspector.action('lg-a-offer-search-btn', function () { press('#lg-a-offer-search-btn'); });

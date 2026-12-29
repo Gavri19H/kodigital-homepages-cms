@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./variables-fixture";
 // T02 kit: the real admin router and the real visitor router over one in-memory database, both opened in one Chromium
 // the way a person opens them. Nothing leaves this machine: every request that is not the editor's or the visitor
 // page's is answered here or cut off, and what the server sends to a partner is caught and kept.
@@ -51,7 +52,7 @@ export async function openKit({ seedOffers = true, usVisitor = false, hasTouch =
     return res;
   }
   async function send(method: string, path: string, body?: unknown, headers: Obj = {}): Promise<Obj> {
-    const res = await ask(API + path, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? null : JSON.stringify(body) });
+    const res = await ask(API + path, { method, headers: { "content-type": "application/json", ...await fixtureRevision(method, path, () => ask(API + path, { method: "GET" })), ...headers }, body: body === undefined ? null : JSON.stringify(body) });
     const text = await res.text();
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 400)}`);
     return JSON.parse(text) as Obj;

@@ -192,6 +192,7 @@ import type {
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { withPreviewProgress } from "./dynamic/l6/preview-progress";
+import { lostRace, unchanged } from "./auction-tags";
 import { guardRecord, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import { SITE_LINK_IS_HISTORY } from "../../leadgen/site-link";
@@ -6184,9 +6185,15 @@ export async function duplicateRuleHandler(c: AdminContext): Promise<Response> {
   if (src === null) return c.json({ error: "Not Found" }, 404);
 
   const key = c.req.header("Idempotency-Key");
+  const record = storedVariantRule(src);
+  const guarded = await guardRecord(c, record.stored);
+  if (guarded instanceof Response) return guarded;
   const newPublicId = key && isPublicId("funnel_rule", key) ? key : mintPublicId("funnel_rule");
   const newName = src.rule_name !== null && src.rule_name !== "" ? `${src.rule_name} (copy)` : src.rule_name;
   const replay = await insertVariantRuleOnce(c, variant.id, newPublicId, [
+    ...(guarded ? [unchanged(c.env.DB,
+      `EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE id = ? AND variant_id = ?${record.predicate})`,
+      [src.id, variant.id, ...record.stored])] : []),
     insertRuleStatement(c.env.DB, "?", variant.id, {
       publicId: newPublicId,
       ruleType: src.rule_type,
@@ -6209,7 +6216,10 @@ export async function duplicateRuleHandler(c: AdminContext): Promise<Response> {
       redirectDisplay: src.redirect_display ?? null,
     }),
     bumpVariantContentVersionStatement(c.env.DB, variant.id),
-  ]);
+  ]).catch(error => {
+    if (guarded && lostRace(error)) return staleRecord(c);
+    throw error;
+  });
   if (replay) return replay;
   await leadgenPublicChange(c.env, executionContext(c), { variantIds: [variant.id], reason: "leadgen.variant-rule.duplicate" });
 

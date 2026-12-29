@@ -739,7 +739,17 @@ export const patchAuctionHandler = withTag(async (c, held) => {
   if (Object.keys(body).length === 0) return c.json(auctionRowToApi(row));
 
   const shown = held && await settingsTag(auctionRowToApi(row));
-  if (held && shown) held.is(takeSettings(held.tag, shown, body));
+  // Archive and Reactivate confirm the auction shown, including its name.
+  // Ordinary setting edits still compare only the fields they send.
+  const statusAction = body["status"] !== undefined && Object.keys(body).length === 1;
+  if (held && shown) {
+    held.is(statusAction ? shown : takeSettings(held.tag, shown, body));
+    // A truncated reply can leave the new tag here already. A retry needs no second update.
+    if (statusAction && row.status === body["status"]) {
+      c.header("ETag", takeSettings(held.tag, shown, body));
+      return c.json(auctionRowToApi(row));
+    }
+  }
 
   const errors: FieldErrors = {};
 

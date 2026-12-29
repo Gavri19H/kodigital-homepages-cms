@@ -238,11 +238,11 @@ describe("§6.5 authored Other editor", () => {
     expect(INSPECTOR).not.toContain("Searchable Other panel");
     expect(INSPECTOR).not.toContain('data-choice-main');
   });
-  it("collectOther writes props.other = {enabled, label?, choices} (schema shape) and each other value defaults analytics_id to its value", () => {
+  it("collectOther writes props.other = {enabled, label?, choices} (schema shape) without inventing missing IDs (T330.1 lines 3–4)", () => {
     const src = sliceIslandFunction("collectOther");
     expect(src).toContain("props.other = otherOut");
     expect(src).toContain("otherOut.choices = choices");
-    expect(src).toContain("choice.analytics_id = choice.value");
+    expect(src).not.toContain("choice.analytics_id = choice.value");
   });
 });
 

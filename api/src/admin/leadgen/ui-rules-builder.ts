@@ -4858,14 +4858,14 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
     (!before ? sendCopy(rule, variant) : readFirst().then(function (items) {
       if (!items || variant !== currentVariantPub || mark.visit !== pressed) { return; }
       delete copied[pub];
-      if (!took(before, items)) { return sendCopy(ruleIn(items, pub) || rule, variant, before.key); }
+      if (!took(before, items)) { return sendCopy(before.original, variant, before.key); }
     })).then(function () { if (copying[pub] === mark) { delete copying[pub]; } });
   }
   function sendCopy(rule, variant, key) {
-    var want = { pub: rule.public_id, key: key || newRuleId() }, status = 0, mark = copying[want.pub];
+    var want = { pub: rule.public_id, original: rule, key: key || newRuleId() }, status = 0, mark = copying[want.pub];
     mark.visit = null;
     if (!lateLine) { showTopError(''); }
-    return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST', headers: { 'Idempotency-Key': want.key } })
+    return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST', headers: { 'Idempotency-Key': want.key, 'If-Match': rule.etag } })
       .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
       .then(function (body) {
         mark.visit = pressed;

@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./variables-fixture";
 // R-h (S2-D1) kit: the writer search of state/S2/fix1d-greps.md item 2, rebuilt at test time. Each write line is keyed by
 // its file and the nearest named function around it (a function, method or const holding a function), never its line.
 import { readFileSync, readdirSync } from "node:fs";
@@ -92,7 +93,7 @@ export function world(): World {
   const call: World["call"] = async (method, path, data, headers = {}) => {
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
-    const response = await admin.request("/api/admin/leadgen" + path, { method, headers: { "Content-Type": "application/json", ...headers },
+    const response = await admin.request("/api/admin/leadgen" + path, { method, headers: { "Content-Type": "application/json", ...await fixtureRevision(method, path, () => admin.request("/api/admin/leadgen" + path, {}, environment)), ...headers },
       body: data === undefined ? undefined : JSON.stringify(data) }, environment, ctx);
     await Promise.all(promises);
     const text = await response.text();

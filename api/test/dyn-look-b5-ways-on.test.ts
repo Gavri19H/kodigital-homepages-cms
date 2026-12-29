@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 // B5 · what the operators of cards 001 and 002 ran into by hand (crews/B3-CARDS.csv; S0, 23 Dec): the editor stopped them and
 // didn't say how to go on. In the real editor in Chromium over a fresh in-memory database; every request is answered here.
 //   Move     a save refused because of the engine says where the button is, "Fix" goes to that button in a new tab, so nothing
@@ -21,7 +22,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   const asked: string[] = [];
   let ask: (path: string, init: RequestInit) => Promise<Response>;
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
-    const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json", ...await fixtureRevision(method, path, () => ask("/api/admin/leadgen" + path, { method: "GET" })) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 300)}`);
     return JSON.parse(text) as Obj;

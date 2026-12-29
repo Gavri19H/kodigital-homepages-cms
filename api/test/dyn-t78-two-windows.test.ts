@@ -62,7 +62,9 @@ async function run(kit: Kit, row: number) {
   const a = await kit.open(1280, 1000), b = await a.context().newPage();
   b.setDefaultTimeout(10_000);
   const calls: Call[] = [], errors: string[] = [], messages: Record<Side, string[]> = { A: [], B: [] };
-  const layouts = (side: Side) => calls.filter(c => c.side === side && c.path === frame && c.method !== "GET");
+  // T365.4 lines 1–4. The move is a single section PATCH including the frame.
+  const isMove = (c: Call) => c.side === "B" && c.path === sectionPath && c.method === "PATCH" && !!JSON.parse(c.body!).move_to_frame;
+  const layouts = (side: Side) => calls.filter(c => side === "B" ? isMove(c) : c.side === side && c.path === frame && c.method !== "GET");
   // The editor also POSTs /sections/preview while painting the canvas.
   const sections = () => calls.filter(c => c.method !== "GET" && (c.path === sectionPath ||
     c.path === "/sections" || c.path === sectionPath + "/duplicate" || /^\/sections\/lgs_[^/]+$/.test(c.path)));
@@ -88,7 +90,7 @@ async function run(kit: Kit, row: number) {
       const path = url.pathname.startsWith(API + "/") ? url.pathname.slice(API.length) : url.pathname;
       const call: Call = { side, method: req.method(), path, body: req.postData(), version: req.headers()["if-match"] };
       calls.push(call);
-      const moving = side === "B" && call.path === frame && call.method !== "GET";
+      const moving = isMove(call);
       if (moving && hold) await gate;
       call.entered = ++serial;
       const res = await kit.ask(url.pathname + url.search, { method: call.method, headers: req.headers(), body: call.body });
@@ -141,13 +143,13 @@ async function run(kit: Kit, row: number) {
     expect(parts.map(identity)).toEqual(initial.filter(p => kept || p.type !== bar.type).map(identity));
     if (kept) {
       expect(parts).toEqual(initial);
-      expect(sections()).toHaveLength(0);
+      expect(sections().filter(ok)).toHaveLength(0);
       expect(history.filter(e => e.kind === "section")).toHaveLength(0);
     } else {
       const save = layouts("B").find(ok);
       expect(save?.done).toBeTruthy();
       expect(sections().some(c => c.side === "B" && c.path === sectionPath && ok(c))).toBe(true);
-      for (const c of sections()) expect(c.entered).toBeGreaterThan(save!.answering!);
+      expect(sections().filter(ok)).toEqual([save]);
       const first = history.findIndex(e => e.kind === "section");
       expect(first).toBeGreaterThan(0);
       expect(history[first - 1]!.value.progress.style).toBe("percent");
@@ -204,10 +206,9 @@ async function run(kit: Kit, row: number) {
     return layouts("A").at(-1)!;
   }
   async function refusal(side: Side, failure = false) {
-    // T118 gives Move one refusal line, including stale writes. Verify the
-    // conflict itself on the failed layout request as well as the visible copy.
+    // T365.4 line 1 names the other window beside the refused move.
     if (side === "B" && !failure) expect(layouts("B").map(c => c.status)).toContain(412);
-    const words = side === "B" ? /^Not moved\. Try again\.$/
+    const words = side === "B" ? /^Changed in another window\. Copy your change, reload, then save again\.$/
       : failure ? /fail|could not|couldn.t|not saved|try again|error/i
       : /conflict|changed|changes were made|another (tab|window|editor)|someone else|out of date|newer|stale/i;
     const notice = side === "A" ? a.locator("#lg-quote-error") : moveError;
@@ -255,8 +256,8 @@ async function run(kit: Kit, row: number) {
       await until("held B layout write", () => layouts("B").length > 0);
       if (row === 5) {
         await b.waitForTimeout(200);
-        await startMove();
-        await until("second held Move", () => layouts("B").length >= 2);
+        await move.evaluate((button: any) => button.click());
+        expect(layouts("B")).toHaveLength(1);
       }
       expect(layouts("B").every(c => !c.entered)).toBe(true);
     }
@@ -270,16 +271,16 @@ async function run(kit: Kit, row: number) {
     for (const c of layouts("B")) expect(c.entered).toBeGreaterThan(saved.done!);
     if (row === 7) {
       expect(cut && ok(layouts("B")[0]!)).toBe(true);
-      await refusal("B", true);
-      return await finalState("New", "percent", true);
+      await b.getByText("Moved to the page frame.", { exact: true }).waitFor();
+      return await finalState("New", "percent", false);
     }
-    if (row === 8 || (hold && !sections().length)) {
+    if (row === 8 || (hold && !sections().some(ok))) {
       const text = row === 8 ? "Old" : "New", progress = row === 8 ? "dots" : "bar";
       await check(text, progress, true);
       await refusal("B");
       if (row !== 2) return await finalState(text, progress, true);
       await startMove();
-      await until("retry saved Next", () => sections().some(c => !!c.done));
+      await until("retry saved Next", () => sections().some(c => ok(c) && !!c.done));
       await finishMove();
     }
     await finalState("New", "percent", false);

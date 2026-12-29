@@ -5476,6 +5476,7 @@ ${ENGINE_WAY_SCRIPT}
           if (request !== usageRead) return usageRequest;
           var allLive = rows;
           usageRows = body.usage.variants;
+          rememberMoveFrames();
           var listed = funnelUsageRows(usageRows);
           usageQuoteCount = listed.length;
           renderScopeHeader();
@@ -7013,10 +7014,92 @@ ${ENGINE_WAY_SCRIPT}
       if (typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
     });
   }
-  function frameMoveRefused() {
+  // Only a section with an old frame part needs a baseline. Never take a
+  // later usage refresh as permission to replace a newer frame setting.
+  var moveFrames = Object.create(null);
+  function readMoveFrame(id) {
+    return saveGuardJson('funnels/' + encodeURIComponent(id) + '/frame').then(function (body) {
+      if (!body.frame_version) throw new Error();
+      return body;
+    });
+  }
+  function rememberMoveFrames() {
+    var hasFrame = false;
+    walkTree(state.content.components, 1, function (node) {
+      if (typeMeta(node.type).scope === 'frame') hasFrame = true;
+    });
+    if (hasFrame) usageFunnelsOf().forEach(function (funnel) {
+      var id = funnel.public_id;
+      if (!moveFrames[id]) moveFrames[id] = readMoveFrame(id).catch(function () { return null; });
+    });
+  }
+  function frameMoveRefused(message) {
     var error = document.getElementById('lg-section-error');
-    error.textContent = 'Not moved. Try again.';
+    error.textContent = message || 'Not moved. It’s still in the section.';
     error.hidden = false;
+  }
+  function moveSectionPart(qid, funnel, group) {
+    var id = funnel.public_id, url = '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
+    if (saveRunning || saveInFlight || archiving) return;
+    if (!state.revision || !moveFrames[id]) { frameMoveRefused(); return; }
+    var content = cloneJson(inspectorApi.studio.draftSection().content);
+    var part = findRefIn(content.components, qid, 1, []);
+    if (!part) { frameMoveRefused(); return; }
+    // Plan the removal on a copy. Even a refused container move keeps its children.
+    part.list.splice.apply(part.list, [part.index, 1].concat(part.node.children || []));
+    if (!part.node.children || !part.node.children.length) dissolveIfRemainder(part.list, nodeRowId(part.node));
+    var sent = JSON.stringify(content), revision = state.revision, wasDirty = dirty;
+    var conflict = ${JSON.stringify(CHANGED_ELSEWHERE)};
+    function holds(frame, expected) {
+      return Object.keys(group).every(function (key) {
+        return Object.keys(group[key]).every(function (field) {
+          return replayJson(((frame || {})[key] || {})[field]) === replayJson(((expected || {})[key] || {})[field]);
+        });
+      });
+    }
+    function finish(saved, tag, frame) {
+      var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+      if (!tag || !stored || !Array.isArray(stored.components) || findRefIn(stored.components, qid, 1, [])) throw new Error();
+      removeMovedFrameNode(qid);
+      state.revision = tag;
+      moveFrames[id] = Promise.resolve(frame);
+      acceptStoredSection(sent, stored);
+      if (!wasDirty && replayJson(state.content) === replayJson(stored)) dirty = false;
+      renderDirtyIndicator();
+      feedback('Moved to the page frame.');
+    }
+    function checkResult() {
+      // A dropped response says nothing about commit. Read both places without replaying a write.
+      return Promise.all([fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+        if (!r.ok) throw new Error();
+        return r.json().then(function (saved) { return { saved: saved, tag: r.headers.get('ETag') }; });
+      }), readMoveFrame(id)]).then(function (pair) {
+        var read = pair[0], stored = read.saved.content_json;
+        if (typeof stored === 'string') stored = JSON.parse(stored);
+        if (findRefIn(stored.components, qid, 1, [])) { frameMoveRefused(read.tag === revision ? null : conflict); return; }
+        if (!holds(pair[1].frame_config, group)) throw new Error();
+        if (replayJson(stored) === replayJson(content)) finish(read.saved, read.tag, pair[1]);
+        else feedback('Moved to the page frame. Reload to see the latest section.');
+      }).catch(function () { frameMoveRefused('Move not confirmed. Reload to check.'); });
+    }
+    saveRunning = true;
+    document.getElementById('lg-section-error').hidden = true;
+    feedback('');
+    return Promise.all([moveFrames[id], readMoveFrame(id)]).then(function (pair) {
+      var opened = pair[0], current = pair[1];
+      if (!opened || !holds(current.frame_config, opened.frame_config)) { frameMoveRefused(conflict); return; }
+      var merged = mergeFrameGroups(current.frame_config, group);
+      return fetch(url, { method: 'PATCH', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'If-Match': revision, 'X-Lg-Look-Read-Back': '1' },
+        body: JSON.stringify({ content_json: sent, move_to_frame: {
+          funnel_id: id, frame_version: current.frame_version, frame_config_json: merged
+        } })
+      }).then(function (r) {
+        if (r.status >= 500) return checkResult();
+        if (!r.ok) { frameMoveRefused(r.status === 412 ? conflict : null); return; }
+        return r.json().then(function (saved) { finish(saved, r.headers.get('ETag'), { frame_config: merged }); });
+      }).catch(checkResult);
+    }).catch(function () { frameMoveRefused(); }).then(function () { saveRunning = false; refreshSaveEnabled(); });
   }
   function renderFrameNotice() {
     var root = document.querySelector('[data-insp-root]');
@@ -7098,6 +7181,11 @@ function canvasHandlers(script: string, full: boolean): string {
     .replace(/\n      x = frameCreate\('span'\);[\s\S]*?card\.appendChild\(x\);/, "");
 }
 
+// Both answer lists preserve the stored form of a blank. A cleared ID must remain distinguishable from
+// a missing one through collection, redraw, history and PATCH, even on otherwise identical twins.
+const COLLECT_ANSWER_ID = `if (choice.analytics_id === undefined && (!stored || stored.analytics_id !== undefined)) {
+          choice.analytics_id = stored && stored.analytics_id === '' ? '' : null;
+        }`;
 const SECTION_STUDIO_SCRIPT = (
   editAddressFields: boolean, dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false,
   hasRuleFields = false, editsButtons = false, inspector?: InspectorContext & { lazyWidgetsUrl?: string }, editPhoneFields = false,
@@ -7631,8 +7719,8 @@ ${inspector ? `    if (typeof snap.sectionName === 'string') {
     afterModelChange();
     return c;
   }
-  function removeChoiceFromNode(node, value) {
-${inspector ? PRUNE_DELETED_ANSWER + `
+${inspector ? PRUNE_DELETED_ANSWER : ""}
+  function removeChoiceFromNode(node, value) {${inspector ? `
     // The open panel hands over what still waits in it first and reads the part again after: collected later, its older
     // copy of the settings would bring the removed answer's back.
     function reread() { if (typeof inspectorApi !== 'undefined' && inspectorApi.reread) { inspectorApi.reread(node); } }
@@ -17252,8 +17340,15 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // had when it opened), or is this a NEW choice not on any list yet?
       var fromWasOff = !isNewSinceLoad(live, committed);
       var carried = twin ? copyProviderValues(internalField, committed, now, fromWasOff) : carryProviderValues(internalField, committed, now, fromWasOff);
-      var based = twin ? addProviderBaseline(live, committed, now) : renameProviderBaseline(live, committed, now);
-      if ((based || carried) && typeof historyAbsorb !== 'undefined') { historyAbsorb(); }
+      var based = twin ? addProviderBaseline(live, committed, now) : renameProviderBaseline(live, committed, now);${inspector ? `
+      // Commit once, after duplicate checks. As on Remove, include pending panel edits and
+      // refresh its copy of value-keyed fields so it cannot put the old key back on Save.
+      if (!twin && live.props && (live.props.dyn || live.props.defaultValue != null || live.props.default != null)) {
+        if (typeof inspectorApi !== 'undefined' && inspectorApi.reread) inspectorApi.reread(live);
+        pruneDeletedAnswer(live, { value: committed }, now);
+        if (typeof inspectorApi !== 'undefined' && inspectorApi.reread) inspectorApi.reread(live);
+      }` : ""}
+      if ((based || carried${inspector ? " || !twin" : ""}) && typeof historyAbsorb !== 'undefined') { historyAbsorb(); }
     }
     return now;
   }
@@ -18631,7 +18726,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     wrap.appendChild(rm);
     // OWNER 2026-09-28: an "Other" value gets its own per-Offer values too.
     // typeof-guard: buildOtherValueRow is vm-probe-sliced standalone.
-    if (typeof buildProviderChip === 'function') { wrap.appendChild(buildProviderChip(selectedNode(), choice || {}, wrap)); }${inspector ? "\n    compactAnswerRow(wrap);" : ""}
+    if (typeof buildProviderChip === 'function') { wrap.appendChild(buildProviderChip(selectedNode(), choice || {}, wrap)); }${inspector ? "\n    compactAnswerRow(wrap, node, choice, true);" : ""}
     return wrap;
   }
   function populateOtherEditor(node) {
@@ -18706,8 +18801,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         // label row already got one case over, so computeIssues()'s existing
         // missing-label/invalid-value/missing-analytics-id checks (and the
         // unchanged server validateOtherEditor) flag it identically instead
-        // of discarding it pre-validation.
-        if (choice.value !== undefined && choice.analytics_id === undefined) { choice.analytics_id = choice.value; }${inspector ? `
+        // of discarding it pre-validation.${inspector ? `
         var stored = rows[i].inspectorStoredChoice;
         if (stored) {
           var kept = cloneJson(stored);
@@ -18718,7 +18812,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
           // A text box also displays saved numeric and boolean answer values.
           if (hasOwn(stored, 'value') && choice.value === String(stored.value)) { choice.value = stored.value; }
           choice = Object.assign(kept, choice);
-        }` : ""}
+        }
+        ${COLLECT_ANSWER_ID}` : ""}
         choices.push(choice);
       }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'other', rows, choices);" : ""}
     }
@@ -18749,7 +18844,7 @@ ${inspector ? `    var beforeOther = props.other && props.other.choices || [];
       props.other = otherOut;
     } else {
       delete props.other;
-    }${inspector ? "\n    pruneRemovedChoices(node, beforeOther);" : ""}
+    }${inspector ? "\n    if (choices.length < beforeOther.length) pruneRemovedChoices(node, beforeOther);" : ""}
     cleanupEmpty(node, 'props');
     if (typeof refreshProviderChips === 'function') { refreshProviderChips(); }
     if (typeof modelUnchangedSinceLastStep !== 'undefined' && modelUnchangedSinceLastStep()) { return; }
@@ -19197,7 +19292,8 @@ ${inspector ? `    var beforeOther = props.other && props.other.choices || [];
         if (disabledCb && !disabledCb.checked && stored.disabled !== false) { delete kept.disabled; }
         if (hasOwn(stored, 'value') && choice.value === String(stored.value)) { choice.value = stored.value; }
         choice = Object.assign(kept, choice);
-      }` : ""}
+      }
+      ${COLLECT_ANSWER_ID}` : ""}
       choices.push(choice);
     }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'choice', rows, choices);" : ""}
     if (choices.length > 0) { node.choices = choices; } else { delete node.choices; }
@@ -19665,7 +19761,7 @@ ${inspector ? `  function pruneRemovedChoices(node, previous) {
     }
     removeNode(qid);
   }
-  // Finish: remove the node and persist the removal on the SAME action — a
+${inspector ? "" : `  // Finish: remove the node and persist the removal on the SAME action — a
   // content-only PATCH (merge-then-revalidate keeps every other stored field;
   // §5.4 "delete-from-Section only after confirm").
   function finishMoveToFrame(qid, funnel, wasDirty) {
@@ -19685,12 +19781,12 @@ ${inspector ? `  function pruneRemovedChoices(node, previous) {
       // main Save. confirmSaveMigrationLoss already gated doMoveToFrame
       // before any write began, so by here the operator has consented if the
       // tree contains a retired LogoStrip anywhere.
-      body: JSON.stringify({ content_json: ${inspector ? "JSON.stringify(inspectorApi.studio.draftSection().content)" : "collectSection().content_json"} })
+      body: JSON.stringify({ content_json: collectSection().content_json })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (!res.ok) {
-        ${inspector ? "frameMoveRefused();" : `showRefusal('The element moved into the funnel layout, but saving its removal failed: ' + ((res.body && res.body.error) || 'error') + ' — Save the Section to persist it.');`}
+        showRefusal('The element moved into the funnel layout, but saving its removal failed: ' + ((res.body && res.body.error) || 'error') + ' — Save the Section to persist it.');
         return;
       }
       // R4a deliverable 20 scope note: NOT wired to renderDirtyIndicator()
@@ -19703,10 +19799,10 @@ ${inspector ? `  function pruneRemovedChoices(node, previous) {
       if (!wasDirty) { dirty = false; }
       showMoveNote('Moved into the funnel layout of “' + funnel.name + '” — the Section was saved without the element.');
     }).catch(function () {
-      ${inspector ? "frameMoveRefused();" : `showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');`}
+      showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');
     });
   }
-  function doMoveToFrame(qid, funnel${inspector ? ", confirmed" : ""}) {
+`}  function doMoveToFrame(qid, funnel${inspector ? ", confirmed" : ""}) {
     var ref = findRef(qid);
     if (!ref) { return; }
     // §5.4: explicit confirm that NAMES the funnel, before any write.
@@ -19719,47 +19815,43 @@ ${inspector ? `    if (!confirmed) {
       }).then(function (yes) { if (yes) doMoveToFrame(qid, funnel, true); });
       return;
     }` : "    if (!window.confirm(moveConfirmMessage(ref.node, funnel.name))) { return; }"}
-    // v3.1 R3 MINOR-3 (reland): the ensuing finishMoveToFrame save now runs
-    // collectSection's §5.3 migration, which is LOSSY for a retired LogoStrip
-    // ANYWHERE in the section (not just the moved node) — confirm BEFORE any
-    // write (frame GET/PUT + content PATCH) so a cancel leaves EVERYTHING
-    // untouched, matching the main Save button's "cancel = no save" contract.
+    // Confirm lossy migration of a retired LogoStrip anywhere in the section
+    // before writing, as on the main Save button.
     if (!confirmSaveMigrationLoss()) { return; }
     var group = equivalentFrameGroup(ref.node);
     if (group === null) {
       ${inspector ? "frameMoveRefused();" : `showRefusal('This element has no funnel-layout equivalent — configure it in the Quote Builder instead.');`}
       return;
     }
-    var wasDirty = dirty;
+${inspector ? "    return moveSectionPart(qid, funnel, group);" : `    var wasDirty = dirty;
     fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json' }
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
-      ${inspector ? `var version = res.body && res.body.frame_version;
-      ` : ""}if (!res.ok${inspector ? " || !version" : ""}) {
-        ${inspector ? "frameMoveRefused();" : `showRefusal('Could not read the funnel layout — the element stays in this Section.');`}
+      if (!res.ok) {
+        showRefusal('Could not read the funnel layout — the element stays in this Section.');
         return null;
       }
       var merged = mergeFrameGroups(res.body ? res.body.frame_config : null, group);
       return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
         method: 'PUT',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json'${inspector ? ", 'X-Look-Version': '1', 'If-Match': version" : ""} },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ frame_config_json: merged })
       }).then(function (r2) {
-        return r2.json().then(function (j2) { return { ok: r2.ok,${inspector ? " status: r2.status," : ""} body: j2 }; });
+        return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; });
       }).then(function (putRes) {
         if (!putRes.ok) {
-          ${inspector ? "frameMoveRefused();" : `showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');`}
+          showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
           return;
         }
         finishMoveToFrame(qid, funnel, wasDirty);
       });
     }).catch(function () {
-      ${inspector ? "frameMoveRefused();" : `showRefusal('Funnel-layout save failed — the element stays in this Section.');`}
-    });
+      showRefusal('Funnel-layout save failed — the element stays in this Section.');
+    });`}
   }
   function funnelPickBtn(qid, funnel) {
     var b = document.createElement('button');

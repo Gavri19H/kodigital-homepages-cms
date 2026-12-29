@@ -126,7 +126,8 @@ import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/rend
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
-import { frameChange, frameVersion } from "./frame-handlers";
+import { lostRace, unchanged } from "./auction-tags";
+import { frameChange, frameVersion, prepareFrameMove } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -1817,6 +1818,11 @@ export async function stageSectionPatch(c: AdminContext, copy?: CopyPatch): Prom
   if (patch instanceof Response) return patch;
   const { existing, body, stored, merged, prepared, guardParts, stale } = patch;
   const { value, parsed, offerSchemas } = prepared;
+  const moving = !copy && body.move_to_frame !== undefined;
+  if (moving && c.req.header("If-Match") !== await sectionRevision(sectionRowToApi(existing))) return sectionChanged(c);
+  const move = moving ? await prepareFrameMove(c, body.move_to_frame) : null;
+  if (move instanceof Response) return move;
+  if (move && existing.content_json === value.content_json) return sectionChanged(c);
   const mappingWrites = await patchMappingStatements(c.env.DB, prepared.matched, value, parsed, offerSchemas, existing, stored);
   if (!mappingWrites.length && sameSectionValues(merged, value, existing)) {
     c.header("ETag", await sectionRevision(sectionRowToApi(existing)));
@@ -1826,15 +1832,22 @@ export async function stageSectionPatch(c: AdminContext, copy?: CopyPatch): Prom
   if (stale) return sectionChanged(c);
   // Slice 3.1c: a save that would switch a funnel's engine is refused (the row as this save stores it).
   const changes: ReturnType<typeof frameChange>[] = [];
+  const markers: string[] = [];
   const refused = await engineSwitchRefusal(c.env, {
     sections: [rowAfterSave(existing, { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })],
+    ...(move && { funnels: [move.next] }),
     markerWritten: (before, theme) => changes.push(frameChange(before, frameVersion(before.frame_config_json, theme))),
-  });
+  }, move ? id => markers.push(id) : undefined);
   if (refused) return c.json(refused, 409);
+  if (move) {
+    if (markers.some(id => id !== move.before.public_id)) return sectionChanged(c);
+    if (markers.length) move.next.theme_json = JSON.stringify({ ...parseJsonColumn(move.next.theme_json) as Record<string, unknown>, engine: "dyn" });
+    changes.push(frameChange(move.before, frameVersion(move.next.frame_config_json, move.next.theme_json)));
+  }
   if (changes.length) c.header("X-Frame-Change", JSON.stringify(changes.length === 1 ? changes[0] : changes));
 
   const contentChanged = value.content_json !== existing.content_json;
-  if (!copy && contentChanged && !mappingWrites.length &&
+  if (!copy && !move && contentChanged && !mappingWrites.length &&
       sameSectionValues({ ...merged, content_json: existing.content_json }, value, existing) &&
       onlyOutlineNamesChanged(parseJsonColumn(existing.content_json), value.content, sameJsonValue)) {
     // The edit is private to Studio. Preserve the visitor's content, mapping
@@ -1860,6 +1873,16 @@ export async function stageSectionPatch(c: AdminContext, copy?: CopyPatch): Prom
     ...(guardColumns.length ? [c.env.DB.prepare(
       `SELECT json(CASE WHEN EXISTS (${unchangedSql}) THEN '1' ELSE 'section changed since it was opened' END) AS guard`,
     ).bind(...unchangedBindings)] : []),
+    ...(move ? [
+      unchanged(c.env.DB, `EXISTS (SELECT 1 FROM leadgen_funnels f
+        JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
+        JOIN leadgen_funnel_variant_sections vs ON vs.variant_id = v.id
+        WHERE f.id = ? AND f.frame_config_json IS ? AND f.theme_json IS ? AND vs.section_id = ?)`,
+      [move.before.id, move.before.frame_config_json, move.before.theme_json, existing.id]),
+      c.env.DB.prepare(`UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ?,
+        updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?`)
+        .bind(move.next.frame_config_json, move.next.theme_json, move.before.id),
+    ] : []),
     c.env.DB.prepare(
       `UPDATE leadgen_sections
          SET section_name = ?, activity = ?, vertical = ?, headline_text = ?, subheadline_text = ?,
@@ -1900,13 +1923,16 @@ export async function stageSectionPatch(c: AdminContext, copy?: CopyPatch): Prom
       OR headline_text != ?5 OR subheadline_text IS NOT ?6 OR continue_mode != ?7
       OR design_overrides_json IS NOT ?8 OR address_validation_enabled != ?9 OR ?10
       OR EXISTS (SELECT 1 FROM leadgen_section_answer_maps WHERE section_id = ?1)
-    )) WHERE id IN (` + await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in existing) + ") RETURNING id")
+    )) WHERE id IN (` + await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in existing) + ")" +
+      (move ? " OR (funnel_id = ?11 AND status = 'active')" : "") + " RETURNING id")
     .bind(existing.id, contentVersion, mappingVersion, value.content_json, value.headline_text, value.subheadline_text,
-      value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(parsed.edges.length > 0));
+      value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(parsed.edges.length > 0),
+      ...(move ? [move.before.id] : []));
   let consumers: number;
   try {
     consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
   } catch (err) {
+    if (move && lostRace(err)) return sectionChanged(c);
     if (guardColumns.length && !(await c.env.DB.prepare(unchangedSql).bind(...unchangedBindings).first())) {
       return c.json({ error: SECTION_CHANGED_MESSAGE, code: "section_changed" }, 412);
     }

@@ -55,7 +55,7 @@ async function saveThenHideName(samples: L1Settings["samples"] = { "answer:name"
     VALUES (1, ?, 'Profile', 'quote_funnel', 'life', 'Profile', ?)`).run(screen, JSON.stringify({ components }));
   sqlite.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (17, 1, 0)").run();
   const initial: L1Settings = { v: 1, calcs: [{ id: "c1", label: "Score", tree: { num: 5 } }], timers: [], samples };
-  expect((await put("variables", initial)).status).toBe(200);
+  expect((await put("variables", initial, (await openVariables()).revision)).status).toBe(200);
   expect(storedJson("variables")).toBe(JSON.stringify(initial));
   sqlite.prepare(`UPDATE leadgen_sections SET content_json =
     json_set(content_json, '$.components[0].props.dyn', json('{"hidden_typing":{}}')) WHERE id = 1`).run();

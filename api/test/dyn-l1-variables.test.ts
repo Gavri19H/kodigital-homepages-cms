@@ -1,3 +1,4 @@
+import { fixtureRevision } from "./helpers/variables-fixture";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
@@ -42,9 +43,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function request(method: "GET" | "POST" | "PUT", data?: unknown) {
-  return admin.request(endpoint + (method === "POST" ? "/example" : "") + "?quote_id=" + quoteId, {
-    method, headers: { "content-type": "application/json" }, body: data === undefined ? undefined : JSON.stringify(data),
+async function request(method: "GET" | "POST" | "PUT", data?: unknown) {
+  const url = endpoint + (method === "POST" ? "/example" : "") + "?quote_id=" + quoteId;
+  return admin.request(url, {
+    method, headers: { "content-type": "application/json", ...await fixtureRevision(method, url, () => admin.request(url, {}, bindings)) }, body: data === undefined ? undefined : JSON.stringify(data),
   }, bindings);
 }
 
@@ -261,7 +263,7 @@ it("checks use of a removed row even if its ID was reassigned before saving", as
   expect((await request("PUT", { ...empty, timers: [timer] })).status).toBe(200);
   const replacement = { ...timer, label: "New clock", seconds: 10 };
   const response = await admin.request(endpoint + "?quote_id=" + quoteId, {
-    method: "PUT", headers: { "content-type": "application/json", "X-L1-Removed-Variables": "timer:t1" },
+    method: "PUT", headers: { "content-type": "application/json", "X-L1-Removed-Variables": "timer:t1", "X-L1-Revision": (await request("GET")).headers.get("X-L1-Revision")! },
     body: JSON.stringify({ ...empty, timers: [replacement] }),
   }, bindings);
   expect(response.status).toBe(409);

@@ -11,6 +11,7 @@ import { PRICE_BOX, PRICE_BOX_ATTRS } from "./box-limits";
 // escapeHtml-escaped; the editor carries an unsaved-changes guard. The tab path
 // is SINGULAR /admin/leadgen/auction (01 §5.2) driving the plural /auctions API.
 
+import { CHANGED_PRESS } from "./save-fetch";
 import { bannerTag, bucketOrderTag, bucketTag, offersTag, ruleTag, SEND_TAGGED, settingsTag, shownSettings } from "./auction-tags";
 import { editorFontFaces } from "./builder-design";
 import { listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
@@ -188,6 +189,8 @@ const LG_AUCTIONS_STYLES = `
 .lg-adel-content{background:#fff;border-radius:8px;padding:24px;max-width:480px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 10px 25px rgba(0,0,0,0.15)}
 .lg-adel-content .modal-title{margin:0 0 16px;font-size:18px;font-weight:600}
 .lg-adel-content .modal-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px}
+.leadgen-auctions-list[data-builder-rows] tbody>tr>td[data-row-name]:has(.lg-auction-refusal){display:block}
+.leadgen-auctions-list .lg-auction-refusal{margin-top:4px;color:#c0392b;font:400 11.5px/1.45 var(--a-font);white-space:normal;overflow-wrap:anywhere}
 .lg-adel-content [data-adel-blocked]{margin:0}
 .lg-adel-content [data-adel-blocked] a{color:inherit;text-decoration:underline}
 /* F27 Auction Buckets (plan Section 3): the Buckets list, the Bucket form, a
@@ -277,7 +280,8 @@ const AUCTION_LIST_COLUMNS: ReadonlyArray<ListColumn> = [
 const EM_DASH = "—";
 const AUCTION_TYPE_LABELS = { static: "Static", dynamic: "Dynamic" };
 
-function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
+async function renderAuctionListRow(a: AuctionListItem, builder: boolean): Promise<string> {
+  const tag = escapeHtml(await settingsTag(a));
   const quoteLabel = a.quote_name ?? EM_DASH;
   const name = escapeHtml(a.auction_name);
   const analyticsCells = builder ? reportCells(AUCTION_LIST_COLUMNS, EM_DASH) : AUCTION_LIST_COLUMNS.filter((col) => col.metric !== undefined)
@@ -294,8 +298,8 @@ function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
   // window explains, with "Archive instead").
   const archiveOrReactivate =
     a.status === "archived"
-      ? `<button type="button" class="lg-kebab-item" role="menuitem" data-auction-reactivate="${escapeHtml(a.public_id)}" data-entity-name="${name}">Reactivate</button>`
-      : `<button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-auction-archive="${escapeHtml(a.public_id)}" data-entity-name="${name}">Archive</button>`;
+      ? `<button type="button" class="lg-kebab-item" role="menuitem" data-auction-reactivate="${escapeHtml(a.public_id)}" data-auction-tag="${tag}" data-entity-name="${name}">Reactivate</button>`
+      : `<button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-auction-archive="${escapeHtml(a.public_id)}" data-auction-tag="${tag}" data-entity-name="${name}">Archive</button>`;
   return `<tr data-entity-id="${escapeHtml(a.public_id)}" data-entity-name="${name}">
   <td${builder ? " data-row-name" : ""}>${name}</td>
   <td${builder ? ' data-column="Funnel"' : ""}>${escapeHtml(quoteLabel)}</td>
@@ -307,7 +311,7 @@ function renderAuctionListRow(a: AuctionListItem, builder: boolean): string {
     <a href="/admin/leadgen/auction/${escapeHtml(a.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-auction-usage="${escapeHtml(a.public_id)}" aria-expanded="false">Usage</button>
     ${archiveOrReactivate}
-    <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-auction-delete="${escapeHtml(a.public_id)}" data-entity-name="${name}" data-auction-status="${escapeHtml(a.status)}">Delete</button>${KEBAB_CLOSE}
+    <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-auction-delete="${escapeHtml(a.public_id)}" data-auction-tag="${tag}" data-entity-name="${name}" data-auction-status="${escapeHtml(a.status)}">Delete</button>${KEBAB_CLOSE}
   </div></td>
 </tr>
 <tr class="lg-usage-row" data-auction-usage-row="${escapeHtml(a.public_id)}" hidden>
@@ -449,7 +453,7 @@ async function auctionsListParts(c: UiContext, builder = false) {
         : archivedHidden
         ? `<tr><td colspan="${AUCTION_LIST_COLUMNS.length}"><div class="empty-state"><p>No active or paused Auctions.</p><p class="form-help">Archived Auctions are hidden. Pick "All statuses" or "Archived" in the Status filter to see them, or create an Auction.</p></div></td></tr>`
         : `<tr><td colspan="${AUCTION_LIST_COLUMNS.length}"><div class="empty-state"><p>No auctions yet.</p><p class="form-help">Create an Auction to configure winner logic, participating offers, rules, and banners.</p></div></td></tr>`
-      : items.map(item => renderAuctionListRow(item, builder)).join("");
+      : (await Promise.all(items.map(item => renderAuctionListRow(item, builder)))).join("");
 
   const headerCells = AUCTION_LIST_COLUMNS.map((col) => {
     const cls = col.numeric === true ? ' class="lg-num"' : "";
@@ -528,6 +532,30 @@ const AUCTION_LIST_SCRIPT = `
   // X03 Delete window: type the name, then DELETE ?mode=hard (the Offers
   // pattern). A 409 explains itself: used by a Funnel (with links) or already
   // ran; "Archive instead" only while the Auction isn't archived yet.
+  // The menu and Delete window keep the tag of the row that opened them.
+  // On the auction itself the settings editor holds that tag across its own Saves.
+  var changingStatus = {};
+  window.lgAuctionStatus = function (id, next, opener, refused) {
+    if (changingStatus[id]) { return; }
+    var root = document.getElementById('lg-auction-editor');
+    var tag = opener && opener.getAttribute('data-auction-tag');
+    var url = '/api/admin/leadgen/auctions/' + encodeURIComponent(id);
+    var init = { method: 'PATCH', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ status: next }) };
+    if (tag) { init.headers['If-Match'] = tag; }
+    var unsure = 'Save not confirmed. Try again.';
+    function failed(message) { delete changingStatus[id]; refused(message); }
+    if (!tag && !(root && root.lgStatus)) { failed(unsure); return; }
+    changingStatus[id] = true;
+    return (tag ? fetch(url, init) : root.lgStatus(init)).then(function (r) {
+      if (r.status === 412) { failed(${JSON.stringify(CHANGED_PRESS)}); return; }
+      return r.json().then(function (body) {
+        if (r.ok && body && body.status === next) { window.location.reload(); return; }
+        failed(r.status < 500 && body && body.error || unsure);
+      });
+    }).catch(function () { failed(unsure); });
+  };
   var delModal = document.getElementById('lg-auction-delete-modal');
   var delForm = document.getElementById('lg-adel-form');
   var delInput = document.getElementById('lg-adel-input');
@@ -622,18 +650,10 @@ const AUCTION_LIST_SCRIPT = `
       var arch = t && t.closest ? t.closest('[data-adel-archive]') : null;
       if (arch) {
         arch.disabled = true;
-        fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(delTarget.id), {
-          method: 'PATCH', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ status: 'archived' })
-        }).then(function (r) {
-          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-        }).then(function (res) {
-          if (!res.ok) { arch.disabled = false; showDeleteError((res.body && res.body.error) || 'Archive failed.'); return; }
-          closeDeleteWindow();
-          toast('Auction archived', 'success');
-          window.setTimeout(function () { window.location.reload(); }, 600);
-        }).catch(function () { arch.disabled = false; showDeleteError('Network error. The Auction was not archived.'); });
+        window.lgAuctionStatus(delTarget.id, 'archived', delTarget.opener, function (message) {
+          arch.disabled = false;
+          showDeleteError(message);
+        });
       }
     });
     document.addEventListener('keydown', function (ev) {
@@ -684,39 +704,26 @@ const AUCTION_LIST_SCRIPT = `
     var el = ev.target;
     if (!el || !el.getAttribute) { return; }
     var archiveId = el.getAttribute('data-auction-archive');
-    if (archiveId) {
-      if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      return window.__studio.messages.confirmStep({ title: 'Archive this auction?', body: '', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
-        if (!yes) { return; }
-        fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(archiveId), {
-          method: 'PATCH', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ status: 'archived' })
-        }).then(function (r) {
-          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-        }).then(function (res) {
-          if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
-          window.location.reload();
-        }).catch(function () { window.alert('Archive request failed'); });
-        return;
-      });
-    }
     var reactivateId = el.getAttribute('data-auction-reactivate');
-    if (reactivateId) {
+    if (archiveId || reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      return window.__studio.messages.confirmStep({ title: 'Reactivate this auction?', body: '', confirm: 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
+      var id = archiveId || reactivateId;
+      var verb = archiveId ? 'Archive' : 'Reactivate';
+      return window.__studio.messages.confirmStep({ title: verb + ' this auction?', body: '', confirm: verb, cancel: 'Cancel' }).then(function (yes) {
         if (!yes) { return; }
-        fetch('/api/admin/leadgen/auctions/' + encodeURIComponent(reactivateId), {
-          method: 'PATCH', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ status: 'active' })
-        }).then(function (r) {
-          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-        }).then(function (res) {
-          if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
-          window.location.reload();
-        }).catch(function () { window.alert('Reactivate request failed'); });
-        return;
+        return window.lgAuctionStatus(id, archiveId ? 'archived' : 'active', el, function (message) {
+          var row = document.querySelector('tr[data-entity-id="' + id + '"]');
+          var cell = row && row.querySelector('td');
+          if (!cell) { return; }
+          var line = cell.querySelector('.lg-auction-refusal');
+          if (!line) {
+            line = document.createElement('div');
+            line.setAttribute('role', 'alert');
+            line.className = 'lg-auction-refusal';
+            cell.appendChild(line);
+          }
+          line.textContent = message;
+        });
       });
     }
     var deleteId = el.getAttribute('data-auction-delete');
@@ -2369,7 +2376,12 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
   function byId(id) { return document.getElementById(id); }
   function showMsg(id, text, ok) { var el = byId(id); if (el) { el.textContent = text; el.hidden = false; el.className = ok ? 'alert alert-success' : 'alert alert-error'; } }
   function hide(id) { var el = byId(id); if (el) { el.hidden = true; } }
-${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ? (el.value || '') : ''; }
+${builder ? SEND_TAGGED + `
+  root.lgStatus = function (init) {
+    if (!tags.settings) { return Promise.reject(new Error()); }
+    return sendTagged('settings', apiBase, init);
+  };
+` : ""}  function val(id) { var el = byId(id); return el ? (el.value || '') : ''; }
   function numVal(id) { var v = val(id).trim(); if (v === '') { return null; } var n = Number(v); return isFinite(n) ? n : null; }
   function isChecked(id) { var el = byId(id); return el ? !!el.checked : false; }
   function setHidden(sel, hidden) { var el = root.querySelector(sel); if (el) { if (hidden) { el.setAttribute('hidden', 'hidden'); } else { el.removeAttribute('hidden'); } } }

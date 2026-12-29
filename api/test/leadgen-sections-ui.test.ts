@@ -1531,7 +1531,8 @@ describeDb("P5-F2 (ADJ-A7 fix-first) — an empty Other row is never silently dr
     const node = probe.sandbox.state.content.components[0] as {
       props?: { other?: { choices?: Array<Record<string, unknown>> } };
     };
-    expect(node.props?.other?.choices).toEqual([{ value: "diesel", analytics_id: "diesel" }]);
+    // T330.1 lines 3–4: keep the row and its missing ID. Never invent one from the value.
+    expect(node.props?.other?.choices).toEqual([{ value: "diesel" }]);
     const issues = probe.run("computeIssues()") as Array<{ qid: string | null; message: string }>;
     expect(
       issues.some((i) => i.qid === "q_make" && /"Other".*missing its label/.test(i.message)),

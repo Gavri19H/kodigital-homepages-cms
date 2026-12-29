@@ -145,6 +145,7 @@ describe("quote-area bindings through the admin routes", () => {
   }
 
   async function put(area: Area, record: unknown, revision?: string | null) {
+    if (area === "variables" && !revision) revision = (await open(area)).revision;
     const response = await admin.request(paths[area], {
       method: "PUT", headers: { "Content-Type": "application/json", ...(revision && { "X-L1-Revision": revision }) },
       body: JSON.stringify(record),
