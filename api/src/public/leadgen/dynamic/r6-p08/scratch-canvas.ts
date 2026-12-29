@@ -1,4 +1,5 @@
 import { ticket } from "../l3/ticket";
+import { hand } from "../l3/scratch-hand";
 import { L3_CONTAINER_TYPES } from "../l3/options";
 
 // The editable canvas and the Preview tab render script-free frames. Use the part ids
@@ -158,8 +159,8 @@ export const scratchCanvasScript = `
       var hint = doc.createElement('span');
       hint.setAttribute('data-lg-scratch-hint', '');
       hint.setAttribute('aria-hidden', 'true');
-      hint.style.cssText = 'position:absolute;top:58%;left:50%;font-size:1.5rem';
-      hint.textContent = '☝'; cover.appendChild(hint);
+      hint.style.cssText = 'position:absolute;top:58%;left:50%;width:3rem;height:3rem;margin:-1.5rem;color:var(--lg-dyn-role-button_primary_text);filter:drop-shadow(0 1px 3px var(--lg-dyn-role-text_primary))';
+      hint.innerHTML = ${JSON.stringify(hand)}; cover.appendChild(hint);
       cover.addEventListener('pointerdown', function () { hint.hidden = true; });
     }
     // Canvas clicks still select the container. A double-click previews only the reveal;

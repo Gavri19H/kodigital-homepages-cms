@@ -101,7 +101,8 @@ ${sectionPanel} [data-timing-inside]:not([aria-current],:has([data-timing-alert]
 ${sectionPanel} [data-insp-tab=Timing] [data-insp-control$=screen-timeline-read-only]>:not(.form-label){display:none}
 ${sectionPanel} [data-timing-rows]>div{--timing-row:30px;max-height:calc(6 * var(--timing-row) + var(--timing-extra,0px));overflow-y:auto}
 ${sectionPanel} [data-timing-rows]>div>div{box-sizing:border-box;min-height:var(--timing-row);line-height:16px;padding:3px 5px;gap:4px;border-radius:6px;font-size:11.5px}
-${sectionPanel} [data-timing-rows]>div>div>span:last-of-type{font-size:10.5px}
+${sectionPanel} [data-timing-rows]>div>div>span:last-of-type,
+${sectionPanel} [data-timing-rows] [data-timing-part]>[role=button]{font-size:11.5px}
 [data-builder-studio] .studio-cell-inspector button.studio-timing-link{display:block;margin:8px 0 0;padding:0;min-height:0;border:0;background:none;color:#2a5d93;font:600 11px/1.45 var(--a-font);text-align:left}
 [data-builder-studio][data-timing-view] [data-insp-entry][data-insp-entry]>.builder-group.builder-group,[data-builder-studio][data-timing-view] [data-insp-live-notice][data-insp-live-notice]:not(:has(:is([data-insp-save-all],[data-insp-save-cancel]):not([hidden]))),[data-builder-studio][data-timing-view] .studio-cell-inspector button[data-timing-open],[data-builder-studio] .studio-cell-inspector button.studio-timing-link[hidden]{display:none}
 [data-builder-studio] .studio-timing-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid var(--a-line);background:#fff}

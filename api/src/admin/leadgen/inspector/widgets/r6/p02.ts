@@ -1564,7 +1564,7 @@ const binaryWidget: InspectorWidgetDef = {
       if (!doc.getElementById('lg-binary-canvas-tick')) {
         var font = doc.createElement('style');
         font.setAttribute('id', 'lg-binary-canvas-tick');
-        font.textContent = '[data-l2-tick]{font:inherit}';
+        font.textContent = '[data-l2-tick]{font:inherit;color:inherit;accent-color:currentColor}';
         doc.head.appendChild(font);
       }
       if (tick.look === 'switch' && !doc.getElementById('lg-binary-canvas-switch')) {

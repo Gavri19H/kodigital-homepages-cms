@@ -113,7 +113,9 @@ export function inputCss(root: string, style: Record<string, unknown>): string {
   let css = box ? `${input}{box-sizing:border-box;${box}}` : "";
   const border = isFunnelColour(border_colour) ? funnelColourCss(border_colour) : "var(--lg-field-border,var(--lg-border))";
   if (isFunnelColour(border_colour) || whole(border_opacity, 0, 100)) {
-    const ink = whole(border_opacity, 0, 100) ? `color-mix(in srgb,${border} ${border_opacity}%,transparent)` : border;
+    const opacity = whole(border_opacity, 0, 100) ? `${border_opacity}%` : "";
+    const ink = opacity ? `color-mix(in srgb,${border} ${opacity},transparent)` : border;
+    if (opacity) css += `${input}{--lg-field-border-opacity:${opacity}}`;
     css += `${input}:not(:focus):not([aria-invalid="true"]){border-color:${ink}!important}`;
   }
   const label = typeCss(style.label_size, style.label_weight) +

@@ -460,7 +460,7 @@ const canvasScript = `
       var layout = inspector.layoutPreview && inspector.layoutPreview(parts, inspector.studio.state().public_id, false);
       var release, cancelled;
       function apply(preview) {
-        if (!cancelled) release = drawLayout(doc, parts, samples, barWidth, ${JSON.stringify(rankBarCss)}, preview);
+        if (!cancelled) release = drawLayout(doc, parts, samples, barWidth, ${JSON.stringify(rankBarCss)}, preview, !!inspector.bindPreviewCharts);
       }
       if (layout) layout.then(apply);
       else apply();

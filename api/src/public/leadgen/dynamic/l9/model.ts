@@ -9,6 +9,7 @@ import { addonLookPreviewCss, addonStepsPreview } from "./addon-steps-preview";
 import { addonActionStyles, addonRadioCss, checkoutLayoutCss, oneTapCss, role, type AddonActionLook } from "./plan-css";
 import { CHECKOUT_THEME_FIELDS, checkoutThemeValue } from "./theme";
 import { badgeColours } from "./badge";
+import { summaryLookCss } from "./plan-css";
 import { canvasPlans, canvasPlansAttrs, canvasPlansCss } from "./canvas-plans";
 import type { AddonValueSettings } from "./addon-value";
 
@@ -801,9 +802,9 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
     guarantee: escapeHtml(texts.guarantee ?? "Guarantee line"),
   };
   const drawn = PARTS.filter(({ key }) => oneTap ? key === "plans" || key === "payment" : props.show[key])
-    .map(({ key }) => `<div data-l9-preview-part="${key}">${parts[key]}</div>`).join("");
+    .map(({ key }) => `<div data-l9-preview-part="${key}"${prices && key === "summary" ? " data-l9-summary" : ""}>${parts[key]}</div>`).join("");
   return !prices ? drawn
-    : `<div data-l9-preview data-l9-priced${canvas ? canvasPlansAttrs(props.plan_cards_look, pickedLook, oldPrice) : ""}>${drawn}</div>`;
+    : `<div data-l9-preview data-l9-priced data-l9-summary-look="${escapeHtml(props.summary_look?.summary_look ?? "")}"${canvas ? canvasPlansAttrs(props.plan_cards_look, pickedLook, oldPrice) : ""}>${drawn}</div>`;
 }
 
 export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPricing): string {
@@ -814,7 +815,7 @@ export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPrici
   // The visitor's layout comes last: it wins over the skeleton's plain rows.
   return `<style>${PREVIEW_CSS}[data-l9-priced]:not([data-l9-mode=one_tap]){display:grid;gap:var(--lg-space-md)}` +
     `[data-l9-priced] [data-l9-preview-plan]:not([data-l9-plan]){align-items:center}` +
-    `${checkoutLayoutCss()}${canvasPlansCss(prices.desktopMin ?? "640px")}</style>` + renderCheckoutPreview(props, prices);
+    `${checkoutLayoutCss()}${summaryLookCss()}[data-l9-priced] :is([data-l9-price],[data-l9-unit]>b){white-space:nowrap}${canvasPlansCss(prices.desktopMin ?? "640px")}</style>` + renderCheckoutPreview(props, prices);
 }
 
 export function renderCheckoutSkeleton(node: Record<string, unknown>): string {

@@ -16,6 +16,7 @@ export const role: RoleDef = {
   id: "body_text", label: "Body text", owner: "S3",
   elements: [
     { part: "part-text", selector: "p.lg-text-body:not(.lg-text-list)" },
+    { part: "part-text", selector: "h2.lg-text-heading" },
     { part: "part-iconlist", selector: "span.lg-text-li" },
     { part: "part-table", selector: "table.lg-dyn-table td" },
     { part: "part-table", selector: 'table.lg-dyn-table th[scope="row"]' },

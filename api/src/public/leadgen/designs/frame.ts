@@ -973,19 +973,21 @@ function renderFooterRegion(
   extraInner: string,
   sectionCount: number,
   themePalette?: FrameFooterConfig["palette_scope"],
+  step = 1,
 ): string {
   const f = frame.footer;
+  const bakedHidden = (f.show_on === "first" && step !== 1) ||
+    (f.show_on === "final" && step < sectionCount) ? " hidden" : "";
   if (!f.enabled || f.show_on === "never") return "";
   // Round-4 P5a (10H) footer v2: when blocks/scope are authored, render the block
   // model with its own palette/typography scope. ABSENT → the legacy FooterBar
   // composition below is byte-identical.
   if ((f.blocks ?? []).length > 0 || f.palette_scope !== undefined || f.typography_scope !== undefined) {
-    return renderFooterV2(frame, design, branding, extraInner, sectionCount, footerScopeStyle(f, themePalette));
+    return renderFooterV2(frame, design, branding, extraInner, bakedHidden, footerScopeStyle(f, themePalette));
   }
   const hideMobile = f.hide_on_mobile || frame.mobile.hide_footer === true;
   const classes =
     `lg-frame-footer lg-frame-footer--show-${f.show_on}` + (hideMobile ? " lg-frame-footer--m-hide" : "");
-  const bakedHidden = f.show_on === "final" && sectionCount > 1 ? " hidden" : "";
   return region(
     "footer",
     classes,
@@ -1613,7 +1615,7 @@ function renderFooterV2(
   design: DefaultFunnelDesign,
   branding: SiteBranding | null,
   extraInner: string,
-  sectionCount: number,
+  bakedHidden: string,
   scopeStyle: string,
 ): string {
   const f = frame.footer;
@@ -1646,7 +1648,6 @@ function renderFooterV2(
     `lg-frame-footer lg-frame-footer2 lg-frame-footer--show-${f.show_on}` +
     (blocks.length > 0 ? " lg-frame-footer2--blocks" : "") +
     (hideMobile ? " lg-frame-footer--m-hide" : "");
-  const bakedHidden = f.show_on === "final" && sectionCount > 1 ? " hidden" : "";
   return (
     `<div class="lg-frame-region ${classes}" data-frame-region="footer"` +
     ` data-show-on="${f.show_on}"${bakedHidden}${scopeStyle}>` +
@@ -1795,7 +1796,8 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   const backFrame: EffectiveFrameConfig = input.headerScreen?.staticPreview &&
     input.headerScreen.back_button === "arrow_only" && frame.back.style !== "hidden"
     ? { ...frame, back: { ...frame.back, style: "arrow_only" } } : frame;
-  const backHtml = renderBackRegion(backFrame, effectiveTokens);
+  const backHtml = input.headerScreen?.staticPreview && input.headerScreen.step === 1
+    ? "" : renderBackRegion(backFrame, effectiveTokens);
   // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
   // start of the progress row. With no progress bar shown there is no row, so
   // the button keeps the nearest standalone place: under the header.
@@ -1849,6 +1851,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     trustAt.footer + discFooter + backAt.footer + ctaFooter,
     sectionCount,
     followTheme(effectiveTokens) ? themeFooterPalette(effectiveTokens.roles, frame.footer.palette_scope) : undefined,
+    input.headerScreen?.staticPreview ? input.headerScreen.step : 1,
   );
   // A footer-positioned back/trust must not vanish with a disabled footer —
   // exactly one affordance per config (§11.2): fall back to standalone regions

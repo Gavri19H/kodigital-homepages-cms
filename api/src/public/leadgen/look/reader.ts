@@ -155,6 +155,9 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     const option = typeof stored === "string" ? stored : JSON.stringify(stored);
     if (valueMap.length && !Object.hasOwn(row.options, option)
       && !valueMap.some(e => same(e.stored, stored) && (!e.path || e.path === path))) continue;
+    if (path === "progress.show_label" && isObj(record.progress) && record.progress.style === "dyn_sections") {
+      setField(copy ??= structuredClone(record), "progress.show_step_names", stored);
+    }
     if (same(oldFieldOf(row, copy ?? record)?.stored, stored)) continue;
 
     copy ??= structuredClone(record);

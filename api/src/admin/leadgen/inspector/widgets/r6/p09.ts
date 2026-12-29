@@ -1088,7 +1088,7 @@ const script = String.raw`
       try { doc = frame.contentDocument; } catch (_) { return; }
       if (!doc || !doc.getElementById) return;
       // The classic canvas render, or the V2 preview canvas (preview.ts srcdoc: the section element as visitors get it).
-      var scope = doc.getElementById('lg-studio-canvas-render') ? '#lg-studio-canvas-render .lg-content'
+      var scope = doc.getElementById('lg-studio-canvas-render') ? '#lg-studio-canvas-render .lg-content > [data-lg-section]'
         : pid && doc.querySelector('[data-lg-section][data-lg-section-id="' + pid + '"]')
           ? '[data-lg-section][data-lg-section-id="' + pid + '"]' : null;
       if (!scope) return;
@@ -1112,10 +1112,10 @@ const script = String.raw`
         var rootStyle = doc.defaultView.getComputedStyle(doc.documentElement);
         var desktop = rootStyle.getPropertyValue('--lg-bp-desktop-min').trim() || '640px';
         panelCss += scope + '{position:relative;left:50%;transform:translateX(-50%);margin-inline:0;flex-shrink:0;' +
-          'width:100vw;max-width:100vw}' +
+          'width:' + (part.width ? '100vw' : 'calc(100vw - 48px)') + ';max-width:420px}' +
           '@media(min-width:' + desktop + '){' + scope + '{width:min(100vw,var(--lg-dyn-popups-width-desktop,480px))}}';
       }
-      style.textContent = panelCss + p09CanvasCss(part, scope);
+      style.textContent = panelCss + p09CanvasCss(part, scope).replaceAll('calc(100% - 24px)', 'calc(100vw - 24px)');
     });
   }
   // No 'changes' subscriber: a subscriber makes every widget edit publish synchronously (engine onInput), which

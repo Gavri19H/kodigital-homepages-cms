@@ -17,9 +17,10 @@ import { creation } from "./create-once";
 import { destinationsOf, sameDestination } from "./dynamic/check/destinations";
 import { servedFirstSql } from "../../leadgen/served-version";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
+import { popupLook, popupLookCss, projectPopupPart } from "../../public/leadgen/dynamic/r6-p09/model";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
-import { funnelColourCss } from "../../public/leadgen/designs/colour";
-import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
+import { funnelColourCss, isFunnelTokenRole, ownColourInk } from "../../public/leadgen/designs/colour";
+import { POPUP_PANEL_TEXT, type PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 import { screenBackgroundCss } from "./studio/screen-background";
 import {
@@ -104,7 +105,7 @@ import {
 // Stage-A pure engines (P6) — CONSUMED here, never modified: the §12.3 IF/THEN
 // dependency evaluator (admin preview + P7 runtime share it) and the §12.8
 // server-side ZIP validator (`/^\d{5}$/`).
-import { evaluateDependencies, type LeadgenDependencyState } from "../../leadgen/dependencies";
+import { evaluateDependencies, isConditionMet, serverRuleFieldLookup, type LeadgenDependencyState } from "../../leadgen/dependencies";
 // §9.2 (E5) preview sims: typed `sim` parse + the pure post-render markup
 // transform (preview-only — the shared preset renderer stays untouched, §9.1).
 import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
@@ -2974,6 +2975,10 @@ async function previewRuntimeScripts(
     const pack = LG_DYN_PACKS[name];
     if (pack) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
   }
+  if (names.includes("reviews") && !names.includes("l3-containers")) {
+    const slides = LG_DYN_PACKS["l3-containers"];
+    if (slides) scripts += `<script type="text/plain" data-studio-review-slides>${inlineJs(slides.js)}</script>`;
+  }
   return scripts;
 }
 
@@ -3337,7 +3342,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const at: LookSheetPlace = { place: body.runtime === true ? "play" : body.picture_quote !== undefined ? "canvas" : "preview",
     reduce: sectionCtx.preview.theme?.motion?.reduce !== false };
   const interactivePlay = sectionCtx.preview.runtime && body["play_screen"] === true;
-  if (hasAnswerBasis || sim.state === "dependency") {
+  if (hasAnswerBasis || sim.state === "dependency" || (inspector && !sectionCtx.preview.runtime)) {
     const normalized = normalizeAnswers(content, mergedRawAnswers as LeadgenRawAnswers);
     normalizedAnswers = normalized.answers;
     // evaluateDependencies runs over the §8.5 flattened LEAF projection (its
@@ -3366,6 +3371,17 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const shown = new Set(
       dependencies.components.filter((cc) => cc.visible).map((cc) => cc.question_id),
     );
+    if (inspector) {
+      const values = serverRuleFieldLookup(normalizedAnswers, { answers: normalizedAnswers, facts: {} });
+      function hideChildren(parts: typeof nodes) {
+        for (const part of parts) {
+          if (!part.children) continue;
+          if (isConditionMet(part.conditional, values)) hideChildren(part.children);
+          else for (const leaf of flattenComponents(part.children)) shown.delete(leaf.question_id);
+        }
+      }
+      hideChildren(nodes);
+    }
     visible = shown;
     // Still previews keep the layout wrappers and omit hidden leaves,
     // including those with an unanswered condition (§8.5). For flat content
@@ -3431,17 +3447,25 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const screenLabel = `01 · ${sectionCtx.headline_text}`;
     // The scriptless canvas has no L7 dialog to paint the section.
     let panel = "";
+    let close = "";
     if (inspector && body.display_mode === "popup") {
       const quote = frame.liveConfig?.dyn?.quote;
       const screen = (quote?.flow as L12PublicSettings | undefined)?.screens?.find(row => row.section === sectionPublicId);
       const rule = (quote?.popups as PopupsSettings | undefined)?.rules.find(row => row.popup === sectionPublicId);
       const colour = rule?.panel ?? (screen?.background === "role" && screen.background_role);
-      if (colour) panel = ` style="background-color:${funnelColourCss(colour, "var(--lg-card)")}"`;
+      const ink = rule?.panel && (isFunnelTokenRole(rule.panel)
+        ? funnelColourCss(POPUP_PANEL_TEXT[rule.panel as keyof typeof POPUP_PANEL_TEXT])
+        : ownColourInk(rule.panel));
+      if (colour) panel = ` style="background-color:${funnelColourCss(colour, "var(--lg-card)")}${ink ? ";color:" + ink : ""}"`;
+      if (rule?.panel) panel += ` data-lg-dyn-panel="${escapeHtml(rule.panel)}"`;
+      if (!body.runtime && popupLook(projectPopupPart(previewObject(body.dyn)?.popup_part)).close !== "none") {
+        close = '<button type="button" tabindex="-1" aria-label="Close" data-lg-dyn-popup-x>✕</button>';
+      }
     }
     const sectionsHtml = draftInHeader ? "" :
       `<section data-lg-section data-lg-section-id="${escapeHtml(sectionPublicId)}"` +
       ` data-lg-index="0" data-screen-label="${escapeHtml(screenLabel)}"${panel}>` +
-      rendered +
+      rendered + close +
       `</section>`;
     // Use real funnel and quote IDs. Use the resolved variant's ID and content
     // version when pinned, otherwise the same preview placeholder as the events doc.
@@ -3522,7 +3546,23 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker, draft) : "";
-    const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
+    let css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
+    if (inspector && body.display_mode === "popup" && !body.runtime) {
+      const look = popupLook(projectPopupPart(previewObject(body.dyn)?.popup_part));
+      const box = "#lg-funnel-root .lg-content > [data-lg-section]";
+      // The still frame has no full-viewport L7 overlay. Size against the iframe instead.
+      css += `${box}{position:relative;box-sizing:border-box;flex:none;left:50%;transform:translateX(-50%);
+        margin:0;width:${look.width ? "100vw" : "calc(100vw - 48px)"};max-width:420px;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);
+        padding:max(44px,2.75rem) var(--lg-space-md,1rem) var(--lg-space-md,1rem);overflow:auto}
+        ${box}>.lg-question-card{margin:0;padding:0;border:0;border-radius:inherit;box-shadow:none;background:transparent;width:100%;max-width:none;box-sizing:border-box;overflow-wrap:normal}
+        ${box}[data-lg-dyn-panel] :is(.lg-headline,.lg-subheadline){color:inherit}
+        ${box} .lg-headline{text-align:center}
+        ${box} [data-lg-continue]{box-sizing:border-box;width:100%;max-width:none}
+        ${box}>[data-lg-dyn-popup-x]{position:absolute;inset-block-start:0;inset-inline-end:0;width:2.75rem;height:2.75rem;min-width:44px;min-height:44px;border:0;border-radius:inherit;background:transparent;color:inherit;font:inherit;pointer-events:none}
+        @media(min-width:640px){${box}{width:var(--lg-dyn-popups-width-desktop,480px)}}`;
+      // As in the open dialog, space belongs to the panel, never the inner card.
+      css += popupLookCss(box, look).replaceAll("calc(100% - 24px)", "calc(100vw - 24px)");
+    }
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {

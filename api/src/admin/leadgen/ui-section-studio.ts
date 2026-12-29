@@ -1894,7 +1894,7 @@ export function renderStudioCanvas(
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
     ${workspace ? "" : renderFrameHintSkeleton("top")}
-    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
+    <iframe id="lg-studio-canvas-frame"${workspace ? ' style="opacity:0!important"' : ""} class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
     ${workspace ? "" : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
     ${workspace ? "" : '<div class="studio-canvas-hidden" data-canvas-hidden hidden></div>'}
@@ -4145,7 +4145,7 @@ ${timingBar}
     <div data-rail-funnel hidden><div class="builder-group">Funnel</div>
     ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
-  <main class="builder-desk"><div class="studio-canvas-controls"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
+  <main class="builder-desk" data-awaiting-frame><div class="studio-canvas-controls"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
   </div>
   <div class="studio-cell-canvas">${canvas}</div>
   <span data-toolbar-problems role="status" hidden></span>${tool(play, false, "")}</main>
@@ -4837,6 +4837,11 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
       loaded.get(key).push(img);
     });
     region.innerHTML = html;
+    var desk = document.querySelector('[data-awaiting-frame]');
+    if (desk) {
+      desk.removeAttribute('data-awaiting-frame');
+      document.getElementById('lg-studio-canvas-frame').style.removeProperty('opacity');
+    }
     region.querySelectorAll('img[src]').forEach(function (img) {
       var matches = loaded.get(source(img));
       if (!matches || !matches.length) return;
@@ -4866,7 +4871,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           previewBody.design_overrides = draft.design_overrides || null;
           previewBody.headline = draft.headline_text || '';
           previewBody.subheadline = draft.subheadline_text || '';
-          if (draft.continue_timing || (draft.dyn && draft.dyn.continue_timing)) {
+          if (draft.display_mode === 'popup') previewBody.display_mode = 'popup';
+          if (draft.display_mode === 'popup' || draft.continue_timing || (draft.dyn && draft.dyn.continue_timing)) {
             previewBody.continue_timing = draft.continue_timing;
             previewBody.dyn = draft.dyn;
             var samples = document.getElementById('lg-dependency-answers');
@@ -6734,7 +6740,7 @@ ${ENGINE_WAY_SCRIPT}
   // S2-R6-2 (check 7: the canvas is one of the four places): with a funnel picked in the Preview pane and its "Page
   // frame" on, the canvas draws that funnel's frame around the section, as the Preview pane does; else the frameless
   // card. canvasFrameKey: the frame of the last canvas request (the server's first paint has none).
-  var canvasFrameKey = 'null';
+  var canvasFrameKey = '', canvasContextReady = false;
   function canvasFrameContext() {
     var funnel = document.querySelector('[data-preview-in]'), toggle = document.querySelector('[data-preview-frame]');
     if (!funnel || !trimStr(funnel.value) || !toggle || !toggle.checked) { return null; }
@@ -6749,6 +6755,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   // The first server paint precedes the asynchronous choice of funnel and version.
   inspectorApi.studio.previewContextChanged = function () {
+    canvasContextReady = true;
     if (/"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content)) ||
         JSON.stringify(canvasFrameContext()) !== canvasFrameKey) redrawCanvasDraft();
   };
@@ -6757,7 +6764,12 @@ ${ENGINE_WAY_SCRIPT}
   var failedDrawings = {};
   function drawingFailed(which, again) {
     failedDrawings[which] = again;
-    if (document.querySelector('[data-studio-canvas-preview-error]')) { return; }
+    var existing = document.querySelector('[data-studio-canvas-preview-error]');
+    if (existing) {
+      existing.querySelector('span').textContent = 'Preview failed to update';
+      existing.querySelector('button').disabled = false;
+      return;
+    }
     var el = document.createElement('div');
     el.className = 'studio-preview-controls';
     el.setAttribute('data-studio-canvas-preview-error', '');
@@ -6767,6 +6779,8 @@ ${ENGINE_WAY_SCRIPT}
     btn.type = 'button';
     btn.textContent = 'Retry';
     btn.addEventListener('click', function () {
+      btn.disabled = true;
+      el.querySelector('span').textContent = 'Updating preview…';
       Object.keys(failedDrawings).forEach(function (key) { failedDrawings[key](); });
     });
     el.appendChild(btn);
@@ -10475,7 +10489,8 @@ ${inspector ? `  function renderBindBanner() {
       renderCanvasNow();
     }, ${inspector ? "document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-account-choice], [data-insp-control] button, [data-look-preset] button') ? 0 : 300" : "300"});
   }${inspector ? studioCanvasDraftFetch(editsButtons, inspector.quoteId ?? 0) : editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}${canvasHandlers(`
-  function renderCanvasNow() {
+  function renderCanvasNow() {${inspector ? `
+    if (!canvasContextReady) return;` : ""}
     var region = canvasRegion();
     // the srcdoc document may not have loaded yet — retry on the debounce
     // cadence; the load binding (bindCanvasFrameDoc) restores decoration.
@@ -10528,7 +10543,7 @@ ${inspector ? `  function renderBindBanner() {
       if (!res.ok || !res.body || !res.body.preview) {
         // a stale refresh failing after a newer one painted is not an error
         // of the canvas on screen (review 8 F8-4)
-        if (typeof canvasShownRev !== 'undefined' && renderingRev < canvasShownRev) { return; }
+        if (typeof canvasShownRev !== 'undefined' && renderingRev < ${inspector ? "canvasModelRev" : "canvasShownRev"}) { return; }
         if (typeof canvasFailedRev !== 'undefined' && renderingRev > canvasFailedRev) { canvasFailedRev = renderingRev; }
         if (typeof showCanvasPreviewError !== 'undefined') { showCanvasPreviewError(); }
         return;
@@ -10549,7 +10564,7 @@ ${inspector ? "        region.drawnParts = res.body.preview.drawn_parts;\n" : ""
       if (typeof holdPaintForPress !== 'undefined' && holdPaintForPress(renderingRev, paintNow)) { return; }
       paintNow();
     }).catch(function () {
-      if (typeof canvasShownRev !== 'undefined' && renderingRev < canvasShownRev) { return; }
+      if (typeof canvasShownRev !== 'undefined' && renderingRev < ${inspector ? "canvasModelRev" : "canvasShownRev"}) { return; }
       if (typeof canvasFailedRev !== 'undefined' && renderingRev > canvasFailedRev) { canvasFailedRev = renderingRev; }
       if (typeof showCanvasPreviewError !== 'undefined') { showCanvasPreviewError(); }
     });
@@ -20394,7 +20409,9 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       // design's @media rules evaluate at the real width (375/1280), then
       // fetch the server render for that viewport.
       updateCanvasFrameViewport();
-      lastCenteredQid = null;
+      lastCenteredQid = null;${inspector ? `
+      if (canvasTimer) { clearTimeout(canvasTimer); canvasTimer = null; }
+      canvasModelRev += 1;` : ""}
       renderCanvasNow();
     });
   }

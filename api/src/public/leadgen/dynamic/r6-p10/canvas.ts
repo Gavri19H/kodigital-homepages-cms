@@ -9,7 +9,18 @@ export const bindChartCanvas = `(function () {
     frame.chartBinding = true;
     var region, observer, timer, request, loaded, current, previous;
     var chartHost = '[data-lg-dyn="Visual"],[data-lg-dyn="Rating"],[data-lg-dyn="InPageProgress"]';
-    var chartPacks = new Set(['l1', 'l1-calc', 'l6-text', 'l6-bars', 'l6-charts', 'l6-cycle', 'l6', 'l6-rating', 'r6-p10', 'inpage-progress']);
+    // Use the same decorators for still components. Keep navigation, submissions
+    // and offer packs out of the helper.
+    var stillHost = '[data-lg-dyn="Reviews"],[data-lg-divider-word],[data-lg-story-photo-logo],[data-question-id]';
+    function firstPart() {
+      if (!region) return null;
+      var visual = region.querySelector(chartHost + ',[data-lg-dyn="Reviews"],[data-lg-divider-word]');
+      if (visual) return visual;
+      var parts = preview ? frame.drawnParts : region.drawnParts || frame.drawnParts;
+      if (!parts || !/"(slider_look|input_look|group_look|scratch|show_as|divider_look|logo_photo_slides)"/.test(JSON.stringify(parts))) return null;
+      return region.querySelector(stillHost);
+    }
+    var chartPacks = new Set(['l1-text','l1-slider','l1-inputs','l3','reviews','l3-containers','l3-fold','r6-p07','l3-scratch','story','l1', 'l1-calc', 'l6-text', 'l6-bars', 'l6-charts', 'l6-cycle', 'l6', 'l6-rating', 'r6-p10', 'inpage-progress']);
     function answers() {
       if (preview) return frame.chartAnswers || {};
       var input = document.getElementById('lg-dependency-answers');
@@ -48,7 +59,7 @@ export const bindChartCanvas = `(function () {
       var config = JSON.parse(parsed.getElementById('lg-config').textContent);
       withHelper(parsed, function (hdoc, win) {
         if (doc !== frame.contentDocument || !region || !doc.contains(region)) return;
-        // Only the chart packs run. Studio owns navigation and input events, while the
+        // Only visual packs run. Studio owns navigation and input events, while the
         // real variable resolver reads the Studio sample answers.
         if (current && win.__LG_DYN__) win.__LG_DYN__.c('screenLeave', 0, current);
         parsed.querySelectorAll('body > script[data-lg-dyn-engine],body > script[data-lg-dyn-pack]').forEach(function (script) {
@@ -60,21 +71,48 @@ export const bindChartCanvas = `(function () {
           loaded.add(name);
         });
         if (!win.__LG_DYN__) return;
+        var deckSource = parsed.querySelector('script[data-studio-review-slides]');
+        if (region.querySelector('[data-lg-review-slides]') && !loaded.has('l3-containers') && deckSource) {
+          var slides = hdoc.createElement('script');
+          slides.textContent = deckSource.textContent;
+          hdoc.head.appendChild(slides);
+          loaded.add('l3-containers');
+        }
         current = config.sections[0];
         // The full engine flattens grid children before boot. Standalone chart
         // previews skip that step, but a cycle can be nested in a card.
         function leaves(nodes) {
           return nodes.reduce(function (out, part) {
-            if (part && Array.isArray(part.children)) return out.concat(leaves(part.children));
+            if (part && Array.isArray(part.children)) {
+              containers.push(part);
+              return out.concat(leaves(part.children));
+            }
+            if (part && part.type === 'Reviews' && part.props && part.props.layout === 'carousel') {
+              part.dyn = part.dyn || {};
+              if (!part.dyn.show_as) part.dyn.show_as = { mode: 'slides', peek: true };
+            }
             if (part) out.push(part);
             return out;
           }, []);
         }
+        var containers = [];
         current.components = leaves(current.components);
-        win.__LG_DYN__.c('boot', {
+        if (containers.length) current.lgGrids = containers;
+        // Container packs enumerate direct children. Editor controls have no slide or fold of their own.
+        var controls = [];
+        region.querySelectorAll('.studio-container-chip,[data-move-handle],.studio-add-ghost-row,.studio-frame-badge').forEach(function (control) {
+          var parent = control.parentNode;
+          controls.push(function () { parent.appendChild(control); });
+          parent.removeChild(control);
+        });
+        try {
+          win.__LG_DYN__.c('boot', {
           config: config, answers: function () { return Object.assign({}, frame.chartAnswers, answers()); }, current: function () { return 0; },
           sectionEl: function (index) { return index === 0 ? region : null; }
-        });
+          });
+        } finally {
+          controls.forEach(function (putBack) { putBack(); });
+        }
         // Styles a pack adds to its own document (keyframes, input looks) are copied to the edit frame.
         hdoc.querySelectorAll('head > style:not([data-p10-base])').forEach(function (el) {
           if (el.id && doc.getElementById(el.id)) return;
@@ -86,7 +124,7 @@ export const bindChartCanvas = `(function () {
         if (!style) {
           style = doc.createElement('style');
           style.id = 'lg-p10-live-canvas';
-          style.textContent = '.studio-canvas-render .lg-dyn-visual[data-p10-painted]::before,.studio-canvas-render .lg-dyn-visual[data-p10-painted]::after{display:none}';
+          style.textContent = '.lg-spacer-line:has(>.lg-divider-row)::before{content:none!important}.lg-spacer-line[data-lg-divider-word]>.lg-divider-row.lg-divider-row{position:static;inset:auto;border-top:0!important}.lg-spacer-line[data-lg-divider-word]:has(>.lg-divider-row){min-height:min-content}[data-lg-scratch-cover],[data-lg-scratch-hint]{pointer-events:none!important}.studio-canvas-render .lg-dyn-visual[data-p10-painted]::before,.studio-canvas-render .lg-dyn-visual[data-p10-painted]::after{display:none}';
           doc.head.appendChild(style);
         }
         region.querySelectorAll('.lg-dyn-visual,[data-lg-inpage-progress]').forEach(function (el) {
@@ -95,14 +133,14 @@ export const bindChartCanvas = `(function () {
       });
     }
     function schedule() {
-      if (!current && !previous && (!region || !region.querySelector(chartHost))) return;
+      if (!current && !previous && (!region || !firstPart())) return;
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(refresh, 60);
     }
     function refresh() {
       timer = undefined;
       var studio = inspector.studio;
-      if (!region || !studio || !studio.draftSection || !region.querySelector(chartHost)) {
+      if (!region || !studio || !studio.draftSection || !firstPart()) {
         if (request) request.abort();
         previous = null;
         if (current && helper && helper.contentWindow.__LG_DYN__) helper.contentWindow.__LG_DYN__.c('screenLeave', 0, current);
@@ -132,7 +170,7 @@ export const bindChartCanvas = `(function () {
         if (design && design.value) body.design_id = design.value;
         if (theme && theme.value) body.theme_id = theme.value;
       }
-      var input = JSON.stringify(body), firstHost = region.querySelector(chartHost);
+      var input = JSON.stringify(body), firstHost = firstPart();
       if (previous && previous.input === input && previous.host === firstHost) return;
       if (request) request.abort();
       previous = { input: input, host: firstHost };
