@@ -4,6 +4,7 @@
 // shape.v2.json is a byte copy of interface/look-shape.v2.json (v1 + additions only, CR-S2-24); shape.v1.json stays as
 // the v1 record the v1 tests enumerate. Pure: no I/O; runs in the Worker and in tests.
 import type { DynIssue } from "../dynamic/registry";
+import { isFunnelColour, isPhoneColour } from "../designs/colour";
 import { THEME_RECORD_FONT_NAMES } from "../designs/theme";
 import shapeJson from "./shape.v2.json";
 
@@ -23,7 +24,7 @@ export type LookScope = "theme" | "funnel" | "part";
 type Range = readonly [number, number];
 /** One value rule of the shape (`values`, `states.values`, `motion.values`, `curve`). */
 /** v2: "space_step" / "radius_step" = a step name of the theme's spacing / corner scale (drawn by lookCss only). */
-export type LookSpec = "colour" | "font" | "bool" | "curve" | "space_step" | "radius_step" | {
+export type LookSpec = "colour" | "frame_colour" | "font" | "bool" | "curve" | "space_step" | "radius_step" | {
   enum?: readonly string[];
   /** One more value beside `enum`, never offered or named: this level draws its own numbers, not a step. */
   mark?: string;
@@ -41,6 +42,7 @@ export type LookSpec = "colour" | "font" | "bool" | "curve" | "space_step" | "ra
   note?: string;
   /** Roles this value is not offered on (X17: place.above_after on page): validateLook rejects it there, the panel hides it. */
   not_on?: readonly string[];
+  only_roles?: readonly string[];
   /** v2: the allowed values per role; the value is offered only on the listed roles. */
   enum_per_role?: Readonly<Record<string, readonly string[]>>;
   /** v2: a state value offered only on these state names / a motion value only on these phases. */
@@ -244,6 +246,8 @@ export function lookValidator(shape: LookShape): {
   function ok(spec: LookSpec, v: unknown, stored = false): boolean {
     if (typeof spec === "string") {
       if (spec === "colour") return typeof v === "string" && (colours.has(v) || HEX.test(v));
+      // The phone prefix distinguishes a new page pick from a desktop-only colour.
+      if (spec === "frame_colour") return isFunnelColour(v) || isPhoneColour(v);
       if (spec === "font") return typeof v === "string" && FONTS.has(v);
       if (spec === "bool") return typeof v === "boolean";
       if (spec === "curve") return ok(shape.curve, v);
@@ -276,6 +280,7 @@ export function lookValidator(shape: LookShape): {
   function describe(spec: LookSpec, stored = false, inOneOf = false): string {
     if (typeof spec === "string") {
       if (spec === "colour") return "a theme colour (such as brand_primary) or a hex colour (such as #1A2B3C)";
+      if (spec === "frame_colour") return "a page colour";
       if (spec === "font") return `one of these fonts: ${either([...FONTS])}`;
       if (spec === "bool") return "true or false";
       if (spec === "curve") return describe(shape.curve);
@@ -409,7 +414,7 @@ export function lookValidator(shape: LookShape): {
 /** The rule of `spec` on `role`: null when it is not offered there (`not_on`; v2 `enum_per_role` without the role). */
 export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {
   if (typeof spec !== "object") return spec;
-  if (spec.not_on?.includes(role)) return null;
+  if (spec.not_on?.includes(role) || (spec.only_roles && !spec.only_roles.includes(role))) return null;
   if (spec.enum_per_role === undefined) return spec;
   const values = Object.hasOwn(spec.enum_per_role, role) ? spec.enum_per_role[role] : undefined;
   return values === undefined ? null : { enum: values };

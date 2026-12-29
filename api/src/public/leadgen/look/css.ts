@@ -656,6 +656,16 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
     if (!base.size && !twins.size && !phones.size) continue;
+    // The answer player reads placement on the page root before creating the toast.
+    if (extras && role === "popup" && where === "theme" && scope) {
+      const placement = (values: Map<string, LookValue>, sheet: string[]) => {
+        const region = values.get("place.region");
+        if (typeof region === "string") sheet.push(rule([scope], [["--lg-dyn-toast-place", region]]));
+      };
+      placement(base, mobile);
+      placement(twins, desktop);
+      placement(phones, phone);
+    }
     // Automatic values follow the surface and the column count at the drawing width.
     if (base.get("text.colour") === "auto") {
       for (const pass of [twins, phones]) {

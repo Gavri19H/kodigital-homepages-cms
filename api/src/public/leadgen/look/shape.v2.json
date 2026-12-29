@@ -50,6 +50,11 @@
       ]
     },
     "box.fill.colour": "colour",
+    "box.frame_colour": {
+      "oneOf": ["frame_colour"],
+      "only_roles": ["frame_background"],
+      "reader": "markup"
+    },
     "box.fill.colour2": "colour",
     "box.fill.angle": {
       "int": [
@@ -327,6 +332,11 @@
         2000
       ]
     },
+    "size.frame_width": {
+      "int": [1, 9007199254740991],
+      "only_roles": ["frame_background"],
+      "reader": "markup"
+    },
     "size.max_width": {
       "oneOf": [
         {
@@ -548,7 +558,6 @@
         "group_box": ["full", "peek"],
         "frame_image": ["above_section", "below_section", "above_header", "below_footer"]
       },
-      "not_on": ["back_button", "group_box", "popup"],
       "reader": "markup",
       "v2": "where in the page the element is placed"
     },
@@ -601,13 +610,17 @@
       ],
       "v2": "the element's place against its siblings (behind = layered under them)"
     },
+    "place.frame_slot": {
+      "enum_per_role": { "frame_image": ["above_section", "below_section", "above_header", "below_footer"] },
+      "reader": "markup"
+    },
     "place.frame_align": {
       "enum_per_role": {
         "frame_image": ["left", "center", "right"],
+        "footer_row": ["left", "center", "right"],
         "body_text": ["left", "center", "right"],
         "brand_strip": ["left", "center", "right"]
       },
-      "not_on": ["frame_image"],
       "reader": "markup"
     },
     "box.corner_preset": {
@@ -1038,13 +1051,13 @@
     ]
   },
   "count": {
-    "box": 31,
+    "box": 32,
     "text": 14,
-    "size": 9,
-    "place": 21,
+    "size": 10,
+    "place": 22,
     "states": 152,
     "motion": 28,
-    "total": 255
+    "total": 258
   },
   "roles": [
     {
@@ -1435,16 +1448,19 @@
       }
     },
     "frame_markup": {
-      "frame_background": ["place.variant"],
-      "back_button": ["place.variant"],
+      "frame_background": ["place.variant", "box.frame_colour", "size.frame_width"],
+      "back_button": ["place.variant", "place.region"],
       "legal_text": ["place.region"],
       "info_card": ["box.corner_preset"]
     },
     "indexed_markup": [
       { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
+      { "path": "footer.blocks.$row.align", "scope": "funnel", "role": "footer_row", "key": "place.frame_align" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" },
       { "path": "brand_logos.items.$row.size", "scope": "funnel", "role": "brand_strip", "key": "size.picture_step" },
       { "path": "images.$row.size", "scope": "funnel", "role": "frame_image", "key": "size.picture_step" },
+      { "path": "images.$row.slot", "scope": "funnel", "role": "frame_image", "key": "place.frame_slot" },
+      { "path": "images.$row.align", "scope": "funnel", "role": "frame_image", "key": "place.frame_align" },
       { "path": "free_text.$row.align", "scope": "funnel", "role": "body_text", "key": "place.frame_align" }
     ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."
