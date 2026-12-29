@@ -375,7 +375,7 @@ async function serveCachedPage(
     if (sendBody) response = injectListicleGateway(inner, output.contextScript);
   } else if (inner.status === 200 && leadgen) {
     cookies = leadgenGatewayCookies(input.sid, sidWasAbsent);
-    if (sendBody) response = await injectLeadgenAssignment(inner, leadgen, url.origin);
+    if (sendBody) response = await injectLeadgenAssignment(inner, leadgen, url.origin, url.searchParams);
   }
 
   const headers = new Headers(response.headers);
