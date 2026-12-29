@@ -161,6 +161,22 @@ async function colourBox(p: Page,c: Colour,value: string) {
   return bad.length ? [c.name+" missing "+bad.join(", ")+" "+N(data)] : [];
 }
 
+async function closedColour(p: Page,c: Colour,button: Locator) {
+  await settle(p);
+  const open = await visible(p,menus).allInnerTexts();
+  const focus = await button.evaluate((e:any)=>e===e.ownerDocument.activeElement ? "" : e.ownerDocument.activeElement?.outerHTML.slice(0,250) ?? "none");
+  check(!open.length && !focus,c.name+" menu closed with focus on the colour box",{open,focus});
+}
+
+async function cancelColour(p: Page,c: Colour,button: Locator,menu: Locator,value: string) {
+  await p.keyboard.press("Tab");
+  await settle(p);
+  check(await menu.count()===1,c.name+" menu still open before Escape",await group(p,c).allInnerTexts());
+  await p.keyboard.press("Escape");
+  await closedColour(p,c,button);
+  return colourBox(p,c,value);
+}
+
 async function colourMenu(p: Page,c: Colour,width: number) {
   const row = group(p,c);
   const button = await menuButton(row);
@@ -193,45 +209,44 @@ async function colourMenu(p: Page,c: Colour,width: number) {
     await menu.evaluate((e:any)=>e.removeAttribute("data-t499-menu"));
     bad.push(...issues.map(f=>"Design "+f.rule+" "+c.name+" menu "+width+" "+f.says));
   }
-  await p.keyboard.press("Escape");
-  await settle(p);
-  if (await menu.count()) await button.click();
-  await settle(p);
-  if (await menu.count()) bad.push(c.name+" menu still open "+N(await menu.allInnerTexts()));
+  bad.push(...await cancelColour(p,c,button,menu,c.initial));
   return bad;
 }
 
-// Save is also exercised on the original single-swatch page. Its missing value and menu fail separately.
 async function pick(p: Page,c: Colour,value: string) {
   const row = group(p,c);
-  const box = visible(row,hexField);
-  const swatch = visible(row,"input[type=color]");
-  if (await box.count()) {
-    await box.fill(value);
-    await box.press("Tab");
-  } else if (await swatch.count()) {
+  const button = await menuButton(row);
+  check(await button.count(), c.name+" colour picker",await row.allInnerTexts());
+  await button.click();
+  await settle(p);
+  const menu = visible(row,menus);
+  const swatch = visible(menu,"input[type=color]");
+  if (await swatch.count()) {
+    check(await swatch.count()===1,c.name+" one colour input",await menu.allInnerTexts());
     await swatch.fill(value);
+    await swatch.dispatchEvent("input");
     await swatch.dispatchEvent("change");
   } else {
-    const button = await menuButton(row);
-    check(await button.count(), c.name+" colour picker",await row.allInnerTexts());
-    await button.click();
-    await settle(p);
-    const exact = visible(visible(p,menus),hexField);
-    check(await exact.count()===1,"one exact colour field",await visible(p,menus).allInnerTexts());
+    const exact = visible(menu,hexField);
+    check(await exact.count()===1,c.name+" one exact colour field",await menu.allInnerTexts());
     await exact.fill(value);
-    await (await byName(p,"Apply")).click();
+    await (await byName(menu,"Apply")).click();
   }
   await settle(p);
+  if (await menu.count()) await p.keyboard.press("Escape");
+  await closedColour(p,c,button);
+}
+
+function checkTokens(raw: string | undefined, picked: boolean, where: string) {
+  const obj = JSON.parse(raw || "{}");
+  for (const {key,pick} of colours)
+    check(obj[key]===(picked?pick:undefined) && !("--"+key in obj),where+" "+key+" with defaults omitted",raw);
 }
 
 async function stored(v: Site, picked: boolean) {
   const reply = await v.s.ask("/api/admin/settings?site_id=east",{ method:"GET" });
   const data = await reply.json() as {settings:{key:string;value:string}[]};
-  const raw = data.settings.find(x=>x.key==="brand_tokens_json")?.value;
-  const obj = JSON.parse(raw || "{}");
-  for (const {key,pick} of colours)
-    check(obj[key]===(picked?pick:undefined) && !("--"+key in obj),"stored "+key+" with defaults omitted",raw);
+  checkTokens(data.settings.find(x=>x.key==="brand_tokens_json")?.value,picked,"stored");
 }
 
 async function coloursAfter(v: Site, way: "right"|"refused"|"lost") {
@@ -247,12 +262,20 @@ async function coloursAfter(v: Site, way: "right"|"refused"|"lost") {
     for (const c of colours) bad.push(...await colourBox(p,c,picked?c.pick:c.initial));
   };
   await read(true);
+  // Cancelling on a non-default must preserve both the displayed colour and the next PATCH.
+  for (const c of colours) {
+    const row = group(p,c), button = await menuButton(row);
+    await button.click();
+    await settle(p);
+    bad.push(...await cancelColour(p,c,button,visible(row,menus),c.pick));
+  }
   if (way==="right") await design("draft");
   a.way = way;
   const expected = way==="right" ? "Saved." : way==="refused" ? failed : lost;
   const miss = await pressAndHear(p,save(p),siteWrite,line(p,expected));
   check(!miss && a.asked.length===1 && a.asked[0]?.status===(way==="refused"?422:200) &&
     !(await p.locator("body").innerText()).includes("internal-storage-detail"),expected,{miss,writes:a.asked});
+  checkTokens(JSON.parse(a.asked[0]!.body).updates.brand_tokens_json,true,"sent");
   await read(true);
   await design(way);
   await stored(v,way!=="refused");
