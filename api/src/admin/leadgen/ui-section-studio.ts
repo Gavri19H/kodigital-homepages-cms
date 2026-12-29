@@ -6294,7 +6294,11 @@ ${ENGINE_WAY_SCRIPT}
             !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) return false;
         var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
         if ('content_json' in sent) sent.content_json = JSON.parse(sent.content_json);
-        return Object.keys(sent).every(function (key) { return replayJson(sent[key]) === replayJson(actual[key]); });
+        return Object.keys(sent).every(function (key) {
+          // GET includes server-owned mapping metadata and may reorder rows.
+          if (key === 'answer_maps') return replayColumn(key, sent[key]) === replayColumn(key, saved.answer_maps);
+          return replayColumn(key, sent[key]) === replayColumn(key, actual[key]);
+        });
       }
       function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
       function read(reply) {
@@ -22184,7 +22188,12 @@ ${inspector ? `  // A question under a new save name takes its Offer mappings al
             if (place < 0) { return; }
             places.set(e, place);
           }
-          if (names[place]) { e.internal_field = names[place]; }
+          if (names[place] && names[place] !== e.internal_field) {
+            // A permutation leaves every old key valid. A content-only PATCH
+            // would therefore keep the old assignments.
+            e.internal_field = names[place];
+            mapsWidgetTouched = true;
+          }
         });
         return;
       }

@@ -448,7 +448,7 @@ ${v2 ? `  }
         + '[data-insp-control$="/content/values-from-answers/btns-1"]');
       var target = row && Array.prototype.filter.call(row.querySelectorAll('button'), function (el) {
         var words = el.textContent.trim();
-        return !el.disabled && (which === 'format' ? el.hasAttribute('data-l1-format-button') || words.indexOf('Format of a value') === 0 : el.hasAttribute('data-l1-value-button') || words === '+ Value');
+        return !el.disabled && (which === 'format' ? el.hasAttribute('data-l1-format-button') || words === 'Format' || words.indexOf('Format of a value') === 0 : el.hasAttribute('data-l1-value-button') || words === '+ Value');
       })[0];
       if (target) {
         if (which === 'add') target.studioSelection = buttons.get(field) && buttons.get(field).studioSelection;
@@ -476,6 +476,10 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
     field.insertAdjacentElement('afterend', cover);
     field.l1Cover = cover;
     function paint() { paintBox(field); }
+    field.addEventListener('scroll', function () {
+      cover.scrollLeft = field.scrollLeft;
+      cover.scrollTop = field.scrollTop;
+    });
     field.addEventListener('focus', paint);
     field.addEventListener('blur', paint);
     field.addEventListener('input', paint);
@@ -604,9 +608,10 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
     cover.style.top = field.offsetTop + 'px';
     cover.style.width = field.offsetWidth + 'px';
     cover.style.height = field.offsetHeight + 'px';
-    cover.scrollLeft = field.scrollLeft;
     cover.textContent = '';
     appendTokens(document, cover, raw);
+    cover.scrollLeft = field.scrollLeft;
+    cover.scrollTop = field.scrollTop;
     var spans = ${key === "vars_section" ? "state.dyn && state.dyn.vars_section && state.dyn.vars_section.spans" : "view && view.spans"};
     nameChips(cover, quoteFor(buttons.get(field) || field), function () { return spans; });
   }
@@ -805,6 +810,15 @@ ${v2 ? `    // Words of their own can give way, so the value stays whole on the 
       line.replaceChild(words, node);
     });
 ` : ""}    nameChips(line, quoteFor(anchor), function () { return spans; });
+${v2 && key === "vars_section" ? `    // The section strip can be open without a part's format widget.
+    var quote = quoteFor(anchor);
+    if (quote && spans && (field.value.match(tokenPattern) || []).some(function (token) {
+      var span = spans[token.slice(4, -2)];
+      return span && typeof span.var === 'string' && span.var.indexOf('answer:') === 0;
+    })) {
+      catalogueAt(answerRefsUrl(quote)).ready.catch(function () { valueLoadFailed(field); });
+    }
+` : ""}
   }
 
   function previewFields() {

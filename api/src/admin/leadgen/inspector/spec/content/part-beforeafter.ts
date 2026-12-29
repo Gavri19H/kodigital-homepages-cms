@@ -2,6 +2,7 @@ import { contentField, exactSize, localColour, localWeight, pixels } from "./fie
 import { std } from "../../engine";
 import type { Binding, ControlId, InspectorWidgetDef } from "../../types";
 import { beforeAfter, columnSettings, imageKey, imageField, imageAlt, imageCorners, mediaPicker, leftPicture, rightPicture, compareTextFields, compareTextControls, compareChips } from "./shared";
+import { VALUE_NAME_SCRIPT } from "../../../dynamic/value-names";
 import { ANSWER_LIST_NOTE } from "../../../dynamic/answer-list-note";
 import { mechanismRows } from "../pending/mechanisms";
 
@@ -91,6 +92,7 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
   return {
     id: "r6-p06-2", lane: "4", owns: [],
     source: { kind: "script", html: () => "", script: String.raw`
+  ${VALUE_NAME_SCRIPT}
   var formats = ${JSON.stringify(formats)};
   var catalogues = new Map();
   var nextId = 0;
@@ -252,7 +254,11 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
           option(select, chosen, 'Custom (kept)');
         }
         select.value = chosen;
-        if (item) { label.textContent = item.label; select.setAttribute('aria-label', 'Format for ' + item.label); }
+        if (item) {
+          var caption = ctx.config.mode === 'section-values' ? nameOf(item) : item.label;
+          label.textContent = caption;
+          select.setAttribute('aria-label', 'Format for ' + caption);
+        }
         extra();
       }
       function edit() {

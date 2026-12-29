@@ -183,7 +183,7 @@ async function copy(s: Stage,p: Tab,at: At,i: number,box: Box) {
     } else equal("duplicate stored field",data(both[1]!),data(original));
   }
   const quote = await s.send("GET","/quotes/" + at.quote);
-  const source = quote.funnels[0].active_variant_public_id;
+  const source = quote.funnels[0].variants[0].public_id;
   const variant = await s.send("POST","/variants/" + source + "/fork",{ arm: { share_bp: 5000, start: true } });
   const id = variant.public_id ?? variant.variant?.public_id;
   equal("new arm", !!id && id !== source, true);

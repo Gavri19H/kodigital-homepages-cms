@@ -79,7 +79,7 @@ export async function add(p: Tab, box: Box, name: string) {
   await p.waitForTimeout(1200);
   return row.name;
 }
-export const settings = (p: Page) => p.locator("[data-l1-span]:visible");
+export const settings = (p: Page) => p.locator("[data-l1-span]:visible, div:has(> select[data-p06-format]:visible)");
 export async function format(p: Tab, box: Box) {
   await (await pair(p, box, true)).click();
   await settle(p);

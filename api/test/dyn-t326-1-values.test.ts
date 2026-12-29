@@ -80,7 +80,7 @@ for (const [i,width] of widths.entries()) {
         await tile.click();
         const panel = p.locator("[data-insp-entry=part-" + id + "]:visible").first();
         await panel.locator("[data-insp-tab-btn=Content]:visible").first().click();
-        if (id === "number") {
+        if (id === "number" || id === "popup") {
           await panel.locator("details:not([open]) > summary:visible").evaluateAll(es => es.forEach((e: any) => e.click()));
           await settle(p);
         }

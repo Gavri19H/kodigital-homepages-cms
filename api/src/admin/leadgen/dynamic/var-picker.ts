@@ -113,7 +113,13 @@ export const VALUE_LOAD_FAILED = `    function valueLoadFailed(field) {
       note.setAttribute('role', 'status');
       note.style.color = '#8A5A00';
       note.textContent = 'Not loaded. Reload the page.';
-      field.insertAdjacentElement('afterend', note);
+      // Keep the note out of the text box's chip overlay and button pair.
+      var anchor = field.l1Cover || field;
+      while (anchor.nextElementSibling && anchor.nextElementSibling.matches('[data-l1-value-button],[data-l1-format-button],[data-dyn-var-target],[data-l1-preview-for]')) {
+        anchor = anchor.nextElementSibling;
+      }
+      note.style.cssText += ';display:block;flex-basis:100%;grid-column:1/-1';
+      anchor.insertAdjacentElement('afterend', note);
       field.l1LoadNote = note;
     }
 `;
