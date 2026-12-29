@@ -114,6 +114,11 @@ export class Funnel {
     return out.sort();
   }
 
+  /** Where these fields stand now and did not before: the funnel's own frame has a "header" and a "logo_align" too. */
+  added(fields: string[], before: string[]): string[] { const rest = [...before]; return this.places(fields).filter(x => { const i = rest.indexOf(x); if (i < 0) return true; rest.splice(i, 1); return false; }); }
+  /** An area of the store as words, whatever the order of its keys. */
+  words(name: "flow" | "progress"): string { return JSON.stringify(this.area(name), (_, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v); }
+
   /* ---------- the editor ---------- */
   press(l: Locator) { return this.width === 390 ? l.tap() : l.click(); }
   private vis(css: string) { return this.editor!.locator(css).filter({ visible: true }); }

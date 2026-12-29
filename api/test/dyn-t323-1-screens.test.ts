@@ -10,13 +10,13 @@ afterEach(async () => { await kit?.close(); kit = null; }, 60_000);
 const start = async (width: number, screen: Obj | null = {}) => { kit = await openKit({ hasTouch: width === 390 }); return Funnel.make(kit, width, screen); };
 const label = (c: Choice) => c.kind === "colour" ? `${c.name} brand_primary` : c.kind === "image" ? `${c.name} hero.webp` : c.name;
 /** Save, reload, then the panel, the store, the canvas and the visitor's page. */
-async function saved(say: Lines, f: Funnel, key: Key, c: Choice, before: { canvas: Seen; walk: Awaited<ReturnType<Funnel["visit"]>>; progress: string; mine?: Obj }) {
+async function saved(say: Lines, f: Funnel, key: Key, c: Choice, before: { canvas: Seen; walk: Awaited<ReturnType<Funnel["visit"]>>; progress: string; places: Record<string, string[]>; mine?: Obj }) {
   const s = setting(key), what = c.name;
   const wrote = await f.save(); say.is(`${what}: Save writes the funnel's screens once`, [200], wrote.map(w => w.status));
   say.is(`${what}: stored on this screen, the rest of its row kept`, { ...(before.mine ?? BESIDE), ...c.stored }, f.mine(), same({ ...(before.mine ?? BESIDE), ...c.stored }, f.mine()));
   say.is(`${what}: one row for this screen, none for the others`, [f.middle], f.screens().map(x => x.section));
-  say.is(`${what}: stored in one place`, ["leadgen_dyn_quote_settings:flow"], f.places(s.fields));
-  say.is(`${what}: Counter and Progress stored as before`, before.progress, N(f.area("progress")));
+  say.is(`${what}: stored in one place`, ["leadgen_dyn_quote_settings:flow"], f.added(s.fields, before.places[key]!));
+  say.is(`${what}: Counter and Progress stored as before`, before.progress, f.words("progress"));
   await f.open(); await f.settings();
   say.is(`${what}: after reload the panel says`, label(c), await f.says(key));
   const paint = c.kind === "colour" ? await f.themeColour("canvas") : "", w = wanted(before.canvas, c, paint);
@@ -33,9 +33,10 @@ async function saved(say: Lines, f: Funnel, key: Key, c: Choice, before: { canva
 }
 const same = (a: Obj, b: Obj) => N(Object.entries(a).sort()) === N(Object.entries(b).sort());
 async function ready(f: Funnel) {
-  const walk = await f.visit(), progress = N(f.area("progress")), flow = N(f.area("flow"));
+  const walk = await f.visit(), progress = f.words("progress"), flow = f.words("flow");
+  const places = Object.fromEntries(SETTINGS.map(s => [s.key, f.places(s.fields)]));
   await f.open(); await f.settings();
-  return { walk, progress, flow, canvas: await f.canvas() };
+  return { walk, progress, flow, places, canvas: await f.canvas() };
 }
 /** The trials below prove nothing where the funnel doesn't show a logo and Back to begin with. */
 function shows(say: Lines, b: { walk: { middle: Seen }; canvas: Seen }) {
@@ -73,8 +74,8 @@ for (const width of WIDTHS) describe(`${width}`, () => {
       say.is("Theme: the panel says", "Theme", await f.says(s.key));
       drawn(say, "Theme: the canvas before Save", await f.canvas(x => N(x) === N(b.canvas)), b.canvas);
       say.is("Theme: Save writes the funnel's screens once", [200], (await f.save()).map(w => w.status));
-      say.is("Theme: the store as before the first press", b.flow, N(f.area("flow"))); say.is("Theme: nothing of it is left", [], f.places(s.fields));
-      say.is("Theme: Counter and Progress stored as before", b.progress, N(f.area("progress")));
+      say.is("Theme: the store as before the first press", b.flow, f.words("flow")); say.is("Theme: nothing of it is left", [], f.added(s.fields, b.places[s.key]!));
+      say.is("Theme: Counter and Progress stored as before", b.progress, f.words("progress"));
       await f.open(); await f.settings(); say.is("Theme: after reload the panel says", "Theme", await f.says(s.key));
       drawn(say, "Theme: after reload the canvas", await f.canvas(x => N(x) === N(b.canvas)), b.canvas);
       const walk = await f.visit(); say.is("Theme: the visitor's page as before", b.walk.middle, walk.middle); say.is("Theme: the visitor's page after Back as before", b.walk.again, walk.again);
@@ -131,11 +132,11 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     const say = new Lines("stays", width), f = await start(width); await f.open(); await f.settings();
     const rows = await f.editor!.locator(`${PANEL} [data-insp-control]`).evaluateAll((es: any[]) => es.map(e => e.dataset.inspControl as string).filter(k => /\/look\/(counter|progress|count-this|keep-on-top)/.test(k)));
     const read = async () => { const out: Obj = {}; for (const k of rows) out[k.split("/").at(-1)!.slice(0, 24)] = await f.says(k.split("/").at(-1)!); return out; };
-    const was = await read(), progress = N(f.area("progress")); say.is("rows found", "at least 4", rows.length, rows.length >= 4); say.note("the rows say", N(was));
+    const was = await read(), progress = f.words("progress"); say.is("rows found", "at least 4", rows.length, rows.length >= 4); say.note("the rows say", N(was));
     for (const s of SETTINGS) {
       await f.pick(s.key, s.choices[0]!); say.is(`${s.name} saved`, [200], (await f.save()).map(w => w.status));
       const mine = f.mine(); say.is(`${s.name}: Counter number and 'Keep on top' stored as before`, BESIDE, { counter_number: mine.counter_number, keep_on_top: mine.keep_on_top });
-      say.is(`${s.name}: Counter and Progress stored as before`, progress, N(f.area("progress")));
+      say.is(`${s.name}: Counter and Progress stored as before`, progress, f.words("progress"));
       await f.open(); await f.settings(); say.is(`${s.name}: the rows say the same`, was, await read());
     }
     say.end();
