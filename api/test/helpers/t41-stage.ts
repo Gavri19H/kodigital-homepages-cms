@@ -46,7 +46,7 @@ export async function openPart(p: Page, section: string, quote: string, qid: str
 }
 export async function pick(p: Page, qid: string, view?: string) {
   const row = view ? `[data-outline-view="${view}"][data-outline-for="${qid}"]` : `[data-outline-qid="${qid}"] [data-outline-row]`;
-  for (let i = 0; i < 25; i++) { // a press can come before the editor listens
+  for (let i = 0; i < (process.env.CI ? 75 : 25); i++) { // a press can come before the editor listens; a slow machine on GitHub needs longer
     if (view) await jump(p, `[data-outline-qid="${qid}"] [data-outline-row]`).catch(() => {});
     await p.waitForTimeout(150);
     await jump(p, row).catch(() => {});

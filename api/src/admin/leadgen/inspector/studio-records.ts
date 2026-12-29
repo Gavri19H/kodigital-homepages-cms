@@ -1828,7 +1828,10 @@ export function studioRecordsScript(): string {
   var pageFrame = register('frame', {
     label: 'Frame',
     url: function (row) { return funnelUrl(row, 'frame'); },
-    read: function (body) { return body.frame_config || {}; },
+    read: function (body) {
+      inspector.storedFrame = body;
+      return body.frame_config || {};
+    },
     body: function (record, before, paths) {
       var cleared = paths.filter(function (path) { return pathValue(record, path.split('.')) === undefined; });
       return cleared.length ? { frame_config_json: record, cleared: cleared } : { frame_config_json: record };
@@ -1838,7 +1841,7 @@ export function studioRecordsScript(): string {
         quoteEditor.acceptPageFrame(row.public_id, body);
         if (row.public_id === templateTarget && body.frame_version) templateVersion = body.frame_version;
       }
-      return body.frame_config || {};
+      return this.read(body);
     }
   });
   // The quote and inspector islands share this tab's fetch. Observe the write

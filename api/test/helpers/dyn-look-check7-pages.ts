@@ -134,7 +134,7 @@ async function adminCall(env: Env, method: string, path: string, data?: unknown)
 function replyDocument(text: string): string {
   const preview = (JSON.parse(text) as { preview?: Obj }).preview ?? {};
   return typeof preview.events_html === "string" ? preview.events_html
-    : `<!doctype html><style>${String(preview.css ?? "")}</style>${String(preview.html ?? "")}`;
+    : `<!doctype html><meta charset="utf-8"><style>${String(preview.css ?? "")}</style>${String(preview.html ?? "")}`;
 }
 
 /** The edit canvas's re-render request in the full editor opened in the funnel (ui-section-studio.ts renderCanvasNow

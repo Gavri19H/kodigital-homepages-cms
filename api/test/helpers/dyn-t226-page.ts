@@ -75,7 +75,7 @@ export async function quiet(p: Ed) {
 const stands = async (p: Ed) => { await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" }); await p.waitForTimeout(700); await quiet(p); };
 export async function openEditor(s: Stage, one: One, width: number): Promise<Ed> {
   const p = await editor(s, width) as unknown as Ed;
-  p.busy = new Set(); p.setDefaultTimeout(9000);
+  p.busy = new Set(); p.setDefaultTimeout(9000); if (process.env.CI) p.setDefaultNavigationTimeout(45_000);
   const mine = (r: any) => /\/admin\//.test(r.url()) && r.resourceType() !== "document";
   p.on("request", r => { if (mine(r)) p.busy.add(r); });
   p.on("requestfinished", r => { p.busy.delete(r); }); p.on("requestfailed", r => { p.busy.delete(r); });

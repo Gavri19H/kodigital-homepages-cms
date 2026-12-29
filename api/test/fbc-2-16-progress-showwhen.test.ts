@@ -105,7 +105,7 @@ async function open(setting: typeof countScreen, section: Section, quoteId: numb
   }
   const client: Client = runInNewContext(inspectorClientScript() + studioRecordsScript() + "\nwindow.__LG_INSPECTOR__",
     { document, window: { sessionStorage }, fetch, URLSearchParams });
-  client.studio = { state: () => section };
+  client.studio = { state: () => section, on: () => {} } as Client["studio"];
   client.populate(setting.entry, section, { owner: "section" });
   document.querySelectorAll("[data-insp-tab-btn]").find(button => button.getAttribute("data-insp-tab-btn") === setting.tab)!.click();
   const field = document.querySelector(`[data-insp-control="${setting.id}"]`)!;

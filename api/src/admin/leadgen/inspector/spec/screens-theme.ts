@@ -2645,6 +2645,8 @@ function headerProgressClientScript(): string {
       if (typeof MutationObserver === 'function') {
         new MutationObserver(paint).observe(mediaField, { attributes: true, attributeFilter: ['data-insp-unavailable'] });
       }
+      // A stored frame shown again without a populate (a template applied, then Stay): once its rows are filled.
+      slot.addEventListener('lg:frame-populated', function () { Promise.resolve().then(paint); });
     }
     ${FUNNEL_LOGO_PICK_SCRIPT}
     function mediaRow(id, path, logo) {

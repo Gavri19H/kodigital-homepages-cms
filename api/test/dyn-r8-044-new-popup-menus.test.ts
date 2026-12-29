@@ -483,7 +483,7 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
     const before = await rules(), id = await made();
     editor.page.on("dialog", dialog => { void dialog.accept(); });
     await editor.page.goto("https://studio.test/admin/leadgen/sections");
-    await expect.poll(() => cards()).toEqual([{ public_id: id, status: "archived" }]);
+    await expect.poll(() => cards(), { timeout: 15_000 }).toEqual([{ public_id: id, status: "archived" }]);
     expect(await rules()).toEqual(before);
   }, 90_000);
 

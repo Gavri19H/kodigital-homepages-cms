@@ -1,4 +1,4 @@
-import { chooseElement } from "./helpers/part-style";
+import { chooseElement, openParents, studioControl } from "./helpers/part-style";
 import { revealSetting } from "./helpers/dyn-look-style-fields";
 // B5 · what the operators of the card builds lost while typing (REPORT-P05-w1-tests-1.md, "EDITOR" 9, 11, 12). In the real editor in
 // Chromium over a fresh in-memory database; every request is answered here.
@@ -199,8 +199,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(await here.locator('[data-look-key="text.size"] [data-look-input] input[type=number]').first().inputValue(), "the saved part").toBe("23");
     // A new text above the saved one is the first text on the page, the place the saved one has in the database.
     await pick("q_title");
-    await page.locator("[data-part-palette]").evaluate(d => { (d as any).open = true; });
-    await page.locator('[data-part-id="part-text"]:visible').first().click();
+    await page.locator('[data-rail-tab="add"]').click();
+    // The first drawing folds the groups that have no room, at 390 the one with Text too; a person opens it.
+    await page.locator('[data-part-group$="Layout"]:not([open])').waitFor();
+    const text = page.locator('[data-part-group] [data-part-id="part-text"]');
+    await openParents(text);
+    await text.click();
     if (!await here.isVisible()) await page.locator('[data-insp-entry="part-text"]:visible [data-insp-tab-btn="Style"]').click();
     // The new part opens on its own element with its own values: none, and never the saved one's 23.
     await expect.poll(() => element.isEnabled()).toBe(true);
@@ -209,7 +213,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => says.innerText()).toBe("");
     expect.soft(await here.locator("[data-look-key] input[type=number]").evaluateAll(els => els.map(el => (el as any).value).filter(Boolean)), "no other part's values").toEqual([]);
     expect.soft(await here.locator("[data-here-dot]").count(), "nothing is marked as its own yet").toBe(0);
-    await revealSetting(size);
+    // Size offers steps; its own number stands behind "px".
+    await studioControl(here.locator('[data-look-key="text.size"]').first()).pick("px");
+    await size.waitFor({ state: "visible" });
     await size.fill("31");
     await size.blur();
     const loaded = waitForSectionSaved(page);

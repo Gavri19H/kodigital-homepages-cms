@@ -66,9 +66,11 @@ export async function gone(it: Locator, ms = 1000): Promise<string> {
   await nap(500); await settle(it.page()); const back = await it.count();
   return left ? `after ${ms} ms the line still stands ${left} times` : back ? "the line came back" : ""; }
 export async function dot(p: Page, wanted: boolean, ms = 2000): Promise<string> {
-  const read = () => p.locator(".studio-unsaved").evaluateAll((es: any[]) => es.filter(e =>
+  const readNow = () => p.locator(".studio-unsaved").evaluateAll((es: any[]) => es.filter(e =>
     e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0)
     .map(e => (globalThis as any).getComputedStyle(e).backgroundColor + " " + e.getBoundingClientRect().width));
+  // The first Save moves the page to the new section's address: read again on the page that comes.
+  const read = async (): Promise<Awaited<ReturnType<typeof readNow>>> => { for (let i = 0; ; i++) try { return await readNow(); } catch (e) { if (i > 20 || !/Execution context was destroyed/.test(String(e))) throw e; await p.waitForTimeout(150); } };
   const right = (d: string[]) => wanted ? d.length === 1 && d[0] === "rgb(196, 122, 0) 6" : !d.length;
   if (!wanted) await nap(400); // the page draws the dot about 300 ms after the change: none yet is no proof
   let seen = await read(); for (const end = Date.now() + ms; Date.now() < end && !right(seen);) { await nap(40); seen = await read(); }

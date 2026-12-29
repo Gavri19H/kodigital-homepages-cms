@@ -596,7 +596,9 @@ const script = String.raw`
       // templates.ts loadBoot / currentEffectiveFrameForDraft. Prefer the
       // binding's current target on pages that can switch between funnels.
       var boot = blob && JSON.parse(blob.textContent || '{}');
-      var frame = boot && boot.frame;
+      var latest = inspector.storedFrame;
+      // After a template or a save the frame of the page's start is older than the stored one.
+      var frame = latest && latest.effective_frame && same(latest.frame_config || {}, record || {}) ? latest : boot && boot.frame;
       if (frame && (frame.frame_config === undefined || same(frame.frame_config || {}, record || {}))) {
         base = frame.effective_frame;
         unmatched.push.apply(unmatched, frame.unmatched_presets || []);

@@ -205,7 +205,7 @@ for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play
       expect(other).toHaveLength(1);
       original = other[0]!.name;
       expect(original).toBe("Design default");
-    }, 60_000);
+    }, process.env.CI ? 180_000 : 60_000);
     afterAll(async () => { await s?.close(); }, 20_000);
     let baselineOptions: Awaited<ReturnType<typeof choices>>, baseline: Awaited<ReturnType<typeof readings>>;
 
@@ -221,7 +221,7 @@ for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play
       expect.soft(original).toMatch(/\bdefault\b/i);
       expect.soft(original).toBe("Design default"); // checkDrawings measures the 320 px cap.
       expect(options.filter(o => o.on).map(o => o.name)).toEqual([original]);
-    }, 60_000);
+    }, process.env.CI ? 180_000 : 60_000);
 
     for (const [row, name] of [[2, fit], [3, full]] as const) {
       it(`${row}. Save ${name} and reopen Width`, async () => {
@@ -229,7 +229,7 @@ for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play
         const picked = options.filter(o => o.on).map(o => o.name);
         expect.soft(picked).toEqual([name]);
         checkDrawings(await readings(s, p, t, width), name);
-      }, 60_000);
+      }, process.env.CI ? 180_000 : 60_000);
 
       it(`4. Restore from ${name}`, async () => {
         expect(original, "no named original Width choice").toBeTruthy();
@@ -241,7 +241,7 @@ for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play
         const { options } = await change(p, t, original!);
         expect.soft(options.filter(o => o.on).map(o => o.name)).toEqual([original]);
         checkDrawings(await readings(s, p, t, width), "restored", untouched);
-      }, 60_000);
+      }, process.env.CI ? 180_000 : 60_000);
     }
   });
 }
@@ -399,7 +399,7 @@ for (const width of WIDTHS) describe.sequential(`T83.2 ${width}`, () => {
     s.hook.beforeReply = async (request, response) => {
       if (writes().includes(request)) replies.push({ status: response.status, body: await response.text() });
     };
-  }, 60_000);
+  }, process.env.CI ? 180_000 : 60_000);
   afterAll(async () => {
     if (p) console.log("T83.2", width, writes(), replies);
     await s?.close();

@@ -3449,7 +3449,7 @@ async function savedContainer(lake:Lake,kind:"Card"|"Group"|"Question group") {
     let reopening=false;
     page.on("framenavigated",f=>{if (f===page.mainFrame()) reopening=true;});
     await page.route(url=>url.pathname.includes("/media/") || url.pathname.startsWith("/r2/"),async route=>{
-      if (reopening && route.request().resourceType()==="image") await page.waitForTimeout(300);
+      if (reopening && route.request().resourceType()==="image") await new Promise(r=>setTimeout(r,300)); // not the page's own clock: the page may be closed by then
       await route.fallback();
     });
     await page.evaluate(stable);
@@ -3489,8 +3489,10 @@ async function savedContainer(lake:Lake,kind:"Card"|"Group"|"Question group") {
         (card ? value===3 ? padding===3 : padding===16 || padding==null : savedName(stage,id)==="Saved "+kind),
         "Stored selected part after Save",{kind,value,part,status:answer.status()});
       if (card) {
-        const pixels=await drawing.evaluate((el:any)=>el.ownerDocument.defaultView.getComputedStyle(
+        const top=()=>drawing.evaluate((el:any)=>el.ownerDocument.defaultView.getComputedStyle(
           el.matches(".lg-card-panel") ? el : el.querySelector(".lg-card-panel") ?? el).paddingTop);
+        // The canvas draws the stored look a moment after the reload.
+        let pixels=await top(); for (let i=0;i<20 && pixels!==value+"px";i++) { await page.waitForTimeout(150); pixels=await top(); }
         check(pixels===value+"px","Card top padding after reload",{value,pixels,part});
       }
       issues.push(...await savedPart(page,"picked",name,true,kind==="Group"),...await statePicture(page,name));

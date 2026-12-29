@@ -220,6 +220,8 @@ const geometry = (one:One,canvas:boolean) => `(()=>{
   return {width:rect.width,height,dragHeight,x:rect.x,y:rect.y,page:w.innerWidth,column,peer:peer&&[peer.left,peer.top,peer.width,peer.height],bottom:rect.bottom}
 })()`;
 export const measure = (p:Tab,one:One,canvas:boolean) => js<Box>(p,geometry(one,canvas));
+// The bars chart grows by its tick at the moment the bar has filled: its height is read after that.
+const ticks = (d: string, one: One) => one.entry==="part-bars-chart"?`!!${d}.querySelector("[data-lg-dyn-bar-tick]")&&!${d}.querySelector("[data-lg-dyn-bar-tick][hidden]")`:"true";
 export async function canvas(p:Ed,one:One,mode:"Phone"|"Desktop"){
   const button=await byName(p,mode,"[data-canvas-switch]");
   await button.evaluate((e:any)=>{
@@ -238,7 +240,7 @@ export async function canvas(p:Ed,one:One,mode:"Phone"|"Desktop"){
   const handle=await p.waitForFunction(`(()=>{
     const d=document.querySelector("${phone}").contentDocument;
     const box=${geometry(one,true)},key=JSON.stringify(box),t=performance.now();
-    if(window.t308Key!==key||d.fonts.status!=="loaded"){window.t308Key=key;window.t308Since=t}
+    if(window.t308Key!==key||d.fonts.status!=="loaded"||!(${ticks("d",one)})){window.t308Key=key;window.t308Since=t}
     if(t-window.t308Since>=${one.entry==="part-ring-loader"?750:one.entry==="part-checkout"?500:one.entry==="part-create-account"?450:220}){delete window.t308Key;return box}
   })()`,undefined,{polling:50,timeout:3500});
   return await handle.jsonValue() as Box;
@@ -253,6 +255,7 @@ export async function visit(p:Tab,one:One,width:number){
     }
     await settle(p);
     await js(p,`(()=>{for(const a of document.getAnimations())if(a.playbackRate>0&&a.effect?.getComputedTiming().endTime<Infinity)a.finish()})()`);
+    await p.waitForFunction(ticks("document",one));
     await frames(p);
     const box=await measure(p,one,false);
     if(box.page!==width)throw Error("visitor viewport "+N(box));

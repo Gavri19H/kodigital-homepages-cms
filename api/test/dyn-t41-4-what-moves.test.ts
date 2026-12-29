@@ -113,7 +113,9 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
         if (on !== null) { await settings(ed, f.id, f.funnel, "part-defaults", "Motion"); if (on) { await flip(ed, REDUCE, false); await flip(ed, REDUCE, true); } else await flip(ed, REDUCE, false); await saveSettings(ed); }
         const word = on === false ? "always moves" : "respects"; c.note(`${state}: stored ${JSON.stringify(funnelRow(s, f.funnel).theme.dyn ?? null)}`);
         given.length = 0; const p = await s.open(width, 844); await p.goto(`https://one.test/lg/${slug}`); await p.waitForTimeout(500); c.is(`${state}, page`, told(), [`page ${word}`]); await p.context().close();
-        ed.sent.length = 0; await openPart(ed, two, f.id, "h2"); const drawn = ed.sent.filter(x => /preview$/.test(x.path)).at(-1)!; given.length = 0; await s.ask(drawn.path, { method: "POST", headers: { "content-type": "application/json" }, body: drawn.body }); c.is(`${state}, canvas`, told(), [`canvas ${word}`]);
+        ed.sent.length = 0; await openPart(ed, two, f.id, "h2"); // The canvas' own request: a preview of another place can be sent after it.
+        for (const drawn of ed.sent.filter(x => /preview$/.test(x.path)).reverse()) { given.length = 0; await s.ask(drawn.path, { method: "POST", headers: { "content-type": "application/json" }, body: drawn.body }); if (told().some(x => x.startsWith("canvas"))) break; }
+        c.is(`${state}, canvas`, told(), [`canvas ${word}`]);
         await ed.waitForTimeout(500); given.length = 0; await preview(ed, width); await ed.waitForTimeout(800); c.note(`${state}, overlay: ${told().join(", ")}`); c.is(`${state}, overlay's screen`, told().filter(x => !x.startsWith("canvas")), [`play ${word}`]);
         given.length = 0; const pl = await play(ed, two, f.id, f.funnel, width); await ed.waitForTimeout(1500); pl.stop();
         const own = pl.replies.filter(r => running(r.body)).at(-1)!; given.length = 0; await s.ask("/api/admin/leadgen/sections/preview", { method: "POST", headers: { "content-type": "application/json" }, body: own.body }); c.is(`${state}, Play`, told(), [`play ${word}`]);

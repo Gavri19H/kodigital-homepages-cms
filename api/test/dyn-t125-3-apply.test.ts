@@ -47,6 +47,10 @@ describe("1280px in between", () => {
     await (await firstStep(page)).name.fill("Begin"); await until(page, () => js<boolean>(page, "T125.dot()"), Boolean, 3000);
     const asked: string[] = []; page.removeAllListeners("dialog"); page.on("dialog", d => { asked.push(d.type()); d.dismiss().catch(() => {}); });
     await act(w); expect(await until(page, () => asked.length, Boolean, 8000), "leaving is asked").toBeGreaterThan(0); await page.waitForTimeout(500);
+    // The applied template draws a Thin bar, which has no steps: the panel says so at once. With Named steps back, the typed name is still there.
+    const style = page.locator('[data-insp-control="theme-progress/style/style"] [data-progress-list]:visible').first();
+    expect(await style.inputValue(), "the style that is stored now").toBe(what === "Apply" ? "Thin bar" : "Named steps");
+    if (what === "Apply") await style.selectOption("Named steps");
     expect([await isOpen(w), (await (await firstStep(page)).name.inputValue()) === "Begin"]).toEqual([false, true]);
     w.writes.length = 0; await press(page, /^Save$/); expect(await until(page, () => w.writes.some(x => /progress/.test(x.path) && x.body.includes("Begin")), Boolean, 8000), JSON.stringify(w.writes.map(x => x.path))).toBe(true);
   });

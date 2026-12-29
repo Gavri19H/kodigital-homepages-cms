@@ -756,8 +756,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (event.target.tagName !== "INPUT" || !event.target.value || !sized || !heightSlot.m04Stands) return;
         if (heightSlot.m04Shown) { heightSlot.setPicturePixels(undefined); data.join?.(); }
         else if (heightSlot.m04Value !== undefined) return;
-        data.takeHeight?.("size.min_height");
-        data.join?.();
+        // Nothing taken away: the typed height is a step of its own.
+        if (data.takeHeight?.("size.min_height")) data.join?.();
       }, true);
     }
     for (const map of data.controls || []) {

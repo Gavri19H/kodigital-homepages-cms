@@ -860,6 +860,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             if (key === "size.height" && taken.length) for (const pad of ["box.pad.top", "box.pad.bottom"])
               if ((own[pad] === undefined && role === card.role ? values[pad] : own[pad]) === 0) taken.push(pad);
             for (const name of taken) change(card, name, null);
+            return taken.length > 0;
           } });
         home.oldColours = oldColours;
       }

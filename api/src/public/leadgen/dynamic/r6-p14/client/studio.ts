@@ -73,7 +73,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
   inspector.accountHeight = writeHeight;
   function mountEntry() {
     const studio = inspector.studio;
-    studio?.on("before-save", save => {
+    studio?.on?.("before-save", save => {
       const input = document.querySelector<HTMLInputElement>("[data-insp-entry]:not([hidden]) [data-account-pending]");
       if (!input) return;
       if (!input.hasAttribute("aria-invalid")) {

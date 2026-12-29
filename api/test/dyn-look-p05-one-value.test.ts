@@ -29,7 +29,8 @@ type Pair = { chips: Control; exact: Control; low: number; high: number };
 const answerHeight = (pair: Pair) => /^part-(choice|picture-answers|multi-select)\/style\/answer-height$/.test(pair.chips.id);
 
 // T362: a named step, a dragged height, the old pixel fields and the two
-// look keys all replace one another. Even a zero minimum is a second value.
+// look keys all replace one another. Even a zero minimum is a second value,
+// but for Multi-select's (below).
 function checkHeight(part: Obj, path: string, value: unknown) {
   const card = part.look?.answer_card, old = part.props?.dyn?.choice_look;
   const heights = {
@@ -39,7 +40,11 @@ function checkHeight(part: Obj, path: string, value: unknown) {
     "look.answer_card.size.height": card?.["size.height"],
     "look.answer_card.size.min_height": card?.["size.min_height"],
   };
-  expect(Object.entries(heights).filter(([, v]) => v !== undefined)).toEqual([[path, value]]);
+  // T362 repair 1 (look/save.ts, besideTyped): a Multi-select card has a lowest height of 140px in the design's stylesheet. Its
+  // exact height is only drawn with that floor taken away, so there the save must store the zero; nowhere else.
+  const floorOff = part.type === "MultiChoiceCardGroup" && path === "look.answer_card.size.height";
+  expect(Object.entries(heights).filter(([, v]) => v !== undefined))
+    .toEqual([[path, value], ...(floorOff ? [["look.answer_card.size.min_height", 0]] : [])]);
 }
 /** Exact fields that name chips their part does not have. */
 const ALONE: string[] = [];

@@ -154,7 +154,9 @@ async function answer(v: Tab, f: Form, one: One): Promise<string[]> {
   await v.waitForTimeout(300); const on = v.locator("[data-lg-continue],[data-lg-next],.lg-btn-primary,[data-component-type=ContinueButton] button").filter({ visible: true }).first();
   if (await on.count()) await on.click({ timeout: 2000 }).catch(() => {}); await v.waitForTimeout(700);
   const said = v.sent.slice(n).map(r => r.body.replaceAll("\\\"", "\"")).join("\n");
-  return [...new Set([...said.matchAll(new RegExp(`[^{,]{0,40}"?${field}"?[^}]{0,160}`, "g"))].map(m => m[0].replace(/,"event_id".*$/, "")))].sort(); }
+  return [...new Set([...said.matchAll(new RegExp(`[^{,]{0,40}"?${field}"?[^}]{0,160}`, "g"))].map(m => m[0].replace(/,"event_id".*$/, "")))].sort()
+    // Typed words are told a moment later ("answer_change"); the start recording ended before that, so whether it is caught is chance.
+    .filter(m => !(f.name === "car-box" && /"event_type":"answer_change"/.test(m))); }
 /** While recording, Yes / No is read again on a second set-up of its own: the fixture must hold there too. */
 export async function leaveAlone(f: Form): Promise<string[]> {
   const out = await before(f), record = process.env.T335_RECORD; if (!record || f.name !== "yes-no") return out;

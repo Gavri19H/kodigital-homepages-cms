@@ -151,7 +151,7 @@ interface Inspector {
   select(part: object): void;
   collect(part: object): { record: Record<string, unknown>; changed: boolean };
   action(name: string, handler: (ctx: { record: object; controlId: string; caption: string }) => void): void;
-  studio?: { selected(): object; state(): { content: { components: object[] }; public_id: string | null;
+  studio?: { on: unknown; selected(): object; state(): { content: { components: object[] }; public_id: string | null;
     answer_maps: unknown[] }; afterModelChange(): void };
 }
 async function openPlans(part: object, island: Record<string, unknown> = {}, versions?: readonly string[]) {
@@ -179,7 +179,7 @@ async function openPlans(part: object, island: Record<string, unknown> = {}, ver
   runInNewContext(dynInspectorGroups().find(group => group.key === "checkout")!.script, scope);
   runInNewContext(inspectorClientScript(), scope);
   const client = window.__LG_INSPECTOR__;
-  client.studio = { selected: () => part, state: () => state, afterModelChange: vi.fn() };
+  client.studio = { on: vi.fn(), selected: () => part, state: () => state, afterModelChange: vi.fn() };
   client.select(part);
   await new Promise(resolve => setImmediate(resolve));
   const panel = document.querySelector('[data-insp-entry="' + entry + '"]')!;
