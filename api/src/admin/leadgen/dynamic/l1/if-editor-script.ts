@@ -1,3 +1,5 @@
+import { TRIM_ROWS } from "../../condition-rows";
+
 export const ifEditorScript = (v2: boolean) => `
 ;(function () {
   var vars = window.__L1_VARS__;
@@ -115,7 +117,25 @@ ${v2 ? `  // A hidden answer gives a calculation no value. A stored one stays un
       // Mount can name and reorder legacy OR clusters. Keep the stored JSON
       // until a condition edit, including when only a result changes.
       outEl.value = rawJson;
-${v2 ? `      var nothing = append(condEl, 'p');
+${v2 ? `      var modal = condEl;
+      function qs(parent, selector) { return parent.querySelector(selector); }
+      function qsa(parent, selector) { return parent.querySelectorAll(selector); }
+      function txt(el, words) { if (el) el.textContent = words; }
+      ${TRIM_ROWS}
+      function dress() {
+        trimRows();
+        Array.prototype.forEach.call(qsa(condEl, 'select'), function (box) {
+          var picked = box.options[box.selectedIndex];
+          if (picked) {
+            if (picked.value === 'choice' && box.classList.contains('lg-rb-vtype')) picked.textContent = 'Answer';
+            box.title = picked.textContent;
+            if (box.classList.contains('lg-rb-field') || box.classList.contains('lg-rb-answer')) box.setAttribute('data-own-entry', '');
+          }
+        });
+      }
+      dress();
+      outEl.addEventListener('input', dress);
+      var nothing = append(condEl, 'p');
       nothing.className = 'form-help';
       function sayNothing() {
         nothing.textContent = fields.some(function (field) { return !field.hidden; }) ? '' : 'Nothing to compare yet: add a question to this funnel first.';
@@ -140,7 +160,7 @@ ${v2 ? `      var nothing = append(condEl, 'p');
 ${v2 ? `        sayNothing();
 ` : ""}        if (mounted.setMatch && condEl.querySelector('.lg-rb-field')) {
           var current = outEl.value;
-          mounted.setMatch('all');
+          mounted.setMatch('all');${v2 ? "\n          dress();" : ""}
           outEl.value = current;
         }
       }).catch(function () { /* The question fields from this tab are still available. */ });
@@ -162,11 +182,11 @@ ${v2 ? `        sayNothing();
 
       var input;
       function showLiteral(stored) {
-        if (input) group.removeChild(input);
+        if (input) group.removeChild(${v2 ? "input.parentNode" : "input"});
         input = null;
         var kind = picker.value;
         if (kind !== 'number' && kind !== 'text') return;
-        input = append(group, 'input');
+        input = append(${v2 ? "append(group, 'label', kind === 'number' ? 'Number' : 'Text')" : "group"}, 'input');
         input.setAttribute('type', kind);
         input.setAttribute('aria-label', kind === 'number' ? 'Number' : 'Text');
         if (kind === 'number') {

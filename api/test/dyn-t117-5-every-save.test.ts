@@ -1,3 +1,4 @@
+import { logicTab, ruleWhere } from "./helpers/dyn-t354-logic";
 // T117, last repair: seven panels of the funnel editor have a Save of their own; the Save on top, the dot and '‹ Funnels' know them all.
 // Written from ORDER-TABLE.md and from the pages a person sees (two looks at 84042bd46: words, fields, buttons), without the product's code.
 import { afterEach, describe, expect, it } from "vitest";
@@ -23,8 +24,8 @@ async function openEast(page: Page) {
   if (!await site.evaluate(e => e.hasAttribute("open"))) await site.locator("summary").click();
 }
 const PANELS: Record<string, Panel> = {
-  Variables: { tab: "Logic", label: "Variables", named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
-  "Pop-up rules": { tab: "Logic", label: "Pop-ups", named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
+  Variables: { tab: "Logic", label: "Variables", inside: page => logicTab(page, "Samples"), named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
+  "Pop-up rules": { tab: "Logic", label: "Pop-ups", inside: ruleWhere, named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
     read: async page => (await often(page)).inputValue(),
     write: async (page, v) => { const e = await often(page), now = await e.inputValue(), all = await e.locator("option").evaluateAll(L => L.map(o => (o as unknown as { value: string }).value)); await e.selectOption(v === "another" ? all.find(x => x !== now)! : v); } },
   Flow: { tab: "Logic", label: "Flow", named: /\bflow\b/i, own: first("button[data-l12-save]"),
@@ -50,6 +51,7 @@ const PANELS: Record<string, Panel> = {
 const NAMES = Object.keys(PANELS), TIMER = "Offer countdown", CALC = "Year number";
 /** Opens a stored timer or calculation by its row, unless it stands open. */
 const stored = (name: string, form: string) => async (page: Page) => {
+  await logicTab(page, name === TIMER ? "Timer" : "Calculation");
   if (await page.locator(form).filter({ visible: true }).count()) return;
   const how = await page.evaluate(`(() => { const L = [...document.querySelectorAll("body *")].filter(e => T117.seen(e) && !e.closest("option, svg") && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim() === ${JSON.stringify(name)}));
     for (const n of L) { const own = n.closest("button, [role=button], a, summary"); if (own) { own.setAttribute("data-t117-open", ""); return "ok"; } for (let p = n.parentElement, i = 0; p && i < 4; p = p.parentElement, i++) { const b = [...p.querySelectorAll("button")].filter(T117.seen), e = b.find(b => /edit|change|open|✎/i.test(b.innerText + (b.ariaLabel || "") + b.title)); if (e) { e.setAttribute("data-t117-open", ""); return "ok"; } if (b.length) return p.outerHTML.slice(0, 900); } }
@@ -62,7 +64,9 @@ const outcomes = (page: Page) => page.locator("button[data-p15-outcome]").filter
 /** More things to change in the same panels (the reviewer's and the coordinator's finds). */
 const MORE: Record<string, Panel> = {
   "Variables, a timer's At zero, also": { ...PANELS.Variables!, to: "Hide timer parts", inside: stored(TIMER, "button[data-p15-outcome]"), reach: first1("button[data-l1-save-timer]"),
-    read: async page => (await outcomes(page).evaluateAll(L => L.filter(e => e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true").map(e => e.textContent!.trim()))).join(), write: async (page, v) => { await outcomes(page).filter({ hasText: v || "Nothing else" }).first().click(); } },
+    read: async page => !await outcomes(page).count() ? page.locator('select[aria-label="At zero, also"] option:checked').innerText() : (await outcomes(page).evaluateAll(L => L.filter(e => e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true").map(e => e.textContent!.trim()))).join(), write: async (page, v) => {
+      if (!await outcomes(page).count()) { await page.locator('select[aria-label="At zero, also"]').selectOption({ label: v || "Nothing else" }); return; }
+      await outcomes(page).filter({ hasText: v || "Nothing else" }).first().click(); } },
   "Variables, a calculation": { ...PANELS.Variables!, to: "0", inside: stored(CALC, "button[data-l1-save-calc]"), reach: first1("button[data-l1-save-calc]"), read: async page => (await field(page, "Round to")).inputValue(), write: async (page, v) => { await (await field(page, "Round to")).selectOption(v); } },
   "Activation, Analytics ID": { ...PANELS.Activation!, to: "G-ABC1234567",
     ...box(page => east(page).getByLabel("Analytics ID", { exact: true })) },
@@ -98,7 +102,9 @@ const to = async (name: string) => { await pick(w.page, OF(name).tab, OF(name).l
 /** A stored timer and a stored calculation, made by hand as an operator does. */
 async function withTimer(width: number): Promise<Page> {
   const page = await open(width); await to("Variables"); const press = (sel: string) => page.locator(sel).filter({ visible: true }).first().click();
+  await logicTab(page, "Timer");
   await press("button[data-l1-new-timer]"); await settle(page); await (await field(page, "Timer name")).fill(TIMER); await (await field(page, "Starts when")).selectOption({ label: "Details first shows" }); await (await field(page, "Minutes")).fill("5"); await press("button[data-l1-save-timer]"); await settle(page);
+  await logicTab(page, "Calculation");
   await press("button[data-l1-new-calc]"); await settle(page); await (await field(page, "Calculation name")).fill(CALC); await (await field(page, "Value")).selectOption("ready:current_year"); await press("button[data-l1-save-calc]"); await settle(page);
   await press("button[data-l1-save]"); await page.waitForTimeout(1500); const now = await w.kit.ask("/api/admin/leadgen/dyn/l1/variables?quote_id=1", { method: "GET" }).then((r: { text(): Promise<string> }) => r.text());
   if (!now.includes(TIMER) || !now.includes(CALC)) throw new Error("set-up: not stored: " + JSON.stringify({ now: now.slice(0, 300), sent: w.writes.slice(-3), form: (await page.evaluate("T117.panel()") as string).split(" | ").slice(-60) })); await again(); return page;
@@ -213,7 +219,10 @@ for (const width of [390, 1280]) describe(`T117.5 at ${width}`, () => {
     const page = await open(width), F: Found = [], pickIt = async (word: string, v: string) => { await (await field(page, word)).selectOption(v); }, tick = async (word: string) => { await (await field(page, word)).click(); };
     const does: [string, (() => Promise<void>)[]][] = [["Shape", [() => pickIt("Shape", "card"), () => pickIt("Shape", "")]], ["Panel colour", [() => pickIt("Panel colour", "text_primary"), () => pickIt("Panel colour", "")]],
       ["a screen unticked and ticked", [() => tick("Details"), () => tick("Details")]], ["two screens in another order", [() => tick("Welcome"), () => tick("Details"), () => tick("Details"), () => tick("Welcome")]]];
-    for (const [what, steps] of does) { await again(); await to("Pop-up rules"); let on = false; for (const s of steps) { await s(); if (s !== steps[steps.length - 1]) on = await dotIs(page, true); } if (!on) F.push({ kind: "dot on", saw: what }); if (!await dotIs(page, false)) F.push({ kind: "taken back: dot off", saw: what }); if (await asks(page)) F.push({ kind: "taken back: no question", saw: what }); }
+    for (const [what, steps] of does) { await again(); await to("Pop-up rules");
+      if (/Shape|colour/.test(what)) await logicTab(page, "Opens");
+      else await page.locator("[data-l7-screens]:visible summary").click();
+      let on = false; for (const s of steps) { await s(); if (s !== steps[steps.length - 1]) on = await dotIs(page, true); } if (!on) F.push({ kind: "dot on", saw: what }); if (!await dotIs(page, false)) F.push({ kind: "taken back: dot off", saw: what }); if (await asks(page)) F.push({ kind: "taken back: no question", saw: what }); }
     right(F);
   });
   it(`T117.5 row 8 ${width} Saved. goes at the next change in each panel and at the next tab`, T, async () => right(await savedGoes(await open(width), NAMES)));

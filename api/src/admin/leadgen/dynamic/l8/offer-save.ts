@@ -101,7 +101,7 @@ export const offerSave = String.raw`
   }
   // Label, box and line whole between the CMS's bar and the window's lower edge, with the start of the plan when it fits.
   function placeIssue(target, note) {
-    var bar = document.querySelector('.admin-header');
+    var bar = document.querySelector('#l8-offer .l8-head, .admin-header');
     var top = (bar ? bar.getBoundingClientRect().height : 0) + 8;
     var end = Math.max(note.getBoundingClientRect().bottom, target.getBoundingClientRect().bottom) + 8;
     var start = ['[data-l8-product]', 'label', '.l8-group,[data-insp-control]'].map(function (selector) {

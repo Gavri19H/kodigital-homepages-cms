@@ -214,12 +214,13 @@ describe("N-8 Pop-ups tab Only when control (real quote editor page)", () => {
     const panel = document.querySelector('[data-panel="dyn-popups"]')!;
     panel.hidden = false;
     runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: { __studio: { messages: { panelNote } } }, fetch: vi.fn(request) });
+    // T354.1.1 and T354.4.1 The add action follows the list. Confirmed pop-up saves use the page’s success line.
     const save = panel.querySelector("[data-l7-save]")!;
     // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
     await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
     const saveRules = async () => {
       save.click();
-      await vi.waitFor(() => expect(panel.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));
+      await vi.waitFor(() => expect(panel.querySelector("[data-l7-status]")!.textContent).toBe("Saved."));
       const body = await (await request(settingsUrl)).json() as { rules: PopupRule[] };
       return body.rules;
     };
@@ -228,7 +229,7 @@ describe("N-8 Pop-ups tab Only when control (real quote editor page)", () => {
 
   it("picks Only when for Presses back from the field list, saves it, shows it after reload and clears it with Always", async () => {
     let ui = await openTab();
-    ui.panel.querySelectorAll("button").find(b => b.textContent === "Add a pop-up rule")!.click();
+    ui.panel.querySelectorAll("button").find(b => b.textContent === "+ Add pop-up rule")!.click();
     let row = ui.rows()[0]!;
     change(row.querySelector('[name="popup"]')!, popup);
     change(row.querySelector('[name="kind"]')!, "back_press");
@@ -257,7 +258,7 @@ describe("N-8 Pop-ups tab Only when control (real quote editor page)", () => {
 
   it("offers no Only when for a button-only pop-up", async () => {
     const ui = await openTab();
-    ui.panel.querySelectorAll("button").find(b => b.textContent === "Add a pop-up rule")!.click();
+    ui.panel.querySelectorAll("button").find(b => b.textContent === "+ Add pop-up rule")!.click();
     const row = ui.rows()[0]!;
     change(row.querySelector('[name="kind"]')!, "manual");
     expect(row.querySelector("[data-l7-show-set]")).toBeNull();

@@ -1,3 +1,4 @@
+import { calcKind } from "./helpers/dyn-t354-logic";
 import { describe, expect, it } from "vitest";
 import { add, cell, done, post, press, reads, save, say, split, startT40, value, type Obj } from "./helpers/dyn-t40-kit";
 import { openPlace } from "./helpers/quote-tabs";
@@ -125,15 +126,15 @@ const storedCheckout = () => t.partsOf(q.screens.End!).find((p) => p.question_id
           expect.soft(text, where + " → no old labels").not.toMatch(verbose);
           for (const name of short) expect.soft(text, where + " → " + name).toContain(name);
         };
-        const values = root.locator("[data-insp-tab-btn]").filter({hasText: /^(Values|Ready-made)$/i}).first();
+        const values = root.locator('[data-insp-tab-btn="Samples"]');
         if (await values.isVisible()) await values.click();
         measure("Values", await root.locator("[data-l1-ready]").textContent() ?? "");
         await p.locator('[data-insp-tab-btn="Calculation"]:visible').first().click();
         await root.locator("[data-l1-new-calc]:visible").click();
         await root.getByLabel("Calculation name", {exact:true}).fill("W".repeat(60));
-        await root.locator("[data-l1-kind=arith]:visible").click();
+        await calcKind(p, "arith");
         measure("Calculation operands", await root.locator("[data-l1-operand] select:visible").first().textContent() ?? "");
-        await root.locator("[data-l1-kind=ifelse]:visible").click();
+        await calcKind(p, "ifelse");
         await press(p, /\+ Add condition/);
         for (const label of ["Field", "Value"]) {
           const list = root.locator('select[aria-label="' + label + '"]:visible').first();

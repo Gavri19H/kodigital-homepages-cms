@@ -2695,11 +2695,11 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
           warned = renderEligibilityWarnings(res.body && res.body.warnings, res.body && res.body.items);
         }
         if (el2) {
-          el2.hidden = false;
+          el2.hidden = ${builder ? "true" : "false"};
           el2.textContent = res.ok
             ? (warned > 0
               ? ${builder ? `'Saved · Ineligible offers · ' + warned + ' · Activation blocked'` : `'Saved. ' + warned + ' offer(s) are ineligible for live auction \\u2014 they block QUOTE activation, not this save.'`}
-              : 'Participating offers saved.')
+              : '${builder ? "Saved." : "Participating offers saved."}')
             : errorText(res.body, 'Save failed.');
         }
         if (res.ok) { dirty = false; }${builder ? `

@@ -114,11 +114,15 @@ function studio(row: Row, select: string, store: ReturnType<typeof presetStore>)
     address_validation_enabled: view.address_validation_enabled, offer_values: [], design_overrides: null };
   registerDynamicLanes([]);
   vi.spyOn(engine, "inspectorClientScript").mockImplementation(() => realClient());
+  const render = engine.renderInspectorV2;
+  vi.spyOn(engine, "renderInspectorV2").mockImplementationOnce(ctx => render(ctx, {
+    entries: ["section-settings", "part-grid", "part-text", "part-cycle"],
+  }));
   const html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 0,
     required_missing_total: 0, required_mapped_total: 0 }, "", false, 0, false, [],
   { live: true, sectionPublicId: row.public_id, quoteId: 16 });
-  const document = miniDocument(html + '<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">'
-    + JSON.stringify(blob).replace(/</g, "\\u003c") + "</script>");
+  const document = miniDocument('<html><body>' + html + '<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">'
+    + JSON.stringify(blob).replace(/</g, "\\u003c") + "</script></body></html>");
   const sectionUrl = "/api/admin/leadgen/sections/" + row.public_id;
   let loadSection!: (columns: object) => void;
   const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
@@ -150,9 +154,13 @@ function studio(row: Row, select: string, store: ReturnType<typeof presetStore>)
     between(script, "  var LOSSY_LOGOSTRIP_SAVE_CONFIRM =", "  // §8.2 save-time warning"),
     between(script, "  var SAVE_FIELD_CONTROL_IDS =", "  function markSaveFieldControl("),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
+    // T361.1 After 2: Save starts disabled. Include Studio's change listener and the current confirmation dialog.
+    "  savedSectionBody = cloneJson(collectSection());",
+    between(script, "  function sectionLooksChanged()", "  // --- first paint"),
+    "  window.__studio.messages.confirmStep = function () { return Promise.resolve(window.confirm()); };",
     "  selectComponent('" + select + "');",
-    "  return { api: window.__LG_INSPECTOR__, select: function (id) { selectComponent(id); } }; }());",
-  ].join("\n"), { document, window: { addEventListener() {}, location, confirm }, URLSearchParams, fetch,
+    "  return { api: window.__LG_INSPECTOR__, collectSection: collectSection, select: function (id) { selectComponent(id); } }; }());",
+  ].join("\n"), { document, window: { addEventListener() {}, location, confirm, AbortSignal }, URLSearchParams, fetch, setTimeout, clearTimeout,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
   });
   const entryOf = (id: string) => id.split("/")[0]!;
@@ -196,6 +204,14 @@ function changedParts(before: string, after: string): Record<string, string[]> {
   }
   expect([...a.keys()].sort()).toEqual([...b.keys()].sort());
   return out;
+}
+
+// T361.1 After 2: no selection or no change means no PATCH, even on a Save press.
+function unchanged(s: ReturnType<typeof studio>, row: Row) {
+  expect(s.ui.collectSection()).toEqual(base(row));
+  expect(s.save.disabled).toBe(true);
+  s.save.click();
+  expect(s.writes()).toHaveLength(0);
 }
 
 async function savedBody(s: ReturnType<typeof studio>) {
@@ -246,10 +262,15 @@ describe("binding", () => {
     expect(inspectorWidgets().find(def => def.id === "r6-m01")?.owns).toEqual(LOOK_PATHS);
   });
 
-  it("a look carries exactly the store's keys: the schema's curated overrides and the handler's layout props", () => {
+  it("a look owns the store's curated overrides, layout props and the Title and Button style fields", () => {
     expect(LOOK_OVERRIDE_KEYS).toEqual([...CURATED_DESIGN_OVERRIDE_KEYS]);
     expect(LOOK_PROP_KEYS).toEqual([...PRESET_LAYOUT_PROP_KEYS]);
-    expect(LOOK_PATHS).toHaveLength(LOOK_OVERRIDE_KEYS.length + LOOK_PROP_KEYS.length);
+    // T361.1 After 1: the earlier two lists alone cannot carry Large or Outline.
+    expect(LOOK_PATHS).toEqual([
+      ...LOOK_OVERRIDE_KEYS.map(key => "design_overrides." + key),
+      ...LOOK_PROP_KEYS.map(key => "props." + key),
+      "props.dyn.title_appearance.size", "props.dyn.title_appearance.size_px", "props.dyn.button_look.look",
+    ]);
   });
 
   it("adds no storage: no new key, so nothing is written on a new part", () => {
@@ -289,7 +310,7 @@ describe("Walk screens (funnel 41)", () => {
   const grid105 = "q_mxeg1t7h_bils", grid111 = "q_mxdynriq_dpaz";
   const fullLoop = "q_mxegamya_ky02", partialLoop = "q_mxegarkc_2ihe";
 
-  it("untouched: opening both menus and picking nothing saves the screen unchanged and stores nothing", async () => {
+  it("untouched: opening both menus and picking nothing leaves the screen unchanged and stores nothing", async () => {
     const store = presetStore();
     const s = studio(rows[111]!, grid111, store);
     s.loaded();
@@ -299,7 +320,7 @@ describe("Walk screens (funnel 41)", () => {
     button(slot, "data-m01-save").click();
     button(slot, "data-m01-save").click();
     expect(s.ui.api.collectOwners()).toEqual([]);
-    expect(await savedBody(s)).toEqual(base(rows[111]!));
+    unchanged(s, rows[111]!);
     expect(s.presetCalls().every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
     expect(store.kv.size).toBe(0);
   });
@@ -315,7 +336,7 @@ describe("Walk screens (funnel 41)", () => {
       props_subset: { columnsDesktop: 4, columnsTablet: 4, columnsMobile: 2, gap: "s" }, name: "Walk 4-up grid" });
     const stored = JSON.parse(store.kv.get("lg-component-presets")!) as { name: string; component_type: string }[];
     expect(stored.map(look => [look.name, look.component_type])).toEqual([["Walk 4-up grid", "GridContainer"]]);
-    expect(await savedBody(s)).toEqual(base(rows[105]!));
+    unchanged(s, rows[105]!);
   });
 
   it("Apply a saved look writes exactly the look's keys that differ onto another Walk grid, and the save validates", async () => {
@@ -391,7 +412,7 @@ describe("Walk screens (funnel 41)", () => {
     pick(slot, "Error helper");
     expect(status(slot)).toBe("This part already has the look “Error helper”.");
     expect(s.ui.api.collectOwners()).toEqual([]);
-    expect(await savedBody(s)).toEqual(base(rows[111]!));
+    unchanged(s, rows[111]!);
   });
 
   it("re-saving a taken name asks first; declining stores nothing", async () => {
@@ -435,6 +456,6 @@ describe("Walk screens (funnel 41)", () => {
       expect(status(slot)).toBe("The look was not saved. Component type must be a known component type");
       expect(store.kv.size).toBe(0);
     }
-    expect(await savedBody(s)).toEqual(base(rows[111]!));
+    unchanged(s, rows[111]!);
   });
 });

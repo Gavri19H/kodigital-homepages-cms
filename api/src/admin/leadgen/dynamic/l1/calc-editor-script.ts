@@ -28,7 +28,7 @@ export const calcEditorScript = (v2: boolean) => `
   }
 
   function select(parent, label) {
-    var el = append(parent, 'select');
+    var el = append(${v2 ? "append(parent, 'label', label)" : "parent"}, 'select');
     el.setAttribute('aria-label', label);
     return el;
   }
@@ -135,10 +135,10 @@ ${v2 ? `      // A hidden answer is not offered; a stored one stays until anothe
 
       var detail;
       function showDetail(stored) {
-        if (detail) holder.removeChild(detail);
+        if (detail) holder.removeChild(${v2 ? "detail.parentNode === holder ? detail : detail.parentNode" : "detail"});
         detail = null;
         if (picker.value === 'number') {
-          detail = append(holder, 'input');
+          detail = append(${v2 ? "append(holder, 'label', 'Number')" : "holder"}, 'input');
           detail.setAttribute('type', 'number');
           detail.setAttribute('step', 'any');
           detail.setAttribute('aria-label', 'Number');

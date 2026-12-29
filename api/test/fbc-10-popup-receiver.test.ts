@@ -77,7 +77,7 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     expect(changes()).toEqual(before);
 
     ui.save.click();
-    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved.")); // T354.4.1
     expect(ui.requests()).toEqual([["GET", settingsPath()], ["PUT", settingsPath()]]);
     expect((await request("GET", settingsPath())).rules).toEqual([savedRule, {
       id: draft.getAttribute("data-l7-rule"), popup: target, trigger: { kind: "back_press" }, where: [], once: true,

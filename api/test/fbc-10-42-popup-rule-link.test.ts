@@ -38,6 +38,7 @@ async function openTab(linkedPopup?: string) {
   const script = popupsQuoteTab.script!;
   expect(html).toContain(script);
   runInNewContext(script, { document, window: { location }, URLSearchParams, fetch });
+  // T354.4.1–2 Only a confirmed save says “Saved.”
   const save = document.querySelector("[data-l7-save]")!;
   // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
   await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
@@ -108,13 +109,13 @@ describe.skipIf(!hasSqlite)("L10-42 Pop-ups tab Section Studio links", () => {
     const draft = rows.children[2]!;
     const status = document.querySelector("[data-l7-status]")!;
     save.click();
-    await vi.waitFor(() => expect(status.textContent).toBe("Check the pop-up rules."));
+    await vi.waitFor(() => expect(status.textContent).toBe("Not saved. Try again."));
     expect(existing.querySelector("a")).toBeNull();
     pickPopup(draft, other);
     expect(draft.querySelector("a")).toBeNull();
 
     save.click();
-    await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+    await vi.waitFor(() => expect(status.textContent).toBe("Saved."));
     expect(rows.querySelectorAll("a")).toHaveLength(3);
     for (const row of [existing, draft]) {
       const target = new URL(row.querySelector("a")!.getAttribute("href")!, location);

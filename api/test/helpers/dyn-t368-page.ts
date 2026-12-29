@@ -92,7 +92,11 @@ export async function open(w:World,k:Screen,width:number,key:string=entry(k),var
       const button=eyes(root,'[data-insp-tab-btn="Buttons"]');
       if(await button.isVisible())await button.click();
     }
-    if (k==="popup-rule") await eyes(p,"[data-l7-rule]").waitFor();
+    if (k==="popup-rule") { // T354.1.1–2 Panel colour belongs to an open rule under Opens.
+      await eyes(p, '[data-insp-tab-btn="Opens"]').click();
+      const summary = eyes(p, "[data-l7-summary]").first();
+      if (await summary.getAttribute("aria-expanded") !== "true") await summary.click();
+    }
     if (k==="themes-colour") await eyes(p,"[data-theme-role]").waitFor();
     await settle(p);
     wire.asked.length=0;

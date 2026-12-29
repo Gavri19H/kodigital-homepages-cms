@@ -223,7 +223,6 @@ ${SHARED_WORDS}
     var card = at && cardsEl.contains(at) ? at.closest('[data-qr-card]') : null;
     if (card) { focusOn = { pub: card.getAttribute('data-rule-public-id'), sel: spot(at) }; }
     rules.sort(function (a, b) { return a.priority - b.priority; });
-    var was = openCard(), up = !!was && qs(was, '.builder-pop').classList.contains('up');
     cardsEl.innerHTML = rules.map(function (rule) {
       var pub = rule.public_id;
       return looked(rule, { busy: busy[pub], error: errs[pub] && errs[pub].text, open: pub === openPub }).card;
@@ -231,7 +230,6 @@ ${SHARED_WORDS}
     var said = qs(root, '[data-qr-rail-error]'), words = unread ? UNREAD : railLine;
     said.hidden = !words; txt(said, words);
     if (focusOn && (card || at === document.body || !at)) { focusCard(); }
-    var open = openCard(); if (open && up) { qs(open, '.builder-pop').classList.add('up'); } // where it stood: the page never jumps by itself
   }
   function spot(node) {
     return ['data-qr-edit', 'data-qr-duplicate', 'data-qr-toggle', 'data-qr-delete', 'data-qr-open'].filter(function (attr) { return node.hasAttribute(attr); }).map(function (attr) { return '[' + attr + ']'; })[0] || '[data-qr-open]';
@@ -253,20 +251,9 @@ ${SHARED_WORDS}
   function openMenu(card, pub) {
     openPub = pub;
     qs(card, '[data-qr-open]').setAttribute('aria-expanded', 'true'); qs(card, '.builder-pop').hidden = false;
-    placeMenu();
-  }
-  /** The menu stands whole in sight: under its card, else above it, else scrolled to. */
-  function placeMenu() {
-    var card = openCard(), menu = card && qs(card, '.builder-pop');
-    if (!menu) { return; }
-    function covered() {
-      var box = menu.getBoundingClientRect(), x = box.left + box.width / 2;
-      return [box.top + 3, box.bottom - 3].some(function (y) { return !menu.contains(document.elementFromPoint(x, y)); });
-    }
-    menu.classList.remove('up');
-    if (!covered()) { return; }
-    menu.classList.add('up');
-    if (covered()) { menu.classList.remove('up'); menu.scrollIntoView({ block: 'center' }); }
+    // The menu now takes space inside the card. Keep the title in view too when the column fits.
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (root.offsetHeight <= window.innerHeight) root.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   /** One action on one rule at a time. Its buttons stay off until the list is read again. */
   function act(pub, want, send, done) {

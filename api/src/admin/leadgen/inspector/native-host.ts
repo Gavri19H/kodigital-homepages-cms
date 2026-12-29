@@ -508,6 +508,8 @@ const leadOfferFacebook = String.raw`
     var title = tab && tab.querySelector('details>summary');
     if (!title) return;
     title.textContent = 'Facebook click event';
+    var repeated = tab.querySelector('[data-insp-control$="/value-multiplier"] .form-help');
+    if (repeated) repeated.remove();
     var names = {
       'send-a-facebook-event-on-every-click-of-this-offer': 'Send on click',
       'facebook-dataset-pixel-id': 'Dataset ID',
@@ -536,6 +538,10 @@ const leadOfferPartner = String.raw`
       if (spoken) spoken.setAttribute('aria-label', text);
     }
     var at = 'scr-lead-offer/partner/';
+    ['partner', 'activity', 'vertical'].forEach(function (key) {
+      var box = tab.querySelector('[data-insp-control="' + at + key + '"] input');
+      if (box) box.setAttribute('list', 'lg-known-' + key);
+    });
     name(at + 'how-the-partner-reports-a-sale', 'Sale report');
     name(at + 'how-it-gets-a-price', 'Price');
     name(at + 'placements-the-partner-s-feed-ids', 'Placements');
@@ -813,6 +819,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     var id = window.location.pathname.match(/\/offers\/([^/]+)/);
     if (together || owner !== 'lead-offer' || !id) return together;
     var form = document.getElementById('lg-editor-save'), keys = Object.keys(body);
+    var saveFetch = form.lgSaveFetch;
     // For the page's form, which goes on from what this stored (ui-offers.ts).
     function alone() {
       var sent = Object.assign({}, body, { read: {} });
@@ -826,7 +833,7 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
       keys.forEach(function (key) {
         (unsure[key] || []).forEach(function (value) { var one = {}; one[key] = value; lost.push(one); });
       });
-      return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
+      return saveFetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
         headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' },
         body: JSON.stringify(offerRead ? Object.assign({}, body, { read: Object.assign({ updated_at: offerRead.updated_at }, sent.read), lost: lost }) : body)
       }).then(function (res) {
@@ -1149,8 +1156,8 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
         say('Saved.');
       }, function (error) {
         report.failed.push({ owner: 'page-form', message: error.message });
-        if (hostStatus && formSelector === '#lg-editor-form') hostStatus.setAttribute('role', 'alert');
-        say('Could not save: ' + error.message);
+        if (hostStatus) hostStatus.setAttribute('role', 'alert');
+        say(inspector.saveFailure(host.getAttribute('data-insp-native'), error.message));
       }).then(function () { return report; });
     }).then(function (report) {
       if (report.failed.length || !offersChanged()) return report;
@@ -1159,7 +1166,8 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
         if (hostStatus) hostStatus.textContent = message || 'Saved.';
       }, function (error) {
         report.failed.push({ owner:'participating-offers', message:error.message });
-        if (hostStatus) hostStatus.textContent = 'Could not save offers: ' + error.message;
+        if (hostStatus) hostStatus.setAttribute('role', 'alert');
+        say(inspector.saveFailure('traffic-split', error.message));
       }).then(function () {
         if (hostStatus) hostStatus.hidden = false;
         if (inspector.refreshChanges) inspector.refreshChanges(true);
@@ -1171,16 +1179,7 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
       var own = hostStatus && sends && sends.ownLines && report.failed.filter(function (failure) { return sends.ownLines.indexOf(failure.message) !== -1; })[0];
       if (own) sends.showElsewhere(hostStatus, own.message);
       return report;
-    })${page === "traffic-split" ? `.then(function (report) {
-      // Another window's change is said once, in its own words.
-      var changed = ${JSON.stringify(CHANGED_ELSEWHERE)};
-      if (hostStatus && report.failed.some(function (failure) { return failure.message === changed; })) {
-        var rest = hostStatus.textContent.split('Could not save offers: ' + changed).join('').split('Could not save: ' + changed).join('');
-        say((rest.trim() + ' ' + changed).trim());
-        hostStatus.setAttribute('role', 'alert');
-      }
-      return report;
-    })` : ""};
+    });
   };
   // A window of the page's own editor (moved into the panel) opened from any tab, e.g. a list row's Delete: show the
   // tab and the groups that hold it, so it is never opened out of sight.

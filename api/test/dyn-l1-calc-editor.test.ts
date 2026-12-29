@@ -514,11 +514,13 @@ it("adds value-free steps for date parts and whole parts, then rebuilds them on 
 
   // Switching a value-free step to one that takes a value restores its picker before Remove.
   pick(field(unaryRow, "Operation"), "add months");
-  expect(unaryRow.children.map(el => el.tagName.toLowerCase())).toEqual(["select", "div", "button"]);
+  // T354.3.1 The operation list has its own visible label, including on a unary step.
+  expect(unaryRow.children.map(el => el.tagName.toLowerCase())).toEqual(["label", "div", "button"]);
+  expect(unaryRow.children[0]!.querySelector("select")!.getAttribute("aria-label")).toBe("Operation");
   pick(field(unaryRow, "Value"), "Type a number");
   typeNumber(unaryRow, "2");
   pick(field(unaryRow, "Operation"), "day of month");
-  expect(unaryRow.children.map(el => el.tagName.toLowerCase())).toEqual(["select", "button"]);
+  expect(unaryRow.children.map(el => el.tagName.toLowerCase())).toEqual(["label", "button"]);
   expect(read()).toEqual(people);
 
   field(root, "Calculation name").value = "People like you";

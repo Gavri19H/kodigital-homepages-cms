@@ -125,8 +125,10 @@ export async function applePayPage(c: UiContext): Promise<Response> {
   // Character references keep CR and CRLF intact in the text node. HTML strips
   // the first newline after the opening textarea tag, so provide one of our own.
   const textareaBody = escapeHtml(body).replace(/\r/g, "&#13;");
-  const content = `<section class="card">
-    <h1>Apple Pay domain file</h1>
+  const builder = useInspectorV2(c);
+  const title = "<h1>Apple Pay domain file</h1>";
+  const content = `${builder ? `<header class="builder-head" data-builder-top>${title}</header>` : ""}<section class="card">
+    ${builder ? "" : title}
     <p>Stripe gives this file when you add a domain for Apple Pay. Paste it here and pick the sites that should serve it.</p>
     <form id="l10-apple-pay" method="post" action="/api/admin/leadgen/dyn/l10/site-files">
       <div class="form-group"><label class="form-label" for="l10-file-text">File text from Stripe</label>
@@ -137,6 +139,5 @@ ${textareaBody}</textarea></div>
       <p role="status"></p>
     </form>
   </section>`;
-  const builder = useInspectorV2(c);
   return c.html(leadgenPageShell({ ...branding(c), builder, activePath: c.req.path, content, scripts: scripts(builder) }));
 }

@@ -62,12 +62,12 @@ async function open(s: Stage, width: number, no: number, move = false) {
     }
     return { got, want };
   };
-  const retry = async () => {
+  const retry = async (expected = saved) => {
     await mark(p); await save(p).click();
-    const problem = await stands(line(p, CLASH).or(line(p, saved)), 15000);
+    const problem = await stands(line(p, CLASH).or(line(p, expected)), 15000);
     const message = problem || await at(p, "[data-section-feedback]").innerText();
     const clean = await dot(p, false, 5000);
-    const conflicts = [...messages, ...p.asked].filter(x => /another window/i.test(x));
+    const conflicts = [...messages, ...p.asked].filter(x => x !== expected && /another window/i.test(x));
     log.push({ message, messages: [...messages], dialogs: [...p.asked], clean });
     await picture(p, "T359.1-" + no + "-retry");
     return [message, clean, conflicts];
@@ -180,12 +180,14 @@ async function labels({ trial: t, judge, retry }: Test) {
   });
   const both = ["Bus", "Tram"];
   log.push({ other: stored() }); same("other label", stored(), both);
-  const result = await retry();
+  // T366.1 After 2: the read confirms Bus and reports their Tram.
+  const beside = "Saved. Another window made changes.";
+  const result = await retry(beside);
   const after = stored(), writes = a.asked.map(r => r.status);
   log.push({ after, writes });
   await reload(p); await choices(p);
   const fields = await Promise.all([0, 1].map(i => answerBox(p, i).inputValue()));
-  judge("retry and reload", [result, after, fields, writes], [[saved, "", []], both, both, [200]]);
+  judge("retry and reload", [result, after, fields, writes], [[beside, "", []], both, both, [200]]);
 }
 
 for (const width of [390, 1280]) describe(width + "px", () => {

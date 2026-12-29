@@ -151,7 +151,8 @@ export const SEND_TAGGED = `
       if (asks) { headers['X-Check-Only'] = '1'; }
       var options = { method: one.method, credentials: 'same-origin', headers: headers };
       if (one.body !== undefined) { options.body = one.body; }
-      return (one.method === 'POST' && (url.endsWith('/rules') || url.endsWith('/buckets')) ? createFetch : fetch)(url, options).then(function (reply) {
+      return (one.method === 'POST' && (url.endsWith('/rules') || url.endsWith('/buckets')) ? createFetch
+        : key === 'settings' || key === 'banner' || key === 'offers' ? saveFetch : fetch)(url, options).then(function (reply) {
         var tag = reply.ok && reply.headers && reply.headers.get('ETag');
         if (tag && !one.keepTag) { tags[key] = tag; }
         // Bucket writes normally reload with fresh tags. A cut-off body leaves this page open.

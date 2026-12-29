@@ -98,6 +98,8 @@ async function help(p: Tab) {
   return input.filter({ visible: true });
 }
 async function newSetting(t: Trial) {
+  // T366.1 After 2: report the other window's help alongside the confirmed label.
+  const beside = "Saved. Another window made changes.";
   const outcomes = [];
   for (const compete of [true, false]) {
     const trial = compete ? t : await open(t.s, t.width, 12);
@@ -122,13 +124,13 @@ async function newSetting(t: Trial) {
     }
     t.started = true;
     await save(p).click();
-    const problem = await stands(line(p, CLASH).or(line(p, saved)), 15000);
+    const problem = await stands(line(p, CLASH).or(line(p, beside)), 15000);
     const message = problem || await at(p, "[data-section-feedback]").innerText();
     log.push({ message, stored: props() });
     outcomes.push([message, props().label, props().helper]);
-    if (!compete && message !== saved) await picture(p, "T359.1-12-untouched");
+    if (!compete && message !== beside) await picture(p, "T359.1-12-untouched");
   }
-  same("competing and untouched help", outcomes, [[CLASH, "Journey", "By rail"], [saved, "Journey", "By rail"]]);
+  same("competing and untouched help", outcomes, [[CLASH, "Journey", "By rail"], [beside, "Journey", "By rail"]]);
 }
 
 async function copy(t: Trial) {

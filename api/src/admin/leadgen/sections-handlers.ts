@@ -124,7 +124,8 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { headerDisplayModeIssues, projectHeaderArea, validateHeaderArea, type HeaderArea } from "../../public/leadgen/dynamic/header-area/model";
 import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/render";
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
-import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynOptionGroups, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
+import { PART_LOOK_FIELDS } from "./inspector/spec/std/M01";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
 import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
@@ -4568,7 +4569,7 @@ interface ComponentPresetEntry {
   component_type: string;
   overrides: Record<string, string | number | boolean>;
   props_subset: Record<string, string | number | boolean>;
-  // FULL-FD (C-18, step 16): a pop-up / create-account look (component_type = its catalogue entry) is a section setting.
+  // A section look (pop-up / create-account) or the part's allowed scalar style fields.
   look?: Record<string, unknown>;
   created_by: string | null;
   created_at: number;
@@ -4652,11 +4653,21 @@ export async function createComponentPresetHandler(c: AdminContext): Promise<Res
   }
   const overrides = parsePresetScalarMap(body["overrides"], "overrides", PRESET_OVERRIDE_KEY_SET, errors);
   const propsSubset = parsePresetScalarMap(body["props_subset"], "props_subset", PRESET_PROP_KEY_SET, errors);
+  let look: Record<string, unknown> | undefined;
   if (sectionKind) {
     const issue = sectionKind.validate(body["look"])[0];
     if (issue) errors[issue.path ? `look.${issue.path}` : "look"] = issue.message;
+    else look = structuredClone(body["look"] as Record<string, unknown>);
   } else if (body["look"] !== undefined) {
-    errors["look"] = "Only a pop-up or create-account look carries look settings";
+    const field = PART_LOOK_FIELDS.find(f => f.type === componentType);
+    const group = field && dynOptionGroups().find(g => g.key === field.group);
+    if (!field || !group) errors["look"] = "This part does not support these look settings";
+    else {
+      look = parsePresetScalarMap(body["look"], "look", new Set<string>(field.keys), errors);
+      const issue = group.validate(look, { type: componentType })[0];
+      if (issue) errors[`look.${issue.path}`] = issue.message;
+      if (Object.keys(look).length !== 1) errors["look"] = "Choose one style value";
+    }
   }
   if (Object.keys(errors).length > 0) {
     return c.json({ error: "Validation failed", fields: errors }, 400);
@@ -4667,7 +4678,7 @@ export async function createComponentPresetHandler(c: AdminContext): Promise<Res
     component_type: componentType as string,
     overrides,
     props_subset: propsSubset,
-    ...(sectionKind && { look: structuredClone(body["look"] as Record<string, unknown>) }),
+    ...(look && { look }),
     // Behind Cloudflare Access this header carries the operator identity;
     // absent (tests / bypass) → null, never a fake value.
     created_by: trimmedString(c.req.header("cf-access-authenticated-user-email")),

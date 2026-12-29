@@ -16,7 +16,7 @@ bind({
     ...popups("Opens", "Pop-ups in this funnel", "Pop-up"),
     ...popups("When", "Opens when", "Timer", "Seconds on the screen", "Question (for “after an answer”)", "Answer value",
       "Condition (for “a condition is true”)", "Only when"),
-    ...popups("Where and how often", "On screens", "How often", "+ Add a pop-up rule"),
+    ...popups("Where and how often", "On screens", "How often", "If another pop-up is open", "+ Add a pop-up rule"),
   ],
 });
 // Older overlap choices stay visible as Custom (kept) until the operator picks one of these.
@@ -27,6 +27,6 @@ export const popupOverlapBinding: ScalarBinding = {
     { option: "Skip this time", stored: "skip_time" },
   ],
 };
-bindings[popups("Where and how often", "If another pop-up is open")[0]!] = popupOverlapBinding;
+
 
 export { bindings, pendingReasons };

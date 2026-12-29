@@ -257,10 +257,10 @@ export function leadgenPageShell(options: {
   scripts?: string;
 }): string {
   const list = options.builder && options.list;
-  // The newer editor's pages with the LeadGen tabs bring their own top row: no title bar, the menu button first in it.
-  const tabRow = /<nav class="leadgen-tabs"[^>]*>/;
-  const ownTopRow = !!options.builder && tabRow.test(options.content);
-  const menuFirst = (html: string) => ownTopRow ? html.replace(tabRow, (row) => row + mobileMenuButton(options.conversionsUiEnabled)) : html;
+  // The editor's tabs or its own heading take the menu button in place of the admin title bar.
+  const topRow = /<nav class="leadgen-tabs"[^>]*>|<(?:header|div) class="builder-head[^"]*" data-builder-top>/;
+  const ownTopRow = !!options.builder && topRow.test(options.content);
+  const menuFirst = (html: string) => ownTopRow ? html.replace(topRow, (row) => row + mobileMenuButton(options.conversionsUiEnabled)) : html;
   return adminLayout({
     title: "LeadGen",
     activePath: options.activePath,

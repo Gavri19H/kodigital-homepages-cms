@@ -1,3 +1,4 @@
+import { logicTab } from "./helpers/dyn-t354-logic";
 // T39.2: who uses a pop-up and which activities a funnel offers. Written from the page alone, before product code was read.
 // Readings: names of activities are compared as shown, capitals aside. "Once" means one line of the opened Usage.
 // "Opens after two seconds" means absent at 1.2 s and visible by 4 s.
@@ -68,11 +69,13 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     // The rule of the pop-up, as an operator sets it.
     const p = await s.open();
     await go(p, spring.edit);
-    await until(p, button(p, "Add a pop-up rule"), () => openPlace(p, "dyn-popups"));
-    await until(p, p.getByLabel("How often").filter({ visible: true }), () => press(p, "Add a pop-up rule"));
+    await until(p, button(p, "+ Add pop-up rule"), () => openPlace(p, "dyn-popups"));
+    await until(p, p.locator('[data-l7-rule] [name="popup"]:visible'), () => press(p, "+ Add pop-up rule"));
     await put(p, "Open", "Wait");
+    await logicTab(p, "When");
     await put(p, "When", "Time on a screen");
     await put(p, "Seconds", "2");
+    await logicTab(p, "Where");
     if (!await p.getByText("Every screen", { exact: true }).filter({ visible: true }).count()) throw new Error("set-up: not on every screen");
     await put(p, "How often", "Once per visitor");
     await p.locator("[data-l7-save]:visible").click();

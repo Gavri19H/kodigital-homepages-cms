@@ -347,7 +347,11 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   state.className = 'offer-state';
   state.textContent = form.getAttribute('data-offer-status');
   head.querySelector('.studio-unsaved').after(state);
-  head.after(form.querySelector('[data-insp-host-status]'));
+  // Keep the status in its own row below Save as the offer scrolls.
+  var header = document.createElement('div');
+  header.className = 'l8-head';
+  head.before(header);
+  header.append(head, form.querySelector('[data-insp-host-status]'));
   var name = form.querySelector('[data-insp-control$="/plans/offer-name"] input');
   function refreshName() {
     title.textContent = title.title = name.value || 'Product offer';

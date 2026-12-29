@@ -1840,6 +1840,10 @@ async function resolveDefaultFrameTemplateId(db: D1Database, quotePublicId?: str
   }
 }
 
+function initialFunnelName(quoteName: string) {
+  return `${quoteName} — Funnel A`;
+}
+
 export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
@@ -1850,7 +1854,7 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   const quotePublicId = key ? await quoteIdForPress(key) : mintPublicId("quote");
   const funnelPublicId = mintPublicId("funnel");
   const variantPublicId = mintPublicId("funnel_variant");
-  const funnelName = trimmedString(body["funnel_name"]) ?? `${value.quote_name} — Funnel A`;
+  const funnelName = trimmedString(body["funnel_name"]) ?? initialFunnelName(value.quote_name);
 
   // One atomic batch: quote → funnel (linked by the just-inserted quote's
   // public_id) → single active variant (linked by the funnel's public_id). This
@@ -1904,7 +1908,9 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
 }
 
 export async function getQuoteHandler(c: AdminContext): Promise<Response> {
-  const row = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
+  const id = c.req.param("id") ?? "";
+  const key = id === "by-press" && c.req.header("Idempotency-Key");
+  const row = await resolveQuoteRow(c.env.DB, key ? await quoteIdForPress(key) : id);
   if (row === null) return c.json({ error: "Not Found" }, 404);
   return c.json(await quoteDetailJson(c.env.DB, row));
 }
@@ -2004,11 +2010,26 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
       .bind(existing.public_id);
   }
 
+  // New funnel may be correcting its own creation after losing the response.
+  // Only the seed's still-generated name follows that correction.
+  const key = c.req.header("Idempotency-Key");
+  const recovering = !templateWrite && key && await quoteIdForPress(key) === existing.public_id;
   const quoteWrite = c.env.DB.prepare(
     `UPDATE leadgen_quotes SET quote_name = ?, activity = ?, verticals_json = ?, ${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch()
-     WHERE id = ?`,
+     WHERE id = ?${recovering ? " AND status <> 'archived'" : ""}`,
   ).bind(quoteName, activity, verticalsJson, ...(body["status"] === undefined ? [] : [status]), existing.id);
-  if (templateWrite) await c.env.DB.batch([templateWrite, quoteWrite]);
+  if (recovering) {
+    const writes = [quoteWrite];
+    if (quoteName !== existing.quote_name) {
+      writes.push(c.env.DB.prepare(
+        `UPDATE leadgen_funnels SET funnel_name = ?, updated_at = MAX(updated_at + 1, unixepoch())
+         WHERE id = (SELECT MIN(id) FROM leadgen_funnels WHERE quote_id = ?)
+           AND funnel_name = ? AND changes() > 0`,
+      ).bind(initialFunnelName(quoteName), existing.id, initialFunnelName(existing.quote_name)));
+    }
+    const [result] = await c.env.DB.batch(writes);
+    if (!result?.meta.changes) return c.json({ error: "Not Found" }, 404);
+  } else if (templateWrite) await c.env.DB.batch([templateWrite, quoteWrite]);
   else await quoteWrite.run();
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [existing.id], reason: "leadgen.quote.update" });
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_quotes WHERE id = ? LIMIT 1")

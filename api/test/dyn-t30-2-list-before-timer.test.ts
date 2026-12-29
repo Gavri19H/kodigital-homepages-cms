@@ -1,3 +1,4 @@
+import { logicTab } from "./helpers/dyn-t354-logic";
 // T30.2: a timer's price list that is saved before the timer exists. The real section editor, the funnel's Variables tab and
 // a visitor who pays with the stand-in of the card company, all 390 wide.
 import type { Page } from "playwright";
@@ -101,6 +102,7 @@ it("row 4: with a timer of 10 minutes a new visitor sees $12.49 and the purchase
   await listAlone();
   await editor.goto(`${rig.editor}/admin/leadgen/quotes/${quote.id}/edit`);
   await openPlace(editor, "dyn-variables");
+  await logicTab(editor, "Timer");
   await editor.locator("[data-l1-new-timer]").click();
   await editor.getByLabel("Timer name").locator("visible=true").fill("Ten minutes");
   const starts = editor.getByLabel("Starts when").locator("visible=true");

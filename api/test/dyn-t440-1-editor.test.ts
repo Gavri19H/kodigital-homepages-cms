@@ -1,3 +1,4 @@
+import { ruleWhere } from "./helpers/dyn-t354-logic";
 import { describe, it } from "vitest";
 import { openPlace } from "./helpers/quote-tabs";
 import { openKit } from "./helpers/t02-nothing-lost";
@@ -44,6 +45,7 @@ for (const [piece, width] of [[6, 390], [7, 1280]] as const) describe(`piece ${p
           const second = await kit.open(width);
           await second.goto(page.url());
           await openPlace(second, "dyn-popups");
+          await ruleWhere(second);
           await second.locator('[data-l7-rule] select[aria-label="How often"]').selectOption("screen_visit");
           await second.locator("[data-l7-save]").click();
           await second.locator("[data-l7-status]").filter({ hasText: "Saved" }).waitFor();

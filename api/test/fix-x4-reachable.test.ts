@@ -20,9 +20,11 @@ describe("FIX-X4: every catalogue screen is drawn by a page a person reaches", (
     expect(QUOTE_OFFER_SCREEN_TABS["fn-publish"]).toBe("activation");
   });
 
-  it("Pop-ups › If another pop-up is open edits the rule picked above it (rules.$row)", () => {
-    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("data-x4-popup-rule");
-    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("inspector.populate('fn-popups', inspector.screens.record, { owner: 'screen', row:");
+  it("T354.4.1 If another opens belongs to the same rule and Save as How often", () => {
+    expect(QUOTE_OFFER_SCREENS_SCRIPT).not.toContain("data-x4-popup-rule");
+    const id = "fn-popups/where-and-how-often/";
+    expect(SPEC_FILES.some(s => Object.values(s.bindings).some(b => b.kind === "widget" &&
+      b.covers.includes(id + "if-another-pop-up-is-open") && b.covers.includes(id + "how-often")))).toBe(true);
   });
 
   it("Event plan is a Connectors-tab screen of the funnel editor and a Studio link (C-28)", () => {

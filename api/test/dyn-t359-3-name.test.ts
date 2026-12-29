@@ -53,7 +53,9 @@ for (const width of [390, 1280]) describe(width + "px", () => {
         }
         await save(p).click();
         started = true;
-        const problem = await stands(line(p, CLASH).or(line(p, saved)), 15000);
+        // T366.1 After 2: a confirmed name beside their answer reports both.
+        const expected = kind === "same" ? CLASH : "Saved. Another window made changes.";
+        const problem = await stands(line(p, expected), 15000);
         const message = problem || await at(p, "[data-section-feedback]").innerText();
         const row = s.db.prepare("SELECT section_name FROM leadgen_sections WHERE public_id=?").get(id);
         const stored = { name: row.section_name, car: s.stored(id).find(x => x.question_id === "choice")!.choices[0].label };
@@ -68,11 +70,11 @@ for (const width of [390, 1280]) describe(width + "px", () => {
         const writes = a.asked.map(r => ({ status: r.status, name: JSON.parse(r.body).section_name }));
         log.push({ writes });
         same("stored after retry", stored, { name: "Pond", car: "Bus" });
-        same("feedback", message, kind === "same" ? CLASH : saved);
+        same("feedback", message, expected);
         same("name sent only once", writes.filter(w => w.name !== undefined), [{ status: 200, name: "Pond" }]);
         if (kind === "other") {
           same("no further write", writes.length, 1);
-          same("no conflict", [...messages, ...p.asked].filter(x => /another window/i.test(x)), []);
+          same("no conflict", [...messages, ...p.asked].filter(x => x !== expected && /another window/i.test(x)), []);
           same("no dot", clean, "");
         }
         console.log(prefix + " RIGHT: " + JSON.stringify(log));

@@ -1,3 +1,4 @@
+import { panelNote } from "../src/admin/leadgen/studio/messages";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONDITION_CONVERSION_SCRIPT } from "../src/admin/leadgen/dynamic/l7/condition-editor";
@@ -196,7 +197,7 @@ describe("Pop-ups tab trigger pickers", () => {
     expect(box.querySelectorAll("#lg-rules-builder-root")).toHaveLength(1);
     expect(panel.querySelectorAll("#lg-l7-cond-input")).toHaveLength(1);
     const fetch = vi.fn(request);
-    runInNewContext(RULES_BUILDER_SCRIPT + (popupsQuoteTab.classicScript ?? popupsQuoteTab.script!), { document, window: {}, fetch });
+    runInNewContext(RULES_BUILDER_SCRIPT + (popupsQuoteTab.classicScript ?? popupsQuoteTab.script!), { document, window: { __studio: { messages: { panelNote } } }, fetch });
     const save = panel.querySelector("[data-l7-save]")!;
     // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
     await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));

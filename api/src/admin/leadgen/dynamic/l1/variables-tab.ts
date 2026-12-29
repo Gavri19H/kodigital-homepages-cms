@@ -1,10 +1,12 @@
+import { VALUE_NAME_SCRIPT } from "../value-names";
+import { SAVE_FETCH } from "../../save-fetch";
 import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
 import { ENGINE_WAY_SCRIPT } from "../../looks-move/engine-way";
 import { PLAIN_JSON_SCRIPT, registerDynQuoteTab } from "../slots";
 import { calcEditorScript, L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { ifEditorScript, L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
-import { REMOVED_VARIABLES_HEADER, VARIABLES_REVISION_HEADER } from "./variables-routes";
+import { REMOVED_VARIABLES_HEADER, STALE_SAVE_MESSAGE, VARIABLES_REVISION_HEADER } from "./variables-routes";
 
 export const PRICE_LIST_TRIGGER_LABEL = "A button applies a price list (starts again on every tap)";
 
@@ -135,6 +137,7 @@ ${ENGINE_WAY_SCRIPT}
     select.appendChild(el);
   }
 
+${v2 ? SAVE_FETCH : ""}
   function request(method, suffix, payload) {
     var init = { method: method, credentials: 'same-origin' };
     if (payload !== undefined) {
@@ -148,7 +151,7 @@ ${ENGINE_WAY_SCRIPT}
       if (method === 'PUT' && savedRevision) init.headers['${VARIABLES_REVISION_HEADER}'] = savedRevision;
       init.body = JSON.stringify(payload);
     }
-    return fetch(base + suffix + query, init);
+    return ${v2 ? "(method === 'PUT' ? saveFetch : fetch)" : "fetch"}(base + suffix + query, init);
   }
 
   function example(tree) {
@@ -223,6 +226,7 @@ ${ENGINE_WAY_SCRIPT}
     return { item: item, output: output };
   }
 
+${v2 ? VALUE_NAME_SCRIPT.replaceAll("·", "\\u00b7") : ""}
   function sampleRow(list, variable) {
     var id = variable.id;
     var valueType = variable.valueType;
@@ -275,7 +279,24 @@ ${ENGINE_WAY_SCRIPT}
     var initial = sampleValue();
     var selected = choiceFor(initial);
     control.value = selected ? selected.value : initial === undefined ? '' : String(initial);
-    parts.item.appendChild(control);
+${v2 ? `    var sample = element('label');
+    sample.appendChild(element('span', 'Sample value'));
+    sample.className = 'form-label';
+    sample.appendChild(control);
+    parts.item.appendChild(sample);
+    if (choices.length) {
+      // The native list still handles the pick. Its selected words wrap over the closed list.
+      var selectedWords = element('span');
+      selectedWords.setAttribute('aria-hidden', 'true');
+      selectedWords.setAttribute('data-l1-selection', '');
+      sample.appendChild(selectedWords);
+      function selection() {
+        var chosen = Array.prototype.find.call(control.options, function (option) { return option.value === control.value; });
+        selectedWords.textContent = chosen ? chosen.textContent : '';
+      }
+      selection();
+      control.addEventListener('change', selection);
+    }` : "    parts.item.appendChild(control);"}
 ${v2 ? `    // The default typed back where no sample is stored is as stored.
     var byDefault = choiceFor(variable.defaultSample);
     byDefault = String(byDefault ? byDefault.value : variable.defaultSample);
@@ -332,7 +353,9 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
   function refresh(initial) {
     if (!vars.data) return;
     var answers = find('[data-l1-answers]');
-    var ready = find('[data-l1-ready]');
+    var ready = find('[data-l1-ready]');${v2 ? `
+    var hint = root.querySelector('p.form-help');
+    if (hint) hint.hidden = !!vars.data.answers.length;` : ""}
     var calcs = find('[data-l1-calcs]');
     var timers = find('[data-l1-timers]');
     listPreviews.forEach(function (update) { update(null); });
@@ -345,7 +368,14 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
       groups.get(variable.group).push(variable);
     });
     groups.forEach(function (variables, group) {
-      var list = ready;
+${v2 ? `      var heading = element('li');
+      var fold = heading.appendChild(element('details'));
+      fold.appendChild(element('summary', group));
+      var list = element('ul');
+      list.className = 'table';
+      list.setAttribute('aria-label', group);
+      fold.appendChild(list);
+      ready.appendChild(heading);` : `      var list = ready;
       if (group !== 'Ready-made') {
         var heading = element('li');
         heading.appendChild(element('strong', group));
@@ -354,7 +384,7 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         list.setAttribute('aria-label', group);
         heading.appendChild(list);
         ready.appendChild(heading);
-      }
+      }`}
       variables.forEach(function (variable) { sampleRow(list, variable); });
     });
     vars.settings.calcs.forEach(function (calc) {
@@ -607,6 +637,7 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
   find('[data-l1-save-timer]').addEventListener('click', applyTimer);
 
   save.addEventListener('click', function () {
+${v2 ? `    if (saving) return;` : ""}
     var calc = calcEditor.hidden ? null : readCalcFields();
     if (!calcEditor.hidden && !calc) return;
     // A timer typed and sent with this Save: its form opens again when the save is refused.
@@ -625,7 +656,9 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     var way = null;
     request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
-        savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
+${v2 ? `        var version = response.headers.get('${VARIABLES_REVISION_HEADER}');
+        if (!version) throw new Error();
+        savedRevision = version;` : `        savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;`}
         removedRows.forEach(function (removedAt, ref) {
           if (removedAt <= savingRevision) removedRows.delete(ref);
         });
@@ -634,14 +667,16 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         typedTimer = null;
         return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
+${v2 ? `      if (response.status >= 500) throw new Error();` : ""}
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
         // The server says why: a newer save, an older funnel in the way, or something else.
-        way = engineWay(result);
-        return [result.error || 'Could not save variables.'];
+        way = engineWay(result);${v2 ? `
+        if (result.error === '${STALE_SAVE_MESSAGE}') return ['Not saved. Try again.', result.error];` : ""}
+        return [result.error || '${v2 ? "Not saved. Try again." : "Could not save variables."}'];
       });
     }).catch(function () {
-      return ['Could not save variables.'];
+      return ['${v2 ? "Save not confirmed. Try again." : "Could not save variables."}'];
     }).then(function (messages) {
       saving = false;
       syncSave();
@@ -666,6 +701,8 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     return response.json();
   }).then(function (data) {
     data.ready = data.ready.filter(function (variable) { return variable.group !== 'This moment'; });
+${v2 ? `    // Only the Variables lists and their operands. The condition builder keeps rule_fields.
+    data.ready = data.ready.map(function (item) { return Object.assign({}, item, { label: nameOf(item) }); });` : ""}
     vars.data = data;
     vars.settings = JSON.parse(JSON.stringify(data.settings));
     vars.refresh(true);

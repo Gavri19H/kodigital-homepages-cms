@@ -3406,14 +3406,28 @@ async function lostTextConflict(lake:Lake,change:"same part"|"another part"|"Tex
     await field.fill(draft);
     await field.press("Tab");
     await save.click();
+    // T366.1 After 2–3: only a competing edit of this text conflicts.
+    // A newer draft still needs its own guarded PATCH beside a different part.
+    if (change !== "same part") {
+      await page.getByText("Saved.", {exact:true}).first().waitFor();
+      const both = structuredClone(before);
+      both.components[0].props.text = draft;
+      check(requests.length === 2 && isDeepStrictEqual(stored(stage,id), both),
+        "Save just the later draft beside the other edit", requests);
+      verifyRecovery("stored", {body: {content_json: JSON.stringify(both)}, status: 200});
+      await page.reload();
+      await waitForUsage(page);
+      check(isDeepStrictEqual(stored(stage,id), both) && !issues.length, "Both changes on reload", issues);
+      return;
+    }
     await page.getByText(conflictLine,{exact:true}).first().waitFor();
     issues.push(...await refusalWords(page,conflictLine,screen),...await feedbackLine(page,conflictLine,screen),
       ...await statePicture(page,screen));
-    verifyRecovery("changed",{retry:412});
+    verifyRecovery("changed");
     const after=stored(stage,id);
-    check(requests.length===2 && isDeepStrictEqual(after,before) && await field.inputValue()===draft &&
+    check(requests.length===1 && isDeepStrictEqual(after,before) && await field.inputValue()===draft &&
       await save.isEnabled() && !await page.getByText("Saved.",{exact:true}).first().isVisible() && !issues.length,
-      "Conflict preserves the stored tree and local text and stops after replay",{requests,before,after,issues});
+      "Conflict preserves the stored tree and local text without replay",{requests,before,after,issues});
   } finally { await page.context().close(); }
 }
 
@@ -3726,10 +3740,11 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       issues.push(...await refusalWords(page,conflictLine,screen+"-retry"),...await feedbackLine(page,conflictLine,screen+"-retry"));
       issues.push(...await statePicture(page,screen+"-retry"));
       const current=await page.locator(nameField).inputValue();
-      verifyRecovery("changed",{retry:412});
-      if (attempts.length!==2 || current!==changed || savedName(stage,id)!=="Evening lake" ||
+      // T366.1 After 3: the read itself establishes the name conflict.
+      verifyRecovery("changed");
+      if (attempts.length!==1 || current!==changed || savedName(stage,id)!=="Evening lake" ||
           !await retry.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
-        issues.push({rule:"Conflict stops after the replay",attempts,current,stored:savedName(stage,id)});
+        issues.push({rule:"Conflict stops after the read",attempts,current,stored:savedName(stage,id)});
     } else if (enabled && await retry.isEnabled()) {
       const loaded=page.waitForEvent("load",{timeout:5500}).then(()=>true,()=>false);
       await retry.click();
@@ -4612,6 +4627,20 @@ async function lostCreation(lake:Lake,mode:CreationLoss) {
     check(first.length===(missing ? 0 : 1) && (missing || steps[0]?.status===201 &&
       first[0]?.public_id===steps[0]?.id && first[0]?.headline_text===title),
       "State before recovering creation",{first,steps});
+    if (mode==="different-record") {
+      // T366.2 After 1: a competing title wins even between the 404 and POST.
+      await save.click();
+      await page.getByText(conflictLine,{exact:true}).first().waitFor();
+      const [,read,created]=steps, rows=byName(stage,name);
+      check(read?.op==="read" && read.status===404 && created?.op==="POST" && created.status===200 &&
+        created.id===steps[0]!.id && created.tag && rows.length===1 && rows[0].headline_text==="Earlier title" &&
+        await heading.inputValue()===title && !steps.some(s=>s.op==="PATCH") && !issues.length,
+        "Keep the typed title without overwriting the winner",{steps,rows,issues});
+      await page.reload();
+      await waitForUsage(page);
+      check(await heading.inputValue()==="Earlier title","Reload the winner",steps);
+      return;
+    }
     if (changed) {
       await heading.fill(finalTitle);
       await heading.press("Tab");
@@ -4653,19 +4682,11 @@ async function lostCreation(lake:Lake,mode:CreationLoss) {
     if (missing) {
       const [,read,created]=steps;
       check(read?.op==="read" && read.status===404 && created?.op==="POST" && created.id===id &&
-        created.status===(mode==="different-record" ? 200 : 201) && created.tag && created.sent?.headline_text===title &&
+        created.status===201 && created.tag && created.sent?.headline_text===title &&
         (mode!=="slow" || steps[0]?.status===200),"Only a 404 permits creating the same id again",steps);
       if (mode==="twice") {
         check(created.lost,"Second creation reply cut after storage",steps);
         recoveredCreation(steps.slice(2),false);
-      } else if (mode==="different-record") {
-        const usage=steps.find(s=>s.op==="usage");
-        const writes=steps.slice(3).filter(s=>s.op==="POST" || s.op==="PATCH");
-        const correction=writes[0];
-        check(usage?.status===200 && writes.length===1 && correction?.op==="PATCH" &&
-          steps.indexOf(correction)>steps.indexOf(usage) && correction.match===created.tag &&
-          correction.status===200 && correction.sent?.headline_text===title,
-          "Adopt the winning record and correct the headline after usage",steps);
       }
     } else {
       const recovered=failedRead ? [steps[0]!,...steps.slice(2)] : steps;
@@ -5453,13 +5474,12 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
       if (await loaded) await waitForUsage(page);
       issues.push(...await savedFeedback(page,screen),...await statePicture(page,screen));
       const after=await snapshot();
-      // GET includes server-assigned row IDs for a new mapping. It cannot
-      // prove the exact submitted array, so only a guarded no-op can confirm it.
+      // T366.1 After 1: stored mapping metadata does not require a second write.
       if (ownMap) {
         check(!isDeepStrictEqual(writes[0]?.answer_maps,first.maps),"Mapping read includes stored metadata",first);
-        verifyRecovery("changed",{retry:200});
-      } else verifyRecovery("stored");
-      if (writes.length!==(ownMap ? 2 : 1) || JSON.stringify(first)!==JSON.stringify(after) ||
+      }
+      verifyRecovery("stored");
+      if (writes.length!==1 || JSON.stringify(first)!==JSON.stringify(after) ||
           !await save.isDisabled() || (await page.locator("body").innerText()).includes(conflictLine))
         issues.push({rule:"Confirm own "+kind+" without another change",writes,first,after});
       check(!issues.length,"Lost "+kind,issues);
@@ -5490,9 +5510,9 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
     const after=await snapshot();
     const draft=await picker.inputValue({timeout:1500}).catch(()=>null);
     const dirty=await page.locator('[data-studio-dirty-indicator][data-dirty=true]').count();
-    if (only) verifyRecovery("stored");
-    else verifyRecovery("changed",{retry:412});
-    if (writes.length!==(only ? 1 : 2) || JSON.stringify(before)!==JSON.stringify(after) || draft!==(draftName ? name : target) || !dirty ||
+    // T366.1 After 3: the conflict is determined by reading, without a replay.
+    verifyRecovery(only ? "stored" : "changed");
+    if (writes.length!==1 || JSON.stringify(before)!==JSON.stringify(after) || draft!==(draftName ? name : target) || !dirty ||
         !await save.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
       issues.push({rule:"Mapping conflict must preserve both drafts and stop recovery",writes,before,after,draft,dirty});
     if (only && await save.isEnabled()) { // the next press is refused the same way

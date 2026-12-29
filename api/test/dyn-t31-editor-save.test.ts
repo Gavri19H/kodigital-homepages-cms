@@ -1,3 +1,4 @@
+import { ruleWhere } from "./helpers/dyn-t354-logic";
 // T31. Each case opens a fresh page on its own synthetic quote. Only the first
 // section PATCH's answer is held. Plans, previews and later saves run normally.
 import { studioControl } from "./helpers/part-style";
@@ -198,7 +199,8 @@ async function funnel(page: Page, row: string) {
   const howOften = '[data-l7-rule] select[aria-label="How often"]';
   const often = page.locator(howOften);
   async function popups() {
-    await show(page, howOften, ...pressesTo("dyn-popups"));
+    await show(page, "[data-l7-summary]", ...pressesTo("dyn-popups"));
+    await ruleWhere(page);
     await page.locator("[data-l7-add]:enabled").waitFor();
   }
   async function rename() {
@@ -231,7 +233,8 @@ function named(notices: string[], area: string) {
   const message = notices.join(" ").replace(/\s+/g, " ");
   expect(message).toContain("Unsaved changes in");
   expect(message).toContain(area);
-  expect(message).toContain("Save of their own");
+  if (area === "Pop-up rules") expect(message).not.toContain("Saved."); // T354.4.4
+  else expect(message).toContain("Save of their own");
 }
 
 async function saveTable(page: Page, status: 200 | 500) {
@@ -244,7 +247,7 @@ async function saveTable(page: Page, status: 200 | 500) {
       page.locator("[data-l7-save]").click(),
     ]);
     expect(response.status()).toBe(status);
-    await page.locator("[data-l7-status]").filter({ hasText: status === 500 ? "Refused" : "Saved" }).waitFor();
+    await page.locator("[data-l7-status]").filter({ hasText: status === 500 ? "Save not confirmed. Try again." : "Saved." }).waitFor();
   } finally {
     kit.rule.refuse = null;
   }
@@ -276,7 +279,7 @@ for (const row of [1, 2, 5, 6, 7]) {
     expect(await storedRules()).toEqual(before);
     if (row === 2) expect(storedName()).toBe("Changed funnel");
     if (row < 3) {
-      named(notices, "Pop-ups");
+      named(notices, "Pop-up rules");
       return;
     }
     if (row === 5) await saveTable(page, 200);

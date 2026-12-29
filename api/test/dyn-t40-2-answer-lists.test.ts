@@ -1,3 +1,4 @@
+import { calcKind } from "./helpers/dyn-t354-logic";
 // T40.2: a hand-made quote maps its own answers. Written from the page alone, before any product code of it was read.
 // Readings: 'End's headline' = the Title part's Headline field; the section's own Title field is a case of its own.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -98,7 +99,7 @@ describe("T40.2", () => {
   it("row 7: If … then … else offers Nickname, not Password or Custom field", async () => {
     await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.waitForTimeout(600); await page.locator('[data-insp-tab-btn="Calculation"]:visible').click();
     await page.locator("[data-l1-new-calc]:visible").click(); await page.waitForTimeout(300);
-    await page.locator("[data-l1-kind=ifelse]:visible").click(); await page.waitForTimeout(300); await press(page, /\+ Add condition/);
+    await calcKind(page, "ifelse"); await page.waitForTimeout(300); await press(page, /\+ Add condition/);
     const lists = (await selects()).filter((s) => /^(Field|Value)$/.test(s.name)); say("2.7", lists.map((s) => ({ ...s, options: s.options.slice(0, 5) })));
     expect(lists.map((s) => s.name)).toEqual(["Field", "Value", "Value"]);
     for (const s of lists) { expect(s.options).toContain("Nickname"); expect(NO_PASSWORD(s.options)).toEqual([]); expect(s.options.filter((o) => /custom field/i.test(o))).toEqual([]); }
@@ -106,7 +107,7 @@ describe("T40.2", () => {
   it("row 7, beside it: the lists of the other kinds of calculation offer no Password either", async () => {
     await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.waitForTimeout(600); await page.locator('[data-insp-tab-btn="Calculation"]:visible').click();
     await page.locator("[data-l1-new-calc]:visible").click(); await page.waitForTimeout(300); const bad: string[] = [];
-    for (const kind of ["arith", "answer_words", "points_total"]) { await page.locator(`[data-l1-kind=${kind}]:visible`).click(); await page.waitForTimeout(400); for (const s of await selects()) if (NO_PASSWORD(s.options).length) bad.push(`${kind} · ${s.name}: ${s.options.slice(0, 4).join(", ")}`); }
+    for (const kind of ["arith", "answer_words", "points_total"]) { await calcKind(page, kind); await page.waitForTimeout(400); for (const s of await selects()) if (NO_PASSWORD(s.options).length) bad.push(`${kind} · ${s.name}: ${s.options.slice(0, 4).join(", ")}`); }
     say("2.7 other kinds", bad); expect(bad).toEqual([]);
   }, T);
 

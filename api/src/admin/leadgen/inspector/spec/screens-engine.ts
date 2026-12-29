@@ -56,7 +56,16 @@ export function quoteScreensScript(): string {
   // their widgets mount this page's own Pop-ups / Flow blocks and its Analytics tab. Publish is drawn by the page's
   // host with the Activation tab as its home (quote-offer-screens.ts).
   const screens = ["fn-board", "fn-ab", "fn-values", "fn-check", "fn-popups", "fn-visits", "fn-analytics"].map(id => {
-    const entry = CATALOGUE.find(item => item.id === id)!;
+    const source = CATALOGUE.find(item => item.id === id)!;
+    // Keep catalogue IDs stable for saved bindings. Use the shorter names on the quote page.
+    const entry = id === "fn-popups" ? {
+      ...source, tabs: ["Opens", "When", "Where"],
+      controls: source.controls.map(c => ({ ...c, tab: c.tab === "Where and how often" ? "Where" : c.tab,
+        label: c.label === "Pop-ups in this funnel" ? "Pop-up rules" : c.label })),
+    } : id === "fn-values" ? {
+      ...source, controls: source.controls.map(c => c.id === "fn-values/timer/at-zero-set-where-it-lives-today-read-only-here"
+        ? { ...c, label: "Used at zero" } : c),
+    } : source;
     const tabs = entry.tabs.map((tab, i) => {
       const controls = entry.controls.filter(control => control.tab === tab).map(render).join("");
       return `<section data-insp-tab="${escapeHtml(tab)}"${i ? " hidden" : ""}>${controls}</section>`;

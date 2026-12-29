@@ -3,14 +3,16 @@
 //
 // r6-m01 — Content › Advanced › Saved looks: "Apply a saved look" and "Save this look" (catalogue 0-shared.js:43).
 // The looks are today's named style presets (KV `lg-component-presets`, GET/POST /api/admin/leadgen/component-presets,
-// sections-handlers.ts:3671–3822): {name, component_type, overrides, props_subset}. Apply merges a look of the same
+// sections-handlers.ts): {name, component_type, overrides, props_subset, look?}. Apply merges a look of the same
 // part type onto the part, writing only the keys the look carries (the classic Studio's applyPreset merge, without
 // touching anything else on the part). Save stores the part's current look under a name and writes nothing to the
 // part. Opening a menu, picking nothing or applying a look the part already has writes nothing.
 import { registerInspectorWidget } from "../../adapter";
-import { LOOK_OVERRIDE_KEYS, LOOK_PATHS, LOOK_PROP_KEYS, WIDGET_ID } from "../../spec/std/M01";
+import { LOOK_OVERRIDE_KEYS, LOOK_PATHS, LOOK_PROP_KEYS, PART_LOOK_FIELDS, WIDGET_ID } from "../../spec/std/M01";
+import { rowsFor } from "../../../../../public/leadgen/look/map";
 
 const PRESETS_URL = "/api/admin/leadgen/component-presets";
+const titleSizes = rowsFor("part-headline").find(row => row.control === "part-headline/style/size")!.options;
 
 registerInspectorWidget({
   id: WIDGET_ID,
@@ -31,22 +33,44 @@ registerInspectorWidget({
   var api = window.__LG_INSPECTOR__;
   var overrideKeys = ${JSON.stringify(LOOK_OVERRIDE_KEYS)};
   var propKeys = ${JSON.stringify(LOOK_PROP_KEYS)};
+  var partFields = ${JSON.stringify(PART_LOOK_FIELDS)};
+  var titleSizes = ${JSON.stringify(titleSizes)};
   var url = ${JSON.stringify(PRESETS_URL)};
   var looks = null, loading = null;
   function own(record, key) { return record != null && Object.prototype.hasOwnProperty.call(record, key); }
   function scalar(value) { return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'; }
   function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
-  // A look as the store keeps it: curated design_overrides and layout props, scalar values only (the server rejects
-  // anything else, sections-handlers.ts parsePresetScalarMap).
+  function fieldOf(record) {
+    return partFields.find(function (field) { return field.type === record.type; });
+  }
+  // The editor reads a stored text.size back into the named and exact fields. Keep one choice,
+  // with the exact value winning on an older title that carries both.
+  function choiceOf(record, field) {
+    var dyn = record.props && record.props.dyn;
+    var group = dyn && dyn[field.group] || {};
+    if (field.group === 'button_look') return scalar(group.look) ? { look: group.look } : null;
+    var px = group.size_px;
+    if (px == null && group.size == null && record.look && record.look.headline) px = record.look.headline['text.size'];
+    if (scalar(px)) {
+      var name = Object.keys(titleSizes).find(function (key) { return titleSizes[key]['text.size'] === px; });
+      return name ? { size: name } : { size_px: px };
+    }
+    return scalar(group.size) ? { size: group.size } : null;
+  }
+  // The same scalar maps as parsePresetScalarMap, plus the part's own style choice when set.
   function lookOf(record) {
     var overrides = {}, props = {};
     var ov = record && object(record.design_overrides) ? record.design_overrides : {};
     var pr = record && object(record.props) ? record.props : {};
     overrideKeys.forEach(function (key) { if (own(ov, key) && scalar(ov[key])) overrides[key] = ov[key]; });
     propKeys.forEach(function (key) { if (own(pr, key) && scalar(pr[key])) props[key] = pr[key]; });
-    return { component_type: record && record.type, overrides: overrides, props_subset: props };
+    var result = { component_type: record && record.type, overrides: overrides, props_subset: props };
+    var field = record && fieldOf(record);
+    var choice = field && choiceOf(record, field);
+    if (choice) result.look = choice;
+    return result;
   }
-  // The writes a look makes on a record: [group, key, value] for each carried key whose value differs.
+  // One change per setting: [top-level group or part field, key, value].
   function writesOf(record, look) {
     var writes = [];
     function add(group, keys, values) {
@@ -61,10 +85,16 @@ registerInspectorWidget({
     if (!record || !look || record.type !== look.component_type) return writes;
     add('design_overrides', overrideKeys, look.overrides);
     add('props', propKeys, look.props_subset);
+    var field = fieldOf(record);
+    if (field && object(look.look)) {
+      var key = field.keys.find(function (k) { return own(look.look, k) && scalar(look.look[k]); });
+      var current = choiceOf(record, field);
+      if (key && (!current || current[key] !== look.look[key])) writes.push([field, key, look.look[key]]);
+    }
     return writes;
   }
   function settingCount(look) {
-    return Object.keys(look.overrides || {}).length + Object.keys(look.props_subset || {}).length;
+    return Object.keys(look.overrides || {}).length + Object.keys(look.props_subset || {}).length + Object.keys(look.look || {}).length;
   }
   function plural(n) { return n + (n === 1 ? ' setting' : ' settings'); }
   function load() {
@@ -110,6 +140,19 @@ registerInspectorWidget({
       slot.inspectorCollectLooks = function (scratch) {
         applied.forEach(function (look) {
           writesOf(scratch, look).forEach(function (write) {
+            var field = write[0];
+            if (object(field)) {
+              var props = scratch.props || (scratch.props = {});
+              var dyn = props.dyn || (props.dyn = {});
+              var group = dyn[field.group] || (dyn[field.group] = {});
+              field.keys.forEach(function (key) { delete group[key]; });
+              group[write[1]] = write[2];
+              // As in syncPair, keep the exact read-back field in step until Save files it in text.size.
+              if (write[1] === 'size' && own(titleSizes, write[2]) && scratch.look && scratch.look.headline && scratch.look.headline['text.size'] != null) {
+                group.size_px = titleSizes[write[2]]['text.size'];
+              }
+              return;
+            }
             if (!object(scratch[write[0]])) scratch[write[0]] = {};
             scratch[write[0]][write[1]] = write[2];
           });
@@ -174,6 +217,7 @@ registerInspectorWidget({
         if (applied.length && !pending()) applied = [];
         applied.push(look);
         api.onInput(ctx.controlId);
+        if (look.look && api.reread) api.reread(node);
         fill(looks, current());
         say('Applied “' + look.name + '”: ' + plural(writes.length) + ' changed. Save to keep it.');
       });

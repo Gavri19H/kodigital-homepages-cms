@@ -44,10 +44,18 @@ export const LOOK_PROP_KEYS: readonly string[] = [
   "background", "shadow", "radius", "padding", "size", "gradient", "layout", "image_fit",
 ];
 
+/** Each of these style controls has one value. The two Title fields are alternative ways to set its size.
+ *  Only these leaves travel, never the rest of the group (highlighted words, button sub-line, etc.). */
+export const PART_LOOK_FIELDS = [
+  { type: "QuestionHeadline", group: "title_appearance", keys: ["size", "size_px"] },
+  { type: "ContinueButton", group: "button_look", keys: ["look"] },
+] as const;
+
 /** The exact stored paths Apply may write: one leaf per look key, nothing else on the part. */
 export const LOOK_PATHS: readonly string[] = [
   ...LOOK_OVERRIDE_KEYS.map(key => "design_overrides." + key),
   ...LOOK_PROP_KEYS.map(key => "props." + key),
+  ...PART_LOOK_FIELDS.flatMap(field => field.keys.map(key => "props.dyn." + field.group + "." + key)),
 ];
 
 const SUFFIX = "/content/advanced/saved-looks";

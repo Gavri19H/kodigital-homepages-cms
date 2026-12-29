@@ -178,7 +178,7 @@ describe("C27 · pop-up sections are added only through Funnel tools › Pop-ups
     const settings = "/dyn/l7/settings?quote=" + f.quote.public_id;
     expect((await request<{ rules: unknown[] }>("GET", settings)).rules).toEqual([]);
     save.click();
-    await vi.waitFor(() => expect(document.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));
+    await vi.waitFor(() => expect(document.querySelector("[data-l7-status]")!.textContent).toBe("Saved.")); // T354.4.1
     expect(fetch.mock.calls.map(([url, init]) => [init?.method ?? "GET", url])).toEqual([
       ["GET", api + settings], ["PUT", api + settings],
     ]);

@@ -78,7 +78,7 @@ export const CONDITION_CONVERSION_SCRIPT = String.raw`
   }
 `;
 
-export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
+export const conditionEditorScript = (inline: boolean) => CONDITION_CONVERSION_SCRIPT + String.raw`
   var builder = window.lgRulesBuilder;
   var conditionBox = root.querySelector('#lg-l7-cond');
   var conditionInput = root.querySelector('#lg-l7-cond-input');
@@ -173,7 +173,7 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
         cards.querySelector('button').focus();
       });
     }
-    activeCondition = active;
+    activeCondition = active;${inline ? "\n    setButton(rule, slot).parentNode.appendChild(conditionBox);" : ""}
     conditionBox.hidden = false;
     setButton(rule, slot).setAttribute('aria-expanded', 'true');
     (cards.querySelector('.lg-rb-field') || cards.querySelector('button')).focus();
@@ -184,7 +184,7 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
     if (!cancel) readCondition();
     var active = activeCondition;
     activeCondition = null;
-    conditionBox.hidden = true;
+    conditionBox.hidden = true;${inline ? "\n    fields.appendChild(conditionBox);" : ""}
     var set = setButton(active.rule, active.slot);
     set.setAttribute('aria-expanded', 'false');
     if (cancel) {
@@ -211,3 +211,5 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
     closeCondition(null, true, true);
   });
 `;
+
+export const CONDITION_EDITOR_SCRIPT = conditionEditorScript(false);

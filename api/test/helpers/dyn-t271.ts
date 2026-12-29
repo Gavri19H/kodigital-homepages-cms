@@ -5,7 +5,8 @@ import { click, until } from "./dyn-t03-rows";
 import { look, PRESS, settle, where, type Here, type World } from "./dyn-t253";
 import { partnerKey, versions } from "./dyn-t267";
 
-export const SENTENCE = "Map at least one canonical Carrier field before saving (§11.7).", AT_TOP = `Could not save: ${SENTENCE}`;
+// T346.4.4 gives the empty reading one sentence, including when Save sends it with the offer.
+export const SENTENCE = "Reading the reply: map at least one field.", AT_TOP = SENTENCE;
 export const KEY = '[data-parse-field="provider_id"] [data-parse-input]', LONGEST = 19_000;
 const N = JSON.stringify, nap = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 export const wait = async (good: () => boolean | Promise<boolean>, ms: number) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await good()) return true; await nap(30); } return good(); };

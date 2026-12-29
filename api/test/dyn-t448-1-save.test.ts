@@ -1,3 +1,4 @@
+import { logicTab, ruleWhere } from "./helpers/dyn-t354-logic";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Page } from "playwright";
 import { bar, byEdit, field, onTop, pick, settle, startWorld, type World } from "./helpers/dyn-t117-editor";
@@ -21,8 +22,8 @@ async function openEast(page: Page) {
   if (!await site.evaluate(e => e.hasAttribute("open"))) await site.locator("summary").click();
 }
 const PANELS: Record<string, Panel> = {
-  Variables: { tab: "Logic", label: "Variables", named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
-  "Pop-up rules": { tab: "Logic", label: "Pop-ups", named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
+  Variables: { tab: "Logic", label: "Variables", inside: page => logicTab(page, "Samples"), named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
+  "Pop-up rules": { tab: "Logic", label: "Pop-ups", inside: ruleWhere, named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
     read: async page => (await often(page)).inputValue(),
     write: async (page, v) => { const e = await often(page), now = await e.inputValue(), all = await e.locator("option").evaluateAll(L => L.map(o => (o as unknown as { value: string }).value)); await e.selectOption(v === "another" ? all.find(x => x !== now)! : v); } },
   Flow: { tab: "Logic", label: "Flow", named: /\bflow\b/i, own: first("button[data-l12-save]"),
@@ -82,7 +83,9 @@ const unsaved=(p:Page)=>p.evaluate<boolean>("!window.dispatchEvent(new Event('be
 const messages=(p:Page)=>p.locator("[role=alert],[role=status],#lg-quote-error,#lg-quote-ok").filter({visible:true}).allInnerTexts();
 describe("piece 7",()=>{
   for(const name of Object.keys(PANELS).filter(n=>n!=="Settings")){
-    visit([17],name+" saved by header",async(width,check)=>{
+    // T354.4.4 Logic retains its own Save. The header names the draft and leaves it in place.
+    const local = name === "Variables" || name === "Pop-up rules";
+    visit([17],name+(local ? " named by header" : " saved by header"),async(width,check)=>{
       const p=await open(width), panel=OF(name);
       await to(name);
       await panel.write(p,panel.to);
@@ -90,8 +93,16 @@ describe("piece 7",()=>{
       const typed=await panel.read(p);
       const buttons=await p.locator("button").filter({visible:true,hasText:/^\s*Save\b/i}).allInnerTexts();
       const dirty=await unsaved(p);
-      check(17,"edit "+name,{typed,buttons,dirty},"one Save, leave asks",buttons.length===1 && dirty && !await panel.own(p).count());
-      await topSave();
+      if (local) {
+        check(17,"edit "+name,{typed,buttons,dirty},"own Save, leave asks",dirty && await panel.own(p).isVisible());
+        await topSave();
+        const lines = await until(p,()=>messages(p),a=>a.some(s=>s.includes(name)),5000);
+        check(17,"header names "+name,lines,"unsaved",await unsaved(p) && !lines.includes("Saved.") && lines.some(s=>s.includes(name)));
+        await panel.own(p).click();
+      } else {
+        check(17,"edit "+name,{typed,buttons,dirty},"one Save, leave asks",buttons.length===1 && dirty && !await panel.own(p).count());
+        await topSave();
+      }
       await until(p,()=>unsaved(p),x=>!x,5000);
       const lines=await messages(p);
       await again();await to(name);

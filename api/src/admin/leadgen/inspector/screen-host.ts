@@ -1,5 +1,4 @@
-import { CHANGED_ELSEWHERE } from "../save-fetch";
-import { SAVE_FETCH } from "../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
 import { renderInspectorV2 } from "./engine";
@@ -193,6 +192,16 @@ export function screenHostScript(inStudio: boolean): string {
   inspector.lookRefused = function (failure) {
     return failure.status === 422 && ['theme', 'funnel-theme', 'frame', 'quote-area:progress'].indexOf(failure.owner) !== -1;
   };
+  // The lead offer and auction share a status line across the inspector and the page form.
+  inspector.saveFailure = function (owner, message) {
+    if (owner !== 'lead-offer' && owner !== 'traffic-split' && owner !== 'offer-banner') return 'Could not save: ' + message;
+    if (message === ${JSON.stringify(CHANGED_ELSEWHERE)}) return message;
+    var unsure = 'Save not confirmed. Try again.';
+    if (message === ${JSON.stringify(SAVE_TIMEOUT)} || message === unsure) return unsure;
+    var sends = window.lgPayloadBuilder;
+    if (owner === 'lead-offer' && sends && sends.ownLines && sends.ownLines.indexOf(message) !== -1) return message;
+    return 'Not saved. Try again.';
+  };
   inspector.hostSave = function () {
     if (status) status.hidden = true;
     var tab = document.querySelector('.lg-qtab.active'); // the funnel editor: its message belongs to this tab
@@ -219,7 +228,7 @@ export function screenHostScript(inStudio: boolean): string {
                 return failure.status >= 400 && failure.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.';
               }
               if (tab && inspector.lookRefused(failure)) return 'Not saved. Try again.';
-              return 'Could not save: ' + failure.message;
+              return inspector.saveFailure(failure.owner, failure.message);
             }).filter(function (text, at, all) { return all.indexOf(text) === at; }).join(' ')
           : running ? 'Saving…'
           : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'

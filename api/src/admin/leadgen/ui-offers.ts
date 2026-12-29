@@ -1,4 +1,4 @@
-import { CREATE_FETCH, SAVE_FETCH } from "./save-fetch";
+import { CREATE_FETCH, SAVE_FETCH, SAVE_FETCH_WITH_FALLBACK } from "./save-fetch";
 // LeadGen admin UI — Offers tab (contract 03 §9.2 / 04 §10–§11, Phase-4
 // Stage B2). The Offers tab goes LIVE: list + filters + timeframe +
 // after-paint analytics hydration, the §10.1 Create-Offer modal
@@ -701,7 +701,7 @@ function renderModeRadios(idPrefix: string, native: boolean): string {
 // picker, cap_enabled toggle. Optional: tag, provider, static-bid fields.
 // The heavy config never rides the modal (draft-then-configure).
 // `native`: the newer editor's list page, where the price is a price box (box-limits.ts).
-function renderCreateOfferModal(native = false): string {
+function renderCreateOfferModal(native = false, shortNames = native): string {
   return `<div id="lg-offer-modal" class="modal hidden" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="lg-offer-modal-title" aria-hidden="true">
   <div class="modal-content">
     <h2 id="lg-offer-modal-title" class="modal-title">Create an Offer</h2>
@@ -747,8 +747,8 @@ function renderCreateOfferModal(native = false): string {
         ${fieldError("placements")}
       </fieldset>
       <fieldset class="form-group">
-        <legend data-old-label="Auction mode *" class="form-label">${native ? "Price *" : "How it gets a price *"}</legend>
-        ${renderModeRadios("lg-offer-mode", native)}
+        <legend data-old-label="Auction mode *" class="form-label">${shortNames ? "Price *" : "How it gets a price *"}</legend>
+        ${renderModeRadios("lg-offer-mode", shortNames)}
         ${fieldError("auction_mode")}
       </fieldset>
       <div id="lg-offer-static-conditional" hidden>
@@ -2125,7 +2125,7 @@ function renderEditorTabBar(offer: LeadgenOfferApi): string {
 // silently dropping it from the replace-set; saves are never hard-blocked.
 const NEEDS_VALUE_SENTINEL_RE = /^__needs_value__/;
 
-function renderPlacementEditorRow(p: LeadgenOfferPlacementApi | null): string {
+function renderPlacementEditorRow(p: LeadgenOfferPlacementApi | null, builder = false): string {
   const isSentinel = p !== null && NEEDS_VALUE_SENTINEL_RE.test(p.placement_id);
   const sentinelAttr = isSentinel && p !== null ? ` data-placement-sentinel="${escapeHtml(p.placement_id)}"` : "";
   const publicId = p !== null ? ` data-placement-public-id="${escapeHtml(p.public_id)}"` : "";
@@ -2134,7 +2134,7 @@ function renderPlacementEditorRow(p: LeadgenOfferPlacementApi | null): string {
   const label = p !== null && p.label !== null ? escapeHtml(p.label) : "";
   const checked = p !== null && p.is_default ? " checked" : "";
   const hint = isSentinel
-    ? `<span class="form-error lg-placement-needs-value" data-placement-needs-value-hint role="alert">Needs a value &mdash; copied blank from the source offer; set a real placement ID.</span>`
+    ? `<span class="form-error lg-placement-needs-value" data-placement-needs-value-hint role="alert">${builder ? "Enter a placement id." : "Needs a value &mdash; copied blank from the source offer; set a real placement ID."}</span>`
     : "";
   return `<div class="lg-placement-row"${publicId}${sentinelAttr}>
     <input type="text" class="form-input" data-placement-field="placement_id" placeholder="${placeholder}" aria-label="Placement id" value="${placementId}" />
@@ -2232,8 +2232,8 @@ function renderClickoutMetaFieldset(o: OfferDetail, status: ClickoutMetaStatusVi
     </fieldset>`;
 }
 
-function renderBasicsPanel(o: OfferDetail, clickoutMeta: ClickoutMetaStatusView): string {
-  const placementRows = o.placements.map((p) => renderPlacementEditorRow(p)).join("");
+function renderBasicsPanel(o: OfferDetail, clickoutMeta: ClickoutMetaStatusView, builder: boolean): string {
+  const placementRows = o.placements.map((p) => renderPlacementEditorRow(p, builder)).join("");
   const mode = offerMode(o);
   const modeRadios = OFFER_MODES.map((m, index) => {
     const checked = m.value === mode ? " checked" : "";
@@ -3424,10 +3424,12 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
       saveBtn.lgAlone(sent);
       if (panel && panel.unsureOffer) { panel.unsureOffer({ status: 'archived' }); }
     };
+    ${SAVE_FETCH_WITH_FALLBACK}
+    saveBtn.lgSaveFetch = saveFetch;
     var sendOffer = function (body, again) {
       var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
       if (offerTag) { headers['If-Match'] = offerTag; }
-      return fetch(apiUrl, { method: 'PATCH', credentials: 'same-origin', headers: headers,
+      return saveFetch(apiUrl, { method: 'PATCH', credentials: 'same-origin', headers: headers,
         body: JSON.stringify(offerTag && lostOffers.length ? Object.assign({}, body, { lost: lostOffers }) : body) }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
       }).then(function (res) {
@@ -3507,7 +3509,6 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
 ${builder ? `          saveBtn.lgStored = true; // also when What it sends is refused after this (native-host.ts saveWithPageForm)
           // With changes under What it sends the corner waits for their answer: a refusal there stands alone.
           var told = function () {
-            window.showToast('Offer saved', 'success');
             if (sendOnlyWarning) { window.showToast(sendOnlyWarning, 'warning', 6000); }
           };
           if (!window.lgPayloadBuilder || !window.lgPayloadBuilder.unsaved()) { told(); }
@@ -3552,10 +3553,10 @@ ${builder ? `          // A box of the panel says it itself, there and at Save (
           if (window.lgRegionErrors) { window.lgRegionErrors(res.body.fields); }
           if (renderErrors(res.body.fields)) { setStatus('Validation failed'); return sentences(res.body.fields); }
         }
-        var reason = (res.body && res.body.error) || ('Error ' + res.status);
+${builder ? "        return notStored('Not saved. Try again.');" : `        var reason = (res.body && res.body.error) || ('Error ' + res.status);
         setTopError(reason);
         setStatus('Save failed');
-        return reason;
+        return reason;`}
       }).catch(function () {
         saveBtn.disabled = false;
         saveBtn.classList.remove('lg-saving');
@@ -4140,7 +4141,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
   ${renderEligibilityBanner(o)}
   ${renderEditorTabBar(o)}
   <form id="lg-editor-form" novalidate>
-    ${renderBasicsPanel(o, data.clickoutMeta)}
+    ${renderBasicsPanel(o, data.clickoutMeta, !!native)}
     ${renderStaticPanel(o)}
     ${renderRequestPanel(o, o.headers, data.activeSchema?.sample_paths ?? [])}
     ${renderRegionPanel(o)}
@@ -4302,7 +4303,6 @@ const PAYLOAD_LONG_TEXT_STYLES = `
   &>button{flex:none}
 }
 @media(max-width:640px){
-  [data-builder] #lg-offer-editor .lg-pb-node{flex-wrap:wrap;justify-content:flex-end}
   [data-builder] #lg-offer-editor .lg-pb-grid:has(>div>[data-pb-field=type]){display:flex;flex-wrap:wrap;
     &>div{flex:1 1 calc(50% - 4px);min-width:0}
     &>div:has(>[data-pb-field=type]){flex:1 1 150px}
@@ -4316,6 +4316,11 @@ interface NativeOfferHost { versionTag: string; offerTag: string; host: string; 
 async function nativeOfferHost(c: UiContext, offer: OfferDetail, offerTag: string): Promise<NativeOfferHost> {
   const native = await import("./inspector/native-host");
   const props = await offersListProps(c, false);
+  // The list already asks for all names, including those outside the current page.
+  const { providers, activities, verticals } = props.filterOptions;
+  function suggestions(field: string, names: readonly string[]) {
+    return `<datalist id="lg-known-${field}">${names.map(name => `<option value="${escapeHtml(name)}"></option>`).join("")}</datalist>`;
+  }
   const name = escapeHtml(offer.offer_name);
   const id = escapeHtml(offer.public_id);
   const triggers = `<button type="button" hidden data-native-offer-duplicate data-offer-duplicate="${id}" data-offer-name="${name}">Duplicate</button>`
@@ -4323,11 +4328,12 @@ async function nativeOfferHost(c: UiContext, offer: OfferDetail, offerTag: strin
   return {
     versionTag: await payloadVersionTag(offer.active_payload_schema_id),
     offerTag,
-    host: native.renderNativeHost("lead-offer", offer.offer_name, null, offer.status),
+    host: native.renderNativeHost("lead-offer", offer.offer_name, null, offer.status)
+      + suggestions("partner", providers) + suggestions("activity", activities) + suggestions("vertical", verticals),
     // Hidden until its blocks move into the panel (List tab, Used by › Duplicate / Delete); the shared message window
     // (renderLgDialogShell) stays where the list's scripts open it.
     list: `<div data-insp-native-hidden><div id="lg-offers-root">${renderOffersToolbar(props)}${renderOffersTable(props)}`
-      + `${renderCreateOfferModal()}${renderDuplicateModal()}${renderDeleteModal()}${triggers}</div></div>${renderLgDialogShell()}`,
+      + `${renderCreateOfferModal(false, true)}${renderDuplicateModal()}${renderDeleteModal()}${triggers}</div></div>${renderLgDialogShell()}`,
     styles: editorFontFaces + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES + VERSION_REFUSED_STYLES + PAYLOAD_LONG_TEXT_STYLES,
     scripts: kebabMenuScript + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + LG_DATE_WINDOW_SCRIPT
       + native.nativeHostScripts("lead-offer"),

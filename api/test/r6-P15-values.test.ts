@@ -212,11 +212,11 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
   }, undefined, "catalogue first"));
 
   it.each(["catalogue first", "native tab first"] as const)("starts the native island once with the %s, then reuses it across catalogue tabs", opening => drive(async ui => {
-    const home = ui.document.querySelector('[data-panel="dyn-variables"]')!;
+    // T354.2.1 Native entry and return both honour the marked inspector tab.
     const native = ui.document.querySelector('[data-tab="dyn-variables"]')!;
     const templates = ui.document.querySelector('[data-tab="templates"]')!;
     if (opening === "native tab first") {
-      expect(ui.root.parentNode === home).toBe(true);
+      expect(ui.root.getAttribute("data-p15-values-tab")).toBe("Calculation");
       templates.click();
     }
     await vi.waitFor(() => expect(ui.root.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("Calculation"));
@@ -226,7 +226,7 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
     ui.document.querySelector('[data-insp-tab-btn="Timer"]')!.click();
     expect(ui.root.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("Timer");
     native.click();
-    expect(ui.root.parentNode === home).toBe(true);
+    expect(ui.root.getAttribute("data-p15-values-tab")).toBe("Timer");
     templates.click();
     expect(ui.root.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("Timer");
     expect(ui.starts()).toBe(1);
@@ -297,7 +297,8 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
 
   it("converts the snapshot's rounded BMI into visitor words without nesting a number operation around text", () => drive(async ui => {
     ui.edit("calc:c1");
-    const pickWords = () => button(ui.root, "Words for each answer").click();
+    // T354.3.1 The compact choice label is shared by the bar and the list.
+    const pickWords = () => button(ui.root, "Words per answer").click();
     pickWords();
     button(ui.root, "Arithmetic").click();
     expect(ui.root.querySelector('[aria-label="Round to"]')!.value).toBe("1");

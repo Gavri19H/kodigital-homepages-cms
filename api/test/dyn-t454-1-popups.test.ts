@@ -50,7 +50,8 @@ for (const [i,width] of widths.entries()) describe("piece " + (8+i), () => {
       const f = await s.funnel("Spring",popup,[end],"Readers");
       const p = await s.open(width,900);
       await go(p,f.edit);
-      await until(p,button(p,"Add a pop-up rule"),()=>openPlace(p,"dyn-popups"));
+      // T354.1.1 The add action follows the rules.
+      await until(p,button(p,"+ Add pop-up rule"),()=>openPlace(p,"dyn-popups"));
       const warning = await p.locator("body").innerText();
       await design(p,"popup-warning",false);
       await go(p,editSection(popup,f.id));

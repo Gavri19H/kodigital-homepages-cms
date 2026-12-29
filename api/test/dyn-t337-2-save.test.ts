@@ -81,7 +81,9 @@ describe.skipIf(!hasSqlite)("T337.2 the panel's Save", () => {
       let sent = await r.hit(); const n = r.patches(one.from).length;
       t.is("they changed the headline: theirs is kept, ours is stored", `Their headline, ${a}`, `${await headline()}, ${await r.stored()}`);
       t.is("they changed the headline: ours is not sent again", "one PATCH in all", `${n} PATCH; ${r.order(one.from)}; ${sent}`, n === 1);
-      t.is("they changed the headline: the page says it is saved and shows ours", "Saved., " + a, `${N(await r.said())}, ${await r.shown()}`, r.saved && await r.shown() === a);
+      // T366.1 After 2: confirmation includes the other window's change.
+      const beside = "Saved. Another window made changes.";
+      t.is("they changed the headline: the page says it is saved and shows ours", beside + " " + a, `${N(await r.said())}, ${await r.shown()}`, await r.has(beside) && await r.shown() === a);
 
       await r.seed(r.body); await r.reload(); await lose(r, a); t.is("the server stored it, second time", a, await r.stored());
       const x = await r.f.read(); bodyOf(x).props.cycle.size = "medium"; await r.seed({ content_json: x.content_json });

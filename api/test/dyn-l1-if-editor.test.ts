@@ -149,7 +149,8 @@ it("authors Loss size with the rules builder, previews it, saves it and reopens 
     ["weight", "Current weight"], [ruleField, "Loss percentage (calculation)"],
   ]));
   pick(field, "Loss percentage (calculation)");
-  pick(cond.querySelector(".lg-rb-op")!, "at most (≤)");
+  // T354.3.2 The offer-rule row gives the comparison once. Its stored operator stays lte.
+  pick(cond.querySelector(".lg-rb-op")!, "at most");
   edit(cond.querySelector('input[aria-label="Value"]')!, "15");
   const then = branch(body, "then");
   const otherwise = branch(body, "else");

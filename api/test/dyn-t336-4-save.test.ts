@@ -127,12 +127,14 @@ async function changeButton(r: ColourRow, log: Report, writes: () => number) {
 }
 
 async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused" | "merged") {
-  await log.tryStep("retry", "panel", () => press(r));
+  // T366.1 After 2: the confirmed colour and the other button share a status.
+  const expected = way === "merged" ? "Saved. Another window made changes." : "Saved.";
+  await log.tryStep("retry", "panel", () => press(r, false, expected));
   const goneNow = await gone(line(r.p, way === "refused" ? refused : lost), WAIT);
   log.check("retry clears message", "panel", "gone", goneNow || "gone");
   if (way === "merged") {
     // The first Save stored the colour. Only the button label changed afterwards.
-    await checkHead(r, log, "retry confirms both changes");
+    await checkHead(r, log, "retry confirms both changes", expected);
     const label = (await r.frame()).locator(".lg-continue .lg-btn-label:visible");
     log.check("retry shows other window button", "canvas", nextLabel, await label.innerText());
   }
@@ -142,17 +144,17 @@ async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost
 }
 
 // A shared screen may ask for Save for all before sending the section PATCH.
-async function press(r: ColourRow, twice = false) {
+async function press(r: ColourRow, twice = false, expected = "Saved.") {
   const { p, replies } = r;
   const start = replies.asked.length;
   const all = p.locator("[data-insp-save-all]");
-  const result = p.locator("#lg-section-error:visible").or(line(p, "Saved.")).first();
+  const result = p.locator("#lg-section-error:visible").or(line(p, expected)).first();
   const previousError = await p.locator("#lg-section-error:visible").isVisible();
   if (twice) replies.way = "late";
   try {
     if (twice) await r.saveButton.dblclick({ delay: 25 });
     else await r.saveButton.click();
-    const outcome = previousError ? line(p, "Saved.").first() : result;
+    const outcome = previousError ? line(p, expected).first() : result;
     await confirmAll(all, async () => replies.asked.length !== start || await outcome.isVisible());
     if (twice) {
       const end = Date.now() + WAIT;
@@ -311,12 +313,12 @@ const confirmation = (p: Page) => p.locator("[data-insp-save-status]:visible").f
 const unsaved = (p: Page) => p.locator("[data-studio-topbar] [data-studio-dirty-indicator]:visible")
   .filter({ hasText: "Unsaved changes" }).locator(".studio-unsaved:visible");
 
-async function checkHead(r: ColourRow, log: Report, step: string) {
+async function checkHead(r: ColourRow, log: Report, step: string, expected = "Saved.") {
   const { p } = r;
-  const fault = await stands(confirmation(p), WAIT);
+  const fault = await stands(p.locator("[data-insp-save-status]:visible").and(line(p, expected)), WAIT);
   const errors = [...await messages(p), ...p.asked].filter(s => /changed in another window|try again/i.test(s));
-  log.check(step, "panel", { status: "Saved.", errors: [], dirty: false },
-    { status: fault || "Saved.", errors, dirty: !!await unsaved(p).count() });
+  log.check(step, "panel", { status: expected, errors: [], dirty: false },
+    { status: fault || expected, errors, dirty: !!await unsaved(p).count() });
 }
 
 function storedMedium(r: ColourRow, log: Report, step: string) {

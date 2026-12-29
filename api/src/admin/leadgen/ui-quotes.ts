@@ -989,8 +989,7 @@ const QUOTE_NEW_SCRIPT = `
 `;
 
 
-// T343.2: the newer editor's New funnel. The request is the older page's; the reading before it lets a press whose
-// answer was lost find its own funnel, so one intention never makes two.
+// T343.2: the newer editor's New funnel. The creation key also identifies the exact funnel on a retry.
 const NEW_FUNNEL_SCRIPT = String.raw`
 (function () {
   var form = document.getElementById('lg-quote-new-form'), button = document.getElementById('lg-quote-new-save');
@@ -1047,10 +1046,10 @@ const NEW_FUNNEL_SCRIPT = String.raw`
     if (first) first.focus();
     return !!first;
   }
-  function call(path, method, body, signal) {
+  function call(path, method, body) {
     return fetch(path, {
-      method: method, credentials: 'same-origin', signal: signal || AbortSignal.timeout(15000),
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json', ...(method === 'POST' ? { 'Idempotency-Key': lost.key } : {}) },
+      method: method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json', 'Idempotency-Key': lost.key },
       body: body && JSON.stringify(body)
     }).then(function (answer) {
       if (answer.status >= 500) throw new Error('no answer');
@@ -1058,36 +1057,37 @@ const NEW_FUNNEL_SCRIPT = String.raw`
       return answer.json();
     });
   }
-  // Only reads: refused or endless, it says nothing about a press whose answer was lost.
-  function newest(activity) {
-    return call(api + '?page_size=100&activity=' + encodeURIComponent(activity), 'GET', undefined, window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined)
-      .then(function (body) { return body.items; }, function () { throw new Error('no answer'); });
-  }
   function create(sent) {
-    return newest(sent.activity).then(function (items) {
-      lost = { key: crypto.randomUUID(), sent: sent, after: Math.max.apply(null, [0].concat(items.map(function (one) { return one.id; }))) };
-      return call(api, 'POST', sent).catch(function (error) {
-        if (error.refused) lost = null; // For sure not stored: the only answer that forgets it.
-        throw error;
-      });
+    lost = { key: crypto.randomUUID(), sent: sent };
+    return call(api, 'POST', sent).catch(function (error) {
+      if (error.refused) lost = null;
+      throw error;
     });
   }
   // The funnel of the press whose answer was lost: opened, with what was changed since then.
   function send(sent) {
     if (!lost) return create(sent);
-    var before = lost;
-    return (before.id ? Promise.resolve(before.id) : newest(before.sent.activity).then(function (items) {
-      // Replay the same press, even when another author used the same name.
-      return call(api, 'POST', before.sent).then(function (quote) { return quote.public_id; });
-    })).then(function (id) {
-      if (!id) return create(sent);
-      before.id = id;
-      if (JSON.stringify(sent) === JSON.stringify(before.sent)) return { public_id: id };
-      before.sent = null; // Its answer can be lost too: from here on every press sends what stands there.
-      return call(api + '/' + encodeURIComponent(id), 'PATCH', sent).then(function () { return { public_id: id }; }, function (error) {
-        if (error.status !== 404) throw error;
-        lost = null; // Deleted meanwhile.
-        return create(sent);
+    return call(api + '/by-press', 'GET').catch(function (error) {
+      if (error.status !== 404) throw new Error('no answer');
+      // The first request may still arrive. Use its key even if this retry wins.
+      return call(api, 'POST', lost.sent);
+    }).then(function (quote) {
+      if (!quote || !quote.public_id || !quote.status) throw new Error('no answer');
+      if (quote.status === 'archived') return create(sent);
+      var changes = {};
+      // A correction can lose its answer too. Compare against that correction
+      // only where the read confirms it, so typing the first name back works.
+      Object.keys(sent).forEach(function (key) {
+        var current = JSON.stringify(key === 'verticals' ? quote.verticals_json : quote[key]);
+        if (lost.pending && current === JSON.stringify(lost.pending[key])) lost.sent[key] = lost.pending[key];
+        var wanted = JSON.stringify(sent[key]);
+        if (wanted !== current && wanted !== JSON.stringify(lost.sent[key])) changes[key] = sent[key];
+      });
+      if (!Object.keys(changes).length) return quote;
+      lost.pending = changes;
+      return call(api + '/' + encodeURIComponent(quote.public_id), 'PATCH', changes).catch(function (error) {
+        if (error.status === 404) return create(sent);
+        throw error;
       });
     });
   }
@@ -1122,7 +1122,7 @@ const NEW_FUNNEL_SCRIPT = String.raw`
       if (!body || !body.public_id) throw new Error('no answer');
       opened = stood;
       // Typed meanwhile, the browser asks and the person may stay: the next press changes this same funnel.
-      lost = { id: body.public_id, sent: sent };
+      lost = { key: lost.key, sent: sent };
       busy = false;
       button.removeAttribute('aria-disabled');
       window.location.href = '/admin/leadgen/quotes/' + encodeURIComponent(body.public_id) + '/edit';

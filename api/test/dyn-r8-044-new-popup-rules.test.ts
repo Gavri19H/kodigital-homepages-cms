@@ -233,6 +233,7 @@ describe("the Pop-ups tab in another window", () => {
     const document = miniDocument(await found.render({ db: env(db).DB, quoteId: 1 }));
     new Script(found.script!).runInContext(createContext({ document, window: { crypto }, crypto, fetch: server }));
     await vi.waitFor(() => expect(document.querySelectorAll("[data-l7-rows] tr")).toHaveLength(stored().length));
+    // T354.4.1–2 Only a confirmed save says “Saved.”
     const save = document.querySelector("[data-l7-save]")!, status = document.querySelector("[data-l7-status]")!;
     return {
       document,
@@ -249,11 +250,11 @@ describe("the Pop-ups tab in another window", () => {
   it("is refused in words when a menu made a pop-up since; opened again it saves, twice in a row", async () => {
     const old = await tab(), page = await studio();
     await page.pick();
-    expect(await old.everyTime()).toContain("Someone else made changes, so nothing was saved.");
+    expect(await old.everyTime()).toBe("Not saved. Try again.");
     expect([names(), stored()[0]!.once]).toEqual([["Exit offer", "Other", "Scratch card"], true]);
     const fresh = await tab();
-    expect(await fresh.everyTime()).toBe("Saved");
-    expect(await fresh.everyTime()).toBe("Saved");
+    expect(await fresh.everyTime()).toBe("Saved.");
+    expect(await fresh.everyTime()).toBe("Saved.");
     expect(names()).toHaveLength(3);
   });
   it("one window: the table and the settings panel beside it save in turn, and nobody is refused", async () => {
@@ -290,7 +291,7 @@ describe("the Pop-ups tab in another window", () => {
       record.rules[0].if_another_open = value;
       return Promise.resolve(provider.write(record, ["rules.0.if_another_open"])).then(() => "", (error: Error) => error.message);
     };
-    expect([await overlap("wait_then_open"), await often("always"), await overlap("replace"), await often("visitor")]).toEqual(["", "Saved", "", "Saved"]);
+    expect([await overlap("wait_then_open"), await often("always"), await overlap("replace"), await often("visitor")]).toEqual(["", "Saved.", "", "Saved."]);
     expect(stored()[0]).toMatchObject({ if_another_open: "replace", once: true });
   });
   it("is refused when it empties the list too", async () => {

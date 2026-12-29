@@ -1,3 +1,4 @@
+import { logicTab } from "./helpers/dyn-t354-logic";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EDITOR, editSection, openStage, next, words, type Stage, type Tab, type Obj } from "./helpers/t39-stage";
 import { T, WIDTHS } from "./dyn-t225-page";
@@ -27,7 +28,8 @@ async function openVars(p:Tab,q:Q){
     const tab=p.locator('[data-tab="dyn-variables"]:visible').first();
     if(await tab.count()) await tab.click();
   }
-  await vars.locator('[data-l1-row="ready:today"]').waitFor();
+  await logicTab(p, "Samples");
+  await vars.locator('[data-l1-row="ready:today"]').waitFor({state:"attached"});
 }
 for (const [i,width] of WIDTHS.entries()) {
   describe("piece " + (10+i),()=>{

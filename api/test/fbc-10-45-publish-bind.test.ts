@@ -320,8 +320,9 @@ it("ships all Publish uses and the selected pop-up row's two catalogue choices t
   // contract fn-publish Live funnel and Status, L10-47
   expect(spec.pending.filter(id => id.startsWith("fn-publish/"))).toEqual([]);
   const overlap = "fn-popups/where-and-how-often/if-another-pop-up-is-open";
-  const binding = spec.bindings[overlap];
-  if (binding?.kind !== "scalar") throw new Error("Missing pop-up overlap scalar");
+  // T354.4.1 The quote widget now owns overlap. Exercise the same stored mapping below.
+  expect(Object.values(spec.bindings).some(b => b.kind === "widget" && b.covers.includes(overlap))).toBe(true);
+  const { popupOverlapBinding: binding } = await import("../src/admin/leadgen/inspector/spec/screens-funnel");
   const popup = await request<Entity>("POST", "/sections", {
     section_name: "Offer", headline_text: "Offer", activity: "quote_funnel", vertical: "health", status: "active",
     display_mode: "popup", content_json: { components: [{ type: "TextBlock", question_id: "text", props: { text: "Offer" } }] },

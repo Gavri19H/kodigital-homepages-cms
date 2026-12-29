@@ -1,3 +1,4 @@
+import { ruleWhere } from "./helpers/dyn-t354-logic";
 // T19: one press on the funnel page's Save or 'Save settings' stores exactly what stood there at the press; what is typed
 // later waits for the next press. Written from the page alone (tasks/T19-tester.md, X125, X126), before any product code
 // was read. A real browser on the real funnel page of an invented live funnel. The server stores a request at once, only
@@ -130,7 +131,7 @@ const FRAME: Setting = { name: "Frame", words: /\bTemplates\b/i, near: p => p.lo
   put: async (p, v) => { await p.locator(STYLE).getByText(v, { exact: true }).click(); },
   read: p => p.locator(STYLE).evaluate(e => [...e.querySelectorAll("label")].find(l => l.querySelector("input:checked"))?.textContent?.trim() ?? "") };
 const OFTEN = `${control("fn-popups/opens/pop-ups-in-this-funnel")} select[aria-label="How often"]`;
-const RULE: Setting = { name: "How often", words: /how often|pop-?up|\brule/i, near: p => p.locator(OFTEN).locator("xpath=.."), show: p => until(p, p.locator(OFTEN), () => openPlace(p, "dyn-popups", { timeout: 2000 })),
+const RULE: Setting = { name: "How often", words: /how often|pop-?up|\brule/i, near: p => p.locator(OFTEN).locator("xpath=.."), show: p => until(p, p.locator(OFTEN), async () => { await openPlace(p, "dyn-popups", { timeout: 2000 }); await ruleWhere(p); }),
   put: async (p, v) => { await p.locator(OFTEN).selectOption(v); }, read: p => p.locator(OFTEN).inputValue({ timeout: 2000 }) };
 /** A colour of the Themes tab: "darker" is the step of that name; read is the colour the row shows. */
 const colour = (name: string, role: string): Setting => {

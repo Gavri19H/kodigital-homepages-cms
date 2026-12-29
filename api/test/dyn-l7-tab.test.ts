@@ -1,3 +1,4 @@
+import { panelNote } from "../src/admin/leadgen/studio/messages";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
@@ -20,7 +21,8 @@ const otherQuote = mintPublicId("quote");
 const endpoint = "/api/admin/leadgen/dyn/l7/settings";
 const url = (id: string | number = quote) => endpoint + "?quote=" + encodeURIComponent(id);
 const section = (name: string) => ({ section_public_id: mintPublicId("section"), name });
-const placementWarning = (name: string) => name + " is also placed on a page. Remove it from the page; pop-ups open from these rules.";
+// T354.1.1 Keep placed-pop-up notices above the compact rules, using the CMS warning renderer.
+const placementWarning = (name: string) => name + " is on a page. Check the first page too.";
 const email = section("Email");
 const paywall = section("Paywall");
 const checkout = section("Checkout");
@@ -152,7 +154,7 @@ it("keeps this quote's attached pop-ups ahead of newer library entries at the 20
   ]);
   expect((json.otherPlacedPopupNames as string[]).sort()).toEqual([discount.name, ended.name].sort());
   const ui = await startTab();
-  await vi.waitFor(() => expect(ui.document.querySelectorAll("[data-l7-warnings] p").map(line => line.textContent).sort())
+  await vi.waitFor(() => expect(ui.document.querySelectorAll("[data-l7-warnings] .studio-note").map(line => line.textContent).sort())
     .toEqual(placedNames.map(placementWarning).sort()));
 });
 
@@ -176,7 +178,7 @@ it("recognizes direct placements by their slotless shared page and preserves the
   expect(direct.questions).toEqual(before.questions);
   const rule = { ...exitRule, popup: libraryPopup.section_public_id, where: [libraryScreen.section_public_id] };
   const ui = await openTab([rule]);
-  expect(ui.document.querySelectorAll("[data-l7-warnings] p").map(line => line.textContent))
+  expect(ui.document.querySelectorAll("[data-l7-warnings] .studio-note").map(line => line.textContent))
     .toContain(placementWarning(libraryPopup.name));
   const check = ui.rows()[0]!.querySelector(`[name="where"][value="${libraryScreen.section_public_id}"]`)!;
   expect(check.checked).toBe(true);
@@ -302,7 +304,7 @@ async function startTab(request: (path: string, init?: RequestInit) => Response 
   const tab = dynQuoteTabs().find(tab => tab.key === "popups")!;
   const document = miniDocument(await tab.render({ db: bindings.DB, quoteId }));
   const fetch = vi.fn(request);
-  runInNewContext(tab.script!, { document, window: { crypto }, crypto, fetch });
+  runInNewContext(tab.script!, { document, window: { crypto, __studio: { messages: { panelNote } } }, crypto, fetch });
   expect(fetch.mock.calls[0]?.[0]).toBe(url());
   return {
     document, rows: () => document.querySelectorAll("[data-l7-rows] tr"), fetch,
@@ -372,7 +374,8 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
   // A real edit still sends the displayed rules intact, apart from that edit.
   changeField(ui.rows()[1]!, "once", "always");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  // T354.4.1 Confirmed saves say “Saved.”
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   const [path, init] = ui.fetch.mock.calls.find(([, request]) => request?.method === "PUT")!;
   expect(path).toBe(url());
   const edited = rules.map((rule, i) => i === 1 ? { ...rule, once: false } : rule);
@@ -385,7 +388,7 @@ it("uses the chosen question's own answer values and clears filters when the ope
   const row = () => ui.rows()[0]!;
   async function saveTrigger(trigger: PopupRule["trigger"]) {
     ui.save.click();
-    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
     expect((await get()).json.rules).toEqual([{ ...emailRule, trigger }]);
   }
   changeField(row(), "question", "notes");
@@ -425,7 +428,7 @@ it("keeps a saved rule editable after its library pop-up is archived", async () 
     .toMatchObject({ disabled: true, textContent: "Pop-up no longer available" });
   changeField(row, "popup", otherPopup.section_public_id);
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([{ ...rule, popup: otherPopup.section_public_id }]);
 });
 
@@ -450,7 +453,7 @@ it("adds an unplaced library pop-up, shows a failed save beside its row and save
   screen.fire("change");
   changeField(added(), "once", "always");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([exitRule, {
     id: expect.stringMatching(/^[a-z0-9]{8}$/), popup: libraryPopup.section_public_id,
     trigger: { kind: "time_on_screen", seconds: 13 }, where: [checkout.section_public_id], once: false,
@@ -479,14 +482,14 @@ it("G-E picks a rule's shape, the split leave triggers and once per screen visit
   changeField(row(), "kind", "leave_pointer");
   changeField(row(), "once", "screen_visit");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([{ ...exitRule, trigger: { kind: "leave_pointer" }, once: "screen_visit", shape: "sheet" }]);
 
   changeField(row(), "shape", "");
   changeField(row(), "kind", "back_press");
   changeField(row(), "once", "always");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   const saved = (await get()).json.rules as PopupRule[];
   expect(saved).toEqual([{ ...exitRule, trigger: { kind: "back_press" }, once: false }]);
   expect(saved[0]).not.toHaveProperty("shape");
@@ -506,12 +509,12 @@ it("T12 picks a rule's panel colour from the theme colours and saves it, and Car
   expect(panel.value).toBe("");
   changeField(row(), "panel", "text_primary");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([{ ...exitRule, panel: "text_primary" }]);
 
   changeField(row(), "panel", "");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   const saved = (await get()).json.rules as PopupRule[];
   expect(saved).toEqual([exitRule]);
   expect(saved[0]).not.toHaveProperty("panel");

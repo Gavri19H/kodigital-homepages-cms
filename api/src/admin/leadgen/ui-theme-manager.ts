@@ -877,7 +877,7 @@ function renderTopBar(from: string, embed: boolean, v2 = false, theme?: ThemeRec
       <summary title="Theme actions"><span data-tm-name-label="${escapeHtml(theme.id)}">${escapeHtml(theme.name)}</span> ⋯</summary>
       <div class="builder-pop">${back}${create}</div>
     </details>` : back;
-    return `<div class="builder-head tm-topbar-v2">
+    return `<div class="builder-head tm-topbar-v2" data-builder-top>
       <span class="builder-title">Themes</span>${context}<span class="builder-spacer"></span>${theme ? builderDevices("mobile") + hostSave() : create}
     </div><div id="tm-error" class="alert alert-error" role="alert" hidden></div>`;
   }

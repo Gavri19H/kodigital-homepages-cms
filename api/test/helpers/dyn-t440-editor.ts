@@ -1,3 +1,4 @@
+import { ruleWhere } from "./dyn-t354-logic";
 import { expect, vi } from "vitest";
 import type { Page } from "playwright";
 import * as fixture from "./t02-nothing-lost";
@@ -52,7 +53,8 @@ export async function popup(kit: Kit, page: Page, row: string) {
   const howOften = '[data-l7-rule] select[aria-label="How often"]';
   const often = page.locator(howOften);
   async function popups() {
-    await show(page, howOften, ...pressesTo("dyn-popups"));
+    await show(page, "[data-l7-summary]", ...pressesTo("dyn-popups"));
+    await ruleWhere(page);
     await page.locator("[data-l7-add]:enabled").waitFor();
   }
   await popups();

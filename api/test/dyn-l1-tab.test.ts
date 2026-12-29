@@ -81,7 +81,9 @@ async function boot(overrides: Partial<L1Settings> = {}, editors: Variables["edi
   const data = fixture(overrides);
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     if (url === endpoint + query && init.method === "GET") return Response.json(data);
-    if (url === endpoint + query && init.method === "PUT") return Response.json({ settings: JSON.parse(String(init.body)) });
+    // T354.4.2 A confirmed PUT includes the revision for the next Save.
+    if (url === endpoint + query && init.method === "PUT") return Response.json({ settings: JSON.parse(String(init.body)) },
+      { headers: { "X-L1-Revision": "r-saved" } });
     if (url === endpoint + "/example" + query && init.method === "POST") {
       const { settings, tree } = JSON.parse(String(init.body)) as { settings: L1Settings; tree: CalcNode };
       const value = evaluateTree(tree, ref => settings.samples[ref] ?? data.answers.find(item => item.id === ref)?.defaultSample, { now: Date.now() });
@@ -144,7 +146,8 @@ it("registers the Variables tab with four empty lists, named controls and hidden
   const headings = root.querySelectorAll("h3");
   expect(headings.map(el => el.textContent)).toEqual(["Answers", "Ready-made", "Calculations", "Timers"]);
   for (const heading of headings) {
-    const list = root.children[root.children.indexOf(heading) + 1]!;
+    // T354.2.1 The Answers empty state belongs to Samples, between its heading and list.
+    const list = root.children.slice(root.children.indexOf(heading) + 1).find(e => e.tagName !== "P")!;
     expect([list.tagName, list.children.length]).toEqual(["UL", 0]);
   }
   const calc = root.querySelector("[data-l1-calc-editor]")!;
@@ -551,7 +554,8 @@ it("sends back the revision it read or last saved and shows the stale-save messa
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   // contract C28, L10-02
-  expect(status.textContent).toBe("Someone else saved this funnel. Reload to see their changes.");
+  // T354.4.2–3 State the refusal and preserve the reason and recovery.
+  expect(status.textContent).toBe("Not saved. Try again.Someone else saved this funnel. Reload to see their changes.");
   // A refused save keeps the revision it had; the operator must reload to move on.
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);

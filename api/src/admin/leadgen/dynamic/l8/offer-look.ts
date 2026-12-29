@@ -151,7 +151,7 @@ ${choiceBarStyles("[data-builder] #l8-offer [data-l8-new]")}
   & .l8-grid>label.l8-choice+.l8-issue{--refusal-gap:-9px}
   & summary{border-radius:6px}
   & summary:hover{box-shadow:none;outline:1px solid #91A4BA;outline-offset:2px}
-  & summary:focus-visible{outline:2px solid #8CA9CE;outline-offset:2px!important}
+  & summary:focus-visible{outline:2px solid var(--a-navy);outline-offset:1px!important}
   & ::placeholder{color:var(--a-faint);opacity:1}
   & .form-label{position:relative}
   & .l8-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

@@ -12,7 +12,8 @@ process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 const TITLE = "Facebook click event";
 const NAMES = ["Send on click", "Dataset ID", "Facebook event", "Value multiplier", "Fixed value", "Test event code", "Facebook status"] as const;
 const SAID = "Fixed value: enter a price like 1299.00.";
-const HINTS: Record<number, string> = { 3: "× bid", 4: "USD, empty = bid × multiplier" };
+// T346.2.4 keeps one hint in this fold. Fixed value already explains the multiplier.
+const HINTS: Record<number, string> = { 4: "USD, empty = bid × multiplier" };
 const LINE = "rgb(225, 230, 238)", THIN = "rgb(238, 241, 246)", ON = "rgb(27, 58, 92)", RING = "rgb(140, 169, 206)";
 const nap = (ms: number) => new Promise(done => setTimeout(done, ms));
 const q = (value: unknown) => JSON.stringify(value);
@@ -146,6 +147,7 @@ function sizeFaults(f: Fold, width: number): string[] {
     if (r.radius !== "7px") bad.push(`${n}: corners ${r.radius}, wanted 7px`);
     if (r.line !== LINE) bad.push(`${n}: line ${r.line}, wanted ${LINE}`);
     const hint = HINTS[i];
+    if (i === 3 && r.others.some(o => o.words === "× bid")) bad.push("Value multiplier repeats the bid hint");
     if (hint) {
       const h = r.others.find(o => o.words === hint);
       if (!h) bad.push(`${n}: no hint ${q(hint)}, saw ${q(r.others)}`);

@@ -94,7 +94,8 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     const [, ruleRow, ...partRows] = table.querySelectorAll("tr");
     expect(ruleRow!.getAttribute("data-l7-rule")).toBe(rule.id);
     expect(ruleRow!.querySelectorAll("[data-l7-cell-label]").map(label => label.textContent))
-      .toEqual(["Pop-up", "Opens when", "On screens", "How often"]);
+      // T354.1.2 Part rows stay read-only. The editor labels stay the same with or without parts.
+      .toEqual(["Open", "When", "Where", "How often"]);
     expect(partRows.map(row => row.querySelectorAll("td").map(cell => cell.children[1]!.textContent))).toEqual([
       ["Privacy & terms", "Linked words", "Membership plan"], ["Plan details", "A button", "Membership plan"],
     ]);

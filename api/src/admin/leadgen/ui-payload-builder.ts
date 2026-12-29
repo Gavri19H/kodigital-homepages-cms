@@ -2413,7 +2413,7 @@ ${builder ? "        var more = control.closest('[data-pb-more]'); if (more) { m
       labelBtn.setAttribute('data-pb-select', entry.path);
       labelBtn.title = ${builder ? "labelText === entry.path ? entry.path : labelText + ' (' + entry.path + ')'" : "entry.path"};
       row.appendChild(labelBtn);
-${builder ? `      // Label and name are one piece: on a phone the chips and buttons go under it, never between them.
+${builder ? `      // Only the field name shrinks. Its full path stands below the row.
       var words = el('span', 'lg-pb-node-words');
       while (row.firstChild) { words.appendChild(row.firstChild); }
       row.appendChild(words);
@@ -4914,7 +4914,8 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
   // After a lost, cut or unreadable answer the newest version is read: only one that holds what was sent is this Save's.
   // Else the page keeps the version it has read, so the next Save writes over nobody.
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', UNSURE_ON_TOP = 'Offer saved. What it sends: ' + UNSURE,
-    REFUSED = 'Not saved. Try again.', REFUSED_ON_TOP = 'Offer saved. What it sends: ' + REFUSED;
+    REFUSED = 'Not saved. Try again.', REFUSED_ON_TOP = 'Offer saved. What it sends: ' + REFUSED,
+    EMPTY_READING = 'Reading the reply: map at least one field.';
   var foundStored = false; // the last Save's answer was lost and the reading after it found its version
   var versionTag = root.getAttribute('data-version-tag') || '';
   var versionBusy = null; // open until the request before is answered or, unanswered, checked
@@ -5037,7 +5038,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
             return ownStored(now) ? send() : res;
           }, function () { return { lost: UNSURE }; });
         }
-        return res.status === 412 || (res.body && res.status < 500) ? res : lost();
+        return res.status >= 400 && res.status < 500 ? res : lost();
       }, lost);
     }
     // After a lost answer the next press reads first: what is stored already isn't sent again.
@@ -5062,8 +5063,8 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
       line.hidden = true;
     });
   }
-  function showElsewhere(line, words) {
-    line.setAttribute('role', 'alert');
+  function showElsewhere(line, words, ok) {
+    line.setAttribute('role', ok ? 'status' : 'alert');
     line.setAttribute('data-elsewhere', '');
     line.textContent = words || ELSEWHERE;
     line.hidden = false;
@@ -5079,7 +5080,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
       line.setAttribute('data-version-line', '');
       field.appendChild(line);
     }
-    showElsewhere(line, words);
+    showElsewhere(line, words, ok);
   }
   // The reading of the reply as the newest stored version holds it. Save on top stores it with the fields when it differs.
   var generation = 0;
@@ -5110,9 +5111,8 @@ ${builder ? `    clearElsewhere();
     }
 ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixedStored) : null;
     if (reading && reading.mapped === 0) {
-      var none = 'Map at least one canonical Carrier field before saving (\\u00a711.7).';
-      renderParserSaveErrors([{ message: none }]);
-      finish(false, none);
+      renderParserSaveErrors([{ message: EMPTY_READING }]);
+      finish(false, EMPTY_READING);
       return;
     }
     var restoreSaveFocus = saveBtn && document.activeElement === saveBtn;
@@ -5171,7 +5171,7 @@ ${builder ? "" : `      if (settled) { return; }
         if (savedSchemaJson === null) { return false; }
         return JSON.stringify(buildSchemaJson()) !== savedSchemaJson;
       },
-      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      storedMode: function (mode) { fixedStored = mode !== 'request_dynamic_bid'; },\n      ownLines: [ELSEWHERE, UNSURE, UNSURE_ON_TOP, REFUSED_ON_TOP], showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
+      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      storedMode: function (mode) { fixedStored = mode !== 'request_dynamic_bid'; },\n      ownLines: [ELSEWHERE, UNSURE, UNSURE_ON_TOP, REFUSED_ON_TOP, EMPTY_READING], showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
     };
   }
   var copyBtn = document.getElementById('lg-schema-copy');
@@ -5966,8 +5966,9 @@ ${builder ? `        var field = lastParseInput.closest('.lg-parse-row').getAttr
     if (!parseErrorsBox) { return; }
     clearChildren(parseErrorsBox);
 ${builder ? `    parseErrorsBox.setAttribute('role', 'alert');
-    parseErrorsBox.style.cssText = 'color:#C0392B;font-size:14px';
-    if (entries && entries.length) { parseErrorsBox.textContent = entries[0].message === UNSURE ? UNSURE : 'Not saved. Check each reply field and try again.'; }
+    if (entries && entries.length) {
+      parseErrorsBox.textContent = entries[0].message === EMPTY_READING ? EMPTY_READING : 'Not saved. Check each reply field and try again.';
+    }
     return;` : ""}
     var i, e, label;
     for (i = 0; i < (entries || []).length; i++) {
@@ -6098,10 +6099,10 @@ ${builder ? `    var shown = shownReading(fixed);
     parseSave.addEventListener('click', function${builder ? " saveReading" : ""} () {
       renderParserSaveErrors([]);
 ${builder ? `      // As Save does: a version on its way is waited for before anything is read from the page.
+      clearElsewhere();
       parseSave.disabled = !!versionBusy;
       parseSave.classList.toggle('lg-saving', !!versionBusy);
       if (versionBusy) {
-        clearElsewhere();
         versionBusy.then(function () { window.setTimeout(saveReading, 0); });
         return;
       }
@@ -6109,18 +6110,18 @@ ${builder ? `      // As Save does: a version on its way is waited for before an
         var split = splitBlocking(allIssues());
         if (split.blocking.length > 0) {
           renderParserSaveErrors(split.blocking);
-          if (window.showToast) { window.showToast('Fix the payload tree first \\u2014 the parser saves WITH the schema version', 'error'); }
+          ${builder ? "" : `if (window.showToast) { window.showToast('Fix the payload tree first \\u2014 the parser saves WITH the schema version', 'error'); }`}
           return;
         }
       }
       var built = buildParseConfig(${builder ? "fixedStored || fixedPrice()" : ""});
       if (built.mapped === 0) {
-        renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);
+        ${builder ? "saidUnderButtons(false, EMPTY_READING, parseSave);" : `renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);`}
         return;
       }
       parseSave.disabled = true;
       parseSave.classList.add('lg-saving');
-${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, {
+      ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, {
         schema_json: buildSchemaJson(),
         carrier_parse_json: built.config${builder ? ",\n        renamed_paths: renameLog" : ""}
       }${builder ? ", true" : ""}).then(function (res) {
@@ -6131,11 +6132,11 @@ ${builder ? "        if (res.lost || res.status === 412) { saidUnderButtons(fals
 ${builder ? "          rememberReading(built.config, built.shown);\n          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = ${builder ? "'Version ' + res.body.version" : "'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'"}; }
           renderParserSaveErrors([]);
           renderServerOutcome(res.body);
-          if (window.showToast) { window.showToast('Response parser saved with schema v' + res.body.version + ' (now active)', 'success'); }
+          ${builder ? "saidUnderButtons(true, 'Saved.', parseSave);" : `if (window.showToast) { window.showToast('Response parser saved with schema v' + res.body.version + ' (now active)', 'success'); }`}
           refreshPreview();
           return;
         }
-        var entries = (res.body && res.body.schema_errors) || [];
+${builder ? "        saidUnderButtons(false, REFUSED, parseSave);" : `        var entries = (res.body && res.body.schema_errors) || [];
         if (entries.length === 0 && res.body && res.body.fields) {
           var k;
           for (k in res.body.fields) {
@@ -6145,12 +6146,12 @@ ${builder ? "          rememberReading(built.config, built.shown);\n          sa
           }
         }
         if (entries.length === 0 && res.body && res.body.error) { entries = [{ message: res.body.error }]; }
-        renderParserSaveErrors(${builder ? "[{ message: res.lost || (res.status >= 500 ? UNSURE : '') }]" : "entries"});
-        if (window.showToast) { window.showToast('Response parser not saved \\u2014 fix the errors', 'error'); }
+        renderParserSaveErrors(entries);
+        if (window.showToast) { window.showToast('Response parser not saved \\u2014 fix the errors', 'error'); }`}
       }).catch(function () {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
-        renderParserSaveErrors([{ message: ${builder ? "UNSURE" : "'Network error \\u2014 the parser was not saved.'"} }]);
+        ${builder ? "saidUnderButtons(false, UNSURE, parseSave);" : `renderParserSaveErrors([{ message: 'Network error \\u2014 the parser was not saved.' }]);`}
       });
     });
   }

@@ -6196,6 +6196,8 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     function here() { var at = button(); return !!at && !!(own ? own(at) : at.unsaved && at.unsaved()); }
     return { name: name, save: function (pressed) {
       var target = button();
+      // Logic drafts have a Save of their own. The bar names any still open.
+      if (selector === '[data-l1-save]' || selector === '[data-l7-save]') return;
       if (selector === '[data-save-activation]') {
         ${publish ? `var id = Object.keys(publishSites || {}).find(function (id) {
           var s = publishSites[id];
@@ -6248,7 +6250,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   window.__lgShowStored = showStored;
   var panelRows = [
     panelRow(tabName('dyn-variables'), '[data-l1-save]'),
-    panelRow(tabName('dyn-popups'), '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
+    panelRow('Pop-up rules', '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
     panelRow(tabName('scr-connections'), '[data-l11-save]', connectorsPart(false), 'quote-area:connectors', connectorsSaving),
     panelRow(tabName('scr-event-plan'), '[data-l11-save]', connectorsPart(true), 'quote-area:connectors:plan', connectorsSaving),
     panelRow(tabName('dyn-flow'), '[data-l12-save]', null, 'quote-area:flow'),

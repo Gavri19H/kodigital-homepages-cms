@@ -17,7 +17,7 @@ export const VALUES_WIDGET_SCRIPT = `
     Array.from(root.children).forEach(function (el) {
       if (el.tagName === 'H3') group = el.textContent === 'Timers' ? 'Timer' : el.textContent === 'Calculations' ? 'Calculation' : 'Samples';
       if (el.hasAttribute('data-l1-save')) group = 'Save';
-      var visible = !name || !group || group === name || group === 'Save' || (name === 'Calculation' && group === 'Timer');
+      var visible = !name || !group || group === name || group === 'Save';
       if (visible) el.removeAttribute('data-p15-offstage');
       else el.setAttribute('data-p15-offstage', '');
     });
@@ -57,7 +57,6 @@ export const VALUES_WIDGET_SCRIPT = `
         if (tab) showTab(tab.getAttribute('data-insp-tab-btn'));
       });
     }
-    if (tab && tab.classList.contains('active') && !returnToTemplates) { move(home); showGroup(null); return; }
     var active = hostPanel.querySelector('[data-insp-tab-btn][aria-selected="true"]');
     showTab(active && active.getAttribute('data-insp-tab-btn') || 'Calculation');
   }
@@ -104,7 +103,11 @@ export const VALUES_WIDGET_SCRIPT = `
   }
   inspector.records('quote-area:variables', { label: 'Values', read: requestDraft });
   if (tab) tab.addEventListener('click', function () {
-    move(home); showGroup(null); Promise.resolve().then(checkNative);
+    if (hosts) {
+      var active = hostPanel.querySelector('[data-insp-tab-btn][aria-selected="true"]');
+      showTab(active && active.getAttribute('data-insp-tab-btn') || 'Calculation');
+    } else showGroup('Calculation');
+    Promise.resolve().then(checkNative);
   });
   if (templates) templates.addEventListener('click', function () {
     if (currentSlot && inspector.screens && inspector.screens.current() === 'fn-values') {
@@ -140,6 +143,21 @@ export const VALUES_WIDGET_SCRIPT = `
       return button;
     }
     function notify(element) { element.dispatchEvent(new Event('input', { bubbles: true })); }
+    function choiceBar(group, buttons, key, label) {
+      var bar = add(group, 'div');
+      bar.setAttribute('data-l1-bar', '');
+      var list = add(group, 'select');
+      list.className = 'form-select';
+      list.setAttribute('aria-label', label);
+      buttons.forEach(function (button) {
+        bar.appendChild(button);
+        option(list, button.getAttribute(key), button.textContent);
+      });
+      list.addEventListener('change', function () {
+        buttons.find(function (button) { return button.getAttribute(key) === list.value; }).click();
+      });
+      return list;
+    }
     ${LOOKUP_EDITORS_SCRIPT}
     var rules = document.createElement('style');
     rules.textContent = '[data-l1-vars] > [data-p15-offstage]{display:none!important}' +
@@ -150,8 +168,8 @@ export const VALUES_WIDGET_SCRIPT = `
     var nativeSave = root.querySelector('[data-l1-save]');
     var nativeCalc = root.querySelector('[data-l1-save-calc]');
     var nativeTimer = root.querySelector('[data-l1-save-timer]');
-    root.querySelector('[data-l1-new-calc]').textContent = '+ New calculation';
-    root.querySelector('[data-l1-new-timer]').textContent = '+ New timer';
+    root.querySelector('[data-l1-new-calc]').textContent = '+ Add calculation';
+    root.querySelector('[data-l1-new-timer]').textContent = '+ Add timer';
     var selectedCalc, selectedTimer, initialCalc, initialTimer, initialRound, initialTimerName, waiting, submittedFrom;
     var outcome = add(timerEditor, 'fieldset');
     timerEditor.insertBefore(outcome, nativeTimer);
@@ -165,6 +183,7 @@ export const VALUES_WIDGET_SCRIPT = `
     var atZero = '', outcomeButtons = [];
     function setOutcome(id) {
       atZero = id;
+      outcomeList.value = id;
       target.hidden = id !== 'go_screen';
       outcomeButtons.forEach(function (button) {
         button.setAttribute('aria-pressed', String(button.getAttribute('data-p15-outcome') === id));
@@ -175,6 +194,7 @@ export const VALUES_WIDGET_SCRIPT = `
       button.setAttribute('data-p15-outcome', pair[0]);
       outcomeButtons.push(button);
     });
+    var outcomeList = choiceBar(outcome, outcomeButtons, 'data-p15-outcome', 'At zero, also');
     outcome.appendChild(target);
     function inputValue(parent, label) { return parent.querySelector('[aria-label="' + label + '"]').value; }
     function calcForm() {
@@ -186,7 +206,22 @@ export const VALUES_WIDGET_SCRIPT = `
         return inputValue(timerEditor, label);
       }).concat([atZero, atZero === 'go_screen' ? destination.value : '']));
     }
+    // Keep the same form (and its live inputs) across list refreshes and tab changes.
+    function placeForm(form, row) {
+      var timer = form === timerEditor;
+      var item = row && root.querySelector('[data-l1-row="' + (timer ? 'timer:' : 'calc:') + row.id + '"]');
+      if (item) {
+        form.removeAttribute('data-p15-offstage');
+        item.appendChild(form);
+      } else {
+        var addButton = root.querySelector(timer ? '[data-l1-new-timer]' : '[data-l1-new-calc]');
+        var siblings = Array.from(root.children);
+        root.insertBefore(form, siblings[siblings.indexOf(addButton) + 1] || null);
+        showGroup(root.getAttribute('data-p15-values-tab'));
+      }
+    }
     function openCalc(calc) {
+      placeForm(calcEditor, calc);
       selectedCalc = calc;
       readKind.opened();
       initialRound = inputValue(calcEditor, 'Round to');
@@ -238,6 +273,7 @@ export const VALUES_WIDGET_SCRIPT = `
         });
     }
     function openTimer(timer) {
+      placeForm(timerEditor, timer);
       showUses(timer);
       selectedTimer = timer;
       initialTimerName = inputValue(timerEditor, 'Timer name');
@@ -313,8 +349,18 @@ export const VALUES_WIDGET_SCRIPT = `
       button.addEventListener('click', function () { click(); sync(); });
       return button;
     }
-    guarded(nativeCalc, confirmCalc);
-    guarded(nativeTimer, confirmTimer);
+    function finish(form, native, confirm) {
+      var done = guarded(native, confirm);
+      done.textContent = 'Done';
+      var actions = add(form, 'div');
+      actions.className = 'table-actions';
+      var cancel = form.querySelector('[data-l1-cancel]');
+      cancel.addEventListener('click', function () { placeForm(form, null); });
+      actions.appendChild(cancel);
+      actions.appendChild(done);
+    }
+    finish(calcEditor, nativeCalc, confirmCalc);
+    finish(timerEditor, nativeTimer, confirmTimer);
     var save = guarded(nativeSave, function () {
       var wasOpen = !timerEditor.hidden, row = selectedTimer, count = vars.settings ? vars.settings.timers.length : 0;
       if (waiting || !confirmCalc() || !confirmTimer() || !settingsChanged() || nativeSave.disabled) return;
@@ -359,6 +405,7 @@ export const VALUES_WIDGET_SCRIPT = `
           row.setAttribute('data-p15-values-row', '');
           var actions = row.querySelector('.table-actions'), buttons = actions.querySelectorAll('button');
           buttons[0].addEventListener('click', timers ? function () { openTimer(variable); } : function () { openCalc(variable); });
+          buttons[1].classList.add('btn-danger');
           buttons[1].textContent = 'Delete'; // The registered handler also records removal intent for the server.
           var copy = action(actions, 'Duplicate', function () { duplicate(variable, list, timers ? 't' : 'c', timers ? 20 : 100); });
           actions.insertBefore(copy, buttons[1]);
@@ -366,7 +413,16 @@ export const VALUES_WIDGET_SCRIPT = `
       });
     }
     var refresh = vars.refresh;
-    vars.refresh = function (initial) { refresh(initial); decorateRows(); sync(); checkNative(); };
+    vars.refresh = function (initial) {
+      if (calcEditor.parentNode !== root) placeForm(calcEditor, null);
+      if (timerEditor.parentNode !== root) placeForm(timerEditor, null);
+      refresh(initial);
+      decorateRows();
+      if (!calcEditor.hidden && selectedCalc) placeForm(calcEditor, selectedCalc);
+      if (!timerEditor.hidden && selectedTimer) placeForm(timerEditor, selectedTimer);
+      sync();
+      checkNative();
+    };
     if (vars.settings) { decorateRows(); sync(); }
   }
 `;

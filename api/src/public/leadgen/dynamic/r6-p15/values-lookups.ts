@@ -9,10 +9,11 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
     var numericRound;
     var kinds = [arithmetic, ifElse];
     var selected, editingId, readLookup;
-    var catalog = { answer_words: 'Words for each answer', points_total: 'Total of points' };
+    var catalog = { answer_words: 'Words per answer', points_total: 'Total of points' };
 
     function showKind(kind) {
       selected = kind;
+      kindList.value = kind;
       kinds.forEach(function (button) {
         button.setAttribute('aria-pressed', String(button.getAttribute('data-l1-kind') === kind));
       });
@@ -101,7 +102,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
 
     function wordsEditor(tree) {
       var heading = add(body, 'fieldset');
-      add(heading, 'legend', 'Words for each answer (when chosen)');
+      add(heading, 'legend', 'Words per answer (when chosen)');
       var from = labelInput(heading, 'From', 'select');
       var ready = vars.data.ready.filter(function (item) {
         return item.valueType === 'text' && /^ready:(link_|ad_|click_)/.test(item.id);
@@ -245,7 +246,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
     var kindGroup = document.createElement('fieldset');
     calcEditor.insertBefore(kindGroup, arithmetic);
     add(kindGroup, 'legend', 'Kind');
-    kinds.forEach(function (button) { kindGroup.appendChild(button); });
+    var kindList = choiceBar(kindGroup, kinds, 'data-l1-kind', 'Kind');
     function current() { return [selected, selected === 'ifelse' ? conditional.read(body) : vars.editors.arith.read(body)]; }
     current.opened = function () { numericRound = undefined; };
     return current;

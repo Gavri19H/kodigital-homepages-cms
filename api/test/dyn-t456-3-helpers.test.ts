@@ -123,7 +123,7 @@ it("T456.3-25 quiet starts now after a long idle and restarts on a late request"
 describe("390px", () => {
   it("T456.3-26 counts the painted Save sentence once through contents and skips hidden copies", async () => {
     const { page, document } = fixture(`<header><div class="lg-insp-host-save" data-contents>
-      <div data-contents><p>Could not save: <span>${SENTENCE}</span></p></div></div></header>
+      <div data-contents><p>Reading the reply: <span>${SENTENCE.split(": ")[1]}</span></p></div></div></header>
       <section><div data-contents><p data-transparent>${AT_TOP}</p></div></section>`, 390);
     const seen = await sentences(page);
     expect(seen.top.map(s => s.words), JSON.stringify(seen)).toEqual([AT_TOP]);

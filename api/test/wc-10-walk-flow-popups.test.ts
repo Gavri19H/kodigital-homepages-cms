@@ -201,7 +201,7 @@ describe.skipIf(!hasSnapshot)("walk Pop-ups condition through the covered Pop-up
     await vi.waitFor(() => expect(panel.querySelector("[data-l7-fields]")!.disabled).toBe(false));
     const saveRules = async () => {
       save.click();
-      await vi.waitFor(() => expect(panel.querySelector("[data-l7-status]")!.textContent).toBe("Saved"));
+      await vi.waitFor(() => expect(panel.querySelector("[data-l7-status]")!.textContent).toBe("Saved.")); // T354.4.1
     };
     // INT-M19 gate fix (INT-F10 9a3a7d73): an untouched Save stays off and sends no request.
     const saveUnchanged = async () => {
