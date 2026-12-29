@@ -147,10 +147,10 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
 
   let lifecycle: string;
   if (running !== null) {
-    lifecycle = `<span class="lg-ab-status" data-ab-status="running">Running · rev ${running.revision}</span>
+    lifecycle = `<span class="lg-ab-status" data-ab-status="running">Running${builder ? "" : ` · rev ${running.revision}`}</span>
       <button type="button" class="btn btn-outline" data-stop-experiment="${escapeHtml(running.public_id)}">Stop A/B test</button>`;
   } else if (activeTest !== null) {
-    lifecycle = `<span class="lg-ab-status" data-ab-status="${escapeHtml(activeTest.status)}">${escapeHtml(activeTest.status)} · rev ${activeTest.revision}</span>
+    lifecycle = `<span class="lg-ab-status" data-ab-status="${escapeHtml(activeTest.status)}">${escapeHtml(activeTest.status)}${builder ? "" : ` · rev ${activeTest.revision}`}</span>
       <button type="button" class="btn btn-secondary" data-start-experiment="${escapeHtml(activeTest.public_id)}">Start A/B test</button>`;
   } else {
     lifecycle = `<button type="button" id="lg-create-experiment" class="btn btn-secondary" data-quote-public-id="${escapeHtml(structure.quote.public_id)}">Create A/B test</button>`;
@@ -170,9 +170,9 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     activeTest !== null
       ? `<div class="card lg-ab-preview">
     <h3>Assignment preview</h3>
-    <p class="form-help">Enter a sample session id to see which variant it deterministically buckets to (the same edge hash the runtime serves).</p>
+    ${builder ? "" : `<p class="form-help">Enter a sample session id to see which variant it deterministically buckets to (the same edge hash the runtime serves).</p>`}
     <div class="lg-ab-preview-row">
-      <input type="text" class="form-input" id="lg-ab-preview-session" placeholder="sample ko_sid value" />
+      <input type="text" class="form-input" id="lg-ab-preview-session" placeholder="${builder ? "Example visitor" : "sample ko_sid value"}" />
       <button type="button" class="btn btn-outline" data-preview-assignment="${escapeHtml(activeTest.public_id)}">Preview assignment</button>
     </div>
     <p class="form-help" id="lg-ab-preview-result" data-ab-preview-result></p>
@@ -186,6 +186,10 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
 
   return `<div class="lg-qpanel" data-panel="ab">${whose}
   <style>
+    ${builder ? `[data-panel="ab"] :is(.toolbar,.lg-ab-preview-row,.lg-alloc-list){gap:8px;flex-wrap:wrap}
+    [data-panel="ab"] .lg-alloc-list{display:grid;margin-block:10px}
+    [data-panel="ab"] [data-alloc-segment]:nth-child(even){background:#2A5D93!important}
+    [data-panel="ab"] [data-alloc-segment]:nth-child(odd){background:#1B3A5C!important}` : ""}
     [data-alloc-bar]{display:flex;overflow:hidden;border-radius:6px;background:var(--c-bg-dark)}
     [data-alloc-segment]{flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;color:#fff;font-weight:600;line-height:2}
   </style>
@@ -197,11 +201,11 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     <p class="lg-alloc-summary" role="status">Total <strong data-alloc-sum>${totalBp / 100} %</strong> <span data-alloc-sum-note class="form-help">${totalBp === 10000 ? "✓" : "(must equal 100 % to start)"}</span></p>
     <div class="toolbar">
       <button type="button" id="lg-save-allocations" class="btn btn-primary"${builder ? ` data-shares-tag="${escapeHtml(funnel?.shares_tag ?? "")}"` : ""}>Save allocations</button>${builder ? '<p class="form-help" data-ab-shares-line role="status" hidden></p>' : ""}
-      <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>
-      ${lifecycle}
+      <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant${builder ? "" : "&#8230;"}</button>
+      ${builder ? "" : lifecycle}
     </div>${winnerNote}${waitingNote}
     ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>`}${addVariantWhy}
   </div>
-  ${preview}
+  ${builder ? `<div class="card" data-ab-test-settings><h3>Test settings</h3><div class="toolbar">${lifecycle}</div>${preview}</div>` : preview}
 </div>`;
 }

@@ -728,7 +728,7 @@ function renderCreateOfferModal(native = false): string {
           ${fieldError("static_bid_currency")}
         </div>
         <div class="form-group">
-          <label data-old-label="Static order" for="lg-offer-static-order" class="form-label">Order among fixed-price offers</label>
+          <label data-old-label="Static order" for="lg-offer-static-order" class="form-label">Fixed-price order</label>
           <input id="lg-offer-static-order" name="static_order" type="number" step="1" class="form-input" />
           ${fieldError("static_order")}
         </div>
@@ -2956,7 +2956,7 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
   form.addEventListener('input', function () { dirty = true; });
   form.addEventListener('change', function () { dirty = true; });
   window.addEventListener('beforeunload', function (e) {
-    if (dirty) {
+    if (${builder ? "window.lgPayloadBuilder && window.lgPayloadBuilder.unsaved()" : "dirty"}) {
       e.preventDefault();
       e.returnValue = 'You have unsaved offer changes.';
       return 'You have unsaved offer changes.';
@@ -3288,7 +3288,7 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
     requireText('vertical', 'Vertical');
     if (body.cap_enabled) {
       if (body.cap_amount === null || body.cap_amount <= 0) { errors.cap_amount = 'Cap amount (a positive integer) is required when the cap is enabled'; }
-      if (!body.cap_timezone) { errors.cap_timezone = 'Cap timezone is required when the cap is enabled'; }
+      if (!body.cap_timezone) { errors.cap_timezone = 'Choose a time zone for the daily cap.'; }
       if (!body.cap_count_by) { errors.cap_count_by = 'Count-by is required when the cap is enabled'; }
     }
     // 0068: the same words the server uses (leadgen/send-only.ts).
@@ -3355,6 +3355,7 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
       }
       archivedOver = null; // taken over, also when the answer could not be read
     };
+    document.getElementById('lg-edit-status').addEventListener('change', function () { archivedOver = null; });
     saveBtn.lgArchiveOpen = function () { return archivedOver !== null; };
     saveBtn.lgArchiveSent = function () { return { status: 'archived', read: { status: statusRead } }; };
     saveBtn.lgArchiveLost = function (sent) {
@@ -3460,6 +3461,7 @@ ${builder ? `          saveBtn.lgStored = true; // also when What it sends is re
           // the reload waits for it. A payload save that FAILS keeps the page
           // exactly as it is, so nothing is lost and the reason is on screen.
           var pb = window.lgPayloadBuilder;
+${builder ? "          if (pb) pb.storedMode(body.auction_mode);\n" : ""}
           if (pb && pb.${builder ? "unsaved" : "dirty"}()) {
             setStatus('Saving payload schema\\u2026');
             return new Promise(function (done) {

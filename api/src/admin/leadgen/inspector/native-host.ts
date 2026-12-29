@@ -77,8 +77,17 @@ export function renderNativeHost(page: NativePage, title?: string, total: number
   }[page];
   const back = `<a class="builder-crumb" href="/admin/leadgen/${href}">‹<span> ${list}</span></a>`;
   const whole = title && page.endsWith("-split") ? ` title="${escapeHtml(title)}"` : "";
-  const heading = title && page === "lead-offer" ? leadOfferHead(title, state) : title ? `<b${whole}>${escapeHtml(title)}</b>${back}` : `<h1>${list}</h1>${builderCount(total)}`;
-  return `<section class="lg-insp-native" data-insp-native="${escapeHtml(page)}" aria-label="Settings">${NATIVE_STYLE}`
+  const heading = title && page === "lead-offer" ? leadOfferHead(title, state) : title && page === "product-split" ? `${back}<b${whole}>${escapeHtml(title)}</b>` : title ? `<b${whole}>${escapeHtml(title)}</b>${back}` : `<h1>${list}</h1>${builderCount(total)}`;
+  return `<section class="lg-insp-native" data-insp-native="${escapeHtml(page)}" aria-label="Settings">${NATIVE_STYLE}<style>
+[data-insp-native] [data-insp-root] .studio-tabs,.lg-insp-native .studio-tabs[role=tablist]{display:flex;flex-wrap:nowrap!important;overflow-x:auto;gap:3px}
+.lg-insp-native .studio-tabs [data-insp-tab-btn]{flex:none;white-space:nowrap}
+[data-insp-native="traffic-split"] :is([data-chips-for],.btn-group,.lg-date-presets,[role=group]){display:flex;flex-wrap:wrap;gap:3px}
+body:has([data-insp-native="traffic-split"]) .lg-bk-err{background:transparent;border:none;padding:0;color:#C0392B;font-size:14px}
+body:has([data-insp-native="lead-offer"]) [data-region-rule]{display:flex;flex-wrap:wrap;gap:8px}
+body:has([data-insp-native="lead-offer"]) [data-region-rule] select{flex:1 0 115px;min-width:0}
+[data-insp-native="lead-offer"] .offer-head{gap:6px;min-width:0}
+[data-insp-native="lead-offer"] :is(pre,code,textarea){font-family:inherit;overflow-wrap:anywhere;white-space:pre-wrap}
+</style>`
     + renderScreenHost({ sectionPublicId: null, quoteId: null, live: false }, NATIVE_SCREEN_ENTRIES[page], { heading }) + `</section>`;
 }
 
@@ -208,7 +217,12 @@ function nativeOwnersScript(page: NativePage): string {
       var parts = String(path).split('.');
       var key = parts[0];
       if (owner === 'lead-offer') setNamed(document.getElementById('lg-editor-form'), key, record[key]);
-      else if (owner === 'traffic-split' && splitInputs[key]) { setInput(document.getElementById(splitInputs[key]), record[key]);
+      else if (owner === 'traffic-split' && splitInputs[key]) {
+        if (key === 'auction_name') {
+          var heading = document.querySelector('[data-insp-native="traffic-split"] b[title]');
+          if (heading) heading.textContent = heading.title = record[key];
+        }
+        setInput(document.getElementById(splitInputs[key]), record[key]);
         Array.prototype.forEach.call(document.querySelectorAll('[data-chips-for="' + splitInputs[key] + '"] [data-insp-option]'), function (b) { var on = b.getAttribute('data-insp-option') === String(record[key]); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); }); }
       else if (owner === 'offer-banner') {
         if (key === 'banner_config_json') {
@@ -468,11 +482,19 @@ const leadOfferReading = String.raw`
     word(document.querySelector('#lg-parse-chips>.form-help'), 'Send a test first, then pick from its reply.');
     word(document.getElementById('lg-parse-save'), 'Save the reading');
     var asks = document.getElementById('lg-edit-mode-2');
-    if (asks && asks.defaultChecked) return;
-    word(card.querySelector(':scope>.form-help'), 'What each card shows: a text or a field of the reply.');
-    var where = document.getElementById('lg-parse-carriers-path');
-    if (where) where.placeholder = 'Optional';
-    Array.prototype.forEach.call(rows.querySelectorAll('[data-parse-input]'), function (box) { box.placeholder = 'Text or reply field'; });
+    function explain() {
+      var dynamic = asks && asks.checked;
+      word(card.querySelector(':scope>.form-help'), dynamic
+        ? 'Where each value stands in the reply. First match wins.'
+        : 'Enter text or a reply field like {response:title}.');
+      var where = document.getElementById('lg-parse-carriers-path');
+      if (where) where.placeholder = 'Optional';
+      Array.prototype.forEach.call(rows.querySelectorAll('[data-parse-input]'), function (box) {
+        box.placeholder = dynamic ? 'Path in the reply' : 'Text or reply field';
+      });
+    }
+    explain();
+    document.addEventListener('change', function () { setTimeout(explain, 0); });
   }());
 `;
 
@@ -557,6 +579,8 @@ const leadOfferHeadScript = String.raw`
       state.setAttribute('data-state', now);
       state.textContent = now.charAt(0).toUpperCase() + now.slice(1);
       dot.hidden = !inspector.canSave();
+    var saved = host.querySelector('[data-insp-host-status]');
+    if (!dot.hidden && saved && saved.textContent === 'Saved.') saved.textContent = '';
     }
     if (name) name.addEventListener('input', paint);
     inspector.on('changes', paint);
@@ -578,6 +602,9 @@ const leadOfferHeadScript = String.raw`
       entries.push({ tab: tab, entry: entry });
     });
     pop.appendChild(tabs);
+  head.addEventListener('focusout', function () {
+    setTimeout(function () { if (!menu.contains(document.activeElement)) menu.open = false; }, 0);
+  });
     // Under its button and inside the window.
     function place() {
       if (!menu.open) return;
@@ -859,7 +886,45 @@ function nativeAfterHostScript(page: NativePage): string {
   var host = document.querySelector('[data-insp-native]');
   if (!inspector || !host || !inspector.hostSave) return;
   var formSelector = ${JSON.stringify(NATIVE_FORMS[page])};
+  if (host.getAttribute('data-insp-native') === 'traffic-split') {
+    var splitHelp = document.querySelector('[data-bk-split-help]');
+    if (splitHelp) splitHelp.textContent = 'Use one share per offer.';
+    var conditions = document.getElementById('lg-bk-conditions');
+    if (conditions && conditions.parentElement) {
+      var hint = conditions.parentElement.querySelector('.form-help');
+      if (hint) hint.textContent = 'Leave empty to include everyone.';
+    }
+    var lockRows = function () {
+      Array.prototype.forEach.call(host.querySelectorAll('td'), function (cell) {
+        if (cell.textContent.indexOf('🔒 ') !== 0) return;
+        cell.textContent = cell.textContent.slice(3);
+        cell.insertAdjacentHTML('afterbegin', '<svg role="img" aria-label="Locked" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#6B7486" stroke-width="1.5" style="margin-right:6px;vertical-align:middle"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>');
+      });
+    };
+    new MutationObserver(lockRows).observe(host, { subtree:true, childList:true });
+    lockRows();
+  }
   var rootSelector = ${JSON.stringify(NATIVE_ROOTS[page])};
+  if (formSelector === '#lg-editor-form') {
+    var add = document.getElementById('lg-placement-add');
+    var placements = document.getElementById('lg-placements-rows');
+    if (placements && add) placements.after(add);
+    function shorten(selector, words) {
+      var el = document.querySelector(selector);
+      if (el) el.textContent = words;
+    }
+    shorten('label[for="lg-token-value"]', 'Token');
+    shorten('label[for="lg-token-placement"]', 'Token location');
+    shorten('label[for="lg-token-param"]', 'Name');
+    shorten('#lg-token-value ~ .form-help', 'Leave blank to keep a saved token.');
+    shorten('.card:has(> #lg-headers-rows) > .form-help', '');
+    ['lg-headers-rows','lg-token-placement'].forEach(function (id) {
+      var el = document.getElementById(id);
+      var card = el && el.closest('.card');
+      var heading = card && card.querySelector('.card-header');
+      if (heading && card.closest('details')) heading.hidden = true;
+    });
+  }
   var legacyDirty = false;
   var root = document.querySelector(rootSelector);
   var participation = root && root.participation;
@@ -917,7 +982,7 @@ function nativeAfterHostScript(page: NativePage): string {
   var halfSaved = false;
   function treeChanged() {
     var sends = window.lgPayloadBuilder;
-    return !!sends && (halfSaved && sends.unsaved ? sends.unsaved() : sends.dirty());
+    return !!sends && (sends.unsaved ? sends.unsaved() : sends.dirty());
   }
   // The older form still has to be sent: it went out without an answer (ui-offers.ts), or a setting was set back after one.
   function formUnsure() {

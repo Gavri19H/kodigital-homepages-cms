@@ -1,6 +1,7 @@
 import { loopsTestEndings, matchesLoopsTestEnding } from "./test-endings";
 export { loopsTestEndings };
 import type { Context } from "hono";
+import { hiddenAnswersForSave, readConnectorSections } from "../../../../../admin/leadgen/dynamic/l11/routes";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import type { Env } from "../../../../../env";
 import { isPublicId } from "../../../../../leadgen/ids";
@@ -111,7 +112,26 @@ async function readEvent(request: Request): Promise<EventBody | 400 | 413> {
   }
 }
 
-function dropPrivateValues(body: EventBody, secretAnswers: string[]): void {
+async function dropPrivateValues(body: EventBody, stored: string[], db: D1Database, quoteId: number): Promise<void> {
+  const sections = await readConnectorSections(db, quoteId);
+  const secretAnswers = [...new Set([...stored, ...hiddenAnswersForSave(sections)])];
+  if (secretAnswers.length && Object.keys(body.values).some(key => key.startsWith("calc:"))) {
+    const variables = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'variables'")
+      .bind(quoteId).first<{ json: string }>();
+    const hidden = new Set(secretAnswers.map(name => "answer:" + name));
+    const calcs = JSON.parse(variables?.json ?? "{}").calcs ?? [];
+    type Input = { var?: string; args?: Input[] };
+    function privateInput(node: Input): boolean {
+      return !!(node.var && hidden.has(node.var)) || !!node.args?.some(privateInput);
+    }
+    // Follow dependencies regardless of definition order, including cycles.
+    let size;
+    do {
+      size = hidden.size;
+      for (const calc of calcs) if (privateInput(calc.tree)) hidden.add("calc:" + calc.id);
+    } while (size !== hidden.size);
+    for (const key of hidden) delete body.values[key];
+  }
   for (const key of secretAnswers) delete body.values["answer:" + key];
   delete body.values["ready:test_token"];
   const { moment, props } = body.envelope;
@@ -468,7 +488,7 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
     ? await verifyPurchase(c.env, quoteId, body, test).catch(() => "retry" as const) : "untracked";
   if (purchase === "retry") return c.json({ accepted: 0 }, 409);
   if (purchase === "untracked" && !await markSeen(c.env.DB, body.envelope.event_id, quoteId, now)) return c.json({ duplicate: true }, 202);
-  dropPrivateValues(body, area.secret_answers ?? []);
+  await dropPrivateValues(body, area.secret_answers ?? [], c.env.DB, quoteId);
   body.values["ready:test_visit"] = test;
   if (body.values[ECOMMERCE_REF] === undefined) {
     const ecommerce = ecommerceOf(body.envelope.props);

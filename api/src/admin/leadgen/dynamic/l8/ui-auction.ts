@@ -49,10 +49,11 @@ function ruleItem(id = "", description = ""): string {
 }
 
 // Shared with the inline ES5 script that refreshes the table after a save.
-function priceListWarning(gap: PriceListGap): string {
+function priceListWarning(gap: PriceListGap, builder = false): string {
   var names = gap.missing.map(function (member) { return member.name; });
   var plural = names.length > 1;
   var offers = plural ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+  if (builder) return offers + " missing " + gap.list_name + ".";
   return offers + (plural ? " have" : " has") + " no price list " + gap.list_name +
     ". Visitors sent to " + (plural ? "those offers" : offers) + " will not get that price.";
 }
@@ -61,21 +62,22 @@ type Auction = NonNullable<Awaited<ReturnType<typeof readAuction>>>;
 type OfferChoice = { id: string; name: string };
 
 // Used for the initial HTML and by the ES5 editor while shares are being typed.
-function shareSegments(members: Pick<AuctionMember, "name" | "share">[]) {
+function shareSegments(members: Pick<AuctionMember, "name" | "share">[], builder = false) {
   var weights = members.map(function (member) { return isFinite(member.share) && member.share > 0 ? member.share : 0; });
   var total = weights.reduce(function (sum, weight) { return sum + weight; }, 0);
   return members.map(function (member, i) {
     var percent = total ? weights[i]! / total * 100 : 0;
+    if (builder) return { width: weights[i]! / Math.max(total, 100) * 100 + "%", label: member.share + "% · " + member.name };
     return { width: percent + "%", label: member.name + " · " + Number(percent.toFixed(2)) + " %" };
   });
 }
 
-function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitCheckout[]) {
+function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitCheckout[], builder: boolean) {
   const names = new Map(auction.members.map(m => [m.offer, m.name]));
-  const choices = activeOffers.map(({ id, name }) => ({ id, label: `${name} · lgpo_…${id.slice(-6)}` }));
+  const choices = activeOffers.map(({ id, name }) => ({ id, label: builder ? name : `${name} · lgpo_…${id.slice(-6)}` }));
   const available = choices.filter(o => !names.has(o.id));
   const sum = Number(auction.members.reduce((total, m) => total + m.share, 0).toPrecision(15));
-  const segments = shareSegments(auction.members).map(segment => {
+  const segments = shareSegments(auction.members, builder).map(segment => {
     const label = escapeHtml(segment.label);
     return `<span style="width:${segment.width}" title="${label}">${label}</span>`;
   });
@@ -83,18 +85,18 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
     `<li><a href="/admin/leadgen/sections/${escapeHtml(encodeURIComponent(section))}/edit">${escapeHtml(section_name)}</a> · ${escapeHtml(quote_name ?? "Not placed in a quote")}</li>`);
   const encodedId = escapeHtml(encodeURIComponent(auction.id));
   return `<div id="l8-auction" data-api="/api/admin/leadgen/dyn/l8/auctions/${encodedId}">
-    <a href="/admin/leadgen/auction/${encodedId}/edit">Back to auction editor</a>
+    <a href="/admin/leadgen/auction/${encodedId}/edit">${builder ? "Back to auction" : "Back to auction editor"}</a>
     <h1>${escapeHtml(auction.name)} · Product offers</h1>
     <form class="card" id="l8-members-form"><fieldset data-l8-controls>
       <div class="l8-controls"><label><span class="form-label">Product offer</span>
         <select class="form-select" aria-label="Product offer" id="l8-product-offer">${available.map(o => option(o.id, o.label)).join("")}</select>
       </label><button type="button" class="btn btn-secondary" id="l8-add"${available.length ? "" : " disabled"}>Add</button></div>
       <div id="l8-price-list-gaps" class="alert alert-warning" role="status"${auction.price_list_gaps.length ? "" : " hidden"}>${auction.price_list_gaps.map(
-        gap => `<div>${escapeHtml(priceListWarning(gap))}</div>`,
+        gap => `<div>${escapeHtml(priceListWarning(gap, builder))}</div>`,
       ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
       <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
-      <p class="form-help" data-l8-share-help>Share % splits the visitors. Each keeps the same offer until the shares change.</p>
+      <p class="form-help" data-l8-share-help>${builder ? "Shares set visitor proportions." : "Share % splits the visitors. Each keeps the same offer until the shares change."}</p>
       <div id="l8-share-bar" role="group" aria-label="Share bar">${segments.join("")}</div>
       <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
       <p id="l8-total">Shares add up to ${sum} %${sum === 100 ? "" : proportional}</p>
@@ -102,7 +104,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       <button class="btn btn-secondary" type="button" id="l8-equal-shares"${names.size ? "" : " disabled"}>Make shares equal</button>
     </fieldset></form>
     <form class="card" id="l8-rule-form"><fieldset data-l8-controls>
-      <h2>Rules</h2>
+      ${builder ? "" : "<h2>Rules</h2>"}
       <ul id="l8-rules">${auction.rules.map(r => ruleItem(r.id,
         `${names.get(r.offer) ?? "Removed offer"} · ${actions[r.action]}. ${r.sentence}`)).join("")}</ul>
       <p id="l8-no-rules"${auction.rules.length ? " hidden" : ""}>No rules yet.</p>
@@ -200,7 +202,7 @@ const auctionScriptFor = (asks: boolean) => (RULES_BUILDER_SCRIPT + `(function (
     });
     var bar = byId('l8-share-bar');
     bar.textContent = '';
-    shareSegments(offers).forEach(function (segment) {
+    shareSegments(offers${asks ? ", true" : ""}).forEach(function (segment) {
       var span = document.createElement('span');
       span.style.width = segment.width;
       span.setAttribute('title', segment.label);
@@ -231,7 +233,7 @@ const auctionScriptFor = (asks: boolean) => (RULES_BUILDER_SCRIPT + `(function (
     warnings.textContent = '';
     data.price_list_gaps.forEach(function (gap) {
       var line = document.createElement('div');
-      line.textContent = priceListWarning(gap);
+      line.textContent = priceListWarning(gap${asks ? ", true" : ""});
       warnings.appendChild(line);
     });
     warnings.hidden = data.price_list_gaps.length === 0;
@@ -257,7 +259,7 @@ const auctionScriptFor = (asks: boolean) => (RULES_BUILDER_SCRIPT + `(function (
     addOffer.textContent = '';
     var available = active.filter(function (o) { return !(o.id in names); });
     available.forEach(function (o) { appendOption(addOffer, o.id, o.label); });
-    if (available.length) { addOffer.value = available[0].id; }
+    if (available.length) { addOffer.value = available[0].id; }${asks ? " else appendOption(addOffer, '', 'No offers available');" : ''}
     byId('l8-add').disabled = available.length === 0;
     rules.textContent = '';
     byId('l8-no-rules').hidden = data.rules.length > 0;
@@ -369,6 +371,19 @@ ${asks ? `  // As numbers: 50 and 50.00 are the same share. An emptied box is no
     }).join('|');
   }
   var savedShares = shares();
+  var form = byId('l8-members-form');
+  var picker = addOffer.closest('.l8-controls');
+  form.querySelector('[data-l8-share-help]').before(picker);
+  if (!addOffer.options.length) appendOption(addOffer, '', 'No offers available');
+  var submit = form.querySelector('button[type=submit]');
+  submit.textContent = 'Save';
+  submit.setAttribute('form', form.id);
+  root.querySelector('[data-insp-host-save]').replaceWith(submit);
+  function paintShares() { submit.disabled = pending || shares() === savedShares; }
+  form.addEventListener('input', paintShares);
+  form.addEventListener('click', paintShares);
+  new MutationObserver(paintShares).observe(form.querySelector('fieldset'), { attributes: true, attributeFilter: ['disabled'] });
+  paintShares();
   window.addEventListener('beforeunload', function (event) {
     if (shares() !== savedShares || JSON.parse(byId('l8-r-conditions').value).groups.length) { event.preventDefault(); event.returnValue = ''; }
   });
@@ -387,7 +402,7 @@ export async function auctionPage(c: UiContext): Promise<Response> {
     WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>(),
     checkoutsUsingSplit(db, auction.id),
   ]);
-  const page = editor(auction, offers.results, checkouts);
+  const page = editor(auction, offers.results, checkouts, useInspectorV2(c));
   // FULL-FN (C-27): the Product-offer split screen is drawn on this page, over its own forms.
   if (useInspectorV2(c)) {
     const native = await import("../../inspector/native-host");
@@ -396,6 +411,16 @@ export async function auctionPage(c: UiContext): Promise<Response> {
       builder: true, form: true,
       ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split", auction.name) + page.slice(opening),
       styles: styles + `
+  #l8-auction #l8-share-bar span{background:#1B3A5C;color:white}
+  #l8-auction #l8-share-bar span:nth-child(even){background:#2A5D93}
+  #l8-auction #l8-price-list-gaps{background:#FBF1DC;color:#8A5A00;font-size:11.5px;border:0}
+  #l8-auction a[href$="/edit"]{font-size:11.5px}
+  #l8-auction [aria-label="Rule"]{display:flex;align-items:center;gap:0;max-width:100%}
+  #l8-auction [aria-label="Rule"] .form-label{margin:0 6px 0 0}
+  #l8-auction [data-l8-rule-action]{font:600 10.5px/1.45 var(--a-font);padding:5px 7px;border-radius:0}
+  #l8-auction [data-l8-rule-action]:first-of-type{border-radius:6px 0 0 6px}
+  #l8-auction [data-l8-rule-action]:last-of-type{border-radius:0 6px 6px 0}
+
 @media (max-width:640px){
   #l8-members-form thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   #l8-members-form table,#l8-members-form tbody,#l8-members-form tr{display:block}
