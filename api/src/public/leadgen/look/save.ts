@@ -659,14 +659,16 @@ export function lookSavePlanner(deps: {
       if (name === row) {
         if (Object.hasOwn(held, key) && !Object.hasOwn(changes, key)) changes[key] = null;
       } else if (Object.hasOwn(changes, key)) {
+        // Only the name's own values go: a value of the part's own beside an older name stays, one the name alone draws is not carried over.
         const old = oldFieldOf(name, records.node)?.look;
-        const option = old ?? Object.values(name.options).find(values => name.look.every(k => held[k] === values[k]));
-        for (const k of option ? name.look : []) if (!Object.hasOwn(changes, k) && (old || held[k] === option![k])) changes[k] = null;
+        const names = [old, Object.values(name.options).find(values => name.look.every(k => held[k] === values[k]))].filter(v => v !== undefined);
+        for (const k of name.look) if (!Object.hasOwn(changes, k) && (Object.hasOwn(held, k) ? names.some(v => v[k] === held[k]) : old)) changes[k] = null;
       }
     }
 
     // T320.2: the words of an answer do not take their card's text size on every part, so a number given to the card is stored
-    // as the words' own, alone. One the card already holds stays as it was drawn until a size is chosen.
+    // as the words' own, alone. One the card already holds stays as it was drawn until a size is chosen. A number for every screen
+    // takes the card's numbers for one screen along, unless the words had their own there: the card's are not drawn under it.
     if (scope === "part") for (const name of rows) for (const exact of rows) {
       const above = sameSize(name, exact) ? sizeAbove(exact) : undefined;
       if (!above) continue;
@@ -682,7 +684,14 @@ export function lookSavePlanner(deps: {
         words[key] ??= value;
         if (value !== null && !wide) for (const k of own) if (k !== key && (older || Object.hasOwn(held, k)) && words[k] == null) words[k] = null;
       }
-      if (own.some(k => looks[name.role]?.[k] != null) && Object.hasOwn(parseObj(stored[above.role]), above.key)) (looks[above.role] ??= {})[above.key] = null;
+      const words = looks[name.role], cards = parseObj(stored[above.role]);
+      if (words?.[above.key] != null) for (const key of [above.key + "@phone", above.key + "@desktop"] as LookKey[]) {
+        const value = card && Object.hasOwn(card, key) ? card[key] : cards[key] as LookValue | undefined;
+        if (value == null) continue;
+        (looks[above.role] ??= {})[key] = null;
+        if (!Object.hasOwn(words, key) && ![key, ...own].some(k => Object.hasOwn(held, k))) words[key] = value;
+      }
+      if (own.some(k => looks[name.role]?.[k] != null) && Object.hasOwn(cards, above.key)) (looks[above.role] ??= {})[above.key] = null;
     }
 
     const shadows = (from: Records, resets: boolean) => {
