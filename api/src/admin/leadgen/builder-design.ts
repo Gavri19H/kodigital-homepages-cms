@@ -380,6 +380,9 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 @container (width < 760px){
  [data-builder-studio] .studio-canvas-controls{flex-wrap:wrap;row-gap:4px;height:auto;min-height:29px}
  [data-builder-studio] .studio-canvas-controls .studio-canvas-switch{height:29px}
+ /* Move up and Move down stay beside the switch: a second line would push the canvas away under a double-click. */
+ [data-builder-studio] .studio-canvas-controls:not(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))){flex-wrap:nowrap}
+ [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=structure] button{padding-inline:5px}
  [data-builder-studio] .studio-canvas-controls [data-studio-selection-toolbar]:where(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))){
    display:flex;flex:0 0 100%;flex-wrap:nowrap;min-width:0;align-items:center;justify-content:center;gap:4px;background:var(--a-bg)}
  [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{flex-wrap:nowrap;justify-content:center}

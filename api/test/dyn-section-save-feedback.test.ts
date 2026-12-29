@@ -53,6 +53,22 @@ for (const width of [390, 1280]) {
     } finally { await stage.close(); }
   }, 40_000);
 
+  it(`the first press on a part leaves the canvas in its place at ${width}, with wider letters too`, async () => {
+    const stage = await openStage({ seedOffers: false });
+    try {
+      const page = await openAt(stage, editSection(await stage.section("Before", [words("Hello"), next()])), width, "#lg-section-save");
+      const canvas = page.locator("#lg-studio-canvas-frame"), text = page.frameLocator("#lg-studio-canvas-frame").locator('[data-question-id="t_words1"]');
+      await text.waitFor();
+      // GitHub's and Windows' letters are wider than a Mac's: there the row of tools broke and the canvas dropped by 32 px.
+      await page.addStyleTag({ content: ".studio-canvas-controls button,.studio-canvas-controls span{letter-spacing:1px!important}" });
+      expect(await ready(page)).toBe(true);
+      const top = (await canvas.boundingBox())!.y;
+      await text.click();
+      await page.locator('[data-toolbar-cluster="structure"] [data-studio-act="move-up"]').waitFor();
+      expect((await canvas.boundingBox())!.y).toBe(top);
+    } finally { await stage.close(); }
+  }, 40_000);
+
   it(`Back restores Save at ${width}`, async () => {
     const stage = await openStage({ seedOffers: false });
     try {
