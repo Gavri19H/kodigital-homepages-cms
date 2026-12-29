@@ -68,6 +68,13 @@ afterAll(() => {
   if (counts.__lgNeverAtRest) console.info(`never at rest: ${counts.__lgNeverAtRest}`);
 });
 
+
+// Throwaway: LG_SHAKE delays every answer from the server, and every drawing step now and then, by a random time, the same for the same number.
+const LG_SHAKE_JS = `(() => { let s = ${Number(process.env.LG_SHAKE) || 1} * 7919 + location.href.length; const r = () => (s = (s * 48271) % 2147483647) / 2147483647;
+  const f = window.fetch; if (f && !f.lg) { window.fetch = function () { return f.apply(this, arguments).then(v => new Promise(k => setTimeout(() => k(v), r() < .35 ? 300 + r() * 1500 : r() * 60))); }; window.fetch.lg = 1; }
+  const q = window.requestAnimationFrame; window.requestAnimationFrame = function (cb) { return r() < .12 ? q.call(window, () => q.call(window, () => q.call(window, cb))) : q.call(window, cb); };
+})()`;
+
 // Throwaway: who grows in the canvas after its last measuring. Every size change of a part and every new canvas height, with the time.
 const LG_WHO = `(() => { const go = () => { const g = document.getElementById("lg-studio-canvas-render"); if (!g || window.__who || !window.ResizeObserver) return; const log = window.__who = [], h = new Map(), t0 = performance.now(), at = () => Math.round(performance.now() - t0);
   const name = e => (e.dataset && (e.dataset.questionId || e.dataset.canvasName) || e.id || e.tagName.toLowerCase() + "." + String(e.className).split(" ").slice(0, 2).join("."));
@@ -78,6 +85,7 @@ const LG_WHO = `(() => { const go = () => { const g = document.getElementById("l
 
 async function prepare(context: BrowserContext) {
   await context.addInitScript(LG_WHO);
+  if (process.env.LG_SHAKE) await context.addInitScript(LG_SHAKE_JS);
   limits?.(context);
   const wider = simulate ? Number(process.env.LG_WIDER ?? 6) : 0;
   await context.addInitScript(installReady, wider);
