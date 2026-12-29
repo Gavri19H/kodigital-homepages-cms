@@ -4,6 +4,7 @@ import type { LoadingBars, LoadingFill } from "../r6-p12/types";
 export type StepsLook = "checklist" | "bar_under_label" | "ring";
 export type LoadingStepsProps = {
   steps: string[];
+  backdrop?: "world_map" | "none";
   title?: string;
   fill?: LoadingFill;
   bars?: LoadingBars;

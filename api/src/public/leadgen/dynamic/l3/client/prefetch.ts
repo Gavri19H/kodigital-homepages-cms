@@ -106,6 +106,22 @@ export const prefetchHooks: Partial<LgDynHooks> = {
   },
   screenEnter(current) {
     // The media pack can add video posters later in the same synchronous boot.
-    queueMicrotask(() => warmNextScreens(current));
+    queueMicrotask(() => {
+      const screen = Array.from(document.querySelectorAll("[data-lg-section][data-lg-index]"))
+        .find(section => Number(section.getAttribute("data-lg-index")) === current);
+      const pictures = Array.from(screen?.querySelectorAll<HTMLImageElement>("img") ?? []).filter(img => img.complete === false && (img.currentSrc || img.src || img.srcset));
+      const warm = () => warmNextScreens(current);
+      if (!pictures.length) return warm();
+      let pending = pictures.length;
+      for (const picture of pictures) {
+        const settled = () => {
+          picture.removeEventListener("load", settled);
+          picture.removeEventListener("error", settled);
+          if (!--pending) warm();
+        };
+        picture.addEventListener("load", settled);
+        picture.addEventListener("error", settled);
+      }
+    });
   },
 };

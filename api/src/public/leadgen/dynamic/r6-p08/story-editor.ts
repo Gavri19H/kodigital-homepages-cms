@@ -19,7 +19,7 @@ export const storyEditorScript = `
   var deck = 'props.dyn.show_as';
   var independentTime = 'props.dyn.story_settings.transition_s';
   var controls = {
-    progress: ['Story bars at the top', 'Dots', 'Nothing'],
+    progress: ['Story bars at the top', 'Dots', 'Nothing', 'Dashes below'],
     gestures: ['Tap to skip ahead', 'Pause while touched', 'Swipe']
   };
   var times = { duration: ${JSON.stringify(SLIDE_CHANGE_TIMES)}, wait: ${JSON.stringify([0, ...SLIDE_START_TIMES])} };
@@ -28,7 +28,8 @@ export const storyEditorScript = `
       var nav = readPath(record, deck + '.nav');
       var bars = readPath(record, 'props.story_bars') === true;
       var dots = !nav || nav === 'dots';
-      return [bars, dots, !bars && !dots];
+      var below = readPath(record, 'props.story_bars') === 'below';
+      return [bars, dots, !bars && !dots && !below, below];
     }
     var gestures = readPath(record, 'props.visitor_can');
     return [Array.isArray(gestures) && gestures.indexOf('tap_skip') !== -1,
@@ -40,6 +41,7 @@ export const storyEditorScript = `
     writePath(scratch, deck + '.' + field, value);
   }
   function paint(view, states) {
+    if (view.pixels) view.pixels.hidden = !states[2];
     view.buttons.forEach(function (button, i) { button.setAttribute('aria-pressed', String(states[i])); });
   }
   function seconds(record, mode) {
@@ -69,6 +71,21 @@ export const storyEditorScript = `
         return;
       }
       var labels = mode === 'single' ? Object.keys(ctx.config.options) : controls[mode];
+      if (ctx.config.path === 'props.dyn.story_settings.text_size') {
+        labels.push('Custom');
+        var px = view.pixels = document.createElement('input');
+        px.type = 'number';
+        px.min = '8';
+        px.max = '160';
+        px.className = 'form-input';
+        px.style.width = '6em';
+        px.setAttribute('aria-label', 'Text size (px)');
+        px.addEventListener('change', function () {
+          if (!px.value || !px.checkValidity()) { px.value = view.lastSize; return; }
+          view.lastSize = px.value;
+          inspector.onInput(ctx.controlId);
+        });
+      }
       labels.forEach(function (label, i) {
         var button = document.createElement('button');
         button.setAttribute('type', 'button');
@@ -82,8 +99,8 @@ export const storyEditorScript = `
             states = states.map(function (_, index) { return index === i; });
           } else states[i] = !states[i];
           if (mode === 'progress') {
-            if (i === 2) states = [false, false, true];
-            else states[2] = !states[0] && !states[1];
+            if (i === 2 || i === 3) states = [false, false, i === 2, i === 3];
+            else { states[3] = false; states[2] = !states[0] && !states[1]; }
           }
           paint(view, states);
           window.__LG_INSPECTOR__.onInput(ctx.controlId);
@@ -91,6 +108,7 @@ export const storyEditorScript = `
         view.buttons.push(button);
         slot.appendChild(button);
       });
+      if (view.pixels) slot.appendChild(view.pixels);
     },
     populate: function (record, slot) {
       var view = slot.storyControl;
@@ -101,6 +119,12 @@ export const storyEditorScript = `
         var storedValue = readPath(record, view.config.path);
         var labels = Object.keys(view.config.options);
         view.initial = storedValue === undefined ? 0 : labels.findIndex(function (label) { return view.config.options[label] === storedValue; });
+        if (view.pixels) {
+          labels.push('Custom');
+          var custom = typeof storedValue === 'number';
+          view.pixels.value = view.lastSize = custom ? String(storedValue) : '32';
+          if (custom) view.initial = 2;
+        }
         paint(view, labels.map(function (_, i) { return i === view.initial; }));
       } else {
         view.initial = toggles(record, view.mode);
@@ -122,6 +146,10 @@ export const storyEditorScript = `
       var selected = view.buttons.map(function (item) { return item.getAttribute('aria-pressed') === 'true'; });
       if (view.mode === 'single') {
         var at = selected.indexOf(true);
+        if (view.pixels && at === 2) {
+          writePath(scratch, view.config.path, Number(view.lastSize));
+          return;
+        }
         if (at === -1 || at === view.initial) return;
         var config = view.config;
         var value = config.options[Object.keys(config.options)[at]];
@@ -132,7 +160,7 @@ export const storyEditorScript = `
       }
       var changed = function (i) { return selected[i] !== view.initial[i]; };
       if (view.mode === 'progress') {
-        if (changed(0)) writePath(scratch, 'props.story_bars', selected[0]);
+        if (changed(0) || changed(3)) writePath(scratch, 'props.story_bars', selected[3] ? 'below' : selected[0]);
         if (changed(1)) setDeck(scratch, 'nav', selected[1] ? 'dots' : 'swipe');
         return;
       }

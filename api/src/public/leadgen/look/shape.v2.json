@@ -563,6 +563,7 @@
     "place.variant": {
       "enum_per_role": {
         "popup": ["side_drawer", "sheet", "card", "toast", "sheet_card", "full"],
+        "slide_control": ["dots", "dashes", "tabs", "arrows", "swipe"],
         "frame_background": ["flat", "brand", "brand_gradient"],
         "back_button": ["hidden", "text", "icon_text", "arrow_only", "button", "round_icon"],
         "answer_card": [

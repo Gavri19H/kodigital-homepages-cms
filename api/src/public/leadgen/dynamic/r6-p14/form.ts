@@ -47,3 +47,18 @@ export function registrationParts(parts: readonly AccountPart[]) {
     (!dyn(n)?.button_action || dyn(n)?.button_action.do === "continue")));
   return { fullName, email, password, confirm, terms, submit };
 }
+
+// A lone password can submit an account without the confirmation-based form layout.
+export function passwordSubmit(parts: AccountPart[]) {
+  const passwords: AccountPart[] = [], buttons: AccountPart[] = [];
+  function visit(part: AccountPart) {
+    const dyn = part.props?.dyn ?? part.dyn;
+    if (part.type === "FreeTextQuestion" && dyn?.secret === true && dyn.hidden_typing) passwords.push(part);
+    if (part.type === "ContinueButton" && (!dyn?.button_action || dyn.button_action.do === "continue")) buttons.push(part);
+    part.children?.forEach(visit);
+  }
+  parts.forEach(visit);
+  if (passwords.length !== 1 || buttons.length !== 1) return;
+  const password = passwords[0]!;
+  if (!(password.props?.dyn ?? password.dyn)?.hidden_typing.must_match) return buttons[0];
+}

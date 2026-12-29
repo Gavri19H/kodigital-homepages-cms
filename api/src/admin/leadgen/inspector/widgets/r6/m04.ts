@@ -62,6 +62,10 @@ registerInspectorWidget({
     Array.prototype.forEach.call(slot.querySelectorAll('[data-insp-option]'), function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === picked));
     });
+    if (slot.slotPixels) {
+      slot.slotPixels.hidden = caption !== M04_CUSTOM;
+      slot.slotPixels.value = caption === M04_CUSTOM ? String(slot.m04Value.custom_px) : '';
+    }
     var note = slot.querySelector('[data-m04-height-note]');
     if (!note) return;
     var value = slot.m04Value;
@@ -353,6 +357,20 @@ registerInspectorWidget({
     mount: function (slot, ctx) {
       slot.m04ControlId = ctx.controlId;
       slot.paintHeight = function () { m04Paint(slot); };
+      if (ctx.controlId === 'part-slider/style/more-style/height' || ctx.controlId === 'part-story/style/more-placement/height') {
+        var input = slot.slotPixels = document.createElement('input');
+        input.type = 'number';
+        input.className = 'form-input';
+        input.min = '4';
+        input.max = '600';
+        input.style.width = '6em';
+        input.setAttribute('aria-label', 'Height (px)');
+        input.addEventListener('change', function () {
+          if (input.value && input.checkValidity()) m04Edit(slot, { custom_px: Number(input.value), exact: true });
+          else m04Paint(slot);
+        });
+        slot.appendChild(input);
+      }
       slot.setPicturePixels = function (value) { m04Edit(slot, value); };
       slot.addEventListener('click', function (event) {
         var button = event.target.closest('[data-insp-option]');
@@ -361,6 +379,11 @@ registerInspectorWidget({
         m04Last = slot;
         if (m04Active && m04Active.slot !== slot) m04Active = { slot: slot, qid: m04Active.qid, type: m04Active.type };
         if (caption === M04_CUSTOM) {
+          if (slot.slotPixels) {
+            if (m04Caption(slot.m04Value) !== M04_CUSTOM) m04Edit(slot, { custom_px: 96, exact: true });
+            slot.slotPixels.focus();
+            return;
+          }
           if (slot.picturePixels) { slot.picturePixels.focus(); return; }
           // Custom has no fixed value: the canvas drag supplies the pixels.
           if (m04Caption(slot.m04Value) !== M04_CUSTOM) { slot.m04Hint = true; m04Paint(slot); }
@@ -374,6 +397,11 @@ registerInspectorWidget({
       slot.m04ControlId = ctx.controlId;
       var size = m04Size(record);
       slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
+      if (slot.slotPixels) {
+        var held = record.look && record.look.slot && record.look.slot['size.height'];
+        slot.hadSlotHeight = typeof held === 'string' && held.endsWith('px');
+        if (slot.hadSlotHeight) slot.m04Value = { custom_px: parseInt(held, 10), exact: true };
+      }
       // These parts left a stored height undrawn before; one picked now is marked, and only that one is drawn.
       slot.m04Marks = record.type === 'TwoButtonYesNo' || !!record.props && record.props.choice_source === 'vehicle';
       // Where the last height chosen stands. Cards drawn from the look have one height for both rows: theirs is written there.
@@ -390,7 +418,14 @@ registerInspectorWidget({
     collect: function (scratch, slot) {
       var size = m04Size(scratch);
       var next = size ? cloneRecord(size) : {};
-      if (slot.m04Value === undefined) delete next.height;
+      var exact = slot.slotPixels && slot.m04Value && slot.m04Value.exact;
+      if (slot.slotPixels && (exact || slot.hadSlotHeight)) {
+        var values = Object.assign({}, scratch.look && scratch.look.slot);
+        if (exact) values['size.height'] = slot.m04Value.custom_px + 'px';
+        else delete values['size.height'];
+        writePath(scratch, 'look.slot', Object.keys(values).length ? values : undefined);
+      }
+      if (exact || slot.m04Value === undefined) delete next.height;
       else next.height = cloneRecord(slot.m04Value);
       if (slot.m04Value !== undefined && slot.m04Shown) next.height_shown = true;
       else delete next.height_shown;

@@ -11,9 +11,9 @@ type VisitorAction = "tap_skip" | "swipe";
 type StoryPart = LgComponentConfig & {
   props: {
     slides?: { text: string }[];
-    story_bars?: boolean;
+    story_bars?: boolean | "below";
     logo_photo_slides?: "shown" | "hidden";
-    text_comes?: "slide" | "fades_up_after";
+    text_comes?: "slide" | "fades_up_after" | "fades_up_during";
     photo_motion?: "still" | "slow_zoom";
     visitor_can?: VisitorAction[];
   };
@@ -159,7 +159,7 @@ function bindBarPause(host: HTMLElement, bars: NodeListOf<HTMLElement>): void {
   });
 }
 
-function followDeck(host: HTMLElement, pauseWhileTouched: boolean): void {
+function followDeck(host: HTMLElement, pauseWhileTouched: boolean, below: boolean): void {
   const row = host.querySelector<HTMLElement>("[data-lg-story-bars]");
   if (!row || mountedBars.has(row)) return;
   mountedBars.add(row);
@@ -175,7 +175,7 @@ function followDeck(host: HTMLElement, pauseWhileTouched: boolean): void {
   const sync = () => {
     const track = slides[0]?.parentElement;
     if (!track?.hasAttribute("data-lg-slide-track")) return;
-    if (row.parentElement !== host) host.insertBefore(row, host.firstChild);
+    if (row.parentElement !== host) host.insertBefore(row, below ? null : host.firstChild);
     const active = slides.findIndex(slide => slide.hasAttribute("data-lg-slide-active"));
     bars.forEach((bar, index) => {
       bar.dataset.lgStoryBar = index === active ? "current" : index < active ? "full" : "empty";
@@ -186,15 +186,19 @@ function followDeck(host: HTMLElement, pauseWhileTouched: boolean): void {
   sync();
 }
 
-function fadeCaptionsAfterSlide(host: HTMLElement): void {
+function fadeCaptions(host: HTMLElement, during: boolean): void {
   if (mountedTextMotion.has(host)) return;
   mountedTextMotion.add(host);
   if (!document.getElementById("lg-story-text-motion")) {
     const style = document.createElement("style");
     style.id = "lg-story-text-motion";
     // The theme's fade_up distance, speed and easing (l5/theme-motion.ts:20–22,60–62).
-    style.textContent = `@keyframes lg-story-text-enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+    style.textContent = `@keyframes lg-story-rise{from{opacity:0;transform:translateY(32px)}to{opacity:1;transform:none}}
+@keyframes lg-story-fade{from{opacity:0}to{opacity:1}}
+@keyframes lg-story-text-enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: no-preference){
+  [data-lg-slide-active]:has(> [data-lg-story-text="during"]){animation:lg-story-fade var(--lg-slide-d,.4s) both;transition-delay:0s}
+  [data-lg-slide-active] > [data-lg-story-text="during"]{animation:lg-story-rise var(--lg-slide-d,.4s) ease-out both}
   [data-lg-story-text="waiting"]{opacity:0}
   [data-lg-slide-active] > [data-lg-story-text="in"]{animation:lg-story-text-enter var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,cubic-bezier(.22,1,.36,1)) backwards}
 }`;
@@ -212,6 +216,10 @@ function fadeCaptionsAfterSlide(host: HTMLElement): void {
     if (!slide || !caption) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       caption.setAttribute("data-lg-story-text", "");
+      return;
+    }
+    if (during) {
+      caption.setAttribute("data-lg-story-text", "during");
       return;
     }
     caption.setAttribute("data-lg-story-text", "waiting");
@@ -279,10 +287,12 @@ runtime.register("story", {
     if (options) part.dyn = { ...part.dyn, show_as: JSON.parse(options) };
     host = host.querySelector<HTMLElement>("[data-lg-story-loop-deck]") ?? host;
     applyLook(host, part.props.look);
-    if (part.props.text_comes === "fades_up_after") fadeCaptionsAfterSlide(host);
+    if (part.props.text_comes === "fades_up_after" || part.props.text_comes === "fades_up_during") {
+      fadeCaptions(host, part.props.text_comes === "fades_up_during");
+    }
     if (part.props.photo_motion === "slow_zoom") zoomPhotos(host);
     if (part.props.visitor_can) bindGestures(host, part.props.visitor_can);
-    if (part.props.story_bars) followDeck(host, pausesWhileTouched(part.dyn?.show_as));
+    if (part.props.story_bars) followDeck(host, pausesWhileTouched(part.dyn?.show_as), part.props.story_bars === "below");
     if (part.props.logo_photo_slides === "shown") copyPhotoLogos(host);
     const elements = host.querySelectorAll<HTMLElement>("[data-lg-story-text]");
     part.props.slides?.forEach(({ text }, i) => {
