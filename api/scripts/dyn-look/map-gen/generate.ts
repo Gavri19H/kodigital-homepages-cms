@@ -15,6 +15,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rowRoles } from "../../../src/public/leadgen/look/project";
+import { lookKeyOffered } from "../../../src/public/leadgen/look/shape";
 import type { MapRow } from "../../../src/public/leadgen/look/map/index";
 import { codeBinding, compile, controls, isCarry, matches, rowHash, validateFamilySpec, type BaseRow, type FamilyRule, type FamilySpec } from "./spec";
 
@@ -50,6 +51,11 @@ export function generate(candidates: boolean) {
   for (const u of faults.length ? [] : controls()) {
     const was = base[u.control], rule = rules.get(u.control);
     if (!was) { faults.push(`${u.control}: no row in base-rows.json`); continue; }
+    if (was.draws !== undefined && (was.kind !== "" || !was.role || !Array.isArray(was.draws) ||
+        !was.draws.length || !was.draws.every(key => typeof key === "string" && lookKeyOffered(was.role!, key)))) {
+      faults.push(`${u.control}: draws must name look settings available to this element`);
+      continue;
+    }
     const carried = was.kind === "look";
     if (was.binding) report.push(`binding ${u.control}: the map file says ${was.binding.kind}, the code says ${codeBinding(u).kind || "none"}`);
     // What the control has until a rule of a sender lands: its carried row, or its row in base-rows.json.

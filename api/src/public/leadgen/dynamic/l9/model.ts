@@ -769,7 +769,7 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
   function previewActions() {
     const style = (css: string) => css ? ` style="${escapeHtml(css)}"` : "";
     const under = (prices || customActions) && props.addon_look?.under_button;
-    const button = `<button type="button" class="lg-btn" data-l9-add${style(actions.add)}>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
+    const button = `<button type="button" class="lg-btn" data-l9-add${prices && !picked ? " disabled" : ""}${style(actions.add)}>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
       (under ? `<p data-l9-under-button>${escapeHtml(under)}</p>` : "");
     const skip = `<button type="button" data-l9-skip${prices && props.addon_look?.skip_as === "button" ? " data-l9-skip-button" : ""}${style(actions.skip)}>${escapeHtml(texts.skip ?? "No thanks")}</button>`;
     return actions.above ? skip + button : button + skip;

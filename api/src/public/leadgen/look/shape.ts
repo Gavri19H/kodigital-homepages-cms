@@ -364,6 +364,10 @@ export function lookValidator(shape: LookShape): {
         const hit = resolve(key);
         if (!hit) { add(path, `"${key}" is not a known look setting.`); continue; }
         const spec = lookSpecOn(hit.spec, role);
+        if (role === "slot" && hit.info.base === "place.row" && where !== "part") {
+          add(path, "Row placement can only be set on a single part.");
+          continue;
+        }
         if (frameMarkup(role, hit.info.base, shape) && (where !== "funnel" || key !== hit.info.base)) {
           add(path, `${hit.label} can only be set on the page frame.`);
           continue;

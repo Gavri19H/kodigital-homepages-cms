@@ -6820,7 +6820,12 @@ ${ENGINE_WAY_SCRIPT}
       if (!button) { return false; }
       button.click();
       var group = after && entry.querySelector('[data-insp-group$="/content/after"]');
-      if (group) { group.open = true; }
+      if (group) {
+        group.open = true;
+        window.requestAnimationFrame(function () {
+          if (group.open && group.isConnected) group.scrollIntoView({ block: 'center', inline: 'nearest' });
+        });
+      }
       return true;
     },
     swapType: function (node, target) {

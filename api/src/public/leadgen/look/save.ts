@@ -894,6 +894,11 @@ function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope, dire
   const entries = Object.entries(changes);
   const values = Object.fromEntries(entries.filter((e): e is [string, LookValue] => e[1] !== null));
   const checked = checkLookKeys({ [role]: values }, scope);
+  for (const issue of checked.refused) {
+    if (scope !== "part" && role === "slot" && parseLookKey(issue.key)?.base === ROW) {
+      issue.reason = "Set row placement on the part itself.";
+    }
+  }
   const kept: LookChanges = { ...checked.kept[role] };
   for (const [key, value] of entries) {
     if (value !== null) continue;

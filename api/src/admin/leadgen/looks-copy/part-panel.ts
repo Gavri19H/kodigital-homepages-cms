@@ -223,7 +223,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           }
         }
       }
-      if (after) { after.open = false; tab.appendChild(after); }
+      // The markup starts closed. A Fix link can already have opened After.
+      if (after) tab.appendChild(after);
       if (advanced) { advanced.open = false; tab.appendChild(advanced); }
       // Before a plan arrives (and on classic), keep the named step with
       // its pixel field. Neither binding moves inside the other's control.
@@ -457,7 +458,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       "motion.count.duration_ms": "Count-up time", "motion.in.stagger_ms": "Item gap",
     };
     // These parts' looks lie on an element inside them, and a visitor's page plays the part's own box alone (l5/client/motion.ts).
-    const inner = /^part-(name|address|amount|table|iconlist|trust|story|get-app|car|contact)$/.test(entry);
+    const otherText = entry === "part-text" && !data.kind;
+    const inner = otherText || /^part-(name|address|amount|table|iconlist|trust|story|get-app|car|contact)$/.test(entry);
     // A pinned bar's look also moves it when it sticks (l3/client/stick.ts), so it keeps its two places.
     const pinned = entry === "part-sticky" || data.role === "pinned_bar";
     // The older field belongs to the part itself: beside an element that is not the part, the look has a place of its own.
@@ -469,6 +471,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       ["motion.loop.effect", "keeps-drawing-attention", "Loop"],
     ] as const) {
       const row = keys.get(key), field = original(entry + "/animation/" + suffix);
+      if (otherText && field) hold(field);
       if (inner || !row || !field?.querySelector("[data-insp-option]")) continue;
       names.set(row, name);
       const themed = data.grey?.[key] != null, reset = row.querySelector("[data-look-reset]");
@@ -1042,7 +1045,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       restore.push(() => { switches.remove(); for (const field of corners) field.hidden = false; });
     }
     animation?.querySelector("[data-phase-bar]")?.remove();
-    if (animation && keys.has("motion.in.type") && keys.has("motion.out.type")) {
+    if (!otherText && animation && keys.has("motion.in.type") && keys.has("motion.out.type")) {
       const bar = doc.createElement("div");
       bar.setAttribute("data-phase-bar", "");
       const phases = [["in", "Entrance"], ["out", "Exit"]] as const;

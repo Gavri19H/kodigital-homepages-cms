@@ -243,16 +243,28 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     if ((frame !== null && typeof frame !== "string") || (theme !== null && typeof theme !== "string")) {
       return c.json({ error: "Validation failed" }, 400);
     }
+    const fields: Record<string, string> = {};
+    const problems: unknown[] = [];
     if (theme !== null) {
       const saved = parsedJsonRecord(theme);
       const checked = await prepareThemeBody(c, funnel, { theme_json: saved });
-      if (checked instanceof Response) return checked;
+      if (checked instanceof Response) {
+        if (checked.status !== 400) return checked;
+        const detail = await checked.json() as { fields?: Record<string, string>; problems?: unknown[]; error: string };
+        Object.assign(fields, detail.fields);
+        problems.push(...(detail.problems ?? []));
+        fields.theme_json = detail.error === "Validation failed" ? "Check the theme settings before restoring." : detail.error;
+      }
     }
     if (frame !== null) {
       const stored = parsedJsonRecord(frame);
       const validation = validateFrameConfig(stored && frameForValidation(stored, theme));
-      if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+      if (!validation.config) {
+        fields.frame_config_json = "Check the frame settings before restoring.";
+        problems.push(...validation.problems);
+      }
     }
+    if (Object.keys(fields).length) return c.json({ error: "Validation failed", fields, problems }, 400);
     const next = rowAfterSave(funnel, restore);
     const refused = await checkFunnelChange(c, next);
     if (refused) return c.json(refused, 409);

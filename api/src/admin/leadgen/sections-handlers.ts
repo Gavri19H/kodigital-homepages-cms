@@ -1520,7 +1520,17 @@ async function patchMappingStatements(
     if (name !== previous.internal_field) statements.push(db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = ? WHERE section_id = ? AND id = ?")
       .bind(name, section.id, previous.id));
   }
-  const edited = maps.filter(map => !map.previous || !sameJsonValue(map.input, storedAnswerMapAsInput(map.previous)));
+  // Send as changes the answer, not the destination. Recheck it against the same pinned schema below.
+  const edited = maps.filter(({ input, previous }) => {
+    if (!previous) return true;
+    const before = storedAnswerMapAsInput(previous);
+    if (!sameJsonValue(input, { ...before, send_as: input.send_as })) return true;
+    if (input.send_as !== before.send_as) {
+      statements.push(db.prepare("UPDATE leadgen_section_answer_maps SET send_as = ? WHERE section_id = ? AND id = ?")
+        .bind(input.send_as ?? null, section.id, previous.id));
+    }
+    return false;
+  });
   const edits = new Set(edited);
   if (edited.length) {
     const rebuilt = rebuildDerivedIndexes({ content: value.content, offerSchemas, answerMaps: edited.map(map => map.edge) });
@@ -1538,14 +1548,15 @@ async function patchMappingStatements(
 
   // Changing a question's saved answer values can change type compatibility.
   // Revalidate that input against the binding's own schema, keeping its pin.
-  const oldValues = contentChanged ? answerValuesFor(parseComponents(section.content_json)) : null;
-  const newValues = contentChanged ? answerValuesFor(value.content) : null;
+  const checkValues = contentChanged || maps.some(({ previous, input }) => previous && (previous.send_as ?? null) !== input.send_as);
+  const oldValues = checkValues ? answerValuesFor(parseComponents(section.content_json)) : null;
+  const newValues = checkValues ? answerValuesFor(value.content) : null;
   const revalidate = [];
   for (const map of maps) {
     if (edits.has(map)) continue;
     const row = map.previous!;
     if (oldValues && newValues) {
-      const before = oldValues(map.input);
+      const before = oldValues(storedAnswerMapAsInput(row));
       const after = newValues(map.input);
       if (!sameJsonValue(before, after)) {
         revalidate.push({ row, input: map.input, before, after });
@@ -3625,7 +3636,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     ...(drawing && body.studio_play === true && hasCheckout &&
       { studio_offers: drawing.offers, studio_version: drawing.version }),
     css: funnelChromeCss(unitDesign, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
-      (inspector && rendered.includes('data-l2-wait="valid_answers"')
+      (inspector && (rendered.includes('data-l2-wait="valid_answers"') || rendered.includes("data-l9-add disabled"))
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
       answerMediaPreviewCss(renderNodes, !inspector && !dynPage, unitDesign, sectionCtx.preview.theme,
         inspector ? pickedTick(levels.saved, levels.funnel) : undefined) +

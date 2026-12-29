@@ -1031,12 +1031,14 @@ ${v2 && key === "vars_section" ? "    paintBoxes();\n" : ""}    if (section) doc
         field.appendChild(note);
       }
       if (note) { note.hidden = !hint; note.textContent = hint || ''; }
-      if (selected === 'Custom (kept)' && !custom) {
+      ${v2 ? `var extra = selected && control.options.indexOf(selected) === -1;
+      if (extra && custom) custom.textContent = selected;
+      if (extra && !custom) {` : "if (selected === 'Custom (kept)' && !custom) {"}
         custom = button(selected);
         custom.disabled = true;
         custom.className = 'active';
         custom.setAttribute('aria-pressed', 'true');
-      } else if (selected !== 'Custom (kept)' && custom) {
+      } else if (${v2 ? "!extra" : "selected !== 'Custom (kept)'"} && custom) {
         group.removeChild(custom);
         custom = null;
       }
@@ -1172,7 +1174,7 @@ ${v2 && key === "vars_section" ? "    paintBoxes();\n" : ""}    if (section) doc
       var id = select.value || 'as_is';
       var active = choices.find(function (choice) { return choice.id === id; });
       formatAxes.forEach(function (axis) {
-        groups[axis](active ? active[axis] : axis === 'Show it as' ? 'Custom (kept)' : null, function (label) {
+        groups[axis](active ? active[axis] : axis === 'Show it as' ? ${v2 ? "select.options[select.selectedIndex].textContent" : "'Custom (kept)'"} : null, function (label) {
           if (matching(axis, label)) return '';
           return label === 'From the question' ? 'Requires a format for the question’s base unit.'
             : 'Unavailable with these format choices.';

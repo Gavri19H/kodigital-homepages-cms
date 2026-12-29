@@ -607,6 +607,7 @@ ${studioPanel} :is(.lg-insp-buttons,.studio-pair,.studio-row-between,[data-insp-
 ${studioPanel} :is(.lg-insp-buttons,.studio-pair,[data-insp-widget-slot],li,div):has(>button+button):not(.lg-choice-emoji-palette,.studio-pair,[draggable],[hidden],[role],[data-insp-form],[data-studio-switches],[data-insp-own],[data-colour-menu],.studio-segmented,.lg-insp-chips,:has(>:not(button,output)),:has(>button:is([role=tab],[aria-pressed],[data-l1-value-button]))){
  display:flex;align-items:center;flex-wrap:wrap}
 ${studioPanel} :is([data-insp-tab],.lg-insp-group)>:is(.lg-insp-control,[data-look-key],[data-look-preset]){margin-top:var(--setting-gap)}
+${studioPanel}[data-insp-entry=part-multi-select] [data-insp-tab=Style] :is([data-insp-control$="/more-style/height"],[data-insp-control$="/style/answer-height"]){margin-top:var(--setting-gap)}
 ${studioPanel} :is(.lg-insp-control,[data-look-key])>.form-label:is(:first-child,[data-lg-source]:where([hidden]:first-child)+*){margin-top:0}
 ${studioPanel} :is([data-look-key],[data-look-preset]):has(>button[data-look-desktop]){row-gap:var(--label-gap)!important}
 ${studioPanel} [data-part-start] [data-look-key]{flex-direction:column;align-items:stretch;gap:var(--label-gap);margin-top:var(--setting-gap)}
@@ -645,6 +646,7 @@ ${sectionPanel} [data-insp-control$="/parts-in-order-drag-here-or-in-the-outline
 ${studioPanel} li.studio-pair>[data-part-name]{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ${studioPanel} li.studio-pair>[data-part-name]~button{flex:none}
 ${studioPanel} .studio-choice-reorder{display:inline-flex;gap:var(--action-gap)}
+${studioPanel} .lg-choice-emoji-palette[hidden]{display:none!important}
 ${studioPanel} .lg-choice-emoji-palette[popover]:not(:popover-open){display:none!important}
 ${studioPanel} .lg-choice-emoji-palette:not([hidden], [popover]),${studioPanel} .lg-choice-emoji-palette:popover-open{z-index:30;background:white}
 ${studioPanel} [data-insp-widget-slot]:has(>ol)>ol{margin-bottom:0}
@@ -712,7 +714,8 @@ ${studioPanel} [data-insp-control$="/look-for-the-whole-funnel"] :is(div,span):h
 ${studioPanel} [data-insp-control$="/look-for-the-whole-funnel"] button{margin:0!important}
 ${studioPanel} [data-insp-tab] .lg-choice-row [data-answer-more]>label.lg-check:has(>input[type=checkbox]){margin-top:var(--item-gap)!important}
 ${studioPanel} [data-plan-key] td:nth-child(n+4){margin-top:5px}
-${studioPanel} [data-m08-plan-links]:not(:empty){margin-top:4px}
+${studioPanel} [data-m08-plan-links]:not(:empty){display:flex;align-items:center;gap:var(--action-gap);flex-wrap:wrap;margin-top:4px}
+${studioPanel} [data-m08-plan-links]>a[data-m08-plan-link]{margin-block:0!important}
 ${studioPanel} [data-insp-tab] [data-insp-widget-slot]>ul+a[data-r6p09-event-plan]{display:block;width:fit-content;margin-top:6px!important}
 ${studioPanel} [data-insp-tab] :is([data-choice-range-fill],:is(select,[data-choice-bar])+[role=status]:empty+button){display:block;margin-top:6px!important}
 ${studioPanel} [data-insp-tab] [data-insp-widget-slot]:has(>[data-p06-outline]){display:flex;flex-direction:column;align-items:flex-start;gap:6px}
