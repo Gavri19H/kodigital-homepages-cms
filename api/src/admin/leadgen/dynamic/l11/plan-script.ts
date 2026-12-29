@@ -1,3 +1,4 @@
+import { SAVE_FETCH, SAVE_TIMEOUT } from "../../save-fetch";
 import { confirmEs5 } from "../../studio/messages";
 import { VALUE_NAME_SCRIPT } from "../value-names";
 import { INLINE_PLAN } from "./inline-plan";
@@ -372,8 +373,9 @@ ${inline ? String.raw`    if (opened) {
     access.set(Object.assign({}, area, { plan: plan }));${inline ? "\n    revealMoment(moment, connector.id);" : ""}
   }
 
+  ${inline ? SAVE_FETCH : ""}
   function readJson(url) {
-    return fetch(url).then(function (response) {
+    return ${inline ? "saveFetch" : "fetch"}(url).then(function (response) {
       if (!response.ok) throw new Error('Could not read the saved settings.');
       return response.json();
     });
@@ -433,10 +435,13 @@ ${inline ? VALUE_NAME_SCRIPT : ""}  function variableLabels(quoteId) {
     ${inline ? "input.lgDynRestoredChips = preview;" : "button.addEventListener('click', clear);"}
     input.addEventListener('input', clear);
     if (!catalog) {
-      catalog = variableLabels().catch(function () { catalog = undefined; return new Map(); });
+      catalog = variableLabels().catch(function (error) { catalog = undefined; throw error; });
     }
     catalog.then(function (names) {
       refs.forEach(function (ref) { append(preview, 'span', names.get(ref) || 'Unavailable variable').className = 'badge'; });
+    }, function (error) {
+      preview.textContent = error.message === '${SAVE_TIMEOUT}' ? error.message : 'Could not load. Retry.';
+      preview.setAttribute('role', 'alert');
     });
   }
 

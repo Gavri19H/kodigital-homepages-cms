@@ -220,7 +220,7 @@ function collectEdits(
     if (binding.owner === "frame" && value === "Follow the template") {
       // Null, not a missing field: the save must also remove a look the funnel stored for this setting, field or not.
       value = null;
-    } else if ((value === binding.absentOption &&
+    } else if ((value === binding.absentOption && !binding.storeDefault &&
       // An offer's stored default put back is its stored value again, not a change.
       !(binding.owner === "product-offer" && binding.valueMap && binding.valueMap.some(function (item) {
         return item.option === value && item.stored === stored.read(loaded, path!);

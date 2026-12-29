@@ -138,6 +138,7 @@ export interface DoubleCountRequest {
   destinationConnectionIds: ReadonlyArray<string>;
   offerScope: { type: "all" | "offer" | "offer_group"; value: string };
   productScope: "listicles" | "leadgen" | "both";
+  googleAds?: Array<{ offer_id: string; label: string; tag_id: string }>;
   pixelIds?: ReadonlyArray<string>;
 }
 
@@ -150,6 +151,7 @@ export interface DoubleCountWarning {
 }
 
 export type PixelWarning = { dataset_id: string; message: string } & (
+  | { source: "google_ads"; offer_id: string; destination_connection_id: string }
   | { source: "meta_destination"; destination_connection_id: string; status: ProviderConnectionStatus }
   | { source: "offer_click"; offer_id: string; offer_label: string; event_name: string }
   | { source: "facebook_postback"; event_name: "Purchase" }
@@ -157,11 +159,17 @@ export type PixelWarning = { dataset_id: string; message: string } & (
 
 export function parseDoubleCountRequest(value: unknown): DoubleCountRequest {
   const invalid = () => new NativeRouteError(400, "invalid_request");
-  if (!isRecord(value) || !onlyKeys(value, ["destination_connection_ids", "offer_scope", "product_scope", "pixel_ids"])) throw invalid();
+  if (!isRecord(value) || !onlyKeys(value, ["destination_connection_ids", "offer_scope", "product_scope", "pixel_ids", "google_ads"])) throw invalid();
   const ids = value.destination_connection_ids;
   if (!Array.isArray(ids) || ids.length > DOUBLE_COUNT_MAX_DESTINATIONS
       || ids.some((id) => typeof id !== "string" || !UUID.test(id))
       || new Set(ids).size !== ids.length) throw invalid();
+  const google = value.google_ads;
+  if (google !== undefined && (!Array.isArray(google) || google.length > DOUBLE_COUNT_MAX_DESTINATIONS
+    || google.some(row => !isRecord(row) || !onlyKeys(row, ["offer_id", "label", "tag_id"])
+      || typeof row.offer_id !== "string" || !row.offer_id || row.offer_id.length > 256
+      || typeof row.label !== "string" || !row.label || row.label.length > 256
+      || typeof row.tag_id !== "string" || !/^AW-[0-9]{1,20}$/.test(row.tag_id)))) throw invalid();
   const pixels = value.pixel_ids;
   if (pixels !== undefined && (!Array.isArray(pixels) || pixels.length > DOUBLE_COUNT_MAX_DESTINATIONS
       || pixels.some(id => typeof id !== "string" || !CLICKOUT_META_DATASET_RE.test(id))
@@ -176,6 +184,7 @@ export function parseDoubleCountRequest(value: unknown): DoubleCountRequest {
     destinationConnectionIds: ids as string[],
     offerScope: { type: scope.type, value: scope.value },
     productScope: product,
+    ...(google !== undefined && { googleAds: google }),
     ...(pixels !== undefined && { pixelIds: pixels as string[] }),
   };
 }
@@ -212,7 +221,7 @@ FROM conversion_provider_connection_heads h
 JOIN conversion_provider_connection_versions v
   ON v.destination_connection_id=h.destination_connection_id
  AND v.config_version=h.current_config_version
-WHERE h.workspace_id=?1 AND v.workspace_id=?1 AND v.adapter_type='meta'
+WHERE h.workspace_id=?1 AND v.workspace_id=?1 AND v.adapter_type IN ('meta','google_data_manager')
   AND (h.destination_connection_id IN (SELECT value FROM json_each(?2))
     ${pixels.size ? "OR json_extract(v.snapshot_json,'$.connection.dataset_id') IN (SELECT value FROM json_each(?3))" : ""})
 ORDER BY h.destination_connection_id`)
@@ -229,6 +238,18 @@ ORDER BY h.destination_connection_id`)
     const connectionId = head.destination_connection_id;
     if (typeof connectionId !== "string" || head.workspace_id !== workspaceId
         || !STATUSES.has(head.status as ProviderConnectionStatus)) continue;
+    if (head.adapter_type === "google_data_manager") {
+      if (!request.googleAds?.length || !request.destinationConnectionIds.includes(connectionId)
+        || request.offerScope.type !== "offer" || typeof head.snapshot_json !== "string") continue;
+      const snapshot = JSON.parse(head.snapshot_json);
+      for (const ad of request.googleAds) {
+        if (ad.offer_id === request.offerScope.value && snapshot?.connection?.destination_reference === ad.label) {
+          pixelWarnings.push({ source: "google_ads", dataset_id: ad.tag_id, offer_id: ad.offer_id,
+            destination_connection_id: connectionId, message: "Google Ads may count this offer twice." });
+        }
+      }
+      continue;
+    }
     const snapshot = validateProviderConnectionSnapshotJson(head.snapshot_json, {
       adapterType: "meta",
       workspaceId,
@@ -249,7 +270,7 @@ ORDER BY h.destination_connection_id`)
       });
     }
   }
-  if (!destinationsByDataset.size && !pixels.size) return [];
+  if (!destinationsByDataset.size && !pixels.size) return pixelWarnings.slice(0, DOUBLE_COUNT_MAX_WARNINGS);
 
   if (pixels.size) {
     const datasetId = purchasePostbackPixel(await getEnabledPlatformByTrafficSource(db, "facebook"));

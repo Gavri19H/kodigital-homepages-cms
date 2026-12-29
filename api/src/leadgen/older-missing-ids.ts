@@ -51,12 +51,18 @@ export function olderMissingIds(content: unknown, stored: unknown): (path: strin
   if (!isRow(content) || !isRow(stored)) return () => false;
   const parts = new Map(partsIn(content.components).map(part => [part.path, part.node]));
   const before = partsIn(stored.components).map(part => part.node);
+  const pairs = new Map<string, Map<number, Row>>();
   return path => {
     const [, at, index] = ANSWER_ID.exec(path) ?? [];
     const part = at === undefined ? undefined : parts.get(at);
     const old = part && typeof part.question_id === "string" ? before.find(node => node.question_id === part.question_id) : undefined;
-    if (!part || !old || !Array.isArray(part.choices) || !Array.isArray(old.choices)) return false;
-    const answer = storedAnswers(part.choices, old.choices).get(Number(index));
+    if (at === undefined || !part || !old || !Array.isArray(part.choices) || !Array.isArray(old.choices)) return false;
+    let answers = pairs.get(at);
+    if (!answers) {
+      answers = storedAnswers(part.choices, old.choices);
+      pairs.set(at, answers);
+    }
+    const answer = answers.get(Number(index));
     return answer !== undefined && idOf(answer) === "";
   };
 }

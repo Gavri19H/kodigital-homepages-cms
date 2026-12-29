@@ -68,6 +68,7 @@ function answerVariables(
     ...catalogue.filter(section => section.id === current.id),
   ] : catalogue;
   const answers = new Map<string, VariableItem & { screen?: string; part?: string }>();
+  const paired = new Map<string, VariableItem>();
   for (const { id, section_name, questions } of visible) {
     for (const { node, fields, key } of questions) {
       if (id === current?.id && !wholeStandaloneSection && !precedingParts.has(partRef(node))) continue;
@@ -77,6 +78,13 @@ function answerVariables(
       let label = field.label;
       if (node.type === "NameFieldsGroup" && !node.internal_field && fields.length === 2) {
         label = "First name";
+        const last = fields[1]!.spec.field;
+        if ((node.props?.dyn as { field_appearance?: { boxes?: string } } | undefined)?.field_appearance?.boxes !== "first") {
+          paired.set(last, { id: `answer:${last}`, label: "Last name", valueType: "text",
+            ...(hiddenAnswerOptions(node.props?.dyn) && { hidden: true as const }),
+            ...(current && { screen: section_name }),
+            ...(id === current?.id && before && { part: partRef(node) }) });
+        }
       } else if (answer.field !== node.internal_field) {
         const ownLabel = node.props?.label;
         label = (typeof ownLabel === "string" && ownLabel.trim()) || section_name;
@@ -92,6 +100,7 @@ function answerVariables(
       });
     }
   }
+  for (const [key, item] of paired) if (!answers.has(key)) answers.set(key, item);
   return Array.from(answers.values());
 }
 

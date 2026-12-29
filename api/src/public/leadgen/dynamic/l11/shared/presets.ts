@@ -716,6 +716,7 @@ export const PRESETS: Record<PresetKey, L11Preset> = {
     key: "ga4_server", kind: "web", label: "Google Analytics (server)", help: "Send events to your Google Analytics collection address.",
     defaults: { method: "POST", url: "", body: "query", headers: [{ name: "Content-Type", value: "text/plain;charset=UTF-8" }] },
     groups: ["event", "custom"], keyFields: [], defaultCells: analyticsPlan("ga4_server"), envelope: ga4Envelope,
+    testMark: body => ({ ...body, _dbg: "1" }),
   },
   loops: {
     key: "loops", kind: "web", label: "Loops", help: "Update a contact and send an event to Loops.",

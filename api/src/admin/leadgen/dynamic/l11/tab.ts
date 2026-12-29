@@ -13,7 +13,7 @@ import { connectorAnswerNames, hiddenAnswersForSave, popupIdsForSections, readCo
 
 export async function renderConnectorsPanel(
   { db, quoteId }: { db: D1Database; quoteId: number },
-  extras: { planHtml?: string; testLinkHtml?: string } = {},
+  extras: { planHtml?: string } = {},
 ): Promise<string> {
   const [quote, area, rows, pixels, sites] = await Promise.all([
     db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(quoteId).first<{ public_id: string }>(),
@@ -132,7 +132,6 @@ export async function renderConnectorsPanel(
   <p role="status" data-l11-status></p>
   ${renderConnectorControls(area.connectors, measurementIds)}
   <div data-l11-plan>${extras.planHtml ?? ""}</div>
-  <div data-l11-test-link>${extras.testLinkHtml ?? ""}</div>
   <script type="application/json" data-l11-area>${jsonForScriptTag(area)}</script>
   <script type="application/json" data-l11-loops-endings>${jsonForScriptTag([...endingLabels])}</script>
   <script type="application/json" data-l11-loops-unmatched>${jsonForScriptTag([...unmatchedEndings])}</script>

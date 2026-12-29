@@ -146,8 +146,8 @@ export function offerApiTokenSealed(env: Env, row: OfferApiTokenVaultColumns): b
  * key source the answer is `key_missing` — the caller MUST refuse the save
  * rather than store a plaintext token.
  */
-export async function sealOfferApiToken(env: Env, plaintext: string): Promise<OfferApiTokenSealResult> {
-  if (plaintext === "" || plaintext.length > OFFER_API_TOKEN_VALUE_MAX) {
+export async function sealOfferApiToken(env: Env, plaintext: string, maxLength = OFFER_API_TOKEN_VALUE_MAX, maxCipher = OFFER_API_TOKEN_CIPHER_MAX): Promise<OfferApiTokenSealResult> {
+  if (plaintext === "" || plaintext.length > maxLength) {
     return { ok: false, code: "value_invalid" };
   }
   for (const keyId of OFFER_API_TOKEN_KEY_IDS) {
@@ -160,7 +160,7 @@ export async function sealOfferApiToken(env: Env, plaintext: string): Promise<Of
       new TextEncoder().encode(plaintext),
     );
     const cipher = `${toBase64(iv)}.${toBase64(new Uint8Array(ciphertext))}`;
-    if (cipher.length > OFFER_API_TOKEN_CIPHER_MAX) return { ok: false, code: "value_invalid" };
+    if (cipher.length > maxCipher) return { ok: false, code: "value_invalid" };
     return { ok: true, cipher, keyId };
   }
   return { ok: false, code: "key_missing" };

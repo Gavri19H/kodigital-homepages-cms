@@ -450,7 +450,9 @@ async function stripeCall<T>(api: StripeApi, request: StripeCall, failure: strin
 }
 
 type Buyer = Awaited<ReturnType<typeof resolveBuyer>>;
-const finalizeTtlSeconds = 90 * 24 * 60 * 60;
+// The bank return URL expires after one day. A signed browser proof allows later retries.
+export const finalizeTtlSeconds = 24 * 60 * 60;
+const finalizeProofTtlSeconds = 90 * 24 * 60 * 60;
 export const finalizeCookieName = (attemptId: string): string => "lg_dyn_ft_" + attemptId;
 const utf8 = new TextEncoder();
 
@@ -469,7 +471,7 @@ function finalizeTokenMessage(attemptId: string, buyerKey: string, exp: number) 
 }
 
 async function mintFinalizeToken(key: CryptoKey, attemptId: string, buyerKey: string): Promise<string> {
-  const exp = Math.floor(Date.now() / 1000) + finalizeTtlSeconds;
+  const exp = Math.floor(Date.now() / 1000) + finalizeProofTtlSeconds;
   const mac = await crypto.subtle.sign("HMAC", key, finalizeTokenMessage(attemptId, buyerKey, exp));
   return `${exp}.${base64UrlEncode(new Uint8Array(mac))}`;
 }
@@ -481,7 +483,7 @@ export async function verifyFinalizeToken(
   if (!match) return false;
   const exp = Number(match[1]);
   const now = Math.floor(Date.now() / 1000);
-  if (!Number.isSafeInteger(exp) || exp <= now || exp > now + finalizeTtlSeconds) return false;
+  if (!Number.isSafeInteger(exp) || exp <= now || exp > now + finalizeProofTtlSeconds) return false;
   try {
     // WebCrypto compares the MAC in constant time. Only the expiry travels with it.
     return await crypto.subtle.verify("HMAC", key, base64UrlDecode(match[2]!), finalizeTokenMessage(attemptId, buyerKey, exp));
@@ -1221,7 +1223,7 @@ export async function intentHandler(c: PaymentContext): Promise<Response> {
       const token = await mintFinalizeToken(key, input.attemptId, buyerKey);
       response = json({ ...result, finalize_token: token });
       response.headers.append("Set-Cookie", serialize(finalizeCookieName(input.attemptId), token, {
-        path: "/lg/dyn/pay/stripe/finalize", maxAge: finalizeTtlSeconds, httpOnly: true, secure: true, sameSite: "Strict",
+        path: "/lg/dyn/pay/stripe/finalize", maxAge: finalizeProofTtlSeconds, httpOnly: true, secure: true, sameSite: "Strict",
       }));
     }
   } catch (error) {

@@ -152,7 +152,18 @@ async function scanStoredUses(
     ruleRefs(parseDynamicJson(section.continue_timing_json), rule);
   }
   for (const { place, rules } of await storedRuleUses(db, quoteId)) {
-    ruleRefs(parseDynamicJson(rules), field => ruleUse(field, place));
+    const data = parseDynamicJson(rules);
+    ruleRefs(data, field => ruleUse(field, place));
+    const plan = place === "connectors settings rule" && object(data)?.plan;
+    if (Array.isArray(plan)) for (const cell of plan.flatMap(row => Array.isArray(row?.cells) ? row.cells : [])) {
+      if (!Array.isArray(cell?.fields)) continue;
+      for (const field of cell.fields) {
+        for (const span of Object.values(object(field?.source?.spans) ?? {})) {
+          const ref = object(span)?.var;
+          if (typeof ref === "string") note(ref, String(cell.event) + " event");
+        }
+      }
+    }
   }
 }
 

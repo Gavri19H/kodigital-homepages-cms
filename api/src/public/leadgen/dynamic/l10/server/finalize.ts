@@ -7,7 +7,7 @@ import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, type StripeSubscriptionLike } from "./first-time";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { testVisitSecret, mintTestToken } from "../../shared/test-visit-server";
-import { finalizeCookieName, finalizeTokenKey, PAYMENT_SECRET, verifyFinalizeToken } from "./intent";
+import { finalizeCookieName, finalizeTokenKey, finalizeTtlSeconds, PAYMENT_SECRET, verifyFinalizeToken } from "./intent";
 import { purchaseMetadata, paymentIntentMetadata } from "./labels";
 import { buildStripeLtv13Stamp, DEFAULT_LTV_PUBLICATION_URL, ltvDiagnostic, ltvEligible, readLtvPublication } from "./ltv";
 import { isLtv13Decimal, LTV13_INPUT_KEYS, LTV13_KEYS, sameLtv13Decimal } from "./ltv-value";
@@ -530,7 +530,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
     const paymentId = secret !== undefined && attempt?.provider === "stripe" && attempt.kind === "plan" && attempt.providerRef
       ? attemptPayment(attempt).paymentId : undefined;
     const token = body.finalize_token === undefined ? getCookie(c, finalizeCookieName(body.attempt_id)) : body.finalize_token;
-    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !paymentId || body.payment_intent !== paymentId :
+    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !(Date.parse(attempt.createdAt) + finalizeTtlSeconds * 1000 > Date.now()) || !paymentId || body.payment_intent !== paymentId :
         attempt.providerRef !== body.subscription_id || !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey))) throw denied();
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
     if (quote?.public_id !== body.quote_id) throw denied();

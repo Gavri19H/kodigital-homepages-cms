@@ -5247,7 +5247,28 @@ ${ENGINE_WAY_SCRIPT}
       if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) { justSaved = 'Saved.'; }
       window.sessionStorage.removeItem('lg-section-saved');
     } catch (storageError) { /* the word is only a courtesy */ }
-    if (justSaved) { feedback(justSaved); }
+    if (justSaved) {
+      feedback(justSaved);
+      var resume;
+      try {
+        resume = JSON.parse(window.sessionStorage.getItem('lg-section-return') || 'null');
+        window.sessionStorage.removeItem('lg-section-return');
+      } catch (ignored) {}
+      if (resume && resume.id === state.public_id && resume.revision === state.revision) {
+        requestAnimationFrame(function () {
+          if (resume.undo && !undoStack.length && !dirty) {
+            undoStack.push(resume.undo);
+            updateHistoryButtons();
+          }
+          var target = document.getElementById(resume.focus) || studioSaveButton;
+          if (target === studioSaveButton && target.disabled && saveOffUnchanged) {
+            target.disabled = false;
+            target.setAttribute('aria-disabled', 'true');
+          }
+          target.focus();
+        });
+      }
+    }
     function paint(changes) {
       var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
       if (!off && justSaved) { justSaved = ''; feedback(''); }
@@ -5270,7 +5291,7 @@ ${ENGINE_WAY_SCRIPT}
     window.addEventListener('pagehide', function () { clearTimeout(openingCopy); if (copying) { holdPage(false); } });
     window.addEventListener('keydown', function (event) { if (event.key !== 'Escape' && (copying || copyWaits)) { event.stopImmediatePropagation(); } }, true);
     function editCopy(row) {
-      if (copying || saveBusy() || picker.hidden) { return; }
+      if (copying || saveBusy()) { return; }
       // The copy takes the edits along, so it asks what Save asks first.
       var ready = true;
       emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message, true); },
@@ -5361,16 +5382,31 @@ ${ENGINE_WAY_SCRIPT}
           }
         }
         feedback(copyRefused || 'Could not make a copy. Try again.', true);
+        if (!copied && !copy.hidden) copy.focus();
       });
     }
     function addCopyChoice(row) {
-      var choice = document.createElement('button');
-      choice.type = 'button';
-      choice.className = 'btn btn-sm btn-outline';
+      var choice = document.createElement('option');
       var label = row.funnel_name + ' · ' + row.variant_label;
+      choice.value = row.variant_public_id;
       choice.textContent = row.quote_name === row.funnel_name ? label : row.quote_name + ' · ' + label;
-      choice.addEventListener('click', function () { editCopy(row); });
+      choice.copyRow = row;
       choices.appendChild(choice);
+    }
+    function chooseCopy() {
+      var list = document.createElement('select');
+      list.className = 'form-input';
+      list.setAttribute('aria-label', 'Funnel');
+      list.style.cssText = 'display:block;width:100%;min-width:0;max-width:100%;margin:12px 0';
+      Array.from(choices.children).forEach(function (option) { list.appendChild(option.cloneNode(true)); });
+      var answer = window.__studio.messages.confirmStep({ title: 'Edit a copy', body: '', cancel: 'Cancel', confirm: 'Copy' });
+      var question = document.querySelector('body>dialog.studio-confirm[open]');
+      question.insertBefore(list, question.querySelector('.studio-message-button'));
+      answer.then(function (yes) {
+        var option = choices.children[list.selectedIndex];
+        if (!yes || !option || option.value !== list.value) { copy.focus(); return; }
+        editCopy(option.copyRow);
+      });
     }
     // After a save refused because of an older funnel: only the funnels a copy helps, live or not. The funnel (or the
     // quote) this page was opened from comes first; when that leaves one, the press makes its copy at once.
@@ -5384,8 +5420,9 @@ ${ENGINE_WAY_SCRIPT}
       while (choices.firstChild) { choices.removeChild(choices.firstChild); }
       rows.forEach(addCopyChoice);
       error.hidden = true;
-      notice.hidden = picker.hidden = cancel.hidden = false;
-      if (rows.length === 1) { editCopy(rows[0]); } else { choices.firstChild.focus(); }
+      notice.hidden = false;
+      picker.hidden = cancel.hidden = true;
+      if (rows.length === 1) { editCopy(rows[0]); } else { chooseCopy(); }
     };
     // Replace the classic usage reader in V2 so the scope header and Save
     // guard share the very same GET. No Save-time read for an untouched form.
@@ -5567,8 +5604,7 @@ ${ENGINE_WAY_SCRIPT}
       if (saveBusy() || copying) { return; }
       feedback('');
       clearFindings();
-      picker.hidden = cancel.hidden = false;
-      choices.firstChild.focus();
+      chooseCopy();
     });
     var mapping = document.querySelector('[data-studio-inspector-mapping]');
     if (mapping) {
@@ -6246,6 +6282,11 @@ ${ENGINE_WAY_SCRIPT}
     function send(form, replay) {
       if (!form) form = JSON.parse(JSON.stringify(collectSection()));
       var pending = uncertainSection;
+      if (pending && typeof form.headline_text === 'string' && !form.headline_text.trim() && pending.form.headline_text) {
+        return Promise.resolve({ ok: false, status: 400, json: function () {
+          return Promise.resolve({ fields: { headline_text: 'Enter a title.' } });
+        } });
+      }
       if (pending && pending.url === url && options.method === 'PATCH') {
         // Read first: what was sent may be stored already, then it is not sent again.
         // Else replay the original bytes and guard. Only a confirmed one of the two can start a second write.
@@ -7181,7 +7222,12 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof switchedOff !== 'undefined') switchedOff = snap.hidden || {};\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
+${inspector ? `    if (typeof snap.sectionName === 'string') {
+      var name = document.getElementById('lg-section-name');
+      name.value = snap.sectionName;
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+` : ""}${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof switchedOff !== 'undefined') switchedOff = snap.hidden || {};\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -8451,12 +8497,17 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     // text landed in front of the label)
     function caretTo(atEnd) { caretToEdge(el, atEnd); }
     caretTo(true);
-    function finish(apply) {
+${inspector ? `    var originalText = el.textContent;
+    function inlineInput() { inspectorApi.studio.typing(el.textContent !== originalText); }
+    el.addEventListener('input', inlineInput);
+` : ""}    function finish(apply) {
       if (!inlineEditing) { return; }
       inlineEditing = false;
       if (typeof inlineEditHost !== 'undefined') { inlineEditHost = null; }
       if (editCardX) { editCardX.style.visibility = ''; }
-      el.removeAttribute('contenteditable');
+${inspector ? `      el.removeEventListener('input', inlineInput);
+      inspectorApi.studio.typing(false);
+` : ""}      el.removeAttribute('contenteditable');
       el.removeEventListener('blur', onBlur);
       el.removeEventListener('keydown', onKey);
       if (apply) { committer(el.textContent || ''); } else { scheduleCanvasRender(); }
@@ -8512,10 +8563,15 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     inputEl.value = (props.placeholder === undefined || props.placeholder === null) ? '' : String(props.placeholder);
     if (inputEl.focus) { inputEl.focus(); }
     if (inputEl.select) { inputEl.select(); }
-    function finish(apply) {
+${inspector ? `    var initialText = inputEl.value;
+    function inlineInput() { inspectorApi.studio.typing(inputEl.value !== initialText); }
+    inputEl.addEventListener('input', inlineInput);
+` : ""}    function finish(apply) {
       if (!inlineEditing) { return; }
       inlineEditing = false;
-      inputEl.removeEventListener('blur', onBlur);
+${inspector ? `      inputEl.removeEventListener('input', inlineInput);
+      inspectorApi.studio.typing(false);
+` : ""}      inputEl.removeEventListener('blur', onBlur);
       inputEl.removeEventListener('keydown', onKey);
       var typed = inputEl.value;
       inputEl.value = original;
@@ -18351,7 +18407,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     // choices rule as a VISIBLE issue for that retained empty-choices shape
     // instead, the same preserve-then-flag mechanism P5-F2 (ADJ-A7)
     // established one row over, reused rather than reinvented.
-    if (enabled) {
+${inspector ? `    var beforeOther = props.other && props.other.choices || [];
+` : ""}    if (enabled) {
       var otherOut = { enabled: true };
       if (labelEl && trimStr(labelEl.value) !== '') { otherOut.label = trimStr(labelEl.value); }
       otherOut.choices = choices;${inspector ? `
@@ -18364,7 +18421,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       props.other = otherOut;
     } else {
       delete props.other;
-    }
+    }${inspector ? "\n    pruneRemovedChoices(node, beforeOther);" : ""}
     cleanupEmpty(node, 'props');
     if (typeof refreshProviderChips === 'function') { refreshProviderChips(); }
     if (typeof modelUnchangedSinceLastStep !== 'undefined' && modelUnchangedSinceLastStep()) { return; }
@@ -18874,7 +18931,14 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     }
     return out;
   }
-  function applyBulkPaste() {
+${inspector ? `  function pruneRemovedChoices(node, previous) {
+    var other = node.props && node.props.other;
+    var kept = (node.choices || []).concat(other && other.choices || []);
+    previous.forEach(function (choice) {
+      if (!kept.some(function (row) { return String(row.value) === String(choice.value); })) pruneDeletedAnswer(node, choice);
+    });
+  }
+` : ""}  function applyBulkPaste() {
     var node = selectedNode();
     if (!node) { return; }
     var ta = document.querySelector('[data-choice-bulk]');
@@ -18882,7 +18946,9 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     var req = typeMeta(node.type).required || {};
     var parsed = parseBulkChoices(ta.value, req);
     if (parsed.length === 0) { return; }
+    ${inspector ? `var previous = node.choices || [];
     node.choices = parsed;
+    pruneRemovedChoices(node, previous);` : "node.choices = parsed;"}
     renderChoiceEditor(node);
     populateOtherEditor(node);
     afterModelChange();
@@ -21130,7 +21196,7 @@ ${inspector ? `    // Tab can leave focus in the next box of the same setting. N
     // would edit the previous input without putting its draft on Studio's Redo stack.
     var setting = tag === 'input' && t.closest('[data-insp-control]');
     var siblingEdit = setting && lastPushFocus && lastPushFocus !== t && setting.contains(lastPushFocus);
-` : ""}    if (tag === 'input'${inspector ? " && !siblingEdit" : ""} || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) { return; }
+` : ""}    if (${inspector ? "(tag === 'input' && /^(text|search|email|tel|url|password|number)$/.test(t.type) && !siblingEdit)" : "tag === 'input' || tag === 'select'"} || tag === 'textarea' || (t && t.isContentEditable)) { return; }
     ev.preventDefault();
     if (ev.shiftKey) { historyRedo(); } else { historyUndo(); }
   });
@@ -23662,7 +23728,10 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
       // OWNER 2026-09-28: a choice added since the page opened joins every
       // Offer's value list with its own saved value (never silently dropped).
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
-      var isNew = !state.public_id;
+${inspector ? `      var pressedSection = cloneJson(collectSection());
+      var savedNameBeforePress = savedSectionBody && typeof savedSectionBody.section_name === 'string' ? savedSectionBody.section_name : null;
+      var focusBeforePress = document.activeElement && document.activeElement.id;
+` : ""}      var isNew = !state.public_id;
       var url = isNew ? '/api/admin/leadgen/sections' : '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
       ${inspector ? "submitInspectorSection" : "submitClassicSection"}(url, {
         method: isNew ? 'POST' : 'PATCH',
@@ -23679,6 +23748,10 @@ ${inspector ? `          var refused = res.status >= 400 && res.status < 500;
           var changed = res.status === 412 || (res.body && res.body.code === 'section_changed');
           var way = refused && !changed && engineWay(res.body, offerEngineCopy);
           var fields = refused && !changed && !way ? refusedFields(res.body) : {};
+          var currentSection = collectSection();
+          ['headline_text', 'activity', 'vertical'].forEach(function (key) {
+            if (currentSection[key] && currentSection[key] !== pressedSection[key]) delete fields[key];
+          });
 ` : ""}          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "refusedLine(changed, refused, way, fields)" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
             if (way) { errEl.appendChild(way); }` : ""} }
 ${inspector ? `          Object.keys(fields).forEach(function (path) {
@@ -23708,8 +23781,13 @@ ${inspector ? `          Object.keys(fields).forEach(function (path) {
         });
       }).then(function (res) {
         if (!res || res.resumeSave) { return res; }` : ""}
-        // §6.1.3: the history is per open editor and cleared on Save.
-        historyReset();
+${inspector ? `        var previousStep = undoStack[undoStack.length - 1];
+        if (savedNameBeforePress !== null && savedNameBeforePress !== document.getElementById('lg-section-name').value) {
+          var step = JSON.parse(previousStep || historyState());
+          step.sectionName = savedNameBeforePress;
+          previousStep = JSON.stringify(step);
+        }
+` : ""}        historyReset();
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
         // only reflect the SAVED activity/vertical when explicitly reloaded
         // — harmless-but-superfluous on the redirect branches below (a
@@ -23743,7 +23821,12 @@ ${inspector ? `        saveRunning = false;
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
-        try { window.sessionStorage.setItem('lg-section-saved', String(res.body && res.body.public_id)); } catch (storageError) { /* as above */ }
+        try {
+          window.sessionStorage.setItem('lg-section-saved', String(res.body && res.body.public_id));
+          window.sessionStorage.setItem('lg-section-return', JSON.stringify({
+            id: res.body && res.body.public_id, revision: state.revision, focus: focusBeforePress || 'lg-section-save', undo: previousStep
+          }));
+        } catch (storageError) { /* as above */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question

@@ -43,7 +43,7 @@ export async function vaultPut(db: D1Database, env: Env, owner: VaultOwner, name
   if (typeof plaintext !== "string" || plaintext.length === 0) {
     throw new VaultError(400, "Enter a non-empty key value.");
   }
-  const sealed = await sealOfferApiToken(env, plaintext);
+  const sealed = await sealOfferApiToken(env, plaintext, 8192, 12288);
   if (!sealed.ok) {
     if (sealed.code === "key_missing") throw new VaultError(503, MISSING_KEY);
     throw new VaultError(400, "The key value is too long to store.");
