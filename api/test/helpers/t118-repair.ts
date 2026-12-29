@@ -1048,7 +1048,7 @@ const lookAgain=(page:Page)=>page.evaluate(()=>{
   const part=doc?.querySelector(".studio-selected-node[data-question-id]"), r=part?.getBoundingClientRect(), f=el?.getBoundingClientRect(), b=pane?.getBoundingClientRect(), k=f?f.width/el.offsetWidth:0;
   return JSON.stringify({id:part?.dataset.questionId,top:r&&Math.round(f.top+r.top*k-b.top-pane.clientTop),paneH:pane?.clientHeight,scroll:pane&&Math.round(pane.scrollTop),canvas:el?.offsetHeight,
     page:Math.round(doc?.getElementById("lg-studio-canvas-render")?.getBoundingClientRect().bottom??0),status:d.querySelector("[data-preview-status]")?.textContent,
-    imgs:[...(doc?.images??[])].filter((i:any)=>!i.complete).length,vis:el?.style.visibility,who:(doc?.defaultView as any)?.__who?.slice(-26)});
+    imgs:[...(doc?.images??[])].filter((i:any)=>!i.complete).length,vis:el?.style.visibility,who:(doc?.defaultView as any)?.__who?.slice(-44)});
 });
 export async function savedPart(page:Page,id:string,screen:string,probe=false,pin=false) {
   const red=await savedPartOnce(page,id,screen,probe,pin);

@@ -325,6 +325,11 @@ export const module = {
       frame.style.height = height + 'px';
       if (frame !== canvas) {
         reservePinnedSpace(doc, frame, height);
+        try {
+          var view = doc.defaultView, R = doc.getElementById('lg-studio-canvas-render');
+          var tell = function (el) { var q = el.getBoundingClientRect(); return el.tagName + '.' + String(el.className).split(' ').slice(0, 2).join('.') + ' ' + view.getComputedStyle(el).position + ' ' + Math.round(q.top) + '-' + Math.round(q.bottom); };
+          if (view.__who) view.__who.push(Math.round(view.performance.now() - view.__t0) + ' FIT ' + frame.style.height + ' body ' + height + ' region ' + Math.round(R.getBoundingClientRect().height) + ' pad ' + doc.body.style.paddingTop + ' pins [' + (R.studioPins || []).map(tell).join('; ') + '] images open ' + Array.from(doc.images).filter(function (i) { return !i.complete; }).length + ' by ' + String(new Error().stack).split(String.fromCharCode(10)).slice(2, 7).map(function (x) { return x.trim().split(' ')[1]; }).join('<'));
+        } catch (e) { if (view && view.__who) view.__who.push('0 FIT failed ' + e); }
         closeEditorGap();
       }
       else {
