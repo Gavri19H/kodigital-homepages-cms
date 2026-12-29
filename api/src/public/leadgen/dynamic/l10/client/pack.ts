@@ -1,11 +1,12 @@
 import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
 import {
   checkoutSection, CheckoutError, checkoutServices, clearAttempt, clearBankToken, finalizeAway, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
-  otherConfirmations, PAYPRO_RETURN, postJson, purchased, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
+  otherConfirmations, PAYPRO_RETURN, postJson, purchased, readBankToken, runtime, saveAttempt, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
   type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
 import { captureStripeReturn, forgetAwayReturn, keepAwayReturn, readAwayReturn, takeAwayReturn, type AwayReturn } from "./away";
+import { processingText, soldBy, WAIT_CSS } from "../shared/return-status";
 import { PAY_RETURN } from "../shared/bank-return";
 import { consumeStripeAddonReturn, mountOneTap, type StripeAddonReturn } from "./addons";
 import { consumePayProReturn } from "./paypro";
@@ -78,33 +79,20 @@ function loadForm(response: Response) {
 function restoreBankReturn(quote: string, attempt: ReturnType<typeof loadAttempt>, token: BankReturn["token"], fromBank = true): BankReturn | undefined {
   if (!attempt || attempt.succeeded || attempt.paymentMethod === "paypro") return;
   if (fromBank && arrival.searchParams.get(PAY_RETURN) === "1") {
+    const status = arrival.searchParams.get("redirect_status");
+    if (status !== "failed" && status !== "canceled") {
+      // Remember only the return, never the bank's query or client secret.
+      saveAttempt(quote, { ...attempt, bankReturned: true });
+    }
     return { attempt, token, bankSearch: arrival.search };
   }
+  if (attempt.bankReturned) return { attempt, token, bankSearch: PAY_RETURN + "=1" };
   if (token === undefined) return;
   // Resume once per document, even if the offer or its Checkout takes longer to mount.
   // Waiting one microtask lets all boot hooks restore the account bearer first.
   const receipt = Promise.resolve().then(() => finalizeReceipt(quote, attempt, token, attempt.identity !== "email"));
   void receipt.catch(() => {}); // The matching Checkout consumes the same outcome.
   return { attempt, token, receipt };
-}
-
-type CheckoutPart = { mode?: string; show?: { payment?: boolean }; source?: { offer?: string; auction?: string }; texts?: PaymentTexts & { payment_retry?: string } };
-/** The Checkout that sold the plan: on the screen the address names, else the first one with this offer.
- *  Another version of the funnel can sell other offers only: then its first Checkout stands in. */
-function soldBy(engine: LgDynEngineApi, section: number, offerId?: string) {
-  const { sections } = engine.config;
-  let other: { section: number; checkoutSource?: string; texts?: PaymentTexts } | undefined;
-  for (const index of [section, ...sections.keys()]) {
-    for (const part of sections[index]?.components ?? []) {
-      const { mode, show, source, texts } = part.props as CheckoutPart ?? {};
-      if (part.type !== "Checkout" || mode === "one_tap" || !show?.payment || !source) continue;
-      // The Checkout's own "retry" belongs to its plans. The payment's stands beside it (l9/client/pay.ts).
-      const found = { section: index, checkoutSource: source.auction ?? source.offer, texts: texts && { ...texts, retry: texts.payment_retry } };
-      if (source.auction || !offerId || source.offer === offerId) return found;
-      other ??= found;
-    }
-  }
-  return other;
 }
 
 /** Asks the server about a purchase this browser doesn't remember. No payment form opens before the answer. */
@@ -126,9 +114,20 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
     }
     const { dyn } = engine.config as { dyn?: { quote?: { flow?: { test_all?: true } } } };
     async function ask() {
+      // Claim the first paint only once boot has reached the request. Reload and retry have no server note.
+      let wait = document.getElementById("lg-bank-wait");
+      if (!wait && new URL(location.href).searchParams.get("inspector") !== "1") {
+        wait = document.createElement("div");
+        wait.id = "lg-bank-wait";
+        wait.setAttribute("role", "status");
+        wait.textContent = processingText(engine.config, away.section);
+        wait.appendChild(document.createElement("style")).textContent = WAIT_CSS;
+        document.getElementById("lg-funnel-root")?.prepend(wait);
+      }
+      if (wait) wait.dataset.claimed = "1";
       try {
         const { returned, ...receipt } = await finalizeAway(quote, away, dyn?.quote?.flow?.test_all === true);
-        document.getElementById("lg-bank-wait")?.remove();
+        wait?.remove();
         const { offerId, planId, fallback } = returned;
         const sold = soldBy(engine, away.section, offerId);
         const saved = loadAttempt(quote);
@@ -145,7 +144,7 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
           paymentMethod: receipt.cardFunding ? "card" : "digital_wallet", ...(fallback && { useFallback: true, fallback }),
         } });
       } catch (error) {
-        document.getElementById("lg-bank-wait")?.remove();
+        wait?.remove();
         const code = error instanceof CheckoutError ? error.code : undefined;
         const refused = code === "BANK_DECLINED";
         if (!refused && code !== "FINALIZE_NOT_OWNER" && code !== "FINALIZE_GONE") return say("finalize_failed", ask);

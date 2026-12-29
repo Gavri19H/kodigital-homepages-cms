@@ -92,7 +92,8 @@ import {
 import { customStickyRow, dynFrameCss } from "./designs/dyn-frame";
 import { sha256Hex } from "./auction/parse";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
-import { PAY_ATTEMPT, PAY_RETURN } from "./dynamic/l10/shared/bank-return";
+import { isBankReturn, PAY_SECTION } from "./dynamic/l10/shared/bank-return";
+import { processingText, WAIT_CSS } from "./dynamic/l10/shared/return-status";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { timerBarCss } from "./dynamic/l3/timer-bar";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
@@ -769,10 +770,15 @@ export function injectAssignment(
   funnelVariantId: string,
   params?: URLSearchParams,
 ): string {
-  // Match readAwayReturn before the deferred payment pack runs. Never put the wait in the cached shell.
-  if (params?.get(PAY_RETURN) === "1" && params.get(PAY_ATTEMPT) && params.get("payment_intent") &&
-      params.get("payment_intent_client_secret") && params.get("inspector") !== "1" && html.includes('src="/lg/runtime/dyn/l10.')) {
-    html = html.replace(/<body[^>]*>/, '$&<div id="lg-bank-wait" role="status"><style>#lg-funnel-root{display:none!important}</style>Processing</div>');
+  // Only this version of the deferred pack can take over the wait. Leave cached shells alone.
+  if (params && isBankReturn(params) && html.includes(`<script src="/lg/runtime/dyn/${LG_DYN_PACKS.l10!.file}" defer></script>`)) {
+    const config = /<script type="application\/json" id="lg-config">([^<]+)<\/script>/.exec(html);
+    if (config) {
+      const message = processingText(JSON.parse(config[1]!), Number(params.get(PAY_SECTION)));
+      const wait = `<div id="lg-bank-wait" role="status" hidden>${escapeHtml(message)}<style>${WAIT_CSS}</style>` +
+        '<script>(function(w){setTimeout(function(){if(!w.dataset.claimed)w.remove()},12000);w.hidden=false})(document.currentScript.parentElement)</script></div>';
+      html = html.replace(/<div id="lg-funnel-root"[^>]*>/, root => root + wait);
+    }
   }
   const json = JSON.stringify({
     funnel_ab_test_id: assignment.funnel_ab_test_id,
@@ -1739,6 +1745,8 @@ export async function serveFunnelShell(
     return headers;
   };
 
+  const params = new URL(c.req.url).searchParams;
+  const bankReturn = visitor !== null && isBankReturn(params);
   if (visitor !== null) {
     // The gateway handles both redirects and conditional requests for an edge-selected shell.
     // On a direct visit the sticky redirect takes precedence over If-None-Match (§4.3-9).
@@ -1752,7 +1760,7 @@ export async function serveFunnelShell(
     }
 
     const ifNoneMatch = c.req.header("If-None-Match") ?? null;
-    if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    if (!bankReturn && matchesIfNoneMatch(ifNoneMatch, etag)) {
       return new Response(null, { status: 304, headers: withSession(publicHtmlCacheHeaders({ etag })) });
     }
   }
@@ -1808,13 +1816,13 @@ export async function serveFunnelShell(
   // shell retains the assignment sentinel for the gateway.
   let body = injectMapsKey(pristine, resolved, c.env);
   if (visitor !== null) {
-    body = injectAssignment(body, resolved.assignment, toFunnelVariantId(resolved.variant.public_id), new URL(c.req.url).searchParams);
+    body = injectAssignment(body, resolved.assignment, toFunnelVariantId(resolved.variant.public_id), params);
   }
   const headers = withSession(publicHtmlCacheHeaders({ etag }));
-  if (vehicleDegraded) {
+  if (vehicleDegraded || bankReturn) {
     // F18: never let a browser or the CDN keep the degraded (text-box) page.
     const h = new Headers(headers);
-    h.set("Cache-Control", "no-store");
+    h.set("Cache-Control", bankReturn ? "private, no-store" : "no-store");
     h.delete("ETag");
     return new Response(body, { status: 200, headers: h });
   }

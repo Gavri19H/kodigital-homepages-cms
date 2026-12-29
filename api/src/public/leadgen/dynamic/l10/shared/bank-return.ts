@@ -7,6 +7,11 @@ export const RETURN_WORDS: readonly string[] = [
   "setup_intent", "setup_intent_client_secret", "redirect_status",
 ];
 
+export function isBankReturn(params: URLSearchParams): boolean {
+  return params.get(PAY_RETURN) === "1" && !!params.get(PAY_ATTEMPT) && !!params.get("payment_intent") &&
+    !!params.get("payment_intent_client_secret") && params.get("inspector") !== "1";
+}
+
 function isReturnWord(pair: string): boolean {
   try { return RETURN_WORDS.includes(decodeURIComponent(pair.split("=", 1)[0]!)); }
   catch { return false; } // A malformed escape names none of these words.

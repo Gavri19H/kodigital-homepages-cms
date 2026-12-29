@@ -3,6 +3,7 @@ import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION, RETURN_WORDS } from "../shared/ba
 
 /** The bank's address in a browser that remembers nothing. It stays in the tab until the purchase is finished. */
 export type AwayReturn = { attemptId: string; section: number; paymentIntent: string; clientSecret: string };
+// Predates 47e0aa16a: a second private tab cannot see this tab’s pending email purchase.
 const awayKey = (quote: string): string => "lg-dyn-return:" + quote;
 
 export function readAwayReturn(quote: string, { searchParams: params }: URL): AwayReturn | undefined {

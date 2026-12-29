@@ -12,6 +12,7 @@ import publicRouter, { acceptPrefersMarkdown, registeredSiteRootFile } from "../
 import { normalizeHostname } from "../safety/protected-domains";
 import { isAdminHost, resolveSiteByHostname, type SiteContext } from "../site/site-context";
 import { edgeBotVariant } from "./bot";
+import { isBankReturn } from "../public/leadgen/dynamic/l10/shared/bank-return";
 import { injectLeadgenAssignment, leadgenGatewayCookies } from "./leadgen-gateway";
 import { selectLeadgenEntry, type LeadgenSelection } from "./leadgen-select";
 import { buildListicleGatewayOutput, injectListicleGateway } from "./listicle-gateway";
@@ -363,7 +364,8 @@ async function serveCachedPage(
       etag = "W/" + etag;
     }
   }
-  const notModified = inner.status === 200 && etag !== null &&
+  const bankReturn = leadgen && isBankReturn(url.searchParams);
+  const notModified = !bankReturn && inner.status === 200 && etag !== null &&
     (publicHtml ? matchesIfNoneMatch(validator, etag.replace(/^W\//, "")) : validator === etag);
   const sendBody = request.method !== "HEAD" && !notModified;
   let cookies: string[] = [];
@@ -392,6 +394,10 @@ async function serveCachedPage(
     if (listicle || !sendBody) headers.delete("Content-Length");
   }
   if (direct) headers.set("Cache-Control", EDGE_CACHE_CONTROL.private);
+  if (bankReturn) {
+    headers.set("Cache-Control", "private, no-store");
+    headers.delete("ETag");
+  }
   if (!sendBody) void response.body?.cancel().catch(() => {});
   const page = new Response(sendBody ? response.body : null, {
     headers, status: notModified ? 304 : inner.status, statusText: notModified ? "Not Modified" : inner.statusText,

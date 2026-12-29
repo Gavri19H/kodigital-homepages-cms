@@ -78,6 +78,39 @@ async function ends(returns: Return[], wrong: string[]) {
   expect([...wrong, ...done(club)], told(club).join("\n")).toEqual([]);
 }
 
+describe.skipIf(!hasBrowser)("T85.2 return recovery", () => {
+  it("reveals the page after twelve seconds when the payment pack is blocked", async () => {
+    const sale = await paid(), window = await sale.window("a private window");
+    await window.page.route("**/lg/runtime/dyn/l10.*.js", route => route.abort());
+    await back(window, sale.address, "pack blocked");
+    const status = window.page.locator("#lg-bank-wait");
+    await status.waitFor({ state: "visible" });
+    await wait(10_000);
+    expect(await status.isVisible()).toBe(true);
+    await status.waitFor({ state: "detached", timeout: 4_000 });
+    expect((await window.page.locator("#lg-funnel-root").innerText()).trim()).not.toBe("");
+  }, 60_000);
+
+  it.each(WHERE)("counts slow checks inside the minute in %s and shows Processing again on retry", async where => {
+    const sale = await paid(), window = await sale.window(where);
+    let first = 0, requests = 0;
+    await window.page.route("**/lg/dyn/pay/stripe/finalize", async route => {
+      first ||= Date.now();
+      requests++;
+      await wait(8000);
+      await route.fulfill({ status: 409, json: { error: { code: "PURCHASE_IN_PROGRESS" } } }).catch(() => {});
+    });
+    await back(window, sale.address, where);
+    const retry = window.page.getByRole("button", { name: RETRY }).first();
+    await retry.waitFor({ timeout: 75_000 });
+    expect(requests).toBeGreaterThan(2);
+    expect(Date.now() - first).toBeGreaterThanOrEqual(58_000);
+    expect(Date.now() - first).toBeLessThan(63_000);
+    await retry.click();
+    await window.page.getByText("Processing", { exact: true }).first().waitFor({ timeout: 3000 });
+  }, 120_000);
+});
+
 describe.skipIf(!hasBrowser).each([390, 1280])("T85.2 private return at %i px", width => {
   it.each([3, 20])("shows Processing from first paint, then END by itself after a %i s hold, one charge", async seconds => {
     const sale = await paid(width), window = await sale.window("a private window");
@@ -120,7 +153,8 @@ describe.skipIf(!hasBrowser).each(["the job", "another returning browser"] as co
     for (let i = 0; i < 100 && !seen(one).at(-1)?.text; i++) await wait(100);
     await wait(500);
     await window.page.reload({ waitUntil: "commit" });
-    await wait(3 * SECONDS);
+    await wait(15 * SECONDS);
+    expect(window.asked.filter(row => row.path.endsWith("/stripe/finalize")).length).toBeGreaterThan(3);
     const wrong = whileHeld(one);
     hold.release(); await ended;
     await ends([one], wrong);

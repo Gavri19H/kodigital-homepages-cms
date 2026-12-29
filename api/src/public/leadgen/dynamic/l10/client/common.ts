@@ -226,6 +226,7 @@ interface AttemptLocation {
   texts?: PaymentTexts;
 }
 export interface SavedAttempt extends AttemptLocation {
+  bankReturned?: true;
   subscriptionId: string;
   checkoutSource?: string;
   stripeIntentId?: string;
@@ -267,22 +268,41 @@ export interface BankReturn {
   away?: { stands?: () => void };
 }
 export type StripeBankReturn = Omit<BankReturn, "bankSearch" | "away"> & { failed?: boolean; refusedSecret?: string };
-// A bank return can race activation and the finishing job. Allow 61.5 seconds between checks in total.
-const RETURN_PAUSES = [500, 1000, 2000, 4000, 6000, 8000, 10000, 10000, 10000, 10000];
-async function whileFinishing<T>(ask: () => Promise<T>, returning = false): Promise<T> {
-  for (const delay of returning ? RETURN_PAUSES : [500, 1000, 2000, 2000, 2000]) {
-    try { return await ask(); }
-    catch (error) {
-      if (!(error instanceof CheckoutError) || (error.code !== "PURCHASE_IN_PROGRESS" && !(returning && error.code === "FINALIZE_NOT_ACTIVE"))) throw error;
-      await new Promise(resolve => setTimeout(resolve, delay));
+// A bank return can race activation and the finishing job. Requests and sleeps share one minute.
+const RETURN_PAUSES = [500, 1000, 2000, 4000, 6000, 8000, 10000];
+async function whileFinishing<T>(ask: (signal: AbortSignal) => Promise<T>, returning: boolean): Promise<T> {
+  const deadline = returning ? Date.now() + 60_000 : Infinity;
+  const pauses = returning ? RETURN_PAUSES : [500, 1000, 2000, 2000, 2000];
+  for (let i = 0; ; i++) {
+    const controller = new AbortController();
+    // The account connector can still be awaiting a token before fetch even starts.
+    const timeout = new CheckoutError("WORKER_NETWORK_ERROR", "");
+    let timer: ReturnType<typeof setTimeout>;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(timeout);
+        controller.abort();
+      }, Math.min(10_000, deadline - Date.now()));
+    });
+    try {
+      return await Promise.race([ask(controller.signal), limit]).finally(() => clearTimeout(timer));
+    } catch (error) {
+      const busy = error instanceof CheckoutError && (error.code === "PURCHASE_IN_PROGRESS" ||
+        returning && error.code === "FINALIZE_NOT_ACTIVE");
+      if (!busy && !(returning && error === timeout)) throw error;
+      if (!returning && i === pauses.length) throw error;
+      const left = deadline - Date.now();
+      if (left <= 0) throw error;
+      const delay = pauses[Math.min(i, pauses.length - 1)]!;
+      await new Promise(resolve => setTimeout(resolve, Math.min(delay, left)));
+      if (Date.now() >= deadline) throw error;
     }
   }
-  return ask();
 }
 export async function finalizeReceipt(quote: string, attempt: SavedAttempt, token: string | null, auth: boolean, returning = false): Promise<StripeReceipt> {
-  const receipt = await whileFinishing(() => postJson<StripeReceipt>("stripe/finalize", {
+  const receipt = await whileFinishing(signal => postJson<StripeReceipt>("stripe/finalize", {
     quote_id: quote, attempt_id: attempt.attemptId, subscription_id: attempt.subscriptionId, finalize_token: token ?? undefined,
-  }, { auth }), returning);
+  }, { auth, signal }), returning);
   checkReceipt(receipt, attempt.subscriptionId);
   return receipt;
 }
@@ -295,15 +315,10 @@ function checkReceipt(receipt: StripeReceipt, transactionId: string): void {
 export type AwayReceipt = StripeReceipt & {
   returned: { offerId: string; planId: string; fallback?: Prepared["fallback"]; testToken?: string };
 };
-const AWAY_LIMIT_MS = 10_000;
 export async function finalizeAway(quote: string, away: AwayReturn, testAll: boolean): Promise<AwayReceipt> {
-  const receipt = await whileFinishing(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), AWAY_LIMIT_MS);
-    return postJson<AwayReceipt>("stripe/finalize", {
-      quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
-    }, { signal: controller.signal }).finally(() => clearTimeout(timer));
-  }, true);
+  const receipt = await whileFinishing(signal => postJson<AwayReceipt>("stripe/finalize", {
+    quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
+  }, { signal }), true);
   checkReceipt(receipt, receipt.transactionId);
   // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
   const test = receipt.returned.testToken;

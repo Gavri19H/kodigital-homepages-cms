@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { readCacheStats } from "../src/cache/cache-stats";
 import { gatewayFetch } from "../src/edge/gateway";
 import { PublicPage } from "../src/edge/public-page";
@@ -219,6 +220,42 @@ describe("listicle and quote browser cache headers", () => {
     expect(edge.headers.getSetCookie()).toEqual(live.headers.getSetCookie());
     return edge;
   }
+
+  it("keeps bank returns private on both paths, even with the public shell validator", async () => {
+    const address = origin + "/lg";
+    const query = "?lg_pay_return=1&lg_pay_attempt=a&payment_intent=pi&payment_intent_client_secret=secret";
+    const config = { sections: [{ components: [{ type: "Checkout", props: {
+      show: { payment: true }, source: { offer: "plan" }, texts: { processing: "Checking & waiting" },
+    } }] }] };
+    let file = LG_DYN_PACKS.l10!.file;
+    const shell = () => '<html><head><script src="/lg/runtime/dyn/' + file + '" defer></script></head>' +
+      '<body><div id="lg-funnel-root" style="color:white">Original</div>' +
+      '<script type="application/json" id="lg-config">' + JSON.stringify(config) + '</script></body></html>';
+    const cache = await import("../src/cache/edge-cache");
+    vi.spyOn(cache, "getCachedHtml").mockImplementation(async () => ({ body: shell(), etag: '"ordinary"' }));
+    Object.assign(ctx, { exports: {
+      PublicPage: () => ({ fetch: async () => new Response(shell(), {
+        headers: { "Content-Type": "text/html", ETag: '"ordinary"', "Cache-Control": "public, max-age=300" },
+      }) }),
+    } });
+    for (const get of [(req: Request) => honoFetch(req, env), (req: Request) => worker.fetch(req, env, ctx)]) {
+      file = LG_DYN_PACKS.l10!.file;
+      const ordinary = await get(new Request(address + "?utm_source=search"));
+      const etag = ordinary.headers.get("ETag");
+      expect(etag).toBeTruthy();
+      expect(await ordinary.text()).toBe(shell());
+      const waiting = await get(new Request(address + query, { headers: { "If-None-Match": etag! } }));
+      expect(waiting.status).toBe(200);
+      expect(waiting.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(waiting.headers.has("ETag")).toBe(false);
+      const html = await waiting.text();
+      expect(html).toContain('id="lg-bank-wait"');
+      expect(html).toContain("Checking &amp; waiting");
+      expect(await (await get(new Request(address + query + "&inspector=1"))).text()).toBe(shell());
+      file = "l10.00000000.js";
+      expect(await (await get(new Request(address + query))).text()).toBe(shell());
+    }
+  });
 
   it.each([
     ["/guide", ""], ["/guide", "ko_sid=returning"], ["/lg", ""], ["/lg", "ko_sid=returning"],
