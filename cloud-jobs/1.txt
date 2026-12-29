@@ -1,4 +1,2 @@
-looks/s0/hunt
-dyn-hunt-doubleclick|probe 1
-dyn-hunt-doubleclick|probe 2
-dyn-hunt-doubleclick|probe 4
+looks/s0/code-1
+dyn-b29-browser-fixc1
