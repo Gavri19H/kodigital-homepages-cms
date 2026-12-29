@@ -339,6 +339,7 @@ function buildAuctionSettings(
   intField("max_carriers_per_offer", (n) => (v.max_carriers_per_offer = n), 0);
   intField("max_total_carriers", (n) => (v.max_total_carriers = n), 0);
   intField("timeout_ms", (n) => (v.timeout_ms = n), 0);
+  if (v.timeout_ms > 30000) errors["timeout_ms"] = waitMessage;
   intField("carrier_normalization_version", (n) => (v.carrier_normalization_version = n), 1, "The card matching version must be a whole number, 1 or more.");
 
   toggleField("dynamic_cards", (n) => (v.dynamic_cards = n === 1));
@@ -438,6 +439,7 @@ export function buildShareSettings(
   enumField("backfill", BACKFILL_MODES, (val) => (v.backfill = val));
   enumField("backfill_trigger", SHARE_BACKFILL_TRIGGERS, (val) => (v.backfill_trigger = val));
   intField("timeout_ms", (n) => (v.timeout_ms = n), 0);
+  if (v.timeout_ms > 30000) errors["timeout_ms"] = waitMessage;
   intField("show_at_most", (n) => (v.show_at_most = n), 0);
   intField("per_offer_at_most", (n) => (v.per_offer_at_most = n), 0);
   toggleField("mixed_payout_warn", (n) => (v.mixed_payout_warn = n === 1 ? 1 : 0));
@@ -775,6 +777,10 @@ export const patchAuctionHandler = withTag(async (c, held) => {
 
   const { errors: settingsErrors, value } = buildAuctionSettings(body, rowToSettings(row));
   Object.assign(errors, settingsErrors);
+  if (value.timeout_ms !== row.timeout_ms) {
+    const wait = await checkWaterfallWait(c.env.DB, row.id, value.timeout_ms);
+    if (wait) errors["timeout_ms"] = wait;
+  }
   // The editor owns only this switch, never the other dynamic settings.
   let cardSettings: string | null | undefined;
   if (value.dynamic_cards !== undefined) {
@@ -1862,6 +1868,17 @@ function waterfallShareError(value: PreparedRule, otherBp: number): string | nul
   return `Waterfalls in this auction would cover ${totalBp / 100}% of traffic; together they can cover at most 100%. Lower this share or another waterfall's.`;
 }
 
+const waitMessage = "Keep the total wait within 30 seconds.";
+
+export async function checkWaterfallWait(db: D1Database, auctionId: number, timeout: number, share?: string) {
+  if (timeout > 30000) return waitMessage;
+  const scope = share ? " AND share_id = (SELECT id FROM leadgen_auction_bucket_shares WHERE public_id = ?)"
+    : await rulesHaveShares(db) ? " AND share_id IS NULL" : "";
+  const rows = await db.prepare(`SELECT tiers_json FROM leadgen_auction_rules WHERE auction_id = ? AND action = 'waterfall'${scope}`)
+    .bind(auctionId, ...(share ? [share] : [])).all<{ tiers_json: string }>();
+  return rows.results.some(rule => parseWaterfallTiers(rule.tiers_json).length * timeout > 30000) ? waitMessage : null;
+}
+
 async function prepareRule(
   db: D1Database,
   auctionId: number,
@@ -1869,8 +1886,9 @@ async function prepareRule(
   base: Partial<PreparedRule> | null,
   // F27: a rule inside a Bucket share. A waterfall there covers the whole
   // share (the split is set on the shares), so it needs no share of traffic.
-  inShare = false,
+  shareId: number | null,
 ): Promise<{ errors: FieldErrors; value: PreparedRule | null }> {
+  const inShare = shareId !== null;
   const errors: FieldErrors = {};
 
   let ruleLevel: LeadgenRuleLevel | null = base?.rule_level ?? null;
@@ -1987,6 +2005,13 @@ async function prepareRule(
     else tiers = parsedGroup.value;
   }
 
+  if (action === "waterfall" && tiers?.length) {
+    const timeout = await db.prepare(shareId === null
+      ? "SELECT timeout_ms FROM leadgen_auctions WHERE id = ?"
+      : "SELECT timeout_ms FROM leadgen_auction_bucket_shares WHERE id = ?")
+      .bind(shareId ?? auctionId).first<number>("timeout_ms");
+    if (tiers.length * (timeout ?? DEFAULT_SETTINGS.timeout_ms) > 30000) errors["tiers"] = waitMessage;
+  }
   // level-specific structural checks
   if (ruleLevel === "tier") {
     if (action === "waterfall") errors["action"] = "a tier-level rule shows its offers (Show only) or hides them (Hide); a waterfall is an offer-level rule";
@@ -2086,7 +2111,7 @@ export async function createAuctionRuleHandler(c: AdminContext): Promise<Respons
     );
   }
 
-  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, null, shareId !== null);
+  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, null, shareId);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
   const shareError =
     shareId !== null ? null : waterfallShareError(value, await otherWaterfallShareBp(c.env.DB, auction.id, null, hasShares));
@@ -2164,7 +2189,7 @@ export const patchAuctionRuleHandler = withTag(async (c, held) => {
   // F27: a rule stays in its share (a PATCH never moves it).
   const ruleShareId = typeof existingRow.share_id === "number" ? existingRow.share_id : null;
   const hasShares = await rulesHaveShares(c.env.DB);
-  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, base, ruleShareId !== null);
+  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, base, ruleShareId);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (held && shown) {
     const stored = existingRow as unknown as Record<string, unknown>;

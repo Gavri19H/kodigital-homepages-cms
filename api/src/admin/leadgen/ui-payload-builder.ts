@@ -5022,7 +5022,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
         return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
           function () { return { ok: r.ok, status: r.status, body: null }; });
       });
-      return (guarded ? inTime(request) : request).then(function (res) {
+      return inTime(request).then(function (res) {
         if (res.ok && res.body) {
           took(res.body.version, res.body.etag || versionTag);
           renamesDone();
@@ -5050,7 +5050,6 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     var answer = lostSends.length || (guarded && foundStored) ? readFirst() : send();
     answer.then(over, over);
     // An example may take as long as it needs, but Save doesn't wait longer for it.
-    if (!guarded) { window.setTimeout(function () { if (free) { lostSends.push(sent); over(); } }, SAVE_TIMEOUT_MS); }
     return answer;
   }
   // The sentence stands at the button just pressed and goes at the next press, wherever that is.
@@ -5081,6 +5080,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     showElsewhere(line, words);
   }
   // The reading of the reply as the newest stored version holds it. Save on top stores it with the fields when it differs.
+  var generation = 0;
   var savedReading = null;
   function readingUnsaved() { return savedReading !== null && JSON.stringify(buildParseConfig(fixedPrice()).config) !== savedReading; }
   function unsaved() { return window.lgPayloadBuilder.dirty() || readingUnsaved(); }
@@ -5088,7 +5088,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     function finish(ok${builder ? ", words" : ""}) { if (typeof done === 'function') { done(ok${builder ? ", words" : ""}); } }
 ${builder ? `    clearElsewhere();
     // Save on top has stored the offer itself, with its price way, by now.
-    if (onTop) { fixedStored = fixedPrice(); }
+    if (onTop) { generation++; }
     // Another version of this page's own is on its way: its answer brings the tag this Save needs.
     if (versionBusy) {
       versionBusy.then(function () {
@@ -5106,7 +5106,7 @@ ${builder ? `    clearElsewhere();
       finish(false);
       return;
     }
-${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixedPrice()) : null;
+${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixedStored) : null;
     if (reading && reading.mapped === 0) {
       var none = 'Map at least one canonical Carrier field before saving (\\u00a711.7).';
       renderParserSaveErrors([{ message: none }]);
@@ -5168,7 +5168,7 @@ ${builder ? "" : `      if (settled) { return; }
         if (savedSchemaJson === null) { return false; }
         return JSON.stringify(buildSchemaJson()) !== savedSchemaJson;
       },
-      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      ownLines: [ELSEWHERE, UNSURE, UNSURE_ON_TOP, REFUSED_ON_TOP], showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
+      save: function (done) { saveSchemaVersion(done${builder ? ", true" : ""}); }${builder ? ",\n      unsaved: unsaved,\n      storedMode: function (mode) { fixedStored = mode !== 'request_dynamic_bid'; },\n      ownLines: [ELSEWHERE, UNSURE, UNSURE_ON_TOP, REFUSED_ON_TOP], showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
     };
   }
   var copyBtn = document.getElementById('lg-schema-copy');
@@ -5214,8 +5214,10 @@ ${builder ? "" : `      if (settled) { return; }
         return;
       }
       exampleBtn.disabled = true;
+${builder ? "      var ticket = ++generation, before = JSON.stringify(buildSchemaJson()), beforeInput = input.value;" : ""}
 ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas/from-example'" : "getJson('POST', apiBase + '/payload-schemas/from-example'"}, { example: raw }).then(function (res) {
         exampleBtn.disabled = false;
+${builder ? "        if (ticket !== generation || before !== JSON.stringify(buildSchemaJson()) || beforeInput !== input.value) { return; }" : ""}
         if (res.ok && res.body && res.body.schema_json) {
           activeVersion = res.body.version || activeVersion;
           loadItemsFromChildren(res.body.schema_json.root.children, activeVersion);
@@ -5733,6 +5735,17 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
   function renderChips(paths) {
     var emptyMessage = 'No response fields discovered (non-JSON or empty response).';
     renderResponseChoices(replyChoices, paths, emptyMessage);
+${builder ? `    if (parseChips) {
+      clearChildren(parseChips);
+      paths.forEach(function (path) {
+        var chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'macro-chip';
+        chip.setAttribute('data-parse-chip', path);
+        chip.textContent = path;
+        parseChips.appendChild(chip);
+      });
+    }` : ""}
     renderResponseChoices(document.getElementById('lg-test-chips'), paths, emptyMessage);
     var flags = document.getElementById('lg-test-macro-flags');
     if (!flags) { return; }
@@ -5749,7 +5762,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
     for (i = 0; i < paths.length; i++) { have[paths[i]] = 1; }
     for (i = 0; i < required.length; i++) {
       if (!have[required[i]]) {
-        textP(flags, 'form-error', 'Required response macro {response:' + required[i] + '} has no source in the last test response (\\u00a710.5) \\u2014 the carrier would be dropped at runtime.');
+          ${builder ? "textP(flags, 'form-error', 'Check the Click link. The last reply lacked this value.');" : `textP(flags, 'form-error', 'Required response macro {response:' + required[i] + '} has no source in the last test response (\\u00a710.5) \\u2014 the carrier would be dropped at runtime.');`}
       }
     }
   }
@@ -5780,7 +5793,11 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
       return;
     }
     var start = input.selectionStart;
-    input.value = input.value.slice(0, start) + token + input.value.slice(input.selectionEnd);
+${builder ? `    if (input.disabled || input.readOnly) { return; }
+    input.focus();
+    if (!document.execCommand('insertText', false, token)) {
+      input.setRangeText(token, start, input.selectionEnd, 'end');
+    }` : "    input.value = input.value.slice(0, start) + token + input.value.slice(input.selectionEnd);"}
     input.selectionStart = input.selectionEnd = start + token.length;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     showLinkChoices(null);
@@ -5920,7 +5937,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
 ${builder ? `        var field = lastParseInput.closest('.lg-parse-row').getAttribute('data-parse-field');
         // A fixed price is read from the response root, list or no list, and
         // takes the first usable piece: the reply goes before a plain text.
-        if (fixedStored && fixedPrice()) {
+        if (fixedStored || fixedPrice()) {
           var pieces = splitPaths(lastParseInput.value, true, field).map(trimStr).filter(Boolean);
           var at = 0;
           while (at < pieces.length && REPLY_PIECE.test(pieces[at])) { at++; }
@@ -5943,6 +5960,10 @@ ${builder ? `        var field = lastParseInput.closest('.lg-parse-row').getAttr
   function renderParserSaveErrors(entries) {
     if (!parseErrorsBox) { return; }
     clearChildren(parseErrorsBox);
+${builder ? `    parseErrorsBox.setAttribute('role', 'alert');
+    parseErrorsBox.style.cssText = 'color:#C0392B;font-size:14px';
+    if (entries && entries.length) { parseErrorsBox.textContent = entries[0].message === UNSURE ? UNSURE : 'Not saved. Check each reply field and try again.'; }
+    return;` : ""}
     var i, e, label;
     for (i = 0; i < (entries || []).length; i++) {
       e = entries[i];
@@ -6009,7 +6030,7 @@ ${builder ? `  // What a person didn't touch stays as it is stored: storedReadin
   // text keeps its commas. Asking the partner: every comma parts two paths,
   // and a reply piece of the fixed price becomes the path inside one card.
   function splitPaths(text, fixed, field) {
-    var parts = text.split(',');
+    var parts = text.replace(/,\\s*$/, '').split(',');
     var own = ownPaths[field] || {};
     var held = heldPaths[field] || {};
     var list = [];
@@ -6087,7 +6108,7 @@ ${builder ? `      // As Save does: a version on its way is waited for before an
           return;
         }
       }
-      var built = buildParseConfig(${builder ? "fixedStored" : ""});
+      var built = buildParseConfig(${builder ? "fixedStored || fixedPrice()" : ""});
       if (built.mapped === 0) {
         renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);
         return;
@@ -6119,12 +6140,12 @@ ${builder ? "          rememberReading(built.config, built.shown);\n          sa
           }
         }
         if (entries.length === 0 && res.body && res.body.error) { entries = [{ message: res.body.error }]; }
-        renderParserSaveErrors(entries);
+        renderParserSaveErrors(${builder ? "[{ message: res.lost || (res.status >= 500 ? UNSURE : '') }]" : "entries"});
         if (window.showToast) { window.showToast('Response parser not saved \\u2014 fix the errors', 'error'); }
       }).catch(function () {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
-        renderParserSaveErrors([{ message: 'Network error \\u2014 the parser was not saved.' }]);
+        renderParserSaveErrors([{ message: ${builder ? "UNSURE" : "'Network error \\u2014 the parser was not saved.'"} }]);
       });
     });
   }

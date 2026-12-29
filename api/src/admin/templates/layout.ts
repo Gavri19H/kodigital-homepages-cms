@@ -275,6 +275,11 @@ export const kebabMenuScript = `
     menu.style.right = (window.innerWidth - r.right) + 'px';
     menu.style.left = 'auto';
     menu.hidden = false;
+    var box = menu.getBoundingClientRect();
+    if (!location.search.includes('inspector=1') && box.bottom > window.innerHeight) {
+      menu.style.top = Math.max(0, r.top - box.height) + 'px';
+    }
+    if (!location.search.includes('inspector=1') && box.left < 0) { menu.style.left = '0'; menu.style.right = 'auto'; }
     toggle.setAttribute('aria-expanded', 'true');
   }
   document.addEventListener('click', function (e) {

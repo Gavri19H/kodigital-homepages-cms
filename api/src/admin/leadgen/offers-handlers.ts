@@ -714,48 +714,26 @@ export async function readOfferAnswerMappings(
   }));
 }
 
-// Follow a payload-field rename with its Section mappings: exact path match +
-// dotted-prefix descendants, per rename, in ONE batch. Returns how many rows
-// moved (0 when the body carries no renames). Deliberately tolerant — a
-// malformed entry is skipped, never a 400: the schema version is already saved
-// and losing the rewrite must not lose the save.
-async function rewriteAnswerMapPaths(
-  db: D1Database,
-  offerId: number,
-  raw: unknown,
-): Promise<number> {
-  if (!Array.isArray(raw) || raw.length === 0) return 0;
-  const statements = [];
-  for (const entry of raw) {
-    if (!isRecord(entry)) continue;
-    const from = typeof entry["from"] === "string" ? entry["from"].trim() : "";
-    const to = typeof entry["to"] === "string" ? entry["to"].trim() : "";
-    if (from === "" || to === "" || from === to) continue;
-    statements.push(
-      db
-        .prepare(
-          `UPDATE leadgen_section_answer_maps
-              SET offer_payload_field_path = ?
-            WHERE offer_id = ? AND offer_payload_field_path = ?`,
-        )
-        .bind(to, offerId, from),
-      db
-        .prepare(
-          `UPDATE leadgen_section_answer_maps
-              SET offer_payload_field_path = ? || substr(offer_payload_field_path, ?)
-            WHERE offer_id = ? AND offer_payload_field_path LIKE ? ESCAPE '\\'`,
-        )
-        .bind(to, from.length + 1, offerId, `${escapeLike(from)}.%`),
-    );
-  }
-  if (statements.length === 0) return 0;
-  const results = await db.batch(statements);
-  let moved = 0;
-  for (const r of results) {
-    const changes = (r.meta as { changes?: number } | undefined)?.changes;
-    if (typeof changes === "number") moved += changes;
-  }
-  return moved;
+// Match each original path once, preferring the most specific renamed ancestor.
+function mappingMove(db: D1Database, offerId: number, publicId: string, raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  const moves = raw.filter(isRecord).flatMap(entry => {
+    const from = typeof entry.from === "string" ? entry.from.trim() : "";
+    const to = typeof entry.to === "string" ? entry.to.trim() : "";
+    return from && to && from !== to ? [{ from, to }] : [];
+  });
+  if (!moves.length) return [];
+  return [db.prepare(`WITH moves AS (
+    SELECT json_extract(value,'$.from') AS old_path, json_extract(value,'$.to') AS new_path
+    FROM json_each(?)
+  )
+  UPDATE leadgen_section_answer_maps AS m SET offer_payload_field_path = (
+    SELECT new_path || substr(m.offer_payload_field_path, length(old_path)+1)
+    FROM moves WHERE instr(m.offer_payload_field_path || '.', old_path || '.') = 1
+    ORDER BY length(old_path) DESC LIMIT 1
+  ) WHERE offer_id = ? AND EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?)
+    AND EXISTS (SELECT 1 FROM moves WHERE instr(m.offer_payload_field_path || '.', old_path || '.') = 1)`)
+    .bind(JSON.stringify(moves), offerId, publicId)];
 }
 
 // The ACTIVE schema's parsed node list (defensive: an unreadable stored
@@ -3147,7 +3125,8 @@ async function createSchemaVersion(
   carrierParseJson: string | null | undefined,
   source: LeadgenPayloadSchemaSource,
   guarded: boolean,
-): Promise<LeadgenOfferPayloadSchemaRow | null> {
+  renames?: unknown,
+): Promise<(LeadgenOfferPayloadSchemaRow & { moved: number }) | null> {
   // FIVE sequential D1 round trips became FOUR (owner incident 2026-08-12: one
   // save took 30.4s of wall clock on 7ms of CPU — the worker was WAITING on D1,
   // so every extra round trip is another chance to wait). The carry-forward
@@ -3170,7 +3149,7 @@ async function createSchemaVersion(
   const version = Number(pre?.v ?? 1);
   const publicId = mintPublicId("payload_schema_version");
   const schemaText = JSON.stringify({ ...rawSchema, version });
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare(
         `INSERT INTO leadgen_offer_payload_schemas
@@ -3187,12 +3166,13 @@ async function createSchemaVersion(
          WHERE id = ? AND EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?)`,
       )
       .bind(publicId, offer.id, publicId),
+    ...mappingMove(db, offer.id, publicId, renames),
   ]);
   const created = await db
     .prepare("SELECT * FROM leadgen_offer_payload_schemas WHERE public_id = ? LIMIT 1")
     .bind(publicId)
     .first<LeadgenOfferPayloadSchemaRow>();
-  return created ?? null;
+  return created ? { ...created, moved: results[2]?.meta?.changes ?? 0 } : null;
 }
 
 // What an offer sends, as one record: the version in use. None yet is a value of its own.
@@ -3264,6 +3244,7 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
     carrierParseJson,
     "manual",
     guarded,
+    body["renamed_paths"],
   );
   if (created === null) return guarded ? staleRecord(c) : c.json({ error: "Insert failed" }, 500);
   // A Section mapping binds a payload field BY PATH (owner ruling 2026-08-12 —
@@ -3271,7 +3252,7 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
   // question that maps it and the field would silently go empty on the money
   // path. The builder sends the session's renames with the save; the rows follow
   // the field. Prefix-aware: renaming a GROUP moves its children's mappings too.
-  const remapped = await rewriteAnswerMapPaths(c.env.DB, row.id, body["renamed_paths"]);
+  const remapped = created.moved;
   // Additive B7 field: ALWAYS present (empty when clean) so the §6.11 panel
   // footer reads one stable shape.
   return c.json({ ...schemaRowToApi(created), warnings, remapped_answer_maps: remapped, etag: await payloadVersionTag(created.id) }, 201);

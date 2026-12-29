@@ -569,7 +569,7 @@ export function validateOfferCapFields(raw: LeadgenCapFieldsInput): FieldErrors 
     }
     const tz = trimmedString(raw.cap_timezone);
     if (tz === null) {
-      errors["cap_timezone"] = "cap_enabled requires cap_timezone";
+      errors["cap_timezone"] = "Choose a time zone for the daily cap.";
     } else if (!isValidTimezone(tz)) {
       errors["cap_timezone"] = `'${tz}' is not a valid IANA timezone`;
     }

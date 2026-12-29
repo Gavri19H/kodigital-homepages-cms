@@ -24,6 +24,7 @@ import { mintPublicId } from "../../leadgen/ids";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
 import {
   buildShareSettings,
+  checkWaterfallWait,
   checkFkExists,
   defaultShareSettings,
   insertShareStatement,
@@ -693,6 +694,12 @@ export const patchAuctionBucketHandler = withTag(async (c, held) => {
     }
     const storedSettings = new Map(current.map((s) => [s.public_id, shareSettingsOf(s)]));
     const settings = await resolveShareSettings(db, auction, shares, storedSettings, current[0] ? shareSettingsOf(current[0]) : null, errors);
+    for (const [i, share] of shares.entries()) {
+      const ms = settings[i]!.timeout_ms;
+      if (!share.public_id || storedSettings.get(share.public_id)?.timeout_ms === ms) continue;
+      const wait = await checkWaterfallWait(db, auction.id, ms, share.public_id);
+      if (wait) errors[`shares[${i}].timeout_ms`] = wait;
+    }
     if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     // A share that was added has no id in the window yet: it is told by its place and its values.
     sharesStored = shares.length === current.length && shares.every((s, i) => {
