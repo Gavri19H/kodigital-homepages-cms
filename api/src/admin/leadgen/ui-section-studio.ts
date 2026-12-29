@@ -4926,7 +4926,6 @@ ${ENGINE_WAY_SCRIPT}
   }
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
-  var saveOffUnchanged = !!state.public_id;
   var guardInspectorSave;
   var saveWaits = false;
   // From the press until every record of it is answered. Save is off that long; what is typed meanwhile waits for the next press.
@@ -23828,6 +23827,7 @@ ${inspector ? `    archiveBtn.addEventListener('click', function () {
       return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
     });
   }
+  var saveOffUnchanged = false;
   // FULL-U4 (sweep B3b): an edit still half-filled (Create account › Show when › "+ Add condition" before its field)
   // makes collectOwners refuse with its reason, which the field already shows. Asking whether Save has something
   // to write never throws that at the page: nothing is ready to save until the field is picked (or the row removed).

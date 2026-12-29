@@ -71,6 +71,7 @@ function studio() {
     between(script, "  function nodeRowId(", "  function setRowPhones("),
     between(script, "  function clearNodeRow(", "  function countRowMembersInList("),
     between(script, "  function collectSection()", "  // §8.2 save-time warning"),
+    "  var inlineEditing = false;", // no text is being typed on the canvas
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "inspectorApi.select(selectedNode());",
     "return { state: state, groups: window.__LG_STUDIO_DYN__._groups, inspector: inspectorApi,",

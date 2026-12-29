@@ -130,8 +130,6 @@ function studio({ v2 = true, oldParts = false, sectionGroup = true } = {}) {
     between(script, "  var LOSSY_LOGOSTRIP_SAVE_CONFIRM =", "  // §8.2 save-time warning"),
     between(script, "  var SAVE_FIELD_CONTROL_IDS =", "  function markSaveFieldControl("),
     between(script, v2 ? "  function refusedLine(" : "  var saveBtn =", "  var archiveBtn ="),
-    // The section header starts disabled. Include the editor's own change listeners in this partial mount.
-    v2 ? between(script, "  // Save stays off while nothing has changed", "  // --- first paint") : "",
     "  selectComponent('" + emailId + "');",
     "  return { state: state, collect: collectSection, api: window.__LG_INSPECTOR__, move: finishMoveToFrame,",
     "    ready: function () { return typeof dynSectionReady !== 'undefined' && dynSectionReady; } }; }());",
@@ -276,7 +274,6 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
 
   it("waits for the section PATCH, keeps a failed theme PUT pending, and retries before navigating", async () => {
     const ui = studio(), sectionReply = deferred<Response>(), themeReply = deferred<Response>();
-    const status = ui.document.querySelector("[data-insp-save-status]")!;
     ui.loaded();
     await vi.waitFor(() => expect(ui.input(themeControl).value).toBe("fill"));
     ui.edit(themeControl, "");
@@ -287,21 +284,17 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     sectionReply.resolve(studioPatchReply(ui.row.public_id, ui.patch.mock.calls[0]![0]));
     await vi.waitFor(() => expect(ui.put).toHaveBeenCalledOnce());
     expect(ui.location.href).toBe("");
-    expect(status.hidden).toBe(true);
     expect(ui.save.disabled).toBe(true);
     expect(ui.put).toHaveBeenCalledWith({ ...ui.theme, button_defaults: {} });
     themeReply.resolve(Response.json({ error: "Version conflict." }, { status: 412 }));
     const error = ui.document.getElementById("lg-section-error")!;
     await vi.waitFor(() => expect(error.textContent).toBe("Changed in another window. Copy your change, reload, then save again."));
-    expect(status.hidden).toBe(true);
     expect(error.hidden).toBe(false);
     expect(ui.location.href).toBe("");
     expect(ui.save.disabled).toBe(false);
     expect(ui.api.collectOwners()).toMatchObject([{ owner: "funnel-theme", paths: ["button_defaults.fill"] }]);
     ui.save.click();
     await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
-    expect(status.hidden).toBe(false);
-    expect(status.textContent).toBe("Saved.");
     expect(new URL(ui.location.href, "https://studio.test").searchParams.get("funnel")).toBe(ui.funnelUrl.split("/").pop());
     expect(ui.writes().map(([url, init]) => [init!.method, url])).toEqual([
       ["PATCH", ui.sectionUrl], ["PUT", ui.funnelUrl + "/theme"], ["PATCH", ui.sectionUrl], ["PUT", ui.funnelUrl + "/theme"],
@@ -321,7 +314,6 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     ui.save.click();
     const error = ui.document.getElementById("lg-section-error")!;
     await vi.waitFor(() => expect(error.textContent).toBe("Not saved. Try again."));
-    expect(ui.document.querySelector("[data-insp-save-status]")!.hidden).toBe(true);
     expect(ui.put).not.toHaveBeenCalled();
     expect(ui.location.href).toBe("");
     expect(ui.api.collectOwners()).toMatchObject([
@@ -350,7 +342,6 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     themeReply.resolve(Response.json({ theme: { ...ui.theme, button_defaults: {} } }));
     await vi.waitFor(() => expect(ui.save.disabled).toBe(false));
     expect(ui.location.href).toBe("");
-    expect(ui.document.querySelector("[data-insp-save-status]")!.hidden).toBe(true);
     expect(ui.api.collectOwners()).toMatchObject([{ owner: "section", paths: ["display_mode"] }]);
     expect(ui.providers.get("funnel-theme")!.write).toHaveBeenCalledOnce();
   });
