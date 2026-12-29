@@ -855,8 +855,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function dropTypedSize(record, touched) {
     var dropped = [];
     (data.namedSizes || []).forEach(function (size) {
-      if (size.typed && touched.has(size.typed) && readPath(record, size.fields[0]) != null) { // The number was typed: the name goes.
-        if (readPath(record, size.path) != null) { writePath(record, size.path, undefined); dropped.push({ path: size.path, control: size.typed }); }
+      var typed = (size.typed || []).filter(function (id, at) { return touched.has(id) && readPath(record, size.fields[at]) != null; })[0];
+      if (typed) { // The number was typed in this panel: the name goes.
+        if (readPath(record, size.path) != null) { writePath(record, size.path, undefined); dropped.push({ path: size.path, control: typed }); }
         return;
       }
       if (!Array.from(touched).some(function (id) { return setsSize(size, id); })) return;
@@ -1898,7 +1899,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     session.previewError = null;
     // T320.2: a press on a named size takes the number out, so its box is filled anew.
     (data.namedSizes || []).forEach(function (size) {
-      if (size.typed === id) { session.state.touched.delete(size.name); refreshLocks.push(size.name); }
+      if ((size.typed || []).indexOf(id) !== -1) { session.state.touched.delete(size.name); refreshLocks.push(size.name); }
       if (setsSize(size, id)) Object.keys(session.bindings).forEach(function (control) {
         if (session.bindings[control].kind !== 'scalar' || size.fields.indexOf(session.bindings[control].path) === -1) return;
         session.state.touched.delete(control);
@@ -2943,7 +2944,7 @@ function presetLooks(): Record<string, Record<string, string[]>> {
 }
 
 /** T320.2: each older named size with the looks and older fields of the exact numbers beside it, which a press on the name takes out. */
-function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[]; marked?: true; above?: true; typed?: string }[] {
+function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[]; marked?: true; above?: true; typed?: string[] }[] {
   const { mark, ...story } = STORY_TEXT_SIZE;
   return [{ ...story, fields: [mark], marked: true as const }, ...MAP_ROWS.flatMap(name => {
     const exact = MAP_ROWS.filter(row => sameSize(name, row));
@@ -2952,8 +2953,8 @@ function namedSizes(): { name: string; entry: string; path: string; role: string
     const above = exact.flatMap(row => sizeAbove(row) ?? []).map(({ role, key }) => ({ name: name.control, entry: name.entry, path: name.binding.path, role, keys: [key], fields: [], above: true as const }));
     return [...above, { name: name.control, entry: name.entry, path: name.binding.path, role: name.role,
       keys: [...new Set(exact.flatMap(row => [...(row.draws ?? row.look)]))].filter(key => !name.look.includes(key)), fields: exact.map(row => row.binding.path),
-      // A number without a look is saved by this panel itself, which then takes the name out.
-      ...(exact.every(row => !(row.draws ?? row.look).length) && { typed: exact[0]!.control }) }];
+      // A number typed in this panel (one without a look, or any on the older engine) takes the name out.
+      typed: exact.map(row => row.control) }];
   })];
 }
 
