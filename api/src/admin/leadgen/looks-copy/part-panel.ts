@@ -192,7 +192,12 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           control.open = true;
           after.querySelector("summary").after(row);
         }
-        else if (!common) place(tab, row, name, false);
+        else if (entry === "part-grid" && /\/columns-on-(phones|tablets|desktop)$/.test(control.dataset.inspControl || "")) {
+          fold(tab, "Columns").appendChild(row);
+        } else if (entry === "part-button" && name === "Corners") {
+          if (caption) caption.firstChild.textContent = "All corners";
+          fold(tab, "Corners").appendChild(row);
+        } else if (!common) place(tab, row, name, false);
       }
       if (type === "Content") {
         if (entry === "part-rating") {
@@ -319,6 +324,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     const entry = panel.dataset.inspEntry;
     const style = panel.querySelector('[data-insp-tab="Style"]');
     const animation = panel.querySelector('[data-insp-tab="Animation"]');
+    const previousRoles = data.previousRoles || new Set<string>();
     const keys = new Map<string, any>(), presets = new Map<string, any>();
     const rows = host.querySelectorAll("[data-look-key],[data-look-preset]");
     for (const row of rows) {
@@ -865,6 +871,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           extra.type = "button";
           extra.textContent = option.dataset.inspOption;
           extra.disabled = option.disabled;
+          if (label === "Left" && option.disabled && !preset.querySelector("[data-left-reason]")) {
+            const hint = doc.createElement("small");
+            hint.setAttribute("data-left-reason", "");
+            hint.className = "form-help";
+            hint.textContent = option.title || "Left is unavailable for this layout.";
+            preset.appendChild(hint);
+          }
           const refresh = () => {
             if (label === "Custom (drag the edge)") {
               extra.disabled = option.disabled;
@@ -961,7 +974,16 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       }
       if (label && !common && (key === "box.corners.all" || name === "Corners")) label.textContent = "All corners";
       if (entry === "part-card" && key === "place.align" && data.role !== "info_card" && label) label.textContent = "Element alignment";
-      if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Gap after page").appendChild(row);
+      if (key.startsWith("place.above_after.")) {
+        const spacing = fold(style, "Spacing");
+        const gaps = fold(spacing, "Gap after");
+        const more = fold(gaps, "More");
+        if (previousRoles.has(key.slice("place.above_after.".length))) gaps.insertBefore(row, more);
+        else more.appendChild(row);
+      } else if (entry === "part-button" && key.startsWith("box.corners.")) {
+        if (label && key === "box.corners.all") label.textContent = "All corners";
+        fold(style, "Corners").appendChild(row);
+      }
       else place(tab, row, key + " " + name, common);
       moved.push(row);
     }

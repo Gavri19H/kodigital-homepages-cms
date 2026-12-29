@@ -118,3 +118,5 @@ upload.post("/admin/media", async (c) => {
 });
 
 export default upload;
+
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;

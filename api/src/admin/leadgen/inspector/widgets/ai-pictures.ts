@@ -114,7 +114,7 @@ export function renderAiPictures(aiImageAvailable = false): string {
         <button type="button" class="btn btn-sm btn-secondary" data-ai-create${aiImageAvailable ? "" : " disabled"}>Create with AI</button>
       </div>
       <input type="file" id="lg-media-upload-file" accept="image/*" multiple aria-label="Upload pictures" hidden>
-      <button type="button" class="btn btn-sm btn-outline" data-library-drop>Drop pictures here</button>
+      <span class="form-help" data-library-drop>Drop pictures here</span>
       <p class="form-help">One file you add here goes straight into the setting you came from.</p>
       <ul aria-label="Upload results" aria-live="polite" data-library-uploads></ul>
       <label class="form-label" for="lg-picture-search">Search the library (same search as the CMS Media page)</label>
@@ -697,7 +697,7 @@ const pictureLibraryScript = String.raw`
       file.click();
     };
     upload.addEventListener('click', function () { slot.chooseLibraryFiles(false); });
-    drop.addEventListener('click', function () { slot.chooseLibraryFiles(false); });
+
     drop.addEventListener('dragover', function (event) { event.preventDefault(); });
     drop.addEventListener('drop', function (event) {
       event.preventDefault();
@@ -1047,7 +1047,7 @@ const pictureReviewScript = String.raw`
         current.style = null;
         current.styleError = true;
         styleStatus.setAttribute('role', 'alert');
-        styleStatus.textContent = reason(err, 'Could not load image presets.');
+        styleStatus.textContent = 'Picture styles unavailable. Try again.';
         updateCreate();
       });
     }
@@ -1692,6 +1692,9 @@ registerInspectorWidget({
       var reason = slot.querySelector('[data-ai-unavailable]');
       function show(index) {
         slot.pictureTab = index;
+        var picker = slot.closest('.lg-media-picker-panel');
+        var heading = picker && picker.querySelector('.studio-events-head .form-label');
+        if (heading) heading.textContent = tabs[index].textContent;
         Array.prototype.forEach.call(tabs, function (tab, i) {
           var active = i === index;
           tab.setAttribute('aria-selected', String(active));

@@ -1002,6 +1002,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // The header caps its logo's height (default-funnel styles.ts): a typed height lifts the cap, as for answer pictures.
     if (el.sel === ".lg-frame-header img.lg-logo-img" && c.has("size.height") && c.get("size.height") !== "auto") decls = [...decls, ["max-height", "none"]];
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
+    if (def.id === "picture" && el.inner && c.has("size.aspect_ratio") && !c.has("size.height")) {
+      decls = [...decls, ["height", "auto"], ["object-fit", "cover"]];
+    }
     if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
     if (def.id === "list_icon" && el.sel.endsWith("> svg")) decls = tickDrawing(decls);
     // Keep a fixed width against shrink. A share of a flex row also has to release its

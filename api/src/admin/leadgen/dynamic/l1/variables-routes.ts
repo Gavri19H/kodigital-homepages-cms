@@ -190,9 +190,8 @@ async function checkRemovals(
   for (const ref of remaining.keys()) {
     if (!removedInTab.has(ref)) removed.delete(ref);
   }
-  for (const ref of Object.keys(previous.samples)) {
-    if (!Object.hasOwn(next.samples, ref) && !removed.has(ref)) removed.set(ref, remaining.get(ref) ?? ref);
-  }
+  // Clearing a sample restores the default. Only definitions can be deleted.
+  const omitted = Object.keys(previous.samples).filter(ref => !Object.hasOwn(next.samples, ref));
   const uses = new Map<string, Set<string>>();
   const aliases = new Map<string, Set<string>>();
   function linkNames(a: string, b: string) {
@@ -219,16 +218,16 @@ async function checkRemovals(
       for (const answer of ruleAnswers.get(field) ?? []) note(answer, place);
     }
   }
-  if (removed.size || Object.keys(next.samples).some(ref => ref.startsWith("answer:"))) {
+  if (omitted.length || removed.size || Object.keys(next.samples).some(ref => ref.startsWith("answer:"))) {
     const { quoteSections, questionSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
-    const sections = await quoteSections(db, id, removed.size > 0);
+    const sections = await quoteSections(db, id, removed.size > 0 || omitted.length > 0);
     const questions = questionSamples(sections, previous.samples, new Date().toISOString().slice(0, 10));
     for (const ref of questions.hiddenRefs) {
       if (Object.hasOwn(next.samples, ref)) {
         return { issues: [{ path: "samples", code: "hidden_answer", message: "Hidden answers cannot have saved samples." }], withheldSamples };
       }
       // GET omitted this stored sample. Its absence from the draft isn't a removal.
-      if (removed.delete(ref)) withheldSamples.add(ref);
+      if (omitted.includes(ref)) withheldSamples.add(ref);
     }
     if (removed.size) {
       ruleAnswers = questions.answerRefsByField;

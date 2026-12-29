@@ -140,7 +140,7 @@ const LABELS: Readonly<Record<string, string>> = {
   "text.letter_spacing": "Letter spacing", "text.line_height": "Line height", "text.case": "Letter case",
   "text.italic": "Italic", "text.decoration": "Underline or strike-through", "text.align": "Text alignment",
   "text.smoothing": "Text smoothing", "text.balance": "Even out the lines",
-  "size.width": "Width", "size.height": "Height", "size.min_height": "Minimum height", "size.max_width": "Maximum width",
+  "size.aspect_ratio": "Aspect ratio", "size.width": "Width", "size.height": "Height", "size.min_height": "Minimum height", "size.max_width": "Maximum width",
   "size.row_height": "Compact row height", "size.row_width": "Row width",
   "place.above": "Space above", "place.below": "Space below", "place.left": "Space on the left", "place.right": "Space on the right",
   "place.align": "Alignment", "place.gap": "Space between items", "place.layout": "Layout", "place.columns": "Columns",
@@ -416,6 +416,8 @@ export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {
   if (typeof spec !== "object") return spec;
   if (spec.only_role && spec.only_role !== role) return null;
   if (spec.not_on?.includes(role) || (spec.roles && !spec.roles.includes(role))) return null;
+  // only_on also lists state names, which resolve() checks before role selection.
+  if (spec.only_on?.some(name => LOOK_ROLES.includes(name)) && !spec.only_on.includes(role)) return null;
   if (spec.enum_per_role === undefined) return spec;
   const values = Object.hasOwn(spec.enum_per_role, role) ? spec.enum_per_role[role] : undefined;
   return values === undefined ? null : { enum: values };

@@ -71,7 +71,7 @@ const newOfferCheck = String.raw`
 // Unicode escapes so the complete Studio script stays ASCII.
 function offerEditorScript(searchIds: boolean, newOffer = false): string {
   const idMenuHost = searchIds ? "row.querySelector('details.builder-more')" : "row";
-  const pickerScript = varPickerScript(searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  const pickerScript = varPickerScript(searchIds, true, searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
   return pickerScript + String.raw`
 (function () {
   var form = document.getElementById('l8-offer');
@@ -474,6 +474,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       var spans = JSON.parse(event.target.getAttribute('data-dyn-spans'));
       var selected = spans[Object.keys(spans)[0]];
       event.target.value = selected ? selected.var : '';
+      if (event.target.hidden && event.target.lgDynVarPreview && !selected) event.target.lgDynVarPreview.row.replaceChildren();
     }
     var name = event.target.getAttribute('name');
     invalidateIdEdit(event.target, name);

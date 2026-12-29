@@ -148,7 +148,7 @@ export function varPickerScript(searchIds = false, v2 = true, shortNames = false
     var classicStudio = typeof window !== 'undefined' && window.__LG_STUDIO_DYN__ && !panel;
     dialog.innerHTML = '<h2>Insert a variable</h2>' +
       '<input class="form-input" type="search" aria-label="Search values" placeholder="Search values">' +
-      '<p data-dyn-var-note hidden>Open this section from a funnel to pick its answers</p>' +
+      '<p data-dyn-var-note hidden>${shortNames ? 'Open from a funnel to pick answers.' : 'Open this section from a funnel to pick its answers'}</p>' +
       '<p role="status"></p><div data-dyn-var-list></div>' +
       (classicStudio ? '' : '<div data-dyn-var-dialog-preview></div>') +
       '<button class="btn btn-secondary btn-sm" type="button" data-dyn-var-close>Close</button>';
@@ -249,7 +249,7 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
     }
 
 ${v2 ? VALUE_LOAD_FAILED : ""}    function sampleFor(field, button) {
-      if (classicStudio || field.lgDynVarSample) return field.lgDynVarSample;
+${shortNames ? "      if (!contextFor(button).sectionId) return;\n" : ""}      if (classicStudio || field.lgDynVarSample) return field.lgDynVarSample;
       var home = document.createElement('div');
       field.insertAdjacentElement('afterend', home);${v2 ? `
       var studioField = panel && (field.hasAttribute('data-l1-variable-field') || button.hasAttribute('data-l1-value-button'));
@@ -337,7 +337,16 @@ ${v2 ? `          if (studioField) {
       if (labels) preview.labels = labels;
       var spans = readSpans(field);
       preview.row.textContent = '';
-      eachSpanKey(field.value, function (key) {
+      if (isPickOnly(field) && field.closest('[data-builder]') && /^l8-/.test(field.id)) {
+        field.hidden = true;
+        preview.row.className = 'form-input';
+        preview.row.style.cssText = 'display:flex;align-items:center;gap:6px;height:auto;min-height:32px';
+        var picked = document.createElement('span');
+        picked.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere';
+        picked.textContent = field.value ? (preview.labels && preview.labels[field.value] || 'Selected value') : '';
+        preview.row.appendChild(picked);
+      }
+      if (!field.hidden) eachSpanKey(field.value, function (key) {
         var ref = spans && spans[key];
         var label = ref && preview.labels && preview.labels[ref.var];
 ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11-plan]')) label = 'Unavailable variable';
@@ -393,7 +402,7 @@ ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11
             var names = funnelLabels[item.id] || (funnelLabels[item.id] = []);
             if (names.indexOf(item.label) < 0) names.push(item.label);
             labels[item.id] = names.join(' / ');
-          } else labels[item.id] = ${shortNames ? "inPlan ? nameOf(item) : item.label" : "item.label"};
+          } else labels[item.id] = ${shortNames ? "nameOf(item)" : "item.label"};
         });
       });
       renderChips(field, labels);
@@ -440,6 +449,7 @@ ${v2 ? `        if (field.lgDynVarSample && field.lgDynVarSample.home.hidden) { 
       field.setAttribute('data-dyn-spans', JSON.stringify(spans));
       closePicker();
       notifyEdit(field);
+      if (pickOnly && field.hidden) renderChips(field);
       if (field.lgDynVarSample) field.lgDynVarSample.refresh(key);
     }
 
@@ -494,7 +504,7 @@ ${shortNames ? SAVE_FETCH + "\n" : ""}    function loadGroups(url) {
         if (sample) sample.refresh();
       }
       if (isPickOnly(field)) renderChips(field);
-      if (!saved) return;
+      if (!saved && !(isPickOnly(field) && field.value && field.hidden)) return;
       var context = contextFor(button);
       if (!initialLoads[context.url]) initialLoads[context.url] = loadGroups(context.url);
       initialLoads[context.url].then(function (groups) {
@@ -520,7 +530,7 @@ ${shortNames ? SAVE_FETCH + "\n" : ""}    function loadGroups(url) {
       active = state;
       search.value = '';
       list.textContent = '';
-      note.hidden = !!(context.quoteId || context.sectionId);
+      note.hidden = ${shortNames ? '!context.newSection' : '!!(context.quoteId || context.sectionId)'};
       ${shortNames ? "say('Loading\\u2026')" : "status.textContent = 'Loading variables\\u2026'"};
       button.setAttribute('aria-expanded', 'true');
       dialog.showModal();
@@ -555,7 +565,7 @@ ${shortNames ? "        state.loaded = true;\n" : ""}        updatePreview(field
           var button = Array.prototype.find.call(document.querySelectorAll('[data-dyn-var-target]'), function (item) {
             return !item.hidden && item.getAttribute('data-dyn-var-target') === field.id;
           });
-          if (button) sampleFor(field, button).refresh();
+          if (button) sampleFor(field, button)?.refresh();
         });
       }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-dyn-spans'] });
     }

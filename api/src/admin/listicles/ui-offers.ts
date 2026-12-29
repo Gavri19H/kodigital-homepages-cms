@@ -307,7 +307,7 @@ export function renderOfferModal(): string {
         </div>
         <div class="form-group">
           <label for="offer-payout-value" class="form-label">Payout value *</label>
-          <input id="offer-payout-value" name="payout_value" type="number" step="0.01" min="0" class="form-input" />
+          <input id="offer-payout-value" name="payout_value" ${PRICE_BOX_ATTRS} class="form-input" />
           ${fieldError("payout_value")}
         </div>
       </div>
@@ -373,8 +373,10 @@ export function renderOfferModal(): string {
 // window._lstOfferModalOnSaved is set (the §13 picker sets it), a successful
 // CREATE calls that hook with the created offer instead of reloading.
 
+import { PRICE_BOX, PRICE_BOX_ATTRS } from "../leadgen/box-limits";
 export const OFFER_MODAL_SCRIPT = `
 (function () {
+  ${PRICE_BOX}
   var modal = document.getElementById('offer-modal');
   var form = document.getElementById('offer-form');
   if (!modal || !form) { return; }
@@ -718,7 +720,9 @@ export const OFFER_MODAL_SCRIPT = `
     };
     if (body.payout_method === 'in_site') {
       body.payout_currency = String(fd.get('payout_currency') || '') || null;
-      var pv = parseFloat(String(fd.get('payout_value') || ''));
+      var payout = document.getElementById('offer-payout-value');
+      readPrice(payout);
+      var pv = payout.validity.valid && payout.value ? Number(payout.value) : NaN;
       body.payout_value = isNaN(pv) ? null : pv;
     }
     if (capEnabled === 1) {

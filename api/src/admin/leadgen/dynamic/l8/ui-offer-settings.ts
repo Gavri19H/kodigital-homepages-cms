@@ -112,7 +112,7 @@ function rateRow(ui: OfferControls, comma: boolean, row?: OfferSettings["currenc
     ${ui.input("Country", "country", row?.country, 'type="text" maxlength="2"')}
     ${ui.input("Currency", "currency", row?.currency, 'type="text" maxlength="3"')}
     ${ui.input("Rate", "rate", row?.rate, comma ? `${NUMBER_BOX_ATTRS} ${PRICE_ABOVE_ZERO}` : 'type="number" step="any" min="0"')}
-    ${ui.input("Decimals", "decimals", row?.decimals, `type="number" step="1" min="0" max="4" placeholder="${ownDecimals(row?.currency)}"${own ? " disabled" : ""}`)}
+    ${ui.input("Decimals", "decimals", row?.decimals, `${comma ? 'type="text" inputmode="numeric" pattern="[0-4]" title="Enter a whole number from 0 to 4."' : 'type="number" step="1"'} min="0" max="4" placeholder="${ownDecimals(row?.currency)}"${own ? " disabled" : ""}`)}
     ${ui.button("Remove rate", "remove-rate")}
     <p class="form-help" style="grid-column:1/-1" data-l8-own-currency${own ? "" : " hidden"}>This is the currency you charge in, so the price always shows its real cents.</p>
   </div>`;

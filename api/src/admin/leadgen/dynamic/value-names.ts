@@ -35,6 +35,9 @@ export const VALUE_NAMES: Readonly<Record<string, string>> = {
 // Shared by the short picker and the inline plan before the picker opens.
 export const VALUE_NAME_SCRIPT = `    var shortNames = ${JSON.stringify(VALUE_NAMES)};
     function nameOf(item) {
+      if (item.id.indexOf('ready:unitlabel_') === 0) return item.label.replace(/ · unit chosen$/, ' unit');
+      if (item.id.indexOf('ready:price_in_') === 0) return item.label.replace(/^Price in (.*) for the chosen plan$/, 'Price: $1');
+      if (item.id.indexOf('ready:click_') === 0 && !shortNames[item.id]) return item.label.replace(/^Click id: /, 'Click ID: ');
       if (item.id.indexOf('ready:m_') !== 0) return shortNames[item.id] || item.label;
       var key = item.id.slice('ready:m_'.length);
       if (key === 'total_time_ms') return 'Event total time';

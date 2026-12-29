@@ -37,7 +37,7 @@
 import type { Context } from "hono";
 import type { Env } from "../env";
 import { onPublicChange } from "../edge/public-change";
-import { buildStorageKey } from "../media/upload";
+import { buildStorageKey, MAX_UPLOAD_BYTES } from "../media/upload";
 import { parseImageSize } from "../media/image-size";
 import { sanitizeSvgUpload } from "../lib/svg-sanitizer";
 import { cacheExecutionCtx } from "../public/html-pipeline";
@@ -63,7 +63,7 @@ const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "video/webm",
   ...FONT_UPLOAD_FORMATS.keys(),
 ]);
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 // Static column list shared by INSERT...RETURNING and the :id re-reads.

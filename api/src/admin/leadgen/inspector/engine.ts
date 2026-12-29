@@ -1313,7 +1313,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     return true;
   }
   // Beside a setting that this part itself stores: the dot and Reset, as beside the look's settings.
-  var storedMarkEntries = ['part-card', 'part-group', 'part-columns', 'part-grid'];
+
   // What stands only with another setting goes with it: a gap without One by one is refused at save.
   // The text colour of a card needs its Solid strength in the same way.
   var standsWith = { 'props.dyn.limit.reveal': ['props.dyn.limit.gap_s'],
@@ -1331,7 +1331,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (binding && covering !== id) {
       return covering === place[0] + '/style/card-colour' && cardColourRows[place[2]] ? [cardColourRows[place[2]]] : [];
     }
-    if (!binding || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||
+    if (!binding || !place[0].startsWith('part-') || !panel.closest('[data-builder-studio]') || ['style', 'animation'].indexOf(place[1]) === -1 ||
         (binding.owner || 'part') !== 'part') return [];
     // These share the limit group with other rows; only the reveal is theirs.
     if (['tiles-appear', 'columns-appear', 'parts-inside-appear'].indexOf(place[2]) !== -1) return ['props.dyn.limit.reveal'];
@@ -1710,6 +1710,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     activeRow = row;
     primaryOwner = name;
     panel = next;
+    var headlineId = 'part-headline/content/headline';
+    if (name === 'part' && record && record.type === 'QuestionHeadline' && next && next.closest('[data-builder-studio]')) {
+      var ownText = record.bind !== 'section_headline';
+      data.bindings[headlineId] = Object.assign({}, data.bindings[headlineId], ownText
+        ? { owner: 'part', path: 'props.text', key: 'existing:props.text' }
+        : { owner: 'section', path: 'headline_text', key: 'existing:headline_text' });
+    }
     if (views.length && panel) {
       if (!backButton) {
         backButton = document.createElement('button');
@@ -1752,6 +1759,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (!fieldOwner) return;
         if (!own(sessions, fieldOwner)) sessions[fieldOwner] = providerSession(fieldOwner);
         var session = sessions[fieldOwner];
+        if (id === 'part-picture-answers/style/label-style' && panel.closest('[data-builder-studio]')) {
+          fields[id].hidden = !session || !session.owner.record;
+        }
         if (sameTable && fields[id].querySelector('[data-inspector-choices]')) {
           if (session) bindField(id, session);
           var slot = fields[id].querySelector('[data-insp-widget-slot]');
@@ -2433,7 +2443,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     saveQueue = run.catch(function () {});
     return run;
   }
-  function canSave() { return changes().length > 0; }
+  function incompleteNumber() {
+    return Array.prototype.find.call(document.querySelectorAll('[data-insp-entry] input[type=number]:enabled'), unfinished);
+  }
+  function canSave() { return !!incompleteNumber() || changes().length > 0; }
+  window.addEventListener('beforeunload', function (event) {
+    if (incompleteNumber()) { event.preventDefault(); event.returnValue = ''; }
+  });
   // A successful PATCH can stay on this page with validation findings. Advance
   // only the submitted parts. Inputs changed during the request are still drafts.
   // The accepted tree includes edits made during Save. Follow a replaced tree without
