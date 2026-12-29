@@ -1,10 +1,13 @@
 // T320, the reviews' list (items 3 to 7): an old number outside the limits, a size for the computer only, an own inner space,
-// Car's two height boxes and the older engine. RUN (from api): npx vitest run test/dyn-t320-4-list.test.ts
+// Car's two height boxes and the older engine. RUN (from api), one group at a time, each under 240 s:
+// npx vitest run test/dyn-t320-4-list.test.ts -t group.A   (A: item 3; B: item 4; C: items 5, 7, 9; D: items 6, 8, 10)
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { openEditor, panel, style } from "./helpers/dyn-t308-page";
+import { openEditor, panel, phone, style, visit } from "./helpers/dyn-t308-page";
 import { onCanvas as drawnCanvas, onPage as drawnPage, press, px, row as rowOf } from "./helpers/dyn-t320-picks";
 import { both, isNumber, js, leaves, N, near, onCanvas, oneOwner, open, owners, pairOf, part, pick, read, row, saveSection, screen, start, turn, type, visitors, WIDTHS, type Ed, type Mine, type Pair, type World } from "./helpers/dyn-t320-2-size";
 import type { Obj } from "./helpers/t41-stage";
+import { VEHICLE_LIVE_KEY, vehicleMakesKey } from "../src/leadgen/vehicles/format";
+import { resetVehicleStoreMemo } from "../src/leadgen/vehicles/store";
 
 const T = 200_000;
 /** Written past the server, which refuses these numbers today: an operator stored them before the limits. */
@@ -17,8 +20,12 @@ const host = (entry: string): Pair => ({ ...pairOf("Email box height"), name: en
 async function at(w: World, one: Mine, width: number) { const p = await openEditor(w.s, one, width); await style(p, one.q); return p; }
 
 describe("T320 list", () => {
-  let w: World; beforeAll(async () => { w = await start(["part-number", "part-button", "part-choice", "part-email", "part-car", "part-slider", "part-foldout"]); }, 90_000); afterAll(async () => { await w?.close(); }, 15_000);
-  const one = (id: string, body: Parameters<typeof row>[1], widths: readonly number[] = WIDTHS) => it.concurrent(id, () => turn(() => row(id, body, widths)), T);
+  let w: World; beforeAll(async () => { w = await start(["part-number", "part-button", "part-choice", "part-email", "part-car", "part-slider", "part-foldout"]);
+    // The list of cars, as the car service stores it: the stage's own MEDIA.get answers nothing, and without a list a Car draws a text box in place of its makes.
+    const cars = "2026-01-01", files: Obj = { [VEHICLE_LIVE_KEY]: { snapshot: cars }, [vehicleMakesKey(cars)]: { snapshot: cars, makes: [{ make_id: 1, name: "Make A", slug: "make-a" }, { make_id: 2, name: "Make B", slug: "make-b" }] } };
+    (w.s.env.MEDIA as any).get = async (key: string) => files[key] ? { text: async () => N(files[key]), httpEtag: '"1"' } : null; resetVehicleStoreMemo(); }, 90_000); afterAll(async () => { await w?.close(); }, 15_000);
+  const group = (id: string) => ({ 3: "A", 4: "B", 5: "C", 7: "C", 9: "C" } as Record<string, string>)[/^T320 list (\d+)/.exec(id)![1]!] ?? "D";
+  const one = (id: string, body: Parameters<typeof row>[1], widths: readonly number[] = WIDTHS) => it.concurrent(`${id} (group ${group(id)})`, () => turn(() => row(id, body, widths)), T);
 
   /* ---------- 3 ---------- */
   const LABEL: Pair = { ...pairOf("Title size"), name: "Button label size", entry: "part-button", named: ["/size"], exact: "/label-size" };
@@ -69,26 +76,31 @@ describe("T320 list", () => {
   // A moved Car has no ‘Exact card height’: ‘Different here’ says whose ‘Element height’ is seen, and the answer cards' own is the pair of ‘Large’.
   const parts = (p: Ed, want = "") => js<string[]>(p, `(()=>{const s=[...document.querySelectorAll('${panel} select')].find(e=>e.checkVisibility()&&/Different here/.test(e.parentElement.parentElement.textContent));if(!s)return [];
     if(${N(want)}){s.selectedIndex=[...s.options].findIndex(o=>o.text===${N(want)});s.dispatchEvent(new Event("change",{bubbles:true}))}return [s.selectedOptions[0]?.text??"",...[...s.options].map(o=>o.text)]})()`);
+  // The piece's Car is a drop-down list, which draws no answer card (the 55 px measured there was the list's own box): two named makes as buttons draw them.
+  const asCards = (c: Obj) => { c.type = "ButtonAnswerGroup"; c.props.vehicle_featured_makes = [1, 2]; delete c.props.dyn?.field_appearance; delete c.design_overrides?.columns; };
+  const cardsIn = (m: Mine, doc: string) => `[...${doc}.querySelectorAll('[data-question-id="${m.q}"] [data-lg-choice],[data-lg-dyn-id="${m.q}"] [data-lg-choice]')].filter(e=>e.checkVisibility()).map(e=>Math.round(e.getBoundingClientRect().height*2)/2)`;
+  const cardsOnPage = async (m: Mine, v: number) => { const p = await w.s.open(v, 844); try { await visit(p, m, v); await p.waitForTimeout(1500); return await js<number[]>(p, cardsIn(m, "document")); } finally { await p.context().close(); } };
   one("T320 list 6 Car: ‘Large’, then 150 in the answer cards' own ‘Element height’ (the box seen first is another setting), at 390 and 1280", async (red, note) => {
-    const key = { id: "part-car/style/answer-height", look: ["size.min_height"] }, x: Pair = { ...host("part-car"), exact: "/exact-card-height" }, m = await screen(w, x, "clean"), p = await open(w, m); try {
+    const key = { id: "part-car/style/answer-height", look: ["size.min_height"] }, x: Pair = { ...host("part-car"), exact: "/exact-card-height" }, m = await screen(w, x, "clean"); older(w, m, asCards); const p = await open(w, m); try {
       const [first, ...all] = await parts(p), cards = all.find(o => o === "Answer card"); note(`‘Different here’ stands at ‘${first}’ of ${N(all)}`); if (!cards) return red("no answer cards under ‘Different here’");
       await rowOf(p, m, key); await press(p, key, "Large"); const large = (await rowOf(p, m, key)).picked; if (large !== "Large") red(`Large pressed, the panel shows ‘${large}’`);
       const go = async () => { await style(p, m.q); await parts(p, cards); await p.waitForTimeout(400); }; await go(); note(`height rows at ‘${cards}’: ${N((await boxes(p)).map(s => s.slice(0, 45)))}`); await type(p, x, 150);
       const now = async () => { await go(); const box = (await read(p, x)).number; return { box, picked: (await rowOf(p, m, key)).picked }; }, a = await now(); await saveSection(p, m); const b = await now(), c = await part(w, m);
       const o = Object.entries(leaves(c)).filter(([k, v]) => /size\.(min_)?height|(card|min|box)_height/.test(k) && v != null && !/^0(px)?$/.test(String(v))).map(([k, v]) => k + "=" + v);
-      const d = [...await both(v => drawnCanvas(p, m, v)), ...await Promise.all(WIDTHS.map(v => drawnPage(w, m, v)))].map(y => (y.box ?? []).join("/"));
+      const d = [...await both(async v => { await drawnCanvas(p, m, v); return js<number[]>(p, cardsIn(m, `document.querySelector("${phone}").contentDocument`)); }), ...await Promise.all(WIDTHS.map(v => cardsOnPage(m, v)))];
       note(`before Save ${N(a)}, after a reload ${N(b)}, stored ${o.join(" + ")}, drawn at canvas 390, 1280, visitor 390, 1280: ${N(d)}`);
       for (const [when, r] of [["before Save", a], ["after a reload", b]] as const) { if (/Large|Medium|Small/.test(r.picked)) red(`${when}: ${r.picked} still picked`); if (r.box !== "150") red(`${when}: the box shows ‘${r.box}’`); }
-      if (o.length !== 1) red(`stored ${o.length} values: ${o.join(" + ")}`); if (!d.every(y => y.split("/").includes("150px"))) red(`not drawn 150 everywhere: ${N(d)}`);
+      if (o.length !== 1) red(`stored ${o.length} values: ${o.join(" + ")}`); if (!d.every(y => y.length && y.every(h => Math.abs(h - 150) <= 1))) red(`the answer cards are not drawn 150 everywhere: ${N(d)}`);
     } finally { await p.context().close(); }
   });
 
   /* ---------- 7 ---------- */
-  for (const name of ["Email box height", "Choice card height"]) one(`T320 list 7 older engine, ${name}: a name, then a number before Save, at 390 and 1280`, async (red, note) => {
+  // Email has no named heights on the older engine.
+  for (const name of ["Choice answer text size", "Choice card height"]) one(`T320 list 7 older engine, ${name}: a name, then a number before Save, at 390 and 1280`, async (red, note) => {
     const x = pairOf(name), n = x.px[0], m = await screen(w, x, "clean", true);
     if ((await w.s.send("GET", `/funnels/${m.funnel}/engine`)).dyn_engine) return red("the funnel is not on the older engine");
     const p = await open(w, m); try {
-      await pick(p, x, "Large"); note(`Large: ${N(await read(p, x))}`); await type(p, x, n); const a = await read(p, x); await saveSection(p, m);
+      note(`opened: ${N(await read(p, x))}`); await pick(p, x, "Large"); note(`Large: ${N(await read(p, x))}`); await type(p, x, n); const a = await read(p, x); await saveSection(p, m);
       const r = await read(p, x), c = await part(w, m), cv = await both(v => onCanvas(p, m, x, v)), v = await visitors(w, m, x);
       note(`before Save ${N([a.picked, a.number])}, after a reload ${N([r.picked, r.number])}, stored ${owners(c, x).join(" + ") || "none"}, canvas ${N(cv)}, visitor ${N(v)}`);
       for (const [when, why] of [["before Save", isNumber(a, n)], ["after a reload", isNumber(r, n)], ["stored", oneOwner(c, x)]]) if (why) red(`${when}: ${why}`);
