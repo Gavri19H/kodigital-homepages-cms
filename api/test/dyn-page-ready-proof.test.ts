@@ -159,6 +159,18 @@ it("ignores endless animation, long timers, intervals and a held route after a w
   expect(Date.now() - start).toBeGreaterThanOrEqual(HELD);
 });
 
+it("ignores an animation that begins much later, waits for one that begins soon", async () => {
+  await page.goto(url);
+  let start = Date.now();
+  await page.evaluate(`void document.body.animate({opacity:[.5,1]}, {duration:300, delay:60000, fill:"both"})`);
+  expect(await ready(page)).toBe(true);
+  expect(Date.now() - start).toBeLessThan(4000);
+  start = Date.now();
+  await page.evaluate(`void document.body.animate({opacity:[.5,1]}, {duration:400, delay:800, fill:"both"})`);
+  expect(await ready(page)).toBe(true);
+  expect(Date.now() - start).toBeGreaterThanOrEqual(1100);
+}, 15_000);
+
 it("sees a change in a popup opened on an address", async () => {
   await page.goto(url);
   const opened = page.waitForEvent("popup");

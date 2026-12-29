@@ -86,9 +86,13 @@ export function installReady(wider: number) {
       timers.delete(id);
       changes++;
     }
-    if (timers.size || doc.getAnimations().some((a: any) =>
-      (a.pending || a.playState === "running") && Number.isFinite(a.effect?.getComputedTiming().endTime)
-    ) || doc.fonts.status !== "loaded") return -1;
+    // Like a timer, an animation that only begins in more than a second is no work under way (lg-dyn-failsafe shows a page
+    // whose script never came: counted as motion it kept every canvas "moving" for its whole delay).
+    if (timers.size || doc.getAnimations().some((a: any) => {
+      if (!a.pending && a.playState !== "running") return false;
+      const time = a.effect?.getComputedTiming();
+      return Number.isFinite(time?.endTime) && time.delay - (Number(a.currentTime) || 0) <= 1000;
+    }) || doc.fonts.status !== "loaded") return -1;
     return changes;
   }
 

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LookCssContext } from "../src/public/leadgen/look/css";
 import { sectionControl } from "./dyn-section-control";
 import { editSection } from "./helpers/t39-stage";
+import { ready } from "./helpers/page-ready";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { EDITOR, THEME, WIDTHS, canvas, editor, eyes, flip, funnelRow, go, go_on, openPart, openStage, play, preview, run, save, saveSettings, settings, stored, tab, tapNext, text, title, visitor, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
 
@@ -112,6 +113,8 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
       for (const [state, on] of [["untouched", null], ["on", true], ["off", false]] as const) {
         if (on !== null) { await settings(ed, f.id, f.funnel, "part-defaults", "Motion"); if (on) { await flip(ed, REDUCE, false); await flip(ed, REDUCE, true); } else await flip(ed, REDUCE, false); await saveSettings(ed); }
         const word = on === false ? "always moves" : "respects"; c.note(`${state}: stored ${JSON.stringify(funnelRow(s, f.funnel).theme.dyn ?? null)}`);
+        // The editor still draws after its own Save; those drawings are not this page's (all of them go through one spy).
+        c.ok(`${state}: the editor has come to rest`, await ready(ed));
         given.length = 0; const p = await s.open(width, 844); await p.goto(`https://one.test/lg/${slug}`); await p.waitForTimeout(500); c.is(`${state}, page`, told(), [`page ${word}`]); await p.context().close();
         ed.sent.length = 0; await openPart(ed, two, f.id, "h2"); // The canvas' own request: a preview of another place can be sent after it.
         for (const drawn of ed.sent.filter(x => /preview$/.test(x.path)).reverse()) { given.length = 0; await s.ask(drawn.path, { method: "POST", headers: { "content-type": "application/json" }, body: drawn.body }); if (told().some(x => x.startsWith("canvas"))) break; }
