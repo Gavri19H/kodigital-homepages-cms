@@ -68,7 +68,19 @@ afterAll(() => {
   if (counts.__lgNeverAtRest) console.info(`never at rest: ${counts.__lgNeverAtRest}`);
 });
 
+// Throwaway: what happens in the moment a page is left. The page's own answer, and whether the browser put the question.
+const LG_LEAVE = `(() => { if (window !== top) return; const add = window.addEventListener.bind(window); let n = 0, first = true;
+  const say = w => console.log("LEAVE " + w + " at " + Math.round(performance.now()) + " " + location.href.slice(0, 90));
+  window.addEventListener = (type, f, o) => { if (type !== "beforeunload" || typeof f !== "function") return add(type, f, o); const k = ++n; say("guard " + k + " set"); return add(type, function (e) { const was = e.defaultPrevented; f.call(this, e); const b = document.querySelector("[data-l12-save]"); say("guard " + k + " ran, asks " + was + ">" + e.defaultPrevented + " press " + navigator.userActivation.hasBeenActive + " save " + (b ? b.disabled + "/" + b.ariaBusy + "/" + (typeof b.unsaved === "function" ? b.unsaved() : "none") : "gone")); }, o); };
+  add("pagehide", e => say("page hidden, kept " + e.persisted)); add("beforeunload", () => say("leaving, guards " + n)); })()`;
+function watchLeave(context: BrowserContext) {
+  context.on("page", page => {
+    page.on("console", m => { if (m.text().startsWith("LEAVE")) console.log(Date.now() % 1e7, m.text()); });
+    void context.newCDPSession(page).then(async c => { c.on("Page.javascriptDialogOpening", e => console.log(Date.now() % 1e7, "LEAVE browser asks " + e.type)); c.on("Page.javascriptDialogClosed", e => console.log(Date.now() % 1e7, "LEAVE answered, leave " + e.result)); await c.send("Page.enable"); }).catch(() => {});
+  });
+}
 async function prepare(context: BrowserContext) {
+  watchLeave(context); await context.addInitScript(LG_LEAVE);
   limits?.(context);
   const wider = simulate ? Number(process.env.LG_WIDER ?? 6) : 0;
   await context.addInitScript(installReady, wider);

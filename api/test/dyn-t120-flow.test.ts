@@ -951,11 +951,11 @@ async function checkpoint(p: Page) {
   await originalCondition(p);
 }
 async function stay(p: Tab) {
-  p.removeAllListeners("dialog");
+  p.removeAllListeners("dialog"); console.log(Date.now() % 1e7, "LEAVE test takes the listener");
   const dialogs: string[] = [];
   p.on("dialog", async d => { dialogs.push(d.type() + " " + d.message()); await d.dismiss(); });
-  const url = p.url();
-  await p.goBack({ waitUntil: "commit" }).catch(e => { if (!dialogs.length) throw e; });
+  const url = p.url(); console.log(Date.now() % 1e7, "LEAVE test presses Back");
+  await p.goBack({ waitUntil: "commit" }).catch(e => { console.log(Date.now() % 1e7, "LEAVE Back refused " + String(e).slice(0, 80)); if (!dialogs.length) throw e; }); console.log(Date.now() % 1e7, "LEAVE Back over, asked " + dialogs.length);
   check(dialogs.some(d => /^beforeunload|^confirm.*(unsaved|leave|discard|changes)/i.test(d)), "asked before leaving", dialogs);
   same("stayed", p.url(), url);
 }
