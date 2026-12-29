@@ -44,7 +44,9 @@ export const role: RoleDef = {
     { part: "part-picture-answers", selector: FIELD },
   ],
   states: {
-    open: "&:is(select):open",
+    open: '&:is(select):open, &[aria-expanded="true"], &:has([aria-expanded="true"])',
+    focus: "&:focus-within",
+    valid: '&:user-valid, &[aria-invalid="false"]',
     wrong: '&[aria-invalid="true"]',
   },
 };

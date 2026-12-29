@@ -27,6 +27,9 @@ export const role: RoleDef = {
     { part: "part-get-app", selector: GET_APP_BUTTON, list: GET_APP_LIST },
   ],
   states: {
+    busy: '&[aria-busy="true"]',
+    done: '&[data-state="done"], &[data-lg-done]',
+    focus: "&:focus-visible",
     hover: "&:hover",
     pressed: "&:active",
     off: '&:disabled, &[aria-disabled="true"]',

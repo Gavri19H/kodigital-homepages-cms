@@ -49,8 +49,8 @@ sectionSetting("style/eye-to-show-the-password", "show_password", "Eye to show t
 sectionSetting("animation/how-it-appears", "enter", "How it appears", "fade_up",
   [["Funnel default", "theme"], ["None", "none"], ["Fade up", "fade_up"], ["Slide in", "slide"], ["Pop", "pop"]]);
 sectionSetting("animation/starts", "start", "Starts", "show",
-  [["With the section timing", "show"], ["When the part above finishes", "after_prev"], ["When scrolled into view", "scroll"]]);
-sectionSetting("animation/extra-wait-before-it-starts", "delay_s", "Extra wait before it starts", 0);
+  [["With screen", "show"], ["After previous", "after_prev"], ["At time", "delay"], ["On scroll", "scroll"]]);
+sectionSetting("animation/extra-wait-before-it-starts", "delay_s", "Wait", 0);
 sectionSetting("animation/keeps-drawing-attention", "loop", "Keeps drawing attention", "none",
   [["No", "none"], ["Pulse", "pulse"], ["Shine", "shine"], ["Float", "float"]]);
 const placement = "style/more-placement/";

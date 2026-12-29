@@ -11,6 +11,7 @@ export function write(c: LookCssContext, phase: string): LookCssDecl[] {
     add("start");
     add("stagger_ms", "ms");
   } else if (phase === "out") {
+    add("stagger_ms", "ms");
     add("start");
   } else if (phase === "loop") {
     add("effect");

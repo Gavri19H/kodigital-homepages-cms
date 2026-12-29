@@ -6,7 +6,7 @@ export interface AccountSettings {
   field_look?: "theme" | "filled" | "outline";
   labels?: "above" | "inside";
   enter?: "theme" | "none" | "fade_up" | "slide" | "pop";
-  start?: "show" | "after_prev" | "scroll";
+  start?: "show" | "after_prev" | "delay" | "scroll";
   delay_s?: number;
   loop?: "none" | "pulse" | "shine" | "float";
   nudge?: { x: number; y: number };
@@ -26,7 +26,7 @@ export type AccountLook = Pick<AccountSettings, typeof LOOK_KEYS[number]>;
 export function validateAccountSettings(value: unknown): SettingIssue[] {
   const options = {
     field_look: ["theme", "filled", "outline"], labels: ["above", "inside"],
-    enter: ["theme", "none", "fade_up", "slide", "pop"], start: ["show", "after_prev", "scroll"],
+    enter: ["theme", "none", "fade_up", "slide", "pop"], start: ["show", "after_prev", "delay", "scroll"],
     loop: ["none", "pulse", "shine", "float"], space_above_below: ["none", "xs", "s", "m", "l", "xl"],
     width_in_row: ["s", "m", "l", "full", "small", "medium", "large"], pull_up: ["sm", "md", "lg"],
   } as const;

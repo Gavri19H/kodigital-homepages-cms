@@ -165,8 +165,17 @@ export function drawAccount(root: ParentNode, parts: NonNullable<ReturnType<type
       observer.observe(first);
       undo.push(() => observer.disconnect());
     } else if (settings.start === "after_prev") {
-      const preceding = first.previousElementSibling?.getAnimations({ subtree: true }) ?? [];
-      void Promise.all(preceding.filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => undefined))).then(play);
+      const previous = first.previousElementSibling;
+      const waitForPrevious = () => {
+        if (!active) return;
+        if (previous?.matches('[data-lg-motion="pending"]') && !previous.hasAttribute("hidden")) {
+          view.requestAnimationFrame(waitForPrevious);
+          return;
+        }
+        const preceding = previous?.getAnimations({ subtree: true }) ?? [];
+        void Promise.all(preceding.filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => undefined))).then(play);
+      };
+      view.requestAnimationFrame(waitForPrevious);
     } else play();
     undo.push(() => { active = false; for (const animation of animations) animation.cancel(); });
   }

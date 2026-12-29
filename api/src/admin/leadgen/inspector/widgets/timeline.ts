@@ -202,6 +202,7 @@ const script = `
     var time = typeof motion.delay_s === 'number' ? motion.delay_s : 0;
     // With the screen and a wait is played as a time after the screen, so it reads so.
     var start = ['after_prev', 'delay', 'scroll'].indexOf(motion.start) >= 0 ? motion.start : time > 0 ? 'delay' : 'show';
+    if (host.dataset.follows === 'true' && (!motion.start || motion.start === 'show')) start = 'after_prev';
     var starts = document.createElement('select');
     starts.setAttribute('aria-label', 'Starts');
     starts.className = 'form-select';
@@ -227,6 +228,9 @@ const script = `
     wait.appendChild(document.createElement('span')).textContent = 's';
     function show() {
       if (starts.value !== start) starts.value = start;
+      if (choices) Array.from(choices.children).forEach(function (button) {
+        button.setAttribute('aria-pressed', String(button.dataset.startValue === start));
+      });
       label.textContent = start === 'delay' ? 'At' : 'Wait';
     }
     // box: the one the person touched. The other can change with it.
@@ -264,6 +268,20 @@ const script = `
     });
     seconds.addEventListener('change', function () { typed(true); });
     host.appendChild(starts);
+    var choices = document.createElement('div');
+    choices.setAttribute('data-start-bar', '');
+    TL_CHOICES.forEach(function (choice) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = choice[1];
+      button.dataset.startValue = choice[0];
+      button.addEventListener('click', function () {
+        starts.value = choice[0];
+        starts.dispatchEvent(new Event('change', {bubbles:true}));
+      });
+      choices.appendChild(button);
+    });
+    host.appendChild(choices);
     host.appendChild(wait);
     show();
   };

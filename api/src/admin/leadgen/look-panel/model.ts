@@ -18,7 +18,7 @@ import {
 /** How one look value is edited. `number.text`: stored as "<n><unit>" text ("24px", "50%", "1.3x"), else a number. */
 export type LookControl =
   | { kind: "colour"; roles: readonly string[] }
-  | { kind: "select"; options: readonly string[] }
+  | { kind: "select"; curve?: boolean; options: readonly string[] }
   | { kind: "toggle" }
   | { kind: "number"; unit: string; min: number; max: number; step: number; text: boolean }
   | { kind: "switch"; alts: readonly LookControl[] }
@@ -200,12 +200,15 @@ export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[
   return held;
 }
 
-/** The control for one shape rule; null for a form the panel does not edit (a cubic-bezier curve stays as stored). */
+/** The control for one shape rule; null for a form the panel does not edit. */
 export function lookControl(spec: LookSpec, text = false): LookControl | null {
   if (spec === "colour") return { kind: "colour", roles: LOOK_SHAPE.colour_roles };
   if (spec === "font") return { kind: "select", options: THEME_RECORD_FONT_NAMES };
   if (spec === "bool") return { kind: "toggle" };
-  if (spec === "curve") return lookControl(LOOK_SHAPE.curve);
+  if (spec === "curve") {
+    const control = lookControl(LOOK_SHAPE.curve);
+    return control?.kind === "select" ? { ...control, curve: true } : control;
+  }
   if (spec === "space_step") return { kind: "select", options: SPACE_STEPS };
   if (spec === "radius_step") return { kind: "select", options: RADIUS_STEPS };
   if (spec.enum) return { kind: "select", options: spec.enum };
@@ -216,7 +219,7 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
   if (spec.num) return number(spec.num, spec.unit ?? "", 0.01);
   if (spec.pct) return number(spec.pct, "%", 1);
   // v2: a v1 key widened with new forms keeps its v1 control (oneOf[0]); the new forms are set through mapping rows.
-  if (spec.oneOf && spec.v2 !== undefined) return lookControl(spec.oneOf[0]!, text);
+  if (spec.oneOf && spec.v2 !== undefined && !spec.oneOf.some(item => typeof item !== "string" && item.enum?.includes("screen"))) return lookControl(spec.oneOf[0]!, text);
   if (spec.oneOf) {
     const alts = spec.oneOf.map(alt => lookControl(alt, text || typeof spec.stored === "string"))
       .filter((alt): alt is LookControl => alt !== null);

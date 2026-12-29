@@ -555,6 +555,13 @@ ${studioPanel} [data-timing-alert]{--refusal-gap:0px;grid-column:1/-1;display:fl
 ${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]){display:grid;grid-template-columns:auto 55px auto 1fr}
 ${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]):has(>[data-here-dot]){grid-template-columns:auto auto 55px auto 1fr}
 ${studioPanel} [data-timing-wait]>[data-timing-alert]{grid-area:2/-4/3/-1}
+[data-start-bar]{display:none}
+[data-builder-studio][data-timing-view] [data-timing-starts]{display:none}
+[data-builder-studio][data-timing-view] [data-start-bar],[data-phase-bar]{display:flex;max-width:100%;border:1px solid #E1E6EE;border-radius:7px;overflow:hidden}
+[data-start-bar] button,[data-phase-bar] button{flex:1;min-width:0;border:0;padding:5px 2px;background:white;color:#1A1F36;font:600 10.5px Inter,sans-serif}
+[data-start-bar] button[aria-pressed=true],[data-phase-bar] button[aria-pressed=true]{background:#1A1F36;color:white}
+[data-timing-track] i{cursor:ew-resize;touch-action:none}
+[data-builder-studio][data-timing-view] [data-insp-control]:is([data-insp-control$="/parts"],[data-insp-control$="/parts-appear"]){display:none}
 ${studioPanel} [data-part-start] :is(:disabled,[data-choice-bar] button[aria-pressed=true]:disabled){opacity:.55}
 ${studioPanel} [data-insp-tab] details:is(${notFolds})[open]>summary+*:not([hidden],summary){margin-top:var(--setting-gap)}
 ${studioPanel} :is([data-insp-widget-slot],.lg-insp-control,.form-group,li,td,fieldset,details,div):not([data-insp-form=joined],[role=menu],[data-look-control],[data-look-key],[data-look-preset],[data-studio-colour],.lg-l6-actions,.lg-choice-emoji-palette)
@@ -821,6 +828,7 @@ export const sectionViewScript = String.raw`
     }
     editor = document.createElement('div');
     editor.setAttribute('data-part-start', node.question_id);
+    editor.dataset.follows = String(!!timingTab.querySelector('[data-timing-part="' + CSS.escape(node.question_id) + '"][data-follows]'));
     editor.dataset.caption = editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
     line.appendChild(editor);
     function original(before, draft) {
@@ -837,7 +845,8 @@ export const sectionViewScript = String.raw`
     var motion = node && (inspectorApi.partMotion ? inspectorApi.partMotion(node) : node.props && node.props.dyn && node.props.dyn.motion) || {};
     var wait = typeof motion.delay_s === 'number' && motion.delay_s > 0 ? motion.delay_s + ' s ' : '';
     if (motion.start === 'scroll') return wait ? wait + 'after scroll' : 'on scroll';
-    if (motion.start === 'after_prev') return wait + 'after the previous part';
+    if (motion.start === 'after_prev' || (motion.start === 'show' && timingTab.querySelector('[data-timing-part="' + CSS.escape(node.question_id) + '"][data-follows]'))) return 'After previous ' + wait;
+    if (motion.start === 'delay' || wait) return 'At time ' + (wait || '0 s');
     return wait ? wait + 'after the screen' : 'with the screen';
   }
   function isHidden(node) { return !!(node && node.props && node.props.dyn && node.props.dyn.hidden === true); }
@@ -985,7 +994,7 @@ export const sectionViewScript = String.raw`
   if (window.MutationObserver) new window.MutationObserver(mirrorSave).observe(save, { attributes: true, attributeFilter: ['disabled'] });
   shell.addEventListener('click', function (event) {
     var el = event.target;
-    if (el.closest('[data-part-timing]')) {
+    if (el.closest('[data-part-timing],[data-button-timing]')) {
       var node = selectedNode();
       if (node) openSection('Timing', node.question_id);
     }

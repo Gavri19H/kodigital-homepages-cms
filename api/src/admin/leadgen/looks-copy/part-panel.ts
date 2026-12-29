@@ -68,7 +68,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         ["part-address", "part-picture-answers", "part-number"].includes(entry)) return false;
     if (tab === "Content") return /^(Saves to|Required|Must be answered|Question label|Question|Questions|Answers|Saved as|Units|Lowest|Highest|Boxes|Address boxes|First name|Last name|Left column|Right column|Plans shown|Visitor picks|Answers come from|Asks for|Ask for|Tick box text|Headline|Subheadline|Text|Kind|Number|Picture|Show|Left picture.*|Right picture.*|Rows|Items|Inside|Slides|Steps|Fills|Starts at|Ends at|Bars|Loop words|Centre word|Value|Stars|Reviews|Timer|Message per answer|Hidden text|Stages|Offer from|Fields|.* link|Older parts|Older types|Action|Label)$/i.test(name)
       || entry === "part-zip" && name === "Placeholder";
-    if (tab === "Animation") return /^(Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Total time|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);
+    if (tab === "Animation") return /^(Starts|Wait|Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Total time|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);
     if (entry === "part-trust" && /^(Background colour|Box colour)$/.test(name)) return true;
     if (entry === "part-card") return /^(Background|Card colour|Strength|Border|Shadow|Corners|Position|Alignment)$/i.test(name);
     if (entry === "part-button") return /^(Look|Width|Position|Corners)$/i.test(name);
@@ -83,6 +83,18 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
   function prepare(panel: any) {
     if (!panel || panel.partPrepared) return;
     panel.partPrepared = true;
+    if (panel.dataset.inspEntry === "part-button") {
+      const fields = panel.querySelectorAll('[data-insp-control$="/can-be-tapped"],[data-insp-control$="/wait-after-the-button-appears"]');
+      if (fields.length) {
+        const jump = doc.createElement("button");
+        jump.type = "button";
+        jump.textContent = "Button wait › Timing";
+        jump.className = "studio-timing-link";
+        jump.setAttribute("data-button-timing", "");
+        fields[0].before(jump);
+        fields.forEach((field: any) => hold(field, true));
+      }
+    }
     const entry = panel.dataset.inspEntry;
     panel.querySelectorAll("[data-insp-look-held]").forEach((el: any) => { el.hidden = false; });
     panel.querySelector("[data-insp-look-held-note]")?.remove();
@@ -123,6 +135,15 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const tab of panel.querySelectorAll("[data-insp-tab]")) {
       const type = tab.dataset.inspTab;
       if (type === "Show when") continue;
+      if (type === "Animation" && entry === "part-create-account") {
+        for (const [suffix, caption] of [["extra-wait-before-it-starts", "Wait"], ["starts", "Starts"]]) {
+          const field = tab.querySelector('[data-insp-control$="/' + suffix + '"]');
+          if (!field) continue;
+          const title = field.querySelector(".form-label");
+          if (title) title.textContent = caption;
+          tab.prepend(field);
+        }
+      }
       const line = type === "Animation" && !/^part-(sticky|popup|exit-offer|create-account)$/.test(entry) && tab.querySelector(":scope > [data-part-timing]");
       if (line) tab.prepend(line);
       const after = tab.querySelector(':scope > [data-insp-group$="/after"]');
@@ -442,6 +463,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (!select || select.partOptions) return;
         select.partOptions = true;
         select.setAttribute("aria-label", name);
+        select.style.setProperty("color", "#1A1F36", "important");
         look = !reset.hidden; // the shell has just drawn it, for the look alone
         // Slide plays as Fade up, Scale as Pop, and None beside No only says something against a loop from elsewhere.
         const twice = pinned ? [] : key === "motion.in.type" ? ["slide", "scale"]
@@ -897,7 +919,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const row of rows) {
       const key = row.dataset.lookKey || "", id = row.dataset.lookPreset || "";
       const motion = key.startsWith("motion.") || id.includes("/animation/");
-      if (key === "motion.in.start" || key === "motion.in.delay_ms" ||
+      if (key === "motion.in.start" ||
           inner && /^motion\.(in|loop)\./.test(key) && key !== "motion.in.stagger_ms") {
         row.remove(); // the selected timeline row owns the first two; the others would never play
         continue;
@@ -959,6 +981,43 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       toggle.after(...corners);
       disclose(corners.some(field => data.values[field.dataset.lookKey] != null));
       restore.push(() => { toggle.remove(); for (const field of corners) field.hidden = false; });
+    }
+    animation?.querySelector("[data-phase-bar]")?.remove();
+    if (animation && keys.has("motion.in.type") && keys.has("motion.out.type")) {
+      const bar = doc.createElement("div");
+      bar.setAttribute("data-phase-bar", "");
+      const phases = [["in", "Entrance"], ["out", "Exit"]] as const;
+      const showPhase = (phase: string) => {
+        animation.dataset.phase = phase;
+        for (const button of bar.children) button.setAttribute("aria-pressed", String(button.dataset.phase === phase));
+        for (const [key, row] of keys) {
+          if (!/^motion\.(in|out)\./.test(key) || !animation.contains(row)) continue;
+          if (key === "motion.in.start") continue;
+          row.hidden = !key.startsWith("motion." + phase + ".");
+        }
+      };
+      const anchor = animation.querySelector("[data-part-timing]");
+      if (anchor) anchor.after(bar); else animation.prepend(bar);
+      for (const [phase, label] of phases) {
+        const button = doc.createElement("button");
+        button.type = "button";
+        button.dataset.phase = phase;
+        button.textContent = label;
+        button.addEventListener("click", () => showPhase(phase));
+        bar.appendChild(button);
+      }
+      let previous = bar;
+      for (const [key, row] of keys) {
+        if (!/^motion\.(in|out)\./.test(key) || !animation.contains(row) || key === "motion.in.start") continue;
+        if (row === previous) continue;
+        previous.after(row);
+        previous = row;
+        if (key === "motion.out.type") {
+          const option = row.querySelector('option[value="slide"]');
+          if (option) option.textContent = "Slide in";
+        }
+      }
+      showPhase(animation.dataset.phase || "in");
     }
     // Unmapped relative choices have no lossless conversion to pixels
     // (e.g. a fluid slide title). Keep them with the exact editor under

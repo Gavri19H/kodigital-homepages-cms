@@ -499,10 +499,11 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     var list = document.createElement('ol');
     var previousTop = orderSlot.querySelector('ol')?.scrollTop;
     var dragged = null;
-    function move(id, to) {
+    function move(id, to, direction) {
       if (!studio.reorderPart(id, to)) return;
       var moved = orderSlot.querySelectorAll('li')[to];
       if (moved) moved.scrollIntoView?.({ block: 'nearest' });
+      if (direction) moved?.querySelectorAll('button')[direction < 0 ? 0 : 1]?.focus();
     }
     parts.forEach(function (node, index) {
       var item = document.createElement('li');
@@ -531,7 +532,7 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
         button.disabled = index + delta < 0 || index + delta >= parts.length;
         button.textContent = label;
         button.setAttribute('aria-label', 'Move ' + name + (delta < 0 ? ' up' : ' down'));
-        button.addEventListener('click', function () { move(node.question_id, index + delta); });
+        button.addEventListener('click', function () { move(node.question_id, index + delta, delta); });
         item.appendChild(button);
       }
       arrow(-1, '↑');
