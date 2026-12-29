@@ -2,7 +2,7 @@ import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hoo
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, GLOBAL_ACCOUNT, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
 import type { PaymentTexts, PaymentText } from "../shared/texts";
-import { forgetAwayReturn, type AwayReturn } from "./away";
+import { forgetAwayReturn } from "./away";
 import type { ShownAmount } from "./money";
 import type { CheckoutForm } from "./pack-form";
 import type { CheckoutTools } from "./pack-checkout";
@@ -287,7 +287,7 @@ export async function finalizeReceipt(quote: string, attempt: SavedAttempt, toke
   checkReceipt(receipt, attempt.subscriptionId);
   return receipt;
 }
-function checkReceipt(receipt: StripeReceipt, transactionId: string): void {
+export function checkReceipt(receipt: StripeReceipt, transactionId: string): void {
   if (receipt.transactionId !== transactionId || !Number.isSafeInteger(receipt.amountCents) ||
       receipt.amountCents < 0 || !/^[a-z]{3}$/i.test(receipt.currency) ||
       receipt.amount !== undefined && (!Number.isFinite(receipt.amount) || receipt.amount < 0)) throw new Error();
@@ -296,34 +296,14 @@ function checkReceipt(receipt: StripeReceipt, transactionId: string): void {
 export type AwayReceipt = StripeReceipt & {
   returned: { offerId: string; planId: string; fallback?: Prepared["fallback"]; testToken?: string };
 };
-const AWAY_LIMIT_MS = 10_000;
-export async function finalizeAway(quote: string, away: AwayReturn, testAll: boolean): Promise<AwayReceipt> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), AWAY_LIMIT_MS);
-  try {
-    // Activation can lag behind the bank's yes, as in the open checkout.
-    for (const delay of [500, 1500, 0]) {
-      try {
-        const receipt = await whileFinishing(() => postJson<AwayReceipt>("stripe/finalize", {
-          quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
-        }, { signal: controller.signal }));
-        checkReceipt(receipt, receipt.transactionId);
-        // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
-        const test = receipt.returned.testToken;
-        browser[GLOBAL_TEST_TOKEN] = test;
-        try { // L12 reads the tab's mark again after a reload (l12/client/attribution.ts).
-          if (test) window.sessionStorage.setItem("lgd:test", test);
-          else window.sessionStorage.removeItem("lgd:test");
-        } catch { /* This page still knows it. */ }
-        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": testAll || !!test });
-        return receipt;
-      } catch (error) {
-        if (!delay || !(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
-        await new Promise(resolve => setTimeout(resolve, delay));
-      }
-    }
-    throw new Error();
-  } finally { clearTimeout(timer); }
+export function restoreTestVisit(test: string | undefined, testAll: boolean) {
+  // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
+  browser[GLOBAL_TEST_TOKEN] = test;
+  try { // L12 reads the tab's mark again after a reload (l12/client/attribution.ts).
+    if (test) window.sessionStorage.setItem("lgd:test", test);
+    else window.sessionStorage.removeItem("lgd:test");
+  } catch { /* This page still knows it. */ }
+  Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": testAll || !!test });
 }
 /** The purchase is known in this browser, from this tab or another one (l9/client/guards.ts). */
 export const purchased = (): boolean => runtime.c?.("ruleValue", "dyn:l9:has_purchased") === "yes";

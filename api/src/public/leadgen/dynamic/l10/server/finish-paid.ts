@@ -1,3 +1,4 @@
+import { FINISH_LOCK_MS } from "../shared/bank-return";
 import type { Env } from "../../../../../env";
 import { deliverStoredPurchase } from "../../l11/server/events";
 import {
@@ -17,7 +18,6 @@ const FORGET_MS = WINDOW_MS - 3_600_000;
 const BATCH_SIZE = 20;
 const AT_ONCE = 5;
 const FORGET_AT_ONCE = 200;
-const LOCK_MS = 120_000;
 // The usual state of an attempt nobody paid, and of one its buyer is finishing right now.
 const QUIET = ["FINALIZE_NOT_ACTIVE", "FINALIZE_GONE", "PURCHASE_IN_PROGRESS"];
 // One missed answer says nothing. This many looks in a row do.
@@ -27,7 +27,7 @@ const MISSED_LOOKS = 5;
 export async function finishPaidPlans(env: Env, now: Date): Promise<void> {
   const since = new Date(now.getTime() - WINDOW_MS);
   const alerts: Promise<unknown>[] = [];
-  const context: FinishContext = { env, waitUntil: work => { alerts.push(work); } };
+  const context: FinishContext = { env, job: true, waitUntil: work => { alerts.push(work); } };
   // None of these waits for another or stops it.
   const results = await Promise.allSettled([
     dueReports(env.DB, now, since, BATCH_SIZE).then(due => each(due, async attempt => {
@@ -98,7 +98,7 @@ async function finishPlan(c: FinishContext, attempt: PayAttempt): Promise<void> 
       if (sub.pending_setup_intent || sub.cancel_at_period_end || sub.cancel_at || sub.canceled_at) return;
       await finalizePayment(c, current, offer, active, () => checkPaid(current, buyer, active));
       finished = true;
-    }, { ttlMs: LOCK_MS });
+    }, { ttlMs: FINISH_LOCK_MS });
   } catch (error) {
     if (!finished) throw error;
     report(c, attempt, "FINALIZE_LOCK_RELEASE_FAILED", "paid-failure");

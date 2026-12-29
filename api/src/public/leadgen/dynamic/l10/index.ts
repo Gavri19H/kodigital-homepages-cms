@@ -47,6 +47,9 @@ export function register(): void {
   paymentRoute("POST", "pay/stripe/one-tap", async c => (await import("./server/one-tap")).oneTapHandler(c));
   paymentRoute("POST", "pay/paypro/mint", async c => (await import("./server/paypro")).mintHandler(c));
   paymentRoute("POST", "pay/paypro/completed", async c => (await import("./server/paypro")).completedHandler(c));
+  paymentRoute("GET", "pay/bank.js", async () => new Response(LG_DYN_PACKS["l10-return"]!.js, {
+    headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" },
+  }));
   // A page without a Checkout doesn't name the payment script. l12 asks for it here when a buyer comes back from the bank.
   paymentRoute("GET", "pay/return.js", async () => new Response(null, {
     status: 302, headers: { Location: "/lg/runtime/dyn/" + LG_DYN_PACKS.l10!.file, "Cache-Control": "no-store" },

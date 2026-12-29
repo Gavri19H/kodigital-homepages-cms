@@ -1,3 +1,4 @@
+import { FINISH_LOCK_MS } from "../shared/bank-return";
 import { stripeAttribution } from "../shared/stripe-attribution";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
@@ -7,20 +8,20 @@ import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, type StripeSubscriptionLike } from "./first-time";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { testVisitSecret, mintTestToken } from "../../shared/test-visit-server";
-import { finalizeCookieName, finalizeTokenKey, finalizeTtlSeconds, PAYMENT_SECRET, verifyFinalizeToken } from "./intent";
+import { finalizeCookieName, finalizeTokenKey, finalizeTtlSeconds, mintFinalizeToken, PAYMENT_SECRET, verifyFinalizeToken } from "./intent";
 import { purchaseMetadata, paymentIntentMetadata } from "./labels";
 import { buildStripeLtv13Stamp, DEFAULT_LTV_PUBLICATION_URL, ltvDiagnostic, ltvEligible, readLtvPublication } from "./ltv";
 import { isLtv13Decimal, LTV13_INPUT_KEYS, LTV13_KEYS, sameLtv13Decimal } from "./ltv-value";
 import { findProduct, loadPaymentOffer, OfferError, offerKey, resolveOfferPlan } from "./offer";
 import {
-  claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, storeReceipt, stripeReceiptAmounts, withVisitorLock,
+  claimBrowserReport, claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, storeReceipt, stripeReceiptAmounts, withVisitorLock,
   type BuyerPage, type PayAttempt, type PurchaseReport,
 } from "./store";
-import { createStripeApi, StripeApiError, stripeApiBase, type StripeApi } from "./stripe-api";
+import { createStripeApi, StripeApiError, stripeApiBase, stripeAttemptTime, type StripeApi } from "./stripe-api";
 
 type PaymentContext = Context<{ Bindings: Env }>;
 /** What finishing needs of its caller: a request, or the minute job (finish-paid.ts). */
-export type FinishContext = { env: Env; waitUntil(work: Promise<unknown>): void };
+export type FinishContext = { env: Env; job?: true; waitUntil(work: Promise<unknown>): void };
 // The buyer's own page knows more, so it has the way. The minute job tells the connections what no page has told by then.
 const PAGE_REPORT_MS = 5 * 60_000;
 type Metadata = Record<string, string>;
@@ -472,7 +473,7 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
     const { paymentId, fallbackSource, visitor } = attemptPayment(attempt);
     // Attempts from before the plan was kept in them can't be finished by the job either. They stay the page's alone.
     const { plan, page } = JSON.parse(attempt.resultJson ?? "{}") as { plan?: unknown; page?: BuyerPage };
-    const due: PurchaseReport | undefined = plan ? { due: Date.now() + PAGE_REPORT_MS, paidAt: sub.latest_invoice.status_transitions?.paid_at ?? sub.created } : undefined;
+    const due: PurchaseReport | undefined = plan ? { browserDue: c.job, due: Date.now() + PAGE_REPORT_MS, paidAt: sub.latest_invoice.status_transitions?.paid_at ?? sub.created } : undefined;
     await storeReceipt(c.env.DB, attempt.attemptId, result.amountCents, result.currency, JSON.stringify({ ...result, paymentId, fallbackSource, visitor, report: due, page: due && page }));
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
@@ -480,10 +481,11 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
   return result;
 }
 
-function storedReceipt(raw: string) {
-  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, report: _report, page: _page, ...receipt } =
+async function storedReceipt(db: D1Database, raw: string, returningAttempt?: string) {
+  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, report, page: _page, ...receipt } =
     JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment & { report?: PurchaseReport; page?: BuyerPage };
-  return { ...receipt, replay: true as const, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
+  const firstBrowser = returningAttempt && report?.browserDue && await claimBrowserReport(db, returningAttempt);
+  return { ...receipt, ...(!firstBrowser && { replay: true as const }), ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
 }
 
 type AttemptPayment = { paymentId?: string; visitor?: string; fallbackSource?: { offerId: string; productId: string } };
@@ -520,32 +522,45 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
     const key = await finalizeTokenKey(c.env);
     const body = await c.req.json<Record<string, unknown>>().catch(() => null);
     if (!body || typeof body.quote_id !== "string" || typeof body.attempt_id !== "string" ||
-        typeof body.subscription_id !== "string" && typeof body.client_secret !== "string") {
+        typeof body.subscription_id !== "string" && typeof body.client_secret !== "string" && typeof body.return_ref !== "string") {
       throw new OfferError("VALIDATION_BODY", 400);
     }
     const denied = () => new OfferError("FINALIZE_NOT_OWNER", 403);
     const db = c.env.DB;
     const attempt = await getAttempt(db, body.attempt_id);
-    const secret = body.client_secret;
-    const paymentId = secret !== undefined && attempt?.provider === "stripe" && attempt.kind === "plan" && attempt.providerRef
-      ? attemptPayment(attempt).paymentId : undefined;
-    const token = body.finalize_token === undefined ? getCookie(c, finalizeCookieName(body.attempt_id)) : body.finalize_token;
-    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !(Date.parse(attempt.createdAt) + finalizeTtlSeconds * 1000 > Date.now()) || !paymentId || body.payment_intent !== paymentId :
-        attempt.providerRef !== body.subscription_id || !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey))) throw denied();
+    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan") throw denied();
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
     if (quote?.public_id !== body.quote_id) throw denied();
+    const returning = body.client_secret !== undefined || body.return_ref !== undefined;
+    const paymentId = returning && attempt.providerRef ? attemptPayment(attempt).paymentId : undefined;
+    // A separate purpose and the original bank deadline. Neither a replay nor a reload extends it.
+    const scope = () => JSON.stringify(["bank", attempt.quoteId, attempt.attemptId, paymentId, attempt.providerRef]);
+    const expires = returning ? Math.floor(stripeAttemptTime(attempt.createdAt) / 1000) + finalizeTtlSeconds : 0;
+    if (returning) {
+      if (!paymentId || !(expires * 1000 > Date.now())) throw denied();
+      if (body.return_ref !== undefined) {
+        if (body.client_secret !== undefined || !await verifyFinalizeToken(key, body.return_ref, scope(), attempt.buyerKey)) throw denied();
+      } else if (body.payment_intent !== paymentId) throw denied();
+    } else {
+      const token = body.finalize_token === undefined ? getCookie(c, finalizeCookieName(body.attempt_id)) : body.finalize_token;
+      if (attempt.providerRef !== body.subscription_id || !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey)) throw denied();
+    }
     const offer = await loadPaymentOffer(c.env, attempt.offerId);
     if (offer.id !== attempt.offerId || offer.provider !== attempt.provider || offer.mode !== attempt.mode) throw denied();
     const identity = offer.payment_settings?.identity ?? "email";
-    if (paymentId) await checkPaymentSecret(c.env, offer, paymentId, secret, denied);
+    if (paymentId && body.return_ref === undefined) await checkPaymentSecret(c.env, offer, paymentId, body.client_secret, denied);
     const returned = paymentId ? await returnedPurchase(c.env, attempt) : undefined;
+    if (returned && body.verify_return === true) {
+      return c.json({ returned, return_ref: await mintFinalizeToken(key, scope(), attempt.buyerKey, expires) });
+    }
     const reply = (receipt: Awaited<ReturnType<typeof finalizePayment>> & { replay?: true }) => c.json(returned ? { ...receipt, returned } : receipt);
     const buyer = paymentId ? { userId: identity === "app_account" ? attempt.buyerKey : undefined, email: attempt.buyerKey } : await resolveBuyer({
       identity, appApiBase: offer.payment_settings?.app_api_base,
       authorization: c.req.header("Authorization"), email: typeof body.email === "string" ? body.email : attempt.buyerKey,
     });
     if ((buyer.userId ?? buyer.email) !== attempt.buyerKey) throw denied();
-    if (attempt.status === "succeeded" && attempt.resultJson) return reply(storedReceipt(attempt.resultJson));
+    const replay = async (raw: string) => reply(await storedReceipt(db, raw, returned ? attempt.attemptId : undefined));
+    if (attempt.status === "succeeded" && attempt.resultJson) return await replay(attempt.resultJson);
 
     let completed: Response | undefined;
     try {
@@ -554,14 +569,14 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
         const current = await getAttempt(db, attempt.attemptId);
         if (!current || current.buyerKey !== attempt.buyerKey || current.providerRef !== attempt.providerRef) throw denied();
         if (current.status === "succeeded" && current.resultJson) {
-          completed = reply(storedReceipt(current.resultJson));
+          completed = await replay(current.resultJson);
         } else {
           if (current.status === "canceled") throw gone(!buyer.userId);
           if (current.status !== "requires_payment") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
           completed = reply(await finalizePayment(context, current, offer, await readActiveSubscription(c.env, current, offer, buyer.userId)));
         }
         return completed;
-      }, { ttlMs: 120_000 });
+      }, { ttlMs: FINISH_LOCK_MS });
     } catch (error) {
       if (!completed) throw error;
       report(context, attempt, "FINALIZE_LOCK_RELEASE_FAILED", "paid-failure");

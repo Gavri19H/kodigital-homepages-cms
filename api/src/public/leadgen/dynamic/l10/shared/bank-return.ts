@@ -1,3 +1,5 @@
+export const FINISH_LOCK_MS = 120_000;
+
 // What the bank's page brings back in the address, beside the page's own words.
 export const PAY_RETURN = "lg_pay_return";
 export const PAY_ATTEMPT = "lg_pay_attempt";

@@ -14,6 +14,9 @@ import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 // Opening motion switches the visitor's dropdown to base-select, which also
 // changes its intrinsic height at rest. The script-free canvas needs that CSS.
 const canvasContentCss = listOpenCss() + "body{margin:0;overflow-wrap:anywhere}[data-lg-dyn-scale-ticks]>span{white-space:nowrap}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
+  // l6/client/bars.ts gives an unpositioned number its own row across or up.
+  // When the tick replaces it, keep its wrapping height on the canvas.
+  '[data-lg-dyn-bars=""]>div>[data-lg-dyn-bar-value][hidden]:not([data-lg-dyn-bar-position]){display:block!important;visibility:hidden}' +
   // The name on a Card, Group or Columns lies over the page and takes no room (ui-section-studio.ts, decorateContainerChips).
   '.lg-stack[data-lg-show-as="slides"]:not([hidden]){display:block;row-gap:0}' +
   '[data-lg-dyn="Reviews"]:has(>[data-lg-review-slides]){display:grid;grid-template-columns:minmax(0,1fr)}' +
@@ -153,7 +156,7 @@ export const module = {
     if (window.__LG_INSPECTOR__.bindPreviewCharts) window.__LG_INSPECTOR__.bindPreviewCharts(canvas);
     var editor = document.querySelector('[data-studio-canvas]');
     var editorFrame = document.getElementById('lg-studio-canvas-frame');
-    var storageKey = 'lg-studio-preview-pick';
+    var storageKey = 'lg-studio-preview-pick', sectionOnly = 'Section only';
     var pick = {};
     try { pick = JSON.parse(window.localStorage.getItem(storageKey)) || {}; } catch (e) {}
     if (typeof pick !== 'object' || Array.isArray(pick)) pick = {};
@@ -1129,7 +1132,8 @@ export const module = {
       var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
       var updating = painting && editorFrame && editorFrame.style.visibility !== 'hidden';
       var progress = canvasWarning || (updating ? 'Updating page frame…' : '');
-      message([progress, warning].filter(Boolean).join(' '), !!(warning || canvasWarning));
+      var note = ready && !picker.value && !picker.disabled ? sectionOnly : '';
+      message([progress, warning].filter(Boolean).join(' ') || note, !!(warning || canvasWarning));
     }
     function settled() {
       painting = false;
@@ -1285,7 +1289,7 @@ export const module = {
         return;
       }
       if (opening) {
-        setChoices(picker, options, opening, options.length ? '' : 'Section only');
+        setChoices(picker, options, opening, '');
         return;
       }
       var saved = funnels[pick.funnel];
@@ -1297,7 +1301,10 @@ export const module = {
         picker.firstChild.disabled = true;
         return;
       }
-      setChoices(picker, options, saved ? pick.funnel : placed, options.length ? '' : 'Section only');
+      // The remembered pick is shared across sections. An unused one has no
+      // opening frame until a funnel is explicitly picked here.
+      var unused = studio.state().public_id && !operatorPicked && !usage.length;
+      setChoices(picker, options, saved && !unused ? pick.funnel : placed, unused || !options.length ? sectionOnly : '');
     }
     function loadScreens(previous) {
       var ticket = ++contextVersion;

@@ -40,9 +40,11 @@ for (const width of [390, 1280]) {
       })`);
       await reload(p);
       await animation(p, one.q);
+      // T436 (cbd6fdb150) projects the legacy "Slide in" choice to motion.in.type=slide on reload.
+      const entrance = p.locator('select[aria-label="Entrance"]:visible');
       const lists = await readLists(p);
       expect(await p.evaluate("document.readyState")).toBe("interactive");
-      expect([lists.Entrance?.picked, lists.Loop?.picked]).toEqual(["Slide in", "Pulse"]);
+      expect([await entrance.inputValue(), lists.Entrance?.picked, lists.Loop?.picked]).toEqual(["slide", "Slide", "Pulse"]);
     } finally { await w.close(); }
   }, 60_000);
 }

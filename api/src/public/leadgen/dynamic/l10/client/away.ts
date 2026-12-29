@@ -2,7 +2,9 @@
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION, RETURN_WORDS } from "../shared/bank-return";
 
 /** The bank's address in a browser that remembers nothing. It stays in the tab until the purchase is finished. */
-export type AwayReturn = { attemptId: string; section: number; paymentIntent: string; clientSecret: string };
+export type AwayReturn = { attemptId: string; section: number } & (
+  { paymentIntent: string; clientSecret: string } | { reference: string }
+);
 const awayKey = (quote: string): string => "lg-dyn-return:" + quote;
 
 export function readAwayReturn(quote: string, { searchParams: params }: URL): AwayReturn | undefined {

@@ -149,14 +149,15 @@ for (const width of WIDTHS) {
       let release!: () => void;
       const held = new Promise<void>(resolve => { release = resolve; });
       try {
-        const { url, funnel, variant } = await fixture(stage);
+        const { url, funnel, variant, id } = await fixture(stage);
         const other = fault === "held version" ? (await stage.send("POST", `/variants/${variant}/fork`, { arm: { start: true, share_bp: 5000 } })).public_id : undefined;
         const page = await editor(stage, width);
         // Freeze the deadline. A refusal must reveal the canvas without the clock advancing.
         await page.clock.install({ time: new Date("2026-12-29T12:00:00Z") });
         await page.clock.pauseAt(new Date("2026-12-29T13:00:00Z"));
         await page.addInitScript(watchOpening, { width, funnel, variant: other });
-        const path = other ? `**/variants/${other}/preview` : fault === "refused funnel" ? `**/funnels/${funnel}`
+        // Release 2 (3b6115254, T421 8dffe90b5) resolves even an explicit section funnel from its quote's list.
+        const path = other ? `**/variants/${other}/preview` : fault === "refused funnel" ? `**/quotes/${stage.rowId("leadgen_quotes", id)}/funnels`
           : fault === "refused site" ? "**/activation" : fault === "refused screens" ? "**/structure" : catalogue;
         let offline = true;
         await page.route(path, async route => {

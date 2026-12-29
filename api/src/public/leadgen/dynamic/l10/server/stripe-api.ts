@@ -31,8 +31,13 @@ export class StripeApiError extends Error {
 
 export type LegacyStripeMetadata = { createdAt: string; alternatives: Record<string, unknown>[] };
 
+// D1 writes UTC without a zone.
+export function stripeAttemptTime(createdAt: string): number {
+  return Date.parse(createdAt.replace(" ", "T") + "Z");
+}
+
 export function stripeReplayWindowOpen(createdAt: string): boolean {
-  return Date.now() - Date.parse(createdAt.replace(" ", "T") + "Z") < 24 * 60 * 60 * 1000;
+  return Date.now() - stripeAttemptTime(createdAt) < 24 * 60 * 60 * 1000;
 }
 
 // A legacy D1 reservation may have stopped either side of the provider write. A new object always

@@ -66,8 +66,8 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
     previous[path] = headerBefore[path]; changes[path] = record[path];
   });
   // The board on the page still lists and creates sections for the old activity.
-  var renews = paths.indexOf('activity') !== -1, board = renews && document.querySelector('.lg-board-shell');
-  if (board) board.setAttribute('inert', '');
+  var renews = paths.indexOf('activity') !== -1;
+  if (renews && window.__lgBoardActivityBusy) window.__lgBoardActivityBusy(true);
   // The initial detail is cached. Only a fresh read can confirm an unanswered PATCH.
   function writeHeader() {
     headerUnconfirmed = changes;
@@ -85,7 +85,7 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
     return writeHeader();
   }, function() { throw new Error('Save not confirmed. Try again.'); }) : writeHeader();
   return result.catch(function(error) {
-    if (board) board.removeAttribute('inert');
+    if (renews && window.__lgBoardActivityBusy) window.__lgBoardActivityBusy(false);
     if (error.status === 400 && error.fields) paths.forEach(function(path) {
       if (path !== 'activity' && path !== 'verticals_json') return;
       var key = path === 'activity' ? path : 'verticals';

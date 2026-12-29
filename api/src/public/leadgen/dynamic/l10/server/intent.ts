@@ -470,8 +470,9 @@ function finalizeTokenMessage(attemptId: string, buyerKey: string, exp: number) 
   return utf8.encode(`${attemptId}.${buyerKey}.${exp}`);
 }
 
-async function mintFinalizeToken(key: CryptoKey, attemptId: string, buyerKey: string): Promise<string> {
-  const exp = Math.floor(Date.now() / 1000) + finalizeProofTtlSeconds;
+export async function mintFinalizeToken(
+  key: CryptoKey, attemptId: string, buyerKey: string, exp = Math.floor(Date.now() / 1000) + finalizeProofTtlSeconds,
+): Promise<string> {
   const mac = await crypto.subtle.sign("HMAC", key, finalizeTokenMessage(attemptId, buyerKey, exp));
   return `${exp}.${base64UrlEncode(new Uint8Array(mac))}`;
 }

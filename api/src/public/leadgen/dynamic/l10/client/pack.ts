@@ -1,20 +1,20 @@
 import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
 import {
-  checkoutSection, CheckoutError, checkoutServices, clearAttempt, clearBankToken, finalizeAway, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
+  checkoutSection, CheckoutError, checkoutServices, clearAttempt, clearBankToken, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
   otherConfirmations, PAYPRO_RETURN, postJson, purchased, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
   type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
-import { captureStripeReturn, forgetAwayReturn, keepAwayReturn, readAwayReturn, takeAwayReturn, type AwayReturn } from "./away";
+import { captureStripeReturn, keepAwayReturn, readAwayReturn, takeAwayReturn } from "./away";
+import type { ReturnHost } from "./pack-return";
 import { PAY_RETURN } from "../shared/bank-return";
 import { consumeStripeAddonReturn, mountOneTap, type StripeAddonReturn } from "./addons";
 import { consumePayProReturn } from "./paypro";
 import { feedback } from "./ui";
-import { hostTextDefaults, returnTextDefaults, type PaymentTexts } from "../shared/texts";
+import { hostTextDefaults as textDefaults, type PaymentTexts } from "../shared/texts";
 import type { CheckoutForm } from "./pack-form";
 import type { CheckoutTools } from "./pack-checkout";
 
-const textDefaults = { ...hostTextDefaults, ...returnTextDefaults };
 function hostText(texts: PaymentTexts | undefined, key: keyof typeof textDefaults): string {
   return typeof texts?.[key] === "string" ? texts[key]! : textDefaults[key];
 }
@@ -86,74 +86,6 @@ function restoreBankReturn(quote: string, attempt: ReturnType<typeof loadAttempt
   const receipt = Promise.resolve().then(() => finalizeReceipt(quote, attempt, token, attempt.identity !== "email"));
   void receipt.catch(() => {}); // The matching Checkout consumes the same outcome.
   return { attempt, token, receipt };
-}
-
-type CheckoutPart = { mode?: string; show?: { payment?: boolean }; source?: { offer?: string; auction?: string }; texts?: PaymentTexts & { payment_retry?: string } };
-/** The Checkout that sold the plan: on the screen the address names, else the first one with this offer.
- *  Another version of the funnel can sell other offers only: then its first Checkout stands in. */
-function soldBy(engine: LgDynEngineApi, section: number, offerId?: string) {
-  const { sections } = engine.config;
-  let other: { section: number; checkoutSource?: string; texts?: PaymentTexts } | undefined;
-  for (const index of [section, ...sections.keys()]) {
-    for (const part of sections[index]?.components ?? []) {
-      const { mode, show, source, texts } = part.props as CheckoutPart ?? {};
-      if (part.type !== "Checkout" || mode === "one_tap" || !show?.payment || !source) continue;
-      // The Checkout's own "retry" belongs to its plans. The payment's stands beside it (l9/client/pay.ts).
-      const found = { section: index, checkoutSource: source.auction ?? source.offer, texts: texts && { ...texts, retry: texts.payment_retry } };
-      if (source.auction || !offerId || source.offer === offerId) return found;
-      other ??= found;
-    }
-  }
-  return other;
-}
-
-/** Asks the server about a purchase this browser doesn't remember. No payment form opens before the answer. */
-function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, resume: (returned: BankReturn) => void): Promise<void> {
-  return new Promise(done => {
-    function say(key: keyof typeof returnTextDefaults, retry?: () => void) {
-      const screen = engine.sectionEl(engine.current());
-      const texts = soldBy(engine, away.section)?.texts;
-      const note = document.createElement("div");
-      // A question that stays open stands above every screen. A final answer belongs to this one.
-      if (retry) screen?.before(note);
-      else screen?.prepend(note);
-      feedback(note, hostText(texts, "retry")).showError(hostText(texts, key), retry && (() => { note.remove(); retry(); }), key === "paypro_already_active");
-    }
-    // No Checkout here to remember it: a later visit on another version must not sell again (l9/client/pack-memory.ts).
-    function stands() {
-      try { window.localStorage.setItem("lg_dyn_l9_paid:" + quote, "1"); } catch { /* Storage unavailable. */ }
-      say("paypro_already_active");
-    }
-    const { dyn } = engine.config as { dyn?: { quote?: { flow?: { test_all?: true } } } };
-    async function ask() {
-      try {
-        const { returned, ...receipt } = await finalizeAway(quote, away, dyn?.quote?.flow?.test_all === true);
-        const { offerId, planId, fallback } = returned;
-        const sold = soldBy(engine, away.section, offerId);
-        const saved = loadAttempt(quote);
-        // Finished here before, and the bank's address opened again: only say so.
-        if (!sold && saved?.succeeded && saved.attemptId === away.attemptId) {
-          forgetAwayReturn(quote, away.attemptId);
-          stands();
-          return done();
-        }
-        // Without a Checkout no part reports the purchase or leads on from it.
-        resume({ away: sold ? {} : { stands }, token: null, receipt: Promise.resolve(receipt), attempt: {
-          attemptId: away.attemptId, section: 0, ...sold, offerId, planId,
-          subscriptionId: receipt.transactionId, stripeIntentId: away.paymentIntent, emitMoments: !sold,
-          paymentMethod: receipt.cardFunding ? "card" : "digital_wallet", ...(fallback && { useFallback: true, fallback }),
-        } });
-      } catch (error) {
-        const code = error instanceof CheckoutError ? error.code : undefined;
-        const refused = code === "BANK_DECLINED";
-        if (!refused && code !== "FINALIZE_NOT_OWNER" && code !== "FINALIZE_GONE") return say("finalize_failed", ask);
-        forgetAwayReturn(quote, away.attemptId);
-        if (code !== "FINALIZE_NOT_OWNER" && !purchased()) say(refused ? "bank_declined" : "finalize_gone");
-      }
-      done();
-    }
-    void ask();
-  });
 }
 
 async function mount(view: View, recovery?: Returning): Promise<void> {
@@ -252,7 +184,6 @@ function preloadStripe(): void {
   link.href = STRIPE_JS_URL;
   document.head.appendChild(link);
 }
-window.addEventListener(PAYWALL_SEEN, preloadStripe, { once: true });
 // Plain JSON data only (the published config); a stored load_on_open false anywhere in it.
 function loadsPaymentAtStart(value: unknown, seen: Set<object>): boolean {
   if (value === null || typeof value !== "object" || seen.has(value)) return false;
@@ -262,7 +193,7 @@ function loadsPaymentAtStart(value: unknown, seen: Set<object>): boolean {
   if ((value as Record<string, unknown>).load_on_open === false) return true;
   return Object.values(value).some(child => loadsPaymentAtStart(child, seen));
 }
-runtime.register("l10", { boot(engine) {
+function boot(engine: LgDynEngineApi) {
   // P13 (R6): a Checkout with "Load the payment form only when this screen opens" off loads it when the page starts.
   if (loadsPaymentAtStart(engine.config.sections, new Set())) preloadStripe();
   const quote = engine.config.quote_id;
@@ -272,21 +203,47 @@ runtime.register("l10", { boot(engine) {
       return await form.refreshAccount(engine.config, account, signal);
     } catch { return false; }
   });
+  const bankPage = engine as typeof engine & { bankReturning?: boolean };
+  if (document.documentElement?.dataset?.bank === "invalid") {
+    engine.goTo(0);
+    return start(engine);
+  }
+  // The shell captures primary payments before /attempt. L12 hands them over on a version without a Checkout.
+  const away = arrival.searchParams.has(PAYPRO_RETURN) ? undefined : handedAway ?? readAwayReturn(quote, arrival);
+  if (away && (handedAway || !arrival.searchParams.has(PAY_RETURN) || !loadAttempt(quote))) {
+    // Do not start a competing remembered confirmation while the bank return owns this document.
+    bankPage.bankReturning = true;
+    keepAwayReturn(quote, away);
+    arrival.search = "";
+    const load = async () => {
+      try {
+        await runtime.loadPack("/lg/dyn/pay/bank.js");
+        await (host as ReturnHost).finishReturn(engine, away, resumeCheckout);
+      } catch {
+        const note = document.getElementById("lg-bank-wait") ?? document.createElement("div");
+        if (!note.isConnected) engine.sectionEl(engine.current())?.before(note);
+        note.dataset.claimed = "1";
+        if (note.firstElementChild) note.firstElementChild.textContent = "";
+        const message = document.createElement("div");
+        note.prepend(message);
+        feedback(message, hostText(undefined, "retry")).showError(hostText(undefined, "load_failed"), () => {
+          message.remove();
+          void load();
+        });
+        return;
+      }
+      start(engine);
+    };
+    void load();
+    return;
+  }
   const confirmations = otherConfirmations(quote);
   let selected = loadAttempt(quote);
   const bankId = arrival.searchParams.get("payment_intent") ?? arrival.searchParams.get("setup_intent");
   const bank = bankId && arrival.searchParams.get(PAY_RETURN) === "1" ?
     confirmations.find(({ attempt }) => attempt.stripeIntentId === bankId) : undefined;
   if (bank) selected = bank.attempt;
-  let away = handedAway ?? readAwayReturn(quote, arrival);
-  // What this browser remembers goes first. On a page without a Checkout nothing could use it: there l12 took the address.
-  const byAddress = arrival.searchParams.has(PAY_RETURN);
-  if (byAddress || bank || away) (engine as typeof engine & { bankReturning?: boolean }).bankReturning = true;
-  if (away && (byAddress || soldBy(engine, away.section)) && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;
-  if (away) {
-    keepAwayReturn(quote, away);
-    selected = null;
-  }
+  if (arrival.searchParams.has(PAY_RETURN)) bankPage.bankReturning = true;
   const token = selected ? readBankToken(selected.attemptId) ?? confirmations.find(({ attempt }) => attempt.attemptId === selected.attemptId)?.token : undefined;
   const returned = consumeStripeAddonReturn(quote, arrival) ?? consumePayProReturn(quote) ?? restoreBankReturn(quote, selected, token, !purchased());
   arrival.search = "";
@@ -335,13 +292,18 @@ runtime.register("l10", { boot(engine) {
   }
   if (returned) resume(returned);
   for (const { attempt, token } of confirmations) {
-    if (attempt.attemptId === returned?.attempt.attemptId || attempt.attemptId === away?.attemptId) continue;
+    if (attempt.attemptId === returned?.attempt.attemptId) continue;
     const other = restoreBankReturn(quote, attempt, token, false);
     if (other) resume(other, !!recoveryState.pending);
   }
-  if (away) void finishAway(engine, quote, away, resumeCheckout).then(() => start(engine));
-  else start(engine);
-} });
-runtime.payment = host;
-const detail = { payment: host };
-for (const name of [PAYMENT_EVENT, PAYMENT_READY_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail }));
+  start(engine);
+}
+
+// L12 and the deferred checkout can both request the host on the same return.
+if (!runtime.payment) {
+  window.addEventListener(PAYWALL_SEEN, preloadStripe, { once: true });
+  runtime.payment = host;
+  runtime.register("l10", { boot });
+  const detail = { payment: host };
+  for (const name of [PAYMENT_EVENT, PAYMENT_READY_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail }));
+}

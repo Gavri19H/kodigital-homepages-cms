@@ -80,7 +80,7 @@ export async function takeTurn(db: D1Database, { attemptId, updatedAt }: PayAtte
 
 /** What the server knows about telling the connections of a finished plan. Kept in the attempt's result_json, never part of a reply.
  *  due: from when the minute job sends what the page didn't. Gone once it has. sent: per cell when its send began, true when it is over. */
-export type PurchaseReport = { due?: number; paidAt?: number; sent?: Record<string, number | true> };
+export type PurchaseReport = { browserDue?: true; due?: number; paidAt?: number; sent?: Record<string, number | true> };
 /** What the buyer's browser sent by itself when Pay was pressed, as a page's event would carry it. Kept in result_json only until
  *  the purchase is reported, or for as long as the job looks at the attempt. Never in a reply, a log or an alert. */
 export type BuyerPage = { url?: string; userAgent: string; clientIp?: string; fbp?: string; fbc?: string };
@@ -143,6 +143,15 @@ export async function claimCells(db: D1Database, attemptId: string, cellKeys: st
 export async function confirmCell(db: D1Database, attemptId: string, cellKey: string): Promise<void> {
   await twice(() => db.prepare("UPDATE leadgen_dyn_pay_attempts SET result_json = json_set(result_json, ?, json('true')) WHERE attempt_id = ?")
     .bind(sentPath(cellKey), attemptId).run());
+}
+
+/** The minute job cannot fire browser pixels. Exactly one verified return can do that, even across windows. */
+export async function claimBrowserReport(db: D1Database, attemptId: string): Promise<boolean> {
+  const { meta } = await db.prepare(`UPDATE leadgen_dyn_pay_attempts
+    SET result_json = json_remove(result_json, '$.report.browserDue')
+    WHERE attempt_id = ? AND status = 'succeeded' AND json_extract(result_json, '$.report.browserDue') = 1`)
+    .bind(attemptId).run();
+  return meta.changes === 1;
 }
 
 /** Ends the report when every one of these cells is over, and forgets the buyer's browser. What was sent stays, for a buyer who comes back after days. */

@@ -6793,16 +6793,6 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
     }
     // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
     function failed() {
-      if (renewal && (heldPages || hasPageConflict())) {
-        window.__lgBoardOld = true;
-        shell.removeAttribute('inert');
-        pageNotice();
-        sayHeld('Reload', true);
-        Array.from(shell.querySelectorAll('button,input,select,textarea,[tabindex],[contenteditable],a')).forEach(function (control) {
-          if (!control.closest('[data-pages-retry]')) control.setAttribute('inert', '');
-        });
-        return;
-      }
       if (!renewal && (savedPages || window.__lgPagesUnsaved())) {
         if (savedPages) drawConfirmed();
         showInlineErr(null, 'Board not refreshed. Check your changes before reloading.');
@@ -6811,7 +6801,9 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
       if (!renewal && read < boardReads) { return; }
       if (!renewal) { window.location.reload(); return; }
       window.__lgBoardOld = true;
-      if (boardShown()) { shell.setAttribute('inert', ''); sayHeld('Reload', true); }
+      window.__lgBoardActivityBusy(false);
+      if (heldPages || hasPageConflict()) pageNotice();
+      if (boardShown()) sayHeld('Reload', true);
     }` : ""}
     var panel = document.querySelector('[data-panel="builder"]');
     var scroller = document.querySelector('[data-board]');
@@ -6873,7 +6865,11 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
           window.getSelection().collapse(title, title.childNodes.length);
         }
         var renewed = window.__lgBoardRenewed;
-        if (renewal) { window.__lgBoardRenewal = false; window.__lgBoardRenewed = null; }` : ""}
+        if (renewal) {
+          window.__lgBoardRenewal = false;
+          window.__lgBoardRenewed = null;
+          window.__lgBoardActivityBusy(false);
+        }` : ""}
         // T11: the head-bar publish chip and its reasons live OUTSIDE the
         // builder panel, so they kept the verdict this page was opened with
         // (a section dropped on the Shared first page still read "Blocked").
@@ -6917,7 +6913,7 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phras
       .catch(function () { ${inspectorHost ? "if (!waits()) { failed(); }" : "window.location.reload();"} });
   }
 ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section library. The board is drawn again when that Save is over, or, if
-  // the operator has gone on to another tab, when they come back; until then the old one takes no press (board-ab-editor.ts).
+  // the operator has gone on to another tab, when they come back. Use the same waiting controls as a page save.
   // Typed values that are not stored yet hold it back too, and one line says which.
   var boardRenewals = 0, boardTimer = 0, boardReads = 0, boardDrawn = 0;
   function boardShown() { return document.querySelector('.lg-qtab.active[data-tab="builder"]') !== null; }
@@ -6965,12 +6961,6 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     sayHeld(draft);
     if (!draft && !typing) { return false; }
     window.__lgBoardRenewed = null;
-    if (shell) {
-      // The rules beside the board stay in reach for the rule that is open there; the old sections do not.
-      var rule = draft === 'the open rule', i;
-      shell.toggleAttribute('inert', !rule);
-      for (i = 0; i < shell.children.length; i++) { shell.children[i].toggleAttribute('inert', rule && !shell.children[i].hasAttribute('data-rules-rail')); }
-    }
     window.clearTimeout(boardTimer);
     boardTimer = window.setTimeout(window.__lgRenewBoard, 200);
     return true;
@@ -6980,7 +6970,6 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
   function holdNames() {
     if (!nameOpen() && !Object.keys(names).some(function (pub) { return names[pub].busy; })) { return false; }
     window.__lgBoardRenewed = null;
-    if (shell) { [shell].concat(Array.from(shell.children)).forEach(function (el) { el.removeAttribute('inert'); }); }
     window.clearTimeout(boardTimer);
     boardTimer = window.setTimeout(window.__lgRenewBoard, 200);
     return true;
@@ -6988,6 +6977,7 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
   window.__lgRenewBoard = function () {
     window.clearTimeout(boardTimer);
     window.__lgBoardRenewal = true;
+    window.__lgBoardActivityBusy(true);
     var save = document.getElementById('lg-variant-save');
     if (save && save.disabled) { boardTimer = window.setTimeout(window.__lgRenewBoard, 100); return; }
     window.__lgBoardOld = !boardShown();
@@ -10040,6 +10030,10 @@ function boardPlacementScript(): string {
     event.preventDefault();
     event.stopImmediatePropagation();
     clearBusyLine();
+    if (window.__lgBoardOld && !activityBusy) {
+      var reload = document.querySelector('[data-board-held] button');
+      if (reload) { reload.focus(); reload.scrollIntoView({ block: 'nearest' }); return; }
+    }
     busyControl = event.currentTarget;
     busyLine = document.createElement('div');
     busyLine.setAttribute('role', 'alert');
@@ -10047,7 +10041,7 @@ function boardPlacementScript(): string {
     busyLine.textContent = 'The board is still loading. Try again in a moment.';
     var menu = busyControl.closest('[data-board-menu],[data-template-menu]');
     if (menu) { busyControl.after(busyLine); positionAt(menu, openMenuAnchor); }
-    else busyControl.closest('[data-funnel-col],#lg-screen-library').prepend(busyLine);
+    else busyControl.closest('[data-funnel-col],[data-shared-col],#lg-screen-library').prepend(busyLine);
     busyLine.scrollIntoView({ block: 'nearest' });
   }
   function disableBoardControl(el, busy) {
@@ -10076,17 +10070,26 @@ function boardPlacementScript(): string {
   }
   function syncRename(col) {
     var pub = col.getAttribute('data-funnel-public-id');
-    var busy = sendingPages || drawingPages || names[pub] && names[pub].busy;
+    var busy = sendingPages || drawingPages || activityBusy || names[pub] && names[pub].busy;
     disableBoardControl(col.querySelector('[data-funnel-name]'), busy);
     if (menuCtx && menuCtx.funnelPub === pub) disableBoardControl(menusRoot.querySelector('[data-menu-action="rename"]'), busy);
   }
+  var activityBusy = false;
+  window.__lgBoardActivityBusy = function (busy) {
+    if (activityBusy === busy) return;
+    activityBusy = busy;
+    if (!busy) clearBusyLine();
+    syncPageControls();
+  };
   // The page plan is locked across all columns until the replacement board (or fallback) is drawn.
   function syncPageControls() {
-    var busy = sendingPages || drawingPages;
+    var busy = sendingPages || drawingPages || activityBusy;
     var actions = '[data-add-page],[data-add-section],[data-page-kebab],[data-page-grip],[data-chip-kebab],[data-chip-grip]';
     shell.querySelectorAll('[data-lib-card],[data-funnel-body] :is(' + actions + ')').forEach(function (el) {
-      disableBoardControl(el, busy);
+      // A failed read leaves the previous activity's sections here until Reload.
+      disableBoardControl(el, busy || window.__lgBoardOld && el.matches('[data-add-section],[data-lib-card]'));
     });
+    shell.querySelectorAll('[data-add-shared-section]').forEach(function (el) { disableBoardControl(el, activityBusy || window.__lgBoardOld); });
     board.querySelectorAll('[data-funnel-col]').forEach(syncRename);
     if (openMenuAnchor && openMenuAnchor.getAttribute('aria-disabled') === 'true') closeMenus();
   }
@@ -10105,7 +10108,7 @@ function boardPlacementScript(): string {
   }
   function placementBlocked(f) {
     // A drag can start before a background placement locks the controls.
-    if (sendingPages || drawingPages) {
+    if (sendingPages || drawingPages || activityBusy) {
       showInlineErr(null, 'The board is still loading. Try again in a moment.');
       return true;
     }

@@ -94,6 +94,7 @@ import { sha256Hex } from "./auction/parse";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { timerBarCss } from "./dynamic/l3/timer-bar";
+import { returnShell } from "./dynamic/l10/server/return-shell";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
@@ -1582,6 +1583,7 @@ function renderFunnelShell(
           root: { funnelId, funnelVariantId, quoteId, contentVersion },
         });
 
+  const bank = dynamicPage && returnShell(config);
   return withOnDemandFonts((
     "<!doctype html>" +
     '<html lang="en" data-pt="quote">' +
@@ -1589,6 +1591,7 @@ function renderFunnelShell(
     '<meta charset="utf-8">' +
     // Shared by the variant's visitors. The browser supplies its own landing
     // URL and the runtime validates the parsed attempt when it hydrates.
+    (bank ? bank.capture : "") +
     `<script>{const vid=${jsStringLiteral(funnelVariantId)};` +
     'window.__LG_ATTEMPT_P__={vid,p:(async()=>{try{' +
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
@@ -1628,7 +1631,7 @@ function renderFunnelShell(
       ? `<body style="margin:0;background-color:${escapeHtml(effectiveDesign.page.backgroundColor)}">`
       : "<body>") +
     (dynamicPage ? openingLander(resolved.variant) : "") +
-    rootHtml +
+    (bank ? rootHtml.replace(/<div id="lg-funnel-root"[^>]*>/, root => root + bank.wait) : rootHtml) +
     // (b) the inline config the engine parses FIRST (03 §3.5 init).
     `<script type="application/json" id="lg-config">${configJson}</script>` +
     // Per-request §16.3 assignment dims are spliced here (injectAssignment)

@@ -4940,13 +4940,18 @@ ${ENGINE_WAY_SCRIPT}
   // Opening the canvas editor alone is not a change. Until Enter or blur, the field holds the draft.
   function inlineSession(field, key, finish) {
     var original = field[key];
-    return { changed: function () { return field[key] !== original; }, finish: finish };
+    function changed() { return field[key] !== original; }
+    function input() { inspectorApi.studio.typing(changed()); }
+    field.addEventListener('input', input);
+    return { changed: changed, finish: finish, detach: function () { field.removeEventListener('input', input); } };
   }
   function typingInEditor() {
     return typingHere || (inlineEditing && inlineEditing.changed());
   }
   function endInlineSession(apply) {
+    inlineEditing.detach();
     inlineEditing = false;
+    inspectorApi.studio.typing(false);
     // Escape can undo the only change left after a successful Save.
     if (!apply && inspectorApi.refreshChanges) inspectorApi.refreshChanges(true);
   }
@@ -8747,17 +8752,12 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     // text landed in front of the label)
     function caretTo(atEnd) { caretToEdge(el, atEnd); }
     caretTo(true);
-${inspector ? `    var originalText = el.textContent;
-    function inlineInput() { inspectorApi.studio.typing(el.textContent !== originalText); }
-    el.addEventListener('input', inlineInput);
-` : ""}    function finish(apply) {
+    function finish(apply) {
       if (!inlineEditing) { return; }
       ${inspector ? "endInlineSession(apply)" : "inlineEditing = false"};
       if (typeof inlineEditHost !== 'undefined') { inlineEditHost = null; }
       if (editCardX) { editCardX.style.visibility = ''; }
-${inspector ? `      el.removeEventListener('input', inlineInput);
-      inspectorApi.studio.typing(false);
-` : ""}      el.removeAttribute('contenteditable');
+      el.removeAttribute('contenteditable');
       el.removeEventListener('blur', onBlur);
       el.removeEventListener('keydown', onKey);
       if (apply) { committer(el.textContent || ''); } else { scheduleCanvasRender(); }
@@ -8812,15 +8812,10 @@ ${inspector ? "" : "    inlineEditing = true;\n"}    var props = ref.node.props 
     inputEl.value = (props.placeholder === undefined || props.placeholder === null) ? '' : String(props.placeholder);${inspector ? "\n    inlineEditing = inlineSession(inputEl, 'value', finish);" : ""}
     if (inputEl.focus) { inputEl.focus(); }
     if (inputEl.select) { inputEl.select(); }
-${inspector ? `    var initialText = inputEl.value;
-    function inlineInput() { inspectorApi.studio.typing(inputEl.value !== initialText); }
-    inputEl.addEventListener('input', inlineInput);
-` : ""}    function finish(apply) {
+    function finish(apply) {
       if (!inlineEditing) { return; }
       ${inspector ? "endInlineSession(apply)" : "inlineEditing = false"};
-${inspector ? `      inputEl.removeEventListener('input', inlineInput);
-      inspectorApi.studio.typing(false);
-` : ""}      inputEl.removeEventListener('blur', onBlur);
+      inputEl.removeEventListener('blur', onBlur);
       inputEl.removeEventListener('keydown', onKey);
       var typed = inputEl.value;
       inputEl.value = original;
