@@ -2124,6 +2124,17 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
     await p.keyboard.type(letters)
     await caret(field,2)
     same(await field.inputValue(),letters,"partial word before Save reply")
+    // On GitHub the page still moved here now and then, before the reply: what the reply does is measured from rest.
+    let rest="", still=0
+    await expect.poll(async()=>{
+      const now=await field.evaluate((el:any)=>{
+        const tops=[]
+        for(let node=el.parentElement;node;node=node.parentElement)tops.push(node.scrollTop+"/"+node.scrollHeight)
+        return tops.join()
+      })
+      still=now===rest ? still+1 : 0; rest=now
+      return still
+    },{message:"the page stands still after typing",interval:100,timeout:15_000}).toBeGreaterThanOrEqual(5)
     const measure=await snapshot()
     await measure()
     release()

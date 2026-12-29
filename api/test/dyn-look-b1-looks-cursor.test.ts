@@ -36,7 +36,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("from one looks field to
         const response = await admin.request(url.pathname + url.search, { method: request.method(), headers: request.headers(),
           body: request.postData() ?? undefined }, bindings, ctx);
         await Promise.all(promises);
-        await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+        await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), // Save is confirmed by its ETag
           body: Buffer.from(await response.arrayBuffer()) });
       });
       const here = place === "here";

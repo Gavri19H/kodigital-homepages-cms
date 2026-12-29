@@ -44,7 +44,10 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
     expect([((await sale().locator("option:checked").innerText()) as string).trim(), await name().inputValue()]).toEqual(["Sale", "offer_clock"]);
   }, 90_000);
 
-  it("row 2: both live, Clock reloaded: offer_clock is locked, with Unlock…", async () => {
+  // GitHub runs this file in two pieces and row 5 starts the second: it puts both on the site itself when row 2 hasn't.
+  let isLive = false;
+  const bothLive = async () => {
+    if (isLive) return;
     // Row 2 and the link cases also run without the save in row 1.
     const components = shop.stored(clock);
     components[0]!.question_key = "offer_clock";
@@ -56,6 +59,11 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
       plan: [{ moment: "part_seen", cells: [{ key: "seen", connector_id: CONNECTOR, event: "Seen", rules: { screens: [clock.ref], parts: ["c_timer"] },
         fields: [{ name: "clock", source: { template: "{{v:a}}", spans: { a: { var: "ready:m_part_name" } } } }, { name: "number", source: { event: "event_id" } }] }] }], ...("revision" in now && { revision: now.revision }) });
     for (const one of Object.values(quotes)) shop.live(one.quote);
+    isLive = true;
+  };
+
+  it("row 2: both live, Clock reloaded: offer_clock is locked, with Unlock…", async () => {
+    await bothLive();
     await openTimer(north().quote); await op.unfold(/^\s*After\s*$/);
     const box = name(), locked = await box.evaluate((one: Obj) => one.disabled || one.readOnly);
     await op.control("Name in reports").scrollIntoViewIfNeeded(); await picture(op.page, "4-name-locked");
@@ -109,6 +117,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
   }, 60_000);
 
   it("row 5: North's Clock with the whole Timer in view: Log gets exactly one POST: Seen, offer_clock, a number", async () => {
+    await bothLive();
     const from = shop.log.length, visit = await shop.visitor(north().quote, width);
     try {
       await visit.typeInto("q_email", visit.email); await visit.press("Continue");

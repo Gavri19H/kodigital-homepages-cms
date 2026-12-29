@@ -379,6 +379,8 @@ async function unsaved(page: Page, expected: boolean, why: string) {
   }), true, why + " unsaved dot " + JSON.stringify(dots));
 }
 async function changed(page: Page, why: string) {
+  // The head looks every 300 ms whether something is unsaved.
+  await page.waitForFunction(`![...document.querySelectorAll("#lg-quote-ok")].some(e => e.checkVisibility() && e.textContent.includes("Saved."))`, undefined, { timeout: 3000 }).catch(() => {});
   check((await words(page)).includes("Saved."), false, why + " stale Saved.");
   await unsaved(page,true,why);
 }

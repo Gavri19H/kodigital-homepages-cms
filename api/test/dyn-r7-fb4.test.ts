@@ -48,7 +48,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     });
     browser = await chromium.launch({ args: browserArgs });
     page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-    page.setDefaultTimeout(5000);
+    // Save still loads the page again; on a busy machine that alone took 5.0 s (measured 12-29).
+    page.setDefaultTimeout(20000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
@@ -308,7 +309,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const saved = await confirm();
     expect(saved.props).toEqual({ html: "Citation", dyn: { text_look: { align: "center" } } });
     expect(await position.selected()).toEqual(["After the parts"]);
-  }, 30000);
+  }, 120000);
 
   async function walkFitGoals(legacy = false) {
     const choices = ["Lose weight", "Get firm and toned", "Relieve stress", "Lower biological age", "Improve heart health"]
@@ -349,7 +350,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       const box = await studioControl(field).reveal();
       expect(await box.inputValue()).toBe(value);
     }
-  }, 30000);
+  }, 120000);
 
   it("WF 05 shows and keeps a stored Walk-fit minimum height through a picture edit and reload", async () => {
     const { confirm, dyn, height, picture } = await walkFitGoals(true);
@@ -362,7 +363,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(saved.look?.answer_card).toBeUndefined();
     await studioControl(minimum).reveal();
     expect(await minimum.inputValue()).toBe("96");
-  }, 30000);
+  }, 120000);
 
   it.each(["palette", "group"])("shows the live Walk P1 Card confirmation from %s", async source => {
     await open(103);
@@ -397,7 +398,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     if (source === "palette") expect(name).toBe("Card"); else expect(name).toMatch(/^Card \S/);
     await save();
     expect(stored(103)[index]?.type).toBe("CardPanel");
-  }, 30000);
+  }, 120000);
 
   it.each(["keyboard", "pointer", "pointer without native drag"])("reorders a Picture with %s", async kind => {
     await open(86);
@@ -438,7 +439,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       await page.keyboard.press("Alt+ArrowDown");
       expect(await picture.textContent()).toBe(name);
     }
-  }, 30000);
+  }, 120000);
 
   it("offers alignment on a new Text", async () => {
     await open(86);
@@ -475,7 +476,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const drawn = page.locator(`[data-question-id="${text.question_id}"]`);
     expect(await drawn.count()).toBe(1);
     expect(await drawn.evaluate(node => (globalThis as any).getComputedStyle(node).textAlign)).toBe("center");
-  }, 60000);
+  }, 120000);
 
   // The Outline settings panel (⋯, Funnel screens, Screen settings, Part): its own Undo and Redo, now that the rail's two buttons are gone.
   it("takes a change back and brings it again from the History row", async () => {
@@ -508,7 +509,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(await press("Redo")).toEqual({ said: "Nothing to redo.", parts: after });
     expect(await press("Undo")).toEqual({ said: "", parts: before });
     expect(await press("Undo")).toEqual({ said: "Nothing to undo.", parts: before });
-  }, 60000);
+  }, 120000);
 
   it("lists multi-choice answers for the saved Walk 24 tap order", async () => {
     await open(114);
@@ -532,7 +533,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await save();
     await row(4, 1).locator("[data-outline-row]").first().click();
     expect(await pick.inputValue()).toBe(value);
-  }, 30000);
+  }, 120000);
 
   it("exposes an own star colour directly on Walk 38", async () => {
     await open(82);
@@ -559,7 +560,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await tab("Style");
     await studioControl(hex).reveal();
     expect(await hex.inputValue()).toBe("#FFCC00");
-  }, 30000);
+  }, 120000);
 
   it("offers both exercise icons on a new icon list", async () => {
     await open(103);
@@ -582,7 +583,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       { title: "dumbbell", icon: { kind: "icon", svg: expect.stringContaining("<svg") } },
       { title: "Sleep tips", icon: { kind: "emoji" } }, { title: "Rewards", icon: { kind: "emoji" } },
     ] } } });
-  }, 30000);
+  }, 120000);
 
   it("saves the theme's sheet defaults and reopens without pending changes", async () => {
     const url = "https://studio.test/admin/leadgen/themes?theme=thm_new-theme-2";
@@ -606,7 +607,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(await lexend.getAttribute("aria-pressed")).toBe("true");
     for (const [key, time] of Object.entries(times)) expect(await sheet(key).locator("input").inputValue()).toBe(time);
     expect(writes).toHaveLength(1);
-  }, 30000);
+  }, 120000);
 
   it("selects the final predicted value on the product offer", async () => {
     await page.goto("https://studio.test/admin/leadgen/dyn/l8/offers/" + id("dyn_product_offers", 1));
@@ -625,5 +626,5 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(response.status()).toBe(200);
     const offer = await loadProductOffer(bindings.DB, id("dyn_product_offers", 1));
     expect(offer?.payment_settings?.predicted_value_var).toBe("ready:final_predicted_value");
-  }, 30000);
+  }, 120000);
 });

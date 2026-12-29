@@ -199,7 +199,8 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
 async function resets(p: Page, c: Parameters<Parameters<typeof run>[1]>[0], want: string, source: "funnel" | "theme") {
   await tab(p, "Style"); await eyes(p, '[data-look-key="text.colour"] select[aria-label="Theme colour"]').selectOption({ label: "Muted text" }); await p.waitForTimeout(300);
   const reset = await button(p, "Use theme"), says = async () => (await words(p)).match(/(Follows the|This part already)[^.]*\.( Save to keep it\.)?/)?.[0] ?? "";
-  await reset.click(); await p.waitForTimeout(800); c.is("row 7 says", await says(), want);
+  // Pressed before the page has read its funnels it says "Reset. Save to keep it." first and names what it follows once they are there (m02.ts).
+  await reset.click(); let said = ""; for (let i = 0; i < 50 && !said; i++) { await p.waitForTimeout(i ? 200 : 800); said = await says(); } c.is("row 7 says", said, want);
   await reset.click(); await p.waitForTimeout(800); const again = await says(); c.note(`again: ${again}`);
   c.ok("row 8: 'This part already follows'", again.startsWith("This part already follows"), again); c.ok("row 8: the same source", source === "funnel" ? /whole funnel/.test(again) : /theme/.test(again) && !/funnel/.test(again), again);
 }
