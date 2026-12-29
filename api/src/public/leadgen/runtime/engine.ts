@@ -512,6 +512,42 @@ function fillMaskScaffold(scaffold: string, digits: string): { text: string; car
   return { text, caret: caret === -1 ? text.length : caret };
 }
 
+// What a typed text is stored as (a masked phone: applyPhoneMask instead).
+// m12: ZIP-format inputs STORE the trimmed value at capture (" 90210" →
+// "90210") so the client-passing answer also passes the server's strict
+// /^\d{5}$/ — validation semantics on either side stay unchanged.
+// PC-A4 (P4b): a VALID phone stores its normal form, only on pass — an invalid
+// entry keeps the raw text so the visitor sees what they typed alongside the
+// (now visible) error. Idempotent.
+// X09 (owner, 2026-10-20 + 2026-11-08): a valid US/Canada answer on the
+// default US check (no phone_format, or the 'nanp' preset — the only
+// 'digits' contract a US number can pass) is stored as its 10
+// national digits, never with "+1"; "+1" is added per Offer field by
+// the payload Output format "Phone with country code"
+// (formatPhoneE164). The 'e164_intl' preset and custom rules keep the
+// E.164 form exactly as before (owner decision 2026-11-08).
+function asStored(component: LgComponentConfig | null, value: unknown): unknown {
+  if (!component || !isStr(value)) return value;
+  const kind = formatKindFor(component);
+  if (kind === "zip") return value.trim();
+  const us = kind === "phone" ? normalizeUsPhone(value) : null;
+  if (us === null) return value;
+  const c = (component.client_validation || {})["phone"] as { normalize?: unknown } | undefined;
+  return c && c.normalize !== "digits" ? "+1" + us : us;
+}
+
+// X131: did the visitor change this field before the script ran, or did the
+// browser put the text back? A browser that can't tell (no such property or
+// selector: it throws) counts as put back.
+function typedIn(input: Element): boolean {
+  try {
+    return navigator.userActivation.hasBeenActive &&
+      (input === document.activeElement || input.matches(":user-valid,:user-invalid"));
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // §6.8 sliders — the MOVING half (R2 P4 S4b)
 //
@@ -541,6 +577,7 @@ function attrNum(el: Element, name: string, fallback: number): number {
 
 const ARIA_NOW = "aria-valuenow";
 const SEL_DIAL = ".lg-range-radial-outer";
+const SEL_OTHER = "[data-lg-other-panel]";
 
 // R2 P4 FIX-FIRST-2 (N-1): true ONLY while the dispatch in flight is an `input`
 // event — the visitor is mid-keystroke. F-1 made syncDualRange mirror the
@@ -870,14 +907,15 @@ export class LgEngine {
     // visible, so a changed field in hidden markup was restored by the browser.
     // Changed = the value differs from a fresh copy of the field as drawn. An
     // empty phone pattern a reload brought back is no entry.
-    const early: Array<[HTMLInputElement, string]> = [];
+    // X131: over a stored answer only what the visitor typed counts (`kept` = it doesn't).
+    const early: Array<[input: HTMLInputElement, value: string, kept: boolean]> = [];
     const fresh = document.createElement("p");
     qsa<HTMLInputElement>(root, INPUT_SEL).forEach((input) => {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
       const drawn = fresh.firstElementChild as HTMLInputElement | null;
       if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !near(input, "[hidden]")) {
-        early.push([input, value]);
+        early.push([input, value, !!store.getAnswer(this.questionAt(input).field) && !typedIn(input)]);
       }
     });
     /*LG_DYN*/ if (__LG_DYN__) {
@@ -1002,7 +1040,10 @@ export class LgEngine {
     } else /*END_LG_DYN*/
     wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.cur, fields) });
     // The noted entries count like entries made now, on their own screen only.
-    if (this.visiblePageIndices().includes(0)) for (const [input, value] of early) {
+    // The stored answers go in first: a slider end reads its neighbour's box.
+    this.paint();
+    if (this.visiblePageIndices().includes(0)) for (const [input, value, kept] of early) {
+      if (kept) continue;
       input.value = value;
       /*LG_DYN*/ // A secret or replaced field lost its mark at boot: only its own pack may read it.
       if (!__LG_DYN__ || input.matches(INPUT_SEL)) /*END_LG_DYN*/
@@ -1073,7 +1114,10 @@ export class LgEngine {
       state.back_stack = [];
       // Drop the saved choices painted before the failure. enterPage below
       // repaints the fallback page with this visit's edits and defaults.
-      if (hit) render.applySelectionClasses(root, []);
+      if (hit) {
+        render.applySelectionClasses(root, []);
+        this.paint(hit.snapshot.answers);
+      }
     }
 
     // adoptSnapshot shares the saved entries. A user write replaces its
@@ -1226,7 +1270,75 @@ export class LgEngine {
     const questionEl = near(target, render.QUESTION_SEL);
     const questionId = (questionEl && attr(questionEl, "data-lg-question")) || "";
     const section = this.sectionConfigFor(target);
-    return { questionEl, questionId, section, component: this.componentByQuestionId(section, questionId) };
+    const component = this.componentByQuestionId(section, questionId);
+    let field: string = txt(attrIf(near(target, "[data-lg-field]"), "data-lg-field") ?? component?.internal_field);
+    // PC-A2 (P4b): NameFieldsGroup carries no single internal_field, so its two
+    // sub-inputs (data-name-field="first"/"last") were captured NOWHERE — the
+    // group's answers were silently lost and its `required` never enforceable.
+    // Map the sub-input's slot to the group's configured field (props.fields,
+    // default first/last), so each sub-answer is recorded under its real field
+    // (matching the server's answers.ts fieldsOf) and validateSection's
+    // group-required check can see it. Address parts already carry their own
+    // [data-lg-field] boxes (renderAddressFieldSet), so this generic capture
+    // records them without a bridge — only the name slots need one.
+    if (field === "") {
+      const slot = attr(target, "data-name-field");
+      if (slot && component?.type === "NameFieldsGroup") {
+        const fields = component.props?.["fields"];
+        const idx = slot === "first" ? 0 : 1;
+        field = isArray(fields) && isStr(fields[idx]) ? (fields[idx] as string) : slot;
+      }
+    }
+    return { questionEl, questionId, section, component, field };
+  }
+
+  // T455: the page's boxes, lists and sliders show the stored answers,
+  // defaults included. Silent: nothing is told or stored. A field without an
+  // answer stays as it is, and so does a text that is stored as the answer
+  // already (a phone as typed). `gone` = answers the visit just lost: their
+  // fields go back to how they were drawn.
+  private paint(gone?: LgEngine["store"]["state"]["answers"]): void {
+    const sliders = new Set<Element>();
+    qsa<HTMLInputElement>(this.root, INPUT_SEL).forEach((input) => {
+      const { questionEl, component, field } = this.questionAt(input);
+      const entry = this.store.getAnswer(field);
+      const mask = phoneMask(component);
+      const wrap = near(input, ".lg-range");
+      if (
+        /*LG_DYN*/ (__LG_DYN__ && /box|radio|file/.test(input.type)) || /*END_LG_DYN*/
+        // §6.9: a masked phone always shows the fill scaffold, the EMPTY
+        // template on first entry (the visitor sees "(215) ___-____").
+        (entry ? gone && gone[field] !== entry : !mask || gone || questionEl === input) ||
+        // vehicle.ts draws its own questions.
+        (this.config.vehicle && near(input, "[data-lg-vehicle]")) ||
+        // Mid-typing a slider's box differs from its clamped answer (`typing`).
+        (!gone && !this.earlyEvents && wrap?.contains(document.activeElement))
+      ) return;
+      const answer = "" + txt(gone ? attr(input, "value") : entry?.value);
+      const shown = mask ? fillMaskScaffold(mask.scaffold, answer.replace(/\D/g, "")).text : answer;
+      const differs = input.value !== shown && (mask || asStored(component, input.value) !== answer);
+      // An emptied From / To box leaves its rail where it is.
+      if (differs && (shown || input.type !== "range")) {
+        input.value = shown;
+        // An Other list can't show a main choice.
+        if ((input as unknown as HTMLSelectElement).selectedIndex < 0) input.value = "";
+      }
+      if (wrap && (differs || (attr(input, ARIA_NOW) || answer) !== answer)) sliders.add(wrap);
+      const trigger = input.value && near(input, SEL_OTHER) && qs(questionEl!, "[data-lg-other-trigger]");
+      if (trigger) render.openOtherPanel(trigger);
+    });
+    // Drawn once all its controls stand, from the last box that holds a number:
+    // a rail alone would round a typed one.
+    sliders.forEach((wrap) => {
+      const empty: HTMLInputElement[] = [];
+      let last: HTMLInputElement | undefined;
+      qsa<HTMLInputElement>(wrap, INPUT_SEL).forEach((input) => {
+        if (input.value) last = input;
+        else empty.push(input);
+      });
+      if (last && syncSlider(last) === null) render.updateRangeDisplay(last);
+      for (const input of empty) input.value = "";
+    });
   }
 
   private sectionDims(section: LgSectionConfig | null): Record<string, unknown> {
@@ -2000,28 +2112,7 @@ export class LgEngine {
   // `early` = entered before the script ran: true when that is the stored answer already.
   private handleInputEvent(target: Element, early?: boolean): boolean | void {
     const input = near(target, INPUT_SEL) || target;
-    const fieldEl = near(input, "[data-lg-field]");
-    const { questionEl, questionId, section, component } = this.questionAt(input);
-    let internalField =
-      txt(attrIf(fieldEl, "data-lg-field") ?? component?.internal_field);
-    // PC-A2 (P4b): NameFieldsGroup carries no single internal_field, so its two
-    // sub-inputs (data-name-field="first"/"last") were captured NOWHERE — the
-    // group's answers were silently lost and its `required` never enforceable.
-    // Map the sub-input's slot to the group's configured field (props.fields,
-    // default first/last), so each sub-answer is recorded under its real field
-    // (matching the server's answers.ts fieldsOf) and validateSection's
-    // group-required check can see it. Address parts already carry their own
-    // [data-lg-field] boxes (renderAddressFieldSet), so this generic capture
-    // records them without a bridge — only the name slots need one.
-    if (internalField === "") {
-      const slot = attr(input, "data-name-field");
-      if ((slot === "first" || slot === "last") && component?.type === "NameFieldsGroup") {
-        const fields = component.props?.["fields"];
-        const idx = slot === "first" ? 0 : 1;
-        const mapped = isArray(fields) && isStr(fields[idx]) ? (fields[idx] as string) : slot;
-        internalField = mapped;
-      }
-    }
+    const { questionEl, questionId, section, component, field: internalField } = this.questionAt(input);
     if (internalField === "") return;
 
     const { type, checked, value: text } = input as HTMLInputElement;
@@ -2040,40 +2131,14 @@ export class LgEngine {
       if (dual !== null) value = dual;
     }
 
-    // m12: ZIP-format inputs STORE the trimmed value at capture (" 90210" →
-    // "90210") so the client-passing answer also passes the server's strict
-    // /^\d{5}$/ — validation semantics on either side stay unchanged.
-    if (component !== null && isStr(value) && formatKindFor(component) === "zip") {
-      value = value.trim();
-    }
-    // PC-A4 (P4b): a VALID phone stores its E.164 normal form ("(415) 555-1234"
-    // → "+14155551234") so the recorded/submitted answer is canonical. Only on
-    // pass — an invalid entry keeps the raw text so the visitor sees what they
-    // typed alongside the (now visible) error. Idempotent (E.164 re-normalizes
-    // to itself); prior stored answers are untouched (never re-captured).
-    if (component !== null && isStr(value) && formatKindFor(component) === "phone") {
-      const mask = phoneMask(component);
-      if (mask !== null && isInput(input)) {
-        // §6.9: an authored mask drives the FILL UX — reformat the scaffold,
-        // park the caret at the first empty slot, and RECORD THE RAW DIGITS
-        // (never the scaffold display, never E.164): the compiled ^\d{n}$
-        // contract gates completeness on exactly this raw digit string.
-        value = this.applyPhoneMask(input, mask, value);
-      } else {
-        // X09 (owner, 2026-10-20 + 2026-11-08): a valid US/Canada answer on the
-        // default US check (no phone_format, or the 'nanp' preset — the only
-        // 'digits' contract a US number can pass) is stored as its 10
-        // national digits, never with "+1"; "+1" is added per Offer field by
-        // the payload Output format "Phone with country code"
-        // (formatPhoneE164). The 'e164_intl' preset and custom rules keep the
-        // E.164 form exactly as before (owner decision 2026-11-08).
-        const us = normalizeUsPhone(value);
-        if (us !== null) {
-          const c = (component.client_validation || {})["phone"] as { normalize?: unknown } | undefined;
-          value = c && c.normalize !== "digits" ? "+1" + us : us;
-        }
-      }
-    }
+    const mask = phoneMask(component);
+    // §6.9: an authored mask drives the FILL UX — reformat the scaffold,
+    // park the caret at the first empty slot, and RECORD THE RAW DIGITS
+    // (never the scaffold display, never E.164): the compiled ^\d{n}$
+    // contract gates completeness on exactly this raw digit string.
+    value = mask && isInput(input)
+      ? this.applyPhoneMask(input, mask, text)
+      : asStored(component, value);
 
     if (early && "" + this.store.answerValues()[internalField] === "" + value) return true;
     const meta = this.answerMeta(questionId, section);
@@ -2099,7 +2164,7 @@ export class LgEngine {
     // must DESELECT every base choice. The other value is unique vs the base
     // values (save-gate), so applySelectionClasses(value) clears them all.
     // Scoped to the panel's own question; no-op for any non-Other input.
-    const other = questionEl !== null && near(input, "[data-lg-other-panel]") !== null;
+    const other = questionEl !== null && near(input, SEL_OTHER) !== null;
     if (other) render.applySelectionClasses(questionEl as Element, value);
     // Editing clears the field's stale error immediately — the INPUT's own
     // section (same-screen pages: not necessarily this.si's anchor section).
@@ -2107,17 +2172,20 @@ export class LgEngine {
     if (sectionEl !== null) render.setFieldError(sectionEl, internalField, null);
     this.afterAnswerMutation();
 
-    // Debounced answer_change (§3.5.3).
-    clearTimeout(this.debounceTimers[internalField]);
-    this.debounceTimers[internalField] = setTimeout(() => {
-      this.enqueue("answer_change", section, {
-        question_id: questionId,
-        question_key: txt(component?.question_key),
-        internal_field: internalField,
-        answer_value_normalized: String(txt(this.store.getAnswer(internalField)?.value)),
-        answer_source: write.entry.answer_source,
-      });
-    }, ANSWER_CHANGE_DEBOUNCE_MS);
+    // Debounced answer_change (§3.5.3). One change, one event: leaving the
+    // box reports the value once more, which is no change (T455).
+    if (write.transition !== "unchanged") {
+      clearTimeout(this.debounceTimers[internalField]);
+      this.debounceTimers[internalField] = setTimeout(() => {
+        this.enqueue("answer_change", section, {
+          question_id: questionId,
+          question_key: txt(component?.question_key),
+          internal_field: internalField,
+          answer_value_normalized: String(txt(this.store.getAnswer(internalField)?.value)),
+          answer_source: write.entry.answer_source,
+        });
+      }, ANSWER_CHANGE_DEBOUNCE_MS);
+    }
 
     // F18: a pick from an "Other" list advances a "Go to next" Section exactly
     // like a card tap — on the select's `change` only (a <select> also fires
@@ -2315,6 +2383,8 @@ export class LgEngine {
       const section = this.secs[i];
       if (section !== undefined) this.applySectionDefaults(section);
     }
+    // Before the sections show: the packs read their fields then.
+    this.paint();
 
 /*LG_DYN*/ if (__LG_DYN__) {
       // Boot paints twice. A goTo can also target a sibling already on this screen.
@@ -2341,21 +2411,6 @@ export class LgEngine {
         const entry = this.store.getAnswer(field);
         const questionEl = qs(sectionEl, `[data-lg-question="${component.question_id.replace(/["\\\]]/g, "\\$&")}"]`);
         if (questionEl === null) continue;
-        // §6.9: a masked phone always shows the fill scaffold — the EMPTY
-        // template on first entry, or the recorded raw digits re-filled on
-        // restore/back-nav (the visitor sees "(215) ___-____", never a bare
-        // "215"). Legacy phones (no mask) fall through unchanged (L-192).
-        const mask = phoneMask(component);
-        if (mask !== null) {
-          const inputEl = qs(questionEl, INPUT_SEL);
-          if (isInput(inputEl)) {
-            const filled = fillMaskScaffold(
-              mask.scaffold,
-              String(txt(entry?.value)).replace(/\D/g, ""),
-            ).text;
-            if (inputEl.value !== filled) inputEl.value = filled;
-          }
-        }
         // E1-NEW-4 (register §E.2): paint the selected state for ANY answered
         // question on entry (restored OR default_applied). The old `component
         // .choices !== undefined` guard skipped TwoButtonYesNo — config-dto
