@@ -114,7 +114,8 @@ export const VALUE_LOAD_FAILED = `    function valueLoadFailed(field) {
       note.style.color = '#8A5A00';
       note.textContent = 'Not loaded. Reload the page.';
       // Keep the note out of the text box's chip overlay and button pair.
-      var anchor = field.l1Cover || field;
+      var control = field.closest('[data-insp-entry="part-text"] [data-insp-control]');
+      var anchor = control || (field.l1Cover && field.l1Cover.l1Box) || field.l1Cover || field;
       while (anchor.nextElementSibling && anchor.nextElementSibling.matches('[data-l1-value-button],[data-l1-format-button],[data-dyn-var-target],[data-l1-preview-for]')) {
         anchor = anchor.nextElementSibling;
       }

@@ -7169,7 +7169,12 @@ ${inspector ? "    // First: it reads what waits in the panel, which still belon
   }
   function historyUndo() {
     if (undoStack.length === 0) { return false; }
-    redoStack.push(lastSnapshot);
+${inspector ? `    // Name keys can still be in the panel when the mapping refresh has rebased the snapshot.
+    var node = selectedNode();
+    if (node && node.type === 'NameFieldsGroup' && inspectorApi.draftInPlace) {
+      inspectorApi.draftInPlace(historyAbsorb, true);
+    }
+` : ""}    redoStack.push(lastSnapshot);
     restoreSnapshot(undoStack.pop());
     return true;
   }

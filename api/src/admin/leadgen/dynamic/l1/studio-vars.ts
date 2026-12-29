@@ -473,6 +473,17 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
     cover.className = field.className;
     cover.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;white-space:' +
       (field.tagName === 'TEXTAREA' ? 'pre-wrap' : 'nowrap') + ';background:var(--c-surface, #fff)';
+    // Let the longer of the raw text and the named values size the same box.
+    if (field.parentNode.insertBefore && (section || field.closest('[data-insp-entry="part-text"]'))) {
+      var box = document.createElement('label');
+      box.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr);min-width:0;width:100%';
+      field.parentNode.insertBefore(box, field);
+      box.appendChild(field);
+      field.style.gridArea = '1 / 1';
+      field.style.minWidth = '0';
+      cover.style.cssText = 'grid-area:1 / 1;pointer-events:none;box-sizing:border-box;min-width:0;height:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+      cover.l1Box = box;
+    }
     field.insertAdjacentElement('afterend', cover);
     field.l1Cover = cover;
     function paint() { paintBox(field); }
@@ -601,15 +612,22 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
     // While the operator types, the words stay drawn with chips over the box: only the caret shows through.
     field.style.color = shown ? 'transparent' : '';
     field.style.caretColor = shown ? 'var(--c-text, #111)' : '';
+    if (cover.l1Box) {
+      field.style.height = shown ? '100%' : '';
+    } else if (shown) {
+      var parent = field.parentNode;
+      if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+      cover.style.left = field.offsetLeft + 'px';
+      cover.style.top = field.offsetTop + 'px';
+      cover.style.width = field.offsetWidth + 'px';
+      cover.style.height = field.offsetHeight + 'px';
+    }
     if (!shown) return;
-    var parent = field.parentNode;
-    if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-    cover.style.left = field.offsetLeft + 'px';
-    cover.style.top = field.offsetTop + 'px';
-    cover.style.width = field.offsetWidth + 'px';
-    cover.style.height = field.offsetHeight + 'px';
     cover.textContent = '';
     appendTokens(document, cover, raw);
+    if (cover.l1Box) cover.querySelectorAll('[data-l1-chip]').forEach(function (chip) {
+      chip.style.cssText += ';box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere';
+    });
     cover.scrollLeft = field.scrollLeft;
     cover.scrollTop = field.scrollTop;
     var spans = ${key === "vars_section" ? "state.dyn && state.dyn.vars_section && state.dyn.vars_section.spans" : "view && view.spans"};
