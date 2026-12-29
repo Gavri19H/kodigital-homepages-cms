@@ -13,6 +13,7 @@ import {
 } from "./helpers/t41-stage"
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker"
 import { loadFixture, type Fixture, type FixtureIds } from "./helpers/dyn-look-p05-fixture-load"
+import { line, mark, saved, stands } from "./helpers/dyn-t359-a"
 import { MAP_ROWS } from "../src/public/leadgen/look/map"
 import { previewRequestBody } from "../src/admin/leadgen/studio/preview"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
@@ -503,7 +504,8 @@ for (const width of widths) describe(width + "px", () => {
       lateRefusal(await timingTitle(width,"edit"),destination))
   for(const view of ["Answers table","Answer toast"] as const){
     caseOf("T115.3 row 9 late section Save keeps the edit in "+view,async()=>lateSectionSave(width,view))
-    caseOf("T115.3 row 9 lost name conflicts with another window's label during retry in "+view,async()=>lateSectionSave(width,view,true))
+    // The two changes don't touch each other, so the page asks nothing (T463.1 After 4).
+    caseOf("T115.3 row 9 lost name keeps another window's label and my edit in "+view,async()=>lateSectionSave(width,view,true))
     caseOf("T115.2 row 11 late Title Wait keeps "+view,async()=>nestedTiming(width,view,true))
     caseOf("T115.2 row 11 late Title Wait keeps focus before typing in "+view,async()=>nestedTiming(width,view,false))
   }
@@ -1948,7 +1950,7 @@ async function pressedDesktop(device:Locator){
   same(state,["true","rgb(234, 240, 246)",navy,navy,navy,navy,navy],"Look pressed Desktop colours")
 }
 
-async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
+async function retryName(p:Studio,lateEdit?:(first:string)=>Promise<(saved:boolean)=>Promise<void>>){
   const path=API+"/sections/"+p.place.sec, name=p.locator("#lg-section-name"), save=p.locator("#lg-section-save")
   const otherWrite=async()=>{
     const other=await studio(p.wide,p.place,"live")
@@ -2010,7 +2012,33 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     await p.getByText("Save not confirmed. Try again.",{exact:true}).first().waitFor()
     same(stored(p).section_name,first,"name stored before lost reply")
     same([reads,writes,statuses],[[],[{section_name:first}],[200]],"only the name was sent")
-    if(lateEdit)await otherWrite()
+    const messages:string[]=[]
+    if(lateEdit){
+      same(await name.inputValue(),first,"name on the page after the lost reply")
+      await otherWrite()
+      // Keep the retry's feedback across both the Save for all navigation and the explicit reload.
+      await p.exposeFunction("recordSectionLine",(text:string)=>{messages.push(text)})
+      const watch=`(()=>{
+        if(window!==window.top)return
+        const selector="[data-section-feedback],[data-insp-save-status],[data-insp-save-findings]"
+        let last=""
+        new MutationObserver(records=>{
+          // A second change can erase the warning before this callback runs.
+          for(const r of records){
+            const el=r.target.nodeType===1 ? r.target : r.target.parentElement
+            if(!el?.closest(selector))continue
+            const old=r.oldValue ?? Array.from(r.removedNodes,n=>n.textContent).join("")
+            if(old?.includes("Changed in another window"))window.recordSectionLine(old)
+          }
+          const text=Array.from(document.querySelectorAll(selector))
+            .filter(el=>el.checkVisibility()).map(el=>el.innerText.trim()).join(" ").trim()
+          if(text && text!==last)window.recordSectionLine(text)
+          last=text
+        }).observe(document,{childList:true,subtree:true,characterData:true,characterDataOldValue:true,attributes:true})
+      })()`
+      await p.addInitScript(watch)
+      await p.evaluate(watch)
+    }
     else await name.fill(next)
     const before=stored(p)
     await press()
@@ -2027,14 +2055,25 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
       return
     }
     same(before.content.components[2].choices[0].label,"Other window","other label stored")
-    const retained=await lateEdit()
-    const line=p.getByText("Changed in another window. Copy your change, reload, then save again.",{exact:true}).first()
+    const retained=await lateEdit(first)
+    const clash=line(p,"Changed in another window. Copy your change, reload, then save again.")
+    const response=p.waitForResponse(r=>new URL(r.url()).pathname===path && r.request().method()==="GET")
     release()
-    await line.waitFor()
-    await save.click()
-    await line.waitFor()
-    await retained()
-    same([reads,writes,stored(p)],[confirmed,[{section_name:first}],before],"further Save refused without overwriting the other label")
+    await (await response).finished()
+    await expect.poll(async()=>await clash.count() ? "conflict" : await save.isEnabled() ? "ready" : "").toBe("ready")
+    await mark(p)
+    same([reads,writes,stored(p)],[confirmed,[{section_name:first}],before],"retry confirms the lost Save without another write")
+    await retained(false)
+    same(await clash.count(),0,"no conflict on retry")
+    await Promise.all([p.waitForEvent("load"),press()])
+    await visible(p,"[data-outline-current-section]").first().waitFor()
+    same([await stands(line(p,saved)),await clash.count()],["",0],"saved without a warning")
+    await retained(true)
+    await reopen(p)
+    await retained(true)
+    check(messages.some(text=>text.includes(saved)) && !messages.some(text=>text.includes("Changed in another window")),
+      "observed Saved. and never a conflict from the retry onward",messages)
+    same([writes.length,statuses],[2,[200,200]],"one write for the name and one for the later edit")
   }finally{release()}
 }
 
@@ -2066,14 +2105,52 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
     await field.click()
     await idlePaint(p)
   }
-  if(replay)return retryName(p,async()=>{
+  const originalLabel=replay && table ? stored(p).content.components[2].choices[0].label : undefined
+  if(replay)return retryName(p,async first=>{
+    const beforeRetry=stored(p).content.components[2]
+    const labels=beforeRetry.choices.map((c:Obj)=>c.label)
+    const values=beforeRetry.choices.map((c:Obj)=>c.value)
     const draft=table ? p.locator("#lg-section-name") : field
     if(table)await draft.fill("Evening shore")
     await open()
     if(!table)await draft.fill("Evening shore")
-    return async()=>{
-      same(await draft.inputValue(),"Evening shore","late draft kept")
-      if(table)same(await field.inputValue(),choice.choices[0].label,"open table kept")
+    const shownName=()=>visible(p,"#lg-section-name").inputValue()
+    const ownName=table ? "Evening shore" : first
+    same([await shownName(),await field.inputValue()],[ownName,table ? originalLabel : "Evening shore"],"draft before the retry returns")
+    return async committed=>{
+      const record=stored(p)
+      const lists=record.content.components.filter((node:Obj)=>Array.isArray(node.choices))
+      same(lists.map((node:Obj)=>node.choices.map((c:Obj)=>c.value)),[values],"one stored answer list without duplicates")
+      const current=lists[0]
+      same(current.choices.map((c:Obj)=>c.label),labels,"other window's label kept in storage")
+      same(record.section_name,committed ? ownName : first,"stored name")
+      if(!table)same(current.props.dyn.after_answer.messages[values[0]]?.text,
+        committed ? "Evening shore" : beforeRetry.props.dyn.after_answer.messages[values[0]].text,"stored toast")
+      same(await shownName(),ownName,"name on the page")
+      if(!committed){
+        check(await field.isVisible(),view+" still open after retry",await area(p).innerText())
+        same(await draft.inputValue(),"Evening shore","late draft kept in "+view+" before Save for all")
+        if(table){
+          const label=await field.inputValue()
+          check(label.trim(),"open table label is not blank after retry",label)
+          same(label,choice.choices[0].label,"open table kept its original label before Save for all")
+        }
+        return
+      }
+      if(!await field.isVisible())await open()
+      same(await field.inputValue(),table ? "Other window" : "Evening shore","open field on the page")
+      if(!table){
+        const qid=current.question_id
+        await chooseRow(p,qid,"part-choice")
+        const parent=partRow(p,qid)
+        if(await parent.getAttribute("aria-expanded")==="false")await parent.locator("..").locator("[data-outline-toggle]").click()
+        await answers(p)
+        await openTab(p,"Content")
+        await unfoldAll(p)
+      }
+      const shown=visible(area(p),'[data-insp-entry="part-answers-table"] [data-choice-field="label"]')
+      await shown.first().waitFor()
+      same(await shown.evaluateAll((es:any[])=>es.map(e=>e.value)),labels,"one visible answer list with the other window's label")
     }
   })
   const snapshot=async()=>{

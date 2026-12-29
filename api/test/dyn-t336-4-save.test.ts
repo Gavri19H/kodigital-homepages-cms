@@ -126,20 +126,19 @@ async function changeButton(r: ColourRow, log: Report, writes: () => number) {
   } finally { await other.context().close(); }
 }
 
-async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused" | "conflict") {
+async function retry(r: ColourRow, log: Report, writes: () => number, way: "lost" | "refused" | "merged") {
   await log.tryStep("retry", "panel", () => press(r));
   const goneNow = await gone(line(r.p, way === "refused" ? refused : lost), WAIT);
   log.check("retry clears message", "panel", "gone", goneNow || "gone");
-  if (way === "conflict") {
-    log.check("retry conflict", "panel", ["Changed in another window. Copy your change, reload, then save again."],
-      await r.p.locator("#lg-section-error:visible").allInnerTexts());
-    log.check("retry shows no other Save result", "panel", [],
-      await r.p.getByText("Save not confirmed").or(line(r.p, "Saved.")).filter({ visible: true }).allInnerTexts());
+  if (way === "merged") {
+    // The first Save stored the colour. Only the button label changed afterwards.
+    await checkHead(r, log, "retry confirms both changes");
+    const label = (await r.frame()).locator(".lg-continue .lg-btn-label:visible");
+    log.check("retry shows other window button", "canvas", nextLabel, await label.innerText());
   }
-  const expected = { lost: [200], refused: [422, 200], conflict: [200, 412] };
-  log.check("all Save requests", "store", expected[way],
+  log.check("all Save requests", "store", way === "refused" ? [422, 200] : [200],
     r.replies.asked.map(a => a.status), undefined, "missing or repeated Save");
-  saved(r, log, writes, "after retry", way === "conflict" ? 2 : 1);
+  saved(r, log, writes, "after retry", way === "merged" ? 2 : 1);
 }
 
 // A shared screen may ask for Save for all before sending the section PATCH.
@@ -282,7 +281,7 @@ for (const screen of screens) for (const [i, title] of cases.entries()) {
     if (title === "refused" || title === "lost") {
       await firstSave(r, log, writes, title);
       if (other) await changeButton(r, log, writes);
-      await retry(r, log, writes, other ? "conflict" : title);
+      await retry(r, log, writes, other ? "merged" : title);
       if (other) log.check("retry keeps other window button", "store", nextLabel, buttonLabel(r));
     } else {
       const twice = title === "pressed twice";

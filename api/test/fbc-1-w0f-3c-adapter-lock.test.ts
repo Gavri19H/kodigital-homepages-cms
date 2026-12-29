@@ -61,6 +61,7 @@ function studio() {
   const island = runInNewContext([
     "(function () {",
     between(script, "  var dataEl =", "  var componentSeeds ="),
+    between(script, "  var inlineEditing =", "\n"),
     between(script, "  function cloneJson(", "  function clearChildren("),
     // The Section view reads the shown titles on every selection (P07 M2): the page's own lookup, not a stand-in.
     between(script, "  function typeMeta(", "  // R2 P1 §① — the QUESTION GROUP"),

@@ -128,6 +128,7 @@ function island() {
   const location = {};
   const controls = runInNewContext(`(function () {
     ${between(script, "  var dataEl =", "  var componentSeeds =")}
+    ${between(script, "  var inlineEditing =", "\n")}
     ${functions.map(name => islandFunction(script, name)).join("\n")}
     ${between(script, "  var SAVE_FIELD_CONTROL_IDS =", "  function routeSaveFieldErrors(")}
     ${between(script, "  var saveBtn =", "  var archiveBtn =")}

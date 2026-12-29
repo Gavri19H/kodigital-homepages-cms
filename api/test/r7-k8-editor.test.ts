@@ -295,7 +295,8 @@ it("A26 drops a late Walk 23 paint while the newer corner is waiting for its res
     live: true, sectionPublicId: row.public_id, quoteId: 16,
   }, true);
   const gate = script.match(/  function acceptCanvasPaint\(rev\) \{[\s\S]+?\n  \}/)![0];
-  const accept = runInNewContext(gate + "\nacceptCanvasPaint", { canvasModelRev: 3, canvasShownRev: 1 });
+  const inlineEditing = script.match(/^  var inlineEditing = .*;$/m)![0];
+  const accept = runInNewContext([inlineEditing, gate, "acceptCanvasPaint"].join("\n"), { canvasModelRev: 3, canvasShownRev: 1 });
   expect(accept(2)).toBe(false);
   expect(accept(3)).toBe(true);
 });
