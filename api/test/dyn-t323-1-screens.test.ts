@@ -2,12 +2,12 @@
 // Written blind, from the batch page alone. RUN (from api): npx vitest run test/dyn-t323-1-screens.test.ts -t "T323.1-4" (or "390", "T323 stays").
 import { afterEach, describe, it } from "vitest";
 import { openKit, type Obj } from "./helpers/t02-nothing-lost";
-import { BEFORE, BESIDE, Funnel, Lines, N, PANEL, SETTINGS, WIDTHS, drawn, fits, neighbours, numbers, setting, wanted, type Choice, type Key, type Kit, type Seen } from "./helpers/dyn-t323-screens";
+import { BEFORE, BESIDE, Funnel, Lines, N, PANEL, ROLE, SETTINGS, WIDTHS, drawn, fits, neighbours, numbers, setting, wanted, type Choice, type Key, type Kit, type Seen } from "./helpers/dyn-t323-screens";
 
 const TIME = 220_000;
 let kit: Kit | null = null;
 afterEach(async () => { await kit?.close(); kit = null; }, 60_000);
-const start = async (width: number, screen: Obj | null = {}) => { kit = await openKit({ hasTouch: width === 390 }); return Funnel.make(kit, width, screen); };
+const start = async (width: number, screen: Obj | null = {}, call = false) => { kit = await openKit({ hasTouch: width === 390 }); return Funnel.make(kit, width, screen, call); };
 const label = (c: Choice) => c.kind === "colour" ? `${c.name} brand_primary` : c.kind === "image" ? `${c.name} hero.webp` : c.name;
 /** Save, reload, then the panel, the store, the canvas and the visitor's page. */
 async function saved(say: Lines, f: Funnel, key: Key, c: Choice, before: { canvas: Seen; walk: Awaited<ReturnType<Funnel["visit"]>>; progress: string; places: Record<string, string[]>; mine?: Obj }) {
@@ -25,7 +25,8 @@ async function saved(say: Lines, f: Funnel, key: Key, c: Choice, before: { canva
   const v = wanted(before.walk.middle, c, colour);
   drawn(say, `${what}: the visitor's page`, walk.middle, v); drawn(say, `${what}: the visitor's page after Back`, walk.again, v);
   if (c.kind) {
-    say.is(`${what}: the edge of the window is painted anew, forward and after Back`, [true, true], [walk.edges.middle !== before.walk.edges.middle, walk.edges.again !== before.walk.edges.again]);
+    if (walk.edges.middle === "covered") say.note(`${what}: a bare spot of the background`, "none in the window: judged by its computed style above");
+    else say.is(`${what}: a bare spot of the background is painted anew, forward and after Back`, [true, true], [walk.edges.middle !== before.walk.edges.middle, walk.edges.again !== before.walk.edges.again]);
     if (c.kind === "colour") say.is(`${what}: another colour than before`, "not " + before.walk.middle.colour, colour, !!colour && colour !== before.walk.middle.colour);
     else say.is(`${what}: the picture is asked for`, "at least once", walk.pictures, walk.pictures > 0);
   }
@@ -39,8 +40,8 @@ async function ready(f: Funnel) {
   return { walk, progress, flow, places, canvas: await f.canvas() };
 }
 /** The trials below prove nothing where the funnel doesn't show a logo and Back to begin with. */
-function shows(say: Lines, b: { walk: { middle: Seen }; canvas: Seen }) {
-  const w = { header: true, logo: true, side: "centre", back: "words", image: "none" } as const;
+function shows(say: Lines, b: { walk: { middle: Seen }; canvas: Seen }, call = false) {
+  const w: Partial<Seen> = { header: true, logo: true, ...(call ? { call } : { side: "centre" }), back: "words", image: "none" };
   drawn(say, "to begin with, the visitor's page", b.walk.middle, w); drawn(say, "to begin with, the canvas", b.canvas, w);
 }
 
@@ -58,7 +59,7 @@ for (const width of WIDTHS) describe(`${width}`, () => {
 
   for (const s of SETTINGS) {
     for (const c of s.choices) it(`${s.id} ${s.name}: ${c.name}, picked, saved, loaded again ${width}`, async () => {
-      const say = new Lines(s.id, width), f = await start(width), b = await ready(f); shows(say, b);
+      const say = new Lines(s.id, width), f = await start(width, {}, s.key === "logo"), b = await ready(f); shows(say, b, s.key === "logo");
       say.is(`${c.name}: before the press the panel says`, "Theme", await f.says(s.key));
       await f.pick(s.key, c);
       say.is(`${c.name}: the panel says`, label(c), await f.says(s.key));
@@ -68,7 +69,7 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     }, TIME);
 
     it(`${s.id} ${s.name}: back to Theme is as before the first press ${width}`, async () => {
-      const say = new Lines(s.id, width), f = await start(width), b = await ready(f), c = s.choices[0]!; shows(say, b);
+      const say = new Lines(s.id, width), f = await start(width, {}, s.key === "logo"), b = await ready(f), c = s.choices[0]!; shows(say, b, s.key === "logo");
       await f.pick(s.key, c); await f.save(); say.is(`${c.name} was stored first`, true, s.fields.some(k => k in f.mine()));
       await f.open(); await f.settings(); await f.pick(s.key, "Theme");
       say.is("Theme: the panel says", "Theme", await f.says(s.key));
@@ -83,16 +84,16 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     }, TIME);
 
     it(`${s.id} ${s.name}: Undo and Redo of one press ${width}`, async () => {
-      const say = new Lines(s.id, width), f = await start(width), c = s.choices[0]!; await f.open(); await f.settings();
+      const say = new Lines(s.id, width), f = await start(width, {}, s.key === "logo"), c = s.choices[0]!; await f.open(); await f.settings();
       const canvas = await f.canvas(); await f.pick(s.key, c);
       const paint = c.kind === "colour" ? await f.themeColour("canvas") : "", w = wanted(canvas, c, paint); drawn(say, `${c.name}: the canvas`, await f.canvas(x => fits(x, w)), w);
-      const undo = f.history("undo");
-      if (!await undo.count() || await undo.isDisabled()) { say.note("Undo", `NOT HERE: ${await undo.count() ? "Undo stays grey after the press" : "no Undo in sight"}`); return say.end(); }
       // Background takes two presses (the kind, then its colour): Undo until the panel says Theme, at most twice.
-      let steps = 0; do { await f.press(undo); steps++; await f.editor!.waitForTimeout(900); await f.settings(); } while (c.kind && steps < 2 && await f.says(s.key) !== "Theme" && !await undo.isDisabled());
+      let steps = 0, did = { how: "", no: "" };
+      do { did = await f.step("undo", s.key); if (did.no) break; steps++; say.note("Undo", `through ${did.how}`); } while (c.kind && steps < 2 && await f.says(s.key) !== "Theme");
+      say.is("Undo can be done", "yes", did.no || "yes"); if (!steps) return say.end();
       say.is("Undo: the panel says", "Theme", await f.says(s.key)); drawn(say, "Undo: the canvas as before", await f.canvas(x => N(x) === N(canvas)), canvas);
-      const redo = f.history("redo"); if (!say.is("Redo can be pressed", true, await redo.count() > 0 && !await redo.isDisabled())) return say.end();
-      for (let i = 0; i < steps; i++) { await f.press(redo); await f.editor!.waitForTimeout(900); }
+      for (let i = 0; i < steps; i++) { did = await f.step("redo", s.key); if (did.no) break; say.note("Redo", `through ${did.how}`); }
+      say.is("Redo can be done", "yes", did.no || "yes");
       await f.settings(); say.is("Redo: the panel says", label(c), await f.says(s.key)); drawn(say, "Redo: the canvas", await f.canvas(x => fits(x, w)), w); say.end();
     }, TIME);
   }
@@ -101,12 +102,15 @@ for (const width of WIDTHS) describe(`${width}`, () => {
   const together: [id: string, name: string, held: Obj, key: Key, choice: string, rows: [Key, string][], then: Partial<Seen>][] = [
     ["T323.1-4 Header", "hidden with a Logo alignment stored", { logo_align: "right" }, "header", "Hide on this screen", [["header", "Hide on this screen"], ["logo-alignment", "Right"], ["logo", "Theme"]], { header: false, logo: false }],
     ["T323.1-4 Header", "shown again, the Logo alignment is still there", { header: "hide", logo_align: "right" }, "header", "Theme", [["header", "Theme"], ["logo-alignment", "Right"]], { header: true, logo: true, side: "right" }],
-    ["T323.1-5 Logo", "hidden with the Header shown again", { header: "hide", logo: "hide" }, "header", "Theme", [["header", "Theme"], ["logo", "Hide on this screen"]], { header: true, logo: false }],
+    ["T323.1-5 Logo", "hidden with the Header shown again", { header: "hide", logo: "hide" }, "header", "Theme", [["header", "Theme"], ["logo", "Hide on this screen"]], { header: true, call: true, logo: false }],
     ["T323.1-1 Back button", "Arrow only, then hidden", { back_button: "arrow_only" }, "back-button", "Hide on this screen", [["back-button", "Hide on this screen"]], { back: "hidden" }],
+    ["T323.1-6 Logo alignment", "Left, then Right", { logo_align: "left" }, "logo-alignment", "Right", [["logo-alignment", "Right"]], { logo: true, side: "right" }],
+    ["T323.1-3 Background", "a theme colour, then an image", { background: "role", background_role: ROLE }, "background", "An image", [["background", "An image hero.webp"]], { image: "picture" }],
   ];
   for (const [id, name, held, key, choice, rows, then] of together) it(`${id}: ${name} ${width}`, async () => {
-    const say = new Lines(id.split(" ")[0]!, width), f = await start(width), plain = await f.visit(); await f.seed({ ...BESIDE, ...held });
+    const say = new Lines(id.split(" ")[0]!, width), f = await start(width, {}, id.endsWith("Logo")), plain = await f.visit(); await f.seed({ ...BESIDE, ...held });
     await f.open(); await f.settings(); const s = setting(key), c = choice === "Theme" ? "Theme" as const : s.choices.find(x => x.name === choice)!;
+    for (const x of SETTINGS) { const kept = x.choices.find(y => Object.entries(y.stored).every(([k, v]) => held[k] === v)); say.is(`${name}: saved before, '${x.name}' says`, kept ? label(kept) : "Theme", await f.says(x.key)); }
     await f.pick(key, c); drawn(say, `${name}: the canvas before Save`, await f.canvas(x => fits(x, then)), then);
     say.is(`${name}: Save writes the funnel's screens once`, [200], (await f.save()).map(w => w.status));
     const want: Obj = { ...BESIDE, ...held }; for (const k of s.fields) delete want[k]; if (c !== "Theme") Object.assign(want, c.stored);
@@ -117,11 +121,13 @@ for (const width of WIDTHS) describe(`${width}`, () => {
   }, TIME);
 
   /* ---------- leave alone ---------- */
-  const old: [string, Obj | null][] = [["no screen row", null], ...SETTINGS.flatMap(s => s.choices.map(c => [`${s.name} ${c.name}`, c.stored] as [string, Obj]))];
+  const old: [string, Obj | null, Choice?][] = [["no screen row", null], ...SETTINGS.flatMap(s => s.choices.map(c => [`${s.name} ${c.name}`, c.stored, c] as [string, Obj, Choice]))];
   it(`T323 stays: funnels saved before draw as on the start version ${width}`, async () => {
     const say = new Lines("stays", width);
-    for (const [name, screen] of old) {
-      const f = await start(width, screen), saw = numbers(await f.visit()), key = `${name} ${width}`; await kit!.close(); kit = null;
+    for (const [name, screen, c] of old) {
+      let colour = ""; const f = await start(width, screen), walk = await f.visit(async p => { if (c?.kind === "colour") colour = await f.themeColour(p); }), saw = numbers(walk), key = `${name} ${width}`; await kit!.close(); kit = null;
+      // What is stored must be seen on the middle screen, or this trial proves nothing. A header that holds only the logo goes with it.
+      if (c) { const { header, call, ...rest } = c.draws, w: Partial<Seen> = { ...(c.draws.logo === false && header ? rest : c.draws), ...(colour && { colour }) }; drawn(say, `${name}: seen on the middle screen`, walk.middle, w); }
       process.stdout.write(`T323 | BEFORE | ${key} | ${saw}\n`);
       if (BEFORE[key]) say.is(`${name}: drawn as before`, BEFORE[key], saw); else say.note(name, "no line of the start version in the table yet: NOT JUDGED");
     }

@@ -8,7 +8,7 @@ export const WIDTHS = [390, 1280] as const;
 export const N = JSON.stringify;
 export type Kit = Awaited<ReturnType<typeof openKit>>;
 export type Key = "header" | "logo" | "logo-alignment" | "back-button" | "background";
-export interface Seen { screen: string; words: string; header: boolean; logo: boolean; side: string; back: string; colour: string; image: string; nums: string }
+export interface Seen { screen: string; words: string; header: boolean; logo: boolean; side: string; call: boolean; back: string; colour: string; image: string; nums: string }
 export interface Walk { first: Seen; middle: Seen; last: Seen; again: Seen; firstAgain: Seen | null; edges: Record<string, string>; pictures: number }
 
 /** One row of the panel: its name, its case, its field in flow.screens, and what each choice stores and draws. */
@@ -24,8 +24,9 @@ export const SETTINGS: Setting[] = [
     { name: "An image", stored: { background: "image", background_media: PICTURE }, draws: { image: "picture" }, kind: "image" }] },
   { id: "T323.1-4", key: "header", name: "Header", fields: ["header"], choices: [
     { name: "Hide on this screen", stored: { header: "hide" }, draws: { header: false, logo: false } }] },
+  // Tried in a header that also holds a call button: a header with nothing in it but the logo takes no room without it.
   { id: "T323.1-5", key: "logo", name: "Logo", fields: ["logo"], choices: [
-    { name: "Hide on this screen", stored: { logo: "hide" }, draws: { header: true, logo: false } }] },
+    { name: "Hide on this screen", stored: { logo: "hide" }, draws: { header: true, call: true, logo: false } }] },
   // The theme draws Centre, so Centre comes last: each press changes what is drawn.
   { id: "T323.1-6", key: "logo-alignment", name: "Logo alignment", fields: ["logo_align"], choices: [
     { name: "Right", stored: { logo_align: "right" }, draws: { logo: true, side: "right" } },
@@ -60,14 +61,20 @@ const measure = (doc: string) => `(()=>{ const D=${doc}; if(!D||!D.body) return 
   const root=D.querySelector("#lg-funnel-root"), layer=D.querySelector('[data-frame-region="background"]'), under=[layer,root,D.body].filter(Boolean);
   const colour=under.map(e=>css(e).backgroundColor).find(c=>c!=="rgba(0, 0, 0, 0)"&&c!=="transparent")||"none";
   const image=under.some(e=>/${PICTURE.replace(".", "\\.")}/.test(css(e).backgroundImage))||all(".lg-frame-bg-img").some(e=>vis(e)&&/${PICTURE.replace(".", "\\.")}/.test(e.outerHTML+css(e).backgroundImage))?"picture":"none";
-  const text=section?(section.innerText||"").replace(/\\s+/g," ").trim():"", parts=section?[...section.querySelectorAll("h1,h2,p,button")].filter(vis):[];
+  let text=section?(section.innerText||"").replace(/\\s+/g," ").trim():""; if(section&&button&&words&&section.contains(button)) text=text.replace(words,"").replace(/\\s+/g," ").trim(); const parts=section?[...section.querySelectorAll("h1,h2,p,button")].filter(vis):[];
   const steps=all('.lg-frame-header-counter,[data-lg-dyn-progress],[data-frame-region="progress"]').filter(vis).map(e=>R(e)+" "+(e.innerText||"").replace(/\\s+/g," ").trim());
-  return {screen:section?section.getAttribute("data-lg-section-id"):"",words:text,header:!!header,logo:!!pic,side,back,colour,image,
+  return {screen:section?section.getAttribute("data-lg-section-id"):"",words:text,header:!!header,logo:!!pic,side,call:!!one(".lg-frame-header-cta"),back,colour,image,
     nums:["header "+R(header),"logo "+R(pic),"back "+R(button),"parts "+parts.map(R).join(" "),"steps "+steps.join(" / ")].join("; ")}; })()`;
 const FRAME = `[...document.querySelectorAll("iframe")].find(e=>e.id==="lg-studio-canvas-frame"||e.name==="lg-studio-canvas-frame")?.contentDocument`;
 /** The value of the theme's colour as this document knows it. */
 const themeColour = (doc: string) => `(()=>{ const D=${doc}, r=D.querySelector("#lg-funnel-root")||D.body, x=D.createElement("i"); x.style.cssText="position:absolute;background-color:var(--lg-role-${ROLE})"; r.append(x);
   const c=D.defaultView.getComputedStyle(x).backgroundColor; x.remove(); return c; })()`;
+/** The lowest 8 x 8 px of the window that only the screen's background fills. */
+const BARE = `(()=>{ const D=document, own=e=>e===D.documentElement||e===D.body||e.id==="lg-funnel-root"||e.closest('[data-frame-region="background"],.lg-frame-bg-img');
+  const clear=e=>{ const c=getComputedStyle(e); return /^rgba\\(.*, 0\\)$|^transparent$/.test(c.backgroundColor)&&c.backgroundImage==="none"&&!/^(IMG|SVG|BUTTON|INPUT|A)$/i.test(e.tagName)&&![...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()); };
+  const bare=(x,y)=>{ for(const e of D.elementsFromPoint(x,y)){ if(own(e)) return true; if(!clear(e)) return false; } return true; };
+  for(let y=innerHeight-12;y>0;y-=8) for(let x=2;x<innerWidth-10;x+=16) if([[0,0],[7,0],[0,7],[7,7]].every(([a,b])=>bare(x+a,y+b))) return {x,y};
+  return null; })()`;
 const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
 const TITLE: Obj = { type: "QuestionHeadline", question_id: "title", bind: "section_headline" };
 const words = (text: string): Obj => ({ type: "TextBlock", question_id: "words", props: { role: "body", text } });
@@ -77,12 +84,12 @@ let made = 0;
 
 export class Funnel {
   editor: Page | null = null;
-  private constructor(readonly kit: Kit, readonly width: number, readonly q: Awaited<ReturnType<Kit["quote"]>>, readonly row: number) {}
+  private constructor(readonly kit: Kit, readonly width: number, readonly q: Awaited<ReturnType<Kit["quote"]>>, readonly number: number) {}
   /** `screen` = what the middle screen holds; null = a funnel that never had a row for any screen. */
-  static async make(kit: Kit, width: number, screen: Obj | null): Promise<Funnel> {
+  static async make(kit: Kit, width: number, screen: Obj | null, call = false): Promise<Funnel> {
     const q = await kit.quote(`Screens ${++made}`, ["First screen", "Middle screen", "Last screen"].map(headline => ({ headline, parts: [TITLE, words(`Words of the ${headline.toLowerCase()}`), NEXT] })));
     await kit.send("PUT", `/funnels/${q.funnel}/frame`, { frame_config_json: { version: 1, template: "centered",
-      header: { enabled: true, logo_source: "manual", logo_media_id: PICTURE, logo_align: "center", logo_size: "m" },
+      header: { enabled: true, logo_source: "manual", logo_media_id: PICTURE, logo_align: "center", logo_size: "m", ...(call && { cta: { enabled: true, label: "Call us", href: null, tel: "5550100" } }) },
       back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
     const row = Number((kit.database.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(q.id) as Obj).id);
     const f = new Funnel(kit, width, q, row);
@@ -98,7 +105,7 @@ export class Funnel {
 
   /* ---------- the store ---------- */
   area(name: "flow" | "progress"): Obj | null {
-    const r = this.kit.database.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?").get(this.row, name) as Obj | undefined;
+    const r = this.kit.database.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?").get(this.number, name) as Obj | undefined;
     return r ? JSON.parse(r.json) : null;
   }
   screens(): Obj[] { return this.area("flow")?.screens ?? []; }
@@ -127,12 +134,16 @@ export class Funnel {
     const p = this.editor;
     await p.goto("about:blank"); await p.goto(`${EDITOR}/admin/leadgen/sections/${section}/edit?funnel=${this.q.funnel}`);
     await this.vis("[data-outline-row=part]").first().waitFor(); await p.waitForTimeout(1200);
+    // The canvas shows the device this trial is about.
+    const size = this.vis(`[data-canvas-switch="${this.width === 390 ? "mobile" : "desktop"}"]`).first();
+    if (await size.count() && await size.getAttribute("aria-pressed") !== "true") { await this.press(size); await settle(p); await p.waitForTimeout(400); }
   }
   /** ⋯ on top, Funnel screens, Flow and screens, Screen settings, Look. */
   async settings() {
     const p = this.editor!;
     if (!await this.vis(PANEL).count()) {
-      await this.press(this.vis(".builder-menu summary").first()); await p.waitForTimeout(300);
+      const menu = this.vis(".builder-menu summary").first(); // open already after Undo
+      if (!await menu.evaluate((e: any) => !!e.closest("details")?.open)) { await this.press(menu); await p.waitForTimeout(300); }
       await this.press(p.getByText("Funnel screens", { exact: true }).filter({ visible: true }).first()); await p.waitForTimeout(500);
       const row = this.vis("[data-insp-screen=screen-settings]");
       if (!await row.count()) await this.press(this.vis("summary").filter({ hasText: "Flow and screens" }).first());
@@ -150,7 +161,7 @@ export class Funnel {
       const on = [...e.querySelectorAll('[aria-pressed="true"]')].filter(v).map((b: any) => b.innerText.trim()).filter(Boolean);
       const more = [...e.querySelectorAll('[name="background_role"]')].filter((x: any) => !x.closest("[hidden]") && x.value).map((x: any) => x.value)
         .concat([...e.querySelectorAll("[data-flow-picked]")].filter((x: any) => !x.closest("[hidden]") && x.textContent.trim()).map((x: any) => x.textContent.trim()));
-      const box = [...e.querySelectorAll("input:not([type=hidden])")].filter(v).map((x: any) => x.type === "checkbox" ? String(x.checked) : x.value);
+      const box = [...e.querySelectorAll("input:not([type=hidden])")].filter(v).filter((x: any) => !x.closest("[data-insp-own]")).map((x: any) => x.type === "checkbox" ? String(x.checked) : x.value);
       return [on.join("+") || (box.length ? "" : "none picked"), ...more, ...box].filter(Boolean).join(" "); });
   }
   async pick(key: Key, c: Choice | "Theme") {
@@ -158,7 +169,7 @@ export class Funnel {
     await this.press(row.getByRole("button", { name, exact: true }).filter({ visible: true }).first()); await settle(p); await p.waitForTimeout(400);
     if (c !== "Theme" && c.kind === "colour") {
       const list = row.locator('select[name="background_role"]');
-      await list.selectOption(ROLE, { force: true }); await settle(p); await p.waitForTimeout(400);
+      await list.selectOption(ROLE); await settle(p); await p.waitForTimeout(400);
     }
     if (c !== "Theme" && c.kind === "image") {
       await this.press(row.getByRole("button", { name: /Choose image/ }).filter({ visible: true }).first());
@@ -177,14 +188,46 @@ export class Funnel {
     }
   }
   themeColour(where: "canvas" | Page) { return (where === "canvas" ? this.editor!.evaluate(themeColour(FRAME)) : where.evaluate(themeColour("document"))) as Promise<string>; }
-  history(act: "undo" | "redo") { return this.vis(`[data-studio-act="${act}"]`).first(); }
+  /** The menu that holds this button, opened by what a person presses for it: "" when it is in sight then. */
+  private async openMenu(way: "undo" | "redo"): Promise<string> {
+    for (const b of await this.editor!.locator(`[data-studio-act="${way}"]`).all()) {
+      const at = (await b.evaluateHandle((b: any) => {
+        for (let e = b.parentElement; e; e = e.parentElement) {
+          const at = e.tagName === "DETAILS" ? !e.open && e.querySelector(":scope > summary")
+            : !e.checkVisibility() && (e.id && b.ownerDocument.querySelector(`[aria-controls="${e.id}"],[popovertarget="${e.id}"]`) || e.previousElementSibling?.matches("button") && e.previousElementSibling);
+          if (at && at.checkVisibility()) return at;
+        }
+        return null;
+      })).asElement();
+      if (!at) continue;
+      await (this.width === 390 ? at.tap() : at.click()); await settle(this.editor!);
+      if (await b.isVisible()) return "";
+    }
+    return "no button in sight, no menu that shows it";
+  }
+  /** Undo or Redo as a person does it: the button in sight, else the menu's line, else the keys. `how` = by which; `no` = why none worked. */
+  async step(way: "undo" | "redo", key: Key): Promise<{ how: string; no: string }> {
+    const p = this.editor!, b = this.vis(`[data-studio-act="${way}"]`).first();
+    const state = async () => { await this.settings(); return N([await this.says(key), await this.canvas()]); };
+    const was = await state(), inSight = await b.count() > 0;
+    let no = inSight ? "" : await this.openMenu(way);
+    if (!no && await b.isDisabled()) no = "its button is grey";
+    if (!no) { await this.press(b); await settle(p); await p.waitForTimeout(900); await this.settings(); return { how: inSight ? "the button in sight" : "the menu's line", no: "" }; }
+    // The keys, with the keyboard's place outside every box and list.
+    await p.evaluate(() => (globalThis as any).document.activeElement?.blur());
+    const keys = way === "undo" ? "Control+z" : "Control+Shift+z";
+    await p.keyboard.press(keys); await settle(p);
+    for (const end = Date.now() + 3000; Date.now() < end; await p.waitForTimeout(200)) if (await state() !== was) return { how: `the keys ${keys} (${no})`, no: "" };
+    return { how: "", no: `${no}; ${keys} changed nothing` };
+  }
   /** Save as a person does. What was written to the funnel's screens since the press; [] = the page wrote nothing within 12 s. */
   async save(): Promise<{ status: number; path: string }[]> {
     const p = this.editor!, from = this.kit.sent.length, flow = () => this.kit.sent.slice(from).filter(s => /\/dyn\/l12\/flow/.test(s.path));
     const button = this.vis("#lg-section-save").first(); if (await button.isDisabled()) return [];
     await this.press(button);
     const all = this.vis("button").filter({ hasText: /^\s*Save for all\s*$/ }).first();
-    for (const end = Date.now() + 12_000; Date.now() < end && !flow().length;) { if (await all.count().catch(() => 0)) await this.press(all).catch(() => {}); await p.waitForTimeout(150); }
+    let answered = false; // one answer only: a second press could write twice by the test's own doing
+    for (const end = Date.now() + 12_000; Date.now() < end && !flow().length;) { if (!answered && await all.count().catch(() => 0)) answered = await this.press(all).then(() => true, () => false); await p.waitForTimeout(150); }
     await p.waitForTimeout(1500); // the page loads itself again after a stored save
     return flow().map(s => ({ status: s.status, path: s.path.split("?")[0]! }));
   }
@@ -200,8 +243,11 @@ export class Funnel {
       await nap(80);
     }
   }
-  /** Left edge of the window as it is painted: two pictures are the same bytes only where the same is painted. */
-  private async edge(p: Page) { return (await p.screenshot({ clip: { x: 0, y: 200, width: 3, height: 400 }, animations: "disabled" })).toString("base64"); }
+  /** A spot of the window where nothing lies on the screen's background, as it is painted: the lowest one, leftmost first. "covered" = there is none (at 390 the card reaches both edges). */
+  private async edge(p: Page) {
+    const at = await p.evaluate(BARE) as { x: number; y: number } | null;
+    return at ? `${at.x},${at.y} ` + (await p.screenshot({ clip: { ...at, width: 8, height: 8 }, animations: "disabled" })).toString("base64") : "covered";
+  }
   /** First, middle, last, Back to the middle, Back to the first where the middle has a Back. */
   async visit(colour?: (p: Page) => Promise<unknown>): Promise<Walk> {
     const p = await this.kit.open(this.width, this.width === 390 ? 844 : 900), edges: Record<string, string> = {}; let pictures = 0;
@@ -226,7 +272,7 @@ export class Funnel {
 const part = (s: Seen, of: Partial<Seen>) => Object.fromEntries(Object.keys(of).map(k => [k, s[k as keyof Seen]]));
 /** What a choice must draw; the rest of the screen's look stays as it was before the press. */
 export const wanted = (before: Seen, c: Choice, colour: string): Partial<Seen> => {
-  const { header, logo, side, back, image } = before, own: Partial<Seen> = { header, logo, side, back, image, words: before.words, ...c.draws };
+  const { header, logo, side, call, back, image } = before, own: Partial<Seen> = { header, logo, side, call, back, image, words: before.words, ...c.draws };
   if (!own.logo) own.side = "none";
   if (c.kind === "colour") own.colour = colour; else if (c.kind !== "image") own.colour = before.colour;
   return own;
@@ -242,5 +288,16 @@ export function neighbours(say: Lines, what: string, was: Walk, now: Walk) {
 }
 /** Funnels saved before, drawn by the start version 44786ac7a: "<key> <width>" -> its numbers. Filled from the run on that version. */
 export const BEFORE: Record<string, string> = {
+  "no screen row 390": "header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8 || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Back button Arrow only 390": "header logo centre back arrow rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,88,44,44; parts 21,177,348,25 21,214,348,19 35,259,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Back button Hide on this screen 390": "header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,133,348,25 21,170,348,19 35,215,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Background A theme colour 390": "header logo centre back words rgb(27, 58, 92) none header 0,0,390,64; logo 171,16,48,32; back 24,88,34,44; parts 21,177,348,25 21,214,348,19 35,259,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Background An image 390": "header logo centre back words rgb(245, 247, 250) picture header 0,0,390,64; logo 171,16,48,32; back 24,88,34,44; parts 21,177,348,25 21,214,348,19 35,259,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Header Hide on this screen 390": "no header no logo back words rgb(245, 247, 250) none header -; logo -; back 24,24,34,44; parts 21,113,348,25 21,150,348,19 35,195,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Logo Hide on this screen 390": "no header no logo back words rgb(245, 247, 250) none header -; logo -; back 24,24,34,44; parts 21,113,348,25 21,150,348,19 35,195,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Logo alignment Right 390": "header logo right back words rgb(245, 247, 250) none header 0,0,390,64; logo 318,16,48,32; back 24,88,34,44; parts 21,177,348,25 21,214,348,19 35,259,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Logo alignment Left 390": "header logo left back words rgb(245, 247, 250) none header 0,0,390,64; logo 24,16,48,32; back 24,88,34,44; parts 21,177,348,25 21,214,348,19 35,259,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
+  "Logo alignment Centre 390": "header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,88,34,44; parts 21,177,348,25 21,214,348,19 35,259,320,52; steps || header logo centre back hidden rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back -; parts 21,157,348,25 21,194,348,19 35,239,320,52; steps 0,80,390,8 || header logo centre back words rgb(245, 247, 250) none header 0,0,390,64; logo 171,16,48,32; back 24,112,34,44; parts 21,201,348,25 21,238,348,19 35,283,320,52; steps 0,80,390,8",
 };
-export const numbers = (w: Walk) => [w.first, w.middle, w.last].map(s => `${s.header ? "header" : "no header"} ${s.logo ? "logo " + s.side : "no logo"} back ${s.back} ${s.colour} ${s.image} ${s.nums}`).join(" || ");
+/** The changed middle screen comes first, then the first and the last. */
+export const numbers = (w: Walk) => [w.middle, w.first, w.last].map(s => `${s.header ? "header" : "no header"} ${s.logo ? "logo " + s.side : "no logo"} back ${s.back} ${s.colour} ${s.image} ${s.nums}`).join(" || ").replace(/\s+/g, " ").trim();
