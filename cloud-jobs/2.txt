@@ -1,4 +1,3 @@
 looks/s0/join-2
 dyn-t326-1-values
 dyn-t326-1-destination
-dyn-t489-1-pinned
