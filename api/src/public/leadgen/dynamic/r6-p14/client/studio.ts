@@ -851,8 +851,11 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           const list = studioComponents(api);
           const own = resolve(list);
           const ids = own ? Object.values(own).filter(Boolean).map(part => part!.question_id) : [];
-          const lastAt = Math.max(-1, ...ids.map(id => list.findIndex(part => part.question_id === id)));
-          if (lastAt >= 0 && lastAt === list.length - 1) {
+          function endsGroup(parts: AccountPart[]): boolean {
+            return parts.some((part, index) => ids.includes(part.question_id) && index === parts.length - 1
+              || !!part.children && endsGroup(part.children));
+          }
+          if (endsGroup(list)) {
             const yes = buttons[1]!;
             yes.disabled = true;
             const note = slot.appendChild(document.createElement("p"));

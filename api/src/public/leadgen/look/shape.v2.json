@@ -464,12 +464,10 @@
         -400,
         400
       ],
-      "note": "one stored key per preceding element role, e.g. place.above_after.headline; counted once in the 106; wins over place.above when the element directly follows an element of that role; not offered on page (X17: nothing comes before the page) nor, until answer_tick has elements (S4 removes it, X21), on answer_picture, nor, until S5's header_row bundle (X27: header_row is only the CR-S2-4 region and nothing comes before the header), on header_row CR-S4-8 (X21): answer_picture may carry it (v2).",
+      "note": "One key per preceding role. Overrides place.above when that role immediately precedes this element.",
       "not_on": [
         "page",
-        "header_row",
-        "progress_fill",
-        "frame_background"
+        "progress_fill"
       ]
     },
     "box.border.sides": {

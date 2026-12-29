@@ -140,6 +140,7 @@ function applyScreenFrame(screen: ScreenLook, root: HTMLElement): () => void {
   const unpinned = screen.keep_on_top === "none" || screen.keep_on_top === "timer_bar" ? stickyProgress : null;
   unpinned?.classList.remove(sticky);
   if (screen.keep_on_top === "progress" && progress && !stickyProgress) {
+    progress.classList.add(sticky);
     // frameProgressStickyRules (default-funnel/styles.ts:651) only ships with funnel-level sticky.
     rules.push('#lg-funnel-root [data-frame-region="progress"]{position:sticky;top:0;z-index:30;background:var(--lg-dyn-role-page_background)}');
   }
@@ -150,6 +151,7 @@ function applyScreenFrame(screen: ScreenLook, root: HTMLElement): () => void {
   }
   return () => {
     if (style) document.head.removeChild(style);
+    if (screen.keep_on_top === "progress" && !stickyProgress) progress?.classList.remove(sticky);
     unpinned?.classList.add(sticky);
   };
 }
@@ -269,6 +271,8 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       el.removeAttribute("data-lg-stick-fixed");
       el.removeAttribute("data-lg-stick-surface");
       el.style.removeProperty("--lg-stick-pad");
+      el.style.removeProperty("--lg-stick-left");
+      el.style.removeProperty("--lg-stick-width");
       el.style.removeProperty("--lg-stick-offset");
     }
     for (const el of stuck) el.removeAttribute("data-lg-stick-now");
@@ -300,7 +304,8 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
         if (el.hasAttribute("data-lg-pin-fade") && !el.hasAttribute("data-lg-stick-hidden") && size) {
           fadeHeight = size + (parseFloat(getComputedStyle(el).bottom) || 0);
         }
-        if (!el.hasAttribute("data-lg-stick-overlay") && !el.hasAttribute("data-lg-stick-hidden")) room += size;
+        if (!el.hasAttribute("data-lg-stick-overlay") && !el.hasAttribute("data-lg-stick-hidden") &&
+            !(edge === "top" && el.hasAttribute("data-lg-stick-arrive") && el.querySelector("[data-lg-timer]"))) room += size;
       }
       if (edge === "bottom") {
         if (fadeHeight) root.style.setProperty("--lg-fade-height", fadeHeight + "px");
@@ -408,13 +413,19 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       // L6a-29 K6a-19: a stored See-through background stays see-through when stuck.
       if (hasTransparentBackground(css) && !el.hasAttribute("data-lg-stick-see-through")) el.setAttribute("data-lg-stick-surface", "");
       el.setAttribute("data-lg-stick-active", edge);
-      if (edge === "top" && !clipped(el, root)) {
+      const slidingTimer = edge === "top" && el.hasAttribute("data-lg-stick-arrive") && !!el.querySelector("[data-lg-timer]");
+      if (edge === "top" && !slidingTimer && !clipped(el, root)) {
         const parent = el.parentElement;
         if (parent === root || (parent?.classList.contains("lg-question-card") && parent.parentElement === root)) continue;
         const rect = el.getBoundingClientRect();
         const clampAt = roomAtTop(section, rect) && rect.top < 0 ? window.scrollY + rect.top : undefined;
         nested.set(el, clampAt);
         if (clampAt === undefined) continue;
+      }
+      if (el.querySelector("[data-lg-timer]")) {
+        const normal = el.getBoundingClientRect();
+        el.style.setProperty("--lg-stick-left", normal.left + "px");
+        el.style.setProperty("--lg-stick-width", normal.width + "px");
       }
       const padding = edge === "top" ? css.paddingTop : css.paddingBottom;
       el.style.setProperty("--lg-stick-pad", padding);
