@@ -745,8 +745,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             for (const field of fields) {
               const box = field?.querySelector("[data-insp-input]");
               if (field === source || !box?.value) continue;
-              // A typed card height overrides the minimum while present. Keep the minimum for later.
-              if (entry === "part-choice" && source === fields[0] && field === fields[1]) continue;
+              // The two pixel settings coexist. A step or a look still replaces both.
+              if (entry === "part-choice" && fields.includes(source)) continue;
               box.value = "";
               inspector.onInput(field.dataset.inspControl);
             }

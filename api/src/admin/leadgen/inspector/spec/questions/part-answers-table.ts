@@ -79,6 +79,7 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     [secondUnit]: {
       kind: "widget", widget: "units", covers: [secondUnit], owns: [`props.dyn.${CHOICE_UNITS_KEY}`],
     },
+    [control("when-picked-set")]: { kind: "widget", widget: "dyn-group", config: { groupKey: "answer_sets" }, owns: ["props.dyn.answer_sets"], covers: [control("when-picked-set")] },
     [message]: {
       kind: "widget", widget: "dyn-group", config: { groupKey: L2_KEYS.afterAnswer },
       covers: [message], owns: ["props.dyn.after_answer"],

@@ -1,4 +1,6 @@
 import { VALUE_NAME_SCRIPT } from "../dynamic/value-names";
+import { ATTACH_POPUP_NOTE } from "../dynamic/l2/popup-notes";
+import { partCaptions } from "./part-captions";
 
 // WI-37: how the inspector's rows sit, as the approved prototype draws them (studio-prototype.html, .segA): a choice of one
 // is a joined row of buttons where its words fit on one row, otherwise a list in Studio; a unit stands beside its number; a row or a
@@ -776,6 +778,8 @@ ${choiceBarScript}    function shape(group) {
       }
     }
     var wordsFor = {
+      'Only after these answers': ${JSON.stringify(partCaptions["Only after these answers"])},
+      ${JSON.stringify(ATTACH_POPUP_NOTE)}: 'Attach one in Quote › Pop-ups.',
       '+ New timer in Funnel › Values': 'Logic › Variables',
       'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
       'This section is not in a funnel yet. Add it to a funnel to choose a pop-up.':'Add this section to a funnel first.',
@@ -894,7 +898,7 @@ ${choiceBarScript}    function shape(group) {
         if (field.labels?.length || field.hasAttribute('aria-labelledby')) return;
         var row = field.closest('[data-insp-control]');
         var caption = row && row.querySelector(':scope > .form-label');
-        if (caption && caption.textContent.trim() === text) return;
+        if (caption && [text, name].includes(caption.textContent.trim())) return;
         label = document.createElement('label');
         label.setAttribute('data-insp-label', '');
         label.setAttribute('data-field-name', '');
@@ -1073,6 +1077,16 @@ ${choiceBarScript}    function shape(group) {
     }
     function studioRows(entry) {
       entry.querySelectorAll('[data-inspector-choices],[data-other-values],[data-l2=after-popup-answers]').forEach(function (list) {
+        if (list.matches('[data-inspector-choices]')) {
+          // Keep the six-row viewport compact while retaining the group title on every answer.
+          Array.from(list.children).forEach(function (row) {
+            var more = row.querySelector('[data-answer-more]');
+            var group = row.querySelector('[data-choice-cell=group_title]');
+            if (!more || !group) return;
+            if (list.children[6] && group.parentNode !== more) more.insertBefore(group, more.querySelector(':scope > [data-choice-provider]'));
+            if (!list.children[6] && group.parentNode === more) more.before(group);
+          });
+        }
         var last = list.children[5];
         if (!last || !list.children[6]) {
           if (list.style.maxHeight) list.style.removeProperty('max-height');
@@ -1093,6 +1107,11 @@ ${choiceBarScript}    function shape(group) {
         }
         Array.from(list.children).forEach(function (row) { mark(row, 'role', 'row'); });
       }
+      entry.querySelectorAll('[data-quickmap-notsent]').forEach(function (warning) {
+        var count = warning.getAttribute('data-quickmap-notsent');
+        var note = count + (count === '1' ? ' unmapped answer' : ' unmapped answers');
+        if (warning.textContent !== note) warning.textContent = note;
+      });
       entry.querySelectorAll('[data-l2=sets-rows] legend').forEach(function (name) {
         Array.from(name.childNodes).forEach(function (node) {
           if (node.nodeType === 3 && node.data.trim() === '"') node.remove();
@@ -1355,6 +1374,13 @@ ${choiceBarScript}    function shape(group) {
     document.addEventListener('keydown', function (event) { if (event.key === 'Tab') forgetPlacement(); }, true);
     document.addEventListener('focusin', function (event) {
       if (placementFocus && placementFocus.field !== event.target) forgetPlacement();
+      if (event.target.matches('[data-choice-field=label]') && event.relatedTarget?.id === 'lg-choice-add') {
+        var row = event.target.closest('[data-inspector-choices] > [data-choice-row]:last-child');
+        // The add handler focuses before the list and its containing panel finish resizing.
+        if (row) setTimeout(function () {
+          if (row.contains(document.activeElement)) row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        }, 0);
+      }
     }, true);
     root.addEventListener('click', rememberPlacement, true);
     root.addEventListener('change', rememberPlacement, true);

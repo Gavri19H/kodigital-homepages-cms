@@ -1,6 +1,9 @@
 import { createDynRegistry } from "../../../public/leadgen/dynamic/registry";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { dynInspectorGroups } from "../dynamic/slots";
+import { checkoutMessageGroups } from "../dynamic/l9/inspector";
+import { renderVarPickerButton } from "../dynamic/var-picker";
+import { escapeHtml } from "../../templates/layout";
 import type { InspectorWidgetDef, LegacyUse, WidgetBinding } from "./types";
 
 const widgets = createDynRegistry<InspectorWidgetDef>("inspector widget", def => def.id);
@@ -18,7 +21,16 @@ export function widgetServerHtml(def: InspectorWidgetDef, config?: WidgetBinding
   switch (source.kind) {
     case "dyn-group": {
       const key = source.groupKey === "$config" ? config?.groupKey : source.groupKey;
-      return dynInspectorGroups().find(group => group.key === key)?.html() ?? "";
+      const html = dynInspectorGroups().find(group => group.key === key)?.html() ?? "";
+      if (key !== "checkout" || !html) return html;
+      // The classic markup omits V2-only messages. The full collector needs
+      // their source fields even on a part that only shows the add-on table.
+      const missing = checkoutMessageGroups.flatMap(group => group.fields)
+        .filter(field => !html.includes(`id="${field.id}"`));
+      return html + missing.map(({ id, placeholder }) =>
+        `<div hidden data-l9-messages class="form-group">${renderVarPickerButton(id)}` +
+        `<textarea id="${id}" class="form-input" rows="1" maxlength="200" placeholder="${escapeHtml(placeholder ?? "")}"></textarea></div>`
+      ).join("");
     }
     case "legacy-dom":
       return "";

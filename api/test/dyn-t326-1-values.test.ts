@@ -4,7 +4,7 @@ import { newStage } from "./helpers/dyn-t156-title";
 import { inspect } from "./helpers/dyn-t326-design";
 import { title, run } from "./helpers/dyn-t326-rows";
 import { equal, frame, settle } from "./helpers/dyn-t326-destination";
-import { add, boxes, chips, field, format, layer, load, names, on, place, previews, saveValue, scope,
+import { add, boxes, chips, valueButton, field, format, layer, load, names, on, place, previews, saveValue, scope,
   select, settings, start, stored, surfaces, toggle, windowOf, type At, type Box } from "./helpers/dyn-t326-values";
 import { close } from "./dyn-t225-page";
 
@@ -93,7 +93,7 @@ for (const [i,width] of widths.entries()) {
             await panel.locator("details:not([open]) > summary:visible").evaluateAll(es => es.forEach((e: any) => e.click()));
             await settle(p);
           }
-          const button = panel.locator("button:visible").filter({hasText:/^\s*\{\+\}\s*$/}).first();
+          const button = panel.locator("button:visible").filter({hasText:valueButton}).first();
           await button.click();
           await p.locator("[data-dyn-var-list] button:visible").filter({hasText:/Today/}).first().click();
           await settle(p);

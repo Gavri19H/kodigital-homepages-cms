@@ -780,6 +780,8 @@ const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Act
   "part-yes-no/style/alignment": "Part alignment", "part-date/content/default-date-from-today": "Default date",
   "part-plan-cards/action/discount-while-a-timer-runs": "Timed sale price", "part-plan-cards/style/layout": "Plans look",
   "part-in-page-progress/content/steps": "Funnel steps",
+  "part-answer-toast/style/look": "Local look", "part-answer-toast/style/corners": "Local corners",
+  "message-look": "Default look",
   "part-in-page-progress/content/step-names-for-this-part": "Steps",
   "how-it-appears": "Entrance", "keeps-drawing-attention": "Loop", "when-it-turns-on": "When enabled",
   "width-in-its-row": "Row width", "side-by-side-with-the-next-part": "Beside next part",
@@ -790,7 +792,8 @@ const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Act
   "wait-after-the-button-appears": "Button wait", "count-up-when-shown": "Count up",
   role: "Kind", "shorten-long-text": "More / Less", "values-from-answers": "+ Variable", "parts-inside": "Inside", "show-at-most": "Show up to" };
 const inDrawnWords = (control: CatalogueControl): CatalogueControl => ({ ...control, ...(control.items && { items: control.items.map(inDrawnWords) }),
-  label: DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? partCaptions[control.label] ?? control.label });
+  label: control.id.endsWith("/message-after-an-answer/corners") ? "Default corners" :
+    DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? partCaptions[control.label] ?? control.label });
 function partTabs(entry: CatalogueEntry, stored: (tab: string) => readonly CatalogueControl[]) {
   const of = (tab: string) => stored(tab).map(inDrawnWords);
   const content = of("Content");

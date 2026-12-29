@@ -1,3 +1,4 @@
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { newStage } from "./helpers/dyn-t156-title";
 import { settle } from "./helpers/dyn-t288-pieces";
@@ -96,7 +97,7 @@ async function trial(s: Stage, i: number, width: number, action: Action) {
     }
     if (action === "twice") {
       wire.way = "late";
-      const loaded = p.waitForEvent("load",{timeout:15000});
+      const loaded = waitForSectionSaved(p, 15000);
       await button.dblclick();
       const all = p.getByRole("button",{name:"Save for all",exact:true});
       if (await all.isVisible()) await all.dblclick();

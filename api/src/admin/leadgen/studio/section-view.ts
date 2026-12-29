@@ -174,8 +174,8 @@ body:has([data-builder-studio]) .lg-media-picker-panel [data-library-drop]{displ
 ${studioPanel} [data-part-shortcut]{order:-1;flex:1 0 100%}
 ${studioPanel} [data-part-shortcut]:not([data-insp-control$="/exact-card-height"])>.form-label,
 ${studioPanel} [data-part-shortcut=empty],
-${studioPanel} [data-look-key]:is(:has([data-here-dot]),[data-look-editing*="@desktop"]) [data-part-shortcut=original],
-${studioPanel} [data-look-key]:has([data-part-shortcut=original]:not([hidden])):not(:has([data-here-dot]),[data-look-editing*="@desktop"])>[data-look-input]{display:none}
+${studioPanel} [data-look-key]:is(:has(>[data-here-dot]),[data-look-editing*="@desktop"]) [data-part-shortcut=original],
+${studioPanel} [data-look-key]:has([data-part-shortcut=original]:not([hidden])):not(:has(>[data-here-dot]),[data-look-editing*="@desktop"])>[data-look-input]{display:none}
 ${studioPanel} [data-insp-tab=Animation]:has([data-insp-control$="/count-up-when-shown"] input:not(:checked)) [data-look-key^="motion.count."]:not(:has([data-here-dot])){display:none}
 ${studioPanel} [data-studio-module=different-here] label{display:block}
 ${studioPanel} [data-studio-module=different-here] select{display:block;width:100%;margin-top:3px}
@@ -306,6 +306,7 @@ ${studioPanel} [data-l2=after-popup-answers]{max-height:calc(6 * (11.5px * 1.45 
 ${studioPanel} :is([data-l2=sets-rows],[data-m07-rows],[data-l2=after-messages]){max-height:50vh}
 ${studioPanel} :is(.lg-choice-row,[data-l2=after-popup-answers]>label){flex-shrink:0}
 ${studioPanel} .lg-choice-row{padding-bottom:6px;row-gap:4px;border-bottom:1px solid #EEF1F6}
+${studioPanel} .lg-choice-row>[data-answer-more]:not([open])>:not(summary){display:none!important}
 ${studioPanel} .lg-choice-row>[data-choice-thumb]{grid-area:1/1;cursor:pointer;align-self:start}
 ${studioPanel} .lg-choice-row:has(>[data-choice-thumb]:not([hidden]))>[data-choice-cell=label]{grid-row:1;margin-left:36px;width:auto}
 /* In the short list keep the answer, emoji and More on one line.
@@ -315,7 +316,7 @@ ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],
 ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row:has(>[data-answer-more]:not([open]))>[data-choice-cell=label]{grid-area:1/1}
 ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row:has(>[data-answer-more]:not([open]))>[data-choice-cell=label]>.lg-choice-cell-label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row:has(>[data-answer-more]:not([open]))>[data-choice-cell=emoji]{grid-area:1/2}
-${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row:has(>[data-answer-more]:not([open]))>.studio-choice-reorder{display:none}
+${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row:has(>[data-answer-more]:not([open])):not(:has([data-choice-field=label]:focus))>.studio-choice-reorder{display:none}
 ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row>[data-answer-more]:not([open]){grid-area:1/3;margin:0}
 ${studioPanel} .lg-insp-control>a[data-insp-view="part-answers-table"]{display:block;width:fit-content;margin-top:var(--setting-gap)}
 ${studioPanel} [data-choice-provider] [data-provider-state="custom"]{color:#1A1F36}
@@ -334,6 +335,8 @@ ${studioPanel} table thead th{font:700 9.5px/1.45 var(--insp-font)!important;tex
 ${studioPanel} :is([data-m07-rows]>.m07-row,[data-provider-offer],[data-answer-head],.m07-head,[data-provider-head]){border-bottom:1px solid #EEF1F6;margin:0;padding-block:5px}
 ${studioPanel} :is([data-answer-head],[data-provider-head],.m07-head){padding-inline:6px}
 ${studioPanel} :is([data-answer-head],[data-provider-head],.m07-head)>span{margin-inline:-6px}
+${studioPanel} [data-quickmap-notsent]{color:#1A1F36}
+${studioPanel} [data-insp-control$="/value-sent-to-each-offer"] table tr>:is(th,td){padding-inline:6px!important}
 ${studioPanel} [data-l2=sets-rows] fieldset>label{display:block;width:100%}
 ${studioPanel} [data-other-editor-block]>.studio-row-between>.lg-check-label{display:none}
 ${studioPanel}:is([data-insp-entry=part-picture-answers],[data-insp-entry=part-answers-table]) [data-insp-control]:has([data-other-enabled]){position:relative;border-bottom:1px solid #EEF1F6;padding:4px 0}
@@ -448,6 +451,8 @@ ${studioPanel} :is([role=group],.studio-pair,[data-picture-row-actions]):has(> [
 ${studioPanel} [data-picture-row-actions].studio-pair{display:flex;flex-wrap:nowrap!important;gap:4px;flex:1 0 100%;grid-column:1/-1;width:100%;min-width:0}
 ${studioPanel} [data-picture-row-actions] button[data-picture-row-action]{padding:5px 4px!important;white-space:nowrap;flex:1 1 auto;width:auto;margin:0}
 ${studioPartRoot} :is([data-insp-entry=part-picture],[data-insp-entry=part-picture-answers]) .studio-pair:has(>[data-ai-upload],>[data-picture-row-action]){flex-wrap:wrap!important;flex:1 1 0;min-width:0}
+${studioPartRoot} [data-insp-entry=part-picture] .lg-choice-image-row>.studio-pair:has(>[data-ai-upload]){flex:1 0 max-content;max-width:100%}
+${studioPartRoot} [data-insp-entry=part-picture] .lg-choice-image-row>.lg-choice-thumb{flex-shrink:1;min-width:0}
 ${studioPartRoot} :is([data-insp-entry=part-picture],[data-insp-entry=part-picture-answers]) .studio-pair:has(>[data-ai-upload],>[data-picture-row-action])>button.btn{flex:none!important;padding:5px 12px!important}
 ${studioPartRoot} [data-insp-entry=part-zip] .studio-maps-fill-row select{flex:1 1 0;min-width:0}
 ${studioPanel} [data-studio-switches] button[role=switch]::after{flex:none}

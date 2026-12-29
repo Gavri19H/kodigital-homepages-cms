@@ -1,3 +1,4 @@
+import { saveSection } from "./dyn-look-section-save";
 import { report } from "./dyn-t326-rows";
 import { expect } from "vitest";
 import type { Page } from "playwright";
@@ -98,11 +99,9 @@ export async function rename(p: Page, t: Trial, keys: string[]) {
   for (const [i, key] of keys.entries()) if (key !== t.initial[i]) await renameBox(p, i, key);
 }
 export async function save(p: Page, t: Trial) {
-  const reload = p.waitForEvent("load", { timeout: 15000 });
-  await p.locator("#lg-section-save").click();
-  const all = p.getByRole("button", { name: "Save for all", exact: true });
-  if (await Promise.race([reload.then(() => false), all.waitFor({timeout: 15000}).then(() => true)])) await all.click();
-  await reload;
+  // T463 (bf0f29dd9) keeps ordinary saves in place. Check a fresh read in both cases.
+  await saveSection(p);
+  await p.reload();
   await p.locator("[data-outline-path]:visible").first().waitFor();
   if (t.row === 1) await picture(p, "save-bar");
   await pick(p, t);

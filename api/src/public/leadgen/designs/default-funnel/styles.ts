@@ -2879,6 +2879,12 @@ export function funnelChromeCss(
       "flex-direction": "row",
       "flex-wrap": "wrap",
     }),
+    // A decorated Contact stack can have additional editor children.
+    // Preserve renderStack's grid for its grouped input layout.
+    rule(`${scope} .lg-stack[data-direction="horizontal"][data-l1-group-look]:not([data-mobile="keep"]):has(> .lg-name-group)`, {
+      display: "grid",
+      "grid-template-columns": "repeat(auto-fit,minmax(clamp(26%,(40rem - 100%) * 1000,100%),1fr))",
+    }),
     rule(`${scope} .lg-stack[data-align="start"]`, { "align-items": "flex-start" }),
     rule(`${scope} .lg-stack[data-align="center"]`, { "align-items": "center" }),
     rule(`${scope} .lg-stack[data-align="end"]`, { "align-items": "flex-end" }),

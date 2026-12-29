@@ -153,6 +153,8 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
   function buttonPair(parent, target, ctx, focusFormat) {
     var add = element(parent, 'button', null, '+ Value');
     var format = element(parent, 'button', null, 'Format of a value…');
+    // The section strip delegates Format here after Studio shortens the caption.
+    format.setAttribute('data-l1-format-button', '');
     add.addEventListener('click', function () { picker(add, target(), ctx); });
     format.addEventListener('click', function () { if (!focusFormat()) add.click(); });
     return add;

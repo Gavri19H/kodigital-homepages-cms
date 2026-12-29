@@ -28,7 +28,7 @@ export const bindings: Record<string, Binding> = {
   [addonContent + "offer-from"]: {
     kind: "widget", widget: "checkout",
     covers: [addonContent + "offer-from", addonContent + "add-on", addonContent + "visitor-picks", addonContent + "compare-at-price", addonMessageTable],
-    owns: ["props.source", "props.products", "props.items", "props.picked_first", "props.most_popular", "props.picked_first_by_variant",
+    owns: ["props.source", "props.products", "previousAddons", "props.items", "props.picked_first", "props.most_popular", "props.picked_first_by_variant",
       ...messagePaths(true), "props.dyn.vars.spans",
       "props.show.plans", "props.show.summary", "props.show.payment", "props.show.guarantee",],
   },

@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { editSection, type Stage, type Tab, type Obj } from "./t39-stage";
-import { plus, pick, seen, stored as content } from "../dyn-t225-page";
+import { pick, seen, stored as content } from "../dyn-t225-page";
 import { equal, frame, settle } from "./dyn-t326-destination";
 import { panel, heading } from "./dyn-t156-title";
 
@@ -55,14 +55,15 @@ export async function start(s: Stage, width: number, at: At, box: Box, before?: 
 }
 export const toggle = (p: Page) => p.locator("[data-bound-toggle=section_headline]:visible").first();
 export const on = (p: Page) => toggle(p).evaluate((e: any) => e.matches("input") ? e.checked : e.getAttribute("aria-checked") === "true");
+// T347 (89a610901) names the insertion button beside Format.
+export const valueButton = /^\s*\+ Value\s*$/;
 export async function pair(p: Tab, box: Box, format = false) {
-  if (box === "Text") return format
-    ? scope(p, box).locator("button:visible").filter({hasText:/^\s*Format\s*$/}).first() : plus(p);
+  const buttons = scope(p, box).locator("button:visible").filter({hasText: format ? /^\s*Format\s*$/ : valueButton});
+  if (box === "Text") return buttons.first();
   const bottom = (await field(p, box).boundingBox())!;
-  const buttons = scope(p, box).locator("button:visible").filter({hasText: format ? /^\s*Format\s*$/ : /^\s*\{\+\}\s*$/});
   const index = await buttons.evaluateAll((es, y) => es.map((e, i) => ({ i, top: e.getBoundingClientRect().top }))
     .filter(b => b.top >= y - 1).sort((a,b) => a.top - b.top)[0]?.i ?? -1, bottom.y + bottom.height);
-  if (index < 0) throw Error("No " + (format ? "Format" : "{+}") + " below " + box);
+  if (index < 0) throw Error("No " + (format ? "Format" : "+ Value") + " below " + box);
   return buttons.nth(index);
 }
 export async function windowOf(p: Tab, box: Box) {
@@ -117,11 +118,4 @@ export function stored(stage: Stage, at: At, box: Box) {
   const text = String(box === "Title" ? row.headline_text : box === "Subtitle" ? row.subheadline_text : part.props.text);
   return Array.from(text.matchAll(/\{\{v:(\w+)\}\}/g), m => spans[m[1]!]?.var);
 }
-export async function saveValue(p: Page) {
-  const reload = p.waitForEvent("load", { timeout: 15000 });
-  await p.locator("#lg-section-save").click();
-  const all = p.getByRole("button", {name:"Save for all", exact:true});
-  if (await Promise.race([reload.then(() => false), all.waitFor({timeout:15000}).then(() => true)])) await all.click();
-  await reload;
-  await p.locator("[data-outline-row=part]:visible").first().waitFor();
-}
+export { saveSection as saveValue } from "./dyn-look-section-save";
