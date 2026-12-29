@@ -282,7 +282,7 @@ if(!shard.index) {
               const d = el.ownerDocument;
               await d.fonts.ready;
               const probe = d.createElement("div");
-              probe.style.cssText = "position:absolute;visibility:hidden;display:flex;width:fit-content;gap:.625rem;padding:.75rem 1rem;border:1px solid transparent";
+              probe.style.cssText = "position:absolute;visibility:hidden;display:flex;width:fit-content;gap:.625rem;padding:.75rem 1rem";
               const tick = d.createElement("span");
               tick.style.width = "1.5em";
               probe.append(tick, el.textContent);

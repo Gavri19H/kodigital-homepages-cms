@@ -114,7 +114,7 @@ async function visit(kinds: Section[], differentSources = false, conditional = f
     page.addEventListener("popstate", () => page.__LG_DYN__!.c("back"));
   }
   for (const pack of packs.filter(p => p.startsWith("l9"))) {
-    runInNewContext(LG_DYN_PACKS[pack]!.js, { window: page, document: doc, getComputedStyle, fetch,
+    runInNewContext(LG_DYN_PACKS[pack]!.js, { window: page, CSS: { escape: String }, document: doc, getComputedStyle, fetch,
       history, performance: { getEntriesByType: () => [{ type: "reload" }] },
       MutationObserver: tab && class {
         constructor(readonly notify: typeof auction) {}
