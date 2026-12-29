@@ -31,7 +31,6 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
     c.same("set-up: opens as", "sheet", before.shape); c.same("first shown", "Theme", await s.font(page));
     for (const [name, stored] of FONTS) {
       await s.choose(page, name); c.same(`${name}: panel after the press`, name, await s.font(page));
-      if (name === "Lexend") await s.undoRedo(page, c, "Theme", name, () => s.font(page));
       const drawn = await s.canvas(page); c.say(`${name}: canvas`, `every text in ${name}`, drawn, drawn.length > 0 && drawn.every(f => f.endsWith(": " + name)));
       c.same(`${name}: Save answers`, 200, await s.save(page, at)); await s.load(page, at);
       c.same(`${name}: panel after reload`, name, await s.font(page)); const again = await s.canvas(page); c.say(`${name}: canvas after reload`, `every text in ${name}`, again, again.length > 0 && again.every(f => f.endsWith(": " + name)));
@@ -47,13 +46,18 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
     c.end();
   }, T);
 
+  it(`T323.1-7 Sheet font: Undo and Redo ${width}`, async () => {
+    const c = new Case("T323.1-7 Sheet font: Undo and Redo", width), page = await s.editor(await s.place()), first = await s.font(page);
+    await s.choose(page, "Lexend"); c.same("the press", "Lexend", await s.font(page));
+    await s.undoRedo(page, c, first, "Lexend", () => s.font(page)); c.end();
+  }, T);
+
   for (const [n, key] of [["2", "backdrop_ms"], ["8", "exit_ms"], ["9", "enter_ms"]] as [string, Time][]) {
     it(`T323.1-${n} ${NAME[key]} ${width}`, async () => {
       const c = new Case(`T323.1-${n} ${NAME[key]}`, width), at = await s.place(), before = await s.visit(at), rest = s.rest(at), page = await s.editor(at), first = (await s.box(page, key)).value;
       c.same("set-up: opens as", "sheet", before.shape); c.note("before the first press", [first, times(before)]);
       for (const ms of [700, 0, 1, 5000]) {
         await s.type(page, key, String(ms)); c.same(`${ms}: box after typing`, String(ms), (await s.box(page, key)).value);
-        if (ms === 700) await s.undoRedo(page, c, first, String(ms), async () => (await s.box(page, key)).value);
         c.same(`${ms}: Save answers`, 200, await s.save(page, at)); await s.load(page, at);
         c.same(`${ms}: box after reload`, String(ms), (await s.box(page, key)).value);
         c.same(`${ms}: stored, once`, ms, s.value(at, key)); c.same(`${ms}: nothing else stored`, [[key], true], [Object.keys(s.stored(at)[0]?.value ?? {}), s.rest(at) === rest]);
@@ -68,6 +72,12 @@ for (const width of WIDTHS) describe(`${width}px`, () => {
       await s.type(page, key, ""); c.same("back: Save answers", 200, await s.save(page, at)); await s.load(page, at);
       c.same("back: box", first, (await s.box(page, key)).value); c.same("back: stored", null, s.value(at, key)); c.same("back: the rest of the row", true, s.rest(at) === rest); c.same("back: visitor", times(before), times(await s.visit(at)));
       c.end();
+    }, T);
+
+    it(`T323.1-${n} ${NAME[key]}: Undo and Redo ${width}`, async () => {
+      const c = new Case(`T323.1-${n} ${NAME[key]}: Undo and Redo`, width), page = await s.editor(await s.place()), read = async () => (await s.box(page, key)).value, first = await read();
+      await s.type(page, key, "700"); c.same("the press", "700", await read());
+      await s.undoRedo(page, c, first, "700", read); c.end();
     }, T);
 
     it(`T323.1-${n} ${NAME[key]}, the other times set ${width}`, async () => {
