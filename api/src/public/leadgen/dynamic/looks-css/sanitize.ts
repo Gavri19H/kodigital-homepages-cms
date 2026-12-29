@@ -66,6 +66,7 @@ export function sanitizeCustomCss(text: string, scope: string): { css: string } 
   }
   const clean = stripNotes(text);
   if (typeof clean !== "string") return clean;
+  if (clean.includes("/*")) return refuse(NOT_ALLOWED, "Remove /* from the style value.");
   const lower = lowerAscii(clean);
   const issues = FORBIDDEN.filter(rule => contains(lower, rule.word, rule.then))
     .map(rule => ({ path: "", code: NOT_ALLOWED, message: rule.message }));

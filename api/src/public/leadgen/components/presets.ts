@@ -644,6 +644,18 @@ function sectionRoleValue(
   return roleOrLiteral(design, entry);
 }
 
+// Keep the section's role aliases local to its card and below-unit control.
+function sectionRoleVars(design: DefaultFunnelDesign, ctx?: LeadgenSectionRenderCtx): Record<string, string> {
+  const vars: Record<string, string> = {};
+  if (ctx?.classic_studio || (ctx?.picture_branding === undefined && ctx?.classic_studio !== false)) return vars;
+  for (const role of Object.keys(ctx.design_overrides?.palette ?? {})) {
+    if (!isFunnelTokenRole(role)) continue;
+    const value = sectionRoleValue(design, ctx, role);
+    if (value && /^#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(value)) vars["--lg-dyn-role-" + role] = value;
+  }
+  return vars;
+}
+
 // LAYER 5: resolve a per-node COLOR-TYPED override value (§9.4). The node
 // picks a ROLE (or a legacy `#hex` literal); a role consults the Section
 // re-pointing FIRST (layer 4 may re-point where the role resolves for this
@@ -4941,17 +4953,17 @@ function renderQuestionCard(
         '[data-lg-dyn="Checkout"][style*="--lg-plan-radius:"] :is([data-l9-plan],[data-l9-preview-plan]){border-radius:var(--lg-plan-radius)!important}' : "") +
       (dynamic && inner.includes('class="lg-card-panel"') ? emptyCardCss : "") +
       (centered ? (dynamic && ctx.custom_sticky_row ? dynamicCenterSectionCss : centerSectionCss) : "");
-    let reserve = "";
+    const variables = sectionRoleVars(design, ctx);
     if (centered) {
       const pin = nodes.find(node => node.type === "ContinueButton" && dynOption(node, "stick")?.to === "bottom");
       if (pin && dynOption(pin, "stick")?.leave_room !== false) {
         const bottom = dynOption(pin, "button_look")?.bottom_px;
         const inset = typeof bottom === "number" ? bottom + "px" : "var(--lg-space-sm,.5rem)";
-        reserve = style({ "--lg-preview-pin-room": `calc(${design.primaryButton.minHeight} + ${inset} + env(safe-area-inset-bottom,0px))` });
+        variables["--lg-preview-pin-room"] = `calc(${design.primaryButton.minHeight} + ${inset} + env(safe-area-inset-bottom,0px))`;
       }
     }
     return (css ? `<style>${css}</style>` : "") +
-      `<div class="lg-question-card"${centered ? ' data-lg-vertical="center"' : ""}${reserve}>${inner}</div>`;
+      `<div class="lg-question-card"${centered ? ' data-lg-vertical="center"' : ""}${style(variables)}>${inner}</div>`;
   }
   if (!centered) return `<div class="lg-question-card">${inner}</div>`;
   // Centre the whole slot in the space left by the frame and the pinned button's reserved padding.
@@ -4989,7 +5001,7 @@ function renderContinueSlot(
   const scope = slotScope(button);
   const placed = nudge === undefined && !scope ? control : `<div class="lg-el"${scope}${style({ "--lg-el-nudge": nudge })}>${control}</div>`;
   return (
-    `<div class="lg-continue-slot"` +
+    `<div class="lg-continue-slot"` + style(sectionRoleVars(design, ctx)) +
     attr("data-continue-style-role", ctx?.continue_style_role) +
     `>${placed}</div>`
   );

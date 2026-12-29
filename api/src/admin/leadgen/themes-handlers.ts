@@ -216,6 +216,13 @@ export function mergeThemeDyn(
         const field = issue.path === "" || issue.path.startsWith("[") ? path + issue.path : `${path}.${issue.path}`;
         errors[field] = errors[field] ? `${errors[field]} ${issue.message}` : issue.message;
       }
+      if (!Object.keys(errors).length) {
+        const settings = { ...group.defaults, ...value };
+        if (JSON.stringify(value).includes("/*") || group.css?.(settings).includes("/*") ||
+            Object.values(group.cssVars(settings)).some(css => css.includes("/*"))) {
+          errors[path] = "Remove /* from the style value.";
+        }
+      }
       merged.set(key, value);
     }
   }

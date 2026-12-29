@@ -697,12 +697,12 @@ registerInspectorWidget({
       }, function () {});
       return;
     }
+    var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
+    if (!picked.length) { tSay(view, 'Change the style of this part first.', true); return; }
     if (view.promoting) return;
     var save = document.getElementById('lg-section-save');
     var studio = window.__LG_INSPECTOR__.studio;
     if (save && (!save.disabled || (studio && studio.sectionSaveBusy && studio.sectionSaveBusy()))) { tSay(view, 'Save the section first, then use its look.', true); return; }
-    var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
-    if (!picked.length) { tSay(view, 'Change the style of this part first.', true); return; }
     var values = {};
     picked.forEach(function (key) { values[themeToast[key]] = toast[key]; });
     view.promoting = true;

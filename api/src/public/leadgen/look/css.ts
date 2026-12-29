@@ -980,6 +980,15 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
     }
+    if (!partScope && el.sel.endsWith("[data-l9-badge]") && c.has("text.colour")) {
+      decls = decls.map(([prop, value]) => [prop, prop === "color" ? `var(--lg-own-badge-text,${value})` : value] as const);
+    }
+    if (def.id === "picture" && el.sel === ".lg-image-block" && c.has("box.fill.colour")) {
+      const fill = String(c.get("box.fill.colour"));
+      const ink = ownColourInk(fill.replace(/^#/, "own_")) ??
+        (isFunnelColour(fill) ? `var(--lg-dyn-ink-on-${fill})` : undefined);
+      if (ink) out.push(rule(forms(scope, { ...el, sel: el.sel + ".lg-image-block-logo > .lg-logo" }, partScope), [["color", ink]]));
+    }
     // A plan badge's words follow its colour: black or white on an own one, on a theme colour the ink the theme works out
     // for it (theme-dyn.ts themeInks; the ribbon's is the one for the accent), or the button's words where it has none.
     if (partScope && !c.badgeText && el.sel.endsWith("[data-l9-badge]") && c.has("box.fill.colour")) {
