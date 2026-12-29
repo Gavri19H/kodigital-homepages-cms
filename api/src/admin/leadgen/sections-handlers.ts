@@ -2592,9 +2592,9 @@ async function resolveSectionPreviewFrame(
   // The owning quote's public id (root identity attr — the funnel always has
   // one; a broken FK degrades to Not Found rather than a corrupt render).
   const quote = await db
-    .prepare("SELECT public_id FROM leadgen_quotes WHERE id = ? LIMIT 1")
+    .prepare("SELECT id, public_id FROM leadgen_quotes WHERE id = ? LIMIT 1")
     .bind(funnel.quote_id)
-    .first<{ public_id: string }>();
+    .first<{ id: number; public_id: string }>();
   if (quote === null) return { kind: "not_found" };
   // R6-INT3: one read of the quote's saved dyn settings feeds both the header counter and the live dyn-page check.
   const live = await loadPreviewLivePage(db, funnel, variant);
@@ -3514,7 +3514,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (canvasScreen ? screenHiddenCss(headerScreen) : "") +
+        (canvasScreen && body.display_mode !== "popup" ? screenHiddenCss(headerScreen) : "") +
         (inspector && frame.composition !== null ? logoHintCss : "") + (at.place === "canvas" ? "" : tabletColumnsCss(drawn)),
       desktop: drawn,
       mobile: drawn,

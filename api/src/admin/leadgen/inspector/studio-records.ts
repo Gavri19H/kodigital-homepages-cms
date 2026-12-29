@@ -2000,7 +2000,10 @@ export function studioRecordsScript(): string {
   };
   register('quote-area:flow', {
     label: 'Flow settings',
-    url: function (row) { return '/dyn/l12/flow?quote_id=' + encodeURIComponent(row.quote_id); },
+    url: function (row) {
+      inspector.flowQuote = row.quote_id; // whose screens these are, for the canvas (ui-section-studio.ts canvasScreen)
+      return '/dyn/l12/flow?quote_id=' + encodeURIComponent(row.quote_id);
+    },
     read: function (body) {
       if (inspector.rememberFlowChoices) inspector.rememberFlowChoices(quote, body);
       return body.settings || {};

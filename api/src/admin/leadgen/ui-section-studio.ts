@@ -4907,7 +4907,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
   }`;
 }
 
-function studioInspectorClient({ live, quoteId, themeId, lazyWidgetsUrl, modules = sharedStudioModules }:
+function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = sharedStudioModules }:
   InspectorContext & { lazyWidgetsUrl?: string; modules?: typeof studioModules }): string {
   return `
   var studioListeners = Object.create(null);
@@ -6637,15 +6637,19 @@ ${ENGINE_WAY_SCRIPT}
   }
   // A screen's own look (Header, Logo, Back button, Background) belongs to the funnel. While Flow has an unsaved edit the
   // drawings get that screen's row with it; without one they draw the saved row.
+  // Half-filled (a theme colour not picked yet) it can't be read: the drawings keep the row they had last.
+  var lastScreen = {};
   function canvasScreen(id) {
-    var screen = { quote_id: ${quoteId ?? 0} }, flow, outer = drawingCanvasDraft;
+    var screen = { quote_id: Number(inspectorApi.flowQuote) || 0 }, flow, half, outer = drawingCanvasDraft;
     drawingCanvasDraft = true;
     try {
       flow = inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'quote-area:flow'; });
+      half = !flow && lastScreen.row && inspectorApi.unread().some(function (edit) { return edit.owner === 'quote-area:flow'; });
     } finally { drawingCanvasDraft = outer; }
     if (flow && flow.paths.some(function (path) { return path.split('.')[0] === 'screens'; })) {
       screen.row = (flow.record.screens || []).find(function (row) { return row.section === id; }) || {};
-    }
+    } else if (half && lastScreen.id === id && lastScreen.quote_id === screen.quote_id) { screen.row = lastScreen.row; }
+    lastScreen = { id: id, quote_id: screen.quote_id, row: screen.row };
     return screen;
   }
   inspectorApi.studio.canvasScreen = canvasScreen;
