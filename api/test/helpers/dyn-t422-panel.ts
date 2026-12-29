@@ -82,7 +82,7 @@ export class Panel extends SaveRow {
     }
     await settle(this.p);
   }
-  async visit(fn:(v:Tab)=>Promise<void>) {
+  async visitPublic(fn:(v:Tab)=>Promise<void>) {
     const v = await visitor(this.w.s, this.f.slug, this.size, {still:true});
     try { await fn(v); } finally { await v.context().close(); }
   }
@@ -109,19 +109,20 @@ export async function design(p:Tab, name:string, out:Issues, plants=false) {
   await toTop(visible(p,tabs).first());
   if (p.viewportSize()!.width===390) await area(p).evaluate((e:any)=>e.scrollIntoView({block:"start"}));
   // A repeated caption is a duplicate only within the same setting and item (DESIGN, One place).
+  // Use the same caption key as cms-design.twice, including spaces around a slash.
   const distinct=await area(p).evaluate((root:any)=>{
-    const owners=new Map<string,Set<string>>();
+    const owners=new Map<string,string[]>();
     const rows=[...root.querySelectorAll("[data-choice-row],[data-grid-question-row],[data-binary-answer],[data-insp-list-item]")];
     for(const el of root.querySelectorAll("label,legend,summary,.form-label")){
       if(!el.checkVisibility()) continue;
-      const text=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(" ").trim().toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+      const text=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(" ").trim().toLowerCase().replace(/[^\p{L}\p{N} ]/gu,"").trim();
       const row=rows.findIndex(r=>r.contains(el));
       const field=el.closest("[data-insp-control],[data-look-key],[data-look-preset],[data-insp-group],[data-part-fold]");
       const owner=field?.dataset.inspControl||field?.dataset.lookKey||field?.dataset.lookPreset||field?.dataset.inspGroup||field?.dataset.partFold||"";
-      if(!owners.has(text)) owners.set(text,new Set());
-      owners.get(text)!.add(owner+"#"+row);
+      if(!owners.has(text)) owners.set(text,[]);
+      owners.get(text)!.push(owner+"#"+row);
     }
-    return [...owners].filter(([,set])=>set.size>1).map(([label,set])=>"One place: "+label+" stands there "+set.size+" times");
+    return [...owners].filter(([,ids])=>ids.length>1 && new Set(ids).size===ids.length).map(([label,ids])=>"One place: "+label+" stands there "+ids.length+" times");
   });
   const findings=await look(p,"t422-"+name,{root:panel,ownList:"[data-insp-funnel-pick] select",panelSpacing:true,tables:true},[],plants);
   out.push(...findings.filter(f=>!distinct.includes(f)));
@@ -160,8 +161,14 @@ export function piece(n:number,part:string,prepare:Prepare|undefined,rows:[numbe
     for(const width of widths) {
       let opened:Promise<Panel>|undefined;
       const read=(id:number,label:string,fn:Read)=>it(keys[id]+" "+label+" "+width,async()=>{
-        const out:Issues[]=[];
+        const out:Issues=[];
         await record(out,"Open "+part+" and "+label,async()=>{
+          // Full answers moves the question's controls into another view. Don't
+          // carry that view or an expanded provider editor into the next observation.
+          if(part==="choice" && opened) {
+            await opened.then(r=>r.w.close(),()=>{});
+            opened=undefined;
+          }
           const r=await (opened??=start(part,width,prepare));
           await r.open();
           await fn(r,out);

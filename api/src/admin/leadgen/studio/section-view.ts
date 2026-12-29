@@ -311,6 +311,8 @@ ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],
 ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row:has(>[data-answer-more]:not([open]))>[data-choice-cell=emoji]{grid-area:1/2}
 ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row:has(>[data-answer-more]:not([open]))>.studio-choice-reorder{display:none}
 ${studioPanel}:is([data-insp-entry=part-choice],[data-insp-entry=part-dropdown],[data-insp-entry=part-multi-select]) [data-inspector-choices]>.lg-choice-row>[data-answer-more]:not([open]){grid-area:1/3;margin:0}
+${studioPanel} .lg-insp-control>a[data-insp-view="part-answers-table"]{display:block;width:fit-content;margin-top:var(--setting-gap)}
+${studioPanel} [data-choice-provider] [data-provider-state="custom"]{color:#1A1F36}
 ${studioPanel} [data-choice-provider]{grid-column:1/-1;display:block;min-width:0}
 ${studioPanel} [data-choice-provider-chip]{display:block;margin:0;max-width:100%;white-space:normal}
 ${studioPanel} [data-choice-provider-rows]:not([hidden]){margin-top:6px}
@@ -373,9 +375,10 @@ ${studioPanel} .studio-pair:has(>[data-ai-upload])>button{flex:none;margin:0}
 ${studioPanel} .lg-choice-image-row>[data-insp-media-thumb]{flex:none}
 ${studioPanel} :is(img,[data-picture-thumb],.studio-media-thumb){background:#EDF0F4}
 ${studioPanel} table[data-m06-table]{table-layout:fixed;width:100%}
-${studioPanel} table[data-m06-table] td{padding:4px 6px;font-size:11.5px;overflow-wrap:anywhere}
+${studioPanel} table[data-m06-table] td{padding:6px!important;font-size:11.5px;overflow-wrap:anywhere}
 ${studioPanel} table[data-m06-table] :is(td,th):first-child{width:33%}
-${studioPanel} table[data-m06-table] select{width:100%;margin:0}
+${studioPanel} table[data-m06-table] td>:is(select,[data-choice-bar]){width:100%;box-sizing:border-box;margin:0!important}
+${studioPanel} table[data-m06-table] [data-choice-bar]>button:first-child{margin-left:0!important}
 ${studioPanel} .studio-map-row{grid-template-columns:38% minmax(0,1fr)}
 ${studioPanel} .studio-map-row>span:first-child{padding-top:7px;font:400 11.5px/1.45 var(--insp-font);overflow-wrap:anywhere}
 ${studioPanel} .studio-map-status[data-map-state=unmapped]{display:none}

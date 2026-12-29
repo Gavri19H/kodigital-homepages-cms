@@ -76,8 +76,9 @@ export function group(contact:boolean):Setting {
       if(on!==undefined && (await button.getAttribute("aria-checked")==="true")!==on) await button.press("Space");
       return await button.getAttribute("aria-checked")==="true";
     }
-    const line=row.getByRole("button",{name:/^line$/i});
-    if(on!==undefined) await (on?line:row.getByRole("button",{name:/^none$/i})).click();
+    // The group preset has boolean option keys and no valueMap (look-panel/model.ts).
+    const line=row.getByRole("button",{name:/^(line|true)$/i});
+    if(on!==undefined) await (on?line:row.getByRole("button",{name:/^(none|false)$/i})).click();
     return await line.getAttribute("aria-pressed")==="true";
   };
   return {id:7,part,name:contact?"Contact look":"Group look and line",
@@ -128,8 +129,11 @@ const months=async(r:Panel)=>{
   if(await own.count()) return own;
   const unit=at.locator("select[data-date-unit]:visible").first();
   if(await unit.count()&&await unit.locator("option").filter({hasText:/^months$/i}).count()) await unit.selectOption({label:"Months"});
-  else if(await at.getByText(/^Months$/i).count()) await at.getByText(/^Months$/i).first().click();
-  else if(!/months/i.test(await at.innerText())) throw Error("Default date saw "+await at.innerText()+" expected Months");
+  else {
+    // layout.listBar keeps the hidden select (and its Months option) before the buttons.
+    const button=at.locator("[data-choice-bar]:visible").getByRole("button",{name:"Months",exact:true});
+    if(await button.getAttribute("aria-pressed")!=="true") await button.click();
+  }
   return at.locator("input:visible").first();
 };
 export const calendar:Setting={

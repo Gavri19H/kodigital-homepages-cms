@@ -95,7 +95,7 @@ for(const [index,s] of cases.entries()) for(const width of widths) {
   for(const batch of [0,1]) describe("piece "+(11+4*index+(width===390?0:2)+batch),()=>{
     let opened:Promise<Panel>|undefined;
     const trial=(name:string,run:Trial)=>it(keys[s.id]+" "+s.name+" "+name+" "+width,async()=>{
-      const out:Issues[]=[];
+      const out:Issues=[];
       await record(out,"Open "+s.name+" and "+name,async()=>{
         const again=!!opened;
         const r=await (opened??=start(s.part,width,s.prepare));

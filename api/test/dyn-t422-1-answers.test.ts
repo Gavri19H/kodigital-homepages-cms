@@ -1,4 +1,4 @@
-import { openTable, TABLE, type Locator, type Obj } from "./helpers/dyn-t181-page";
+import { press, TABLE, type Locator, type Obj } from "./helpers/dyn-t181-page";
 import { headFaults, edgeFaults, snap, type Look } from "./helpers/dyn-t227-page";
 import { openFolds, visible } from "./helpers/dyn-t343d";
 import { unfold, type Tab } from "./helpers/t41-stage";
@@ -80,6 +80,14 @@ async function table(p:Tab,scope:Locator,out:Issues,where:string) {
     if(faults.length){out.push(...faults);break;}
   }
 }
+// The full table replaces the question and takes over its choice editor.
+// Target the footer of this question, including after scrolling through provider rows.
+async function openTable(r:Panel) {
+  const link=r.root.locator('a[data-insp-view="part-answers-table"]:visible').filter({hasText:/^Full answers table/});
+  await link.evaluate((el:any)=>el.scrollIntoView({block:"center"}));
+  await press(r.p,link);
+  await visible(r.p,TABLE+" [data-choice-field=label]").first().waitFor({state:"visible",timeout:6000});
+}
 async function tables(r:Panel,out:Issues) {
   await record(out,"Open Answer message",async()=>{
     await unfold(r.p,r.id("action/message-after-an-answer/message-per-answer"));
@@ -92,13 +100,13 @@ async function tables(r:Panel,out:Issues) {
     await design(r.p,"provider",out);
   });
   await record(out,"Press Full answers table",async()=>{
-    await openTable(r.p);
+    await openTable(r);
     await table(r.p,visible(r.p,TABLE).first(),out,"Full answers");
     await r.open();
   });
 }
 async function full(r:Panel,out:Issues) {
-  await openTable(r.p);
+  await openTable(r);
   const at=visible(r.p,TABLE).first();
   await openFolds(r.p);
   const words=await at.innerText();

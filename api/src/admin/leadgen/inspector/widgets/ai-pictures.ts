@@ -43,7 +43,7 @@ const bulkPicturesHtml = `<div data-picture-upload hidden>
     <label class="form-label" data-picture-question hidden>Question
       <select class="form-select" data-entry-list aria-label="Question"></select>
     </label>
-    <div class="form-label">Upload several</div>
+    <div class="form-label" data-picture-upload-caption>Upload several</div>
     <button type="button" class="btn btn-sm btn-secondary" data-picture-choose>Choose pictures…</button>
     <button type="button" class="btn btn-sm btn-outline" data-picture-drop>Drop a set here</button>
     <input type="file" accept="image/*" multiple aria-label="Choose pictures…" hidden>
@@ -1669,7 +1669,7 @@ registerInspectorWidget({
               var matchesSlot = partSlot('match-pictures-to-answers') || slot;
               var upload = content.querySelector('[data-picture-upload]'), matches = content.querySelector('[data-picture-matches]');
               // Dedicated catalogue controls already supply these captions.
-              if (uploadSlot) upload.querySelector('.form-label').hidden = true;
+              if (uploadSlot) upload.querySelector('[data-picture-upload-caption]').hidden = true;
               if (matchesSlot !== slot) matches.querySelector('caption').hidden = true;
               slot.appendChild(upload);
               matchesSlot.appendChild(matches);

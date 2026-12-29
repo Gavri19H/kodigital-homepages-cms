@@ -45,7 +45,7 @@ async function fill(r:Panel,out:Issues) {
     check(out,"Read Yes Look against "+at,[label,draw],draw.look,label===draw.look);
   };
   await record(out,"Draw canvas",async()=>test("canvas",await canvas(r.p,r.size)));
-  await record(out,"Visit Yes / No",async()=>r.visit(p=>test("visitor",p)));
+  await record(out,"Visit Yes / No",async()=>r.visitPublic(p=>test("visitor",p)));
 }
 piece(6,"yes-no",yesDefault,[[12,fill],[11,alignment],[1,icons]]);
 
@@ -64,7 +64,7 @@ async function relative(r:Panel,out:Issues) {
   check(out,"Save untouched bounds",[sent,c.props.min,c.props.max],"one stored calendar with -1200m and -216m",
     c.props.dyn?.date_look?.look==="calendar_on_page" && c.props.min==="-1200m" && c.props.max==="-216m");
   await r.reload();await read("-1200m","-216m");
-  await r.visit(async v=>{
+  await r.visitPublic(async v=>{
     // presets.ts renders only literal ISO attributes. config-dto resolves relative limits.
     const config=JSON.parse(await v.locator("#lg-config").textContent()??"{}");
     const bounds=config.sections.flatMap((section:any)=>section.components)
@@ -87,7 +87,7 @@ async function event(r:Panel,out:Issues) {
   check(out,"Save 4 months",stored.props.dyn?.date_look,"inline calendar, 4 months and skip",calendar.kept(stored));
   await r.reload();
   check(out,"Reopen calendar",await current(r,"style/look"),"calendar with 4 months",await calendar.shown(r));
-  await r.visit(async v=>{
+  await r.visitPublic(async v=>{
     const date=resolveDateBound("+4m",new Date().toISOString().slice(0,10));
     const days=v.locator(".l1-date-days button:visible");
     const selected=await days.evaluateAll((es:any[])=>es.filter(e=>e.ariaPressed==="true").map(e=>e.ariaLabel));
@@ -104,7 +104,7 @@ async function event(r:Panel,out:Issues) {
 piece(8,"date",undefined,[[8,event]]);
 
 async function drawnGroup(r:Panel,out:Issues,look:string,line:boolean) {
-  await r.visit(async v=>{
+  await r.visitPublic(async v=>{
     const at=v.locator("[data-l1-group-look]").first();
     const got=await at.getAttribute("data-l1-group-look");
     check(out,"Visit "+look,got,look,got===look);
