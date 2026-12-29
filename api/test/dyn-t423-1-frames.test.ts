@@ -16,9 +16,13 @@ async function frameEdges(p:Ed) {
     const stroke=wrap?.firstElementChild || selected;
     if(!stroke||!selected)return {missing:"selection"};
     const s=win.getComputedStyle(stroke);
-    const outline=parseFloat(s.outlineWidth)||0,offset=outline ? parseFloat(s.outlineOffset)+outline/2 : -1;
+    // alignSelection paints a border straddling the wrap. A CSS outline
+    // instead paints outside its box. Probe the stroke centre, but measure
+    // clearance to the edge facing the part, excluding the paint itself.
+    const outline=parseFloat(s.borderTopWidth) ? 0 : parseFloat(s.outlineWidth)||0;
+    const offset=(side:string)=>outline ? parseFloat(s.outlineOffset)+outline/2 : -parseFloat(s["border"+side+"Width"])/2;
     const r=stroke.getBoundingClientRect(), target=selected.getBoundingClientRect();
-    const box={l:r.left-offset,t:r.top-offset,b:r.bottom+offset,r:r.right+offset};
+    const box={l:r.left-offset("Left"),t:r.top-offset("Top"),b:r.bottom+offset("Bottom"),r:r.right+offset("Right")};
     const missing:string[]=[];
     if(!stroke.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) missing.push("hidden");
     const save=stroke.style.cssText;
@@ -34,7 +38,12 @@ async function frameEdges(p:Ed) {
         const expected=target[side.toLowerCase()];
         const limit=horizontal?win.innerHeight:win.innerWidth;
         if(expected < 0 || expected > limit)continue; // The opposite end of a long part can be offscreen.
-        if(Math.abs(edge-expected)>6) missing.push(side+" displaced "+(edge-expected));
+        const thickness=outline || parseFloat(s["border"+side+"Width"]);
+        const gap=(side==="Top"||side==="Left" ? expected-edge : edge-expected)-thickness/2;
+        if(Math.abs(gap)>6) missing.push(side+" gap "+gap);
+        const opposite=side==="Top"?"bottom":side==="Left"?"right":null;
+        if(opposite && target[opposite]<=limit && Math.abs((horizontal?box.t+box.b:box.l+box.r)-expected-target[opposite])>2)
+          missing.push(side+" off centre");
         let probes=0,paint=0;
         for(let k=Math.max(1,a+5);k<Math.min(b-5,horizontal?win.innerWidth:win.innerHeight);k+=2){
           probes++;

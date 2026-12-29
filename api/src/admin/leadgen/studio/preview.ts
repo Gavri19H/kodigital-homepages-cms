@@ -421,8 +421,17 @@ export const module = {
       doc.addEventListener('pointerout', function (event) { if (!event.relatedTarget) point(null); }, true);
       editorFrame.addEventListener('pointerleave', function () { point(null); });
       window.addEventListener('scroll', schedule, true);
-      document.addEventListener('focusin', schedule);
-      document.addEventListener('input', schedule);
+      // Focusing or opening a setting can scroll the stacked editor without
+      // changing the selection. Follow that interaction, not manual scrolling.
+      var panelChanged = false;
+      function panelInteraction(event) {
+        if (!event.target.closest || !event.target.closest('.studio-cell-inspector')) return;
+        panelChanged = true;
+        schedule();
+      }
+      document.addEventListener('focusin', panelInteraction, true);
+      document.addEventListener('input', panelInteraction, true);
+      document.addEventListener('click', panelInteraction, true);
       window.addEventListener('resize', schedule);
       doc.addEventListener('scroll', schedule, true);
       doc.addEventListener('load', schedule, true);
@@ -580,7 +589,7 @@ export const module = {
         bottom = Math.min(bottom, freeBottom - 3);
         var pick = selected && selected.getAttribute('data-question-id');
         var phone = window.innerWidth < 900, focus = document.activeElement;
-        var follow = reopened || (selected && (pick === addedPart || (phone && pick !== lastPick)) && selected);
+        var follow = reopened || (selected && (pick === addedPart || (phone && (pick !== lastPick || panelChanged))) && selected);
         if (phone && focus && focus.id === 'lg-section-headline') {
           var heading = studio.state().content.components.find(function (part) { return part.bind === 'section_headline'; });
           if (heading) follow = region.querySelector('[data-question-id="' + CSS.escape(heading.question_id) + '"]');
@@ -596,11 +605,14 @@ export const module = {
           if (phone) {
             var upper = Math.max(y, frame.top + box.top * scale);
             var lower = Math.min(y + pane.clientHeight, frame.top + box.bottom * scale);
-            var shift = upper < 0 ? upper - 8 : lower > window.innerHeight ? lower - window.innerHeight + 8 : 0;
-            if (shift && lower > upper) window.scrollBy(0, shift);
+            // The window need not own the scroll. Reveal the target through
+            // the frame and its scrolling ancestors without moving focus.
+            if ((upper < 0 || lower > window.innerHeight) && lower > upper)
+              follow.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
           }
           addedPart = null;
         }
+        panelChanged = false;
         lastPick = pick;
         // Wraps hold the outline, text tag, optional Custom badge and resize handles.
         var labels = [];

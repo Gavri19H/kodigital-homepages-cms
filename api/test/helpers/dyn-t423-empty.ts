@@ -141,7 +141,11 @@ export async function close(p) {
   await overlay(p).waitFor({ state: "hidden" });
 }
 /** What a person sees in one page: a preview's iframe or the visitor's own window. */
-export const look = (at): Promise<Obj> => at.locator("body").evaluate((body) => {
+export const look = (at): Promise<Obj & {
+  covers: number;
+  inside: boolean;
+  cover?: { fromBottom: number; left: number; width: number; height: number };
+}> => at.locator("body").evaluate((body) => {
   const win = body.ownerDocument.defaultView, seen = e => { const r = e.getBoundingClientRect(); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1; };
   const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\s+/g, " ").trim(), all = [...body.querySelectorAll("*")].filter(e => !e.matches("script, style, template") && seen(e));
   const covers = all.filter(e => /^Scratch to reveal$/i.test(e.getAttribute("aria-label") ?? "") || /^Scratch to reveal$/i.test(own(e))).filter((e, i, l) => !l.some(o => o !== e && o.contains(e)));

@@ -94,6 +94,7 @@ export const module: StudioModule = {
     </div>
     <p data-outline-load-error role="alert" hidden>Could not load the funnel outline.</p>
     <p data-outline-order-error role="alert" hidden></p>
+    <p data-outline-fold-note role="alert" hidden></p>
     <ul data-outline-parts aria-label="Layers"></ul>
     <p class="studio-outline-hint">Drag to reorder</p>
     <script type="application/json" data-outline-names>${outlineNames()}</script>
@@ -165,7 +166,8 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button:enabled:hover{background:var(--a-tint)}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools label{display:grid;gap:3px;min-width:0;font:600 10.5px/1.4 var(--a-font);margin:9px 0 0}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools label select{width:100%;margin:0}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{order:3;flex:none;width:17px;padding:0;text-align:center;font:700 11.5px/17px var(--a-font);border-radius:999px;color:#8A5A00;background:#FBF1DC}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{order:3;flex:none;width:17px;height:17px;min-height:17px;overflow:hidden;white-space:nowrap;padding:0;text-align:center;font:0/0 var(--a-font);border-radius:999px;color:#8A5A00;background:#FBF1DC}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]::before{content:"!";font:700 11.5px/17px var(--a-font)}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue][data-block]{color:#C0392B;background:white}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}`,
   script: messagesScript + String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
@@ -1822,6 +1824,14 @@ export const module: StudioModule = {
         return ['TextBlock', 'QuestionHeadline', 'Subheadline'].indexOf(child.type) !== -1 || hasFoldTitleBelow(child);
       });
     }
+    // A successful move can leave a line outside the folding items. Keep
+    // that explanation in Layers, out of the fixed refusal/undo stack.
+    var foldNote = root.querySelector('[data-outline-fold-note]');
+    function explainFold(message) {
+      foldNote.hidden = false;
+      foldNote.textContent = message;
+      foldNote.scrollIntoView({ block: 'nearest' });
+    }
     moveInto.addEventListener('change', function () {
       var id = moveInto.value;
       moveInto.value = '';
@@ -1840,11 +1850,11 @@ export const module: StudioModule = {
       // Only descendants count as item titles. A trailing Text also rules out groupedReviews.
       var layout = ref.node.layout || {};
       if (layout.width !== undefined || layout.nudge_x !== undefined || layout.nudge_y !== undefined || layout.align !== undefined) {
-        showRefusal('Positioned text stays visible. Reset width, alignment and position to fold.');
+        explainFold('Positioned text stays visible. Reset width, alignment and position to fold.');
       } else if (group.node.children.some(hasFoldTitleBelow)) {
-        showRefusal('This text stays visible because it is outside the titled items.');
+        explainFold('This text stays visible because it is outside the titled items.');
       } else if (group.node.children.length === 1) {
-        showRefusal('This title needs an answer before it can fold.');
+        explainFold('This title needs an answer before it can fold.');
       }
     });
     studio.on('select', syncSelection);
@@ -2086,14 +2096,16 @@ export const module: StudioModule = {
         rows.forEach(function (row) {
           var mark = row.querySelector('[data-outline-issue]');
           if (!mark) {
-            mark = rowLabel('!', issue.qid);
-            mark.title = '';
+            mark = rowLabel(text, issue.qid);
+            if (issue.fromSave) mark.setAttribute('title', issue.message);
             mark.setAttribute('data-outline-issue', '');
             row.appendChild(mark);
+          } else {
+            mark.textContent += ' ' + text;
+            mark.setAttribute('title', mark.getAttribute('title') + ' ' + (issue.fromSave ? issue.message : text));
           }
           if (issue.level === 'block') mark.setAttribute('data-block', '');
-          mark.title += (mark.title ? ' ' : '') + (issue.fromSave ? issue.message : text);
-          mark.setAttribute('aria-label', mark.title);
+          mark.setAttribute('aria-label', mark.getAttribute('title'));
         });
       });
       general.textContent = messages.join(' · ');
@@ -2141,6 +2153,7 @@ export const module: StudioModule = {
       if (publicId && typeof setTimeout === 'function') timer = setTimeout(function () { check(publicId, version); }, 400);
     }
     function change() {
+      if (foldNote) foldNote.hidden = true;
       var state = studio.state();
       if (breadcrumb && breadcrumb.querySelector('[data-outline-path-crumb]')) studio.select(null);
       refreshParts(state);

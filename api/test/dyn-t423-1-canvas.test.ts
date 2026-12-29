@@ -33,7 +33,7 @@ async function editor(width: number, pulled: boolean, use: (p: Tab) => Promise<v
       { type: "ButtonAnswerGroup", question_id: "choice", question_key: "travel", internal_field: "travel",
         answer_type: "enum", required: false, props: { label: "Travel" },
         choices: ["Car", "Train"].map(label => ({ label, value: label.toLowerCase(), analytics_id: label.toLowerCase() })) },
-      ...(longPage ? Array.from({length:18},(_,i)=>({...text("one"),question_id:"travel"+i})) : []),
+      ...(longPage ? Array.from({length:30},(_,i)=>({...text("one"),question_id:"travel"+i})) : []),
       { type: "Stack", question_id: "group", props: { gap_px: 2, ...(pulled ? { dyn: { pull_up: { step: "md" } } } : {}) },
         children: [text("one"), text("two"), text("three"), { type: "CardPanel", question_id: "card",
           props: { padding: "m" }, children: [{ ...text("meadow"), ...(extra.length ? { props: { role:"body", text:deepName }, conditional: { when: "travel", op: "eq", value: "car" } } : {}) }] }] },
@@ -58,7 +58,7 @@ async function ready(p: Page) {
   await p.waitForFunction(({ frame, last }) => {
     const d = (globalThis as any).document.querySelector(frame)?.contentDocument;
     return d?.fonts.status === "loaded" && d.querySelector(last)?.getBoundingClientRect().width > 0;
-  }, { frame, last: part("meadow") });
+  }, { frame, last: part("three") });
   await settle(p);
 }
 async function desktop(p: Page) {
@@ -351,7 +351,13 @@ async function design(p: Page, screen: Screen, width: number, baseline: Mark[], 
   const addOpen = screen === "add-parts";
   const root = screen.startsWith("canvas") ? desk : list;
   const issues: Finding[] = [];
+  // Reset puts the whole page at the top. A tall Add rail can put Card
+  // below the phone window, where its label must be hidden (T423.1-3).
   const drawing = async () => {
+    if (addOpen && width === 390) {
+      await p.frameLocator(frame).locator(part(key)).evaluate((e:any) => e.scrollIntoView({block:"center"}));
+      await settle(p);
+    }
     const v = await view(p, [key]);
     return [...v.faults, ...moved(baseline, v.parts)].map(s => problem(s.startsWith("Clear ") ? "Clear" : "Canvas", s));
   };
@@ -483,8 +489,13 @@ for (const [index, width] of ([390, 1280] as const).entries()) {
           const f = el.ownerDocument.defaultView.frameElement, bounds = f.getBoundingClientRect();
           const cell = f.closest(".studio-cell-canvas").getBoundingClientRect(), r=el.getBoundingClientRect();
           const scale=bounds.width/f.offsetWidth;
-          return bounds.top+r.bottom*scale>Math.max(cell.top,bounds.top) && bounds.top+r.top*scale<Math.min(cell.bottom,bounds.bottom);
+          const win = f.ownerDocument.defaultView;
+          return bounds.top+r.bottom*scale>Math.max(0,cell.top,bounds.top) &&
+            bounds.top+r.top*scale<Math.min(win.innerHeight,cell.bottom,bounds.bottom);
         });
+        await card.evaluate((e:any) => e.scrollIntoView({block:"center"}));
+        await settle(p);
+        check(await visible(), "Card in view before scrolling away", width);
         const before = await still(p,"card");
         await p.frameLocator(frame).locator(part("title")).first().evaluate((e:any)=>e.scrollIntoView({block:"start"}));
         await pane.evaluate((e:any) => {e.scrollTop=0; e.querySelector("iframe").contentWindow.scrollTo(0,0);});
@@ -601,6 +612,8 @@ for (const [i,width] of [390,1280].entries()) describe("piece "+(5+i),()=>{
       const names=[];
       for(const [key,action] of [["next","Go to the next screen"],["skip","Skip a screen"],["copy","Copy a value"]] as const){
         await select(p,key);
+        await p.frameLocator(frame).locator(part(key)).first().evaluate((e:any) => e.scrollIntoView({block:"center"}));
+        await settle(p);
         const v=await view(p,[]);
         names.push({action,layer:await p.locator(row(key)).innerText(),canvas:v.names.map(n=>n.key).join()});
       }
@@ -635,13 +648,23 @@ for (const [i,width] of [390,1280].entries()) describe("piece "+(5+i),()=>{
   },[...twoStars,...actions,grid]));
   scenario(width,[c[4]!],async record=>editor(width,false,async p=>{
     await record(c[4]!,"pick Checkout without offer",async()=>{
-      await select(p,"pay");
-      const issue=p.locator('[data-outline-qid="pay"] [data-outline-issue]');
-      const mark=await issue.boundingBox(),menu=await p.locator(dots).boundingBox(),name=await p.locator(row("pay")).boundingBox();
+      await add(p);
+      const selector = '[data-part-id="part-checkout"]';
+      const group = p.locator("[data-part-group]").filter({has:p.locator(selector)}).filter({visible:true}).first();
+      const tile = group.locator(selector).first();
+      if (!await tile.isVisible()) await group.locator("summary").first().click();
+      await tile.click();
+      await p.locator('[data-insp-entry="part-checkout"]:visible').first().waitFor();
+      await openTab(p,tab,"Layers");
+      const pay = p.locator('[data-outline-qid]').filter({has:p.locator('[data-outline-row] > b').filter({hasText:/^Checkout$/})});
+      await pay.locator('[data-outline-row]').click();
+      const issue=pay.locator('[data-outline-issue][data-block]');
+      await issue.waitFor();
+      const mark=await issue.boundingBox(),menu=await p.locator(dots).boundingBox(),name=await pay.locator("[data-outline-row]").boundingBox();
       const message=await issue.evaluate((e:any)=>[e.title,e.textContent,e.getAttribute("aria-label")].join(" "));
       check(mark&&menu&&name&&message.includes("Check this part")&&mark.x>=name.x+name.width-1&&mark.x+mark.width<=menu.x+1&&
         [mark,menu].every(b=>Math.abs(b.y+b.height/2-name.y-name.height/2)<=4)&&mark.width<=24,
         "expected one line with accessible warning before ⋯",{name,mark,menu,message});
     });
-  },[{type:"Checkout",question_id:"pay",props:{mode:"buy",show:{plans:true,summary:false,payment:true,guarantee:false},plans_look:"theme",price_shown:"total"}}]));
+  }));
 });

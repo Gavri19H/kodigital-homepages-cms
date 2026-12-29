@@ -7,7 +7,7 @@ export function scenario(width: number, keys: string[], visit: (record: RecordCa
   const results = new Map<string, string[]>();
   let started: Promise<void> | undefined;
   const brief = (error: unknown) => String(error instanceof Error ? error.message : error)
-    .split("Call log:")[0].replace(/\s+/g, " ").trim().slice(0, 450);
+    .split("Call log:")[0]!.replace(/\s+/g, " ").trim().slice(0, 450);
   let failure = "";
   const run = async () => {
     try {
