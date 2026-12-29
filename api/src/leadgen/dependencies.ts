@@ -107,7 +107,7 @@ function asPayloadConditional(
   return c;
 }
 
-function isConditionMet(
+export function isConditionMet(
   conditional: LeadgenConditionalSlot | undefined,
   answers: Readonly<Record<string, unknown>>,
 ): boolean {

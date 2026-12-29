@@ -361,7 +361,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] [data-studio-module=play] .builder-pop{top:auto;bottom:calc(100% + 8px);right:0;max-height:min(65dvh,480px)}
 [data-builder-studio] .studio-cell-canvas{position:relative;flex:none;width:300px;max-width:100%;padding:0;border:6px solid #1d2230;border-radius:22px;overflow:auto;overscroll-behavior:contain;
   height:min(740px,calc(100dvh - 132px));min-height:470px;background:#fff;scrollbar-width:thin;box-shadow:0 10px 26px rgba(10,20,40,.18)}
-[data-builder-studio] .studio-cell-canvas[data-device=desktop]{width:100%;max-width:560px;border-width:4px;border-radius:10px;height:450px;min-height:0}
+[data-builder-studio] .studio-cell-canvas[data-device=desktop]{width:100%;max-width:560px;border-width:4px;border-radius:10px;height:auto;aspect-ratio:1280/900;min-height:0}
 [data-builder-studio] .studio-cell-canvas.studio-play-host{overflow:hidden}
 [data-builder-studio] .studio-cell-canvas.studio-play-host>:not(.studio-play-surface){display:none}
 [data-builder-studio] #lg-studio-canvas{padding:0;border:0;position:relative;overflow:clip;max-height:none;background:#fff;border-radius:0}

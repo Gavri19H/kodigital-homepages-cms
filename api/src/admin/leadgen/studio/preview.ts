@@ -11,8 +11,11 @@ import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 // bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
 // Opening motion switches the visitor's dropdown to base-select, which also
 // changes its intrinsic height at rest. The script-free canvas needs that CSS.
-const canvasContentCss = listOpenCss() + "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
+const canvasContentCss = listOpenCss() + "body{margin:0;overflow-wrap:anywhere}[data-lg-dyn-scale-ticks]>span{white-space:nowrap}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
   // The name on a Card, Group or Columns lies over the page and takes no room (ui-section-studio.ts, decorateContainerChips).
+  '[data-lg-dyn="Reviews"]:has(>[data-lg-review-slides]){display:grid;grid-template-columns:minmax(0,1fr)}' +
+  '[data-lg-dyn="Reviews"]:has(>[data-lg-review-slides])>[data-lg-review-card]{grid-area:1/1;min-width:0}' +
+  '[data-lg-review-slides]~[data-lg-review-card]{visibility:hidden}' +
   ".studio-canvas-render .studio-container-chip{margin:0!important}.studio-canvas-render .studio-container-chip::after{content:attr(aria-label)}";
 
 // "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
@@ -103,6 +106,13 @@ export const module = {
   </div>`,
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
     .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+    [data-awaiting-frame] #lg-studio-canvas-frame{visibility:hidden}
+    [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;margin-top:-4px;flex:none}
+    @media(max-width:640px){
+      [data-builder-studio] [data-studio-canvas-preview-error]{position:fixed;bottom:0;left:0;right:0;z-index:30;background:white;padding:6px;justify-content:center}
+      [data-builder-studio]:has([data-studio-canvas-preview-error]) .studio-cell-inspector{padding-bottom:56px}
+    }
+    [data-studio-canvas-preview-error] button:disabled{opacity:.55;cursor:wait}
     [data-studio-canvas-preview-error]+.studio-preview-controls{display:none}
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
     .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
@@ -790,6 +800,7 @@ export const module = {
       if (on) surface.removeAttribute('data-off');
       else surface.setAttribute('data-off', '');
       if (editor) editor.hidden = on;
+      if (studio.drawingArrived) studio.drawingArrived(on ? 'canvas' : 'preview');
       if (!on && editorFrame && editorFrame.contentDocument) editImages(editorFrame.contentDocument);
       fitCanvas();
     }
@@ -980,7 +991,7 @@ export const module = {
         message(warning, !!warning);
         if (studio.drawingArrived) studio.drawingArrived('preview');
       }).catch(function () {
-        if (version === renderVersion && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
+        if (version === renderVersion && visiting() && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
       });
     }
     function refresh(delay) {
@@ -1217,7 +1228,10 @@ export const module = {
         populateFunnels(replies[0], replies[1], replies[2]);
         return selectFunnel(false, previousScreen);
       }).catch(function () {
-        if (ticket === contextVersion) message('Could not load the saved funnels.', true);
+        if (ticket === contextVersion) {
+          if (studio.previewContextChanged) studio.previewContextChanged();
+          message('Could not load the saved funnels.', true);
+        }
       });
     }
     function changeLook() { refresh(0); }

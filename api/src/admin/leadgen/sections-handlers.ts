@@ -16,6 +16,7 @@
 import { destinationsOf, sameDestination } from "./dynamic/check/destinations";
 import { servedFirstSql } from "../../leadgen/served-version";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
+import { popupLookCss, projectPopupPart } from "../../public/leadgen/dynamic/r6-p09/model";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
 import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
@@ -102,7 +103,7 @@ import {
 // Stage-A pure engines (P6) — CONSUMED here, never modified: the §12.3 IF/THEN
 // dependency evaluator (admin preview + P7 runtime share it) and the §12.8
 // server-side ZIP validator (`/^\d{5}$/`).
-import { evaluateDependencies, type LeadgenDependencyState } from "../../leadgen/dependencies";
+import { evaluateDependencies, isConditionMet, serverRuleFieldLookup, type LeadgenDependencyState } from "../../leadgen/dependencies";
 // §9.2 (E5) preview sims: typed `sim` parse + the pure post-render markup
 // transform (preview-only — the shared preset renderer stays untouched, §9.1).
 import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
@@ -3306,7 +3307,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const at: LookSheetPlace = { place: body.runtime === true ? "play" : body.picture_quote !== undefined ? "canvas" : "preview",
     reduce: sectionCtx.preview.theme?.motion?.reduce !== false };
   const interactivePlay = sectionCtx.preview.runtime && body["play_screen"] === true;
-  if (hasAnswerBasis || sim.state === "dependency") {
+  if (hasAnswerBasis || sim.state === "dependency" || (inspector && !sectionCtx.preview.runtime)) {
     const normalized = normalizeAnswers(content, mergedRawAnswers as LeadgenRawAnswers);
     normalizedAnswers = normalized.answers;
     // evaluateDependencies runs over the §8.5 flattened LEAF projection (its
@@ -3335,6 +3336,17 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const shown = new Set(
       dependencies.components.filter((cc) => cc.visible).map((cc) => cc.question_id),
     );
+    if (inspector) {
+      const values = serverRuleFieldLookup(normalizedAnswers, { answers: normalizedAnswers, facts: {} });
+      function hideChildren(parts: typeof nodes) {
+        for (const part of parts) {
+          if (!part.children) continue;
+          if (isConditionMet(part.conditional, values)) hideChildren(part.children);
+          else for (const leaf of flattenComponents(part.children)) shown.delete(leaf.question_id);
+        }
+      }
+      hideChildren(nodes);
+    }
     visible = shown;
     // Still previews keep the layout wrappers and omit hidden leaves,
     // including those with an unanswered condition (§8.5). For flat content
@@ -3491,7 +3503,22 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker, draft) : "";
-    const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
+    let css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
+    if (inspector && body.display_mode === "popup" && !body.runtime) {
+      const look = projectPopupPart(previewObject(body.dyn)?.popup_part);
+      const box = "#lg-funnel-root .lg-content > [data-lg-section]";
+      // The still frame has no full-viewport L7 overlay. Size against the iframe instead.
+      css += `${box}{position:relative;box-sizing:border-box;flex:none;left:50%;transform:translateX(-50%);
+        margin:0;width:calc(100vw - 48px);max-width:420px;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);
+        padding:max(44px,2.75rem) var(--lg-space-md,1rem) var(--lg-space-md,1rem);overflow:auto}
+        ${box}>.lg-question-card{margin:0;padding:0;border:0;box-shadow:none;background:transparent}
+        @media(min-width:640px){${box}{width:var(--lg-dyn-popups-width-desktop,480px)}}`;
+      if (look) {
+        const { space, ...outer } = look;
+        css += popupLookCss(box, outer).replaceAll("100%", "100vw");
+        if (space) css += popupLookCss(box + " > .lg-question-card", { space });
+      }
+    }
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {

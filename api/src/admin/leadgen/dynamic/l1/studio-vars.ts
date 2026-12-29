@@ -178,7 +178,7 @@ const PREVIEW_CHIPS = `
         // A new element: a name that loads later is written to the replaced chip, never over the sample.
         var sample = doc.createElement('span');
         sample.setAttribute('data-l1-sample-chip', id);
-        sample.setAttribute('title', chip.textContent);
+        sample.setAttribute('title', chip.title || chip.textContent);
         sample.style.cssText = CHIP_LOOK;
         sample.textContent = text;
         chip.parentNode.replaceChild(sample, chip);
@@ -758,11 +758,19 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
           var name = item ? item.label : items ? caption : 'Variable';
           caption = name + ' \\u00b7 ' + chipFormat(span, item);
         }
-        if (chip.el.textContent !== caption) chip.el.textContent = caption;
+${v2 ? `        function showCaption(full) {
+          if (typeof canvasSpans === 'function' && spansFor === canvasSpans) {
+            chip.el.title = full;
+            chip.el.style.cssText = 'display:inline;font:inherit;padding:0;border:none;background:rgba(37,99,235,.08)';
+            full = full.split(' · ')[0].split(' ')[0];
+          }
+          if (chip.el.textContent !== full) chip.el.textContent = full;
+        }
+        showCaption(caption);` : `        if (chip.el.textContent !== caption) chip.el.textContent = caption;`}
 ${v2 ? `        var own = items && span && typeof span.var === 'string' && !items.get(span.var) && sectionCatalogue();
         if (own) own.ready.then(function (sectionItems) {
           var found = sectionItems.get(span.var);
-          if (found && root.l1ChipBinding === binding) chip.el.textContent = found.label + ' \\u00b7 ' + chipFormat(span, found);
+          if (found && root.l1ChipBinding === binding) showCaption(found.label + ' \\u00b7 ' + chipFormat(span, found));
         }, function () {});
 ` : ``}      }
       label(entry && entry.items);
