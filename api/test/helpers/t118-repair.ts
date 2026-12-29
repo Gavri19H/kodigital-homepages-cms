@@ -1043,7 +1043,23 @@ export async function menuJudge(page:Page,region:Parameters<typeof judge>[1],usa
 
 // Measure in the pane's coordinates. The canvas iframe can be much taller
 // than its scrollport and is scaled differently at the two viewport widths.
+const lookAgain=(page:Page)=>page.evaluate(()=>{
+  const d=(globalThis as any).document, el=d.querySelector("#lg-studio-canvas-frame"), pane=el?.closest(".studio-cell-canvas"), doc=el?.contentDocument;
+  const part=doc?.querySelector(".studio-selected-node[data-question-id]"), r=part?.getBoundingClientRect(), f=el?.getBoundingClientRect(), b=pane?.getBoundingClientRect(), k=f?f.width/el.offsetWidth:0;
+  return JSON.stringify({id:part?.dataset.questionId,top:r&&Math.round(f.top+r.top*k-b.top-pane.clientTop),paneH:pane?.clientHeight,scroll:pane&&Math.round(pane.scrollTop),canvas:el?.offsetHeight,
+    page:Math.round(doc?.getElementById("lg-studio-canvas-render")?.getBoundingClientRect().bottom??0),status:d.querySelector("[data-preview-status]")?.textContent,
+    imgs:[...(doc?.images??[])].filter((i:any)=>!i.complete).length,vis:el?.style.visibility});
+});
 export async function savedPart(page:Page,id:string,screen:string,probe=false,pin=false) {
+  const red=await savedPartOnce(page,id,screen,probe,pin);
+  if (red.length) {
+    const at=[await lookAgain(page)];
+    for (const ms of [2000,8000]) { await new Promise(r=>setTimeout(r,ms)); at.push(await lookAgain(page)); }
+    console.log("LATER "+screen+" | "+red.map((x:any)=>String(x).slice(0,60)).join(" ; ")+" | now "+at[0]+" | 2s "+(at[1]===at[0]?"same":at[1])+" | 10s "+(at[2]===at[1]?"same":at[2]));
+  }
+  return red;
+}
+async function savedPartOnce(page:Page,id:string,screen:string,probe=false,pin=false) {
   const frame=page.locator("#lg-studio-canvas-frame");
   // A late image can move the part and trigger another selection render.
   // Wait for the expected node and stable geometry in the loaded iframe.
