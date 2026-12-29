@@ -33,6 +33,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
+import { widthConflict } from "./width";
 import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles, type OldFieldSource, type StoredLooks } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
@@ -921,7 +922,7 @@ function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope, dire
         : partners.find(k => valid[k] != null && isTwoChoices(key, value, valid[k]!));
       if (!other) continue;
       delete kept[key];
-      checked.refused.push({ role, key, reason: eitherOr(key, other) });
+      checked.refused.push({ role, key, reason: width ? widthConflict({}, {}, { [key]: value, [other]: valid[other] }) : eitherOr(key, other) });
     }
   }
   return { kept, refused: checked.refused };

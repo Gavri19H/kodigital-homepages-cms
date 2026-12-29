@@ -13,15 +13,15 @@ export const lookPanelStyles = `
 [data-insp-root] [data-look-kind-toggle][aria-expanded="true"]::after { transform: rotate(90deg); }
 [data-insp-root] [data-look-kind-toggle]:focus-visible { outline: 2px solid var(--insp-navy); outline-offset: -2px; }
 [data-insp-root] [data-look-kind-body] { padding: 0 12px; }
-[data-insp-root] [data-look-save][data-look-save] { position: sticky; bottom: 8px; z-index: 1; display: block; width: 100%; box-sizing: border-box; margin: 14px 0 10px; padding: 8px 16px; border: 1px solid var(--insp-navy); border-radius: 7px; background: var(--insp-navy); color: #fff; font: 600 12px var(--insp-font); text-align: center; box-shadow: 0 0 0 8px #fff; }
+[data-insp-root] [data-look-footer] { position: sticky; bottom: 0; z-index: 1; background: #fff; display: flow-root; }
+[data-insp-root] [data-look-save][data-look-save] { display: block; width: 100%; box-sizing: border-box; margin: 14px 0 10px; padding: 8px 16px; border: 1px solid var(--insp-navy); border-radius: 7px; background: var(--insp-navy); color: #fff; font: 600 12px var(--insp-font); text-align: center; box-shadow: 0 0 0 8px #fff; }
 @media (max-width: 760px) {
   .studio-root:has([data-studio-module="different-here"]:not([hidden])) { overflow-x: clip; }
   [data-builder-studio] .studio-cell-inspector:has([data-studio-module="different-here"]:not([hidden])) { overflow: clip visible; }
 }
 .lg-qpanel.active[data-insp-templates-host]:has([data-insp-entry="part-defaults"]:not([hidden]) [data-look-kind]) { overflow: visible; }
-[data-insp-root] [data-look-save]:has(+ [data-look-status]:not(:empty)) { bottom: 34px; }
 [data-insp-root] [data-look-save][data-look-save]:disabled { border-color: var(--insp-line); background: #EEF1F6; color: #6B7486; opacity: 1; }
-[data-insp-root] [data-look-status]:not(:empty) { position: sticky; bottom: 0; z-index: 1; display: block; margin: 0; padding: 4px 0 8px; background: #fff; font: 400 12px var(--insp-font); }
+[data-insp-root] [data-look-status]:not(:empty) { display: block; margin: 0; padding: 4px 0 8px; background: #fff; font: 400 12px var(--insp-font); }
 [data-insp-root] [data-look-tab-body]:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); align-items: start; gap: 10px 18px; padding-top: 6px; }
 [data-insp-root] [data-look-tab-body] > :not(${ROW}) { grid-column: 1 / -1; margin: 0; }
 [data-insp-root] [data-look-tab-body] > .lg-look-head { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--insp-line); font: 700 11px var(--insp-font); color: var(--insp-navy); }
