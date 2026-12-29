@@ -15,6 +15,14 @@ const messages = {
   payment_keys: "Checkout offer has no payment keys",
 } as const;
 type Rule = keyof typeof messages;
+const fixQueries: Record<Rule, string> = {
+  dead_end: "tab=timing",
+  back_only: "tab=show%20when",
+  hidden_screen: "tab=show%20when",
+  popup_never_opens: "tab=content",
+  raw_code: "q=copy&tab=content",
+  payment_keys: "q=pay&tab=content",
+};
 type Row = { path: string; severity: string; message: string; fix_url: string };
 
 for (const rule of Object.keys(messages) as Rule[]) {
@@ -84,7 +92,8 @@ for (const rule of Object.keys(messages) as Rule[]) {
       await expect(panel).toBeVisible();
       await panel.scrollIntoViewIfNeeded();
       await info.attach(`activation-${rule}-${shape}`, { body: await page.screenshot(), contentType: "image/png" });
-      const blocked = rule === "payment_keys";
+      // A draft must clear all six blocks. On a live funnel only missing keys still block publishing.
+      const blocked = !live || rule === "payment_keys";
       const severity = blocked ? "error" : "warning";
       const row = panel.locator(`[data-problem-path^="activation.check.${rule}."]`);
       await expect(row).toHaveCount(1);
@@ -95,8 +104,7 @@ for (const rule of Object.keys(messages) as Rule[]) {
       await expect(message).toContainText(messages[rule]);
       // PAGE: Launch strips this prefix from the visible finding. Still require it on the activation response.
       const prefix = live && !blocked && rule !== "popup_never_opens" ? "Old finding on a live funnel: " : "";
-      const suffix = rule === "raw_code" ? "?q=copy&tab=content" : blocked ? "?q=pay&tab=content" : "";
-      const fix = `/admin/leadgen/sections/${target.public_id}/edit${suffix}`;
+      const fix = `/admin/leadgen/sections/${target.public_id}/edit?${fixQueries[rule]}`;
       await expect(row.getByRole("link", { name: "Fix ›", exact: true })).toHaveAttribute("href", fix);
       const chip = blocked ? "Blocked · 1 error" : live && rule === "popup_never_opens" ? "Ready · 2 warnings" : "Ready · 1 warning";
       await expect(publish.locator("#lg-publish-check output")).toHaveText(chip);

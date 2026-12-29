@@ -49,9 +49,16 @@ test("copies the operator's account plan and delivers each configured event once
   }
 
   await page.goto("/admin/leadgen/quotes/" + target.quotePublicId + "/edit");
-  await openPlace(page, "dyn-connectors");
   const panel = page.locator('[data-panel="dyn-connectors"]:visible');
-  await panel.locator('[data-insp-screen="scr-event-plan"]').click();
+  const grid = panel.locator("[data-l11-grid]:visible");
+  async function openPlan() {
+    await openPlace(page, "dyn-connectors");
+    const plan = panel.locator('[data-insp-screen="scr-event-plan"]:visible');
+    await expect(plan).toBeVisible();
+    if (!await grid.isVisible()) await plan.click();
+    await expect(grid).toBeVisible();
+  }
+  await openPlan();
   await panel.getByRole("button", { name: "Copy plan", exact: true }).click();
   const copy = panel.getByRole("dialog", { name: "Copy plan", exact: true });
   await copy.getByLabel("Saved funnel", { exact: true }).selectOption(source.quotePublicId);
@@ -70,9 +77,18 @@ test("copies the operator's account plan and delivers each configured event once
   await screen.selectOption(target.sectionB);
   await expect(copy.locator("[data-l11-copy-status]")).toHaveText("7 events will be added.");
   await apply.click();
-  const saved = page.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === connectorsPath(target));
-  await panel.locator("[data-l11-save]:visible").click();
-  expect((await saved).ok()).toBe(true);
+  await expect(copy).toBeHidden();
+  const events = grid.locator("[data-l11-cell-key]:visible");
+  await expect(events).toHaveCount(7);
+  const [saved] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === connectorsPath(target)),
+    panel.locator("[data-l11-save]:visible").click(),
+  ]);
+  expect(saved.ok()).toBe(true);
+  await expect(panel.locator("[data-l11-status]:visible")).toHaveText("Saved");
+  await page.reload();
+  await openPlan();
+  await expect(events).toHaveCount(7);
 
   const journal = async (): Promise<MockRequest[]> => {
     const response = await request.get(MOCK_URL + "/__requests");

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { register } from "tsx/esm/api";
 import type { LgDynRuntime } from "../src/public/leadgen/dynamic/client/hooks";
 import { ACTION_CLOSE_POPUP, ACTION_OPEN_POPUP } from "../src/public/leadgen/dynamic/shared/actions";
 import { DYN_MOMENTS, type DynMoment } from "../src/public/leadgen/dynamic/shared/moments";
@@ -31,12 +32,31 @@ const openHost = ".lg-dyn-popup-host[data-lg-dyn-popup-open]";
 const walkedSections = "[data-lg-section-id]:visible:not(.lg-dyn-popup-host *)";
 const sectionSelector = (id: string) => `[data-lg-section-id="${id}"]`;
 const frameBack = (page: Page) => page.locator('[data-frame-region="back"] [data-lg-back]');
-const completed = (page: Page) => expect(page.locator("#lg-funnel-root")).toHaveAttribute("data-lg-complete", "1");
+const completed = (page: Page, reason?: string) =>
+  expect(page.locator("#lg-funnel-root"), reason).toHaveAttribute("data-lg-complete", "1");
 
 function rule(trigger: Trigger, overrides: Partial<Omit<SeedRule, "trigger">> = {}): SeedRule {
   return { id: "notice-rule", popup: "notice", where: ["start"], once: false, ...overrides, trigger };
 }
 const leavePaywall = rule({ kind: "leave" }, { where: ["paywall"] });
+
+// Read the Worker modules together so all three see the same lane registry,
+// independently of Playwright's module transforms and the previous viewport.
+async function partInventory() {
+  const loader = register({ namespace: "l7-parts-" + test.info().testId });
+  try {
+    const dynamic: typeof import("../src/public/leadgen/dynamic") =
+      await loader.import("../src/public/leadgen/dynamic/index.ts", import.meta.url);
+    const registry: typeof import("../src/public/leadgen/dynamic/registry") =
+      await loader.import("../src/public/leadgen/dynamic/registry.ts", import.meta.url);
+    const slots: typeof import("../src/admin/leadgen/dynamic/slots") =
+      await loader.import("../src/admin/leadgen/dynamic/slots.ts", import.meta.url);
+    dynamic.ensureDynamicRegistered();
+    return { parts: registry.dynComponents(), tiles: slots.dynLibraryTiles() };
+  } finally {
+    await loader.unregister();
+  }
+}
 
 type VisitorQuote = Pick<PopupQuote, "host" | "slug" | "quoteId" | "variantId"> & {
   pages: Array<{ public_id: string; index: number }>;
@@ -93,9 +113,9 @@ async function enterPaywall(page: Page, quote: PopupQuote) {
   await onScreen(page, quote.section("paywall").public_id);
 }
 
-async function openPopup(page: Page, id: string, via: "link" | "button" = "button") {
-  await page.evaluate(({ action, section, via }) => window.__LG_DYN__.actions[action]!({ section, via }),
-    { action: ACTION_OPEN_POPUP, section: id, via });
+async function openPopup(page: Page, id: string) {
+  await page.evaluate(({ action, section }) => window.__LG_DYN__.actions[action]!({ section, via: "button" }),
+    { action: ACTION_OPEN_POPUP, section: id });
 }
 
 async function shown(page: Page, id: string, shape: PopupTheme["shape"]) {
@@ -504,6 +524,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
         panel.locator("[data-l7-save]").click(),
       ]);
       expect(save.ok(), `condition Save returned ${save.status()}`).toBe(true);
+      await expect(panel.locator("[data-l7-status]:visible")).toHaveText("Saved");
       const rules = await rulesFor(request, quote.quoteId);
       expect(rules).toHaveLength(quote.rules.length + 1);
       const stored = rules[0]!;
@@ -535,14 +556,11 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       await expect(choice.locator('button[data-part-id="part-choice"][title="Add Buttons"]')).toBeVisible();
 
       // Use lane ownership and registered types so the same spec runs with all lanes at integration.
-      const { ensureDynamicRegistered } = await import("../src/public/leadgen/dynamic");
-      const { dynComponents } = await import("../src/public/leadgen/dynamic/registry");
-      const { dynLibraryTiles } = await import("../src/admin/leadgen/dynamic/slots");
-      ensureDynamicRegistered();
-      const parts = dynComponents();
+      const { parts, tiles } = await test.step("Read registered components and library tiles", partInventory);
       expect(parts.filter(part => part.lane === "l7").map(part => part.type)).toEqual([]);
+      expect(tiles.filter(tile => tile.lane === "l7").map(tile => tile.defaultType)).toEqual([]);
       const otherTypes = new Set(parts.filter(part => part.lane !== "l7").map(part => part.type));
-      const allowed = dynLibraryTiles().filter(tile => tile.lane !== "l7" && otherTypes.has(tile.defaultType));
+      const allowed = tiles.filter(tile => tile.lane !== "l7" && otherTypes.has(tile.defaultType));
       // The palette mixes native and dynamic parts. Read every group, including collapsed ones.
       const seeds = await library.locator("[data-part-group] [data-part-seed]").evaluateAll(tiles =>
         tiles.map(tile => JSON.parse(tile.getAttribute("data-part-seed")!).type as string));
@@ -551,7 +569,9 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       // Four other Visual presets and two other Checkout modes share those registered types.
       // Table is a registered component offered directly by Add without a legacy library tile.
       const offered = seeds.filter(type => otherTypes.has(type)).sort();
-      expect(offered).toEqual([...allowed.map(tile => tile.defaultType), "Table", "Visual", "Visual", "Visual", "Visual", "Checkout", "Checkout"].sort());
+      expect(offered, "Add > Parts — " + JSON.stringify(seeds)).toEqual(
+        [...allowed.map(tile => tile.defaultType), "Table", "Visual", "Visual", "Visual", "Visual", "Checkout", "Checkout"].sort(),
+      );
       await evidence(page, "section-studio-library");
     });
 
@@ -629,7 +649,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
     });
 
     test(`VA-04 L7 an offer timer reaching zero opens the pop-up (L1 timer proven at I) ${size}`, async ({ page, request }) => {
-      const trigger = { kind: "timer_end", timer: "timer:offer" } as const;
+      const trigger = { kind: "timer_end", timer: "timer:t1" } as const;
       const quote = await seedPopupQuote(request, { layout: paywallPopup, rules: [rule(trigger, { where: ["paywall"] })] });
       await visit(page, quote);
       const remaining = 1000;
@@ -681,8 +701,10 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       await onScreen(page, start.public_id);
       expect(await page.evaluate(() => window.__LG_ENGINE__.getState().section_index)).toBe(start.index);
       await evidence(page, "auto-advance-held");
-      await dismiss(page);
+      // Closing restores the held navigation at the end of the exit animation.
+      await page.locator(openHost).locator("[data-lg-dyn-popup-x]").click();
       await page.clock.runFor(1000);
+      await closed(page);
       await onScreen(page, next.public_id);
       const { entered, back } = await page.evaluate(() => ({
         entered: window.l7SpecEntered, back: window.__LG_ENGINE__.getState().back_stack,
@@ -699,7 +721,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       const terms = quote.section("terms").public_id;
       await visit(page, quote);
       await closed(page);
-      await openPopup(page, terms, "link");
+      await page.getByRole("button", { name: "Offer terms", exact: true }).click();
       await shown(page, terms, quote.theme.shape);
       await expect(page.locator(`${sectionSelector(notice)}:visible`)).toHaveCount(0);
       await evidence(page, "linked-terms");
@@ -707,7 +729,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       await expect(page.locator(`${sectionSelector(terms)}:visible`)).toHaveCount(0);
       const firstCycle = [{ name: "popup_shown", popup: terms }, { name: "popup_closed", popup: terms }];
       expect(await moments(page)).toEqual(firstCycle);
-      await openPopup(page, notice, "link");
+      await page.getByRole("button", { name: "Exit discount", exact: true }).click();
       await shown(page, notice, quote.theme.shape);
       await expect(page.locator(`${sectionSelector(terms)}:visible`)).toHaveCount(0);
       await page.evaluate(action => window.__LG_DYN__.actions[action]!({}), ACTION_CLOSE_POPUP);
@@ -729,10 +751,10 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       await evidence(page, "exit-discount-sheet");
       await sheet.getByRole("button", { name: "Continue", exact: true }).click();
       await closed(page);
-      await completed(page);
       expect((await moments(page)).filter(event => event.name === "popup_converted")).toEqual([
         { name: "popup_converted", popup },
       ]);
+      await completed(page, "PAGE CO-09 — Continue must advance past the paywall (l7/client/popup.ts:573)");
     });
 
     test(`DR-01 L7 the pop-up takes the theme corner and keeps its button design override ${size}`, async ({ page, request }) => {

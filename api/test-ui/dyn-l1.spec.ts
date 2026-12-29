@@ -69,8 +69,12 @@ async function newCalculation(panel: Locator): Promise<Locator> {
 }
 
 async function saveVariables(panel: Locator): Promise<void> {
-  await panel.getByRole("button", { name: "Save values", exact: true }).click();
-  await expect(panel.locator("[data-l1-status]")).toHaveText("Saved");
+  const [saved] = await Promise.all([
+    panel.page().waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === LG_API + "/dyn/l1/variables"),
+    panel.getByRole("button", { name: "Save values", exact: true }).click(),
+  ]);
+  expect(saved.ok(), `Save values returned HTTP ${saved.status()}`).toBe(true);
+  await expect(panel.locator("[data-l1-status]:visible")).toHaveText("Saved");
 }
 
 async function openResultStudio(page: Page, quote: SeededL1Quote): Promise<void> {
