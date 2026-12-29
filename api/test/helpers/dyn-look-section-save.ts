@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { onGitHub } from "../github-limits";
 
 export async function waitForSectionSaved(page: Page, timeout?: number, requireReload = false) {
   const saved = page.locator("[data-insp-save-status]").filter({ hasText: /^Saved\.$/ });
@@ -6,7 +7,8 @@ export async function waitForSectionSaved(page: Page, timeout?: number, requireR
   try {
     if (requireReload) {
       // Register before the press. Only the new document can confirm this save.
-      await page.waitForEvent("domcontentloaded", { timeout });
+      // A whole editor loads here: on GitHub it gets the time every other page load has there (45 s; run 52505982998 took more than 18).
+      await page.waitForEvent("domcontentloaded", { timeout: onGitHub() && timeout ? Math.max(timeout, 15_000) : timeout });
     } else {
       await Promise.any([page.waitForEvent("load", { timeout }), saved.waitFor({ timeout })]);
     }

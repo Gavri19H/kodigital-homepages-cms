@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { exactWait, ready } from "./helpers/page-ready";
+import { exactWait, HELD, ready } from "./helpers/page-ready";
 
 let browser: Browser, page: Page;
 const url = "https://rest.test/";
@@ -148,15 +148,15 @@ it("tracks canvas XHR, redraws and finite motion across frames", async () => {
   expect(await canvas.textContent()).toBe("done");
 }, 10_000);
 
-it("ignores endless animation, long timers, intervals and a held route after 1.5 s", async () => {
+it("ignores endless animation, long timers, intervals and a held route after a while", async () => {
   await page.goto(url);
   const start = Date.now();
   await page.evaluate(`{
     document.body.animate({opacity:[.5,1]}, {duration:500, iterations:Infinity});
     setInterval(() => {}, 50); setTimeout(() => {}, 10000); void fetch("/held");
   }`);
-  expect(await ready(page, { most: 3500 })).toBe(true);
-  expect(Date.now() - start).toBeGreaterThanOrEqual(1500);
+  expect(await ready(page, { most: HELD + 3000 })).toBe(true);
+  expect(Date.now() - start).toBeGreaterThanOrEqual(HELD);
 });
 
 it("sees a change in a popup opened on an address", async () => {

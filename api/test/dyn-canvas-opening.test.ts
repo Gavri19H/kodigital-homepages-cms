@@ -21,6 +21,12 @@ async function fixture(stage: Stage) {
 const catalogue = /\/quotes\?page_size=100&page=1$/;
 
 // Sample each distinct visible drawing, including any temporary frameless card.
+// The canvas shows its card without the frame once three seconds have passed. The cases that ask what is drawn BEFORE that
+// hold this one deadline, however slow the computer is; what happens AT the deadline is asked with the page's own clock below.
+function holdDeadline() {
+  const w = globalThis as any, set = w.setTimeout.bind(w);
+  w.setTimeout = (run: any, ms?: number, ...rest: any[]) => set(run, ms === 3000 ? 600_000 : ms, ...rest);
+}
 function watchOpening({ width, funnel, variant }: { width: number; funnel?: string; variant?: string }) {
   const w = globalThis as any;
   if (w !== w.top) return;
@@ -54,6 +60,7 @@ for (const width of WIDTHS) it(`open and reload keep the selected card and colum
     const { url } = await fixture(stage);
     const page = await editor(stage, width);
     await page.addInitScript(watchOpening, { width });
+    await page.addInitScript(holdDeadline);
     const canvas = page.frameLocator("#lg-studio-canvas-frame");
     const expected = { viewport: width, framed: true, padding: "3px", ...(width === 1280 && { width: 326 }) };
     let opening: unknown;
@@ -125,6 +132,7 @@ for (const width of WIDTHS) {
       const { url } = await fixture(stage);
       const page = await editor(stage, width);
       await page.addInitScript(watchOpening, { width });
+      await page.addInitScript(holdDeadline);
       await page.goto(url);
       const canvas = page.frameLocator("#lg-studio-canvas-frame");
       await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
@@ -204,6 +212,7 @@ for (const width of WIDTHS) {
       const placed = await fixture(stage);
       for (const url of [placed.url, editSection(unused), `${EDITOR}/admin/leadgen/sections/new`]) {
         const page = await editor(stage, width);
+        await page.addInitScript(holdDeadline);
         if (url === placed.url) await page.addInitScript(() => {
           const w = globalThis as any;
           if (w === w.top) w.localStorage.setItem("lg-studio-preview-pick", JSON.stringify({ frame: false }));
@@ -268,6 +277,7 @@ for (const width of WIDTHS) {
         : `**/quotes/${(await stage.quote("Unavailable", [{ headline: "Missing", parts: [go_on()] }])).id}/funnels`;
       const page = await editor(stage, width);
       await page.addInitScript(watchOpening, { width, funnel });
+      await page.addInitScript(holdDeadline);
       await page.route(refused, route => route.fulfill({ status: 503, json: {} }));
       const canvas = page.frameLocator("#lg-studio-canvas-frame");
       await page.goto(url + "&funnel=" + funnel);
