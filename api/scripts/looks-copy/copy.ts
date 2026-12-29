@@ -31,14 +31,15 @@ const loadCap = (d: string): Cap => JSON.parse(readFileSync(join(d, 'cards.json'
 const both = (pairs: [CaptureCard | null, CaptureCard | null, number][]) => pairs.filter((p): p is [CaptureCard, CaptureCard, number] => !!p[0] && !!p[1]);
 
 /** The repo's own look shape (same as the mission's frozen interface copy); --shape overrides. */
-const SHAPE = fileURLToPath(new URL('../../src/public/leadgen/look/shape.v1.json', import.meta.url));
+const SHAPE = fileURLToPath(new URL('../../src/public/leadgen/look/shape.v2.json', import.meta.url));
 
-interface Args { reference?: string; ours?: string; out: string; shape: string; hosts?: string; hintsRef?: string; hintsOurs?: string; content?: string; max?: number; captures?: string; after: boolean; guardReference: boolean }
+import { isLocalAdmin } from "./apply-proposal";
+interface Args { admin?: string; funnel?: string; reference?: string; ours?: string; out: string; shape: string; hosts?: string; hintsRef?: string; hintsOurs?: string; content?: string; max?: number; captures?: string; after: boolean; guardReference: boolean }
 
 function parse(argv: string[]): Args {
   const arg = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const out = arg('--out'), shape = arg('--shape'), captures = arg('--captures'), after = argv.includes('--after');
-  const a: Args = { reference: arg('--reference'), ours: arg('--ours'), out: out ?? '', shape: shape ?? SHAPE, hosts: arg('--hosts'), hintsRef: arg('--hints-ref'), hintsOurs: arg('--hints-ours'),
+  const a: Args = { admin: arg("--admin"), funnel: arg("--funnel"), reference: arg('--reference'), ours: arg('--ours'), out: out ?? '', shape: shape ?? SHAPE, hosts: arg('--hosts'), hintsRef: arg('--hints-ref'), hintsOurs: arg('--hints-ours'),
     content: arg('--content'), ...(arg('--max') ? { max: +arg('--max')! } : {}), captures, after, guardReference: argv.includes('--guard-reference') };
   const needRef = !captures && !after, needOurs = !captures;
   if (!out || (needRef && !a.reference) || (needOurs && !a.ours)) {
@@ -195,7 +196,7 @@ async function propose(a: Args, capDir: string): Promise<void> {
 }
 
 // ---------- --after: what is still different ----------
-async function remaining(capDir: string, out: string): Promise<void> {
+async function remaining(capDir: string, out: string, a: Args): Promise<void> {
   const cards: { width: number; origCard: string; oursCard: string; sections: string[]; pixelPct: number | null; cells?: number; open: { role: string; prop: string; orig: string; ours: string; n: number }[] }[] = [];
   for (const W of WIDTHS) {
     const refDir = join(capDir, `ref-${W}`), afterDir = join(capDir, `ours-after-${W}`);
@@ -215,6 +216,13 @@ async function remaining(capDir: string, out: string): Promise<void> {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'remaining.json'), JSON.stringify({ cards }, null, 1) + '\n');
   for (const c of cards) console.log(`${c.width} ${c.origCard}<-${c.oursCard}: open ${c.open.length} (${c.open.reduce((s, x) => s + x.n, 0)} rows), pixels ${c.pixelPct ?? 'n/a'}%`);
+  if (a.admin || a.funnel) {
+    if (!a.admin || !isLocalAdmin(a.admin) || !a.funnel) throw new Error("Provide --admin (local) and --funnel.");
+    const url = a.admin.replace(/\/$/, "") + "/api/admin/leadgen/dyn/looks-move/" + encodeURIComponent(a.funnel) + "/picture-differences";
+    const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cards: cards.map(({ width, sections, pixelPct }) => ({ width, sections, pixelPct })) }) });
+    if (!res.ok) throw new Error("Picture differences were not saved.");
+  }
   console.log(`remaining.json: ${cards.length} paired card(s)`);
 }
 
@@ -224,7 +232,7 @@ async function main(argv: string[]): Promise<void> {
   mkdirSync(a.out, { recursive: true });
   if (a.after) {
     if (!a.captures) await walkAll(a, capDir, ['ours-after']);
-    return remaining(capDir, a.out);
+    return remaining(capDir, a.out, a);
   }
   if (!a.captures) await walkAll(a, capDir, ['ref', 'ours']);
   return propose(a, capDir);

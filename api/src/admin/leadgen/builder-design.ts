@@ -53,8 +53,9 @@ export const builderStyles = `
 [data-builder] *,[data-builder] *::before,[data-builder] *::after{box-sizing:border-box}
 /* These dialogs and menus mount on the document body, outside the editor. */
 body:has([data-builder])>.lg-board-guard{background:rgba(20,28,46,.42)}
-body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:9px;padding:4px}
-body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu) button{
+body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:8px;padding:4px}
+body:has([data-builder])>#lg-dyn-var-picker button,
+body:has([data-builder])>.lg-tpl2-tpl-menu button{
   font:600 12px/1.45 var(--a-font);padding:5px 10px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
 body:has([data-builder])>.lg-board-guard button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
 body:has([data-builder])>.lg-board-guard .lg-board-guard-panel{border-radius:9px}
@@ -66,7 +67,7 @@ body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{b
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0;padding:16px 18px;line-height:1.5}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
-body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
+body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0;font-size:11.5px;padding:4px 7px}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
 /* The section and funnel editors' value window. Its own style sheet (var-picker.ts) comes later on the page, so each rule names the body too. */
@@ -1420,7 +1421,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-tpl-row.is-picked :is(button,summary,[data-tpl-used],[data-tpl-default]):not(.builder-pop *){color:#fff}
 [data-builder] #lg-quote-editor .lg-tpl-row summary{padding:4px 8px;border:0;background:none;box-shadow:none;outline-offset:-3px}
 [data-builder] #lg-quote-editor .lg-tpl-row .builder-pop{position:fixed;inset:auto;width:150px;gap:0;padding:5px;border-color:#D6DDE8;border-radius:8px}
-[data-builder] #lg-quote-editor .lg-tpl-row .builder-pop>button{padding:4px 7px;border-radius:6px;background:#fff;color:var(--a-ink);font:400 11.5px/17px var(--a-font);outline-offset:-2px}
+[data-builder] #lg-quote-editor .lg-tpl-row .builder-pop>button{padding:4px 7px;border-radius:6px;background:#fff;color:var(--a-ink);font:600 11.5px/17px var(--a-font);outline-offset:-2px}
 [data-builder] #lg-quote-editor .lg-tpl-row .builder-pop>button:hover{background:var(--a-tint);box-shadow:none}
 [data-builder] #lg-quote-editor .lg-tpl-form{padding:4px 7px 7px}
 [data-builder] #lg-quote-editor [data-panel=templates] :is(.lg-tpl-form,.lg-tpl2-dialog-panel) .form-label{display:block;margin:9px 0 3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
@@ -1730,10 +1731,11 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:first-child{border-left:0}
 [data-builder] #lg-quote-editor .lg-tpl2-right [data-el-bar]>button.lg-tpl2-seg-item{border-radius:0!important}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:is(:has(:checked),[aria-pressed=true]){background:var(--a-navy);color:#fff}
+[data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:is(:has(:checked),[aria-pressed=true]) span{color:inherit!important}
 [data-builder] #lg-quote-editor .lg-tpl2-right select[data-bar]{display:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour{position:relative}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour>[data-el-spot]{position:absolute;top:7px;left:8px;width:16px;height:16px;border:1px solid #E1E6EE;border-radius:4px;background:#fff;pointer-events:none}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour>select{padding-left:31px!important}
+[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour>select{padding-left:8px!important;text-indent:23px}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-colour:has(>[data-insp-own])>select{width:calc(100% - 32px)}
 [data-builder] #lg-quote-editor .lg-tpl2-right [data-insp-own]{margin:0;padding:0;border:0}
 [data-builder] #lg-quote-editor .lg-tpl2-right [data-insp-own]>summary{position:absolute;top:0;right:0;display:grid;place-items:center;width:28px;height:31px;padding:0;border:1px solid #E1E6EE;border-radius:7px;background:#fff;color:var(--a-navy);font:600 11.5px/1 var(--a-font);list-style:none;cursor:pointer}
@@ -1819,6 +1821,11 @@ ${panelPieces}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress][data-progress-none] [data-insp-control$="/style/style"]>.form-label{display:block}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [role=group][hidden]{display:none!important}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] select{width:100%}
+[data-builder] #lg-quote-editor [data-progress-place] [data-insp-option][aria-pressed=true]{color:#fff;background:var(--a-navy)}
+[data-builder] #lg-quote-editor [data-progress-place] [data-insp-option][aria-pressed=true] span{color:inherit}
+[data-builder] #lg-quote-editor [data-progress-place] [data-insp-control$="/position-on-phones"] select[data-progress-list]{color:#fff;background-color:var(--a-navy)}
+[data-builder] #lg-quote-editor [data-progress-place] [data-progress-list] option{color:var(--a-ink);background:white}
+[data-builder] #lg-quote-editor [data-progress-place] [data-progress-list] option:checked{color:#fff;background:var(--a-navy)}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-insp-group{margin:4px 0 0;padding:4px 0 0;border:0;border-top:1px solid #EEF1F6}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-insp-group>summary+[data-insp-control]>.lg-insp-toggle{margin-top:4px}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-tab]>[data-insp-control]>[data-insp-widget-slot]>[data-progress-for]>.form-label{margin:9px 0 0}

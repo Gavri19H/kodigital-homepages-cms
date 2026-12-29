@@ -275,6 +275,7 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     cards.forEach(function (card, index) {
       var row = cardRow(card, index);
       cardsBox.appendChild(row.node);
+      if (index === cards.length - 1 && body.pictures) showPictures(readPictures(JSON.stringify(body.pictures)));
       chain = chain.then(function () {
         if (!current()) return;
         return drawCard(card.section_public_id, row).then(function (compared) {

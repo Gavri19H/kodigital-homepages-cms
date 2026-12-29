@@ -48,8 +48,13 @@ function withPageMotion(dyn: ThemeRecord["dyn"], saved: Looks | undefined, funne
 
 // C-34 precedence, per setting: saved theme value > the funnel's own value > the group default (applied by the
 // reader). No funnel value: the saved theme's own dyn object, unchanged (byte-identical for every other funnel).
+import { isPopupShape } from "../dynamic/l7/popups-model";
+
 export function effectiveThemeDyn(record: ThemeRecordDyn | null | undefined, funnelDyn?: ThemeDyn, funnelLooks?: Looks): ThemeRecord["dyn"] {
   const own = record?.dyn;
+  const shape = funnelLooks?.popup?.["place.variant"] ?? (funnelDyn?.popups?.shape === undefined
+    ? record?.looks?.popup?.["place.variant"] : undefined);
+  if (isPopupShape(shape)) funnelDyn = { ...funnelDyn, popups: { ...funnelDyn?.popups, shape } };
   if (!funnelDyn) return withPageMotion(own, record?.looks, funnelLooks);
   const merged: Record<string, Record<string, unknown>> = {};
   for (const [key, group] of Object.entries(funnelDyn)) merged[key] = { ...group };

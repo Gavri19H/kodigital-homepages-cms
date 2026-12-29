@@ -23,6 +23,12 @@ export const role: RoleDef = {
     { part: "part-sticky", selector: ".lg-card-panel[data-lg-stick]" },
     { part: "part-button", selector: ".lg-continue[data-lg-stick]" },
     { part: "frame", selector: STICKY_PROGRESS },
+    {
+      part: "part-button",
+      selector: ':is([data-lg-section],.lg-preview:not(#lg-funnel-root)):has(:is([data-lg-pin="bottom"],[data-lg-pin][data-lg-stick-fixed="bottom"])[data-lg-pin-fade])',
+      pseudo: "::before",
+      only: ["box.overlay.height", "box.overlay.stop", "box.overlay.colour", "box.overlay.direction"],
+    },
   ],
   // Set by stick.ts while the bar is held at its edge, only where such a value is stored (looks-css/stuck-now.ts).
   states: { stuck: "&[data-lg-stick-now]" },

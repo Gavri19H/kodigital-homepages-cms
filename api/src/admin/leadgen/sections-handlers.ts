@@ -38,6 +38,7 @@ import {
 // fail-safe fork) — parity by construction, never a fork.
 import { stuckRowPacks } from "../../public/leadgen/dynamic/looks-css/stuck-now";
 import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, hasMultipleContinueButtons, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
+import { validateLook } from "../../public/leadgen/look/shape";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookCssOptions, type Looks } from "../../public/leadgen/look/index";
 import { hasPhoneInsetLooks, hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -1606,17 +1607,18 @@ function sectionChanged(c: AdminContext) {
   return c.json({ error: SECTION_CHANGED_MESSAGE, code: "section_changed" }, 412);
 }
 
-async function prepareSectionPatch(c: AdminContext, checkOnly = false) {
-  const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
+type CopyPatch = { id: string; body: Record<string, unknown>; revision: string; writes: D1PreparedStatement[] };
+async function prepareSectionPatch(c: AdminContext, checkOnly = false, copy?: CopyPatch) {
+  const existing = await resolveSectionRow(c.env.DB, copy?.id ?? c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
 
-  const body = await readJsonBody(c);
+  const body = copy?.body ?? await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const provided = SECTION_PATCH_FIELDS.filter((f) => body[f] !== undefined);
   if (provided.length === 0) return c.json({ error: "No updatable fields provided" }, 400);
   // A save that names the revision it opened is refused when a column it changes was
   // saved by someone else since. Changes to other columns merge.
-  const ifMatch = c.req.header("If-Match")?.trim();
+  const ifMatch = copy?.revision ?? c.req.header("If-Match")?.trim();
   const guardParts = ifMatch !== undefined && ifMatch !== "*" ? sectionPartsFor(provided) : null;
   const stale = guardParts !== null && !(await sectionPartsMatch(ifMatch!, sectionRowToApi(existing), guardParts));
   if (stale && checkOnly) return sectionChanged(c);
@@ -1803,7 +1805,11 @@ async function tapOrderProblems(
 }
 
 export async function patchSectionHandler(c: AdminContext): Promise<Response> {
-  const patch = await prepareSectionPatch(c);
+  return stageSectionPatch(c);
+}
+
+export async function stageSectionPatch(c: AdminContext, copy?: CopyPatch): Promise<Response> {
+  const patch = await prepareSectionPatch(c, !!copy, copy);
   if (patch instanceof Response) return patch;
   const { existing, body, stored, merged, prepared, guardParts, stale } = patch;
   const { value, parsed, offerSchemas } = prepared;
@@ -1824,7 +1830,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   if (changes.length) c.header("X-Frame-Change", JSON.stringify(changes.length === 1 ? changes[0] : changes));
 
   const contentChanged = value.content_json !== existing.content_json;
-  if (contentChanged && !mappingWrites.length &&
+  if (!copy && contentChanged && !mappingWrites.length &&
       sameSectionValues({ ...merged, content_json: existing.content_json }, value, existing) &&
       onlyOutlineNamesChanged(parseJsonColumn(existing.content_json), value.content, sameJsonValue)) {
     // The edit is private to Studio. Preserve the visitor's content, mapping
@@ -1877,6 +1883,10 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     ...mappingWrites,
     ...dynamicSectionWrites(c.env.DB, existing.public_id, value),
   ];
+  if (copy) {
+    copy.writes.push(...statements);
+    return c.json({ ok: true });
+  }
   // The bundle stores the full placed section, including metadata and the save
   // timestamp. Return all its consumers. Advance the shell version only for a
   // shell/config change. Mapped sections retain their existing variant bump.
@@ -3248,6 +3258,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // S2-B2: keep old part fields at part precedence in the sheet and in the drawing.
   const theme = pickedThemeRecord ?? pageFrame?.themeRecord;
   const levels = { saved: theme?.looks, funnel: pageFrame?.funnelLooks, theme, funnelTheme: pageFrame?.funnelTheme };
+  if (studioRequest && body.copy_looks !== undefined) {
+    if (validateLook(body.copy_looks, "funnel").length) return c.json({ error: "Invalid looks" }, 400);
+    levels.funnel = mergeThemeLooks(levels.funnel, body.copy_looks as Looks);
+  }
   const lookNodes = dynPage || (frame === null && inspector) ? nodesWithOldLooks(nodes, levels) : nodes;
   let headerSlots: Parameters<typeof renderQuoteFrame>[0]["headerSlots"];
   let headerNodes: LeadgenComponentNode[] = [];

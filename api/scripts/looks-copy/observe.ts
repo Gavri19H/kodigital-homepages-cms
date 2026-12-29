@@ -187,6 +187,11 @@ function roleOf(r: InvRow, rows: InvRow[]): Role {
       else continue;
       break;
     }
+  } else if (part === 'part-choice' && (el === 'answer other text' || el === 'answer other box') &&
+      (r.tag === 'button' || r.role === 'button') && decorated(r) &&
+      (r.da?.match(CT) ?? r.anc?.match(CT))?.[1] === 'ButtonAnswerGroup') {
+    // Some captures keep the component marker but omit the answer button's class.
+    el = r.t ? 'answer card+text' : 'answer card';
   } else if (part === 'part-multi-select' && el === 'answer icon/picture' && !media(r) && r.t) {
     // MultiChoiceCardGroup has no answer_picture selector, even for a glyph in lg-card-icon.
     el = 'answer other picture';
@@ -893,6 +898,18 @@ export function observePair(o: CaptureCard, u: CaptureCard, width: number): ObsR
     rows.push(r);
   };
   const matched = diffInv(io, iu, width, (role, prop, ov, uv, item, noise, at) => put(role, prop, ov, uv, item, 'settled', noise, at));
+  // Exit samples have a separate clock starting at the press.
+  for (const pick of o.picks ?? []) {
+    if (!pick.motion?.length) continue;
+    const exits = motionOf({ ...o, motion: pick.motion });
+    for (const [r, x] of matched) {
+      const at = locIn(iu, x), exit = exits[norm(r.t)];
+      if (!at || !exit || exit.dop > -0.8 || Math.abs(exit.dx) >= 3 || Math.abs(exit.dy) >= 3) continue;
+      const delay = Math.round(exit.start), duration = Math.round(exit.stop - exit.start);
+      if (delay >= 100 && delay <= 10000 && duration > 0)
+        put(roleOf(x, iu.rows), 'motion.exit', delay + '/' + duration, '', r.t!, 'exit', null, at);
+    }
+  }
   motionDiff(o, u, matched, iu, (role, prop, ov, uv, item, noise, at) => put(role, prop, ov, uv, item, 'enter', noise, at));
   states(o, u, io, iu, matched, width, put);
   const ms = (c: CaptureCard) => c.autoLeftMs ? c.autoLeftMs + 'ms' : 'waits for tap';
