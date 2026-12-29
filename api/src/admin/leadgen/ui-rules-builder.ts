@@ -4541,6 +4541,9 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       if (read) { delete rowBusy[pub]; } else { rowBusy[pub] = 'unread'; }
     }
   }
+  function clearRowRefusals() {
+    qsa(tableBody, '[data-rule-refusal]').forEach(function (note) { note.remove(); });
+  }
   function refuseRow(pub, message) {
     if (message) {
       var rows = qsa(tableBody, '[data-frr-row]');
@@ -4798,7 +4801,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       if (!tr) { return; }
       var pub = tr.getAttribute('data-rule-public-id');
       var rule = ruleByPub(pub);
-      if (!rule) { return; }${allowFallback ? "\n      if (hasAttr(ev.target, 'type')) { ev.target.focus({ preventScroll: true }); } // not every browser does it for a mouse\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { pressUnread(rule, ev.target); } return; }\n      qsa(tableBody, '[data-rule-refusal]').forEach(function (note) { note.remove(); });\n      if (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-delete')) { pressed[pub] = {}; }" : ""}
+      if (!rule) { return; }${allowFallback ? "\n      if (hasAttr(ev.target, 'type')) { ev.target.focus({ preventScroll: true }); } // not every browser does it for a mouse\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { pressUnread(rule, ev.target); } return; }\n      clearRowRefusals();\n      if (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-delete')) { pressed[pub] = {}; }" : ""}
       if (hasAttr(ev.target, 'data-frr-edit')) { openModal(rule); return; }
       if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(${allowFallback ? "rule" : "pub"}); return; }
       if (hasAttr(ev.target, 'data-frr-toggle')) { toggleRule(rule); return; }
@@ -4808,7 +4811,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
   function closestRow(node) { var n = node; while (n && n !== tableBody) { if (n.getAttribute && n.hasAttribute && n.hasAttribute('data-frr-row')) { return n; } n = n.parentNode; } return null; }
   function hasAttr(node, attr) { return !!(node && node.hasAttribute && node.hasAttribute(attr)); }
 
-  if (newBtn) { newBtn.addEventListener('click', function () { openModal(null); }); }
+  if (newBtn) { newBtn.addEventListener('click', function () {${allowFallback ? " clearRowRefusals();" : ""} openModal(null); }); }
 
 ${allowFallback ? `  // After a Duplicate without an answer the rule's next one reads the list first, and sends only when the copy isn't there.
   function duplicateRule(rule) {

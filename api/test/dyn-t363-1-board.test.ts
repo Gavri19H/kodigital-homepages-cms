@@ -197,7 +197,7 @@ describe("piece 6",()=>{
         c.is("Name there",nameFlow.stored(w).includes(other),true);
         c.is("Name here",await box.inputValue(),title);
         await line(c,a.p,a.p.locator("body"),"Save old name",LINE,"Reload before saving");
-        if(long)await c.design(a.p,"screens-name",'.lg-qpanel.active[data-panel="builder"]');
+        if(long)await c.design(a.p,"screens-name",'[data-insp-entry="fn-board"]:not([hidden]) [data-insp-tab="Name"]:not([hidden])');
       }finally{await a.p.close();await b.p.close();}
     });
   }

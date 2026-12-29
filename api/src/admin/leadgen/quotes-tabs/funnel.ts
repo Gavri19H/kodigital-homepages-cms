@@ -7041,7 +7041,7 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     if (!nearEl || !nearEl.parentNode) { board.insertBefore(p, board.firstChild); return; }
     var host = nearEl.parentNode; var before = nearEl.nextSibling;
     // "+ section" is too narrow to hold the message: it takes a whole row of the page's card.
-    if (isRowFlow(host) && !(nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section'))) {
+    if (${inspectorHost ? "(nearEl.hasAttribute && nearEl.hasAttribute('data-funnel-col')) || " : ""}isRowFlow(host) && !(nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section'))) {
       host = (nearEl.querySelector ? nearEl.querySelector('.lg-col-body') : null) || nearEl;
       before = host.firstChild;
     }
