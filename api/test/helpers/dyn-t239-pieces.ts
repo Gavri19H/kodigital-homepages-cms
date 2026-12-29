@@ -9,7 +9,7 @@ export const settle = (p: Page) => p.evaluate(`(async () => { await document.fon
   for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
   await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); })()`);
 export async function openAt(s: Stage, url: string, width: number, ready: string, before?: (p: Tab) => Promise<unknown>): Promise<Tab> {
-  const p = await s.open(width, width === 390 ? 844 : 900); p.setDefaultTimeout(6000); p.setDefaultNavigationTimeout(15000);
+  const p = await s.open(width, width === 390 ? 844 : 900); p.setDefaultTimeout(process.env.CI ? 15_000 : 6000); p.setDefaultNavigationTimeout(15000);
   await before?.(p); // answers() goes here: its script must be in the page before the page loads
   await p.goto(url); await p.locator(ready).filter({ visible: true }).first().waitFor(); await settle(p); return p; }
 export async function openTab(p: Page, tabs: string, name: string) { const tab = await byName(p, name, tabs);
