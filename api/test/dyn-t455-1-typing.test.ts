@@ -24,6 +24,7 @@ describe("T455.1-1", () => {
     /** Typed, left; entered and left again; another number; entered and left again; Continue. */
     const long = (held: boolean) => visiting(f, width, held, async (v) => {
       const steps: string[][] = [];
+      c.is("set-up: whose script the page loads", engine, v.script());
       await v.types("phone", ONE);
       if (held) await v.arrives();
       const kept = (await v.shows("phone")).replace(/\D/g, "");
@@ -93,7 +94,7 @@ describe("T455.1-2", () => {
 
     await visiting(f, width, false, async (v) => {
       await answers(v, "Harbor view", "Wexcombe");
-      let from = v.sent().length;
+      const from = v.sent().length;
       await v.presses("Skip"); await v.goes("2");
       c.is("answered, Skip: the text at once", none, await v.labels(), "the skipped answer stands there");
       await v.quiet();
@@ -107,12 +108,14 @@ describe("T455.1-2", () => {
       c.is("Back, answered again: the text has the new answer", [true, false], [again.includes("Tamberlyn"), again.includes("Wexcombe")]);
       // The answers are given up again after they were seen on screen 2.
       await v.presses("Back"); await v.goes("1");
-      from = v.sent().length;
       await v.presses("Skip"); await v.goes("2"); await v.quiet();
       c.is("seen on screen 2, Back, Skip: the text", none, await v.labels(), "the skipped answer stands there");
       await v.types("two", "Osprey"); await v.leaves(); await v.presses("Continue"); await v.ends();
       c.is("to the end: the lead", ["now= goal= two=Osprey"], v.leads());
-      c.is("to the end: no partner gets a skipped answer", [], holding(v.sent().slice(from), ["now", "goal"]));
+      // X118 counts from the press: what the page sent before it may hold the answers.
+      const all = await v.sinceSkip(), near = all.filter((r) => r.ms > -3000 && holding([r], ["now", "goal"]).length);
+      c.note("requests with now or goal around the last Skip, in the order sent", near.map((r) => `${r.ms} ms ${r.partner === 2 ? "lead" : r.moment}`));
+      c.is("to the end: no partner gets a skipped answer sent after the press", [], holding(all.filter((r) => r.ms > 0), ["now", "goal"]));
     });
 
     await visiting(same, width, false, async (v) => {
@@ -133,9 +136,9 @@ describe("T455.1-2", () => {
 
   it.each(WIDTHS)("T455.1-2 comparison text after Skip, older engine %i", { timeout: LIMIT }, async (width) => {
     const c = checks("T455.1-2", width);
-    const [labels, moved] = await visiting(later("older"), width, false, async (v) => { await answers(v, "Harbor view", "Wexcombe"); await v.presses("Continue"); await v.goes("2"); await v.quiet(); return [await v.labels(), await v.page.locator("[data-lg-compare]").count()] as const; });
-    c.is("older engine: before/after parts on the page", 0, moved, "the older engine draws one, the case is missing here");
-    c.notHere(`screen 2 has no before/after picture, its labels read ${labels}`);
+    const script = await visiting(later("older"), width, false, async (v) => v.script());
+    c.is("a funnel without the newer engine's mark, with Skip and a before/after picture: whose script it loads", "newer", script, "the older engine shows it, the case is missing here");
+    c.notHere(`a page with these parts loads the ${script} engine's script, also without the mark`);
     expect(c.wrong).toEqual([]);
   });
 });
@@ -146,25 +149,30 @@ describe("T455.1-6", () => {
   /** The car's Year and Model on the last screen (Skip is refused there while "two" is empty), or on the last but one. */
   const last = (cars: Cars, engine: Engine = "newer"): FunnelSpec => ({ name: "car last", engine, cars, fields: FIELDS, screens: [[TITLE, car("make"), SKIP], [TITLE, YEAR, MODEL, text("two", true), SKIP]] });
   const between = (cars: Cars): FunnelSpec => ({ name: "car between", engine: "newer", cars, fields: FIELDS, screens: [[TITLE, car("make"), SKIP], [TITLE, YEAR, MODEL, SKIP], [TITLE, text("three", true)]] });
-  const toCar = async (v: Visit) => {
+  const toCar = async (v: Visit, mixed: boolean) => {
     await v.gives("make", "Toyota"); await v.presses("Continue"); await v.goes("2");
-    await v.gives("year", "2023"); await v.gives("model", "Corolla"); await v.quiet();
+    await v.box("year").waitFor();
+    if (mixed) { await v.quiet(); v.lookupWorks(); }
+    await v.gives("year", "2023");
+    if (mixed) await v.until("Model as a list", async () => await v.box("model").count() > 0 && await v.kind("model") === "select");
+    await v.gives("model", "Corolla"); await v.quiet();
   };
   const seen = async (v: Visit) => { const s = await v.stored(); return { screen: [await v.shows("year"), await v.shows("model")], stored: [s.make ?? "", s.year ?? "", s.model ?? ""] }; };
   const finish = async (v: Visit, field: string) => { await v.types(field, "Osprey"); await v.leaves(); await v.presses("Continue"); await v.ends(); };
-  const HOW: Record<Cars, string> = { picked: "live list, picked", typed: "live list, typed", none: "no live list, typed" };
+  const HOW: Record<Cars, string> = { picked: "live list, picked", typed: "live list, typed", mixed: "live list, Year typed and Model picked", none: "no live list, typed" };
 
-  it.each((["picked", "typed", "none"] as Cars[]).flatMap((m) => WIDTHS.map((w) => [HOW[m], w, m] as const)))("T455.1-6 Year and Model and Skip, %s %i", { timeout: LIMIT }, async (how, width, cars) => {
+  it.each((["picked", "typed", "mixed", "none"] as Cars[]).flatMap((m) => WIDTHS.map((w) => [HOW[m], w, m] as const)))("T455.1-6 Year and Model and Skip, %s %i", { timeout: LIMIT }, async (how, width, cars) => {
     const c = checks(`T455.1-6 ${how}`, width);
     const plain = await visiting(last(cars), width, false, async (v) => {
-      await toCar(v);
-      c.is("set-up: the boxes", cars === "picked" ? ["select", "select"] : ["input", "input"], [await v.kind("year"), await v.kind("model")]);
+      await toCar(v, cars === "mixed");
+      c.is("set-up: the boxes", cars === "picked" ? ["select", "select"] : cars === "mixed" ? ["input", "select"] : ["input", "input"], [await v.kind("year"), await v.kind("model")]);
       await finish(v, "two"); return v.leads();
     });
     c.is("ordinary visit: one lead with the whole car", [1, true], [plain.length, /make=\S+ year=2023 model=\S+ two=Osprey/.test(plain[0] ?? "")]);
 
+    const told = /make=(\S+)/.exec(plain[0] ?? "")?.[1] ?? "";
     await visiting(last(cars), width, false, async (v) => {
-      await toCar(v);
+      await toCar(v, cars === "mixed");
       const before = await seen(v);
       c.is("before Skip: Year and Model stand there", ["2023", "Corolla"], before.screen);
       await v.presses("Skip"); await v.quiet();
@@ -177,17 +185,17 @@ describe("T455.1-6", () => {
     });
 
     await visiting(between(cars), width, false, async (v) => {
-      await toCar(v);
+      await toCar(v, cars === "mixed");
       const make = (await seen(v)).stored[0], from = v.sent().length;
       await v.presses("Skip"); await v.goes("3"); await v.quiet();
       c.is("Skip taken: only Make stays stored", [make, "", ""], (await seen(v)).stored);
       await finish(v, "three");
-      c.is("Skip taken: the lead", [`make=${make} year= model= two= three=Osprey`], v.leads());
+      c.is("Skip taken: the lead", [`make=${told} year= model= two= three=Osprey`], v.leads());
       c.is("Skip taken: no partner gets Year or Model", [], holding(v.sent().slice(from), ["year", "model"]));
     });
 
     await visiting(last(cars), width, false, async (v) => {
-      await toCar(v);
+      await toCar(v, cars === "mixed");
       await v.presses("Back"); await v.goes("1"); await v.quiet();
       const from = v.sent().length;
       await v.presses("Skip"); await v.goes("2"); await v.quiet();
@@ -209,9 +217,9 @@ describe("T455.1-6", () => {
 
   it.each(WIDTHS)("T455.1-6 Year and Model and Skip, older engine %i", { timeout: LIMIT }, async (width) => {
     const c = checks("T455.1-6", width);
-    const make = await visiting(last("none", "older"), width, false, async (v) => { await v.gives("make", "Toyota"); await v.presses("Skip"); await v.goes("2"); await v.quiet(); return (await v.stored()).make ?? ""; });
-    c.is("older engine: 'Skip' goes on as Continue does, Make stays", "Toyota", make, "Skip takes the answer back here: the case is missing");
-    c.notHere(`the button 'Skip' only goes on, the answer stays stored (${make})`);
+    const script = await visiting(last("none", "older"), width, false, async (v) => v.script());
+    c.is("a funnel without the newer engine's mark, with Skip: whose script it loads", "newer", script, "the older engine shows it, the case is missing here");
+    c.notHere(`a page with a Skip button loads the ${script} engine's script, also without the mark`);
     expect(c.wrong).toEqual([]);
   });
 });

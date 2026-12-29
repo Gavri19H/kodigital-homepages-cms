@@ -11,14 +11,17 @@ import { ctxCapture } from "./leadgen-analytics-harness";
 
 type Obj = Record<string, any>;
 export type Engine = "older" | "newer";
-/** "picked": the list is readable; "typed": there is a live list, but the lookup of a make fails; "none": no live list. */
-export type Cars = "picked" | "typed" | "none";
+/** "picked": the list is readable; "typed": there is a live list, but the lookup of a make fails; "mixed": the lookup fails until
+ *  `lookupWorks()`, so Year is typed and Model picked; "none": no live list. */
+export type Cars = "picked" | "typed" | "mixed" | "none";
 export interface FunnelSpec { name: string; engine: Engine; cars?: Cars; fields: string[]; screens: Obj[][] }
 export interface Sent { partner: 1 | 2; at: number; moment: string; fields: Record<string, string> }
 
 const TWO = "https://partner-two.example/lead", ONE = "https://partner-one.example/moments";
 const MAIN: Record<Engine, RegExp> = { older: /^\/lg\/runtime\/\d+\.js$/, newer: /^\/lg\/runtime\/dyn\/engine\.[^/]+\.js$/ };
 const PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+/** The test browser's own name is refused as a robot when the lead is asked for. */
+const DESK_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 const SNAP = "2026-11-23";
 const CARS: Obj = {
   "vehicles/live.json": { snapshot: SNAP },
@@ -86,7 +89,7 @@ export async function startStage() {
       const area = {
         v: 1, connectors: [{ id, name: "Partner one", kind: "web", web: { method: "POST", url: ONE, headers: [], body: "json" } }],
         plan: DYN_MOMENTS.map((moment) => ({ moment, cells: [{ key: "cell-" + moment, connector_id: id, event: moment, rules: {}, fields: [
-          { name: "moment", source: { const: moment } }, ...s.fields.map((x) => from(x, "answer:" + x)),
+          { name: "moment", source: { const: moment } }, { name: "id", source: { event: "event_id" } }, ...s.fields.map((x) => from(x, "answer:" + x)),
           ...(moment === "answer" ? [from("question", "ready:m_question_key"), from("given", "ready:m_answer")] : [])
         ] }] }))
       };
@@ -103,27 +106,32 @@ export async function startStage() {
     const slug = await (funnels[`${s.name} ${s.engine} ${s.cars}`] ??= make(s));
     useCars(s.cars);
     const small = width < 700, height = small ? 844 : 900;
-    const ctx = await browser.newContext({ viewport: { width, height }, ...(small && { userAgent: PHONE_UA, hasTouch: true, isMobile: true }) });
+    const ctx = await browser.newContext({ viewport: { width, height }, userAgent: small ? PHONE_UA : DESK_UA, ...(small && { hasTouch: true, isMobile: true }) });
+    // When the visitor's press on Skip reached the page, by the browser's clock.
+    await ctx.addInitScript(`addEventListener("click", (e) => { if (/^\\s*Skip\\s*$/.test(e.target.closest?.("button, a")?.textContent ?? "")) window.t455Skip = Date.now(); }, true)`);
     const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000);
-    const began = rig.everything().length, direct: Obj[] = [], errors: string[] = [], requests: string[] = [];
+    const began = rig.everything().length, direct: Obj[] = [], errors: string[] = [], requests: string[] = [], left = new Map<string, any>();
+    let script: Engine | undefined, lookup = false;
     let events: Obj[] = [], asked = 0, hold = held, last = Date.now(), let_go!: () => void, gate = new Promise<void>((r) => { let_go = r; });
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("request", (r) => {
       const partner = /^https:\/\/partner-(one|two)\.example\//.exec(r.url());
       if (partner) direct.push({ partner: partner[1] === "one" ? 1 : 2, at: Date.now(), body: r.postData() ?? "" });
       if (r.method() !== "GET") last = Date.now();
+      try { const e = JSON.parse(r.postData() ?? "").envelope; if (e?.event_id && !left.has(e.event_id)) left.set(e.event_id, r); } catch { /* not a moment */ }
       if (new URL(r.url()).pathname !== "/lg/track") return;
       try { events.push(...JSON.parse(r.postData() ?? "{}").events); } catch { errors.push("a /lg/track nobody can read"); }
     });
     page.on("response", (r) => requests.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`));
     page.on("requestfailed", (r) => requests.push(`failed ${r.method()} ${new URL(r.url()).pathname}`));
     await page.route("**/lg/runtime/**", async (route) => {
-      if (MAIN[s.engine].test(new URL(route.request().url()).pathname)) { asked++; if (hold) await gate; }
+      const path = new URL(route.request().url()).pathname, which = (["older", "newer"] as Engine[]).find((e) => MAIN[e].test(path));
+      if (which) { script = which; asked++; if (hold) await gate; }
       await route.fallback();
     });
     await page.route("**/media/**", (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
     await page.route("**/api/vehicles/**", (route) => {
-      const file = s.cars === "picked" && CARS[`vehicles/${/v1\/(.+?)(\.json)?$/.exec(new URL(route.request().url()).pathname)?.[1]}.json`];
+      const file = (s.cars === "picked" || s.cars === "mixed" && lookup) && CARS[`vehicles/${/v1\/(.+?)(\.json)?$/.exec(new URL(route.request().url()).pathname)?.[1]}.json`];
       return route.fulfill({ status: file ? 200 : 404, contentType: "application/json", body: JSON.stringify(file || {}) });
     });
     const answer = await page.goto(`${rig.origin}/lg/${slug}`, { waitUntil: "commit" });
@@ -157,6 +165,9 @@ export async function startStage() {
     const box = (field: string) => page.locator(`[data-lg-question="q_${field}"] :is(input, select, textarea):visible, [data-lg-question="q_${field}"]:is(input, select, textarea):visible`).first();
     const leaves = async () => { if (small) await page.touchscreen.tap(4, height - 4); else await page.mouse.click(4, height - 4); await page.waitForTimeout(60); };
     const visit = {
+      /** Whose main script the page loaded. */
+      script: () => script,
+      lookupWorks: () => { lookup = true; },
       page, errors, screen, quiet, leaves, box, until,
       arrives: async () => { if (events.length) throw new Error("set-up: the script had already told something"); let_go(); await started(); },
       /** The page anew, the script held again; the events from here on are told apart. */
@@ -180,7 +191,7 @@ export async function startStage() {
       stored: (): Promise<Record<string, string>> => page.evaluate(() => {
         const out: Record<string, string> = {}, kept = (globalThis as any).sessionStorage;
         for (const key of Object.keys(kept)) { try { for (const [name, a] of Object.entries<any>(JSON.parse(kept[key]).answers ?? {})) out[name] = String(a.value); } catch { /* not the answers */ } }
-        return out;
+        return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a < b ? -1 : 1));
       }),
       /** The words in the two labels of the before/after picture that a person sees. */
       labels: () => page.evaluate(() => ["left", "right"].map((side) => {
@@ -194,6 +205,12 @@ export async function startStage() {
         const flat: Obj = r.partner === 2 ? { ...b, ...b.lead, lead: undefined } : b;
         return { partner: r.partner, at: r.at, moment: r.partner === 2 ? "lead" : words(b.moment), fields: Object.fromEntries(Object.entries(flat).filter(([, x]) => x !== undefined).map(([k, x]) => [k, words(x)])) };
       }),
+      /** The requests with the ms between the last press on Skip and the moment the PAGE sent them (a lead: its arrival); below 0 is before the press. */
+      async sinceSkip(): Promise<Array<Sent & { ms: number }>> {
+        const press = await page.evaluate(() => (globalThis as any).t455Skip as number | undefined);
+        if (!press) throw new Error("set-up: no press on Skip on this page");
+        return visit.sent().map((r) => { const own = left.get(r.fields.id ?? "")?.timing().startTime; return { ...r, ms: Math.round((own > 0 ? own : r.at) - press) }; }).sort((a, b) => a.ms - b.ms);
+      },
       /** The lead's own answers, one line per lead. */
       leads: () => visit.sent().filter((r) => r.partner === 2).map((r) => s.fields.map((f) => `${f}=${r.fields[f] ?? ""}`).join(" ")),
       /** From the last press to the end of the visit. */
