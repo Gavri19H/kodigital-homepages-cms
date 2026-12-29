@@ -29,6 +29,8 @@ export interface Stand {
   reload(): Promise<unknown>;
   /** stored without the panel, as an older editor left it */
   put(body: Obj): Promise<unknown>;
+  /** the editor's own Undo and Redo, where the case asks for them */
+  act?(op: "undo" | "redo"): Promise<unknown>;
   canvas(name: string, value: Value): Promise<Drawn>;
   visitor(name: string, value: Value): Promise<Drawn>;
 }
@@ -201,6 +203,12 @@ async function walk(c: Check, s: Stand): Promise<string[]> {
       const first = await draw("canvas", name, value);
       judge("canvas", first, name, value, " before Save");
       if (!same(held, await s.body())) line.wrong.push("nothing stored before Save");
+      if (s.act && drawn.size === 0) for (const op of ["undo", "redo"] as const) {
+        await s.act(op); await s.settle();
+        const now = await names(), seen = await draw("canvas", name, value), want = op === "undo" ? before.canvas : first.saw;
+        if (op === "undo" ? !same(now, before.names) : !says(now, name)) line.wrong.push("panel after " + op + " " + N(op === "undo" ? before.names[0] ?? "" : name));
+        if (!alike(seen.saw, want)) line.wrong.push("canvas after " + op + " " + want + ", saw " + seen.saw);
+      }
       const body = await save(), store = storedOnce(c, clean, body, name, value, stood);
       line.stored = store.saw; line.wrong.push(...store.wrong);
       await s.reload();

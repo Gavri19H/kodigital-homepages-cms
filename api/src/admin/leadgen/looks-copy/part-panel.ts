@@ -67,6 +67,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     else tab.insertBefore(row, tab.querySelector(":scope > [data-part-fold]"));
   }
   function everyday(entry: string, tab: string, name: string) {
+    // Keep the six answers in view. Mapping and per-answer messages remain in More.
+    if (tab === "Content" && /^part-(choice|multi-select|dropdown)$/.test(entry) &&
+        /^(Saves to|Saved as|Message per answer)$/i.test(name)) return false;
     if (entry === "part-rating" && name === "Value") return false;
     if (tab === "Content" && ["part-picture-answers", "part-choice"].includes(entry) && name === "Message per answer") return false;
     if (tab === "Content" && entry === "part-number" && name === "Units") return false;

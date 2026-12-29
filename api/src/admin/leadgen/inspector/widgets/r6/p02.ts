@@ -1277,6 +1277,7 @@ const binaryWidget: InspectorWidgetDef = {
   var icons = ${jsonForScriptTag(binaryIcons)};
   var splitLinks = ${embedFn(splitLinked)};
   var safeLink = ${embedFn(isSafeLinkUrl)};
+  var sectionPanel = document.querySelector('[data-builder-studio] [data-insp-root]');
   var fills = { Filled: 'filled', Outline: 'outline', Soft: 'soft', 'Text link': 'link' };
   var sizes = { Small: 's', Medium: 'm', Large: 'l' };
   var kinds = { None: 'none', Emoji: 'emoji', Icon: 'icon', Picture: 'picture' };
@@ -1339,7 +1340,8 @@ const binaryWidget: InspectorWidgetDef = {
       var hasKind = saved.kind === choiceKind;
       block.binaryKind = choiceKind;
       // With no media yet, entering an emoji here is also a valid first edit.
-      if (kind === 'none' && !get(slot, 'props.dyn.binary_look.media_kind')) block.binaryKind = 'emoji';
+      if (sectionPanel) block.hidden = !choiceKind || choiceKind === 'none';
+      else if (kind === 'none' && !get(slot, 'props.dyn.binary_look.media_kind')) block.binaryKind = 'emoji';
       Array.from(block.querySelectorAll('[data-binary-fields]')).forEach(function (part) {
         part.hidden = part.getAttribute('data-binary-fields') !== block.binaryKind;
       });
@@ -1634,7 +1636,7 @@ const binaryWidget: InspectorWidgetDef = {
       if (ctx.config.use === 'yes-no') {
         paintPair(slot);
         mark(slot, 'content/icon-place', get(slot, 'props.dyn.answer_media.place') === 'right' ? 'Right' : 'Left');
-        mark(slot, 'style/yes-button/look', inverse(fills, look.yes_fill) || 'Filled');
+        mark(slot, 'style/yes-button/look', inverse(fills, look.yes_fill) || (sectionPanel ? 'Outline' : 'Filled'));
         mark(slot, 'style/no-button/look', inverse(fills, look.no_fill) || 'Outline');
         mark(slot, 'style/picked-answer-looks', look.picked === 'outline' ? 'Outline' :
           get(slot, 'props.selected_marker') === 'mark' ? 'Tick mark' : 'Filled');

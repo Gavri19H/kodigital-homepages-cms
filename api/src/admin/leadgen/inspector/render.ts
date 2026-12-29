@@ -777,6 +777,7 @@ const AFTER_IS_ACTION: readonly string[] = [
 const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
 const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "part-scratch/action/when-revealed": "After reveal", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
+  "part-yes-no/style/alignment": "Part alignment", "part-date/content/default-date-from-today": "Default date",
   "part-plan-cards/action/discount-while-a-timer-runs": "Timed sale price", "part-plan-cards/style/layout": "Plans look",
   "part-in-page-progress/content/steps": "Funnel steps",
   "part-in-page-progress/content/step-names-for-this-part": "Steps",
