@@ -376,7 +376,8 @@ ${studioPanel} [data-part-pixels]{margin:4px 0 0!important}
 ${studioPanel} [data-look-key][data-look-editing*="@desktop"] [data-part-shortcut]{display:none}
 ${studioPanel} [data-insp-control$="/answers-come-from"] [data-vehicle-source-wrap]>.form-label:first-child{display:none}
 ${studioPartRoot} [data-insp-entry="part-car"] [data-insp-control$="/answers-come-from"] [data-vehicle-settings]>:is(label:has(+ [data-vehicle-asks-group]),[data-vehicle-asks-group]){display:none}
-${studioPanel} [data-insp-entry="part-number"] [data-insp-control$="/question-label-on-the-page"]:has([data-l2=look-label]) > .form-label{display:none!important}
+${studioPanel} [data-insp-control$="/upload-several"] [data-picture-upload] > div.form-label{display:none!important}
+${studioPartRoot} :is([data-insp-entry=part-number],[data-insp-entry=part-free-text],[data-insp-entry=part-dropdown],[data-insp-entry=part-zip],[data-insp-entry=part-phone]) [data-insp-control$="/question-label-on-the-page"]:has([data-l2=look-label]) > .form-label{display:none!important}
 ${studioPanel}:has([data-insp-control$="/question-label-on-the-page"]:not([hidden]) [data-insp-option]) [data-insp-control="part-car/style/on-phones"] label:has([data-l2=look-label]),
 ${studioPanel}:has([data-insp-control$="/show-each-answer-s-small-line-under-its-label"]:not([hidden]) input) [data-insp-control="part-car/style/on-phones"] [data-l2=look-subtitles-field]{display:none!important}
 ${studioPanel} [data-insp-control="part-car/style/on-phones"]:has([data-l2=look-phone-cols-field]:not([hidden]))>.form-label{display:none}
@@ -510,6 +511,9 @@ ${studioPanel} [data-insp-tab] details[open]>[data-first-setting]:is([data-insp-
 ${studioPanel} [data-insp-tab] details[open]>summary+* >label:has(>input[type=checkbox]):first-child,
 ${studioPanel} [data-first-setting]:is([data-insp-type=toggle],[data-switch-row]) :is(label:has(>input[type=checkbox]),.studio-row-between:has(>.lg-check)){
  padding-top:0!important}
+${studioPanel}[data-insp-entry=part-zip] .studio-maps-job-row:has(>[data-maps-job]){border:0;border-bottom:1px solid #EEF1F6;border-radius:0}
+${studioPanel}[data-insp-entry=part-zip] .studio-maps-job-row .lg-check-label{font:inherit!important;color:inherit!important}
+${studioPanel}[data-insp-entry=part-zip] .studio-maps-job-row:has([data-maps-job=auction]) :is(.form-help,[data-open-auction-rules]){display:block;margin-top:var(--label-gap)}
 ${studioPanel} [data-insp-type=toggle]:has([data-maps-enabled-toggle]){flex-wrap:wrap}
 ${studioPanel} [data-insp-type=toggle]:has([data-maps-enabled-toggle])>[data-insp-widget-slot]{display:contents}
 ${studioPanel} [data-insp-widget-slot]:has([data-maps-enabled-toggle])>.studio-panel-eyebrow,

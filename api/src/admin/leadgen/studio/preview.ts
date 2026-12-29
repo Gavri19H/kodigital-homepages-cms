@@ -670,11 +670,13 @@ export const module = {
         clipToRoom(layer);
         // Each free rectangle can slide up to the edge of an obstacle or the pane.
         // At each such height, scan the horizontal gaps nearest the part first.
-        function place(tag, anchor, near, picked, optional) {
+        function place(tag, anchor, near, picked, optional, narrow) {
           tag.style.left = tag.style.top = '0px';
           // Allow a compact single line between tightly spaced questions.
           if (picked && !optional) {
-            tag.style.setProperty('padding','1px 4px','important');
+            tag.style.width = narrow ? 'min-content' : '';
+            tag.style.overflowWrap = narrow ? 'normal' : '';
+            tag.style.setProperty('padding',narrow ? '1px 2px' : '1px 4px','important');
             tag.style.setProperty('line-height','1.15','important');
             tag.style.setProperty('min-height','0','important');
           }
@@ -734,6 +736,16 @@ export const module = {
             });
             gap(right);
             if (best === null) continue;
+            // Try wrapping at spaces before moving the name past another part.
+            if (distance(row) > h) {
+              if (narrow) return;
+              if (tag.textContent.indexOf(" ") >= 0) {
+                place(tag, anchor, near, picked, optional, true);
+                if (tag.hasAttribute('data-name-visible')) return;
+                tag.style.width = tag.style.overflowWrap = '';
+                tag.style.setProperty('padding','1px 4px','important');
+              }
+            }
             show(best, row);
             return;
           }

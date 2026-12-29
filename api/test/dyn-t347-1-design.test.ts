@@ -1,5 +1,6 @@
 // T308 measured regions, tab traversal and planted faults, applied to T347.
 import { piece, parts, type Visit, Checks } from "./helpers/dyn-t347-page";
+import { marks } from "./helpers/dyn-t347-canvas";
 import { cases } from "./helpers/dyn-t347-cases";
 import { drag, style, frames, js, N, PAGE, toPanel, panel, phone, type Ed } from "./helpers/dyn-t308-page";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
@@ -79,6 +80,20 @@ async function design(v: Visit, errors:string[], screen:string, prove:boolean, m
     report(await judge(p,{...at,fits:false}));
     mark(tab+" fill");
     await fullest(p);
+    if(part==="zip"&&tab==="Content"){
+      const hint=await js<string[]>(p,`(()=>{${PAGE}
+        const help=all(".studio-maps-job-row:has([data-maps-job=auction]) .form-help")[0];
+        if(!help||!own(help))return ["missing auction hint"];
+        const r=document.createRange();
+        r.selectNodeContents(help.firstChild);
+        const lines=[...r.getClientRects()].filter(b=>b.width>0);
+        const label=help.previousElementSibling;
+        return lines.length===1&&lines[0].top>=rect(label).bottom&&
+          lines[0].right<=rect(root).right&&getComputedStyle(help).fontSize==="10.5px"&&
+          own(help)==="Allow/block by state, city or ZIP." ? [] : [own(help),lines.length+" lines",getComputedStyle(help).fontSize]
+      })()`);
+      if(hint.length)report([{rule:"Words",says:"T490.1 ZIP hint on one line below Auction targeting: "+hint.join(", ")}]);
+    }
     mark(tab+" measure full");
     // The fixture's prose may be echoed in the outline and editing preview.
     // Keep geometry checks on the entire preview and copy checks on CMS prose.
@@ -166,11 +181,13 @@ for(const width of [390,1280]){
 
 // T491 checks the captions people see and the full painted steps, including the space outside each digit.
 for(const width of [390,1280]){
-  piece(21,width,["number","text","picture","addon-offer","in-page-progress"],row=>{
-    for(const part of ["number","text","picture"]){
+  const fields=["number","free-text","dropdown","zip","phone"];
+  const canvasParts=["addon-offer","in-page-progress","loading-steps"];
+  piece(21,width,[...fields,"text","picture",...canvasParts],row=>{
+    for(const part of [...fields,"text","picture"]){
       row(cases.length+1,part,"T491.1 one name per setting",async({p,one})=>{
         const c=new Checks();
-        if(part!=="picture")await style(p,one.q,part==="number");
+        if(part!=="picture")await style(p,one.q,fields.includes(part));
         await toPanel(p);await frames(p);
         if(part==="picture"){
           const info=await js<{names:string[],overflow:number,outside:string[]}>(p,`(()=>{${PAGE}
@@ -180,26 +197,30 @@ for(const width of [390,1280]){
           })()`);
           c.test(info.names.join("|")==="Upload|Library|AI image","One place",info.names,"Upload, Library, AI image once");
           c.test(!info.outside.length&&info.overflow<=1,"Phone and computer",info,"buttons inside, no sideways scroll");
-        }else if(part==="number"){
+        }else if(fields.includes(part)){
           const labels=await js<string[]>(p,`(()=>{${PAGE}
-            return all(".form-label,label,button",root.querySelector('[data-insp-entry="part-number"] [data-insp-control$="/question-label-on-the-page"]')).filter(e=>["Question label","Show","Hide"].includes(own(e))).map(own)
+            return all(".form-label,label,button",root.querySelector('[data-insp-entry="part-${part}"] [data-insp-control$="/question-label-on-the-page"]')).filter(e=>["Question label","Show","Hide"].includes(own(e))).map(own)
           })()`);
           c.test(labels.join("|")==="Question label|Show|Hide","One place",labels,"Question label over Show and Hide");
         }else{
-          const names=await js<string[]>(p,`(()=>{${PAGE}return all(".form-label,summary").map(clean)})()`);
-          c.test(names.some(x=>x.startsWith("Size"))&&names.includes("Width and typography"),"Words",names,"Size once and Width and typography");
+          const names=await js<string[]>(p,`(()=>{${PAGE}return all("[data-part-caption],.form-label,summary").map(own)})()`);
+          c.test(names.filter(x=>x==="Size").length===1&&names.includes("Width and typography"),"Words",names,"Size once and Width and typography");
         }
         c.end();
       });
     }
-    for(const part of ["addon-offer","in-page-progress"]){
-      row(cases.length+2,part,"T491.2 clear steps",async({p,one})=>{
+    for(const part of canvasParts){
+      row(cases.length+2,part,"T491.2 clear steps",async v=>{
+        const {p,one}=v;
         const c=new Checks(),progress=part==="in-page-progress";
-        await p.mouse.move(1,1);await frames(p);
+        await marks(v,c);
+        const loading=part==="loading-steps";
+        const shapes=loading?"[data-lg-loading-steps] [data-lg-step-track]":
+          (progress?"[data-lg-inpage-progress]":"[data-l9-steps]")+" li > [aria-hidden=true]";
         const bad=await js<string[]>(p,`(()=>{${PAGE}
           const d=document.querySelector("${phone}").contentDocument,out=[];
-          const steps=[...d.querySelectorAll("${progress?"[data-lg-inpage-progress]":"[data-l9-steps]"} li > [aria-hidden=true]")].filter(e=>rect(e).width&&rect(e).height);
-          if(steps.length!==5)out.push("step shapes "+steps.length);
+          const steps=[...d.querySelectorAll("${shapes}")].filter(e=>rect(e).width&&rect(e).height);
+          if(steps.length!==${loading?2:5})out.push("step shapes "+steps.length);
           for(const selector of ["[data-canvas-name][data-name-visible]","[data-m04-height-handle]"]){
             const marks=all(selector,d);
             if(!marks.length)out.push("missing "+selector);
@@ -216,5 +237,24 @@ for(const width of [390,1280]){
         c.end();
       });
     }
+  });
+  const answers=["choice","multi-select","picture-answers"];
+  piece(22,width,answers,row=>{
+    for(const part of answers)row(cases.length+1,part,"T491.1 answer captions",async({p,one})=>{
+      const c=new Checks();
+      if(part==="picture-answers"){
+        const uploads=await js<number>(p,`(()=>{${PAGE}
+          for(const fold of root.querySelectorAll("details"))fold.open=true;
+          return all(".form-label,summary").filter(e=>own(e)==="Upload several").length
+        })()`);
+        c.test(uploads===1,"One place",uploads,"Upload several once");
+      }
+      await style(p,one.q);
+      const names=await js<string[]>(p,`(()=>{${PAGE}
+        return all("summary,.form-label,.lg-choice-style-label,[data-part-caption]").map(own)
+      })()`);
+      c.test(names.filter(x=>x==="Size").length===1&&names.includes("Dimensions and typography"),"Words",names,"Size once and Dimensions and typography");
+      c.end();
+    });
   });
 }
