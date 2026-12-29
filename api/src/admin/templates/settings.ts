@@ -1157,13 +1157,27 @@ export const SETTINGS_SCRIPT = `
   var tabs = document.querySelectorAll('.settings-tab');
   var panels = document.querySelectorAll('.settings-tabpanel');
   var tablist = tabs.length && tabs[0].parentElement;
+  var pendingTab = null;
   function revealTab(tab) {
     // Scroll only the row, even when the page is partway down.
     if (!tab || !tablist || tablist.scrollWidth <= tablist.clientWidth) return;
+    pendingTab = tab;
     var row = tablist.getBoundingClientRect();
     var box = tab.getBoundingClientRect();
     if (box.left < row.left) tablist.scrollLeft += Math.floor(box.left - row.left);
     else if (box.right > row.right) tablist.scrollLeft += Math.ceil(box.right - row.right);
+  }
+  if (tablist) {
+    // A click or Tab during momentum can be overtaken by the last scroll.
+    // A new gesture, on the other hand, is free to move away from the tab.
+    var cancelReveal = function () { pendingTab = null; };
+    tablist.addEventListener('pointerdown', cancelReveal);
+    tablist.addEventListener('touchstart', cancelReveal, { passive: true });
+    tablist.addEventListener('wheel', cancelReveal, { passive: true });
+    tablist.addEventListener('scrollend', function () {
+      revealTab(pendingTab);
+      pendingTab = null;
+    });
   }
   function activateTab(target) {
     var i;
