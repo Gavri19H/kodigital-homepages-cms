@@ -14,7 +14,7 @@ function studioSectionPicker(view: StudioSectionView, key: "activity" | "vertica
   return `<div class="builder-pair">
       <label for="lg-section-${key}">${label}</label>
       <select id="lg-section-${key}" name="${key}" data-studio-${key} required>
-        <option value="${value}" selected>${value || prompt}</option>
+        <option value="${value}" selected>${key === "activity" && value === "quote_funnel" ? "Quote funnel" : value || prompt}</option>
       </select>
       <button type="button" data-studio-new-${key} aria-label="Create a new ${key}" title="Create a new ${key}">+</button>
     </div>`;
@@ -32,6 +32,7 @@ export function fillSectionView(html: string, view: StudioSectionView, maps: boo
   const fill = {
     titles: `<form id="lg-section-form" novalidate>
       ${sectionTitleField("headline", "Title", view.headline_text, " required")}
+      <small class="form-help">Titles can’t use lists. Add a Text part for lists.</small>
       ${sectionTitleField("subheadline", "Subtitle", view.subheadline_text ?? "")}
       <span data-vehicle-headline-tip hidden>Vehicle · {make} · {year}</span>
     </form>`,
@@ -135,7 +136,6 @@ ${studioPartRoot} [data-insp-funnel-pick]>select,
 ${studioPanel} select:not([multiple]){padding-right:24px}
 ${studioPanel} textarea:not([hidden]){display:block}
 ${studioPanel} textarea,${sectionPanel} #lg-section-form>.form-group>textarea{min-height:40px}
-${studioPanel} input[type=number]:has(+.form-help),${studioPanel} :is([data-look-control=number],[data-part-start],label) input[type=number]{width:55px;padding:2px 4px;border-radius:5px;font-weight:700}
 ${studioPanel} :is(.lg-inspector-conditional:not([data-reqcond-closed]),[data-cond-extra-row],[data-reqcond-extra-row]):not(fieldset:has(>legend)){background:#F7F9FC;padding:6px 8px;border-radius:7px}
 ${studioPanel} :is(.lg-inspector-conditional:not([data-reqcond-closed]),[data-cond-extra-row],[data-reqcond-extra-row]) :is(select,input){border-radius:5px}
 ${studioPanel} button:where(:not([role=tab],.studio-timing-link,.studio-add-condition-btn,[data-rules-remove-condition],[data-look-chip],[data-insp-saved-colours] button)){
@@ -146,7 +146,6 @@ ${studioPanel} [data-part-start]{grid-column:1/-1;min-width:0;text-align:left}
 ${studioPanel} [data-part-start] [data-timing-wait]{display:flex;align-items:center;gap:4px}
 ${studioPanel} [data-part-start] [data-timing-wait] label{margin:0}
 ${studioPanel} [data-part-start] select{width:100%;order:0}
-${studioPanel} [data-part-start] [data-timing-wait] input[type=number]{width:55px;min-width:0}
 ${studioPanel} [data-part-start] [role=alert]{flex:1 0 100%;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 ${studioPanel} [data-part-start] [data-timing-heading]{display:flex;align-items:center;width:100%;gap:4px}
 ${studioPanel} [data-insp-form=joined][data-insp-form]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid #E4E8EF;border-radius:7px;overflow:hidden;padding:0;width:100%;box-sizing:border-box}
@@ -183,7 +182,6 @@ ${studioPanel} [data-here-dot]{order:-2;color:#1B3A5C;margin:0;font-size:9px}
 ${studioPanel} [data-look-input],${studioPanel} [data-look-input]:has([data-look-control=colour]){flex:1 0 100%;min-width:0;max-width:100%}
 ${studioPanel} [data-look-input] select{width:100%}
 ${studioPanel} [data-look-input] input::placeholder,${studioPanel} [data-look-key]:not(:has([data-here-dot])) [data-look-input] select,${studioPanel} [data-one-control]:not(:has([data-here-dot]))>select{color:#8A93A3}
-${studioPanel} [data-look-input] [data-look-control=number] input[type=number]{min-width:0!important;width:55px}
 ${studioPanel} [data-look-control=chips]{flex:1 0 100%}
 ${studioPanel} :is([data-look-key],[data-look-preset]) button[data-look-desktop]{order:-2;margin-left:auto;border:1px solid #E4E8EF;border-radius:7px;padding:0;opacity:1;color:#6B7486;font:600 11.5px/1 var(--insp-font);display:inline-grid;place-items:center}
 ${studioPanel} button:is([data-look-desktop],[data-timing-desktop])[aria-pressed=true]{background:#EAF0F6!important;border-color:#1B3A5C!important;color:#1B3A5C!important}
@@ -236,8 +234,6 @@ ${studioPanel} [data-insp-form=joined]>button[aria-pressed=true] *{color:inherit
 ${studioPanel} [data-insp-form=joined]>button{width:auto;height:auto}
 ${studioPanel} fieldset:has(>legend){margin:0;padding:0;border:0;background:none;box-shadow:none}
 ${studioPanel} fieldset>legend{float:none;position:static;padding:0;width:100%;margin-bottom:3px}
-${studioPanel} [data-studio-switches] button[role=switch]::after{content:"";width:26px;height:15px;border-radius:999px;background:radial-gradient(circle at 7.5px 50%,white 5.5px,transparent 6px) #CFD6E1}
-${studioPanel} [data-studio-switches] button[aria-checked=true]::after{background:radial-gradient(circle at 18.5px 50%,white 5.5px,transparent 6px) #1B3A5C}
 ${studioPanel} [data-insp-type=toggle]:not([hidden]):has(>.form-label + [data-insp-widget-slot] input[type=checkbox]){
  display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0;border-bottom:1px solid #EEF1F6}
 ${studioPanel} [data-insp-type=toggle]:has(>[data-insp-widget-slot] input[type=checkbox])>.form-label{margin:0;font:400 11.5px/1.45 var(--insp-font);color:#1A1F36}
@@ -576,6 +572,7 @@ ${studioPanel} [data-insp-tab] [data-insp-control] [data-insp-form=joined] label
 ${studioPanel} :is(td,fieldset,[data-insp-widget-slot],details,.form-group)>.lg-insp-control+.lg-insp-control,
 ${studioPanel} :is([data-l2=units-settings],[data-l2=sets-rows],.lg-insp-control)>fieldset+fieldset,
 ${studioPanel} [data-l2=units-settings]>.lg-insp-control:not([hidden]){margin-top:var(--setting-gap)}
+${studioPanel} input[data-l9-compare-at]{flex:0 0 90px!important;width:90px!important;min-width:0}
 ${studioPanel} label:has(>[data-l9-compare-at]){display:flex;align-items:center;justify-content:space-between;gap:4px;margin:6px 0 0}
 ${studioPanel} .lg-insp-buttons>a[href]:not([data-studio-jump]){background:white!important;color:#2A5D93!important;border-color:#E1E6EE;display:block;width:fit-content}
 ${studioPanel} [data-insp-tab] .lg-insp-control:has([data-insp-list],.lg-choice-list)+[data-studio-jump],
@@ -991,7 +988,57 @@ export const sectionViewScript = String.raw`
   });
 
   // --- which panel is open
+  function sectionReferences() {
+    var entry = root.querySelector('[data-insp-entry]:not([hidden])');
+    if (!entry) return;
+    var kind = entry.getAttribute('data-insp-entry');
+    var outline = kind === 'fn-outline';
+    var node = selectedNode();
+    var bound = node && (node.bind === 'section_headline' || node.bind === 'section_subheadline');
+    if (!outline && !/^part-(sub)?headline$/.test(kind)) return;
+    var selector = outline ? '[data-insp-control*="/section/"]'
+      : '[data-insp-control$="/' + kind.slice(5) + '"]';
+    var first;
+    entry.querySelectorAll(selector).forEach(function (field) {
+      var id = field.getAttribute('data-insp-control').split('/').pop();
+      if (id.indexOf('used-in') === 0) {
+        var label = field.querySelector('.form-label');
+        if (label && label.textContent !== 'Used in') label.textContent = 'Used in';
+        return;
+      }
+      if (outline && ['section-name','activity','vertical','title','subtitle'].indexOf(id) < 0) return;
+      field.hidden = !outline && !bound ? false : true;
+      if (!first) first = field;
+    });
+    var box = entry.querySelector('[data-section-reference]');
+    if (!outline && !bound) { if (box) box.remove(); return; }
+    if (!first) return;
+    if (!box) {
+      box = document.createElement('div');
+      box.setAttribute('data-section-reference', '');
+      first.before(box);
+      var link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'btn';
+      link.textContent = 'Edit Section';
+      link.addEventListener('click', function () {
+        openSection('Content');
+        focusField(one('#lg-section-' + (kind === 'part-subheadline' ? 'subheadline' : 'headline')));
+      });
+      box.appendChild(link);
+    }
+    box.querySelectorAll('div').forEach(function (line) { line.remove(); });
+    (outline ? ['headline','subheadline','activity','vertical'] : [kind.slice(5)]).forEach(function (name) {
+      var field = one('#lg-section-' + name);
+      if (!field) return;
+      var line = document.createElement('div');
+      var label = { headline:'Title', subheadline:'Subtitle', activity:'Activity', vertical:'Vertical' }[name];
+      line.textContent = label + ' · ' + (field.value === 'quote_funnel' ? 'Quote funnel' : field.value || '—');
+      box.insertBefore(line, box.lastChild);
+    });
+  }
   function panelChanged() {
+    Promise.resolve().then(sectionReferences);
     var open = !panel.hidden;
     if (!open) fullTiming(false);
     if (notice && root && root.firstChild !== notice) root.insertBefore(notice, root.firstChild);

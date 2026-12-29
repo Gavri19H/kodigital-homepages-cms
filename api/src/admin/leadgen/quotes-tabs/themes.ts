@@ -2053,7 +2053,7 @@ function renderThemeSettings(isControl: boolean): string {
     `<label class="lg-set"><span class="form-label">${escapeHtml(label)}</span><select class="form-select" data-theme-key="${escapeHtml(key)}"><option value="">Inherit from base</option>${options}</select></label>`;
   const size = (label: string, key: string, rangeKey: ThemePxKey): string => {
     const { min, max } = THEME_PX_RANGES[rangeKey];
-    return `<label class="lg-set lg-set-px"><span class="form-label">${escapeHtml(label)}</span><input class="form-input" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" placeholder="Base" data-theme-key="${escapeHtml(key)}" aria-label="${escapeHtml(label)} in pixels" /></label>`;
+    return `<label class="lg-set lg-set-px"><span class="form-label">${escapeHtml(label)}</span><span class="lg-el-unit"><input class="form-input" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" placeholder="Base" data-theme-key="${escapeHtml(key)}" aria-label="${escapeHtml(label)} in pixels" /><span>px</span></span></label>`;
   };
   const role = (label: string, key: string): string =>
     `<div class="lg-set"><span class="form-label">${escapeHtml(label)}</span>${renderRoleStrip(key)}</div>`;

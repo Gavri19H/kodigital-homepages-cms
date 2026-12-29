@@ -36,6 +36,15 @@ export const lookPanelStyles = `
 [data-insp-root] [data-look-tab-body] > ${ROW}:has([data-look-control="colour"], [data-look-control="switch"], [data-look-control="object"]) { grid-column: 1 / -1; }
 [data-insp-root] [data-look-input] [data-look-control="number"][data-look-control] > input[type="number"] + span:not([hidden]) { margin-left: 4px; }
 [data-insp-root] [data-look-input] :is(input, select) { max-width: 100%; margin: 0; box-sizing: border-box; }
+[data-insp-root] [data-look-control=colour] > [data-insp-swatch] { align-self:center; flex:none; width:16px }
+[data-insp-root] [data-look-states] { display:flex; flex-wrap:wrap }
+[data-insp-root] [data-look-states] button { flex:1; padding:5px; font-size:11px }
+[data-insp-root] [data-look-state-group]:not([hidden]) { display:contents }
+[data-insp-root] [data-look-padding] { display:grid; grid-template-areas:". top ." "left centre right" ". bottom ."; grid-template-columns:repeat(3,minmax(0,1fr)); padding:6px; background:#F7F9FC; border:1px solid var(--insp-line); border-radius:7px; text-align:center; align-items:center; font-size:11px }
+[data-insp-root] [data-look-padding] > [data-look-key] { display:grid; justify-items:center; align-items:center; grid-template-columns:1fr 1fr; grid-template-rows:auto 32px 28px; min-width:0 }
+[data-insp-root] [data-look-padding] [data-look-key] > span { grid-column:1/-1; max-width:100%; min-width:0 }
+[data-insp-root] [data-look-padding] [data-look-control=number] { display:flex; align-items:center }
+[data-insp-root] [data-look-padding] input[type=number] { min-width:0!important; width:55px }
 [data-insp-root] [data-look-note] { display: block; margin-top: 3px; font: 400 11px/1.4 var(--insp-font); color: #6B7486; }
 [data-insp-root] ${ROW} [data-look-desktop] { flex: none; width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; font-size: 13px; line-height: 1; opacity: .6; }
 [data-insp-root] ${ROW} [data-look-desktop]:is(:hover, :focus-visible) { border-color: var(--insp-line); opacity: 1; }

@@ -356,8 +356,8 @@ test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kin
 test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red > ST-090: input at 390
 test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red > ST-210: brand_strip at 390
 test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red > TR-102: answer_card at 1280
-test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > R6A-17 HELD 1505: planted: a returning visitor sees the first-visit look → red
-test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > R7-223 HELD 1505: planted: a theme used only by a look rule does not count as in use → red
+test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > R6A-17 HELD 1505 (P05-R-03): planted: a returning visitor sees the first-visit look → red
+test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > R7-223 HELD 1505 (P05-R-03): planted: a theme used only by a look rule does not count as in use → red
 test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > ST-158 HELD 1408: each element kind's list has every value its part draws; planted: one value gone → the part no longer offers it
 test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > U019 HELD 1505: where the handle starts is content; planted: written as a look key → red
 test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U015 part-answer-toast → popup

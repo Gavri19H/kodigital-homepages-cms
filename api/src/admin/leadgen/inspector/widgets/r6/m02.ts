@@ -106,7 +106,8 @@ registerInspectorWidget({
   function m02Target(view) {
     if (!view.funnels) return null;
     if (view.funnels.length === 1) return view.funnels[0];
-    var picked = view.picker.value;
+    var head = document.querySelector('[data-insp-funnel-pick] select');
+    var picked = head ? head.value : view.picker.value;
     return view.funnels.filter(function (funnel) { return funnel.funnel === picked; })[0] || null;
   }
   function m02Enable(button, on, why) {
@@ -135,7 +136,7 @@ registerInspectorWidget({
       var heading = row.querySelector('.form-label');
       if (heading) heading.textContent = ${jsonForScriptTag(FUNNEL_LOOK_HEADING)};
     }
-    view.pickLabel.hidden = !view.funnels || view.funnels.length < 2;
+    view.pickLabel.hidden = !!document.querySelector('[data-insp-funnel-pick] select') || !view.funnels || view.funnels.length < 2;
     m02Enable(view.use, !!m02Target(view), view.funnels ? m02Hint(view) : 'Loading the funnel…');
     m02Enable(view.reset, view.paths.length > 0, 'This part has no look settings yet.');
     m02Note(view, (typeof view.said === 'function' ? view.said() : view.said) || m02Hint(view));

@@ -234,9 +234,25 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         if (v === "") done(null);
         else if (HEX.test(v)) done(v.toUpperCase());
       });
+      if (!studioPart) {
+        var swatch = el("i", { "data-insp-swatch": "", "aria-hidden": "true" });
+        var paint = function () {
+          var colour = hex.value || (!roles.value && typeof greyValue === "string" ? greyValue : "");
+          swatch.setAttribute("style", HEX.test(colour) ? "background-color:" + colour : "");
+        };
+        paint();
+        hex.addEventListener("input", paint);
+        box.appendChild(swatch);
+      }
       box.appendChild(roles);
       box.appendChild(hex);
       return box;
+    }
+    if (control.kind === "toggle" && !studioPart) {
+      var toggle = el("input", { type: "checkbox", role: "switch", "data-look-control": "toggle" });
+      toggle.checked = (value ?? greyValue) === true;
+      toggle.addEventListener("change", function () { done(toggle.checked); });
+      return toggle;
     }
     if (control.kind === "select" || control.kind === "toggle") {
       var select = el("select", { "data-look-control": control.kind });
@@ -535,6 +551,34 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     });
     if (!tab.keys.length) body.appendChild(el("p", { "data-look-empty": "" }, "This element has nothing to set here."));
 
+    var padding: any;
+    var diagram = !studioPart && ["top", "left", "right", "bottom"].every(function (side) {
+      return tab.keys.some(function (k) { return k.key === "box.pad." + side; });
+    });
+    var states: Record<string, any> = {};
+    if (tab.group === "state" && !studioPart && tab.keys.length) {
+      var names = Array.from(new Set(["normal"].concat(tab.keys.map(function (k) { return k.key.split(".")[1]!; }))));
+      var bar = el("div", { "data-look-states": "" });
+      body.appendChild(bar);
+      var current = host.getAttribute("data-look-state") || "normal";
+      if (!names.includes(current)) current = "normal";
+      var buttons = chipRow(names.map(function (s) { return s.charAt(0).toUpperCase() + s.slice(1); }), function (i) {
+        return names[i] === current;
+      }, function (i) {
+        current = names[i];
+        host.setAttribute("data-look-state", current);
+        names.forEach(function (s) { states[s].hidden = current !== s; });
+        buttons.refresh();
+      });
+      names.forEach(function (s, i) {
+        bar.appendChild(buttons.nodes[i]);
+        var group = el("div", { "data-look-state-group": s });
+        group.hidden = s !== current;
+        states[s] = group;
+        body.appendChild(group);
+      });
+      states.normal.appendChild(el("span", {}, "Normal uses base settings. Set time and curve per state."));
+    }
     tab.keys.forEach(function (k) {
       if (tab.presets.some(function (p) { return p.pair && p.pair[0] === k.key && p.field !== k.key; })) return; // held by the chips' row
       var line = shared[k.key];
@@ -556,6 +600,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         return [key()].concat(line ? line.own() : []).filter(function (name, i, all) { return values[name] !== undefined && all.indexOf(name) === i; });
       }
       function draw(): void {
+        var focusedSwitch = k.control.kind === "toggle" && holder.contains?.(doc.activeElement);
         // A kind that placed the desktop switch in its field gives it back before each drawing.
         function empty(): void {
           if (desktop.parentNode !== row) row.insertBefore(desktop, reset);
@@ -585,6 +630,19 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         if (studioPart) holder.querySelectorAll("input,select").forEach(function (field: any) {
           if (!field.hasAttribute("aria-label")) field.setAttribute("aria-label", k.label);
         });
+        if (!studioPart && k.control.kind === "toggle") {
+          var toggle = holder.querySelector?.("input");
+          if (toggle) {
+            toggle.setAttribute("aria-label", k.label);
+            if (focusedSwitch) toggle.focus();
+          }
+        }
+        if (k.key === "size.width") {
+          var bleedKey = "place.bleed" + (onDesktop ? DESKTOP : "");
+          var bleed = values[bleedKey] ?? inherited(bleedKey);
+          if (typeof bleed === "boolean") holder.appendChild(el("span", { "data-look-note": "" },
+            "Edge to edge " + (bleed ? "Yes" : "No") + " wins. Clear it for Exact width."));
+        }
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }
@@ -599,7 +657,20 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       refreshers.push(draw);
       (line ? [holder, desktop, reset] : [label, holder, desktop, reset]).forEach(function (node) { row.appendChild(node); });
       draw();
-      if (!line) body.appendChild(row);
+      if (line) return;
+      var state = k.key.split(".")[1]!;
+      if (diagram && k.key.startsWith("box.pad.")) {
+        if (!padding) {
+          padding = el("div", { "data-look-padding": "", "aria-label": "Inner space" });
+          padding.appendChild(el("span", { style: "grid-area:centre" }, "Content"));
+          body.appendChild(padding);
+        }
+        row.setAttribute("style", "grid-area:" + k.key.slice(8));
+        padding.appendChild(row);
+      } else if (states[state]) {
+        label.textContent = k.key.endsWith(".time_ms") ? "Change time" : k.key.endsWith(".curve") ? "Curve" : k.label;
+        states[state].appendChild(row);
+      } else body.appendChild(row);
     });
     hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });

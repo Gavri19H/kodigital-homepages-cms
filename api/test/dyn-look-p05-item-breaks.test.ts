@@ -775,7 +775,7 @@ describe.skipIf(HELD)("W11, W14, W16: content settings and the lists per element
     expect(bad.filter(t => !t.ok).map(t => t.title).join()).toContain("part-choice/style/look");
   }, TIMEOUT);
   // P05-R-03, accepted by the owner on 23 December: one generic element for a look by visitor condition, only if the existing rule can't do it (P04's period).
-  it.todo("R6A-17 HELD 1505: planted: a returning visitor sees the first-visit look → red");
-  it.todo("R7-223 HELD 1505: planted: a theme used only by a look rule does not count as in use → red");
+  it.todo("R6A-17 HELD 1505 (P05-R-03): planted: a returning visitor sees the first-visit look → red");
+  it.todo("R7-223 HELD 1505 (P05-R-03): planted: a theme used only by a look rule does not count as in use → red");
 });
 // ---- end TA1 -------------------------------------------------------------------------------------------------------------

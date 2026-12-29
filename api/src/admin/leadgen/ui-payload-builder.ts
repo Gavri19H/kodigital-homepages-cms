@@ -5113,6 +5113,7 @@ ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixe
       finish(false, none);
       return;
     }
+    var restoreSaveFocus = saveBtn && document.activeElement === saveBtn;
 ` : ""}    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
 ${builder ? `    // What is typed while this runs is not covered by its answer.
     var sentRoot = JSON.stringify(buildSchemaJson().root);
@@ -5128,7 +5129,7 @@ ${builder ? `    // What is typed while this runs is not covered by its answer.
 ${builder ? "" : `      if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
-`}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
+`}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving');${builder ? " if (restoreSaveFocus && document.activeElement === document.body) saveBtn.focus();" : ""} }
       if (res.ok && res.body && res.body.version) {
         activeVersion = res.body.version;
 ${builder ? "" : "        renameLog = []; // the server moved the mapping rows with this version\n"}        savedSchemaJson = ${builder ? `'{"version":' + activeVersion + ',"root":' + sentRoot + '}'` : "JSON.stringify(buildSchemaJson())"};
@@ -5151,7 +5152,7 @@ ${builder ? "      if (serverErrors.length === 0) { finish(false, onTop ? REFUSE
 ${builder ? "" : `      if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
-`}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
+`}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving');${builder ? " if (restoreSaveFocus && document.activeElement === document.body) saveBtn.focus();" : ""} }
       // Do NOT claim "not saved" — the request may have reached D1 and written.
       ${builder ? "finish(false, onTop ? UNSURE_ON_TOP : UNSURE)" : "verifyAfterLostResponse(versionBefore, finish)"};
     });
