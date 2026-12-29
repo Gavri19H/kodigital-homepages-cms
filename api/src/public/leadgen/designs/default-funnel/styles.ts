@@ -170,7 +170,7 @@ function selfHostedFontFacesForDesign(design: DefaultFunnelDesign | EffectiveFun
   if (!font) return bundledFaces;
   return rule("@font-face", {
     "font-family": THEME_OWN_FONT_FAMILY,
-    src: `url(${mediaUrl(font.ref)}) format("${font.format}")`,
+    src: `url(${mediaUrl(font.ref)})` + (font.format ? ` format("${font.format}")` : ""),
     "font-display": "swap",
   }) + bundledFaces;
 }

@@ -139,6 +139,7 @@ export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
   readonly buttonTextChosen?: true;
   readonly buttonHover?: ThemeButtonDefaults["hover"];
   readonly [FIELD_DEFAULTS_STASH]?: EffectiveFieldDefaults;
+  readonly [CARD_DEFAULTS_STASH]?: ThemeCardDefaults;
   readonly [FONT_MEDIA_STASH]?: string;
   readonly [TEXT_STYLE_STASH]?: ThemeTextStyle;
 };
@@ -477,6 +478,11 @@ const BUTTON_CASING_STASH = Symbol("lgButtonCasing");
 // `"marginY":""` in the legacy shell the moment a token was added. A Symbol key
 // is skipped by JSON.stringify, so the public payload is byte-identical and the
 // value still reaches styles.ts. Stashed ONLY when the operator sets it.
+const CARD_DEFAULTS_STASH = Symbol("lgCardDefaults");
+export function readCardDefaults(design: EffectiveFunnelDesign) {
+  return design[CARD_DEFAULTS_STASH];
+}
+
 const CARD_MARGIN_STASH = Symbol("lgCardMarginY");
 
 // OWNER 2026-08-23 — the component px axes the operator EXPLICITLY set.
@@ -1472,7 +1478,12 @@ const FONT_MEDIA_FORMATS = new Map([
 
 // mediaUrl also accepts external and rooted URLs. Only a library key (or
 // its /media/ path) is safe to insert into an unquoted CSS url().
+function isFontMediaId(ref: unknown): boolean {
+  return typeof ref === "string" && /^med_[0-9A-HJKMNP-TV-Z]{26}$/i.test(ref);
+}
+
 function parseFontMedia(ref: unknown) {
+  if (typeof ref === "string" && isFontMediaId(ref)) return { ref, format: "" };
   if (typeof ref !== "string" || /[^A-Za-z0-9/_.-]/.test(ref)) return;
   const key = ref.startsWith("/media/") ? ref.slice("/media/".length) : ref;
   if (key.split("/").some(segment => segment === "" || segment === "." || segment === "..")) return;
@@ -1480,7 +1491,7 @@ function parseFontMedia(ref: unknown) {
   if (format !== undefined) return { ref, format };
 }
 
-export function validateThemeTypographyExtras(raw: unknown) {
+export function validateThemeTypographyExtras(raw: unknown, readingStored = false) {
   const value: Pick<ThemeRecordTypography, "font_media" | "line_height" | "small_labels" | "size" | "body_follows_heading"> = {};
   const errors: Record<string, string> = {};
   if (!isRecord(raw)) {
@@ -1493,7 +1504,7 @@ export function validateThemeTypographyExtras(raw: unknown) {
   }
   if (raw.font_media != null) {
     const font = parseFontMedia(raw.font_media);
-    if (font) value.font_media = font.ref;
+    if (font && (readingStored || isFontMediaId(font.ref))) value.font_media = font.ref;
     else errors["typography.font_media"] = "Choose a font file from the media library.";
   }
   if (raw.line_height != null) {
@@ -1788,7 +1799,7 @@ export function resolveTokens(
   // existing token layer (no parallel colour system for record-backed
   // themes).
   const recordPalette: Partial<Record<FunnelTokenRole, string>> =
-    record !== null
+    record?.roles
       ? {
           ...(Object.fromEntries(
             THEME_RECORD_ROLE_KEYS.map((key) => [THEME_RECORD_ROLE_TO_TOKEN_ROLE[key], record.roles[key]]),
@@ -2203,6 +2214,7 @@ export function resolveTokens(
   // of these keys is untouched either way), so this is purely additive: the
   // label now reaches the surface it names as well as the ones it already did.
   const cd = theme.card_defaults ?? safeRecordCardDefaults(record) ?? {};
+  if (Object.keys(cd).length) Object.defineProperty(design, CARD_DEFAULTS_STASH, { value: cd });
   if (cd.background_role !== undefined) {
     // R2 P8 F4 (review MAJOR-1) — THE `design.color.card = …` WRITE THAT USED TO
     // SIT HERE IS GONE, deliberately.
@@ -2314,7 +2326,7 @@ export function resolveTokens(
     card_defaults,
   };
   if (record !== null) {
-    result.theme_controls = applyRecordFieldDefaults(design, roles, record.controls);
+    if (record.controls) result.theme_controls = applyRecordFieldDefaults(design, roles, record.controls);
     result.theme_typography = record.typography;
     if (record.typography.font_media !== undefined && !ownFont) {
       const { font_media, ...typography } = record.typography;

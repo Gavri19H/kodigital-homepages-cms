@@ -575,7 +575,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         if (look && !(old && older && !onDesktop())) {
           const held = lookWord();
           if (held) return held === first ? "" : "older:" + held;
-          if (key === "text.size" || key === "size.min_height") return "unit:px";
+          if (key === "size.min_height") return "unit:px";
           const list = own(), option = list?.selectedOptions[0];
           if (!direct && option && unitOf(option)) return "unit:" + unitOf(option);
           return "look:" + ((list || box())?.value || stored() || "");
@@ -600,11 +600,21 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const sync = () => {
         const drawn = holder.firstElementChild;
         if (drawn !== seen) { seen = drawn; look = !reset.hidden; } // the shell has just drawn it, for the look alone
-        const value = counts(), options: [string, string][] = [["", first]];
+        const value = counts();
+        let hint = first;
+        if (!value && entry === "part-text" && (key === "text.size" || key === "text.weight")) {
+          const frame = doc.getElementById("lg-studio-canvas-frame")?.contentDocument;
+          const part = frame?.querySelector('[data-question-id="' + doc.defaultView.CSS.escape(data.qid) + '"]');
+          const leaf = part?.querySelector(".lg-text-body,h1,h2,h3,p") || part;
+          const style = leaf && frame.defaultView.getComputedStyle(leaf);
+          if (style) hint += " (" + (key === "text.size" ? parseFloat(style.fontSize) + " px" : style.fontWeight) + ")";
+        }
+        const options: [string, string][] = [["", hint]];
         if (!onDesktop() && key !== "text.weight") for (const b of buttons())
           if (!custom(b) && b.dataset.inspOption !== first) options.push(["older:" + b.dataset.inspOption, b.dataset.inspOption]);
         if (key === "text.weight") for (const [weight, word] of weights) options.push(["look:" + weight, word]);
-        else if (key === "text.size" || key === "size.min_height") options.push(["unit:px", "px"]);
+        else if (key === "text.size") for (const unit of ["px", "rem", "em"]) options.push(["unit:" + unit, unit]);
+        else if (key === "size.min_height") options.push(["unit:px", "px"]);
         else {
           const units: [string, string][] = [];
           for (const option of own()?.options || []) {
@@ -703,8 +713,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       sync();
       keepFocus(key, row, pick);
     }
+    if (entry !== "part-text" && keys.has("text.weight"))
+      oneControl("text.weight", "Text weight", "", "");
     if (entry === "part-text" && data.kind) {
-      oneControl("text.size", "Size", "size", "exact-size");
+      oneControl("text.size", "Text size", "size", "exact-size");
       oneControl("text.weight", "Weight", "weight", "");
       oneControl("text.font", "Font", "font", "");
       oneControl("text.line_height", "Line height", "", "line-height");
@@ -930,6 +942,23 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Gap after page").appendChild(row);
       else place(tab, row, key + " " + name, common);
       moved.push(row);
+    }
+    const commonCorner = keys.get("box.corners.all");
+    const corners = ["tl", "tr", "br", "bl"].map(side => keys.get("box.corners." + side));
+    if (commonCorner?.parentNode && corners.every(Boolean)) {
+      const toggle = doc.createElement("button");
+      toggle.type = "button";
+      toggle.textContent = "Each corner";
+      toggle.setAttribute("role", "switch");
+      commonCorner.after(toggle);
+      const disclose = (open: boolean) => {
+        toggle.setAttribute("aria-checked", String(open));
+        for (const field of corners) field.hidden = !open;
+      };
+      toggle.onclick = () => disclose(toggle.getAttribute("aria-checked") !== "true");
+      toggle.after(...corners);
+      disclose(corners.some(field => data.values[field.dataset.lookKey] != null));
+      restore.push(() => { toggle.remove(); for (const field of corners) field.hidden = false; });
     }
     // Unmapped relative choices have no lossless conversion to pixels
     // (e.g. a fluid slide title). Keep them with the exact editor under

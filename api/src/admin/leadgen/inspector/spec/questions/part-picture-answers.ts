@@ -119,14 +119,14 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: choices({ Regular: "normal", "Semi-bold": "semi_bold", Bold: "strong" }),
   }),
   [control("exact-answer-text-size")]: exactTextSize("props.choice_text.size_px"),
-  [control("answer-text-size")]: field("props.choice_text.size", "components/content-schema.ts:846", {
+  [control("answer-text-size")]: field("props.choice_text.size", "components/content-schema.ts:846", { absentOption: "Not set", pruneEmpty: true,
     valueMap: choices({ Small: "s", Medium: "m", Large: "l" }),
   }),
   [mediaPlace]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "answer_media" }, owns: ["props.dyn.answer_media"],
     covers: [mediaPlace, control("pictures-and-icons-on-the-answers/size"), control("picture-reaches-the-card-edge")],
   },
-  [control("tile-size")]: field("props.dyn.answer_media.tile_size", "K6b-01", {
+  [control("tile-size")]: field("props.dyn.answer_media.tile_size", "K6b-01", { absentOption: "Not set", pruneEmpty: true,
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large", "Fill the row": "fill_row" }), seed: "drawn",
   }),
   [control("exact-tile-width")]: field("props.dyn.answer_media.tile_width", "KFB3-I-29", {

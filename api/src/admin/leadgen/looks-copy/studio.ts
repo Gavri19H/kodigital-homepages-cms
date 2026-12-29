@@ -186,7 +186,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             const edited = Object.hasOwn(h.edits, bad.key) ? bad.key : Object.keys(h.edits).find(k => k.split("@")[0] === key);
             if (!edited) continue;
             const field = fields?.find(k => k.key === key);
-            const reason = field?.control.kind === "colour" ? "Six digits, like #005CAB" : field ? field.label + " needs a valid value." : failed;
+            const range = field?.control.kind === "switch"
+              ? field.control.alts.find(alt => alt.kind === "number" && (alt.text
+                ? typeof h.edits[edited] === "string" && String(h.edits[edited]).endsWith(alt.unit)
+                : typeof h.edits[edited] === "number")) : field?.control;
+            const reason = range?.kind === "number" ? field!.label + " must be " + range.min + "–" + range.max + (range.unit ? " " + range.unit : "") + "."
+              : field?.control.kind === "colour" ? "Six digits, like #005CAB" : field ? field.label + " needs a valid value." : failed;
             issues.set(edited, reason);
             refusedKey ||= edited;
             message ||= reason;
@@ -842,7 +847,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (home) {
         // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
-        panel.arrange(home, tabs, { ...data, values, own, partType,
+        panel.arrange(home, tabs, { ...data, values, own, partType, qid,
           // Is it the text's own element? (timingElement leaves the Helper out on purpose.)
           kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
           // The older field has made the Undo step: what follows in the same press goes into it.

@@ -3,6 +3,7 @@
 // against the shape at load. _template.ts is an example only and is not imported.
 import type { RoleDef } from "../roles";
 import { role as page } from "./page";
+import { role as question_card } from "./question_card";
 import { role as column } from "./column";
 import { role as header_row } from "./header_row";
 import { role as progress_row } from "./progress_row";
@@ -64,6 +65,7 @@ import { role as list_icon } from "./list_icon";
 export const ROLE_FILES: readonly RoleDef[] = [
   page,
   column,
+  question_card,
   header_row,
   progress_row, progress_track, progress_fill, progress_label,
   pinned_bar,

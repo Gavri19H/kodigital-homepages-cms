@@ -121,7 +121,7 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: options({ Regular: "normal", "Semi-bold": "semi_bold", Bold: "strong" }),
   }),
   [control("exact-answer-text-size")]: exactTextSize("props.choice_text.size_px"),
-  [control("answer-text-size")]: existing("props.choice_text.size", "components/content-schema.ts:846", {
+  [control("answer-text-size")]: existing("props.choice_text.size", "components/content-schema.ts:846", { absentOption: "Not set", pruneEmpty: true,
     valueMap: options({ Small: "s", Medium: "m", Large: "l" }),
   }),
   [control("more-style/alignment")]: existing("layout.align", "components/content-schema.ts:2476", {

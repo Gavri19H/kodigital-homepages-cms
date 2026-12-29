@@ -133,7 +133,7 @@ const choiceBindings: Record<ControlId, Binding> = {
     valueMap: choices({ Regular: "normal", "Semi-bold": "semi_bold", Bold: "strong" }),
   }),
   [choiceId("exact-answer-text-size")]: exactTextSize("props.choice_text.size_px"),
-  [choiceId("answer-text-size")]: choiceField("props.choice_text.size", "components/content-schema.ts:846", {
+  [choiceId("answer-text-size")]: choiceField("props.choice_text.size", "components/content-schema.ts:846", { absentOption: "Not set", pruneEmpty: true,
     valueMap: choices({ Small: "s", Medium: "m", Large: "l" }),
   }),
   [choiceId("more-style/icon-colour")]: choiceField("design_overrides.iconColor", "components/presets.ts:1958", {

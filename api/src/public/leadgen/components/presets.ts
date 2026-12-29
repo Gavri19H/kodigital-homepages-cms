@@ -105,7 +105,7 @@ import {
   baseTokenForRole,
   followTheme,
   funnelPartBorder,
-  funnelPartShape,
+  funnelPartShape, readCardDefaults, readCardMarginY,
   isFunnelTokenRole,
   readButtonStyle,
   readComponentPx,
@@ -5854,17 +5854,22 @@ export function renderCardPanel(
   const background = propStr(node, "background");
   const shape = funnelPartShape(design);
   const radius = propStr(node, "radius");
-  const corner = radius === undefined && shape?.radius
+  const defaults = readCardDefaults(design);
+  const card = design.questionCard;
+  const corner = !radius && (defaults?.radius || defaults?.radius_px != null) ? card.borderRadius
+    : radius === undefined && shape?.radius
     ? `var(--lg-dyn-shape-radius,${design.cardPanel.radiusLg})` : cardPanelRadiusValue(design, radius);
   return (
     `<div class="lg-card-panel"${hydration(node)} data-width="${esc(width)}"` +
     style({
       "max-width": cardPanelWidthValue(design, propStr(node, "width")),
-      background: cardPanelBackgroundValue(design, background),
-      border: background === "outline" ? funnelPartBorder(design, design.cardPanel.border) : undefined,
-      "box-shadow": cardPanelShadowValue(design, propStr(node, "shadow")),
+      background: !background && defaults?.background_role ? card.background : cardPanelBackgroundValue(design, background),
+      "margin-block": readCardMarginY(design),
+      border: defaults?.border_width_px != null || defaults?.border_role ? card.border
+        : background === "outline" ? funnelPartBorder(design, design.cardPanel.border) : undefined,
+      "box-shadow": !propStr(node, "shadow") && defaults?.shadow ? card.boxShadow : cardPanelShadowValue(design, propStr(node, "shadow")),
       "border-radius": node.props?.round_corners === "top" ? `${corner} ${corner} 0 0` : corner,
-      padding: cardPanelPaddingValue(design, propStr(node, "padding")),
+      padding: !propStr(node, "padding") && defaults?.padding_px != null ? card.paddingDesktop : cardPanelPaddingValue(design, propStr(node, "padding")),
     }) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +

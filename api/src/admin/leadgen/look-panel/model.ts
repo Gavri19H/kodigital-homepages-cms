@@ -285,7 +285,7 @@ function presetsOf(role: RoleId, rows: readonly MapRow[]): Map<LookGroup, LookPa
   const seen = new Set<string>();
   for (const stored of rows) {
     // The Cards settings only read into the Column's look (columnReadRow); their steps are still the Column's chips.
-    const row = columnReadRow(stored) ?? stored;
+    const row = role === "column" ? columnReadRow(stored) ?? stored : stored;
     if (row.kind !== "look" || row.role !== role || row.look_kind !== "preset") continue;
     const desk = (values: LookValues) => row.desktop
       ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k.endsWith(DESKTOP) ? k : k + DESKTOP, v])) : { ...values };

@@ -36,7 +36,7 @@ export const bindings: Record<ControlId, Binding> = {
     path: partKey("KR6-P05-01", "BigNumber").path, exact: { path: exactSize.path, control: "style/exact-number-size", look: ["big_number", "text.size"], px: NUMBER_SIZE_PX },
     choices: { Large: "large", "Extra large": "extra_large", Huge: "huge" }, fallback: "Huge",
   }),
-  "part-highlight/style/exact-number-size": exactSize,
+  "part-highlight/style/exact-number-size": { ...exactSize, clears: ["props.dyn.highlight_style.number_size"] },
   "part-highlight/style/number-weight": appearance("style/number-weight", "KR6-P05-02", textWeights, "Bold"),
   "part-highlight/style/label-position": appearance("style/label-position", "KR6-P05-03",
     { "Under the number": "under", "Above the number": "above", "Beside it": "beside" }, "Under the number"),

@@ -597,8 +597,7 @@ function themeFormatBindings(owner: "theme" | "funnel-theme"): Record<string, Bi
   return {
     // Keep the legacy secondary-owner palette. On a saved theme the
     // panel may override the card colour without rewriting every answer.
-    [popupTab + "panel-colour"]: inline ? savedField("roles.card")
-      : savedField("dyn.popups.panel_colour", { absentOption: "", pruneEmpty: true }),
+    [popupTab + "panel-colour"]: (inline ? inlineField : savedField)("dyn.popups.panel_colour", { absentOption: "", pruneEmpty: true }),
     [buttonDefaults + "default-look"]: inline ? inlineField("button_defaults.fill", { valueMap: fillStyles })
       : savedField("button_style.fill", { valueMap: fillStyles }),
     [buttonDefaults + "corners"]: inline ? inlineField("button_defaults.radius", { valueMap: radiusSteps, absentOption: "Medium" })
@@ -984,7 +983,7 @@ function themeDefaultsClientScript(owner: "theme" | "funnel-theme"): string {
           colourChoices(${jsonForScriptTag(chartTab)} + suffix, colours, visuals[charts[suffix]], true);
         });
       } else if (entry === 'theme-popups') {
-        var panel = ${owner === "theme" ? "record.dyn && record.dyn.popups && record.dyn.popups.panel_colour" : "record.roles && record.roles.card"};
+        var panel = record.dyn && record.dyn.popups && record.dyn.popups.panel_colour;
         colourChoices(${jsonForScriptTag(popupTab + "panel-colour")}, colours, panel, false);
       }
     }
