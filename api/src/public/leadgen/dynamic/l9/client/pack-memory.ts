@@ -1,3 +1,4 @@
+import { emailAnswer } from "../../client/email-answer";
 import { applyComponentVisibility } from "../../../runtime/render";
 import type { LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { matchShowWhen } from "../../l1/cond";
@@ -77,9 +78,30 @@ window.__LG_DYN__.register("l9-memory", {
     shown = pageValues();
     cameBack();
     const paidKey = "lg_dyn_l9_paid:" + config.quote_id;
+    // Scope the existing marker without putting an email address into local storage.
+    function buyer() {
+      const email = emailAnswer(engine)?.toLowerCase();
+      if (!email) return "1";
+      let id = 0;
+      for (const ch of email) id = Math.imul(id, 31) + ch.charCodeAt(0) | 0;
+      return "e" + id;
+    }
+    const markers = () => (readItem(local, paidKey) || "").split(",").filter(Boolean);
+    const hasPaid = () => {
+      const ids = markers();
+      return ids.includes("1") || ids.includes(buyer());
+    };
+    const navigation = typeof performance === "undefined" ? undefined : performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+    const resume = !navigation || navigation.type !== "navigate";
     memory = {
-      completed: readItem(local, paidKey) === "1",
-      markPaid() { memory!.completed = true; writeItem(local, paidKey, "1"); publishFacts(); },
+      completed: hasPaid(),
+      restoreReceipt: !navigation || !local || hasPaid() || !!(resume && markers().length && !emailAnswer(engine)),
+      markPaid() {
+        memory!.completed = true;
+        const ids = markers();
+        if (!ids.includes("1") && !ids.includes(buyer())) writeItem(local, paidKey, [...ids, buyer()].join(","));
+        publishFacts();
+      },
       hadPrimaryBeforeAddon(saved) {
         // An add-on overwrites the current receipt but preserves the first purchase's section and IDs.
         const { mode, sectionIndex, transactionIds, transactionId } = saved;
@@ -122,7 +144,7 @@ window.__LG_DYN__.register("l9-memory", {
     engine.l9PurchaseMemory = memory;
     publishFacts();
     // Another tab bought this quote. The guards say when this tab can take that over.
-    const boughtElsewhere = (button?: Element) => !memory!.completed && readItem(local, paidKey) === "1" && !!memory!.paidElsewhere?.(button);
+    const boughtElsewhere = (button?: Element) => !memory!.completed && hasPaid() && !!memory!.paidElsewhere?.(button);
     memory.check = () => { boughtElsewhere(); };
     window.addEventListener?.("storage", event => { if (event.key === paidKey) boughtElsewhere(); });
     // A sleeping tab can miss that event. The window hears a press before the payment form does.
@@ -160,7 +182,7 @@ window.__LG_DYN__.register("l9-memory", {
       }
       writeEnv(local, key, { section_order_hash, content_version, purchase }, Date.now() + lifetime);
     }
-    let current = read();
+    let current = memory.restoreReceipt ? read() : undefined;
     memory.restored = current;
     memory.save = (purchase, newCharge) => {
       current = purchase;
@@ -174,7 +196,7 @@ window.__LG_DYN__.register("l9-memory", {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") renew(); });
   },
   answer() { afterPersist?.(); },
-  screenEnter(index) { cameBack(index); shown = pageValues(); afterPersist?.(); },
+  screenEnter(index) { memory?.check?.(); cameBack(index); shown = pageValues(); afterPersist?.(); },
   ruleValue(id) {
     if (id === "dyn:l9:back_from_payment") return backFromPayment && !memory?.completed ? "yes" : "no";
     const read = PAGE_FIELDS.get(id);

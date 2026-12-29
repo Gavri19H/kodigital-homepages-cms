@@ -1,3 +1,4 @@
+import { planTypeOf } from "../../shared/product-offer";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { L4_KEYS, type ButtonAction } from "../../l4/shared/types";
 import { ACTION_APPLY_PRICE_LIST, DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
@@ -123,8 +124,10 @@ function isReturn(arg: unknown): arg is Returned {
 }
 
 export type GuardEngine = LgDynEngineApi & {
+  bankReturning?: boolean;
   l9Guards?: ReturnType<typeof createCheckoutGuards>;
   l9PurchaseMemory?: {
+    restoreReceipt?: boolean;
     completed: boolean; markPaid(): void;
     /** Reads whether another tab bought this quote. */
     check?(): void;
@@ -173,10 +176,11 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const buys = Array.from(checkouts).filter(([, view]) => !view.isAddon && view.active());
     // A form that never failed offers a second look only at a payment already made (a bank or PayPro return).
     const unsettled = ".lg-dyn-pay-retry:not([hidden]),.lg-dyn-pay-submit:not([hidden],[data-lg-pay-confirm=true])";
-    if (services.paymentInFlight() || !failed && buys.some(([host]) => host.querySelector(unsettled))) return false;
+    if (returning || onReload && !failed || engine.bankReturning || services.paymentInFlight() || !failed && buys.some(([host]) => host.querySelector(unsettled))) return false;
     // "You already have a membership" keeps its own way on while its button stands. Another press on Pay doesn't buy a second plan.
     if (failed === "already_purchased" && !button?.classList.contains("lg-dyn-pay-submit") &&
         buys.some(([host]) => host.querySelector(".lg-dyn-pay-retry:not([hidden])"))) return false;
+    services.state.lastError = undefined;
     rememberPaid();
     publish();
     for (const [, view] of buys) view.render?.();
@@ -249,12 +253,13 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const hasPurchased = primaryPaid || !!purchase;
     // Keep the existing publication order when the picked plan supplies plan_type before payment.
     const { plan_type: selectedPlanType, ...selected } = currentSelection();
+    const selectedProduct = plan?.product;
     const values: Facts = {
       ...selected, has_purchased: hasPurchased,
       transaction_id: transactionId, charged_amount: amount, charged_currency: chargedCurrency,
       addon_name: (paidAddon ? addonName : undefined) ?? addonProduct?.name,
       addon_amount: paidAddon ? latestAmount : addonPrice && addonCurrency === chargedCurrency ? addonPrice.cents / 100 : undefined,
-      plan_type: hasPurchased ? planType : selectedPlanType, first_purchase: firstPurchase,
+      plan_type: hasPurchased ? planType : selectedPlanType || (selectedProduct && planTypeOf(selectedProduct)), first_purchase: firstPurchase,
       payment_method: paymentMethod, card_funding: cardFunding,
       predicted_value: predictedValue ?? latestAmount, payment_error: services.state.lastError,
       ...(purchase?.addonValues?.final !== undefined && { final_predicted_value: purchase.addonValues.final }),
@@ -411,7 +416,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     quote = api.config.quote_id;
     purchaseKey = "lg_dyn_l9_purchase:" + quote;
     primaryPaid = !!memory?.completed;
-    const saved = storedPurchase(read<Purchase>(purchaseKey)) ?? memory?.restored;
+    const saved = memory?.restoreReceipt === false ? undefined : storedPurchase(read<Purchase>(purchaseKey)) ?? memory?.restored;
     const pending = read<Pending>(PENDING);
     onReload = pendingHere(pending) ? pending : undefined;
     if (saved) {

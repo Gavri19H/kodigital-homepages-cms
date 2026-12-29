@@ -142,6 +142,7 @@ type Draft = {
   pm: PaymentMethod;
   intent?: Intent;
   revisedTotal?: boolean;
+  replaceCard?: boolean;
 };
 
 function isDecline(problem: StripeError | null | undefined): boolean {
@@ -152,7 +153,7 @@ function isDecline(problem: StripeError | null | undefined): boolean {
 type AccountStatus = { firstAcquisition?: string; pendingPayproOrder?: { orderId?: string } };
 async function statusData(ctx: Checkout, token: string | undefined, timeout: number, orderId?: string): Promise<AccountStatus | undefined> {
   const base = ctx.prepared.appApiBase;
-  if (!base || ctx.prepared.identity === "email") return;
+  if (!token || !base || ctx.prepared.identity === "email") return;
   const url = base.replace(/\/+$/, "") + "/stripe/subscription/status" + (orderId ? "?orderId=" + encodeURIComponent(orderId) : "");
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -224,6 +225,31 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   let draft: Draft | undefined;
   let proof: Proof | undefined;
   let busy = false;
+  // A mount can disappear while the provider still owns the purchase.
+  const page = ctx.engine as typeof ctx.engine & { primaryPayment?: object };
+  const owner = {};
+  const primary = req.mode === "buy";
+  const siblingBusy = () => primary && !!page.primaryPayment && page.primaryPayment !== owner;
+  const ownership = "lg-dyn-primary-payment";
+  function syncOwner() {
+    if (!ctx.active()) {
+      window.removeEventListener?.(ownership, syncOwner);
+      return;
+    }
+    if (!primary || page.primaryPayment === owner) return;
+    if (siblingBusy() || (ctx.engine as GuardEngine).l9PurchaseMemory?.completed) {
+      ui.pay.disabled = true;
+      ui.status(text("processing"));
+    } else if (!busy && !complete && !awaitingRetry && !held) {
+      ui.pay.disabled = false;
+      ui.status(walletHint);
+    }
+  }
+  function claim(on: boolean) {
+    if (!primary || (!on && page.primaryPayment !== owner)) return;
+    page.primaryPayment = on ? owner : undefined;
+    window.dispatchEvent?.(new CustomEvent(ownership));
+  }
   let refreshingWalletTotal = false;
   let awaitingRetry = false;
   let complete = false;
@@ -307,7 +333,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const host = uiHost;
       ui.pay.hidden = true;
       ui.express.hidden = true;
-      if (reason === "already_purchased") return showWayOn(host, ui, ctx.engine, message);
+      if (reason === "already_purchased") return showWayOn(host, ui, ctx.engine, message, text("continue"));
       ui.showError(message, retry && (() => {
         if (!awaitingRetry || busy || !ctx.active() || host !== ctx.el) return;
         awaitingRetry = false;
@@ -391,7 +417,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         amount: majorAmount(amountCents, currency), currency: currency.toUpperCase(), payment_method: method, provider,
       });
     }
-    if (!draft || draft.revisedTotal && method === "digital_wallet") {
+    if (!draft || draft.replaceCard || draft.revisedTotal && method === "digital_wallet") {
       // A wallet sheet authorizes a particular total. Only its new confirm event can supply a replacement PM.
       if (method === "digital_wallet" && !event) { showMethods(); return; }
       const submitted = await group.submit();
@@ -406,6 +432,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         draft = { attemptId: newAttemptId(), pm: result.paymentMethod, method };
       }
     }
+    draft.replaceCard = false;
     draft.revisedTotal = false;
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
@@ -475,11 +502,16 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
 
   async function pay(method: Method, event?: WalletEvent) {
     if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
-    if (method === "digital_wallet" && event && req.mode === "buy" && !proof && !returned) {
+    if (siblingBusy()) {
+      event?.paymentFailed?.({ reason: "fail", message: text("processing") });
+      return;
+    }
+    if (req.mode === "buy" && !proof && !returned) {
       const memory = (ctx.engine as GuardEngine).l9PurchaseMemory;
       memory?.check?.();
       if (memory?.completed || !ctx.active()) return;
     }
+    claim(true);
     ctx.beginSubmission?.();
     busy = true;
     let owned = false;
@@ -549,6 +581,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       }, submitted);
     } finally {
       busy = false;
+      if (complete || !proof && !awaitingRetry) claim(false);
       refreshingWalletTotal = false;
       if (ctx.active() && uiHost === ctx.el) {
         ui.busy(complete || awaitingRetry && !owned);
@@ -564,7 +597,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     // During repricing, pay's finally enables the form after the plan cards redraw.
     if (busy) return;
     ui.busy(false);
-    ui.status(walletHint);
+    if (siblingBusy()) syncOwner();
+    else ui.status(walletHint);
   }
 
   function elements(types: string[], fields?: PaymentLook["card_fields"]) {
@@ -631,7 +665,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       walletHint = walletsAvailable ? "" : text("wallet_unavailable");
       if (ctx.active() && !awaitingRetry && !complete) {
         ui.express.hidden = !walletsAvailable;
-        if (!busy) ui.status(walletHint);
+        if (!busy && !siblingBusy()) ui.status(walletHint);
       }
     }
     element.on("ready", event => updateWallets(event?.availablePaymentMethods));
@@ -688,7 +722,10 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       });
       card.on("change", () => {
         // Before confirmation a changed card requires its own payment method and attempt.
-        if (!busy && draft?.method === "card") dropDraft();
+        if (!busy && draft?.method === "card") {
+          if (draft.revisedTotal) draft.replaceCard = true;
+          else dropDraft();
+        }
       });
       card.on("loaderror", () => loadFailed());
       card.mount(ui.createCardMount?.() ?? ui.payment);
@@ -718,14 +755,16 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   ui.pay.hidden = true;
   if (requiresSignUp) ui.pay.disabled = true;
   ui.express.hidden = true;
+  if (primary) {
+    window.addEventListener?.(ownership, syncOwner);
+    if (!returned && siblingBusy()) syncOwner();
+  }
   if (!returned) {
     // Without the operator's own words the button names the amount.
     const total = payAmounts(req.shownAmount, amountCents, currency);
     ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: total.pay });
     ui.showCharge(total.beside);
-    if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
-      showRevisedTotal();
-    } else if (regularCents !== undefined || renewalCents !== undefined) stateCharge();
+    stateCharge();
     return install();
   }
   const { attempt, token } = returned;

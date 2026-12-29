@@ -142,6 +142,7 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
       host.mount(target.el, next, caller.cb, card);
     },
     fail(reason, redrawRetry) {
+      if (returning && !redrawRetry) (engine as typeof engine & { bankReturning?: boolean }).bankReturning = false;
       if (returning && state.pending === returning) {
         if (redrawRetry) returning.redrawRetry = redrawRetry;
         else state.pending = undefined;

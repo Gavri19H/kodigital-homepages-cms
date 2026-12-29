@@ -53,6 +53,13 @@ const paymentFields: TextField[] = CHECKOUT_PAYMENT_TEXT_FIELDS.map(({ key, paym
 type MessageRow = readonly [label: string, text: string];
 const MESSAGE_GROUPS: readonly { label: string; mode?: TextField["mode"]; rows: readonly MessageRow[] }[] = [
   { label: "Buttons and labels", rows: [["Pay button", "Pay"], ["Pay button with amount", "Pay {amount}"], ["While paying", "Processing"],
+    ["Continue", "Continue"],
+    ["Checkout progress", "Checkout progress"],
+    ["Create account", "Create account"],
+    ["Add offer", "Add offer"],
+    ["Get the app", "Get the app"],
+    ["Payment successful", "Payment successful!"],
+
     ["Try again button", "Try again"], ["Secure line", "Secure checkout"], ["Checkout not showing? link", "Checkout not showing?"],
     ["Check again button", "Check again"], ["Wallet choice", "One-click payment"], ["Card choice", "Credit card"]] },
   { label: "Card and bank problems", rows: [
@@ -98,7 +105,7 @@ const MESSAGE_GROUPS: readonly { label: string; mode?: TextField["mode"]; rows: 
     ["Attempt replaced", "This checkout attempt was replaced. Please try again."],
     ["Membership not active yet", "The subscription is not active yet. Please try again."],
     ["Membership can no longer finish", "This subscription can no longer be finalized."],
-    ["Checkout not confirmed", "We couldn’t confirm this membership checkout."],
+    ["Checkout not confirmed", "Your card may have been charged. Retry to confirm your payment."],
     ["Purchase status unknown", "We couldn’t confirm your purchase status. Please try again in a moment."]] },
   { label: "PayPro", rows: [
     ["Choose the plan from PayPro", "Choose the plan from your PayPro checkout to finish this payment."],
@@ -109,7 +116,7 @@ const MESSAGE_GROUPS: readonly { label: string; mode?: TextField["mode"]; rows: 
     ["PayPro order on hold", "Your PayPro order is awaiting payment confirmation."],
     ["PayPro order on hold, with number", "Your PayPro order is awaiting payment confirmation. Order {order}."],
     ["Another checkout open", "Another checkout is still open. Please check again in a moment."],
-    ["PayPro: already a member", "You already have an active membership."]] },
+    ["Active membership", "You already have an active membership."]] },
   { label: "Add-on messages", mode: "one_tap", rows: [
     ["Already owned", "You already own this add-on."], ["Sign in to add", "Sign in to your account to add this item."],
     // The catalogue drew "Add a card to buy this add-on."; the stored field keeps today's wording as its placeholder.
@@ -136,8 +143,14 @@ const groupedKeys = new Set(checkoutMessageGroups.flatMap(group => group.fields.
 const leftOver = paymentFields.filter(field => !groupedKeys.has(field.key));
 if (leftOver.length) throw new Error("Checkout texts with no message group: " + leftOver.map(field => field.key).join(", "));
 
+// The classic Studio uses the original field catalogue and placeholders.
+const fullEditorOnly = new Set(["continue", "checkout_progress", "create_account", "add_offer", "get_the_app", "payment_success"]);
 function messageGroups(): string {
-  return checkoutMessageGroups.map(({ label, mode, fields }, index) =>
+  return checkoutMessageGroups.map(group => ({
+    ...group, fields: group.fields.filter(field => !fullEditorOnly.has(field.key)).map(field =>
+      field.key === "paypro_already_active" ? { ...field, label: "PayPro: already a member" } :
+      field.key === "finalize_failed" ? { ...field, placeholder: "We couldn't confirm this membership checkout." } : field),
+  })).map(({ label, mode, fields }, index) =>
     `<details class="form-group" data-l9-messages="${index}"${modeAttributes(mode)}${index === 0 ? " open" : ""}>` +
     `<summary class="form-label">${escapeHtml(label)} (${fields.length})</summary>${fields.map(textInput).join("")}</details>`).join("");
 }
@@ -179,7 +192,7 @@ function textInput({ id, label, placeholder, help, mode }: TextField): string {
 const scriptFor = (v2: boolean) => `(function () {
   var defaults = ${JSON.stringify(CHECKOUT_DEFAULTS)};
   var parts = ${JSON.stringify(parts.map(([key]) => key))};
-  var textFields = ${JSON.stringify([...textFields, ...paymentFields].map(({ key, id }) => ({ key, id })))};
+  var textFields = ${JSON.stringify([...textFields, ...paymentFields].filter(field => v2 || !fullEditorOnly.has(field.key)).map(({ key, id }) => ({ key, id })))};
   var flags = ${JSON.stringify(flags.map(([key, id]) => ({ key, id })))};
   var spanToken = ${SPAN_TOKEN_RE};
   var sourceRequest;
