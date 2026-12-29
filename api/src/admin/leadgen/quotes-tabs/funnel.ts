@@ -2129,6 +2129,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
       allStored = false; saveRunning = true; sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
+      retryLists();
       pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
       sentVariant = deepClone(collectPayload());
       var frameToo = frameDirty, variantToo = variantDirty || overridesDirty;
@@ -2320,10 +2321,11 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   var FRAME_LISTS = ['trust_strip.logos', 'benefit_bar.items', 'cta_slots', 'disclosure.entries', 'free_text', 'brand_logos', 'footer.blocks', 'images'];
   // What a list held when the panel was last filled with it, for the lists where the panel is behind the layout taken over.
   var panelLists = {};
-  var listClash = false; // the same entry was changed here and in another window: nothing is sent over it
+  var listClash = {}; // Keep both readings until the operator takes the edit back or confirms it on another Save.
+  function canRetryList(path) { return path === 'images' || path === 'free_text'; }
   // Two changed lists as one, entry by entry, against what both began with. Null: both changed the same entry, or it can't be told.
-  function joinLists(base, mine, theirs) {
-    if (sameStored(mine, base) || sameStored(mine, theirs)) return theirs;
+  function joinLists(base, mine, theirs, warned) {
+    if (sameStored(mine, base) || sameStored(mine, theirs)) return theirs == null ? [] : theirs;
     if (sameStored(theirs, base)) return mine;
     var lists = [base, mine, theirs].map(function (list) { return list == null ? [] : list; }), clear = true;
     var by = lists.map(function (list) {
@@ -2334,11 +2336,22 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     });
     if (!clear) return null;
     // The panel shows a missing size or alignment as its first choice: no difference.
-    function same(a, b) { return sameStored(a && Object.assign({}, a, { size: a.size || 'm', align: a.align || 'left' }), b && Object.assign({}, b, { size: b.size || 'm', align: b.align || 'left' })); }
+    function shown(entry) {
+      if (!entry) return entry;
+      var copy = Object.assign({}, entry, { size: entry.size || 'm', align: entry.align || 'left' });
+      // Free text reads a plain block into the same field it collects as html.
+      if (Array.isArray(entry.blocks)) copy.blocks = entry.blocks.map(function (block) {
+        if (!block || !block.text || block.html) return block;
+        return Object.assign({}, block, { html: block.text, text: null });
+      });
+      return copy;
+    }
+    function same(a, b) { return sameStored(shown(a), shown(b)); }
     var out = new Map();
     new Set(lists[2].concat(lists[1], lists[0]).map(function (entry) { return entry.id; })).forEach(function (id) {
       var was = by[0].get(id), here = by[1].get(id), there = by[2].get(id), kept = same(here, was) ? there : here;
-      if (!same(here, was) && !same(there, was) && !same(here, there)) clear = false;
+      if (!same(here, was) && !same(there, was) && !same(here, there) &&
+          !(Array.isArray(warned) && same(here, warned.find(function (entry) { return entry && entry.id === id; })))) clear = false;
       if (kept) out.set(id, kept);
     });
     function order(list) { return list.map(function (entry) { return entry.id; }).filter(function (id) { return by[0].has(id) && by[1].has(id) && by[2].has(id); }).join(); }
@@ -2356,20 +2369,47 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     });
     return ids.map(function (id) { return deepClone(out.get(id)); });
   }
+  // Resolve only the entries covered by the warning. A new disagreement still stops the write.
+  function retryLists() {
+    var redraw = false;
+    Object.keys(listClash).forEach(function (path) {
+      if (!canRetryList(path)) return;
+      var clash = listClash[path], mine = getPath(workingFrame, path);
+      var joined = joinLists(clash.base, mine, clash.theirs, clash.warned);
+      if (!joined) return;
+      delete listClash[path];
+      if (sameStored(joined, mine)) return;
+      if (!(path in panelLists)) panelLists[path] = mine;
+      setPath(workingFrame, path, joined);
+      redraw = true;
+    });
+    if (redraw) redrawControls();
+  }
+  function checkLists() {
+    var paths = Object.keys(listClash);
+    if (!paths.length) return;
+    paths.forEach(function (path) { listClash[path].warned = getPath(workingFrame, path); });
+    throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+  }
   // A list changed here and not stored yet, put on top of the layout read now.
   function listOnTop(path, saved, mine) {
     var theirs = getPath(saved.frame_config, path), base = getPath(frameState.frame_config, path);
+    if (listClash[path]) {
+      if (!sameStored(theirs, listClash[path].theirs)) listClash[path] = { base: listClash[path].base, theirs: theirs };
+      return mine;
+    }
     // What stands there is what this window sent: nothing of anyone else.
     if (sameStored(theirs, base) || (path in sentFrame && sameStored(theirs, sentFrame[path])) || (unansweredFrame && sameStored(theirs, getPath(unansweredFrame, path)))) return mine;
     var joined = joinLists(base, mine, theirs);
-    if (!joined) listClash = true;
+    if (!joined) listClash[path] = { base: base, theirs: theirs };
     return joined || mine;
   }
   // A list read from a panel that is still behind: only what was changed in the panel counts.
   function listFromPanel(path, value) {
-    var joined = joinLists(panelLists[path], value, getPath(workingFrame, path));
+    var base = panelLists[path], theirs = getPath(workingFrame, path);
+    var joined = joinLists(base, value, theirs);
     panelLists[path] = deepClone(value);
-    if (!joined) listClash = true;
+    if (!joined) listClash[path] = { base: base, theirs: theirs };
     return joined || value;
   }
   ` : ""}function acceptPageFrame(id, saved${inspectorHost ? ", own" : ""}) {
@@ -2437,7 +2477,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
       return putFrame(funnelBase, put);
     });
-    ${inspectorHost ? `if (listClash) return Promise.reject(new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.'));
+    ${inspectorHost ? `checkLists();
     if (unansweredFrame) return afterUnanswered(url, opened, target, function () { return putFrame(funnelBase, put); });
     ` : ""}// A theme write advances the pair tag. Never adopt a different frame.
     if (renewFrame) return ${inspectorHost ? "saveFetch" : "fetch"}(url, { credentials: 'same-origin' }).then(function (reply) {
@@ -2470,7 +2510,8 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
           if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
           else if (draft === before) reverted.push(path);
 ${inspectorHost ? `          // Changed here since the press: it goes on top of theirs and waits for the next Save.
-          else if (FRAME_LISTS.indexOf(path) !== -1 && pressedFrame.paths.indexOf(path) === -1 && joinLists(getPath(opened.frame_config, path), getPath(workingFrame, path), getPath(fresh.frame_config, path))) return;
+          else if (FRAME_LISTS.indexOf(path) !== -1 && pressedFrame.paths.indexOf(path) === -1 &&
+                   (canRetryList(path) || joinLists(getPath(opened.frame_config, path), getPath(workingFrame, path), getPath(fresh.frame_config, path)))) return;
 ` : ""}          else overlap = true;
         });
         if (overlap) {
@@ -2478,7 +2519,7 @@ ${inspectorHost ? `          // Changed here since the press: it goes on top of 
         }
         reverted.forEach(function (path) { ${inspectorHost ? "if (takenBack(path)) " : ""}frameDirtyPaths.delete(path); });
         acceptPageFrame(target, fresh);
-        if (reverted.length) ${inspectorHost ? "redrawControls" : "populateAllControls"}();
+${inspectorHost ? "        checkLists();\n" : ""}        if (reverted.length) ${inspectorHost ? "redrawControls" : "populateAllControls"}();
         if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
         ${inspectorHost ? `// Nothing of this window's was touched there (a theme beside it, another setting): sent once more on the fresh reading.
         if (recovered || !again) return putFrame(funnelBase, put, true);` : "if (recovered) return putFrame(funnelBase, put);"}
@@ -3465,7 +3506,7 @@ ${inspectorHost ? "    panelLists = {};\n" : ""}    // The rail's theme controls
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
-${inspectorHost ? "    listClash = false;\n" : ""}    unansweredFrame = null;
+${inspectorHost ? "    listClash = {};\n" : ""}    unansweredFrame = null;
     workingFrame = deepClone(frameState.frame_config || {});
     footerBlocksTouched = false;
     workingTheme = {};
