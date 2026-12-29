@@ -18,13 +18,15 @@ async function change(w:World,one:One,edit:Edit) {
   const part=content.components.find((x:Obj)=>x.question_id===one.q);
   edit(part.props??={},part,content);
   await w.s.send("PATCH",url,{content_json:content});
+  return content.components[0].question_id as string;
 }
 type Shot = Record<string, any>;
 const inspect = (p:Tab,one:One,inside:boolean,body:string)=>js<Shot>(p,`(()=>{
   const d=${inside?'document.querySelector("'+phone+'").contentDocument':'document'}, w=d.defaultView,
     q=${N(one.q)}, sel=id=>'[data-question-id="'+id+'"],[data-lg-dyn-id="'+id+'"]',
     css=e=>w.getComputedStyle(e), rect=e=>e.getBoundingClientRect(), seen=e=>e&&e.checkVisibility({checkVisibilityCSS:true})&&rect(e).height>0,
-    part=[...d.querySelectorAll(sel(q))].find(seen)||d.querySelector(sel(q)),
+    source=d.querySelector(sel(q)),
+    part=[...d.querySelectorAll(sel(q))].find(seen)||source?.nextElementSibling?.closest(".l2-number")||source,
     all=(s,root=part)=>[...(root.matches(s)?[root]:[]),...root.querySelectorAll(s)].filter(seen),
     first=(s,root=part)=>all(s,root)[0], round=Math.round,
     box=e=>e?[round(rect(e).width),round(rect(e).height)]:[],
@@ -40,10 +42,13 @@ type Trial = {part:string;edit?:Edit;read:string;after?:(p:Tab,inside:boolean)=>
 function compare(t:Trial,width:Width){
   let once:Promise<Pair>|undefined;
   return ()=>once??=alone("part-"+t.part,async(w,one)=>{
-    if(t.edit)await change(w,one,t.edit);
+    const headline=t.edit&&await change(w,one,t.edit);
+    // Units hide the original input and mount the proxies immediately after it.
+    // Stabilize the frame on the persistent headline, then inspect the actual proxies.
+    const anchor=t.part==="number"&&headline?{...one,q:headline}:one;
     const p=await openEditor(w.s,one,width), v=await openVisitor(w,width);
-    await visit(v,one,width);
-    await canvas(p,one,modeOf(width));
+    await visit(v,anchor,width);
+    await canvas(p,anchor,modeOf(width));
     if(t.after){await t.after(v,false);await t.after(p,true);}
     return {visitor:await inspect(v,one,false,t.read),canvas:await inspect(p,one,true,t.read)};
   });
@@ -85,14 +90,24 @@ describe("piece 4",()=>{
     const slide=first("[data-lg-story-slide]")||part;
     return {frame:[look(part),look(slide)],size:box(slide),text:words(slide)}`},width);
   for(const n of [13,14])match(n,width,"Story Card frame",story,["frame","size","text"],s=>!!s.text);
-  const slides=compare({part:"slides",edit:p=>{p.dyn.show_as.nav="tabs";delete p.dyn.show_as.autoplay_s;},read:`
+  const slides=compare({part:"slides",edit:p=>{p.dyn.show_as.nav="tabs";p.dyn.show_as.labels=["First","Second"];delete p.dyn.show_as.autoplay_s;},read:`
     const nav=first("[data-lg-slide-nav]"),buttons=nav?all("button,[role=tab]",nav):[];
     return {labels:buttons.map(words),tabs:buttons.map(e=>[box(e),look(e)]),rail:look(nav)}`},width);
-  match(14,width,"Slides, Tabs show their names",slides,["labels"],s=>s.labels.length>=2&&s.labels.some((v:string)=>/[^0-9 ]/.test(v)));
+  match(14,width,"Slides, Tabs show their names",slides,["labels"],s=>s.labels[0]==="First"&&s.labels[1]==="Second");
   match(24,width,"Slides Tabs, control pictures",slides,["tabs","rail","labels"],s=>s.tabs.length>=2);
   const scratch=compare({part:"scratch",edit:p=>{p.dyn.scratch.cover_pattern="stripes";},read:`
-    const stripe=all("*").find(e=>css(e).backgroundImage.includes("repeating-linear-gradient"));
-    return {cover:box(stripe),pattern:stripe&&css(stripe).backgroundImage}`},width);
+    const stripe=first("[data-lg-scratch-cover],[data-lg-scratch-preview]");
+    let pattern=stripe&&css(stripe).backgroundImage.includes("repeating-linear-gradient");
+    if(stripe?.tagName==="CANVAS"){
+      // The visitor paints stripes into the bitmap. Sample across several
+      // adjacent rows to distinguish a repeating diagonal from a flat cover.
+      const ctx=stripe.getContext("2d"),w=stripe.width;
+      const pixels=new Uint32Array(ctx.getImageData(0,0,w,stripe.height).data.buffer);
+      const edges=y=>{const out=[];for(let i=1;i<w;i++)if(pixels[y*w+i]!==pixels[y*w+i-1])out.push(i);return out};
+      const a=edges(5),b=edges(8);
+      pattern=a.length>=4&&b.length>=4&&a.some(x=>b.some(y=>Math.abs(x-y)===3));
+    }
+    return {cover:box(stripe),pattern}`},width);
   match(14,width,"Scratch Stripes",scratch,["pattern","cover"],s=>!!s.pattern);
   match(21,width,"Scratch cover before selection",scratch,["cover"],s=>s.cover[0]>0);
   const fold=compare({part:"foldout",read:`
@@ -128,7 +143,7 @@ describe("piece 6",()=>{
     p.dyn??={};p.dyn.field_appearance={border_width:3,border_colour:"accent",border_opacity:3,label_size:22};
     p.label_for_input=true;
   },read:`
-    const input=first(field),label=first("label")||part.closest(".lg-el")?.querySelector("label");
+    const input=first(field);input?.blur();const label=first("label")||part.closest(".lg-el")?.querySelector("label");
     return {label:label&&css(label).fontSize,border:input&&css(input).borderTopColor,width:input&&css(input).borderTopWidth}`},width);
   match(18,width,"Email label 22 and translucent border",email,["label","border","width"],s=>s.label==="22px"&&s.width==="3px"&&/rgba| \/ /.test(s.border));
   const heading=compare({part:"text",edit:(p,x)=>{p.role="heading";x.look={body_text:{"text.size":33}};},read:`
@@ -253,17 +268,29 @@ describe("piece 9",()=>{
     const open=first("[data-lg-fold-body]");return {body:words(open)}`},width);
   match(21,width,"Fold-out first body open outside selection",body,["body"],s=>!!s.body);
   row(21,width,"Story photo, copy the funnel logo",()=>alone("part-story",async(w,one)=>{
-    w.s.db.prepare("INSERT OR REPLACE INTO site_settings(site_id,key,value) VALUES ('one','site_logo_url','/media/allparts/right.webp')").run();
+    await w.s.send("PUT","/funnels/"+one.funnel+"/frame",{frame_config_json:{
+      version:1,template:"centered",header:{logo_source:"manual",logo_media_id:"allparts/right.webp"}
+    }});
     await change(w,one,p=>{for(const slide of p.slides)slide.picture="allparts/right.webp";p.logo_photo_slides="shown";});
     const p=await openEditor(w.s,one,width),v=await openVisitor(w,width);
     await visit(v,one,width);await canvas(p,one,modeOf(width));
     const logo='const e=first("[data-lg-story-logo]");return {size:box(e),source:(e?.querySelector("img")||e)?.getAttribute("src")}';
     const a=await inspect(p,one,true,logo),b=await inspect(v,one,false,logo);
-    if(!b.size.length||N(a)!==N(b))throw Error("canvas "+N(a)+" expected visible visitor logo "+N(b));
+    if(!b.size.length||!b.source?.includes("right.webp")||N(a)!==N(b))throw Error("canvas "+N(a)+" expected visible visitor logo "+N(b));
   }));
-  const ring=compare({part:"ring-loader",edit:p=>{p.dyn.chart.ring_caption="Your progress";},read:'return {caption:words(first("[data-lg-ring-caption]")),value:words(part)}'},width);
+  const ring=compare({part:"ring-loader",after:async(p,inside)=>{
+    // The counter is driven by animation frames. Compare the settled value
+    // on both surfaces, even when they started at different times.
+    await p.waitForFunction(`(()=>{
+      const d=${inside?'document.querySelector("'+phone+'").contentDocument':'document'};
+      const root=d.querySelector("[data-lg-ring-grid]");
+      if(!root)return false;
+      if(root.lastWords!==root.textContent){root.lastWords=root.textContent;root.lastChange=performance.now()}
+      return performance.now()-root.lastChange>350
+    })()`,undefined,{timeout:4000});
+  },edit:p=>{p.dyn.chart.ring_caption="Your progress";},read:'return {caption:words(first("[data-lg-ring-caption]")),value:words(part)}'},width);
   match(21,width,"Ring words and value",ring,["caption","value"],s=>s.caption==="Your progress");
-  const reviews=compare({part:"reviews",edit:p=>{p.layout="stack";p.dyn.show_as={mode:"marquee"};},read:`
+  const reviews=compare({part:"reviews",edit:p=>{p.layout="carousel";p.dyn.show_as={mode:"slides",scroll_s:20};},read:`
     const reel=first("[data-lg-marquee]");return {reviews:reel?[...new Set(all("figure",reel).map(words))]:[]}`},width);
   match(21,width,"Reviews marquee",reviews,["reviews"],s=>s.reviews.length===2);
   const chart=compare({part:"line-chart",read:'return {notes:words(part),values:all("svg text").map(e=>e.textContent)}'},width);

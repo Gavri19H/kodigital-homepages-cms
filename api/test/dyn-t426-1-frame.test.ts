@@ -118,7 +118,7 @@ describe("piece 13",()=>{
       const f=both.editor.frameLocator("#lg-studio-canvas-frame"),chip=f.locator("[data-l1-chip],[data-l1-sample-chip]").first();
       await chip.hover();
       const tip=await chip.getAttribute("title")||await f.locator('[role=tooltip]:visible').allTextContents().then(a=>a.join(" "));
-      if(!/Today/i.test(tip)||!/weekday|day of (the )?week/i.test(tip)||c.lines!==v.lines||/Today\s*·/.test(c.words))
+      if(!tip||!/Today/i.test(tip)||!/weekday|day of (the )?week|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday/i.test(tip)||c.lines!==v.lines||/Today\s*·/.test(c.words))
         throw Error(JSON.stringify({c,tip})+" expected short chip, Today and weekday on hover, visitor "+JSON.stringify(v));
     });
     row(20,width,"Show when hides an entire Group",async()=>{

@@ -226,7 +226,11 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       const lost=await pressAndHear(p,r.saveButton,r.mine,line(p,"Save not confirmed. Try again."));
       check(!lost,"stored without an answer",lost);
       await state("lost","#lg-section-save");
-      await r.save();
+      // A stored write with a lost response is confirmed by a read alone.
+      const beforeConfirm=replies.asked.length;
+      await r.saveButton.click();
+      await line(p,"Saved.").waitFor({state:"visible"});
+      check(replies.asked.length===beforeConfirm,"no duplicate save after confirmation",replies.asked.slice(beforeConfirm));
       await state("saved","#lg-section-save");
       await r.press("Yes");
       check(!await line(p,"Saved.").count() && !await dot(p,true),"saved line goes at edit",await r.control.innerText());

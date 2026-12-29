@@ -1528,13 +1528,13 @@ const binaryWidget: InspectorWidgetDef = {
       var label = doc.createElement('label');
       label.className = 'l2-tick-label';
       label.setAttribute('data-binary-consent-preview', '');
-      label.style.cssText = 'display:flex;align-items:center;grid-column:1/-1;gap:.5em';
+      label.style.cssText = 'display:flex;align-items:baseline;grid-column:1/-1;gap:.5em';
       if (yes.closest('[data-lg-height-shown]') && yes.style.minHeight) label.style.cssText += ';box-sizing:border-box;min-height:' + yes.style.minHeight;
       var box = doc.createElement('input');
       box.type = 'checkbox';
       box.setAttribute('data-l2-tick', '');
       box.setAttribute('tabindex', '-1');
-      box.style.cssText = 'flex:none;margin:0;pointer-events:none;inline-size:1em;block-size:1em';
+      box.style.cssText = 'font:inherit;color:inherit;accent-color:currentColor;flex:none;margin:0;pointer-events:none;inline-size:1em;block-size:1em';
       if (tick.look === 'switch') {
         label.setAttribute('data-l2-switch', '');
         box.setAttribute('role', 'switch');

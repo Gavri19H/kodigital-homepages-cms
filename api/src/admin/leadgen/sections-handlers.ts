@@ -16,7 +16,7 @@
 import { destinationsOf, sameDestination } from "./dynamic/check/destinations";
 import { servedFirstSql } from "../../leadgen/served-version";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
-import { popupLookCss, projectPopupPart } from "../../public/leadgen/dynamic/r6-p09/model";
+import { popupLook, popupLookCss, projectPopupPart } from "../../public/leadgen/dynamic/r6-p09/model";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
 import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
@@ -3505,19 +3505,16 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker, draft) : "";
     let css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     if (inspector && body.display_mode === "popup" && !body.runtime) {
-      const look = projectPopupPart(previewObject(body.dyn)?.popup_part);
+      const look = popupLook(projectPopupPart(previewObject(body.dyn)?.popup_part));
       const box = "#lg-funnel-root .lg-content > [data-lg-section]";
       // The still frame has no full-viewport L7 overlay. Size against the iframe instead.
       css += `${box}{position:relative;box-sizing:border-box;flex:none;left:50%;transform:translateX(-50%);
-        margin:0;width:calc(100vw - 48px);max-width:420px;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);
+        margin:0;width:${look.width ? "100vw" : "calc(100vw - 48px)"};max-width:420px;max-height:calc(var(--lg-studio-device-height,100vh) - 48px);
         padding:max(44px,2.75rem) var(--lg-space-md,1rem) var(--lg-space-md,1rem);overflow:auto}
         ${box}>.lg-question-card{margin:0;padding:0;border:0;box-shadow:none;background:transparent}
         @media(min-width:640px){${box}{width:var(--lg-dyn-popups-width-desktop,480px)}}`;
-      if (look) {
-        const { space, ...outer } = look;
-        css += popupLookCss(box, outer).replaceAll("100%", "100vw");
-        if (space) css += popupLookCss(box + " > .lg-question-card", { space });
-      }
+      // As in the open dialog, space belongs to the panel, never the inner card.
+      css += popupLookCss(box, look).replaceAll("calc(100% - 24px)", "calc(100vw - 24px)");
     }
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });

@@ -106,8 +106,8 @@ export const module = {
   </div>`,
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
     .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
-    [data-awaiting-frame] #lg-studio-canvas-frame{visibility:hidden}
-    [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;margin-top:-4px;flex:none}
+    [data-awaiting-frame] #lg-studio-canvas-frame{visibility:hidden!important;opacity:0!important}
+    [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;margin-top:-8px;flex:none}
     @media(max-width:640px){
       [data-builder-studio] [data-studio-canvas-preview-error]{position:fixed;bottom:0;left:0;right:0;z-index:30;background:white;padding:6px;justify-content:center}
       [data-builder-studio]:has([data-studio-canvas-preview-error]) .studio-cell-inspector{padding-bottom:56px}
