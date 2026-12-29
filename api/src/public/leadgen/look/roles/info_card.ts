@@ -17,5 +17,8 @@ export const role: RoleDef = {
   id: "info_card", label: "Info card", owner: "S4",
   elements: [
     { part: "part-card", selector: PANEL },
+    // Price summaries draw only their presentation on this surface.
+    { part: "part-checkout", selector: "[data-l9-summary]", only: ["place.variant"] },
+    { part: "part-addon-offer", selector: "[data-l9-plan]", only: ["place.variant"] },
   ],
 };

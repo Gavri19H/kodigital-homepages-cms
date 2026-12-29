@@ -269,6 +269,150 @@
           "place.variant": "banner"
         }
       }
+    },
+    {
+      "items": [
+        "B070"
+      ],
+      "match": {
+        "control": "^part-car/style/picked-answer-looks$"
+      },
+      "role": "answer_card",
+      "look_kind": "state",
+      "look": [
+        "state.picked.marker"
+      ],
+      "options": {
+        "wash": {
+          "state.picked.marker": "fill"
+        },
+        "outline": {
+          "state.picked.marker": "outline"
+        },
+        "mark": {
+          "state.picked.marker": "tick"
+        }
+      },
+      "old_writes": {
+        "Filled": {
+          "props.selected_marker": "wash"
+        },
+        "Outline": {
+          "props.dyn.field_appearance.marker": "outline"
+        },
+        "Tick mark": {
+          "props.selected_marker": "mark"
+        }
+      }
+    },
+    {
+      "items": [
+        "78"
+      ],
+      "match": {
+        "control": "^part-(text|trust)/style/box-colour$",
+        "binding_path": "props.dyn.text_look.box_colour"
+      },
+      "role": "body_text",
+      "look_kind": "value",
+      "look": [
+        "box.fill.tint"
+      ]
+    },
+    {
+      "items": [
+        "78"
+      ],
+      "match": {
+        "control": "^part-(text|trust)/style/box-strength$",
+        "binding_path": "props.dyn.text_look.box_strength"
+      },
+      "role": "body_text",
+      "look_kind": "preset",
+      "look": [
+        "box.fill.strength"
+      ],
+      "options": {
+        "solid": {
+          "box.fill.strength": "solid"
+        }
+      }
+    },
+    {
+      "items": [
+        "79"
+      ],
+      "match": {
+        "control": "^part-(text|trust)/style/background$",
+        "binding_path": "props.dyn.text_look.background"
+      },
+      "role": "body_text",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "soft_box_theme_colour": {
+          "place.variant": "soft_box"
+        },
+        "none": {
+          "place.variant": "none"
+        }
+      }
+    },
+    {
+      "items": [
+        "96"
+      ],
+      "match": {
+        "control": "^part-(text|trust)/style/font$",
+        "binding_path": "props.dyn.text_look.font"
+      },
+      "role": "body_text",
+      "role_by_node": {
+        "heading": "headline",
+        "helper": "helper_text",
+        "category_label": "chip"
+      },
+      "look_kind": "preset",
+      "look": [
+        "text.font"
+      ],
+      "options": {
+        "system_sans": {
+          "text.font": "System sans"
+        }
+      }
+    },
+    {
+      "items": [
+        "100"
+      ],
+      "match": {
+        "control": "^part-(addon-offer/style/price-lines-look|checkout/style/summary-look)$"
+      },
+      "role": "info_card",
+      "look_kind": "preset",
+      "look": [
+        "place.variant"
+      ],
+      "options": {
+        "boxed": {
+          "place.variant": "boxed"
+        }
+      },
+      "options_by_entry": {
+        "part-checkout": {
+          "lines": {
+            "place.variant": "lines"
+          }
+        },
+        "part-addon-offer": {
+          "plain": {
+            "place.variant": "lines"
+          }
+        }
+      }
     }
   ]
 }

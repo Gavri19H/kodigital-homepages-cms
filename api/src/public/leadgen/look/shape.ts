@@ -122,7 +122,8 @@ export const SHADOW_NUMBERS: readonly string[] = ["x", "y", "blur", "spread", "c
 export const RADIUS_STEPS: readonly string[] = ["sm", "md", "lg", "xl", "full"];
 const NUMBER_TEXT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const ITEM_INDEX = /^(?:0|[1-9]\d*)$/;
-const FONTS: ReadonlySet<string> = new Set(THEME_RECORD_FONT_NAMES);
+export const LOOK_FONT_NAMES = [...THEME_RECORD_FONT_NAMES, "System sans"] as const;
+const FONTS: ReadonlySet<string> = new Set(LOOK_FONT_NAMES);
 
 /** Plain-English names for the editor user's messages. A key missing here falls back to its words. */
 const LABELS: Readonly<Record<string, string>> = {

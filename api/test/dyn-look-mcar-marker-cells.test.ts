@@ -57,8 +57,10 @@ async function inspector(route: string) {
   equipPanel(document);
   const chunk = await servedWidgetChunk(document, env(db));
   const script = new Script(chunk + "\n;" + inspectorClientScriptLazy(lazyWidgetChunkUrl()) + "\nwindow.__LG_INSPECTOR__");
-  const api: Inspector = script.runInNewContext({ document, window: {} });
+  const api: Inspector = script.runInNewContext({ document, window: { addEventListener() {} } });
   const panel = document.querySelector('[data-insp-entry="part-car"]')!;
+  // The served inspector mounts deferred controls on first selection.
+  api.select(question("ButtonAnswerGroup", "make"));
   const field = panel.querySelector(`[data-insp-control="${control}"]`)!;
   function open(node: LeadgenComponentNode) {
     api.select(node);
@@ -94,7 +96,15 @@ afterAll(() => {
 });
 
 const draw = (node: LeadgenComponentNode) => renderSectionComponents([node], defaultFunnelDesign, context);
-const selectors = role.elements.filter(e => e.part === "part-car").map(e => e.selector);
+// The cascade probe cannot parse :where(). Rejoin the two complementary
+// layout selectors only when the role declares both halves.
+const declared = role.elements.filter(e => e.part === "part-car").map(e => e.selector);
+const selectors = declared.flatMap(selector => {
+  const split = selector.indexOf(":where(");
+  if (split < 0) return [selector];
+  const base = selector.slice(0, split);
+  return declared.includes(base + ":not(" + selector.slice(split) + ")") ? [base] : [];
+});
 function answerButtons(html: string) {
   const els = parseDom(html);
   return els.filter(el => el.tag === "button" && selectors.some(s => specIfMatches(s, el, els) !== null));

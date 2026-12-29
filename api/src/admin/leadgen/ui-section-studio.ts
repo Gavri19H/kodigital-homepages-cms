@@ -1324,20 +1324,24 @@ function canvasPackComponents(nodes: readonly LeadgenComponentNode[]): unknown[]
     ...(Array.isArray(node.children) && { children: canvasPackComponents(node.children as LeadgenComponentNode[]) }),
   }));
 }
-function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: EffectiveTokens["roles"], looks: Looks | undefined,
-  design: EffectiveTokens["design"], page?: CanvasPageEngine): string | undefined {
+function canvasDrawing(nodes: readonly LeadgenComponentNode[], roles: EffectiveTokens["roles"], looks: Looks | undefined,
+  design: EffectiveTokens["design"], page?: CanvasPageEngine) {
   // The decision now precedes the first component render, which normally registers the lanes.
   ensureDynamicRegistered();
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
   const levels = { saved: looks };
   const at = { place: "canvas" as const, reduce: (page?.themeDyn?.motion as { reduce?: unknown } | undefined)?.reduce !== false };
   // The first paint draws the stored section, which the page's live config already carries: the page's engine.
-  return decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
-    marker: page?.marker }) === "dyn"
-    ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
-      themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design, ...at }) +
-      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design, levels, ...at })
-    : undefined;
+  if (decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
+    marker: page?.marker }) !== "dyn") return;
+  // A field restored for markup can change the required packs and the scope hash.
+  // The sheet must describe the same nodes as the HTML.
+  const drawn = canvasMarkupNodes(nodes, looks);
+  const painted = drawn === nodes ? config : { sections: [{ components: canvasPackComponents(drawn) }] } as unknown as EngineInput["config"];
+  const css = dynRoleVarsCss(roles) + dynamicPartCss(packsFor(painted).first) +
+    themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design, ...at }) +
+    partLookSheet(LOOK_SCOPE, drawn, design.breakpoints, { design, levels, ...at });
+  return { drawn, css };
 }
 
 // T-d2: only the drawing sees the inverse fields. Resolve each part against the same
@@ -1380,12 +1384,12 @@ export function studioCanvasDocument(
   // /sections/preview): plain /media/ pictures and the answer-media rules.
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
   const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
-  const dynCss = classic ? undefined : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks,
+  const drawing = classic ? undefined : canvasDrawing(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks,
     theme?.design ?? design, theme?.engine);
-  const drawNodes = dynCss === undefined ? nodes : canvasMarkupNodes(nodes, theme?.looks);
+  const drawNodes = drawing?.drawn ?? nodes;
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, drawNodes, design, canvasContext));
   const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
-    answerMediaPreviewCss(drawNodes, classic, theme?.design ?? design) + (dynCss ?? "");
+    answerMediaPreviewCss(drawNodes, classic, theme?.design ?? design) + (drawing?.css ?? "");
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`

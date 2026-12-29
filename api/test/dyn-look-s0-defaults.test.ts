@@ -42,7 +42,7 @@ it("70 holds default border widths while a role save loses the inherited plan an
 });
 
 it("All landed settings regenerate from their proven family rules", () => {
-  const ids = Object.entries(landedRows()).filter(([, proof]) => /^dyn-look-s0-(settings|variants)\.test\.ts$/.test(proof.run))
+  const ids = Object.entries(landedRows()).filter(([, proof]) => /^dyn-look-s0-(settings|variants|surfaces)\.test\.ts$/.test(proof.run))
     .map(([id]) => id);
   expect(ids).toContain("theme-frame/background/back-button/where");
   const { files, faults } = generateControls(ids);

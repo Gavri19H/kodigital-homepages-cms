@@ -86,5 +86,61 @@
  "part-timer/style/digits-look": {
   "hash": "232c327304c804d4ff8c8a72a761c7b6b69e590d7edaeeccf1f9260306c54346",
   "run": "dyn-look-s0-variants.test.ts"
+ },
+ "part-car/style/picked-answer-looks": {
+  "hash": "b6f71503d6f0c99747d18637dce7b66fe576644e8c570cc106a0396f3a344e46",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-text/style/box-colour": {
+  "hash": "f6b04a5ce3cf297d0db545da10f1ba8e2f2ba96c11051ddf27b8dcc4a21c716c",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-trust/style/box-colour": {
+  "hash": "88ca2fc5aebe6346d0f21e3aaed592fedb030cd48e2ceca8755dbcb8648b1457",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-text/style/box-strength": {
+  "hash": "e7267c72f8788af21f3dcdfdd906546af1c92bb03f188893b3b3987232c99e8e",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-trust/style/box-strength": {
+  "hash": "e58041b6c1dd169d4f79a4cba44a5e4da7b997fc5d469065eacc201546f45032",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-text/style/background": {
+  "hash": "b940e4da86a7b55ae5d51e700ea0f72e96c40475c5362fd1e94dc4031226ec0b",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-trust/style/background": {
+  "hash": "c68b78d80f96bb661769fc3196cd982263ff842e4b3615c00b791f0c1f116ee2",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-legal/style/links": {
+  "hash": "cce08c919a828c52a287db47f9283dd591089fac9088ac908d5229a8b8c06689",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-legal/style/link-colour": {
+  "hash": "9f95fe0433ad72bfabf9226448d00ae226ea1ced0758b129574aba500773ede0",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-legal/style/link-decoration": {
+  "hash": "55c10c1244591495b52393efaacea7df139260ab5b1f3907ebdbb5c748df1418",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-text/style/font": {
+  "hash": "7b0c68f4876cfeb80b1ac45279f3c9c95d97be57c404600a32f5c18bf8abc473",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-trust/style/font": {
+  "hash": "9e314d927c2111c92bdeb6309480b0ed795c7d9121ec52c5a234d40ad87cef5a",
+  "run": "dyn-look-s0-surfaces.test.ts"
+ },
+ "part-checkout/style/summary-look": {
+  "hash": "f9573d6bbf75b21a431aacb2760812a02297ba2d0b6208c31605366b7f249bf5",
+  "run": "dyn-look-s0-variants.test.ts"
+ },
+ "part-addon-offer/style/price-lines-look": {
+  "hash": "2df3fa898b120d57b36fd59fea4c3925f7ee8e97bbb8462927ac640e75c4b2e6",
+  "run": "dyn-look-s0-variants.test.ts"
  }
 }

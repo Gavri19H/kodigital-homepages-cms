@@ -128,11 +128,17 @@ function held(row: MapRow, scope: LookScope, value?: unknown, path?: string): bo
 
 /** The old-field paths of a row at `scope`: binding.path, valueMap entry paths, owns and clears; on a part whose type is
  *  listed in typePaths, that type's own path too. */
-function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown, leaves?: string[]): string[] {
+function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown, leaves?: string[], changes?: LookChanges): string[] {
   if (!held(row, scope)) return [];
   const b = row.binding;
-  // clears: the array form, or every path of the per-option record (the value moves to the new key, so none stays).
-  const clears = Array.isArray(b.clears) ? b.clears : Object.values(b.clears ?? {}).flat();
+  // A markup preset may enable dependent settings. Only clear the leaves its chosen option clears.
+  const choice = b.clears && !Array.isArray(b.clears) && changes && row.look_kind === "preset" && row.look.length === 1
+    ? b.valueMap.find(e => {
+      const key = row.look[0]!, value = changes[rowLookKey(row, key)];
+      return value != null && row.options[optionKey(e.stored)]?.[key] === value;
+    }) : undefined;
+  const clears = Array.isArray(b.clears) ? b.clears : Object.entries(b.clears ?? {})
+    .flatMap(([option, paths]) => !choice || option === choice.option ? paths : []);
   const typePath = b.owner === "part" && typeof nodeType === "string" ? b.typePaths?.[nodeType] : undefined;
   const paths = leaves ? [...leaves, ...clears.filter(p => !b.fields!.some(f => f.path === p || f.path.startsWith(p + ".")))]
     : [b.path, typePath, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
@@ -491,7 +497,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
       }).flatMap(s => itemPaths.get(s.path) ?? [s.path]);
       if (!leaves.length) continue;
     }
-    for (const path of oldPaths(row, scope, records.node?.["type"], leaves)) {
+    for (const path of oldPaths(row, scope, records.node?.["type"], leaves, changed[row.role])) {
       const id = `${owner} ${path}`;
       if (!holds(record, path)) continue;
       if (seen.has(id)) continue;

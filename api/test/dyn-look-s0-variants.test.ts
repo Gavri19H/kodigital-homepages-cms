@@ -57,3 +57,5 @@ variants(98, "loading-steps", "look");
 variants(98, "slider", "look");
 variants(98, "plan-cards", "layout");
 variants(98, "timer", "digits-look");
+variants(100, "addon-offer", "price-lines-look");
+variants(100, "checkout", "summary-look");

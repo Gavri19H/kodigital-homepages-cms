@@ -932,7 +932,11 @@ function isTextBadge(node: Fields): boolean {
 const textLook = optionGroup<TextLook>(
   "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock", "LegalNote"],
   ["look", "weight", "background", "box_shape", "box_colour", "box_strength", "box_width", "size", "size_px", "line_height_pct", "font", "align"], (fields, report, node) => {
-    const { look, weight, background, box_shape, box_colour, box_strength, box_width, size, size_px, align } = fields;
+    const { look, weight, box_shape, box_colour, box_strength, box_width, size, size_px, align } = fields;
+    // A shape may still be stored on the old group after its background moves to Looks.
+    const body = isRecord(node.look) ? node.look.body_text : undefined;
+    const background = fields.background === undefined && isRecord(body) && body["place.variant"] === "soft_box"
+      ? "soft_box_theme_colour" : fields.background;
     const { line_height_pct, font } = fields;
     const projected: TextLook = {};
     const headline = node.type === "QuestionHeadline";

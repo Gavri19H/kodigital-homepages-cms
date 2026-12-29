@@ -194,11 +194,6 @@
   "run": "github-51586039091",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
- "part-car/style/picked-answer-looks": {
-  "hash": "07fd97e251f59e25732ddb090750327687e19a337ad5ca66bb533f725fe4d772",
-  "run": "github-51579251149",
-  "why": "the cards and the dropdowns store it in two fields"
- },
  "part-card/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "859f96a4fc6dc46ca6d5135530b3bab512e69fc8e93a96acb407facf80ef6266",
   "run": "github-51586039091",

@@ -3,7 +3,6 @@
 // (roles that have elements) and gives each one look with the tabs Box, Text, Size, Placement, States and Motion.
 // Everything here is read from the look shape, the role files and the mapping rows: no per-part look code, no second
 // stored field. Pure: no I/O. The browser draws it with lookTabs (shell.ts); the plan route (plan-route.ts) sends it.
-import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { indexedField, isRowMembership } from "../../../public/leadgen/look/binding-fields";
 import { MAP_ROWS, columnReadRow, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
 import { motionChoices, motionPlayed } from "../../../public/leadgen/look/motion-played";
@@ -11,7 +10,7 @@ import { exclusivePartners, lookSpecOf } from "../../../public/leadgen/look/proj
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
 import type { LookChanges } from "../../../public/leadgen/look/save";
 import {
-  LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameMarkup, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
+  LOOK_FONT_NAMES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameMarkup, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
   type LookGroup, type LookScope, type LookSpec, type LookValue, type LookValues, type RoleId, type StateName,
 } from "../../../public/leadgen/look/shape";
 
@@ -208,7 +207,7 @@ export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[
 /** The control for one shape rule; null for a form the panel does not edit. */
 export function lookControl(spec: LookSpec, text = false): LookControl | null {
   if (spec === "colour") return { kind: "colour", roles: LOOK_SHAPE.colour_roles };
-  if (spec === "font") return { kind: "select", options: THEME_RECORD_FONT_NAMES };
+  if (spec === "font") return { kind: "select", options: LOOK_FONT_NAMES };
   if (spec === "bool") return { kind: "toggle" };
   if (spec === "curve") {
     const control = lookControl(LOOK_SHAPE.curve);

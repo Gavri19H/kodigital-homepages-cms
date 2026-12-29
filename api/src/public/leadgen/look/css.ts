@@ -131,7 +131,8 @@ const colour = (v: LookValue | undefined, missing = "currentColor", base = "tran
 // The card and its border use the same backing colour as cardTint in dynamic/l3/options.ts.
 const CARD_BASE = "var(--lg-dyn-role-card_background,#fff)";
 const curve = (v: LookValue) => Array.isArray(v) ? `cubic-bezier(${v.join(",")})` : String(v);
-const font = (v: LookValue) => isThemeRecordFontName(v) ? THEME_RECORD_FONT_STACKS[v] : "inherit";
+const font = (v: LookValue) => v === "System sans" ? "ui-sans-serif,system-ui,sans-serif"
+  : isThemeRecordFontName(v) ? THEME_RECORD_FONT_STACKS[v] : "inherit";
 const one = (key: string, property: string, css: (v: LookValue) => string): Entry =>
   ({ keys: [key], write: c => [[property, css(c.get(key)!)]] });
 const pick = (table: Readonly<Record<string, string>>) => (v: LookValue) => table[String(v)] ?? String(v);

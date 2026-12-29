@@ -9,7 +9,7 @@
     "pct": "number 0-100, percent of the containing box",
     "ratio": "a:b with both whole numbers in the given inclusive range",
     "colour": "a theme colour role from FUNNEL_TOKEN_ROLES (api/src/public/leadgen/designs/colour.ts:4) or #RRGGBB / #RRGGBBAA (upper or lower case)",
-    "font": "one of THEME_RECORD_FONT_NAMES (api/src/public/leadgen/designs/theme.ts:1260)",
+    "font": "one of THEME_RECORD_FONT_NAMES or System sans",
     "bool": "true | false",
     "curve": "see curve",
     "space_step": "a step of the theme's own spacing scale: xs|sm|md|lg|xl|xxl, drawn as var(--lg-space-<step>)",
@@ -53,6 +53,8 @@
     "box.badge_layout": {"reader": "markup", "only_role": "body_text", "enum": ["pills", "horizontal", "stacked"]},
     "box.logo_colour": {"reader": "markup", "only_role": "body_text", "enum": ["original", "greyed_out"]},
     "box.logo_motion": {"reader": "markup", "only_role": "body_text", "enum": ["still", "scroll_loop"]},
+    "box.fill.tint": {"reader": "markup", "only_role": "body_text", "oneOf": ["colour"]},
+    "box.fill.strength": {"reader": "markup", "only_role": "body_text", "enum": ["solid"]},
     "box.fill.type": {
       "enum": [
         "solid",
@@ -578,6 +580,8 @@
     },
     "place.variant": {
       "enum_per_role": {
+        "info_card": ["boxed", "lines"],
+        "body_text": ["none", "soft_box"],
         "button": ["fill", "outline", "soft", "text_link"],
         "picture": ["slider", "side_by_side"],
         "slider": ["ruler", "single", "dual_range", "stepper", "from_to", "radial"],
@@ -1099,13 +1103,13 @@
     ]
   },
   "count": {
-    "box": 43,
+    "box": 45,
     "text": 16,
     "size": 14,
-    "place": 24,
+    "place": 25,
     "states": 156,
     "motion": 29,
-    "total": 282
+    "total": 285
   },
   "roles": [
     {

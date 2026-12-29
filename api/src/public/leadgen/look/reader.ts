@@ -1,3 +1,4 @@
+import { isFunnelColour } from "../designs/colour";
 import { readVehicleSource, VEHICLE_CARD_TYPES } from "../../../leadgen/vehicles/props";
 import { isPartSpacing, isRowMembership } from "./binding-fields";
 import { rowsFor, type MapRow } from "./map/index";
@@ -73,6 +74,19 @@ function carListWidth(record: Obj, rows: readonly MapRow[]) {
   return Object.keys(row.options).find(step => same(row.options[step]!["size.width"], width)) ?? (px ? { custom_px: Number(px[1]) } : undefined);
 }
 
+// Some local text settings also control markup, including keyboard focus styles.
+// Restore an exact scalar on the render copy only. Responsive and inherited values
+// still use the sheet, as do choices the old field cannot express.
+function localStyle(row: MapRow, record: Obj, looks: Looks, field: { stored: unknown }) {
+  if (row.binding.owner !== "part" || row.look.length !== 1 || !isObj(record.look)) return;
+  const role = row.role, key = row.look[0]!, own = record.look[role], applied = looks[role];
+  if (!isObj(own) || !applied || own[key] == null || own[key] !== applied[key] ||
+      applied[key + "@phone"] != null || applied[key + "@desktop"] != null) return;
+  if (key === "text.font" && field.stored === "system_sans") return key;
+  if (role === "link" && key === "text.decoration" && field.stored === "none") return key;
+  if (role === "link" && key === "text.colour" && isFunnelColour(field.stored)) return key;
+}
+
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
  *  Only the renderer receives the result. Keep the original for decisions and saves. */
 export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
@@ -142,7 +156,8 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     // Free text draws both its input and textarea from field_appearance.
     const fieldBox = row.entry === "part-free-text" && row.role === "input" &&
       (row.binding.path.endsWith(".box_fill") || row.binding.path.endsWith(".box_radius"));
-    if (!field || (!fieldBox && !Object.keys(field.look).some(key => isMarkup(row.role, key, looks[row.role])))
+    const local = field && localStyle(row, record, looks, field);
+    if (!field || (!local && !fieldBox && !Object.keys(field.look).some(key => isMarkup(row.role, key, looks[row.role])))
       || validateLook({ [row.role]: field.look }, row.binding.owner === "frame" ? "funnel" : "part").length) continue;
     const { path } = field, kept = counting(record, path, field.stored);
     if (!kept) continue;
@@ -157,6 +172,15 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       && !valueMap.some(e => same(e.stored, stored) && (!e.path || e.path === path))) continue;
     if (path === "progress.show_label" && isObj(record.progress) && record.progress.style === "dyn_sections") {
       setField(copy ??= structuredClone(record), "progress.show_step_names", stored);
+    }
+    if (local) {
+      copy ??= structuredClone(record);
+      const own = copy.look as Looks;
+      if (own?.[row.role]) {
+        delete own[row.role]![local];
+        if (!Object.keys(own[row.role]!).length) delete own[row.role];
+        if (!Object.keys(own).length) delete copy.look;
+      }
     }
     if (same(oldFieldOf(row, copy ?? record)?.stored, stored)) continue;
 
