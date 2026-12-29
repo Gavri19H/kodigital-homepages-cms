@@ -82,7 +82,7 @@ export const module: StudioModule = {
         <button type="button" data-outline-wrap="GridContainer">Grid</button>
         <button type="button" data-outline-wrap="Columns">Columns</button>
       </details>
-      <select data-outline-move-into aria-label="Move into"><option value="">Move into</option></select>
+      <label><span>Move into</span><select data-outline-move-into aria-label="Move into"><option value="">Move into</option></select></label>
       <button type="button" data-outline-act="move-out">Move out</button></div></details>
     </div>
     <header data-outline-funnel hidden><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Screen settings</button></header>
@@ -95,6 +95,7 @@ export const module: StudioModule = {
     </div>
     <p data-outline-load-error role="alert" hidden>Could not load the funnel outline.</p>
     <p data-outline-order-error role="alert" hidden></p>
+    <p data-outline-fold-note role="alert" hidden></p>
     <ul data-outline-parts aria-label="Layers"></ul>
     <p class="studio-outline-hint">Drag to reorder</p>
     <script type="application/json" data-outline-names>${outlineNames()}</script>
@@ -119,7 +120,7 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen]>small{display:block;color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline li{position:relative}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line{display:flex;flex-wrap:nowrap;align-items:center;gap:0 5px;min-height:23px;padding:3px 5px;border-radius:6px;font:400 11.5px/17px var(--a-font)}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:has(>[data-outline-issue],>[data-outline-name-editor]){flex-wrap:wrap}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:has(>[data-outline-name-editor]){flex-wrap:wrap}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-toggle]{margin-inline-start:min(30%,calc(13px*var(--row-depth,0)));flex:none;width:10px;font-size:9px;text-align:center;color:var(--a-faint);cursor:pointer;user-select:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-handle]{position:static;flex:none;width:15px;font:400 11px/17px var(--a-font);text-align:center;color:var(--a-muted);user-select:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-handle][draggable="true"]{cursor:grab}
@@ -143,11 +144,11 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])){background:var(--a-navy);color:#fff}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:hover{background:none;color:inherit}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>:is([data-outline-handle],[data-outline-count],[data-outline-row]>[data-outline-words]),[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])) [data-outline-words]{color:#cfe0f2}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{flex:1 1 0;min-width:0;margin-inline-start:2px}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{flex:0 1 auto;min-width:min(4ch,55%);margin-inline-start:2px}
     @media(max-width:900px){[data-builder-studio] aside.studio-cell-library:has([data-part-palette][open]){max-height:none;overflow:visible}
       [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:var(--outline-limit,299px);overflow:auto}}
     [data-builder-studio] .studio-cell-library .studio-outline-tools[hidden]{display:none}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:0 0 24px}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:0 0 24px;order:4}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools>.builder-menu>summary{list-style:none;padding:0 4px;font:600 11.5px/17px var(--a-font);width:24px;min-width:24px;color:inherit;background:none;border:0;cursor:pointer}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop{position:fixed;inset:auto;width:180px;max-height:80vh;overflow:auto;font-size:12.5px;line-height:1.4;color:var(--a-navy)}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select){max-width:100%;cursor:pointer}
@@ -158,11 +159,18 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group]>summary{display:list-item;list-style:disclosure-closed inside;width:100%;cursor:pointer}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group][open]>summary{list-style-type:disclosure-open}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group]>summary::marker{font-size:9px}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools]{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools][hidden]{display:none}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button{border:1px solid ${STUDIO_COLOR.lineControl}}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] label{width:100%}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{flex:1 0 100%;box-sizing:border-box;line-height:1.4;padding:2px 0;padding-inline-start:calc(35px + min(30%,calc(13px*var(--row-depth,0))))}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-selected] [data-outline-issue]{color:white}`,
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools]{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-block:6px}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools][hidden]{display:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] :is(label,button):not([data-outline-screen-act=up],[data-outline-screen-act=down]){grid-column:1/-1}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] :is(button,input){box-sizing:border-box;width:100%;min-width:0;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/1.4 var(--a-font);padding:6px 8px;background:white;color:var(--a-ink)}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button{font-weight:600;padding:5px 12px;color:var(--a-navy)}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] [data-outline-screen-act=delete]{color:#C0392B}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button:enabled:hover{background:var(--a-tint)}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools label{display:grid;gap:3px;min-width:0;font:600 10.5px/1.4 var(--a-font);margin:9px 0 0}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools label select{width:100%;margin:0}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{order:3;flex:none;width:17px;height:17px;min-height:17px;overflow:hidden;white-space:nowrap;padding:0;text-align:center;font:0/0 var(--a-font);border-radius:999px;color:#8A5A00;background:#FBF1DC}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]::before{content:"!";font:700 11.5px/17px var(--a-font)}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue][data-block]{color:#C0392B;background:white}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}`,
   script: messagesScript + String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
     var inspector = window.__LG_INSPECTOR__;
     var accountForm = ${P14_ES5.registrationParts};
@@ -341,7 +349,10 @@ export const module: StudioModule = {
       if (keysById[now.question_id] !== alikeKey(name, rowWords(now, name))) refreshParts(studio.state());
     }
     if (inspector.on && inspector.draftInPlace) inspector.on('changes', function () { if (!readingTyped) Promise.resolve().then(readTyped); });
-    window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
+    window.__studio.partName = function (node, canvas) {
+      if (canvas && node.type === 'ContinueButton') return buttonCaption(node) || 'Continue';
+      return plainName(node, entryName(node));
+    };
     function boundText(bind) {
       if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');
       var input = document.getElementById(bind === 'section_subheadline' ? 'lg-section-subheadline' : 'lg-section-headline');
@@ -367,14 +378,18 @@ export const module: StudioModule = {
     // The grey words after the name: the operator's own name, a short fact, or the first words. Each piece keeps
     // its node: a value's name is found through it.
     var buttonActs = ${jsonForScriptTag(tapLabels)};
+    function buttonCaption(node) {
+      var action = dynOf(node).button_action, act = action && action.do;
+      return act && act !== 'continue' && own(buttonActs, act) ? buttonActs[act] : '';
+    }
     function rowWords(node, name) {
       var props = node.props || {}, dyn = dynOf(node), kids = Array.isArray(node.children) ? node.children.length : 0;
       function fact(text) { return [{ text: String(text), node: node }]; }
       if (outlineName(node)) return fact(outlineName(node));
       // A button is told apart by what it says and, unless that is the next screen, by what it does.
       if (node.type === 'ContinueButton') {
-        var says = (ownText(node)[0] || {}).text || 'Continue', act = dyn.button_action && dyn.button_action.do;
-        return fact(act && act !== 'continue' && own(buttonActs, act) ? says + ' · ' + buttonActs[act] : says);
+        var says = (ownText(node)[0] || {}).text || 'Continue', caption = buttonCaption(node);
+        return fact(caption ? says + ' · ' + caption : says);
       }
       if (name === 'Stars') return props.stars ? fact(props.stars) : [];
       if (name === 'Slides' && dyn.show_as && dyn.show_as.autoplay_s) return fact(kids + ' · every ' + dyn.show_as.autoplay_s + ' s');
@@ -1818,6 +1833,14 @@ export const module: StudioModule = {
         return ['TextBlock', 'QuestionHeadline', 'Subheadline'].indexOf(child.type) !== -1 || hasFoldTitleBelow(child);
       });
     }
+    // A successful move can leave a line outside the folding items. Keep
+    // that explanation in Layers, out of the fixed refusal/undo stack.
+    var foldNote = root.querySelector('[data-outline-fold-note]');
+    function explainFold(message) {
+      foldNote.hidden = false;
+      foldNote.textContent = message;
+      foldNote.scrollIntoView({ block: 'nearest' });
+    }
     moveInto.addEventListener('change', function () {
       var id = moveInto.value;
       moveInto.value = '';
@@ -1834,10 +1857,13 @@ export const module: StudioModule = {
       changed(ref.node.question_id);
       if (entryName(ref.node) !== 'Text' || (dynOf(group.node).show_as || {}).mode !== 'collapsible') return;
       // Only descendants count as item titles. A trailing Text also rules out groupedReviews.
-      if (group.node.children.some(hasFoldTitleBelow)) {
-        showRefusal('This text stays visible because it is outside the titled items.');
+      var layout = ref.node.layout || {};
+      if (layout.width !== undefined || layout.nudge_x !== undefined || layout.nudge_y !== undefined || layout.align !== undefined) {
+        explainFold('Positioned text stays visible. Reset width, alignment and position to fold.');
+      } else if (group.node.children.some(hasFoldTitleBelow)) {
+        explainFold('This text stays visible because it is outside the titled items.');
       } else if (group.node.children.length === 1) {
-        showRefusal('This title needs an answer before it can fold.');
+        explainFold('This title needs an answer before it can fold.');
       }
     });
     studio.on('select', syncSelection);
@@ -2077,10 +2103,18 @@ export const module: StudioModule = {
           return;
         }
         rows.forEach(function (row) {
-          var mark = rowLabel(text, issue.qid);
-          if (issue.fromSave) mark.setAttribute('title', issue.message);
-          mark.setAttribute('data-outline-issue', '');
-          row.appendChild(mark);
+          var mark = row.querySelector('[data-outline-issue]');
+          if (!mark) {
+            mark = rowLabel(text, issue.qid);
+            if (issue.fromSave) mark.setAttribute('title', issue.message);
+            mark.setAttribute('data-outline-issue', '');
+            row.appendChild(mark);
+          } else {
+            mark.textContent += ' ' + text;
+            mark.setAttribute('title', mark.getAttribute('title') + ' ' + (issue.fromSave ? issue.message : text));
+          }
+          if (issue.level === 'block') mark.setAttribute('data-block', '');
+          mark.setAttribute('aria-label', mark.getAttribute('title'));
         });
       });
       general.textContent = messages.join(' · ');
@@ -2128,6 +2162,7 @@ export const module: StudioModule = {
       if (publicId && typeof setTimeout === 'function') timer = setTimeout(function () { check(publicId, version); }, 400);
     }
     function change() {
+      if (foldNote) foldNote.hidden = true;
       var state = studio.state();
       if (breadcrumb && breadcrumb.querySelector('[data-outline-path-crumb]')) studio.select(null);
       refreshParts(state);

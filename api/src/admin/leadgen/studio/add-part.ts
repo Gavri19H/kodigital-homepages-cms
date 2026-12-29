@@ -90,14 +90,14 @@ const storedParts: Readonly<Record<string, PartType>> = {
   "part-headline": { type: "QuestionHeadline" },
   "part-subheadline": { type: "Subheadline" },
   "part-text": { type: "TextBlock", defaultProps: { role: "body" } },
-  "part-highlight": dynamicTile("BigNumber"),
+  "part-highlight": { type: "BigNumber", defaultProps: { number: null } },
   "part-picture": { type: "ImageBlock" },
   // The inspector uses the group to identify this tile. The CMS picker
   // supplies its required right picture before either insertion or transfer.
   "part-beforeafter": { type: "ImageBlock", defaultProps: { dyn: { compare: {} } } },
   "part-table": dynamicTile("Table"),
   "part-divider": { type: "Spacer", defaultProps: { variant: "line" } },
-  "part-iconlist": dynamicTile("TextBlock", "iconlist", { role: "body", dyn: { icon_list: {} } }),
+  "part-iconlist": { type: "TextBlock", defaultProps: { role: "body", text: "", dyn: { icon_list: { items: [], columns_phones: 2 } } } },
   "part-trust": { type: "TrustBar" },
   "part-legal": { type: "LegalNote" },
   "part-card": { type: "CardPanel" },
@@ -109,12 +109,12 @@ const storedParts: Readonly<Record<string, PartType>> = {
   "part-sticky": { type: "Stack", defaultProps: { dyn: { stick: { to: "bottom" } } } },
   "part-loading-steps": dynamicTile("LoadingSteps"),
   "part-ring-loader": { type: "Visual", defaultProps: defaultVisualProps("ring") },
-  "part-line-chart": { type: "Visual", defaultProps: defaultVisualProps("line") },
+  "part-line-chart": { type: "Visual", defaultProps: { ...defaultVisualProps("line"), start: null, end: null } },
   "part-bars-chart": { type: "Visual", defaultProps: defaultVisualProps("bars") },
   "part-cycle": { type: "Visual", defaultProps: defaultVisualProps("cycle") },
-  "part-scale": { type: "Visual", defaultProps: defaultVisualProps("scale") },
+  "part-scale": { type: "Visual", defaultProps: { ...defaultVisualProps("scale"), start: null } },
   "part-rating": dynamicTile("Rating"),
-  "part-reviews": dynamicTile("Reviews"),
+  "part-reviews": { type: "Reviews", defaultProps: { reviews: [] } },
   "part-timer": dynamicTile("Timer"),
   "part-in-page-progress": dynamicTile("InPageProgress"),
   "part-scratch": { type: "Stack", defaultProps: { dyn: { scratch: { cover: "brand_primary" } } } },
@@ -429,11 +429,19 @@ export const module: StudioModule = {
         });
       });
     }
+    function defaultTarget() {
+      var state = studio.state && studio.state();
+      return state && state.content && (state.content.components || []).find(function (part) {
+        var action = part.props && part.props.dyn && part.props.dyn.button_action;
+        return part.type === 'ContinueButton' && (!action || action.do === 'continue');
+      });
+    }
     function refreshPlacement() {
       var selected = studio.selected();
       var type = groupType(selected);
       var where = placementFor(type);
-      if (placementHint) placementHint.textContent = accountActive || !selected || where === 'end' ? 'Adds at the end'
+      if (placementHint) placementHint.textContent = !accountActive && !selected && defaultTarget() ? 'Adds before Continue'
+        : accountActive || !selected || where === 'end' ? 'Adds at the end'
         : 'Adds ' + where + ' ' + (window.__studio && window.__studio.partName ? window.__studio.partName(selected) : type.label);
       chips.forEach(function (chip) {
         var value = chip.getAttribute('data-part-where');
@@ -618,8 +626,9 @@ export const module: StudioModule = {
         var defaults = window.__LG_INSPECTOR__.seedNewPart(seed.type);
         seed.defaultProps.dyn = Object.assign({}, defaults.dyn, seed.defaultProps.dyn);
       }
-      seed.where = selected ? where : 'end';
-      if (seed.where !== 'end') seed.ref = selected.question_id;
+      var target = selected || defaultTarget();
+      seed.where = selected ? where : target ? 'before' : 'end';
+      if (seed.where !== 'end') seed.ref = target.question_id;
       // The legacy starter appends to a selected question group, irrespective of a pointer hint.
       if (id === 'part-question-group' && (!selected || (where === 'inside' && type.question_group))) {
         seed.starter = 'questions_one_screen';

@@ -390,7 +390,7 @@ export const module = {
     function trackCanvasNames(doc) {
       var region = doc.getElementById('lg-studio-canvas-render');
       var pane = editor.parentNode;
-      var hovered = null, entry = null, pending = false, reopenedRow;
+      var hovered = null, entry = null, pending = false, reopenedRow, lastPick;
       var names = '[data-container-chip],[data-canvas-name]';
       var targets = '[data-question-id]';
       var spare = [0, 1].map(function () {
@@ -421,6 +421,17 @@ export const module = {
       doc.addEventListener('pointerout', function (event) { if (!event.relatedTarget) point(null); }, true);
       editorFrame.addEventListener('pointerleave', function () { point(null); });
       window.addEventListener('scroll', schedule, true);
+      // Focusing or opening a setting can scroll the stacked editor without
+      // changing the selection. Follow that interaction, not manual scrolling.
+      var panelChanged = false;
+      function panelInteraction(event) {
+        if (!event.target.closest || !event.target.closest('.studio-cell-inspector')) return;
+        panelChanged = true;
+        schedule();
+      }
+      document.addEventListener('focusin', panelInteraction, true);
+      document.addEventListener('input', panelInteraction, true);
+      document.addEventListener('click', panelInteraction, true);
       window.addEventListener('resize', schedule);
       doc.addEventListener('scroll', schedule, true);
       doc.addEventListener('load', schedule, true);
@@ -484,6 +495,7 @@ export const module = {
         // Break the line where a neighbour or a choice remove button crosses it.
         var cut = ['0 0','100% 0','100% 100%','0 100%','0 0'];
         obstacles.forEach(function (r) {
+          if (r.own) return;
           if (r.right < x-1 || r.left > endX+1 || r.bottom < y-1 || r.top > endY+1 ||
               (r.left > x+1 && r.right < endX-1 && r.top > y+1 && r.bottom < endY-1)) return;
           var l = Math.max(0, r.left-x), t = Math.max(0, r.top-y);
@@ -575,16 +587,33 @@ export const module = {
         paneTop = Math.max(paneTop, freeTop);
         var top = paneTop + 3;
         bottom = Math.min(bottom, freeBottom - 3);
-        if (reopened || (selected && selected.getAttribute('data-question-id') === addedPart)) {
-          var box = (reopened || selected).getBoundingClientRect();
+        var pick = selected && selected.getAttribute('data-question-id');
+        var phone = window.innerWidth < 900, focus = document.activeElement;
+        var follow = reopened || (selected && (pick === addedPart || (phone && (pick !== lastPick || panelChanged))) && selected);
+        if (phone && focus && focus.id === 'lg-section-headline') {
+          var heading = studio.state().content.components.find(function (part) { return part.bind === 'section_headline'; });
+          if (heading) follow = region.querySelector('[data-question-id="' + CSS.escape(heading.question_id) + '"]');
+        }
+        if (follow) {
+          var box = follow.getBoundingClientRect();
           var room = freeBottom - freeTop;
           if (room > 0 && (box.top < freeTop - 1 || box.bottom > freeBottom + 1)) {
             var before = pane.scrollTop;
             pane.scrollTop += scale * (box.top - freeTop - Math.max(0, (room - box.height) / 2));
             if (pane.scrollTop !== before) { schedule(); return; }
           }
+          if (phone) {
+            var upper = Math.max(y, frame.top + box.top * scale);
+            var lower = Math.min(y + pane.clientHeight, frame.top + box.bottom * scale);
+            // The window need not own the scroll. Reveal the target through
+            // the frame and its scrolling ancestors without moving focus.
+            if ((upper < 0 || lower > window.innerHeight) && lower > upper)
+              follow.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+          }
           addedPart = null;
         }
+        panelChanged = false;
+        lastPick = pick;
         // Wraps hold the outline, text tag, optional Custom badge and resize handles.
         var labels = [];
         region.querySelectorAll('[data-selection-wrap] > div[data-selection-chrome]').forEach(function (tag) {
@@ -613,25 +642,34 @@ export const module = {
           return;
         }
         var blocked = [];
-        function protect(r) {
-          if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push(r);
+        function protect(r, owner) {
+          if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push({
+            left:r.left, right:r.right, top:r.top, bottom:r.bottom,
+            own: owner && selected && (selected.contains(owner) || owner.contains(selected))
+          });
         }
         var walker = doc.createTreeWalker(region, 4), range = doc.createRange(), text;
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
           // The selected name must clear the whole line, including its leading.
-          Array.prototype.forEach.call(range.getClientRects(), protect);
+          Array.prototype.forEach.call(range.getClientRects(), function (r) { protect(r, text.parentElement); });
         }
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           // A picture behind the parts leaves the room free.
-          if (!el.closest(names + ',.lg-frame-background,.lg-bg-panel-img')) protect(el.getBoundingClientRect());
+          if (!el.closest(names + ',.lg-frame-background,.lg-bg-panel-img')) protect(el.getBoundingClientRect(), el);
         });
         if (grip) protect(grip.getBoundingClientRect());
         alignSelection(blocked);
         clipToRoom(layer);
         // Each free rectangle can slide up to the edge of an obstacle or the pane.
         // At each such height, scan the horizontal gaps nearest the part first.
+        // Reserve clearance in displayed pixels even on a scaled phone.
+        function padObstacle(r, pixels) {
+          var gap = (pixels + 0.1) / scale;
+          return {left:r.left-gap, right:r.right+gap, top:r.top-gap, bottom:r.bottom+gap};
+        }
+        blocked = blocked.map(function (r) { return padObstacle(r, 3); });
         function place(tag, anchor, near, picked, optional) {
           tag.style.left = tag.style.top = '0px';
           var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
@@ -640,7 +678,7 @@ export const module = {
             tag.style.left = (x - box.left) + 'px';
             tag.style.top = (y - box.top) + 'px';
             tag.setAttribute('data-name-visible', '');
-            protect(tag.getBoundingClientRect());
+            blocked.push(padObstacle(tag.getBoundingClientRect(), 4));
           }
           if (picked) {
             // Try outside corners in reading order. Only the name may use the free-space scan.
@@ -649,8 +687,8 @@ export const module = {
             var last = Math.max(left, Math.min(right - w, anchor.right - w - pad));
             function corner(x, y) {
               if (y < top || y + h > bottom || blocked.some(function (r) {
-                return Math.min(r.right, x + w) - Math.max(r.left, x) >= 1 &&
-                  Math.min(r.bottom, y + h) - Math.max(r.top, y) >= 1;
+                return Math.min(r.right, x + w) - Math.max(r.left, x) > 0 &&
+                  Math.min(r.bottom, y + h) - Math.max(r.top, y) > 0;
               })) return false;
               show(x, y);
               return true;
@@ -663,7 +701,7 @@ export const module = {
           var preferred = near ? near.left + 2 : anchor.left;
           var rows = [ideal, top, bottom - h];
           blocked.sort(function (a, b) { return a.left - b.left; });
-          blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
+          blocked.forEach(function (r) { rows.push(r.top - h, r.bottom); });
           rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
           for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
@@ -675,9 +713,9 @@ export const module = {
               if (best === null || Math.abs(at - preferred) < Math.abs(best - preferred)) best = at;
             }
             blocked.forEach(function (r) {
-              if (r.bottom + 1 <= row || r.top - 1 >= row + h) return;
-              gap(r.left - 1);
-              start = Math.max(start, r.right + 1);
+              if (r.bottom <= row || r.top >= row + h) return;
+              gap(r.left);
+              start = Math.max(start, r.right);
             });
             gap(right);
             if (best === null) continue;
@@ -695,6 +733,8 @@ export const module = {
             var wrap = region.querySelector('[data-selection-wrap]');
             if (wrap && wrap.studioTarget) anchor = wrap.getBoundingClientRect();
           }
+          if (anchor.bottom <= top - 3 || anchor.top >= bottom + 3 ||
+              anchor.right <= left - 3 || anchor.left >= right + 3) return;
           if (picked && labels.length) {
             // The wrap emits the name first. Reserve its rectangle before
             // trying the optional size badge, which needs a free corner.

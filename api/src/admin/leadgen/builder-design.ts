@@ -955,6 +955,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   background:white;border:0;border-radius:6px;padding:4px 7px;box-shadow:none}
 [data-builder-studio] :is(.studio-topbar .builder-context,.studio-outline .studio-outline-tools,.studio-canvas-controls .builder-menu) .builder-pop
   :is(button,a,[data-outline-group]>summary):not(:disabled,.studio-usage,[data-studio-tools] *, .studio-usage-list *):hover{background:var(--a-tint)}
+[data-builder-studio] .studio-canvas-controls .builder-menu[data-answer-more] .builder-pop button[data-choice-act][aria-pressed=true]{background:var(--a-navy);color:white}
 [data-builder-studio] .builder-menu .builder-pop :is(#lg-section-archive,[data-outline-act=delete],.btn-danger){color:#C0392B}
 [data-builder-studio] .builder-menu .builder-pop :is(#lg-section-archive,[data-outline-act=delete],.btn-danger):enabled:hover{background:var(--a-tint)}
 [data-builder-studio] .builder-pop :is(ol,table){max-width:100%;overflow-wrap:anywhere;font-size:11px}

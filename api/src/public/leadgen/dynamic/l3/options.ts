@@ -1108,7 +1108,7 @@ function iconListMedia(value: unknown, path: string, report: Report): PublicMedi
 
 function iconListItems(value: unknown, report: Report): IconListOptions<PublicMediaItem>["items"] {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length < 1 || value.length > 50) report("items", "Add between 1 and 50 items to the icon list.");
+  if (!Array.isArray(value) || value.length > 50) report("items", "Add up to 50 items to the icon list.");
   // A bad row is left out, the good ones are drawn: never the text stored beside them.
   const items: NonNullable<IconListOptions<PublicMediaItem>["items"]> = [];
   for (const [index, row] of (Array.isArray(value) ? value.slice(0, 50) : []).entries()) {
