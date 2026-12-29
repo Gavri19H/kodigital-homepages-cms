@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Locator, Page } from "playwright";
+import type { FrameLocator, Locator, Page, Response } from "playwright";
 import { API, EDITOR, VISITOR, openKit } from "./t02-nothing-lost";
 import { openPlace } from "./quote-tabs";
 import { editSection, type Stage, type Tab } from "./t39-stage";
 import { check, settle } from "./dyn-t229-pieces";
+import { save as saveScreen } from "./t41-stage";
+import { press as pressSave, type Ed } from "./dyn-t335-late";
+import { revealSetting } from "./dyn-look-style-fields";
 
 const canvas = "#lg-studio-canvas-frame";
 const frameRegions = {
@@ -33,9 +36,13 @@ export async function regionLook(p: Page, name: RegionName) {
 }
 
 export async function localStyle(p: Page, name: RegionName) {
-  await p.frameLocator(canvas).locator(frameRegions[name]).filter({ visible: true }).first().click();
+  const region = p.frameLocator(canvas).locator(frameRegions[name]).filter({ visible: true }).first();
+  await region.waitFor();
+  await region.click();
   const panel = p.locator('[data-frame-panel][data-frame-element="' + name + '"]');
-  await panel.locator('[data-frame-tab="Style"]').click();
+  const style = panel.locator('[data-frame-tab="Style"]');
+  await style.waitFor();
+  await style.click();
   await settle(p);
   const here = panel.locator("[data-frame-here]");
   const fields = here.locator('select,input,button[aria-pressed],[role=radio],[role=switch]').filter({ visible: true });
@@ -65,7 +72,107 @@ export async function localStyle(p: Page, name: RegionName) {
     if (await toggle.count()) { await toggle.click(); return; }
     throw Error("Pick " + name + " Style → " + (await panel.innerText()).replace(/\s+/g, " ") + ", expected an editable local look");
   };
-  return { read, change };
+  return { read, change, here };
+}
+
+export async function saveFrame(p: Tab, answer?: (response: Response) => boolean) {
+  await p.locator("#lg-section-save").waitFor();
+  const [reply] = await Promise.all([answer && p.waitForResponse(answer), saveScreen(p)]);
+  if (reply) check(reply.ok(), "Save frame", reply.status());
+}
+
+/** The stale window may be refused before a write. Read the warning the operator gets. */
+export async function staleSave(p: Tab) {
+  const conflict = /(?=.*(?:chang|edit|updat|sav|overw))(?=.*(?:another tab|another window|someone else|somebody else|elsewhere))/i;
+  const warning = p.getByText(conflict).filter({ visible: true }).first();
+  const asked = p.asked.length;
+  await p.locator("#lg-section-save").waitFor();
+  await pressSave(p as Ed, () => p.sent.filter(r => r.method === "PUT" && /\/dyn\/l12\/flow\b/.test(r.path)).length);
+  await warning.waitFor({ timeout: 8000 }).catch(() => {});
+  await settle(p);
+  return await warning.isVisible() || p.asked.slice(asked).some(s => conflict.test(s));
+}
+
+type BoxKey = "box.fill.colour" | "box.border.width" | "box.border.colour";
+export async function frameBox(p: Page, name: "header" | "progress") {
+  const { here } = await localStyle(p, name);
+  const row = (key: BoxKey) => here.locator('[data-look-key="' + key + '"]').first();
+  const reveal = async (key: BoxKey) => {
+    const field = row(key);
+    await field.waitFor({ state: "attached" });
+    const toggle = field.locator("xpath=ancestor::*[@data-look-tab][1]").locator("[data-look-tab-toggle][aria-expanded=false]");
+    if (await toggle.count()) {
+      await revealSetting(toggle);
+      await toggle.click();
+    }
+    await revealSetting(field);
+    await settle(p);
+    return field;
+  };
+  const input = (key: BoxKey) => row(key).locator(key === "box.border.width" ? "input[type=number]" : 'input[data-insp-hex],input[aria-label="Hex colour"]').filter({ visible: true }).first();
+  const set = async (key: BoxKey, value: string) => {
+    await reveal(key);
+    const field = input(key);
+    await field.waitFor();
+    await field.fill(value);
+    await field.blur();
+    await settle(p);
+  };
+  const reset = async (key: BoxKey) => {
+    const button = (await reveal(key)).locator("[data-look-reset]");
+    await button.waitFor();
+    await button.click();
+    await settle(p);
+  };
+  return { here, reveal, set, reset, input };
+}
+
+export async function progressBorder(at: Page | FrameLocator) {
+  const region = at.locator(frameRegions.progress).filter({ visible: true }).first();
+  await region.waitFor();
+  return region.evaluate((e: any) => {
+    const s = e.ownerDocument.defaultView.getComputedStyle(e);
+    return ["Top","Right","Bottom","Left"].map(side => {
+      const edge = "border" + side;
+      return s[edge + "Width"] === "0px" || s[edge + "Style"] === "none" ? "" :
+        [s[edge + "Width"], s[edge + "Style"], s[edge + "Color"]].join(" ");
+    });
+  });
+}
+
+/** The gap between settings and the line occupied by the screen icon are outside cms-design's table checks. */
+export async function frameSpacing(here: Locator) {
+  return here.locator("[data-look-key]").filter({ visible: true }).evaluateAll((rows: any[]) => {
+    const issues: string[] = [];
+    let icons = 0, neighbours = 0;
+    const visible = (e: any) => e?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0;
+    for (const row of rows) {
+      const button = row.querySelector("[data-look-desktop]");
+      if (!visible(button)) continue;
+      const label = [...row.querySelectorAll(":scope > span:not([data-here-dot],[data-look-input],[data-look-control]),:scope > label,:scope > [data-part-caption]")]
+        .find(e => visible(e) && e.innerText.trim());
+      if (!label) { issues.push(row.dataset.lookKey + " missing label"); continue; }
+      const text = row.ownerDocument.createRange();
+      text.selectNodeContents(label);
+      const a = text.getBoundingClientRect(), b = (button.querySelector("svg") || button).getBoundingClientRect();
+      icons++;
+      if (b.top + b.height/2 < a.top || b.top + b.height/2 > a.bottom)
+        issues.push(row.dataset.lookKey + " label and icon at " + JSON.stringify([a,b]));
+    }
+    for (const row of rows) {
+      let next = row.nextElementSibling;
+      while (next && !visible(next)) next = next.nextElementSibling;
+      if (!rows.includes(next)) continue;
+      const a = row.getBoundingClientRect(), b = next.getBoundingClientRect();
+      const across = Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top);
+      if (!across && Math.min(a.right,b.right) <= Math.max(a.left,b.left)) continue;
+      neighbours++;
+      const gap = across ? Math.max(a.left,b.left)-Math.min(a.right,b.right) : b.top-a.bottom;
+      if (gap > 16) issues.push(row.dataset.lookKey + " to " + next.dataset.lookKey + " gap " + gap + "px");
+    }
+    if (!icons || !neighbours) issues.push("Measured " + icons + " icons and " + neighbours + " neighbouring settings");
+    return issues;
+  });
 }
 
 /** Read the saved JSON independently of the open editor, including screen settings held by the quote. */
@@ -506,7 +613,11 @@ async function servePictures(page: Page) {
   return requests;
 }
 
-const next = (page: Page) => page.locator("[data-lg-continue]:visible", { hasText: /^Continue$/ }).click();
+export async function next(page: Page) {
+  const button = page.locator("[data-lg-continue]:visible", { hasText: /^Continue$/ });
+  await button.waitFor();
+  await button.click();
+}
 
 
 export async function sampleFrame(width: number) {

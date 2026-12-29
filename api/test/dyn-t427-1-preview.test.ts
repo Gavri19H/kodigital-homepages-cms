@@ -104,6 +104,49 @@ for (const [i,width] of [390,1280].entries()) describe("piece " + (2+i), () => {
     } finally {await s.close();}
   },T);
 
+  for (const route of ["8 skip past hidden","8 back after skip"]) {
+    it("T427.1-"+route+" S0:PREVIEW-SKIP "+width,async()=>{
+      const m=await stage(width),{s,p,f}=m;
+      try {
+        await update(s,m.first,line("Welcome"),go,button("b_skip","Skip",{do:"skip"}));
+        const hidden=route==="8 skip past hidden";
+        const onward=hidden?"Third screen words":"Second screen words";
+        if(hidden){
+          const middle=[line("Hidden words"),go].map(part=>({...part,props:{...part.props,dyn:{hidden:true}}}));
+          await update(s,m.next,...middle);
+          const last=await s.section("Last",[line(onward),go]);
+          await s.pages(f.variant,[m.next,last]);
+        }else await update(s,m.next,line(onward),go);
+        s.link("one",f.id,"gift");
+        const visitor=await s.open(width,i?800:844);
+        await visitor.goto("https://one.test/lg/gift");
+        await m.load();await m.preview();
+        const walk=async (page,at,where)=>{
+          const seen=[];
+          const screen=async (action,want)=>{
+            let visible;
+            await expect.poll(async()=>{
+              const {words}=await look(at);
+              visible=["Welcome","Hidden words",onward].filter(w=>words.includes(w));
+              return visible;
+            },{timeout:8000,message:where+" after "+action}).toEqual([want]);
+            seen.push(visible);
+          };
+          await screen("open","Welcome");
+          for(const action of hidden?["Skip"]:["Skip","Back","Skip"]){
+            const button=shown(at.getByRole("button",{name:action,exact:true})).first();
+            await button.waitFor();
+            await press(page,at,action);
+            await screen(action,action==="Back"?"Welcome":onward);
+          }
+          return seen;
+        };
+        const expected=await walk(visitor,visitor,"Visitor");
+        verify(route,await walk(p,pageIn(p,i),"Preview"),expected);
+      } finally {await s.close();}
+    },T);
+  }
+
   for (const placement of ["below_unit","inside_unit"]) {
     let current;
     afterAll(async () => {await (await current)?.s.close();},60000);

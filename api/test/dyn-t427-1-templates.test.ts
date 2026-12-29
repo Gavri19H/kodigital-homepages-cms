@@ -42,7 +42,7 @@ async function during(w: World, fits: (method: string, puts: number) => boolean,
 
 import { js, find, pick, stored } from "./helpers/dyn-t127-page";
 import { judge, type Region } from "./helpers/cms-design";
-import { visit, drawnAs, prove, LAWS } from "./helpers/dyn-t355-2";
+import { visit, drawnAs, prove, LAWS, frameOf, look as previewAt } from "./helpers/dyn-t355-2";
 import { isOpen } from "./helpers/dyn-t125-page";
 async function design(w: World, width: number): Promise<string[]> {
   const { page } = w; await page.mouse.move(2, 2); await js(page, "T127.place()"); const region: Region = { root: "[data-t127=place]", content: "[data-t125=canvas], [data-insp-drawing]" };
@@ -63,8 +63,48 @@ function verify(action,actual,expected){
 const change=async(w,p,id,value)=>{
   const f=await field(w,p,id);await f.fill(value);await f.press("Tab");
 };
+async function clickVisible(at, name){
+  verify(name+" visible",await until(at.page(),()=>at.isVisible(),Boolean,3000),true);
+  verify(name+" enabled",await at.isEnabled(),true);
+  await at.click({timeout:3000});
+}
+async function columnWidth(w,width){
+  let measured;
+  await visit(w,width,async page=>{
+    const column=page.locator("#lg-funnel-root .lg-frame-slot > .lg-content:visible");
+    verify("Visitor content column",await column.count(),1);
+    measured=await column.evaluate(e=>Math.round(e.getBoundingClientRect().width));
+  });
+  return measured;
+}
 for (const [i,width] of [390,1280].entries()) {
   describe("piece "+(4+i),()=>{
+    for(const restore of [true,false])it("T427.2-23 reorder Images "+(restore?"restore ":"retry ")+width,T,()=>inWorld(width,{},async w=>{
+      await send(w,f=>{f.images=["p1","p2","p3"].map(id=>entry("Images",id));});
+      await enter(w);await show(w,"Images");
+      const original="p1:Word p1, p2:Word p2, p3:Word p3",mine="p1:Word p1, p3:Word p3, p2:Word p2",theirs="p2:Word p2, p1:Word p1, p3:Word p3";
+      const move=async(direction,index)=>{
+        await openFolds(w.page);
+        const row=w.page.locator('[data-tplbox-list="images"] > [data-img-item-row]').nth(index);
+        await clickVisible(row.locator("[data-img-item-"+direction+"]"),"Move p2 "+direction);
+      };
+      verify("Open Images",await panel(w,"Images"),original);
+      await move("down",1);
+      verify("Second window draft",await panel(w,"Images"),mine);
+      await send(w,f=>{const [a,b,c]=f.images;f.images=[b,a,c];});
+      verify("First window Save",kept(w,"Images"),theirs);
+      await pressSave(w);
+      expect((await lines(w)).join(" ")).toMatch(CHANGED);
+      verify("Conflict keeps both orders",[kept(w,"Images"),await panel(w,"Images")],[theirs,mine]);
+      if(restore){
+        await move("up",2);
+        verify("Take back just the move",await panel(w,"Images"),original);
+      }
+      await pressSave(w);
+      const wanted=restore?theirs:mine;
+      verify("Second Save",[await lines(w),kept(w,"Images")],[[],wanted]);
+      await enter(w);await show(w,"Images");verify("Reload Images",await panel(w,"Images"),wanted);
+    }));
     for(const [p,same,revert] of [["Free text",false,false],["Free text",true,true],["Images",true,true],["Free text",true,false],["Images",true,false]]){
       const key=same?"T427.2-23 S0:TEMPLATE-SAME-ENTRY-STUCK":"T427.2-20 S0:TEMPLATE-TEXT-FALSE-CONFLICT";
       it(key+" "+p+(revert?" restore":" retry")+" "+width,T,()=>inWorld(width,{},async w=>{
@@ -90,21 +130,29 @@ for (const [i,width] of [390,1280].entries()) {
       verify("Content width 500",[out,JSON.stringify(w.row().theme?.looks??{}).includes("500"),w.row().frame?.section_slot?.max_width_px],[[],true,undefined]);
     }));
     for(const themed of [true,false])it("T427.2-24 order:196 "+(themed?"theme precedence ":"no theme width ")+width,T,()=>inWorld(width,{},async w=>{
-      await send(w,f=>{ f.section_slot={...f.section_slot,max_width_px:640}; });
       const {item}=await w.kit.send("POST","/themes",{
         name:"Navy",
         roles:{brand_primary:"#1B3A5C",accent:"#E85D26",page_bg:"#F5F7FA",card:"#FFFFFF",text:"#1A1F36",success:"#0E7C3A",error:"#D32F2F"},
         typography:{headline_font:"Newsreader",body_font:"Inter",base_px:16},
         controls:{field_height:"medium",button_size:"m",corners:"rounded"},
-        looks:themed?{frame_background:{"size.frame_width":520}}:{},
+        looks:themed?{column:{"size.max_width@desktop":520}}:{},
       },{"X-Look-Version":"1"});
       await w.kit.send("PUT",`/funnels/${w.funnel}/theme`,{theme_json:{theme_id:item.id}});
-      await enter(w);
-      await control(w,SETTINGS.content);await js(w.page,"T127.place()");
-      const box=w.page.locator('[data-t127=place] [data-frame-key="section_slot.max_width_px"]:visible');
-      const words=await box.evaluate(e=>e.closest(".form-group").innerText.replace(/\s+/g," ").trim());
-      const note=/theme.{0,40}(width|overrid|wins|first|priority|instead|520)|width.{0,40}theme/i.test(words);
-      verify("Content width, "+words,note,themed);
+      const phone=width===390?await columnWidth(w,width):null;
+      for(const content of themed?[700,400]:[700]){
+        await send(w,f=>{f.section_slot={...f.section_slot,max_width_px:content};});
+        await enter(w);
+        const setting=await control(w,SETTINGS.content);
+        verify("Template Content width",reads(setting),String(content));
+        const field=w.page.locator('[data-t127=place] [data-frame-key="section_slot.max_width_px"]:visible');
+        verify("Content width field",await field.count(),1);
+        const words=await field.evaluate(e=>e.closest(".form-group").innerText.replace(/\s+/g," ").trim());
+        const note=/theme.{0,40}(width|overrid|wins|first|priority|instead|520)|width.{0,40}theme/i.test(words);
+        // The note concerns desktop width, including when the operator is on a phone.
+        const desktop=await columnWidth(w,1280),wins=themed&&content>520;
+        expect.soft({desktop,note},words).toEqual({desktop:wins?520:content,note:wins});
+        if(phone!==null)expect.soft(await columnWidth(w,width),"Phone column").toBe(phone);
+      }
     }));
     for(const live of [true,false])it("T427.2-17 P07:R8-028 "+(live?"live Add Card, cancel and agree ":"non-live Add Card without confirmation ")+width,T,async()=>{
       const stage=await newStage();
@@ -155,9 +203,82 @@ for (const [i,width] of [390,1280].entries()) {
 }
 
 // T81's indexed boxes, with the current Layout panels and visitor from T355.
-import { stage as items, open, put, control as box } from "./helpers/dyn-t355-1";
+import { stage as items, open, put, control as box, SETTINGS as elements, choose as chooseColour, look as colourView, OWN, OWN_RGB } from "./helpers/dyn-t355-1";
 import { startWorld } from "./helpers/dyn-t127-page";
 import { afterAll } from "vitest";
+async function save200(w){
+  const from=w.answers.length,start=w.writes.length;
+  await pressSave(w);
+  const paths=new Set(w.writes.slice(start).map(r=>r.path.split("?")[0]));
+  expect(paths.size,"Save sent a write").toBeGreaterThan(0);
+  for(const path of paths){
+    const replies=w.answers.slice(from).filter(r=>r.path===path);
+    expect(replies.length,"Save response for "+path).toBeGreaterThan(0);
+    for(const reply of replies)expect(reply.status,path+" "+reply.text).toBe(200);
+  }
+}
+async function firstBack(page){
+  return page.evaluate(()=>{
+    const visible=e=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0;
+    const rect=s=>[...document.querySelectorAll(s)].find(visible)?.getBoundingClientRect();
+    const bar=rect(".lg-frame-progress .lg-progress-track"),back=rect("[data-lg-back]");
+    if(!document.body.innerText.includes("Welcome")||!bar)throw Error("Expected Welcome with a visible progress bar");
+    if(!back)return "hidden";
+    if(back.bottom<=bar.top)return "above";
+    if(back.top>=bar.bottom)return "below";
+    if(back.right<=bar.left)return "left";
+    if(back.left>=bar.right)return "right";
+    return "overlapping";
+  });
+}
+for(const [i,width] of [390,1280].entries()) describe("piece "+(19+i),()=>{
+  for(const source of ["custom hex","funnel swatch","stored before opening"])it("T427.2-9 own colour "+source+" "+width,T,async()=>{
+    const w=await startWorld(width);
+    try{
+      const colour=elements[0],swatch=source==="funnel swatch",seeded=source==="stored before opening";
+      const hex=swatch?"#005cab":OWN,rgb=swatch?"rgb(0, 92, 171)":OWN_RGB;
+      if(swatch)await w.kit.send("PUT",`/funnels/${w.funnel}/theme`,{theme_json:{...w.row().theme,dyn:{swatches:{colours:[hex]}}}});
+      if(seeded)await w.kit.send("PUT",`/funnels/${w.funnel}/frame`,{frame_config_json:{
+        ...w.row().frame,background:{style:"flat",role:"phone_own_"+hex.slice(1)}
+      }});
+      const check=async action=>{
+        const {panel,canvas,visitor}=await colourView(w,colour);
+        verify(action,[panel.toLowerCase(),canvas.bg,visitor.bg],[hex,rgb,rgb]);
+      };
+      await enter(w);await open(w,"Background");
+      if(seeded){
+        await check("Stored before opening");
+        await open(w,"Back button");
+        await put(w,await box(w.page,/^Label$/,/text/),"Earlier");
+      }else if(swatch){
+        const more=w.page.locator('[data-t127=place] summary[aria-label="Off theme · Colour"]');
+        await clickVisible(more,"Off theme · Colour");
+        const saved=w.page.locator("[data-t127=place] [data-insp-saved-colours]");
+        await clickVisible(saved.getByRole("button",{name:"Use "+hex,exact:true}),"Funnel swatch "+hex);
+      }else await chooseColour(w,colour,hex);
+      await save200(w);await enter(w);await open(w,"Background");
+      await check("Reload "+source);
+      if(seeded){
+        await open(w,"Back button");
+        verify("Other setting saved",reads(await box(w.page,/^Label$/,/text/)),"Earlier");
+      }
+    }finally{await w.close();}
+  });
+  for(const where of ["Beside the progress","Below the card"])it("T427.2-21 back on the first screen "+where+" "+width,T,()=>inWorld(width,{thick:true},async w=>{
+    await open(w,"Back button");
+    await use(w,await box(w.page,/^Where$/,/list|choice/),where);
+    const first=()=>box(w.page,/^First screen too$/,/switch/);
+    const toggle=await first();
+    if(!toggle.on)await press(w,toggle);
+    verify("Back settings",[reads(await box(w.page,/^Where$/,/list|choice/)),reads(await first())],[where,"on"]);
+    await save200(w);
+    await previewAt(w,width);
+    const canvas=await firstBack(await frameOf(w));
+    let visitor;
+    await visit(w,width,async page=>{visitor=await firstBack(page);});
+    verify("Back relative to progress on Welcome, "+where,canvas,visitor);
+  }));
+});
 async function choose(w,attr,value){
   await js(w.page,"T127.place()");
   const field=w.page.locator('[data-t127=place] ['+attr+']').first();
