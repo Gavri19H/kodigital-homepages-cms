@@ -83,7 +83,8 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
         if (!span || typeof span.var !== "string") return token;
         var value = preview.sample!(span, position, count, answers);
         if (!value || !/^-?[0-9]+(?:\.[0-9]+)?$/.test(value)) return token;
-        var chip = '[data-question-id] :is([data-l1-chip="' + key + '"],[data-l1-sample-chip="' + key + '"])';
+        // Two ids: the funnel's own page style, drawn on the canvas too, sizes a timer bar's chips with one id and !important.
+        var chip = ':is([data-question-id],#lg-studio-canvas-render#lg-funnel-root) :is([data-l1-chip="' + key + '"],[data-l1-sample-chip="' + key + '"])';
         style(host!, "font-size:0!important;background:none!important;border:0!important;padding:0!important", chip);
         style(host!, 'content:"' + value + '";font-size:' + (row ? "1rem" : "28px"), chip + "::after");
         return value;
