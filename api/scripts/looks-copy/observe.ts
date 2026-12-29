@@ -187,6 +187,11 @@ function roleOf(r: InvRow, rows: InvRow[]): Role {
       else continue;
       break;
     }
+  } else if (part === 'part-choice' && (el === 'answer other text' || el === 'answer other box') &&
+      (r.tag === 'button' || r.role === 'button') && decorated(r) &&
+      (r.da?.match(CT) ?? r.anc?.match(CT))?.[1] === 'ButtonAnswerGroup') {
+    // Some captures keep the component marker but omit the answer button's class.
+    el = r.t ? 'answer card+text' : 'answer card';
   } else if (part === 'part-multi-select' && el === 'answer icon/picture' && !media(r) && r.t) {
     // MultiChoiceCardGroup has no answer_picture selector, even for a glyph in lg-card-icon.
     el = 'answer other picture';

@@ -179,16 +179,22 @@ export function copyLookPanel(root: any, o: {
     var local = add(lists, "details", {});
     add(local, "summary", {}, "Card changes (" + (proposal.parts.length + settings().length) + ")");
     var exceptions = add(local, "ul", { "data-copy-exceptions": "" });
+    var cards: string[] = [];
+    function cardLabel(card: string): string {
+      if (!/^lgs_/.test(card)) return "Card " + show(card);
+      if (cards.indexOf(card) === -1) cards.push(card);
+      return "Card " + (cards.indexOf(card) + 1);
+    }
     proposal.parts.forEach(function (x: any) {
       row(exceptions, "data-copy-exception", x.role, x.key, [
-        "Card " + show(x.card), kinds[x.role].label + " " + (x.partIndex + 1), keyLabel(x.role, x.key) as string, show(x.value),
+        cardLabel(x.card), kinds[x.role].label + " " + (x.partIndex + 1), keyLabel(x.role, x.key) as string, show(x.value),
       ]);
       pending.push({ scope: "part", targetId: x.section, funnelId, part: { partType: x.partType, partIndex: x.partIndex },
         role: x.role, changes: { [x.key]: x.value } });
     });
     settings().forEach(function (x) {
       row(exceptions, "data-copy-exception", x.partType, "settings", [
-        "Card " + x.card, (x.button_look ? "Button " : "Answers ") + (x.partIndex + 1),
+        cardLabel(x.card), (x.button_look ? "Button " : "Answers ") + (x.partIndex + 1),
         x.button_look ? "Pinned button" : "Move after " + x.after_answer.delay_ms + " ms",
       ]);
     });
