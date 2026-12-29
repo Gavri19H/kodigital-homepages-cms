@@ -1,0 +1,192 @@
+{
+"dyn-t115-side-panel.test.ts": [
+"1280px > T115.2 row 1 typography and geometry in all folds group 1",
+"1280px > T115.2 row 1 typography and geometry in all folds group 2",
+"1280px > T115.2 row 1 typography and geometry in all folds group 3",
+"1280px > T115.2 row 1 typography and geometry in all folds group 4",
+"1280px > T115.2 row 1 typography and geometry in all folds group 5",
+"1280px > T115.2 row 1 typography and geometry in all folds group 6",
+"1280px > T115.2 row 1 typography and geometry in all folds group 8",
+"390px > T115.3 row 9 late section Save keeps the edit in Answers table",
+"1280px > T115.3 row 9 late section Save keeps the edit in Answers table"
+],
+"dyn-t83-width-shares.test.ts": [
+"T83.1 390 Google Play",
+"T83.1 1280 Skip this question",
+"T83.1 1280 App Store",
+"T83.1 390 Copy > 2. Save Fits the text and reopen Width",
+"T83.1 390 Copy > 3. Save Full width and reopen Width",
+"T83.1 390 Copy > 4. Restore from Fits the text",
+"T83.1 390 Copy > 4. Restore from Full width"
+],
+"dyn-t140-event-plan.test.ts": [
+"1280px > T140 repair row 7 — 40-letter column title and unchanged height",
+"1280px > data-grid > Design Look data-grid 1280",
+"390px > T140 repair row 7 — 40-letter column title and unchanged height",
+"390px > data-grid > Design Look data-grid 390"
+],
+"dyn-r8-044-new-popup-menus.test.ts": [
+"a new pop-up and Undo, Save and leaving, at 1280 > leaving without saving leaves nothing behind",
+"a new pop-up and Undo, Save and leaving, at 390 > leaving without saving leaves nothing behind"
+],
+"dyn-t80-canvas-covers-prices.test.ts": [
+"T80.2 Prize 1280 > 1 reload and read Stripes",
+"T80.2 Prize 1280 > 4 scratch Stripes locally"
+],
+"dyn-look-p05-own-beats-look.test.ts": [
+"a part's own old setting wins over the funnel's look > what a part's own value changes on the page stays when the funnel gives every element another value: quarter 3 of the screens"
+],
+"dyn-t51-save-checks-prices.test.ts": [
+"T51.1.4–6 edit during a five second save, then confirm again at 390"
+],
+"dyn-r7-livefix-14.test.ts": [
+"sizes the outer card independently of the exact photo"
+],
+"dyn-look-p05-named-and-exact.test.ts": [
+"a named choice and an exact number that are one value > part-headline/style/size > opened with the last name's number"
+],
+"dyn-t118-lake.test.ts": [
+"1280px > T118.1 row 4 — Design Canvas canvas-phone 1280 reopens the whole Card after Top padding 3 then 16",
+"390px > T118.1 row 4 — Design Canvas canvas-phone 390 reopens the whole Card after Top padding 3 then 16",
+"390px > T118.1 row 4 - Design Canvas canvas-phone 390 reopens the whole Question group after Save",
+"1280px > T118.1 row 4 — Design Canvas canvas-phone 1280 reopens the whole Card after Top padding 3 then 16",
+"390px > T118.1 row 4 — Design Canvas canvas-phone 390 reopens the whole Card after Top padding 3 then 16",
+"390px > T118.1 row 4 - Design Canvas canvas-phone 390 reopens the whole Question group after Save",
+"390px > T118.1 row 4 — Design Canvas canvas-phone 390 reopens the whole Question group after Save"
+],
+"dyn-look-check7-actions.test.ts": [
+"answer_card page 390 place.variant",
+"answer_card page 1280 place.variant",
+"answer_card canvas 390 place.variant",
+"answer_card canvas 1280 place.variant",
+"answer_card preview 390 place.variant",
+"answer_card preview 390 state.picked.marker",
+"answer_card preview 1280 place.variant"
+],
+"dyn-t318-1-words.test.ts": [
+"piece 1 390px > T318.2 line 1 part-trust: Small, Medium, Large logos, grey and in colour",
+"piece 1 1280px > T318.2 line 1 part-trust: Small, Medium, Large logos, grey and in colour",
+"piece 2 390px > T318.1 line 2 part-text: box, counting, typing",
+"piece 2 390px > T318.1 line 2 part-legal: the links",
+"piece 2 1280px > T318.1 line 2 part-legal: the links",
+"piece 3 390px > T318 Text: Save is off without a change, another change leaves the rest as stored, the focus stays on the row"
+],
+"dyn-t308-3-parts.test.ts": [
+"T308 part table 3 > T308.1 rows 1–4, T308.2 rows 1–4 part-tick-box P03:B555 P03:B554",
+"T308 part table 3 > T308.1 rows 1–4, T308.2 rows 1–4 part-email P03:B197 P03:B196",
+"T308 part table 3 > T308.1 rows 1–4, T308.2 rows 1–4 part-get-app P03:B224 P03:B223",
+"part-plan-cards, part-cycle, part-line-chart, row 4 after the last reload"
+],
+"dyn-look-b5-typed-title.test.ts": [
+"typing in the editor, at 390 > Different here on a part that is not saved yet shows its own values and takes one before Save; a saved part keeps its own",
+"typing in the editor, at 1280 > Different here on a part that is not saved yet shows its own values and takes one before Save; a saved part keeps its own"
+],
+"dyn-t239-2-names.test.ts": [
+"1280px > T239.2 row 3 Button, Address and Leave the row survive Save and reload"
+],
+"dyn-t308-1-parts.test.ts": [
+"T308 part table 1 > T308.1 rows 1–4, T308.2 rows 1–4 part-bars-chart P03:B052 P03:B051"
+],
+"dyn-t309-2-beside-space.test.ts": [
+"Toast between parts without any of the four values as before"
+],
+"dyn-t53-1-section-saves-the-shared-theme.test.ts": [
+"T53.1 the section editor saves the shared theme > row T53.1-2 another press between: B picks Outline, A saves Solid, B uses a look for every button, B saves"
+],
+"dyn-t308-2-parts.test.ts": [
+"T308 part table 2 > T308.1 rows 1–4, T308.2 rows 1–4 part-create-account P03:B127 P03:B126"
+],
+"dyn-t181-1-remove.test.ts": [
+"1280px > T181.1 row 3: typed and not saved, Green one removed 1280",
+"1280px > T181.1 row 3 also: typed for Green one alone, deleted on the canvas 1280",
+"1280px > T181.1 row 4: Undo, then Blue one's label typed 1280",
+"1280px > T181.1 beyond: two with one saved value (seeded), the first removed under More 1280",
+"1280px > T181.1 beyond: two with one saved value (seeded), the second deleted on the canvas 1280",
+"1280px > T181.1 beyond: saved values 1 and constructor, both removed 1280",
+"1280px > T181.1 beyond: nothing set but by the removed one, nothing goes anywhere 1280"
+],
+"dyn-t235-1-parts.test.ts": [
+"loop 5 > T235.1 loop part-phone",
+"loop 5 > T235.1 loop card-text",
+"loop 5 > T235.1 loop part-name",
+"loop 5 > T235.1 loop part-trust",
+"loop 5 > T235.1 loop part-line-chart",
+"loop 5 > T235.1 loop part-plan-cards"
+],
+"dyn-t41-4-what-moves.test.ts": [
+"T41.4 > the Title at 1280 > row 4, editor",
+"T41.4 > the Title at 1280 > row 5",
+"T41.4 > the Title at 390 > row 5"
+],
+"dyn-t333-1-icon-colour.test.ts": [
+"T333.1 amount > T333.1 amount lines 1 to 3",
+"T333.1 amount > T333.1 amount line 4"
+],
+"dyn-t42-versions.test.ts": [
+"T42.2.6 fixed sessions at 390 preserve single A and both running arms",
+"T42.2.6 fixed sessions at 1280 preserve single A and both running arms"
+],
+"dyn-t343-3-new-section.test.ts": [
+"T343.3 New section > After 4, Save lost and twice, 1280px"
+],
+"dyn-l9-flow.test.ts": [
+"Checkout owns forward navigation on its page > keeps focus and a pending tap on the same plan when Stripe supplies its crossed price"
+],
+"dyn-t181-2-design.test.ts": [
+"390px > Design > Design Phone and computer canvas-phone 390"
+],
+"dyn-t139-screens.test.ts": [
+"1280px > T139.1 row 10 unanswered board read after + Page on East"
+],
+"dyn-t273-refused.test.ts": [
+"1280px > T273.1 row 2 two lists without a coupon: both boxes, then Extra's alone, then one offer [S0:NEW-OFFER-SERVER-REFUSAL-FOLD]"
+],
+"dyn-t331-3-pressed.test.ts": [
+"1280px > T331.1 row pair pressed TE and saved, Email leaves",
+"1280px > T331.1 row three pressed TTE and saved, Email leaves",
+"390px > T331.1 row phones pressed TTE and saved, Email leaves",
+"1280px > T331.1 row first pressed ETT and saved, Email leaves",
+"1280px > T331.1 row middle pressed TET and saved, Email leaves",
+"1280px > T331.1 row rest pressed TED and saved, Email leaves",
+"1280px > T331.1 row LOST pressed TE and saved, Email leaves"
+],
+"dyn-t335-4-one-save.test.ts": [
+"390px > T335.4 line 1 quick button 390",
+"390px > T335.4 leave alone refused button 390",
+"390px > T335.4 leave alone no connection button 390",
+"1280px > T335.4 leave alone no connection button 1280",
+"1280px > T335.4 line 1 quick button 1280",
+"1280px > T335.4 leave alone refused button 1280"
+],
+"dyn-t16-save-stores-the-press.test.ts": [
+"T16 one press on Save stores what stood there at the press > row 3 like row 1: Stays for 5, '1' of '10' typed over it",
+"T16 one press on Save stores what stood there at the press > row 3 like row 1, a half number the server accepts: Stays for 5, '2' of '2.5' typed over it",
+"T16 one press on Save stores what stood there at the press > row 3 like row 2: Stays for not changed before Save, '1' of '10' typed",
+"T16 one press on Save stores what stood there at the press > row 7: all three changed, nothing typed meanwhile: one press stores all"
+],
+"dyn-look-p05-one-value.test.ts": [
+"U26: one value, one control > part-multi-select/style/exact-card-height and the chips it replaces",
+"U26: one value, one control > part-multi-select/style/minimum-answer-height and the chips it replaces"
+],
+"dyn-t145-1-copy.test.ts": [
+"390px > data-grid > Design Look data-grid 390",
+"1280px > data-grid > Design Look data-grid 1280"
+],
+"dyn-t125-3-apply.test.ts": [
+"1280px in between > T125.1 Apply stored while something typed is unsaved, then Stay: the window is gone and Save works"
+],
+"dyn-t362-1-cards.test.ts": [
+"T362.1-after1 yes-no Exact card height"
+],
+"dyn-look-p05-asold-planted.test.ts": [
+"W01c: the editor leg > a row whose control still writes the old field → flagged; one that writes its look → passes"
+],
+"dyn-t148-price.test.ts": [
+"1280px > T148.1 row 1 Design offer-plans, offer-plan-more and offer-payment 1280"
+],
+"dyn-canvas-opening.test.ts": [],
+"dyn-section-save-feedback.test.ts": [],
+"dyn-section-save.test.ts": [],
+"dyn-finish-size.test.ts": [],
+"dyn-page-ready-proof.test.ts": []
+}

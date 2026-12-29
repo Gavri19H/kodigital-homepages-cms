@@ -88,6 +88,48 @@ jobs:
           include-hidden-files: true
           retention-days: 3
 
+  repeat:
+    name: repeat ${{ matrix.part }}/6
+    runs-on: ubuntu-24.04
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify baseline commit
+        run: |
+          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
+            git fetch --quiet origin "$LOOKS_BASE"
+            git cat-file -e "${LOOKS_BASE}^{commit}"
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: bash scripts/ci/install-browser.sh
+
+      - name: Repeat the unstable cases
+        run: node scripts/ci/repeat.mjs ${{ matrix.part }} 6
+
   merge:
     name: tests merged total
     # A skipped dependency must not silently skip the deploy gate.

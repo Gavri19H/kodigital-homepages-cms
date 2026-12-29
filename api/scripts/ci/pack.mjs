@@ -5,8 +5,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const seconds = read("./test-seconds.json"), alone = read("./test-alone.json"), { split } = read("./test-pieces.json");
 const never = ["test/dyn-look-p05-refile.test.ts", "test/dyn-look-p05-asold.test.ts"];
-const all = readdirSync("test", { recursive: true }).map(f => `test/${f}`).filter(f => f.endsWith(".test.ts") && !never.includes(f)).sort();
-const missing = [...alone, ...Object.keys(split)].filter(f => !all.includes(f));
+const every = readdirSync("test", { recursive: true }).map(f => `test/${f}`).filter(f => f.endsWith(".test.ts") && !never.includes(f)).sort();
+const only = new Set(read("./only.json")), all = every.filter(f => only.has(f));
+const missing = [...alone, ...Object.keys(split)].filter(f => !every.includes(f));
 if (missing.length) throw new Error(`alone list or test-pieces.json names files that are gone: ${missing}`);
 const [part, count] = process.argv.slice(2), ALONE = 3;
 /** [what to run, its file, its seconds] for a whole file or for each of its pieces. */
