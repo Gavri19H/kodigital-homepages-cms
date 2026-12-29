@@ -131,6 +131,33 @@ for (const [i,width] of widths.entries()) {
       equal("one mark", await chips(p, "Text").count(), 1);
       equal("no second description", await scope(p, "Text").locator('[aria-label="Inserted variables"]:visible').count(), 0);
     });
+    row(19, "Text → Device type → type after mark", "Text", false, async p => {
+      await add(p, "Text", "Device type");
+      const text = field(p, "Text");
+      await text.press("End");
+      await text.press("a");
+      await text.press("b");
+      await settle(p);
+      await surfaces(p, "Text", "Device type", "after typing");
+    });
+    for (const box of ["Title", "Subtitle"] as const) {
+      row(21, box + " → long text → Layers", box, false, async p => {
+        await field(p, box).fill("Your permanent residential mailing address including street, city, state and ZIP code ".repeat(2));
+        await add(p, box, "Device type");
+        await layer(p, box).click();
+        await settle(p);
+        const cover = p.locator("[data-l1-box-chips]:visible");
+        equal(box + " Layers name", await cover.locator("span").allTextContents(), ["Device type"]);
+        equal(box + " Layers inset and lines", await cover.evaluate((el: any) => {
+          const css = el.ownerDocument.defaultView.getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          const range = el.ownerDocument.createRange();
+          range.selectNodeContents(el);
+          return [css.paddingLeft, css.paddingTop, Array.from(range.getClientRects()).every((r: any) =>
+            r.left >= rect.left && r.right <= rect.right && r.top >= rect.top && r.bottom <= rect.bottom)];
+        }), ["8px", "6px", true]);
+      });
+    }
     row(21, "Title → Today → Layers → Headline", "Title", false, async p => {
       await add(p, "Title", "Today");
       await layer(p, "Title").click();

@@ -1,3 +1,4 @@
+import { VALUE_BOX_GRID } from "../../../dynamic/value-box";
 import { contentField, exactSize, localColour, localWeight, pixels } from "./fields";
 import { std } from "../../engine";
 import type { Binding, ControlId, InspectorWidgetDef } from "../../types";
@@ -420,7 +421,9 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
       cover.setAttribute('data-l1-box-chips', '');
       cover.setAttribute('aria-hidden', 'true');
       cover.className = field.className;
-      cover.style.cssText = 'position:absolute;pointer-events:none;overflow:hidden;white-space:pre-wrap;background:var(--c-surface, #fff)';
+      if (field.parentNode.insertBefore) {
+${VALUE_BOX_GRID}
+      }
       field.insertAdjacentElement('afterend', cover);
       field.p06Cover = cover;
       ['input', 'change', 'focus', 'blur', 'scroll'].forEach(function (name) { field.addEventListener(name, paint); });
@@ -431,11 +434,8 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
       cover.hidden = !shown;
       field.style.color = shown ? 'transparent' : '';
       field.style.caretColor = shown ? 'var(--c-text, #111)' : '';
+      field.style.height = shown ? '100%' : '';
       if (!shown) return;
-      var parent = field.parentNode;
-      if (parent && typeof getComputedStyle === 'function' && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-      cover.style.left = field.offsetLeft + 'px'; cover.style.top = field.offsetTop + 'px';
-      cover.style.width = field.offsetWidth + 'px'; cover.style.height = field.offsetHeight + 'px';
       cover.textContent = '';
       var spans = spansNow() || {};
       var chips = [];
@@ -453,7 +453,7 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
       if (typeof fetch === 'function' && typeof URLSearchParams !== 'undefined') catalogue(ctx).then(function (items) {
         chips.forEach(function (chip) {
           var item = chip.span && items.get(chip.span.var);
-          if (item && chip.el.parentNode === cover) chip.el.textContent = item.label;
+          if (item && chip.el.parentNode === cover) chip.el.textContent = nameOf(item);
         });
       });
     }

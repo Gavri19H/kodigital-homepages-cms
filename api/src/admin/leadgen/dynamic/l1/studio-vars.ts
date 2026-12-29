@@ -1,3 +1,4 @@
+import { VALUE_BOX_GRID } from "../value-box";
 import { VALUE_NAME_SCRIPT } from "../value-names";
 import { FORMAT_DEFS, UNIT_LABEL_FORMAT } from "../../../../public/leadgen/dynamic/l1/formats";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
@@ -475,14 +476,7 @@ ${key === "vars_section" ? SECTION_VALUES : ""}  // X7 (C-30): the new editor na
       (field.tagName === 'TEXTAREA' ? 'pre-wrap' : 'nowrap') + ';background:var(--c-surface, #fff)';
     // Let the longer of the raw text and the named values size the same box.
     if (field.parentNode.insertBefore && (section || field.closest('[data-insp-entry="part-text"]'))) {
-      var box = document.createElement('label');
-      box.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr);min-width:0;width:100%';
-      field.parentNode.insertBefore(box, field);
-      box.appendChild(field);
-      field.style.gridArea = '1 / 1';
-      field.style.minWidth = '0';
-      cover.style.cssText = 'grid-area:1 / 1;pointer-events:none;box-sizing:border-box;min-width:0;height:auto;white-space:pre-wrap;overflow-wrap:anywhere';
-      cover.l1Box = box;
+${VALUE_BOX_GRID}
     }
     field.insertAdjacentElement('afterend', cover);
     field.l1Cover = cover;

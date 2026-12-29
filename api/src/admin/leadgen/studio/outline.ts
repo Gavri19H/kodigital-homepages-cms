@@ -433,6 +433,12 @@ export const module: StudioModule = {
       label.setAttribute('title', box.textContent || label.textContent);
     }
     function spansOf(node) {
+      if (node === typed && node.type === 'TextBlock') {
+        var field = document.querySelector('[data-insp-entry="part-text"] [data-dyn-spans]');
+        if (field && field.value === node.props.text) {
+          try { return JSON.parse(field.getAttribute('data-dyn-spans')) || {}; } catch (_) {}
+        }
+      }
       var section = node.bind && studio.state();
       var vars = section ? section.dyn && section.dyn.vars_section : dynOf(node).vars;
       return vars && vars.spans && typeof vars.spans === 'object' ? vars.spans : {};

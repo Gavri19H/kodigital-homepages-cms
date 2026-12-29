@@ -28,7 +28,20 @@ function suite(piece: number, offers: boolean, rows: (kit: () => Stage, placemen
 }
 
 for (const [i, width] of widths.entries()) suite(i + 1, true, (kit, placement) => {
-  for (const order of ["link first", "rename first", "rename twice"]) {
+  it(title(1, width, "Address → Street 2 with After open"), async () => {
+    const q = await fresh(kit(), address.part);
+    const p = await openEditor(kit(), q, width);
+    try {
+      await pick(p, address);
+      await expand(p);
+      await p.locator("[data-address-add]:visible").click();
+      await p.locator("[data-address-add-kind=street2]:visible").click();
+      await settle(p);
+      equal("Street 2 destination", await p.locator("[data-quickmap-part=address_street2]:visible").count(), 1);
+    } finally { await p.context().close(); }
+  }, 60_000);
+
+  for (const order of ["link first", "rename first", "rename twice", "swap", "shift", "swap backwards"]) {
     const step = "Name fields " + order + " → one Save → reload → Continue";
     it(title(4, width, step), () => run(step, async () => {
       const q = await fresh(kit(), names.part);
@@ -38,11 +51,15 @@ for (const [i, width] of widths.entries()) suite(i + 1, true, (kit, placement) =
         await expand(p);
         if (order !== "rename first") await link(p, names);
         if (order === "rename twice") await renameBox(p, 0, "forename");
-        await renameBox(p, 0, "given");
+        const keys = order.startsWith("swap") ? ["last", "first"] : order === "shift" ? ["given", "first"] : names.changed;
+        if (order === "swap backwards") {
+          await renameBox(p, 1, "first");
+          await renameBox(p, 0, "last");
+        } else await rename(p, names, keys);
         if (order === "rename first") await link(p, names);
-        await checkLinks(p, names, names.changed);
+        await checkLinks(p, names, keys);
         await save(p, names);
-        await checkLinks(p, names, names.changed);
+        await checkLinks(p, names, keys);
       } finally { await p.context().close(); }
       await connect(kit(), q, placement());
       await visit(kit(), q, width, names, true);
