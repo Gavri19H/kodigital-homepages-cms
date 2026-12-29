@@ -456,7 +456,6 @@ ${savedDestinationScript}
                 if (yes) wait(pair[1]);
                 else if (waiting) wait(waiting);
               });
-              }
             }
             wait(pair[1]);
           });

@@ -1,4 +1,5 @@
 // T211.1. Each case opens its own screen. All rules for one opening run together.
+import { exactWait } from "./helpers/page-ready";
 import { firstStep } from "./helpers/t127-progress-step";
 import { openPlace } from "./helpers/quote-tabs";
 import { describe } from "vitest";
@@ -156,11 +157,11 @@ async function unanswered(p: Page, c: Checks, gate: Gate, pressButton: () => Pro
   const started = Date.now();
   await seen(p, x => x.found && gate.asked() > 0, "the unanswered list request");
   c.is("first list request", gate.asked(), 1);
-  await p.waitForTimeout(Math.max(0, started + 10_000 - Date.now()));
+  await exactWait(p, Math.max(0, started + 10_000 - Date.now()));
   let state = await read(p);
   c.all(lineLook(state, WAIT));
   while (!state.others.some(o => o.t === FAILED) && Date.now() < started + 20_000) {
-    await p.waitForTimeout(Math.min(100, Math.max(0, started + 20_000 - Date.now())));
+    await exactWait(p, Math.min(100, Math.max(0, started + 20_000 - Date.now())));
     state = await read(p);
   }
   const elapsed = Date.now() - started;
@@ -235,7 +236,7 @@ for (const width of WIDTHS) describe(width + "px", () => {
         const start = Date.now();
         c.all(lineLook(first, WAIT));
         await design(p, c, "data-values-wait");
-        await p.waitForTimeout(Math.max(0, 3000 - (Date.now() - start)));
+        await exactWait(p, Math.max(0, 3000 - (Date.now() - start)));
         c.all(lineLook(await read(p), WAIT));
         await g.free();
       } else {

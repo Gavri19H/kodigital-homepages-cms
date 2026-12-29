@@ -1,4 +1,5 @@
 // T327.1-5 to -8 and the Save rows of a lead offer's What it sends: an old or late Save never overwrites what was stored after it.
+import { exactWait } from "./helpers/page-ready";
 import { afterEach, describe, it, vi } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { inWorld } from "./helpers/dyn-t253";
@@ -142,7 +143,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     let count = kept(d.w).count; const button = d.p.locator(`button:text-is("${V}")`).filter({ visible: true }).first();
     await typeAt(d, V, "Twice"); await button.dblclick(); await d.p.waitForTimeout(3500);
     b.that("pressed twice", "stored once, no LINE", { ...kept(d.w), line: await lines(d, LINE) }, kept(d.w).count === count + 1 && kept(d.w).zip === "Twice" && !await lines(d, LINE));
-    count = kept(d.w).count; await typeAt(d, V, "Slow"); d.fate.hold = 1500; await button.click(); await d.p.waitForTimeout(400);
+    count = kept(d.w).count; await typeAt(d, V, "Slow"); d.fate.hold = 1500; await button.click(); await exactWait(d.p, 400);
     await button.click({ timeout: 800, force: true }).catch(() => {}); await d.p.waitForTimeout(5000); d.fate.hold = 0;
     b.that("pressed while one runs", "stored once, no LINE", { ...kept(d.w), line: await lines(d, LINE) }, kept(d.w).count === count + 1 && kept(d.w).zip === "Slow" && !await lines(d, LINE));
   });

@@ -1,5 +1,6 @@
 // Batch T12: a buyer who paid at the bank (the bank's check of a card, or PayPal) and comes back gets the purchase.
 // Judged only by what the buyer sees and by what the stand-in card company was asked for; see helpers/t12-bank.ts.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { hasBrowser } from "./helpers/t07-checkout";
 import { closeBank, LATER, openShop, PAID, THANKS, type Setup, type Shop, type Way, type Who } from "./helpers/t12-bank";
@@ -171,7 +172,7 @@ describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the ba
         const at = (await button(RETRY).boundingBox())!;
         const x = at.x + at.width / 2, y = at.y + at.height / 2;
         await shop!.page.mouse.click(x, y);
-        await shop!.page.waitForTimeout(150);
+        await exactWait(shop!.page, 150);
         await shop!.page.mouse.click(x, y);
         await payOn(15_000);
       }

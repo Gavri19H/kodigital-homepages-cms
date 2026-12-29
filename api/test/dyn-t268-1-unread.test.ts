@@ -1,5 +1,6 @@
 // T268.1: an auction's Offer rules, a list that can't be read says so in red and the rules seen before stay (S0:RULES-LIST-500-EMPTY).
 // Written from the page of the order alone, before any product code was read. The design (390 and 1280) stands in the second half.
+import { exactWait } from "./helpers/page-ready";
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { LONG, answers, check, here, inRow, lineCount, look, nameBox, picture, planted, row, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
@@ -29,7 +30,7 @@ function book(place: string, width: number, h: Here, l: Lists) {
 async function given(h: Here, l: Lists, way: Way, from: number) {
   await until(h.p, () => l.given.slice(from), g => g.length > 0 && g.every(x => x.way === "never" || x.status), 6000); const got = l.given.slice(from);
   check(got.length && got.every(g => g.way === way && g.status === STATUS[way]), `SET-UP: the list's GET was asked and got the answer "${way}"`, [got, h.log.slice(-6).map(e => `${e.method} ${e.path} ${e.status}`)]);
-  if (way === "never") await h.p.waitForTimeout(Math.max(0, got[0]!.at + 16_000 - Date.now())); else await rest(h, 4000);
+  if (way === "never") await exactWait(h.p, Math.max(0, got[0]!.at + 16_000 - Date.now())); else await rest(h, 4000);
 }
 
 async function first(place: string, width: number) {

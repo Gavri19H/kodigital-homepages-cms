@@ -1,5 +1,6 @@
 // T226: the set-up (every part alone on a screen of its own funnel), the way to a part's Animation tab and its row in the
 // section's Timing, and what a visitor gets. It reads; what is right says dyn-t226-table.ts.
+import { exactWait } from "./page-ready";
 import { readFileSync, mkdirSync } from "node:fs";
 import { API, editSection } from "./t39-stage";
 import { editor, go_on, openStage, save, text, type Obj, type Stage, type Tab } from "./t41-stage";
@@ -72,18 +73,18 @@ export async function quiet(p: Ed) {
   for (let calm = 0, i = 0; calm < 4 && i < 80; i++) { await p.waitForTimeout(100); calm = p.busy.size ? 0 : calm + 1; }
   await frames(p);
 }
-const stands = async (p: Ed) => { await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" }); await p.waitForTimeout(700); await quiet(p); };
+const stands = (p: Ed) => p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" });
 export async function openEditor(s: Stage, one: One, width: number): Promise<Ed> {
   const p = await editor(s, width) as unknown as Ed;
-  p.busy = new Set(); p.setDefaultTimeout(9000); if (process.env.CI) p.setDefaultNavigationTimeout(45_000);
+  p.busy = new Set(); p.setDefaultTimeout(9000);
   const mine = (r: any) => /\/admin\//.test(r.url()) && r.resourceType() !== "document";
   p.on("request", r => { if (mine(r)) p.busy.add(r); });
   p.on("requestfinished", r => { p.busy.delete(r); }); p.on("requestfailed", r => { p.busy.delete(r); });
   await p.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-  await p.goto(one.edit); await stands(p);
+  await p.goto(one.edit, { waitUntil: "domcontentloaded" }); await stands(p);
   return p;
 }
-export async function reload(p: Ed) { p.busy.clear(); await p.reload(); await stands(p); }
+export async function reload(p: Ed) { p.busy.clear(); await p.reload({ waitUntil: "domcontentloaded" }); await stands(p); }
 export const vis = (p: Ed, sel: string) => p.locator(`${panel} ${sel}`).filter({ visible: true });
 export const words = (p: Ed) => p.locator(panel).first().innerText().then(t => t.replace(/\s+/g, " ").slice(0, 500), () => "no panel");
 export async function toPanel(p: Ed) {
@@ -94,12 +95,14 @@ export async function toPanel(p: Ed) {
 const picked = new WeakMap<Ed, string>();
 /** The part picked in Layers and its tab Animation open. One press alone: two quick ones on a group go on to the part inside it. */
 export async function animation(p: Ed, q: string) {
-  const tab = vis(p, '[data-insp-tab-btn="Animation"]').first(), press = () => p.locator(`[data-outline-qid="${q}"] [data-outline-row]`).first().evaluate((e: any) => e.click());
-  await press().catch(() => {});
-  for (let i = 0; i < 80 && !await tab.isVisible(); i++) { await p.waitForTimeout(100); if (i === 40) await press().catch(() => {}); }
+  const row = `[data-outline-qid="${q}"]`, tab = vis(p, '[data-insp-tab-btn="Animation"]').first();
+  await p.locator(`${row} [data-outline-row]`).first().evaluate((e: any) => e.click());
+  await p.locator(`${row}[data-outline-selected]`).first().waitFor({ state: "attached" });
+  await tab.click();
+  await vis(p, '[data-insp-tab="Animation"] [data-part-timing]').first().waitFor().catch(async () => {
+    throw new Error(`expected Timing in Animation for ${q}, saw ${await words(p)}`);
+  });
   picked.set(p, q);
-  if (!await tab.isVisible()) throw new Error(`no tab Animation for ${q}; the panel says: ${await words(p)}`);
-  await tab.click(); await vis(p, "[data-part-timing]").first().waitFor().catch(async () => { throw new Error(`no blue line in Animation; the panel says: ${await words(p)}`); });
   await quiet(p); await toPanel(p);
 }
 const PAGE = `
@@ -210,9 +213,9 @@ export async function visit(w: World, one: One, width: number, o: { far?: boolea
     const read = () => js<Obj>(p, `(()=>{const e=__outer(),t=__t,r=e?.getBoundingClientRect(),m=k=>t.marks.find(x=>x[1]===k)?.[0]??null,sec=(a,b)=>a===null||b===null?null:Math.round((a-b)/10)/100;
       const marks=[];for(let a=e;a&&a.id!=="lg-funnel-root";a=a.parentElement)for(const x of a.attributes)if(/motion/.test(x.name))marks.push(x.name+"="+x.value);
       return {there:!!e,sight:e?Math.round(__sight(e)*100)/100:0,top:r?.top??0,inWindow:!!r&&r.top<innerHeight&&r.bottom>0,after:sec(m("part"),m("head")),eye:sec(t.eye,t.head??t.ready),first:sec(t.eye,t.ready),head:t.head!==null,moves:t.marks.filter(x=>x[1]==="part").length,marks:marks.sort().join(" ")}})()`);
-    await p.waitForTimeout(700); const soon = await read();
-    await p.waitForTimeout(o.far ? 1300 : 2900); let a = await read(), before6: number | undefined; const before = a;
-    if (o.long) { await p.waitForTimeout(4000); before6 = (await read()).sight; }
+    await exactWait(p, 700); const soon = await read();
+    await exactWait(p, o.far ? 1300 : 2900); let a = await read(), before6: number | undefined; const before = a;
+    if (o.long) { await exactWait(p, 4000); before6 = (await read()).sight; }
     if (o.far) { await js(p, `__outer()?.scrollIntoView({block:"center"})`); await p.waitForTimeout(1500); a = await read(); }
     return { there: a.there, soon: soon.sight, before: before.sight, before6, below: before.top > 844, seen: a.sight, inWindow: a.inWindow, after: a.after, eye: a.eye, first: a.first, head: a.head, moves: a.moves, marks: a.marks, png: await p.screenshot().catch(() => undefined) };
   } finally { await p.context().close(); }

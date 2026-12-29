@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { judgeStudioMenu } from "./helpers/dyn-t115-136-menu"
 import { tmpdir } from "node:os"
@@ -2189,6 +2190,9 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
   const letters="Morn"
   try{
     await p.evaluate(()=>{const w=globalThis as any;w.__LG_INSPECTOR__.studio.on("saved",()=>{w.t115Saved=true})})
+    // The editor itself gives a save up after 15 seconds (save-fetch.ts, asked in dyn-t27-save-timeout). This case holds
+    // the answer while it types and measures, which can take longer on a slow computer: here the answer is late, never given up.
+    await p.evaluate(()=>{const {timeout}=AbortSignal;AbortSignal.timeout=()=>timeout.call(AbortSignal,600_000)})
     await save.click()
     await visible(p,allBtn).first().click()
     await expect.poll(()=>replies.length,{message:"hold real section PATCH reply"}).toBe(1)
@@ -3085,7 +3089,7 @@ async function raceCards(p: Studio, mode: "late" | "cut") {
   try {
     await chooseRow(p, "first_card", "part-card")
     await openTab(p, "Style")
-    await Promise.race([held.wait, p.waitForTimeout(15_000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
+    await Promise.race([held.wait, exactWait(p, 15_000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
     await cardStyle(p,2); await oneValue(p,"Corners","13")
   } finally { gate.resolve() }
   await done.wait; await awaitLooks(p)

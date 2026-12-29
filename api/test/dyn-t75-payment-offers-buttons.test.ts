@@ -1,5 +1,6 @@
 // T75. All verdicts come from Chromium and the traffic at the other end.
 // The admin API seeds the cases. Every external request ends here.
+import { exactWait } from "./helpers/page-ready";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, readFileSync } from "node:fs";
@@ -224,7 +225,7 @@ async function lab(width: number, run: (s: Store) => Promise<void>, revised = fa
       await box.fill(email);
       await box.press("Tab");
       if (opts.holds?.includes(prepare)) {
-        await page.waitForTimeout(250);
+        await exactWait(page, 250);
         expect(trace.filter(t => t.path === "stripe" || form.test(t.path) || t.path === prepare)).toEqual([]);
         mark("Continue", "valid email");
       }

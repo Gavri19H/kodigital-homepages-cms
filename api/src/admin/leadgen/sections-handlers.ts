@@ -2920,6 +2920,11 @@ function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionCompon
 // parts alone did. `visitorSheet`: this css already carries the newer-engine visitor page's own dyn sheet (serve.ts
 // dynamicPageCss: its role colours inside dynThemeCss, its packs' rules, its looks), so the framed preview
 // adds only the draft's pack rules in the inspector. Standalone canvases supply their own looks here.
+function hasPartLook(node: LeadgenComponentNode): boolean {
+  return Object.keys(previewObject(node.look) ?? {}).length > 0 ||
+    (Array.isArray(node.children) && node.children.some(hasPartLook));
+}
+
 type LookSheetPlace = Required<Pick<LookCssOptions, "place" | "reduce">>;
 function previewDynRoleCss(
   nodes: LeadgenComponentNode[], roles: EffectiveTokens["roles"], inspector: boolean, page: PreviewPageEngine,
@@ -2927,8 +2932,8 @@ function previewDynRoleCss(
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
-  // The canvas can be drawn before its funnel is known (the pickers still load): a stored look value shows then too.
-  const stored = looks && flattenComponents(nodes).some(node => Object.keys(previewObject((node as { look?: unknown }).look) ?? {}).length > 0);
+  // A frameless canvas still draws stored looks, including the containers flattenComponents skips.
+  const stored = looks && nodes.some(hasPartLook);
   const dyn = decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
     previewOverride: page.previewOverride }) === "dyn";
   if (!dyn && !stored) return "";

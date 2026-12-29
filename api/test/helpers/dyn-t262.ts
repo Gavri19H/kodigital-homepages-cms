@@ -1,5 +1,6 @@
 // T262: an auction's Offer rules, the person's own Save whose answer got lost. Own pieces only: the list's answers held, the press held until
 // Cancel is done, a row found by its rule's id. World, page, windows and cut answers come from ./dyn-t249 and ./dyn-t257.
+import { exactWait } from "./page-ready";
 import { EDITOR, type Tab } from "./t39-stage";
 import { LINE, answers, check, here, inWindow, nameBox, row, short, until, type Here, type Page, type Rule, type World } from "./dyn-t249";
 import { listFaults, rest, view } from "./dyn-t257";
@@ -73,7 +74,7 @@ export async function pressEdit(o: Open, id: string): Promise<Opened> {
   while (Date.now() - start < 5000 * (process.env.GITHUB_ACTIONS === "true" ? 3 : 1) && !out.open) {
     const at = await p.evaluate(spot(id)) as { x: number; y: number; why: string }, since = Date.now(), between = c.out.length === 1 && c.waiting > 0;
     if (at.why) out.why = at.why; else { await p.mouse.click(at.x, at.y); presses++; if (between) out.between++; }
-    do { if (await nameBox(p).isVisible()) { out.open = true; break; } await p.waitForTimeout(40); } while (Date.now() - since < 250);
+    do { if (await nameBox(p).isVisible()) { out.open = true; break; } await exactWait(p, 40); } while (Date.now() - since < 250);
   }
   out.dead = presses - (out.open ? 1 : 0); out.ms = Date.now() - start; out.waiting = c.waiting; check(presses, "set-up: Edit in the row can be pressed", out.why);
   if (out.open) { out.first = await nameBox(p).inputValue(); await p.waitForTimeout(300); out.name = await nameBox(p).inputValue(); }

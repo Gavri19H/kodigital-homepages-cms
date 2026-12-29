@@ -1,5 +1,6 @@
 // C1 · Movement: every movement the panel offers is seen to move on the visitor page, at 390 and 1280. What is measured is where the part
 // stands on screen, frame after frame, never the stored value or the style that carries it (lesson L10).
+import { exactWait } from "./helpers/page-ready";
 import type { Page } from "playwright";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { motionChoices, motionPlayed } from "../src/public/leadgen/look/motion-played";
@@ -84,7 +85,7 @@ describe.each(WIDTHS)("at %i", width => {
     await page("q_move", [node(entry, "q_move", role, { "motion.loop.effect": effect, "motion.loop.duration_ms": 1000 }, props)], width, async p => {
       const early = await frames(p, "q_move", 2500);
       moves[effect]!(early, early[0]!);
-      await p.waitForTimeout(8_000);
+      await exactWait(p, 8_000);
       const late = await frames(p, "q_move", 2500);
       moves[effect]!(late, early[0]!);
       expect(await p.evaluate(() => { const w = globalThis as any; return w.document.documentElement.scrollWidth - w.innerWidth; })).toBeLessThanOrEqual(0);
@@ -127,7 +128,7 @@ describe.each(WIDTHS)("at %i", width => {
       await p.dispatchEvent("body", how);
       moves.zoom!(await frames(p, "q_move", 2000), {} as Frame); // elsewhere on the page changes nothing
       await p.dispatchEvent(ROOT("q_move"), how);
-      await p.waitForTimeout(100);
+      await exactWait(p, 100);
       expect(still(await frames(p, "q_move", 2000))).toBe(true);
     });
   }, TIMEOUT);

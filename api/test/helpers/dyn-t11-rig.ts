@@ -1,6 +1,7 @@
 // The set-up of T11.1: one funnel per kind of box, made through the real admin routes and visited by a real browser on the
 // real visitor routes over http. Both partners are made up; every request the site sends them is written down as it leaves,
 // from the server and from the page. The set-up of the server follows dyn-t01-answer-opens-funnel.test.ts.
+import { exactWait } from "./page-ready";
 import { mkdirSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -211,7 +212,7 @@ export async function startRig(): Promise<Rig> {
       async pressBack() { const at = Date.now(); under("tap Back"); await page.locator("[data-lg-back]:visible").first().tap(); return at; },
       async tapSkipTwice() {
         const [x, y] = await spot("Skip"), first = Date.now(); under("two taps on Skip");
-        await page.touchscreen.tap(x, y); await page.waitForTimeout(80);
+        await page.touchscreen.tap(x, y); await exactWait(page, 80);
         const second = Date.now(); await page.touchscreen.tap(x, y);
         return { first, second };
       },

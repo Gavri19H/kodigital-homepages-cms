@@ -1,4 +1,5 @@
 // T225.3: the words of the window "Insert a value" while its list is on the way, and when it fails. Written from the batch page alone.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
 import { FAILED, NONE, SERVER_WORDS, T, WAIT, WIDTHS, answers, besideOwn, boxText, canvasText, checked, close, design, letterAndBack, lineLook, lineSeen, openLegal, openPlan, openWindow, pictured, planted, pressLegalPlus, pressPlus, read, seen, stored, styled, type, walk, type Answer, type Gate } from "./dyn-t225-page";
@@ -24,7 +25,7 @@ describe.each(WIDTHS)("%ipx", width => {
         c.all(lineLook(w, WAIT));
         await pictured(q, c, "values-wait");
         await planted(q, c, "Look", `T225.3 row 1, ${width}: Loading… twice`, `const e = text.find(t => t.t === 'Loading…' || /loading/i.test(t.t)).el, n = e.cloneNode(true); n.setAttribute('data-t225-more', ''); e.after(n);`, "document.querySelector('[data-t225-more]')?.remove();", async () => lineLook(await read(q), WAIT));
-        await q.waitForTimeout(Math.max(0, 3_000 - (Date.now() - began)));
+        await exactWait(q, Math.max(0, 3_000 - (Date.now() - began)));
         c.all(lineLook(await read(q), WAIT));
       });
       await g.free();

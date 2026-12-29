@@ -1,4 +1,5 @@
 // T242.1 and T242.2: on the saved product offer a refused Save is seen where it belongs, and its lines go when the value is back.
+import { exactWait } from "./helpers/page-ready";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
@@ -315,7 +316,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       release();
       check((await heard).status() >= 400, true, "the server refuses");
     } finally { release(); }
-    await page.waitForTimeout(1000);
+    await exactWait(page, 1000);
   }
 
   it("T242.2 row 1 back before: app_plan_a typed back before the refusal arrives (S0:OFFER-REFUSAL-STAYS)", async () => {

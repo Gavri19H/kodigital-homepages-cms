@@ -1,5 +1,6 @@
 // T327, Launch, from the order's page alone: a press from an older state (T327.1 lines 1 and 2) never changes what was stored after it;
 // the Save rows of launch-site and launch-status; what stays as it is. Every trial has a shop of its own; a late request is the browser's own, replayed.
+import { exactWait } from "./helpers/page-ready";
 import type { Route } from "playwright";
 import { describe, it } from "vitest";
 import { pick } from "./helpers/dyn-t117-editor";
@@ -85,7 +86,7 @@ async function refusedSite(r: Rig, c: Checks): Promise<void> {
     const when = `launch-site, ${named(kind)}`; await set(r.page, "East", { address: "next" }); refuseAll(r, kind); c.note(when, brief(await pressSave(r, "East")));
     c.is(`${when}: stored East`, JOIN, store(r, "East")); await says(r, c, when, kind === 400 ? "NOT_SAVED" : "UNSURE");
     c.is(`${when}: Address still says`, "next", (await row(r, "East")).address);
-    if (kind === "none") { await r.page.waitForTimeout(3000); await says(r, c, `${when}, 3 s later`, "UNSURE"); }
+    if (kind === "none") { await exactWait(r.page, 3000); await says(r, c, `${when}, 3 s later`, "UNSURE"); }
     letThrough(r); c.note(`${when}, Save again`, brief(await pressSave(r, "East"))); c.is(`${when}, Save again: stored East`, at("next"), store(r, "East")); await says(r, c, `${when}, Save again`, "");
     await atJoin(r);
   }
@@ -95,7 +96,7 @@ async function refusedStatus(r: Rig, c: Checks): Promise<void> {
   for (const kind of KINDS) {
     const when = `launch-status, ${named(kind)}`; refuseAll(r, kind); c.note(when, { sent: brief(await pressStatus(r, "Archived")), marked: await marked(r.page) });
     c.is(`${when}: stored status and East`, { status: "draft", ...OFF }, { status: status(r), ...store(r, "East") }); await says(r, c, when, kind === 400 ? "NOT_SAVED" : "UNSURE");
-    if (kind === "none") { await r.page.waitForTimeout(3000); await says(r, c, `${when}, 3 s later`, "UNSURE"); }
+    if (kind === "none") { await exactWait(r.page, 3000); await says(r, c, `${when}, 3 s later`, "UNSURE"); }
     letThrough(r); c.note(`${when}, again`, brief(await pressStatus(r, "Archived"))); c.is(`${when}, pressed again: stored status and East`, { status: "archived", ...OFF }, { status: status(r), ...store(r, "East") });
     c.is(`${when}, pressed again: marked`, ["Archived"], await marked(r.page)); await says(r, c, `${when}, pressed again`, ""); await atDraft(r);
   }
@@ -140,7 +141,7 @@ async function twiceSite(r: Rig, c: Checks): Promise<void> {
   c.is("launch-site, pressed twice: writes", 1, L.length); c.is("launch-site, pressed twice: stored East", at("next"), store(r, "East")); await says(r, c, "launch-site, pressed twice", "");
   await atJoin(r); await set(r.page, "East", { address: "other" }); const from = r.sent.length;
   await r.page.route("**/activation/**", async route => { if (route.request().method() !== "GET") await new Promise(go => setTimeout(go, 3000)); await route.fallback(); });
-  const first = pressSave(r, "East"); for (let i = 0; i < 60 && r.sent.length === from; i++) await r.page.waitForTimeout(100);
+  const first = pressSave(r, "East"); for (let i = 0; i < 60 && r.sent.length === from; i++) await exactWait(r.page, 100);
   await see(r.page, `const b = T234.button("East", "Save") || T234.button("East", "Saving…"); if (b) b.click(); return !!b`); await first; L = await quiet(r, from); await r.page.unroute("**/activation/**");
   c.note("pressed while one runs", brief(L)); c.is("launch-site, pressed while one runs: writes", 1, L.length); c.is("launch-site, pressed while one runs: stored East", at("other"), store(r, "East")); await says(r, c, "launch-site, pressed while one runs", "");
 }
@@ -150,7 +151,7 @@ async function twiceStatus(r: Rig, c: Checks): Promise<void> {
   };
   await atDraft(r); await after("launch-status, pressed twice", await pressStatus(r, "Archived", true));
   await atDraft(r); const from = r.sent.length, slow = async (route: Route) => { if (route.request().method() !== "GET") await new Promise(go => setTimeout(go, 3000)); await route.fallback(); };
-  await r.page.route("**/api/admin/leadgen/quotes/**", slow); const first = pressStatus(r, "Archived"); for (let i = 0; i < 60 && r.sent.length === from; i++) await r.page.waitForTimeout(100);
+  await r.page.route("**/api/admin/leadgen/quotes/**", slow); const first = pressStatus(r, "Archived"); for (let i = 0; i < 60 && r.sent.length === from; i++) await exactWait(r.page, 100);
   await r.page.locator(BAR).locator("button, [role=radio]").filter({ visible: true, hasText: /^\s*Archived\s*$/ }).first().click({ timeout: 2000 }).catch(e => c.note("the second press", String(e).slice(0, 200)));
   await first; const L = await quiet(r, from); await r.page.unroute("**/api/admin/leadgen/quotes/**", slow); await after("launch-status, pressed while one runs", L);
 }

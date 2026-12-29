@@ -1,5 +1,6 @@
 // T267, the design at 390 and 1280 while a version is stored and after a reading was stored. The same rules are measured before the
 // first press and after it: red is only what is new after it. What was wrong before is printed "OLD <rule> | <what> | <measure>".
+import { exactWait } from "./helpers/page-ready";
 import type { Page } from "playwright";
 import { afterEach, describe, it, vi } from "vitest";
 import { judge, labels, noteBreak, picture, twice, type Finding } from "./helpers/cms-design";
@@ -120,7 +121,7 @@ async function held(width: typeof WIDTHS[number], measure: boolean, body: (h: He
     const wait = await hold(p); await toMiddle(p, PRESS.b);
     try {
       const at = (await p.locator(PRESS.b).filter({ visible: true }).first().boundingBox())!; await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-      for (const end = Date.now() + 8000; Date.now() < end && !wait.held();) await p.waitForTimeout(20); const came = Date.now(); check(wait.held(), "set-up: the version's request came and waits", wait.story);
+      for (const end = Date.now() + 8000; Date.now() < end && !wait.held();) await exactWait(p, 20); const came = Date.now(); check(wait.held(), "set-up: the version's request came and waits", wait.story);
       await p.mouse.move(2, 2); await settle(p);
       const s: Held = { before, found, off, since: () => Date.now() - came }; await body(h, s);
       const last = (await shot(p)).find(b => b.words === SAVE); check(!wait.late() && last?.off, "SAVE stays off, its request waits as long as it is measured", [s.since(), wait.late(), last?.off]);
@@ -192,7 +193,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   design("lead-offer-reply", async (c, say) => { await inWorld(width, async (w, h) => {
     const p = h.p, key = await reading(p); await key.fill("result.b"); await key.blur(); await toMiddle(p, KEY);
     const was = await replyShot(p), found = [...await read(p), ...await readTop(p)], first = w.stored().count; await toMiddle(p, READ);
-    const got = await h.press(READ); await p.waitForTimeout(1000); await p.waitForLoadState("load");
+    const got = await h.press(READ); await exactWait(p, 1000); await p.waitForLoadState("load");
     c.note(got.says); c.is("set-up: one new version, in use, with result.b", [w.stored().count - first, w.stored().inUse === w.stored().newest, storedKey(w).includes("result.b")], [1, true, true]);
     const again = await reading(p); await toMiddle(p, KEY);
     // The green message of a stored reading stands over the page for some seconds: measured and pictured by itself, printed, not red. It must go.

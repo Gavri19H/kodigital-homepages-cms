@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, expect, it, vi } from "vitest";
 import type { Page } from "playwright";
 import { closeBrowser, openShop, THANKS, type Setup } from "./helpers/t07-checkout";
@@ -206,7 +207,7 @@ function row(id: string, which: Scenario, action: "look" | "retry" | "pay" = "lo
         const retry = page.getByRole("button", { name: "Try again", exact: true });
         await retry.tap({ trial: true });
         // With no retry, watch the rest of the ten-second window for a late enable.
-        if (action === "look") await page.waitForTimeout(Math.max(0, 10_000 - error.elapsed));
+        if (action === "look") await exactWait(page, Math.max(0, 10_000 - error.elapsed));
         expect(await page.evaluate(() => (globalThis as Screen).__sale.first)).toBeUndefined();
         expect(orders).toEqual([]);
         expect(side.charges).toEqual([]);

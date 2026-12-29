@@ -1,5 +1,8 @@
-import { expect } from "vitest";
-import { slower, SLOWER } from "./github-limits";
+import { afterAll, expect } from "vitest";
+import { chromium, type BrowserContext, type Page } from "playwright";
+import { chromium as core } from "playwright-core";
+import { installReady, watchRequests, wrapWait } from "./helpers/page-ready";
+import { onGitHub, slower, SLOWER } from "./github-limits";
 
 export function setDynamicLanesForTestFile(testPath: string | undefined): void {
   globalThis.__LG_DYN_LANES_OFF__ = !/\/dyn-[a-z0-9-]+\.test\.ts$/.test(testPath ?? "");
@@ -8,14 +11,16 @@ export function setDynamicLanesForTestFile(testPath: string | undefined): void {
 // Vitest 4.1.10 exposes the worker's current file here before test collection.
 setDynamicLanesForTestFile(expect.getState().testPath);
 
-if (process.env.GITHUB_ACTIONS === "true") (globalThis as any).__LG_SLOWER__ = slower;
+if (onGitHub()) (globalThis as any).__LG_SLOWER__ = slower;
 
 // GitHub's machines are up to three times slower than a Mac now and then: a page that loads in 3 s took more than 9 s there
 // (runs 52425498473 and 52440104874).
 // Run 52460218946: seven waits of 5 to 10 s for something on the page ran out there and were green on a Mac. A wait of a second or
 // more gets three times its limit; it ends as soon as the thing is there, and what a test demands stays as written.
-if (process.env.GITHUB_ACTIONS === "true" && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(expect.getState().testPath ?? "")) {
-  const { chromium } = await import("playwright"), LOAD = 45_000, done = new WeakSet<object>();
+let limits: ((context: BrowserContext) => void) | undefined;
+let pageLimits: ((page: Page) => void) | undefined;
+if (onGitHub() && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(expect.getState().testPath ?? "")) {
+  const LOAD = 45_000, done = new WeakSet<object>();
   // A repeated check waits as long as every other wait here: three times its limit (10 s in vitest.config.ts if it names none), and it ends as soon as it holds.
   const poll = expect.poll as any;
   if (!poll.lgLonger) (expect as any).poll = Object.assign((read: any, o: any = {}) => poll(read, { ...o, timeout: (o.timeout ?? 10_000) * SLOWER }), { lgLonger: true });
@@ -52,19 +57,61 @@ if (process.env.GITHUB_ACTIONS === "true" && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(
     };
   };
   const waits = (page: any) => { for (const one of [page.mainFrame(), page.locator("html")]) longer(Object.getPrototypeOf(one)); const own = Object.getPrototypeOf(page); if (!own.lgWaits) { own.lgWaits = true; done.delete(own); longer(own); } return page; };
-  const launch = chromium.launch.bind(chromium);
-  chromium.launch = async options => {
-    const browser: any = await launch(options), proto = Object.getPrototypeOf(browser);
-    if (!done.has(proto)) {
-      done.add(proto);
-      const context = proto.newContext, page = proto.newPage;
-      proto.newContext = async function (...a: any[]) {
-        const c = more(await context.apply(this, a)), own = Object.getPrototypeOf(c);
-        if (!own.lgPages) { const open = own.newPage; own.lgPages = true; own.newPage = async function (...b: any[]) { return waits(more(await open.apply(this, b))); }; }
-        return c;
-      };
-      proto.newPage = async function (...a: any[]) { return waits(more(await page.apply(this, a))); };
+  limits = more;
+  pageLimits = page => waits(more(page));
+}
+
+const simulate = onGitHub() && process.env.LG_AS_GITHUB === "1";
+const counts = globalThis as typeof globalThis & { __lgNeverAtRest: number };
+counts.__lgNeverAtRest = 0;
+afterAll(() => {
+  if (counts.__lgNeverAtRest) console.info(`never at rest: ${counts.__lgNeverAtRest}`);
+});
+
+async function prepare(context: BrowserContext) {
+  limits?.(context);
+  const wider = simulate ? Number(process.env.LG_WIDER ?? 6) : 0;
+  await context.addInitScript(installReady, wider);
+  const throttling = new WeakMap<Page, Promise<unknown>>();
+  function attach(page: Page) {
+    watchRequests(page);
+    wrapWait(page, () => counts.__lgNeverAtRest++);
+    pageLimits?.(page);
+    page.on("domcontentloaded", () => void page.evaluate(() => (globalThis as any).__lgRest?.sameDocument()).catch(() => {}));
+    if (simulate) {
+      const applied = context.newCDPSession(page).then(session =>
+        session.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.LG_SLOW ?? 3) }));
+      throttling.set(page, applied);
+      applied.catch(error => { if (!page.isClosed()) console.error(error); });
     }
+  }
+  context.on("page", attach); // also window.open and target=_blank
+  for (const page of context.pages()) { // persistent context's initial tab
+    attach(page);
+    await page.evaluate(installReady, wider);
+    await throttling.get(page);
+  }
+  if (simulate) {
+    const open = context.newPage.bind(context);
+    context.newPage = async () => {
+      const page = await open();
+      await throttling.get(page);
+      return page;
+    };
+  }
+  return context;
+}
+
+// Some installs resolve the two entry points to distinct browser types.
+for (const type of new Set([chromium, core])) {
+  const launch = type.launch.bind(type);
+  type.launch = async options => {
+    const browser = await launch(options);
+    // Browser.newPage also goes through newContext.
+    const create = browser.newContext.bind(browser);
+    browser.newContext = async options => prepare(await create(options));
     return browser;
   };
+  const persistent = type.launchPersistentContext.bind(type);
+  type.launchPersistentContext = async (...args) => prepare(await persistent(...args));
 }

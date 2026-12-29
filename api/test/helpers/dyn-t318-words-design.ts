@@ -1,5 +1,6 @@
 // T318.1 and T318.2, beside the table: a Save that fails, the focus, the two faults planted for the table, and the design of the
 // side panel with a Text picked. The design checks are those of dyn-t226-3-design.test.ts; Clear has a check of its own here.
+import { exactWait } from "./page-ready";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { animation, frames, js, N, openEditor, PAGE, panel, phone, picsDir, quiet, save, toPanel, vis, type Ed, type World } from "./dyn-t226-page";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./cms-design";
@@ -118,10 +119,10 @@ export async function trial(w: World, width: number, kind: "refused" | "lost" | 
     const click = async () => { await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]").filter({ visible: true }).first(); await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {}); };
     step = "the failing Save"; await click(); const wanted = kind === "refused" ? /^Not saved\. Try again\.$/ : kind === "offline" ? /^Save not confirmed\. Try again\.$/ : /^(Save not confirmed\. Try again\.|Saved\b.*)$/; let says = "";
     for (let i = 0; i < 100 && !wanted.test(says = await status(p)); i++) await p.waitForTimeout(100);
-    await p.waitForTimeout(3000); const later = await status(p);
+    await exactWait(p, 3000); const later = await status(p);
     if (!hit) bad("no request of Save was seen, the trial proves nothing");
     if (kind === "offline") { // pressed again, still without a connection: this press reads first, and the reading fails too
-      step = "the second press without connection"; await click(); await p.waitForTimeout(3000); const again = await status(p); if (!wanted.test(again)) late(`pressed again without connection the editor says ${N(again)}; wanted ${wanted}`);
+      step = "the second press without connection"; await click(); await exactWait(p, 3000); const again = await status(p); if (!wanted.test(again)) late(`pressed again without connection the editor says ${N(again)}; wanted ${wanted}`);
       if (!asked.some(a => a.startsWith("GET"))) late(`pressed twice without connection nothing was read, only ${hit} times sent`); hit = 1; }
     if (kind !== "lost" && loads) late(`the page loaded itself anew ${loads} times after the failing Save`);
     if (!wanted.test(says) || !wanted.test(later)) late(`the editor says ${N(says)}, 3 s later ${N(later)}; wanted ${wanted}`);

@@ -1,6 +1,7 @@
 // T29.2: two presses on a Pay button that says 'Pagar' pay once. Written from the page alone (tasks/T29-tester.md), before any
 // product code was read. The label is typed in the real editor (Checkout, After, Buttons and
 // labels, 'Pay button'); the presses are real ones at the place where the button stands at that moment.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { screenPage } from "./helpers/t29-operator";
 import { closeBrowser, hasBrowser, openShop, THANKS, type Setup, type Shop } from "./helpers/t29-shop";
@@ -35,7 +36,7 @@ async function hit(at: Shop) {
 /** Two presses; gives the time between them and whether both were on the button. */
 async function twice(at: Shop) {
   const from = Date.now(), first = await hit(at);
-  await at.page.waitForTimeout(90);
+  await exactWait(at.page, 90);
   const second = await hit(at);
   return { apart: Date.now() - from, on: [first, second] };
 }
@@ -49,7 +50,7 @@ async function pressable(at: Shop, ms: number) {
         return { text: b.textContent.trim() as string, free: !b.disabled && b.getAttribute("aria-disabled") !== "true" && w.getComputedStyle(b).pointerEvents !== "none" && !!top && b.contains(top) };
       }) as { text: string; free: boolean }[]; });
     for (const one of now) { words.add(one.text); if (one.free) seen.add(one.text); }
-    await at.page.waitForTimeout(80);
+    await exactWait(at.page, 80);
   }
   return { free: [...seen], words: [...words] };
 }

@@ -1,4 +1,5 @@
 // T28.3: 'Part seen' is told once per screen, when at least 30 % of the part stands in view, with the part's name.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, hasBrowser, openShop, PHOTO, type Shop } from "./helpers/t28-shop";
 
@@ -32,7 +33,7 @@ describe.skipIf(!hasBrowser)("T28.3 a part that was seen", () => {
   it("row 1: open for 2 seconds, then a tenth of it shows: nothing is told", async () => {
     const it = await atCheckout();
     expect((await where(it)).share, "SET-UP: below the first view").toBe(0);
-    await it.page.waitForTimeout(2000);
+    await exactWait(it.page, 2000);
     expect(it.told()).toEqual([]);
     await until(it, 0.1);
     await it.quiet();

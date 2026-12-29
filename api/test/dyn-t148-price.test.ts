@@ -378,9 +378,13 @@ async function unsaved(page: Page, expected: boolean, why: string) {
     return r>g && g>b && width<=8 && height>0 && height<=8;
   }), true, why + " unsaved dot " + JSON.stringify(dots));
 }
-async function changed(page: Page, why: string) {
-  // The head looks every 300 ms whether something is unsaved.
-  await page.waitForFunction(`![...document.querySelectorAll("#lg-quote-ok")].some(e => e.checkVisibility() && e.textContent.includes("Saved."))`, undefined, { timeout: 3000 }).catch(() => {});
+async function changed(page: Page, why: string, pending = false) {
+  await Promise.all([
+    page.locator('[title="Unsaved changes"]').filter({ visible: true }).first().waitFor({ timeout: 3000 }),
+    pending ? undefined : page.locator("button[data-insp-host-save]:enabled").waitFor({ timeout: 3000 }),
+  ]);
+  const status = await page.locator("[data-insp-host-status]:visible").allInnerTexts();
+  check(status.some(text => text.includes("Saved.")), false, why + " offer status " + JSON.stringify(status));
   check((await words(page)).includes("Saved."), false, why + " stale Saved.");
   await unsaved(page,true,why);
 }
@@ -620,7 +624,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     if (button) await page.mouse.click(button.x + button.width/2,button.y + button.height/2);
     else throw new Error("Save disappeared while pending " + await words(page));
     await rename("May");
-    await changed(page,"May during Save");
+    await changed(page,"May during Save",true);
     if (kind === "success") await design(page,"offer-plans","pending");
     const spring = {name:"Spring",cents:2999};
     const after = commits ? spring : {cents:2999};

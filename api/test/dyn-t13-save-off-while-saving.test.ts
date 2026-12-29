@@ -2,6 +2,7 @@
 // person presses Save again. Written from the page alone (tasks/T13-tester.md, X121), before any product code was read.
 // A real browser on the real editor; a save is stored at once and its ANSWER is held back until the person has typed,
 // pressed or left. Every case prints one line: row, place, what came.
+import { exactWait } from "./helpers/page-ready";
 import type { Locator, Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
@@ -192,7 +193,7 @@ async function running(t: Tab, at: Place, status = 200): Promise<Held> {
 /** The words that stood on the page at any moment of these milliseconds. */
 async function watch(p: Page, ms: number): Promise<Set<string>> {
   const all = new Set<string>(), end = Date.now() + ms;
-  while (Date.now() < end) { for (const w of await words(p).catch(() => [])) all.add(w); await p.waitForTimeout(100); }
+  while (Date.now() < end) { for (const w of await words(p).catch(() => [])) all.add(w); await exactWait(p, 100); }
   return all;
 }
 

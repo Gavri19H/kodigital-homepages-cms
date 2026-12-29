@@ -1,5 +1,6 @@
 // T305.1: an auction's Offer rules: every line short, true and about the version that is picked (S0:OFFER-RULES-WORDS-OLD).
 // Written from the page of the order alone, before any product code was read. Every test stands alone in a world of its own.
+import { exactWait } from "./helpers/page-ready";
 import { describe, expect, it } from "vitest";
 import { SHORT as ROW_CONFLICT } from "./helpers/dyn-t342-a";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -113,7 +114,7 @@ const UNLIST = "Not loaded. Reload the page.", TWO = [["Disable", "Winter"], ["D
 const gone = (width: number) => trial("2-line-4-gone", width, async (o, w, add) => {
   const { p } = o; for (const [what, name] of TWO) {
     o.net.down = false; await o.quick(); const was = rowsOf(w), label = `${what}, no connection`; await watch(p, [UNSURE, REFUSED, UNLIST]); o.net.down = true;
-    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 2500)); await p.waitForTimeout(1500);
+    add(label, await press(o, what, name)); add(label, await redLine(p, UNSURE, 2500)); await exactWait(p, 1500);
     const n = (await spots(p, UNSURE)).length; if (n !== 1) add(`${label}, 1.5 s later`, [`${N(UNSURE)} stands there ${n} times; the lines: ${await came(p)}`]);
     if ((await spots(p, UNLIST)).length) add(`${label}, 1.5 s later`, [`${N(UNLIST)} stands there`]); add(`${label}, 1.5 s later`, await foreign(p));
     if (rowsOf(w) !== was) add(label, [`SET-UP: stored is ${rowsOf(w)}`]); await shot(p, "gone-" + what.toLowerCase());

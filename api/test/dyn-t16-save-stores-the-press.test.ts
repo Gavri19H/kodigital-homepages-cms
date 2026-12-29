@@ -5,7 +5,8 @@
 // Three records: the section (a text), the funnel's screens ("Counter number", Screen settings, Look) and the funnel's
 // theme ("Stays for" in the group "Answer message" of an answers part, seconds 2-10).
 import type { Page, Route } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, it } from "vitest";
+import { run as runRow, type Case } from "./helpers/dyn-t03-rows";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -97,14 +98,19 @@ function holdOn(t: Tab, method: string, path: RegExp): Held {
 type Loc = ReturnType<Page["locator"]>;
 interface Setting { name: string; show(p: Page): Promise<void>; box(p: Page): Loc; path: RegExp; value(at: Place, body: string): unknown }
 
-/** Presses until the field stands there: a press can come before the editor listens. */
+/** Report the target and the panel the editor actually opened. */
 async function until(p: Page, box: Loc, press: () => Promise<unknown>) {
-  for (let i = 0; i < 25 && !await box.isVisible(); i++) { await press().catch(() => {}); await p.waitForTimeout(200); }
-  await box.waitFor();
+  try {
+    if (!await box.isVisible()) await press();
+    await box.waitFor();
+  } catch (cause) {
+    const panel = await p.locator("[data-insp-entry]:visible").allInnerTexts().catch(() => ["page unavailable"]);
+    throw new Error(`Expected visible ${box} at ${p.url()}, saw ${JSON.stringify(panel).slice(0, 500)}. ${cause}`, { cause });
+  }
 }
-const tabButton = async (p: Page, name: string) => { const b = p.locator(`[data-insp-tab-btn="${name}"]:visible`).first(); if (await b.count()) await b.click({ timeout: 2000 }); };
-const row = (p: Page, words: RegExp) => p.locator("[data-outline-row=part]").filter({ hasText: words }).first().click({ timeout: 2000 });
-const screenSettings = (p: Page) => p.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first().click({ timeout: 2000 });
+const tabButton = async (p: Page, name: string) => { const b = p.locator(`[data-insp-tab-btn="${name}"]:visible`).first(); if (await b.count()) await b.click(); };
+const row = (p: Page, words: RegExp) => p.locator("[data-outline-row=part]").filter({ hasText: words }).first().click();
+const screenSettings = (p: Page) => p.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first().click();
 
 const TEXT: Setting = {
   name: "text", path: /\/sections\/[^/]+$/,
@@ -123,7 +129,7 @@ const STAYS: Setting = {
   box: p => p.locator('[data-insp-control="part-choice/action/message-after-an-answer/stays-for"] input'),
   show: p => until(p, STAYS.box(p), async () => {
     await row(p, /^\W*Choice/); await tabButton(p, "Content");
-    if (!await STAYS.box(p).isVisible()) await p.locator("[data-insp-entry=part-choice] summary:visible").filter({ hasText: /^Answer message$/ }).first().click({ timeout: 2000 });
+    if (!await STAYS.box(p).isVisible()) await p.locator("[data-insp-entry=part-choice] summary:visible").filter({ hasText: /^Answer message$/ }).first().click();
   }),
   value: (_, body) => JSON.parse(body).dyn?.popups?.toast_seconds,
 };
@@ -175,16 +181,7 @@ async function afterReload(at: Place, ...all: Setting[]): Promise<string[]> {
 
 /* ---------- a case and its line ---------- */
 
-interface Case { bad: string[]; is(what: string, got: unknown, want: unknown): void; ok(what: string, right: boolean, got?: unknown): void; note(s: string): void }
-async function run(rowName: string, body: (c: Case) => Promise<void>) {
-  const bad: string[] = [], notes: string[] = [];
-  const c: Case = { bad, note: s => { notes.push(s); },
-    is(what, got, want) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); },
-    ok(what, right, got) { if (!right) bad.push(got === undefined ? what : `${what} (${JSON.stringify(got)})`); } };
-  try { await body(c); } catch (e) { bad.push(`stopped: ${String((e as Error).message).split("\n")[0]}`); }
-  console.log(`T16 row ${rowName} | ${bad.length ? "WRONG" : "RIGHT"} | ${notes.join("; ")}${bad.length ? ` || ${bad.join(" | ")}` : ""}`);
-  expect(bad).toEqual([]);
-}
+const run = (rowName: string, body: (c: Case) => Promise<void>) => runRow(`T16 row ${rowName}`, body);
 const names = [TEXT, COUNTER, STAYS];
 /** The requests from here on, in order, with the value each carried. */
 const list = (t: Tab, from: number) => t.sent.slice(from).map(s => {
@@ -395,12 +392,12 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
   const CORNERS: Setting = {
     name: "Corners", path: /\/themes\/[^/]+$/,
     box: p => p.locator('[data-insp-control^="part-defaults/shapes/corners-exact"] input[type=number]'),
-    show: p => until(p, CORNERS.box(p), async () => { await p.locator("[data-insp-screen=part-defaults]:visible").first().click({ timeout: 2000 }); await tabButton(p, "Shapes"); }),
+    show: p => until(p, CORNERS.box(p), async () => { await p.locator("[data-insp-screen=part-defaults]:visible").first().click(); await tabButton(p, "Shapes"); }),
     value: (_, body) => JSON.parse(body).dyn?.shape?.radius_px,
   };
   const FRAME = /\/funnels\/[^/]+\/frame$/;
   const brand = (p: Page) => p.locator('[data-insp-control="theme-frame/background/style"] [data-insp-option="Brand"]');
-  const showBrand = (p: Page) => until(p, brand(p), () => p.locator("[data-insp-screen=theme-frame]:visible").first().click({ timeout: 2000 }));
+  const showBrand = (p: Page) => until(p, brand(p), () => p.locator("[data-insp-screen=theme-frame]:visible").first().click());
   const save = (t: Tab) => t.page.locator("[data-insp-host-save]:visible");
   let themeBody: Obj | null = null;
   async function themesPage(): Promise<Tab> {

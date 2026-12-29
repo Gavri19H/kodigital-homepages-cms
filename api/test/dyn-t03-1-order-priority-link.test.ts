@@ -7,6 +7,7 @@
 // the page asks its Redirect % and address; its Priority runs from 1 to 100 by its own rule, so -1 and 1.5 are an extra here
 // and 0 or an older -3 are not asked of it.
 // The installation's setting holds a bare host. Every case prints one line: row, what came.
+import { exactWait } from "./helpers/page-ready";
 import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
@@ -198,7 +199,7 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
       const save = p.locator(at.save).filter({ visible: true }).first(); await save.scrollIntoViewIfNeeded();
       const b = (await save.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
       let sent = 0; p.on("request", r => { if (r.method() !== "GET" && /\/(offers|routing-rules)(\/[^/]+)?$/.test(new URL(r.url()).pathname)) sent++; });
-      const t0 = Date.now(); await p.mouse.click(x, y); const t1 = Date.now(); await p.waitForTimeout(Math.max(0, 100 - (t1 - t0))); await p.mouse.click(x, y); const gap = Date.now() - t0;
+      const t0 = Date.now(); await p.mouse.click(x, y); const t1 = Date.now(); await exactWait(p, Math.max(0, 100 - (t1 - t0))); await p.mouse.click(x, y); const gap = Date.now() - t0;
       const said = await reads(p, [at.field, at.why], 5000); await p.waitForTimeout(1200);
       c.note(`second press after ${gap} ms, ${sent} sent, "${said}"`);
       c.ok("set-up: the second press came too late", gap <= 300, gap);

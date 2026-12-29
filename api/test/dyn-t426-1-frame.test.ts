@@ -38,9 +38,11 @@ describe("piece 5",()=>{
         if(window!==top)return;
         window.firstPaints=[];
         window.unmasked=false;
-        new MutationObserver(()=>{
+        new MutationObserver((_,observer)=>{
           const f=document.querySelector("#lg-studio-canvas-frame");
-          if(f?.closest("[data-awaiting-frame]")&&f.style.opacity!=="0")window.unmasked=true;
+          if(!f)return;
+          window.unmasked=f.style.visibility!=="hidden";
+          observer.disconnect();
         }).observe(document,{childList:true,subtree:true});
         function sample(){
           const frame=document.querySelector("#lg-studio-canvas-frame"),d=frame?.contentDocument;

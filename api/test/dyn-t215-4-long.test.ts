@@ -1,6 +1,7 @@
 // @ts-nocheck -- parts of it run inside the page, and this build has no DOM types.
 // T215 repair 1 (rows L1 to L6): a pop-up on a long screen opens in sight. Written from the order page alone.
 // Inside a page everything is measured in the page's own pixels, what a person sees in the window's pixels.
+import { exactWait } from "./helpers/page-ready";
 import { appendFileSync } from "node:fs";
 import { afterEach, describe, it } from "vitest";
 import { look, overlay, pageIn, shot, shown, stage, verdict } from "./helpers/dyn-t215-rig";
@@ -100,7 +101,7 @@ async function gift(p, at) {
   let landed = true;
   for (const time of [1, 2]) {
     landed = await hit(p, at, await named(at, "Gift"));
-    for (let i = 0; i < (time === 1 ? 8 : 20); i++) { if ((await inside(at)).cover) return { landed, time, ...await still(p, at) }; await p.waitForTimeout(250); }
+    for (let i = 0; i < (time === 1 ? 8 : 20); i++) { if ((await inside(at)).cover) return { landed, time, ...await still(p, at) }; await exactWait(p, 250); }
   }
   return { landed, time: 2, ...await still(p, at) };
 }

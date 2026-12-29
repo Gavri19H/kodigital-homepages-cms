@@ -1,5 +1,6 @@
 // T333.1: the icon colour picked in the panel is the one the visitor sees, on all 17 parts.
 // fixtures/dyn-t333-before.json = what the version before drew and picked, recorded by dyn-t333-0-find.
+import { exactWait } from "./helpers/page-ready";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { drawn, node, OLDER, OWN, PARTS17, pick, picked, plain, put, say, setting, stored, THEME, withIcon, type IconRow, type Seen } from "./helpers/dyn-t333";
@@ -142,7 +143,7 @@ it("T333.1 email no connection", async () => {
     const all = p.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true }); // a screen in a live funnel asks first
     await all.first().waitFor({ timeout: 1500 }).then(() => all.first().click(), () => {});
     const says = line(p, "Save not confirmed. Try again."), came = await says.first().waitFor({ timeout: 15000 }).then(() => true, () => false);
-    await p.waitForTimeout(3000); const stays = await says.count(), s = await stored(r), v = await picked(r);
+    await exactWait(p, 3000); const stays = await says.count(), s = await stored(r), v = await picked(r);
     b.step("editor 1280 no connection", "Save not confirmed. Try again. stays", { picked: v, stored: s }, came && stays === 1 && v === "accent" && N(s) === N(clean), `the line came ${came}, stands ${stays} times, or choice or store changed`);
     p.on("request", q => { if (new URL(q.url()).pathname === API + r.section) asked.push({ method: q.method(), match: q.headers()["if-match"] ?? "" }); });
     await p.unroute(everything, cut); await r.save(false); const after = await stored(r);

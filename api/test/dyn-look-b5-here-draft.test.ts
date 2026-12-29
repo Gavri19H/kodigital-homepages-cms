@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { chooseElement, studioControl } from "./helpers/part-style";
 // S0 row 3995 (P10 row 3992): what is typed in "Different here" is part of the open section. One Save, one unsaved mark, one
 // question when leaving; Undo takes it back, the canvas draws it before saving. Pressed in the real editor in Chromium.
@@ -344,7 +345,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       const was = await rows();
       await act("delete");
       await expect.poll(rows).toBe(was - 1);
-      if (server === "slow") { answer(); await editor.page.waitForTimeout(300); }
+      if (server === "slow") { answer(); await exactWait(editor.page, 300); }
       await editor.page.locator("[data-studio-undo-toast] button").click();
       await expect.poll(rows).toBe(was);
       await editor.page.locator(`[data-outline-qid="${editor.part(PART).question_id}"] [data-outline-row]`).first().evaluate((el: any) => el.click());
@@ -543,7 +544,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       await expect.poll(async () => { if (await all.isVisible()) await all.click(); return held; }).toBe(1);
       expect(plans().map(w => JSON.parse(w.body).changes)).toEqual([{ "text.weight": 700 }]);
       /** Lets the answer go 600 ms later; gives the number of questions asked until then. */
-      return async () => { await editor.page.waitForTimeout(600); const asked = questions(); go(); return asked; };
+      return async () => { await exactWait(editor.page, 600); const asked = questions(); go(); return asked; };
     };
     const reopened = async () => { await editor.open(PART, width); await editor.tab("Style"); await ready(); };
 

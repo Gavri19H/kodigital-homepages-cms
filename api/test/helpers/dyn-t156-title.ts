@@ -1,5 +1,6 @@
 // T156: the way to the two sections of the order, the readings of Layers and of the canvas, and the stand-in that holds
 // the drawings of the edit canvas. Written from the order page alone, set-up taken over from dyn-t118-lake.
+import { exactWait } from "./page-ready";
 import type { Locator, Route } from "playwright";
 import { SECTIONS, editSection, openStage, type Obj, type Stage } from "./t39-stage";
 import { go_on, type Tab } from "./t41-stage";
@@ -177,7 +178,7 @@ export async function typeOut(page: Tab, words: string, before = "") {
     typed += letter;
     await page.keyboard.press(letter === " " ? "Space" : letter);
     steps.push(await page.evaluate(`window.t156.after(${JSON.stringify(typed)})`) as Seen & { typed: string });
-    await page.waitForTimeout(Math.max(0, next - Date.now()));
+    await exactWait(page, Math.max(0, next - Date.now()));
   }
   return steps;
 }

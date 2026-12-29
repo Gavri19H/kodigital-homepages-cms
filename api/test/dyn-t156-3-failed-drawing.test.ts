@@ -1,5 +1,6 @@
 // T156, repair 1: one message, and one Retry, when the drawing of the edit canvas fails. Written from the order page alone.
 // A message is what a person reads: any visible words that say a preview or drawing failed, in the page or in the canvas, whatever carries them.
+import { exactWait } from "./helpers/page-ready";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -360,7 +361,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     open();
     check(await until(() => older.every(a => a.done), 7000), "SET-UP: the older drawing is answered", l.asked);
     let least = 9; // the fewest messages in the second and a half after it
-    for (const end = Date.now() + 1500; Date.now() < end; await page.waitForTimeout(50)) least = Math.min(least, (await read(page)).messages.length);
+    for (const end = Date.now() + 1500; Date.now() < end; await exactWait(page, 50)) least = Math.min(least, (await read(page)).messages.length);
     await page.evaluate(stable);
     const after = await read(page); bad.push(...one(after, TYPED, "the older one arrived"));
     if (least < 1 && after.messages.length) bad.push("the older one arrived: for a moment no message");

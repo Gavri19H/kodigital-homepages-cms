@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import { API } from "./helpers/t39-stage";
@@ -175,9 +176,9 @@ async function press(r: SizeRow, twice = false, retry?: "lost" | "refused" | "co
       await confirmAll(p.locator("[data-insp-save-all]"), async () => heard || replies.asked.length !== start);
       if (twice) {
         const end = Date.now() + WAIT;
-        while (replies.asked.length === start && Date.now() < end) await p.waitForTimeout(50);
+        while (replies.asked.length === start && Date.now() < end) await exactWait(p, 50);
         if (replies.asked[start]?.way !== "late") throw new Error("no Save held after double press");
-        await p.waitForTimeout(350);
+        await exactWait(p, 350);
         if (!await r.saveButton.isDisabled()) throw new Error("Save still enabled with an answer held");
       }
     } finally { if (twice) replies.release(); }

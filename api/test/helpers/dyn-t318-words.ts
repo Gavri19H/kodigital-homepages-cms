@@ -1,5 +1,6 @@
 // T318.1 and T318.2: words, pictures, lists and lines, from the press in the side panel to the visitor's page.
 // The set-ups (what an operator stored before the first press), the way to a setting, and what a person sees of it.
+import { exactWait } from "./page-ready";
 import { appendFileSync } from "node:fs";
 import { animation, js, N, panel, phone, openEditor, picsDir, quiet, reload, save, toPanel, type Ed, type Obj, type One, type Tab, type World } from "./dyn-t226-page";
 export const LOGO = (w: number, colour: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="48" viewBox="0 0 ${w} 48"><rect width="${w}" height="48" fill="${colour}"/></svg>`)}`;
@@ -279,7 +280,7 @@ async function play(p: Ed, one: One, scene: string, width: number, r: Row) {
   await tab(p, r); const find = `[...document.querySelectorAll("${panel} button,${panel} [role=button]")].filter(e=>e.checkVisibility()&&/play|preview|replay|\u25b6/i.test((e.innerText||"")+" "+(e.getAttribute("aria-label")||"")+" "+(e.title||"")))`;
   const names = await js<string[]>(p, `${find}.map(e=>(e.innerText.trim()||e.getAttribute("aria-label")||e.title).replace(/\\s+/g," "))`); if (!names.length) return tell("PLAY.md", `${scene} ${width}: the tab Animation offers no Play or Preview`);
   const read = async () => (await Promise.all(p.frames().map((f: any) => f.evaluate(`[...document.querySelectorAll('[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]')].map(e=>e.innerText.replace(/\\s+/g," ").trim().slice(0,60)).find(Boolean)??""`).catch(() => "")))).filter(Boolean).join(" || ");
-  const seen = [await read()]; await js(p, `${find}[0].click()`); for (const t = Date.now(); Date.now() - t < 5000;) { const x = await read(); if (x !== seen.at(-1)) seen.push(x); await p.waitForTimeout(40); }
+  const seen = [await read()]; await js(p, `${find}[0].click()`); for (const t = Date.now(); Date.now() - t < 5000;) { const x = await read(); if (x !== seen.at(-1)) seen.push(x); await exactWait(p, 40); }
   tell("PLAY.md", `${scene} ${width}: offered ${brief(names)}; ${brief(names[0])} pressed, ${seen.length} different texts in 5 s: ${brief([...seen.slice(0, 5), seen.at(-1)])}`);
 }
 /** A Divider saved without ‘Line width’: the panel names no choice the page doesn't draw, not pressed, not in a list, not in words. */

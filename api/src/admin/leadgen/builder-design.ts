@@ -2146,6 +2146,8 @@ ${panelPieces}
   }
 }
 /* Screens menus */
+[data-builder] #lg-quote-editor :is([data-board],[data-board-menus],[data-template-menu],#lg-screen-library) [aria-disabled=true]{opacity:.6;cursor:not-allowed}
+[data-builder] #lg-quote-editor .lg-board-loading{flex:none;width:calc(100% - 16px);max-width:220px;align-self:center}
 [data-builder] #lg-quote-editor :is([data-board-menu],.lg-section-list-menu){
   border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 6px 18px rgba(20,32,54,.12);
   padding:4px;max-height:calc(100dvh - 16px);overflow:auto;

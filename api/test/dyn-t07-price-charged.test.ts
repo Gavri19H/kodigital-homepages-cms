@@ -1,5 +1,6 @@
 // Batch T07: the price a buyer presses Pay under is the price charged. Judged only by what the buyer sees and by what
 // the stand-in card company is told to charge; see helpers/t07-checkout.ts. Only today's charge counts, not a renewal.
+import { exactWait } from "./helpers/page-ready";
 import { mkdirSync } from "node:fs";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, hasBrowser, EXTRA, openShop, OTHER, PLAN, THANKS, type Price, type Setup, type Shop } from "./helpers/t07-checkout";
@@ -114,7 +115,7 @@ async function press(limit = 8000, times = 1, must = true) {
   let said: string[] = [];
   let paid = false;
   while (Date.now() - from < limit && !said.length && !paid) {
-    await shop!.page.waitForTimeout(100);
+    await exactWait(shop!.page, 100);
     const now = await look();
     paid = now.lines.includes(THANKS);
     said = now.ready ? sentences(now.lines).filter(line => !before.lines.includes(line)) : [];

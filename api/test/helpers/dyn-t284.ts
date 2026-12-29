@@ -1,5 +1,6 @@
 // @ts-nocheck -- its measurements run inside the page, and this build has no DOM types.
 // T284, from the order page alone: the name on top (BAR, MENU, RENAME) and Deactivate beside a site's Save. Measures of an open row: dyn-t246-eyes; rig: dyn-t234-rig.
+import { exactWait } from "./page-ready";
 import type { Page } from "playwright";
 import { noteRed } from "./dyn-t280";
 import { LINE, UNSURE, see, startRig, until, words, type Rig, type Site } from "./dyn-t234-rig";
@@ -167,7 +168,7 @@ export async function heldSave(t: Trial, site: Site, during: () => Promise<void>
   await p.route(to, hold);
   try {
     await pressSave(p, site);
-    for (const end = Date.now() + 10_000; state === "none" && Date.now() < end; await p.waitForTimeout(50)) { const yes = p.getByRole("button", { name: /^(Publish anyway|Turn off)$/ }).filter({ visible: true }).first(); if (await yes.count() && await yes.isEnabled().catch(() => false)) await yes.click({ timeout: 1500 }).catch(() => {}); }
+    for (const end = Date.now() + 10_000; state === "none" && Date.now() < end; await exactWait(p, 50)) { const yes = p.getByRole("button", { name: /^(Publish anyway|Turn off)$/ }).filter({ visible: true }).first(); if (await yes.count() && await yes.isEnabled().catch(() => false)) await yes.click({ timeout: 1500 }).catch(() => {}); }
     if (state === "none") throw new Error(`set-up: ${site}'s Save sent no PUT to hold; ${await words(p)}`);
     await during(); const mine = r.sent.slice(from).filter(s => s.method === "PUT"); if (state !== "held" || mine.some(s => s.status)) t.faults.push(`SET-UP: the Save wasn't held to the end of the look: ${state}, ${N(mine.map(s => s.status))}`);
   } finally { go("looked at"); }

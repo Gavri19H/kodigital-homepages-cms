@@ -1,6 +1,7 @@
 // T61.1 One payment, one confirmation: two Checkouts on the funnel's own last page, a real browser over the real worker,
 // and stand-ins for the card company and the app account (T07's, which keep the subscriptions). Nothing leaves this machine.
 // A visit is walked once and written down; the rows of the page then judge what was seen and what stands in the lists.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { chromium, type Browser } from "playwright";
 import type { Env } from "../src/env";
@@ -424,8 +425,8 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
     const seen = visit({ width, trial, shape, identity, refused: true }, `${name} ${identity} refused`, async (s, story, step) => {
       const stood = (await s.spots()).at(-1)!;
       await s.page.locator(".lg-dyn-pay-submit:visible").first().click();
-      for (const end = Date.now() + 20_000; !s.state.held; await s.page.waitForTimeout(20)) if (Date.now() > end) throw new Error("The next step was never asked for; " + s.trouble.join("; ") + JSON.stringify(await s.look()));
-      await s.page.waitForTimeout(300);
+      for (const end = Date.now() + 20_000; !s.state.held; await exactWait(s.page, 20)) if (Date.now() > end) throw new Error("The next step was never asked for; " + s.trouble.join("; ") + JSON.stringify(await s.look()));
+      await exactWait(s.page, 300);
       const meanwhile = await s.look();
       story.notes.meanwhile = await s.tryPay();
       // Also where the last Pay stood before, and by keyboard.

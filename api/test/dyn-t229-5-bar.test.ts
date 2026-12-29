@@ -1,5 +1,6 @@
 // @ts-nocheck -- parts of it run inside the page, and this build has no DOM types
 // T229, repair 1: P1 the name in the funnel's bar, P2 the second row of Data beside the one of Launch, P3 the second press of a real mouse. Expected values from the page of the repair only.
+import { exactWait } from "./helpers/page-ready";
 import { mkdirSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { enter, flip, js, openName, press, startWorld, there, until, type World } from "./helpers/dyn-t133-page";
@@ -337,7 +338,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const under = inside(f) ? await frame.evaluate(`(() => { const e = document.elementFromPoint(${u.x - f.x} * innerWidth / ${f.width}, ${u.y - f.y} * innerWidth / ${f.width}); return e ? e.tagName + " " + e.textContent.trim().slice(0, 40) : "nothing"; })()`) : "not the canvas"; await photo(`p3-${spot}-before`);
     process.stdout.write(`P3 ${width} ${spot} set-up: ${N({ use: u, title: t, canvas: f, under, window: page.viewportSize(), before })}\n`); if (!inside(f) || inside(t) !== (spot === "title")) throw new Error(`set-up: Use doesn't stand over the canvas, place ${spot}: ` + N({ u, t, f, under }));
     if (stored().length) wrong.push("a write before the answer: " + N(stored()));
-    events.length = 0; const t0 = Date.now(); await page.mouse.move(u.x, u.y); await page.mouse.down({ clickCount: 1 }); await page.mouse.up({ clickCount: 1 }); await page.waitForTimeout(110); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 });
+    events.length = 0; const t0 = Date.now(); await page.mouse.move(u.x, u.y); await page.mouse.down({ clickCount: 1 }); await page.mouse.up({ clickCount: 1 }); await exactWait(page, 110); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 });
     await page.waitForTimeout(700); const soon = await picked(); await photo(`p3-${spot}-twice`); await page.waitForTimeout(1500); await settle(page); const after = await picked(), sent = stored();
     process.stdout.write(`P3 ${width} ${spot} twice: ${N({ events: events.map(e => ({ ...e, at: e.at - t0 })), soon, after, sent })}\n`);
     if (events.filter(e => e.t === "mousedown").length < 1) wrong.push("the first press isn't noted: the record of the presses is blind");
