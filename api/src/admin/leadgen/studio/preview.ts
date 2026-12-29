@@ -907,8 +907,6 @@ export const module = {
       titleChoice(select);
     }
     function draw(version) {
-      // The funnel, version, site and frame choice are settled here: the edit canvas draws the same frame (S2-R6-2).
-      if (studio.previewContextChanged) studio.previewContextChanged();
       if (savedSiteUnavailable && frameToggle.checked) { message(detailWarning, true); return; }
       var state = studio.state();
       var id = screen.value || state.public_id;
@@ -989,6 +987,8 @@ export const module = {
       if (typeof clearTimeout === 'function') clearTimeout(timer);
       open.disabled = true;
       if (!delay) canvas.style.visibility = 'hidden';
+      // Publish pending and settled choices synchronously, before either drawing can use a stale frame.
+      if (studio.previewContextChanged) studio.previewContextChanged(ready);
       if (!ready) return;
       if (typeof setTimeout === 'function') timer = setTimeout(function () { draw(version); }, delay);
       else draw(version);
@@ -1168,7 +1168,6 @@ export const module = {
         return { value: v.public_id, label: v.variant_label || v.public_id };
       }), preferredVersion && preferredVersion.public_id, versions.length ? '' : 'No version');
       if (!waitingForPick) pick.variant = variant.value;
-      if (studio.previewContextChanged) studio.previewContextChanged();
       setChoices(site, [], '', 'No site branding');
       setChoices(screen, [], '', 'Section being edited');
       frameToggle.disabled = !funnel;
@@ -1233,7 +1232,6 @@ export const module = {
     variant.addEventListener('change', function () {
       pick.variant = variant.value;
       showThemeName();
-      if (studio.previewContextChanged) studio.previewContextChanged();
       titleChoice(variant);
       remember();
       if (structure) loadScreens(screen.value);

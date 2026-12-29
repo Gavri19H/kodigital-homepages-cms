@@ -1,0 +1,68 @@
+import { expect, it } from "vitest";
+import { hold, isHeld } from "./helpers/dyn-t260";
+import { line, openAt } from "./helpers/dyn-t308-pieces";
+import { API, editSection, next, openStage, words } from "./helpers/t39-stage";
+
+for (const width of [390, 1280]) {
+  it(`one confirmation across reload at ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false });
+    try {
+      const id = await stage.section("Before", [words("Hello"), next()]);
+      const url = editSection(id);
+      const page = await openAt(stage, url, width, "#lg-section-save");
+      const save = page.locator("#lg-section-save");
+      const name = page.locator("#lg-section-name");
+      const saved = line(page, "Saved.");
+      const patch = API + "/sections/" + id;
+      const document = await hold(page, r => r.isNavigationRequest() && new URL(r.url()).pathname === new URL(url).pathname);
+      const widgets = await hold(page, r => r.resourceType() === "script" && r.url().includes("/inspector-widgets."));
+
+      await name.fill("After");
+      // Chromium answers no question from outside while a navigation is held (measured), so the page itself
+      // reports the moment the user can read the word, and whether the editor is closed for typing by then.
+      await page.evaluate(() => {
+        const status = document.querySelector("[data-insp-save-status]") as any;
+        new MutationObserver(() => {
+          if (status.textContent !== "Saved." || !status.getClientRects().length) return;
+          requestAnimationFrame(() => console.info("confirmation in view, inert " + document.body.inert));
+        }).observe(status, { childList: true, characterData: true, subtree: true, attributes: true });
+      });
+      const seen: string[] = [];
+      page.on("console", message => { if (message.text().startsWith("confirmation in view")) seen.push(message.text()); });
+      await save.click({ noWaitAfter: true });
+      await isHeld(document, "return to the section");
+      expect(page.sent.filter(r => r.path === patch && r.method === "PATCH").map(r => r.status)).toEqual([200]);
+      // The original document must already show success, even if the next GET never answers.
+      await expect.poll(() => seen[0], { message: "before navigation", timeout: 3000 }).toBe("confirmation in view, inert true");
+
+      const committed = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
+      await document.letGo();
+      await committed;
+      await isHeld(widgets, "replacement editor widgets");
+      // The parser has reached the blocking script. No initialization code can have fixed the button yet.
+      await page.locator('script[src*="/inspector-widgets."]').waitFor({ state: "attached" });
+      expect(await page.locator("body:not([inert])").count()).toBe(1);
+      expect.soft(await save.evaluate((button: any) => button.disabled), "first button on the new page").toBe(true);
+      expect.soft(await save.getAttribute("aria-disabled")).toBe("true");
+      expect.soft(await saved.count(), "while the widgets load").toBe(1);
+      await widgets.letGo();
+      await page.waitForLoadState("load");
+      expect(await name.inputValue()).toBe("After");
+      expect(await saved.count()).toBe(1);
+      expect(await save.isDisabled()).toBe(true);
+
+      await name.fill("New edit");
+      expect(await saved.count()).toBe(0);
+      expect(await save.isEnabled()).toBe(true);
+      await stage.send("PATCH", "/sections/" + id, { section_name: "Another window" });
+      await save.click();
+      await page.locator("#lg-section-error").waitFor();
+      expect(await page.locator("#lg-section-error").innerText()).toContain("Changed in another window");
+      expect(await saved.count()).toBe(0);
+      await page.reload();
+      expect(await saved.count(), "an ordinary reload cannot repeat the confirmation").toBe(0);
+    } finally {
+      await stage.close();
+    }
+  }, 30_000);
+}

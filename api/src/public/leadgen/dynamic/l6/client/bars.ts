@@ -237,6 +237,10 @@ registerDrawer("bars", ctx => {
       tick.setAttribute("aria-hidden", "true");
       tick.textContent = "\u2713";
       tick.style.color = ctx.color("good");
+      // Keep the finished glyph's line box and wrapping even while the tick
+      // is hidden. The tick can be taller than the label's own font.
+      tick.style.display = "block";
+      tick.style.visibility = "hidden";
       tick.hidden = true;
     }
 
@@ -359,6 +363,7 @@ registerDrawer("bars", ctx => {
         if (tick) {
           // The tick replaces this bar's number once the bar has filled.
           tick.hidden = progress < 1;
+          tick.style.visibility = tick.hidden ? "hidden" : "";
           if (tip) tip.hidden = !tick.hidden;
         }
         if (!tip) return;

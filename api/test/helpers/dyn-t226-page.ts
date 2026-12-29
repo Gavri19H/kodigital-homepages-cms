@@ -73,18 +73,18 @@ export async function quiet(p: Ed) {
   for (let calm = 0, i = 0; calm < 4 && i < 80; i++) { await p.waitForTimeout(100); calm = p.busy.size ? 0 : calm + 1; }
   await frames(p);
 }
-const stands = async (p: Ed) => { await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" }); await p.waitForTimeout(700); await quiet(p); };
+const stands = (p: Ed) => p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" });
 export async function openEditor(s: Stage, one: One, width: number): Promise<Ed> {
   const p = await editor(s, width) as unknown as Ed;
-  p.busy = new Set(); p.setDefaultTimeout(9000); if (process.env.CI) p.setDefaultNavigationTimeout(45_000);
+  p.busy = new Set(); p.setDefaultTimeout(9000);
   const mine = (r: any) => /\/admin\//.test(r.url()) && r.resourceType() !== "document";
   p.on("request", r => { if (mine(r)) p.busy.add(r); });
   p.on("requestfinished", r => { p.busy.delete(r); }); p.on("requestfailed", r => { p.busy.delete(r); });
   await p.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-  await p.goto(one.edit); await stands(p);
+  await p.goto(one.edit, { waitUntil: "domcontentloaded" }); await stands(p);
   return p;
 }
-export async function reload(p: Ed) { p.busy.clear(); await p.reload(); await stands(p); }
+export async function reload(p: Ed) { p.busy.clear(); await p.reload({ waitUntil: "domcontentloaded" }); await stands(p); }
 export const vis = (p: Ed, sel: string) => p.locator(`${panel} ${sel}`).filter({ visible: true });
 export const words = (p: Ed) => p.locator(panel).first().innerText().then(t => t.replace(/\s+/g, " ").slice(0, 500), () => "no panel");
 export async function toPanel(p: Ed) {
@@ -95,12 +95,14 @@ export async function toPanel(p: Ed) {
 const picked = new WeakMap<Ed, string>();
 /** The part picked in Layers and its tab Animation open. One press alone: two quick ones on a group go on to the part inside it. */
 export async function animation(p: Ed, q: string) {
-  const tab = vis(p, '[data-insp-tab-btn="Animation"]').first(), press = () => p.locator(`[data-outline-qid="${q}"] [data-outline-row]`).first().evaluate((e: any) => e.click());
-  await press().catch(() => {});
-  for (let i = 0; i < 80 && !await tab.isVisible(); i++) { await p.waitForTimeout(100); if (i === 40) await press().catch(() => {}); }
+  const row = `[data-outline-qid="${q}"]`, tab = vis(p, '[data-insp-tab-btn="Animation"]').first();
+  await p.locator(`${row} [data-outline-row]`).first().evaluate((e: any) => e.click());
+  await p.locator(`${row}[data-outline-selected]`).first().waitFor({ state: "attached" });
+  await tab.click();
+  await vis(p, '[data-insp-tab="Animation"] [data-part-timing]').first().waitFor().catch(async () => {
+    throw new Error(`expected Timing in Animation for ${q}, saw ${await words(p)}`);
+  });
   picked.set(p, q);
-  if (!await tab.isVisible()) throw new Error(`no tab Animation for ${q}; the panel says: ${await words(p)}`);
-  await tab.click(); await vis(p, "[data-part-timing]").first().waitFor().catch(async () => { throw new Error(`no blue line in Animation; the panel says: ${await words(p)}`); });
   await quiet(p); await toPanel(p);
 }
 const PAGE = `

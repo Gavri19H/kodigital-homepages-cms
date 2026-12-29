@@ -26,7 +26,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
         <div data-studio-tools>${renderStudioTools()}</div>
         <div data-more-extra></div>`;
   const archive = `<button type="button" id="lg-section-archive"${!view.public_id || view.status === "archived" ? " disabled" : ""}>Archive</button>`;
-  const end = `<button type="button" id="lg-section-save" class="btn btn-primary">Save</button>
+  const end = `<button type="button" id="lg-section-save" class="btn btn-primary"${view.public_id ? ' disabled aria-disabled="true" title="No changes"' : ""}>Save</button>
     <div class="studio-usage-list" id="lg-usage-list" data-studio-usage-list role="region" aria-label="Where this section is used" hidden></div>`;
   return `<div class="studio-topbar" data-studio-topbar>
     ${start}

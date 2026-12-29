@@ -29,31 +29,28 @@ async function beside(r:Row, member:Obj, choice:string) {
 // Watch the live preview, without switching canvas size or prompting another render.
 async function press(r:Row, button:Awaited<ReturnType<typeof findRow>>, before:View, lines:string, alternative?:string) {
   const ids:string[]=r.body.content_json.components.map((c:Obj)=>c.question_id);
-  await button.evaluate((b:any)=>b.addEventListener("click",()=>{
-    b.ownerDocument.defaultView.t331Pressed=performance.now();
-  },{once:true}));
   await button.click();
   const read=()=>r.p.locator(phone).evaluate((frame:any,ids)=>{
     const d=frame.contentDocument;
     const inside=ids.flatMap(id=>{
       const el=[...d.querySelectorAll(`[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`)]
         .find(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height);
-      if(!el) return [];
+      if(!el || !el.getBoundingClientRect().width) return [];
       const {x,y,width:w,height:h}=el.getBoundingClientRect();
-      return [{x,y,w,h}];
+      return [{id,x,y,w,h}];
     });
-    return {ms:performance.now()-frame.ownerDocument.defaultView.t331Pressed,inside};
+    return inside;
   },ids);
-  // GitHub draws about three times slower than a desk computer (2.0 to 2.35 s measured there): the two seconds are held here.
-  const limit=process.env.GITHUB_ACTIONS==="true"?5000:2000;
+  // Bound observation of the live preview. Only the layout determines the verdict.
+  const end=Date.now()+(process.env.GITHUB_ACTIONS==="true"?5000:2000);
   let seen=await read();
-  const matches=(pattern:string)=>positions({...before,inside:seen.inside,slots:[]},pattern);
-  const ready=()=>seen.inside.length===ids.length && (matches(lines) || (alternative && matches(alternative)));
-  while(!ready() && seen.ms<limit) {
+  const matches=(pattern:string)=>positions({...before,inside:seen,slots:[]},pattern);
+  const ready=()=>seen.length===ids.length && (matches(lines) || (alternative && matches(alternative)));
+  while(!ready() && Date.now()<end) {
     await r.p.evaluate("new Promise(done=>requestAnimationFrame(()=>done(true)))");
     seen=await read();
   }
-  check(ready() && seen.ms<=limit,"canvas "+lines+" within 2 seconds of press",seen);
+  check(ready(),`canvas ${ids.join(", ")} in rows ${lines}${alternative ? " or "+alternative : ""}`,seen);
   return matches(lines)?lines:alternative!;
 }
 

@@ -6,7 +6,8 @@
 // doesn't say "Saved." and its Save can be pressed (funnel page: 'Save settings' stands there, as for every unsaved setting).
 // First order: two windows of one browser. Second order: two browsers, as two people have them.
 import type { Page, Route } from "playwright";
-import { expect, it } from "vitest";
+import { it } from "vitest";
+import { run, type Case } from "./dyn-t03-rows";
 import { API, EDITOR, VISITOR, openKit, type Obj } from "./t02-nothing-lost";
 import { openPlace } from "./quote-tabs";
 
@@ -240,16 +241,9 @@ export function drawn(t: { fill: string; radius: number; line: number }): Look {
 
 /* ---------- a case and its line ---------- */
 
-export interface Case { is(what: string, got: unknown, want: unknown): void; ok(what: string, right: boolean, got?: unknown): void; note(s: string): void }
-export const row = (name: string, body: (c: Case) => Promise<void>) => it(`row ${name}`, async () => {
-  const bad: string[] = [], notes: string[] = [];
-  const c: Case = { note: s => { notes.push(s); },
-    is(what, got, want) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); },
-    ok(what, right, got) { if (!right) bad.push(`${what}${got === undefined ? "" : ` (${JSON.stringify(got)})`}`); } };
-  try { await body(c); } catch (e) { bad.push(`stopped: ${String((e as Error).message).split("\n")[0]}`); }
-  console.log(`T53 row ${name} | ${bad.length ? "WRONG" : "RIGHT"} | ${notes.join("; ")}${bad.length ? ` || ${bad.join(" | ")}` : ""}`);
-  expect(bad).toEqual([]);
-}, 150_000);
+export type { Case };
+export const row = (name: string, body: (c: Case) => Promise<void>) =>
+  it(`row ${name}`, () => run(`T53 row ${name}`, body), 150_000);
 
 /* ---------- the rows' common steps ---------- */
 

@@ -81,9 +81,18 @@ describe.skipIf(!hasSqlite)("a named choice and an exact number that are one val
         want = step === "opened" ? value : step === "other" ? OTHER : step === "empty" ? look ? undefined : named : named;
         await editor.page.waitForTimeout(20);
       }
+      const marked = control(pair.name).locator('[data-insp-option][aria-pressed="true"]').first();
       const shown = { box: await control(pair.exact).locator("[data-insp-input]").first().inputValue(),
-        name: await control(pair.name).locator('[data-insp-option][aria-pressed="true"]').first().getAttribute("data-insp-option", { timeout: process.env.GITHUB_ACTIONS === "true" ? 1000 : 200 }).catch(() => null) };
-      if (await editor.page.locator("#lg-section-save").isEnabled()) await editor.save();
+        name: await marked.getAttribute("data-insp-option", { timeout: process.env.GITHUB_ACTIONS === "true" ? 1000 : 200 }).catch(async cause => {
+          if (cause.name === "TimeoutError" && !await marked.count()) return null;
+          throw cause;
+        }) };
+      if (await editor.page.locator("#lg-section-save").isEnabled()) {
+        try { await editor.save(); }
+        catch (cause) {
+          throw new Error(`expected Save to store ${want}, saw ${JSON.stringify(shown)}. ${cause}`, { cause });
+        }
+      }
       return { want, got: stored(editor.part(entry)), shown };
     }
     it.each(([["an odd number", ODD], ["the last name's number", pair.px[names.at(-1)!]!], ["the first name's number", pair.px[names[0]!]!], ["nothing", undefined],
@@ -97,15 +106,17 @@ describe.skipIf(!hasSqlite)("a named choice and an exact number that are one val
           for (const steps of all(entry) ? STEPS : STEPS.filter(one => SHORT.includes(one.join(" > ")))) {
             if (value === undefined && steps.includes("opened")) continue;
             editor.setPart(entry, start(whole, value, old));
-            const { want, got, shown } = await run(value, steps, old);
-            const label = steps.join(" > ");
+            const label = `${pair.name} opened with ${from}, ${steps.join(" > ")}`;
+            const { want, got, shown } = await run(value, steps, old).catch(cause => {
+              throw new Error(wrong[0] ?? `${label}: expected the controls and saved value, saw ${cause}`, { cause });
+            });
             if (got !== want) wrong.push(`${label}: stored ${got}, wanted ${want}`);
-            if (look && shown.box !== String(want ?? "")) wrong.push(`${label}: the box shows "${shown.box}", wanted ${want}`);
+            if (look && shown.box !== String(want ?? "")) wrong.push(`${label}: the box shows "${shown.box}", wanted "${want ?? ""}"`);
             const on = want === undefined ? name.absentOption : names.find(n => pair.px[n] === want) ?? null;
             if (look && shown.name !== on) wrong.push(`${label}: "${shown.name}" is marked, wanted "${on}"`);
           }
         } finally { editor.setPart(entry, kept); }
-        expect(wrong).toEqual([]);
+        if (wrong.length) throw new Error(wrong[0]);
       });
   });
 });

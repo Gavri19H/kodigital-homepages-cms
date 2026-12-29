@@ -2096,6 +2096,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   }
 }
 /* Screens menus */
+[data-builder] #lg-quote-editor :is([data-board],[data-board-menus],[data-template-menu],#lg-screen-library) [aria-disabled=true]{opacity:.6;cursor:not-allowed}
 [data-builder] #lg-quote-editor :is([data-board-menu],.lg-section-list-menu){
   border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 6px 18px rgba(20,32,54,.12);
   padding:4px;max-height:calc(100dvh - 16px);overflow:auto;

@@ -1511,12 +1511,10 @@ body{min-height:100vh}
 // body mounts the SAME #lg-studio-canvas-render region the island re-renders
 // (the island replaces the mount's markup with style + html per render — the
 // DOCUMENT persists, so the contentDocument delegation bound once per load
-// survives every re-render). The initial content is the SSR
-// studioCanvasDocument — the design css (funnelChromeCss WITH its @media
-// mobile block) rides inside, so the mobile rules can genuinely fire once
-// the frame is sized to 375.
+// survives every re-render). The workspace starts with just the mount until
+// Preview resolves the opening funnel. Standalone frames draw immediately.
 export function studioCanvasFrameSrcdoc(
-  content: LeadgenSectionContent,
+  content: LeadgenSectionContent | null,
   design: FunnelDesign,
   ctx?: StudioCanvasContext,
   theme?: CanvasTheme,
@@ -1533,7 +1531,7 @@ export function studioCanvasFrameSrcdoc(
     // Chromium delivers held-button page.mouse streams across the srcdoc
     // boundary (the operator's dead-drag root cause), never to run page script.
     `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS + STUDIO_CANVAS_HEIGHT_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
-    `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme, classic)}</div></body></html>`
+    `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${content ? studioCanvasDocument(content, design, ctx, theme, classic) : ""}</div></body></html>`
   );
 }
 
@@ -1893,7 +1891,7 @@ export function renderStudioCanvas(
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
     ${workspace ? "" : renderFrameHintSkeleton("top")}
-    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
+    <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(workspace ? null : content, design, ctx, theme, classic))}"></iframe>
     ${workspace ? "" : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
     ${workspace ? "" : '<div class="studio-canvas-hidden" data-canvas-hidden hidden></div>'}
@@ -4162,7 +4160,21 @@ ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels(), canvasTheme?.roles)}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
-<style data-builder-styles>${editorFontFaces}${builderStyles}${sectionViewCss}${frameElementCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+<style data-builder-styles>${editorFontFaces}${builderStyles}${sectionViewCss}${frameElementCss}</style></div>
+<script>
+// Carry the confirmation into the same line before the widget download can block the editor.
+(function () {
+  try {
+    var saved = window.sessionStorage.getItem('lg-section-saved');
+    window.sessionStorage.removeItem('lg-section-saved');
+  } catch (storageError) { return; }
+  if (!saved || saved !== document.getElementById('lg-section-editor').getAttribute('data-section-public-id')) return;
+  var status = document.querySelector('[data-insp-save-status]');
+  document.querySelector('[data-section-feedback]').appendChild(status);
+  status.textContent = 'Saved.';
+  status.hidden = false;
+}());
+</script>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
   return `<div class="studio-root">${topBar}
@@ -4888,7 +4900,6 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         previewBody.section_public_id = state.public_id;
         if (typeof canvasFrameContext === 'function') {
           var frame = canvasFrameContext();
-          canvasFrameKey = JSON.stringify(frame);
           if (frame) {
             previewBody.frame_context = frame;
             // match_live draws the frame's progress as visitors see it and leaves out frame parts kept in the section;
@@ -4916,6 +4927,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
+  var saveOffUnchanged = !!state.public_id;
   var guardInspectorSave;
   var saveWaits = false;
   // From the press until every record of it is answered. Save is off that long; what is typed meanwhile waits for the next press.
@@ -4926,9 +4938,12 @@ ${ENGINE_WAY_SCRIPT}
     saveGoesOn = true;
     try { studioSaveButton.click(); } finally { saveGoesOn = false; }
   }
-  function sayWaiting(message) {
+  function feedback(message, refused) {
     var status = document.querySelector('[data-insp-save-status]');
-    if (status) { status.setAttribute('role', 'status'); status.textContent = message; status.hidden = !message; }
+    if (!status) return;
+    status.setAttribute('role', refused ? 'alert' : 'status');
+    status.textContent = message;
+    status.hidden = !message;
   }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
@@ -4962,15 +4977,15 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
         if (error && message) { error.textContent = message; error.hidden = false; }
-        sayWaiting('');
+        feedback('');
       }, wait: function (work, message) {
         // Something is still on its way into the section: this Save goes on by itself when it is there.
         event.preventDefault();
         event.stopImmediatePropagation();
         if (saveWaits) { return; }
         saveWaits = true;
-        sayWaiting(message);
-        function go() { saveWaits = false; sayWaiting(''); goOnSaving(); }
+        feedback(message);
+        function go() { saveWaits = false; feedback(''); goOnSaving(); }
         work.then(go, go);
       } });
     }, true);
@@ -5222,7 +5237,7 @@ ${ENGINE_WAY_SCRIPT}
     var line = document.querySelector('[data-section-feedback]');
     if (line) {
       if (error) line.appendChild(error);
-      if (status) line.appendChild(status);
+      if (status && status.parentNode !== line) line.appendChild(status);
       if (window.ResizeObserver) new window.ResizeObserver(placeLivePrompt).observe(line);
     }
     function placeLivePrompt() {
@@ -5234,22 +5249,9 @@ ${ENGINE_WAY_SCRIPT}
     var usageFailure = document.querySelector('[data-usage-failure]');
     if (usageFailure) usageFailure.querySelector('button').addEventListener('click', function () { loadUsage(); });
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
-    function feedback(message, refused) {
-      // INT-M18b ruling: while Save is disabled (nothing changed) the status line says so.
-      status.setAttribute('role', refused ? 'alert' : 'status');
-      status.textContent = message;
-      status.hidden = !message;
-    }
-    // The page loads again after a good save: the new page says so, until the next change.
-    var justSaved = '';
-    try {
-      if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) { justSaved = 'Saved.'; }
-      window.sessionStorage.removeItem('lg-section-saved');
-    } catch (storageError) { /* the word is only a courtesy */ }
-    if (justSaved) { feedback(justSaved); }
     function paint(changes) {
       var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
-      if (!off && justSaved) { justSaved = ''; feedback(''); }
+      if (!off && status.textContent === 'Saved.') feedback('');
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
@@ -5430,7 +5432,7 @@ ${ENGINE_WAY_SCRIPT}
             liveNames = Array.from(names.values());
             liveText.setAttribute('title', liveNames.join(', '));
           }
-          if (!refresh || waitingForUsage) feedback(justSaved || copyRefused, !justSaved && !!copyRefused);
+          if ((!refresh || waitingForUsage) && status.textContent !== 'Saved.') feedback(copyRefused, !!copyRefused);
           if (waitingForUsage) { waitingForUsage = false; goOnSaving(); }
           return { rows: listed, live: allLive, live_funnels: liveCount };
         });
@@ -5439,7 +5441,6 @@ ${ENGINE_WAY_SCRIPT}
         liveCount = usageRequest = null;
         var saveWaiting = waitingForUsage;
         waitingForUsage = false;
-        justSaved = '';
         feedback('');
         if (usageFailure && (!refresh || saveWaiting)) usageFailure.hidden = false;
         if (refresh) throw error;
@@ -6672,8 +6673,8 @@ ${ENGINE_WAY_SCRIPT}
   }
   // S2-R6-2 (check 7: the canvas is one of the four places): with a funnel picked in the Preview pane and its "Page
   // frame" on, the canvas draws that funnel's frame around the section, as the Preview pane does; else the frameless
-  // card. canvasFrameKey: the frame of the last canvas request (the server's first paint has none).
-  var canvasFrameKey = 'null';
+  // card. An unresolved choice (undefined) is distinct from a settled frameless choice ('null').
+  var canvasFrameKey;
   function canvasFrameContext() {
     var funnel = document.querySelector('[data-preview-in]'), toggle = document.querySelector('[data-preview-frame]');
     if (!funnel || !trimStr(funnel.value) || !toggle || !toggle.checked) { return null; }
@@ -6686,10 +6687,17 @@ ${ENGINE_WAY_SCRIPT}
   function redrawCanvasDraft() {
     if (!drawingCanvasDraft && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
   }
-  // The first server paint precedes the asynchronous choice of funnel and version.
-  inspectorApi.studio.previewContextChanged = function () {
-    if (/"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content)) ||
-        JSON.stringify(canvasFrameContext()) !== canvasFrameKey) redrawCanvasDraft();
+  inspectorApi.studio.previewContextChanged = function (ready) {
+    var key = ready ? JSON.stringify(canvasFrameContext()) : undefined;
+    if (key !== canvasFrameKey) {
+      canvasFrameKey = key;
+      // Invalidate in-flight and press-held paints as soon as the choice changes.
+      if (!ready) { canvasModelRev += 1; return; }
+      scheduleCanvasRender();
+      inspectorApi.studio.flushCanvas();
+    } else if (ready && /"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content))) {
+      redrawCanvasDraft();
+    }
   };
   // The edit canvas and the visitor drawing behind it (studio/preview.ts) can each fail.
   // They share one message at the canvas; its Retry asks again for each one that failed.
@@ -10365,7 +10373,8 @@ ${inspector ? `  function renderBindBanner() {
       renderCanvasNow();
     }, 300);
   }${inspector ? studioCanvasDraftFetch(editsButtons, inspector.quoteId ?? 0) : editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}${canvasHandlers(`
-  function renderCanvasNow() {
+  function renderCanvasNow() {${inspector ? `
+    if (canvasFrameKey === undefined) { return; }` : ""}
     var region = canvasRegion();
     // the srcdoc document may not have loaded yet — retry on the debounce
     // cadence; the load binding (bindCanvasFrameDoc) restores decoration.
@@ -23662,7 +23671,8 @@ ${inspector ? `        saveRunning = false;
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
-        try { window.sessionStorage.setItem('lg-section-saved', String(res.body && res.body.public_id)); } catch (storageError) { /* as above */ }
+        feedback('Saved.');
+        try { window.sessionStorage.setItem('lg-section-saved', String(state.public_id)); } catch (storageError) { /* already shown here */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question
@@ -23719,7 +23729,7 @@ ${inspector ? `    archiveBtn.addEventListener('click', function () {
         cancel: 'Cancel', confirm: 'Archive'
       }).then(function (yes) {
         if (!yes) { archiving = false; return; }
-        sayWaiting('');
+        feedback('');
         document.getElementById('lg-section-error').hidden = true;
         document.body.inert = true;
         window.addEventListener('keydown', blockKeys, true);
@@ -23798,7 +23808,6 @@ ${inspector ? `    archiveBtn.addEventListener('click', function () {
       return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
     });
   }
-  var saveOffUnchanged = false;
   // FULL-U4 (sweep B3b): an edit still half-filled (Create account › Show when › "+ Add condition" before its field)
   // makes collectOwners refuse with its reason, which the field already shows. Asking whether Save has something
   // to write never throws that at the page: nothing is ready to save until the field is picked (or the row removed).

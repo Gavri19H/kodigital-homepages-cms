@@ -1,6 +1,5 @@
 // T03: what the three test files share: a case and its one line, the short texts a person can read, a press until it took.
 import type { Page } from "playwright";
-import { expect } from "vitest";
 
 export type Loc = ReturnType<Page["locator"]>;
 export interface Case { is(what: string, got: unknown, want: unknown): void; ok(what: string, right: boolean, got?: unknown): void; note(s: string): void }
@@ -9,11 +8,15 @@ export interface Case { is(what: string, got: unknown, want: unknown): void; ok(
 export async function run(row: string, body: (c: Case) => Promise<void>) {
   const bad: string[] = [], notes: string[] = [];
   const c: Case = { note: s => { notes.push(s); },
-    is(what, got, want) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); },
-    ok(what, right, got) { if (!right) bad.push(got === undefined ? what : `${what} (${JSON.stringify(got)})`); } };
-  try { await body(c); } catch (e) { bad.push(`stopped: ${String((e as Error).message).split("\n")[0]}`); }
+    is(what, got, want) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${what}: expected ${JSON.stringify(want)}, saw ${JSON.stringify(got)}`); },
+    ok(what, right, got) { if (!right) bad.push(`${what}: expected true, saw ${right}${got === undefined ? "" : ` (${JSON.stringify(got)})`}`); } };
+  let cause: unknown;
+  try { await body(c); } catch (e) {
+    cause = e;
+    bad.push(`expected the step to finish, saw ${String(e)}`);
+  }
   console.log(`${row} | ${bad.length ? "WRONG" : "RIGHT"} | ${[...new Set(notes)].join("; ")}${bad.length ? ` || ${bad.join(" | ")}` : ""}`);
-  expect(bad).toEqual([]);
+  if (bad.length) throw new Error(`${row} — ${bad[0]}`, { cause });
 }
 
 /** Every text a person can read on the page now, each by the smallest box that holds it; no field contents. */

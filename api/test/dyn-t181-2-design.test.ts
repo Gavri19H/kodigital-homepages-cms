@@ -50,13 +50,21 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design
       ["Words", "a label of five words", `<div data-t181-fault style="${big}"><label style="${big}">A label with five words</label></div>`],
       ["Controls", "a slider", `<div data-t181-fault style="${big}"><input type=range style="${big}width:80px!important;height:20px!important;opacity:1!important"></div>`],
       ["Look", "words in another font", `<div data-t181-fault style="${big}font-family:serif!important">Other font</div>`],
-      ["Phone and computer", "words cut off", `<div data-t181-fault style="${big}width:30px!important;overflow:hidden!important;white-space:nowrap!important">Words that are cut off</div>`]] as const) {
-      let red = false; for (let n = 0; n < 10 && !red; n++) { if (n) await p.waitForTimeout(300); red = await breakIt(p, region, rule, `${screen} ${width}: ${what}`, add(html), undoIt); } // runs 52460218946, 52466723824: a panel that drew itself again took the planted fault out three times
+      ["Phone and computer", "words cut off", `<div data-t181-fault style="${big}flex:none!important;width:30px!important;overflow:hidden!important;white-space:nowrap!important">Words that are cut off</div>`]] as const) {
+      const put = rule !== "Phone and computer" ? add(html) : `(() => {
+        ${add(html)};
+        const e = document.querySelector("[data-t181-fault]"), {width, height} = e.getBoundingClientRect();
+        if (width <= 1 || height <= 1 || e.scrollWidth <= e.clientWidth + 1)
+          throw new Error("Expected measurable clipped text, saw " + width + "x" + height + ", text " + e.scrollWidth + " in " + e.clientWidth);
+      })()`;
+      const red = await breakIt(p, region, rule, `${screen} ${width}: ${what}`, put, undoIt);
       if (!red) say(screen, rule, `the check didn't notice: ${what}`);
     }
     const own = async (rule: string, what: string, put: string, back: string, see: () => Promise<string[]>) => {
-      const was = await see(); let red: string | undefined;
-      for (let n = 0; n < 10 && !red; n++) { if (n) await p.waitForTimeout(300); await p.evaluate(put); await frame(p); red = (await see()).find(t => !was.includes(t)); await p.evaluate(back); await frame(p); }
+      const was = await see();
+      await p.evaluate(put); await frame(p);
+      const red = (await see()).find(t => !was.includes(t));
+      await p.evaluate(back); await frame(p);
       if (red) noteBreak(rule, `${screen} ${width}: ${what}`, red); else say(screen, rule, `the check didn't notice: ${what}`);
     };
     await own("One place", "a name twice", add(`<div data-t181-fault style="${big}"><label>Twin</label><label>Twin</label></div>`), undoIt, () => onePlace(p, region.root));
@@ -154,10 +162,17 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design
       const undoLine = await there("The line ‘Green one deleted’ with Undo", line(p, "Green one"));
       await frame(p); say("canvas-phone", "Canvas", ...await inReach(p, undoLine, "The line ‘Green one deleted’"));
       const region: Region = { root: await mark(undoLine, "line"), content: CONTENT, fits: true };
+      // Keep the real notice alone for the picture. Its stack shrinks when Undo expires.
+      const sample = await undoLine.evaluateHandle((e: any) => {
+        const c = e.cloneNode(true), r = e.getBoundingClientRect();
+        c.removeAttribute("data-t181"); c.removeAttribute("data-studio-undo-toast"); c.setAttribute("data-t181-copy", "");
+        for (const [k, v] of Object.entries({ position: "fixed", left: `${r.left}px`, top: `${r.top - 100}px`,
+          width: `${r.width}px`, "box-sizing": "border-box", "z-index": "9999" })) c.style.setProperty(k, v, "important");
+        return c;
+      });
       await look(p, "canvas-phone", region);
-      // The line goes by itself: the faults are put into a copy that stays at its place.
-      await undoLine.evaluate((e: any) => { const c = e.cloneNode(true), r = e.getBoundingClientRect(); c.removeAttribute("data-t181"); c.setAttribute("data-t181-copy", ""); c.removeAttribute("hidden");
-        for (const [k, v] of Object.entries({ position: "fixed", left: `${r.left}px`, top: `${r.top - 100}px`, "z-index": "9999" })) c.style.setProperty(k, v, "important"); e.after(c); });
+      await sample.evaluate(c => { c.ownerDocument.body.appendChild(c); });
+      await sample.dispose();
       const copy = p.locator("[data-t181-copy]"), region2: Region = { root: "[data-t181-copy]", content: CONTENT };
       await breaks(p, "canvas-phone", region2);
       const was = await inReach(p, copy, "The line"); await copy.evaluate((e: any) => e.style.setProperty("top", "-20px", "important"));

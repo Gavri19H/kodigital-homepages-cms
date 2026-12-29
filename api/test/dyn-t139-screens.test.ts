@@ -261,14 +261,13 @@ async function secondPage(v: Visit) {
   const start = Date.now();
   try {
     // A locator click would wait until the button re-enables and issue a third, unrelated press.
-    if (await add.isVisible() && await add.isEnabled()) {
-      await add.scrollIntoViewIfNeeded();
-      const box = await add.boundingBox();
-      check(box,"+ Page target",await seen(col(p,"West")));
-      const x = box.x + box.width/2, y = box.y + box.height/2;
-      if (v.width===390) await p.touchscreen.tap(x,y);
-      else await p.mouse.click(x,y);
-    }
+    await visiblyDisabled(add,"+ Page during the write");
+    await add.scrollIntoViewIfNeeded();
+    const box = await add.boundingBox();
+    check(box,"+ Page target",await seen(col(p,"West")));
+    const x = box.x + box.width/2, y = box.y + box.height/2;
+    if (v.width===390) await p.touchscreen.tap(x,y);
+    else await p.mouse.click(x,y);
     await settle(p);
     const held = await drawn(p,"West");
     same(held,westAdded,"exactly one new empty page while West's answer is held");
@@ -480,19 +479,21 @@ async function keepStored(v: Visit) {
   same(await drawn(p,"West"),westStart,"West drawn");
 }
 
-// A busy board may lock the card, the picker, or both. Never wait for the
-// lock to clear while we ourselves are holding the read that would clear it.
-async function tryExtraDuringRead(p: Page) {
-  const card = eastCard(p,"Details");
-  const number = visible(card,".lg-page-num");
-  if (!await number.isVisible() || !await number.hover({timeout:700}).then(()=>true,()=>false)) return false;
-  await settle(p);
-  const add = visible(card,"[data-add-section]");
-  if (!await add.isVisible() || !await add.isEnabled()) return false;
-  if (!await add.click({timeout:700}).then(()=>true,()=>false)) return false;
-  const choice = visible(p,picker).getByText("Extra",{exact:true}).filter({visible:true});
-  if (!await choice.waitFor({timeout:700}).then(()=>true,()=>false) || !await choice.isEnabled()) return false;
-  return choice.click({timeout:700}).then(()=>true,()=>false);
+async function visiblyDisabled(control: Locator, label: string) {
+  const disabled = await control.isDisabled();
+  const opacity = await control.evaluate((e:any) => Number(e.ownerDocument.defaultView.getComputedStyle(e).opacity));
+  check(disabled && opacity>0 && opacity<1,label+" is disabled and dimmed",{disabled,opacity});
+}
+
+async function lockedDuringRead({p,width}: Visit) {
+  const card = eastCard(p,"Details"), chip = visible(card,".lg-sc-name");
+  if (width===390) await chip.tap();
+  else await chip.hover();
+  await visiblyDisabled(visible(card,"[data-add-section]"),"Add section during the read");
+  await visiblyDisabled(visible(card,"[data-page-kebab]"),"Move or delete page");
+  await visiblyDisabled(visible(card,"[data-chip-kebab]"),"Move or remove section");
+  await visiblyDisabled(visible(col(p,"West"),"[data-add-page]"),"Add page in another funnel");
+  await visiblyDisabled(visible(col(p,"East"),"[data-funnel-name]"),"Rename");
 }
 
 async function rightPage(v: Visit, status: 200|500) {
@@ -512,22 +513,20 @@ async function rightPage(v: Visit, status: 200|500) {
     else await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body});
     delivered = status===500 || response.status===200;
   });
-  const family = eastCard(p,"Family budget");
-  await visible(family,".lg-page-num").hover();
+  const family = eastCard(p,"Family budget"), number = visible(family,".lg-page-num");
+  if (v.width===390) await number.tap();
+  else await number.hover();
   await visible(family,"[data-page-kebab]").click();
   await p.getByText("Move up",{exact:true}).filter({visible:true}).click();
   await waitFor(v,()=>reading,"board read after moving Family budget");
   requests(v,"east",[200]);
   finalPlan(v,[["Family budget"],["Details"]],1);
   await onPages(p);
-  const picked = await tryExtraDuringRead(p);
+  await lockedDuringRead(v);
   v.release();
   await waitFor(v,()=>delivered,"board read answered "+status);
   await boardReady(p);
-  if (!picked) {
-    if (await visible(p,picker).isVisible()) await p.keyboard.press("Escape");
-    await extra(v);
-  }
+  await extra(v);
   await waitFor(v,()=>!!v.puts[1]?.delivered,"Extra after the move");
   await boardReady(p);
   requests(v,"east",[200,200]);
@@ -685,17 +684,13 @@ async function unansweredRead(v: Visit) {
   finalPlan(v,[...eastStart,[]],1);
   await onPages(p);
 
-  // The card may be locked, or a press may be ignored until the read times out.
-  // Start the deadline at the GET, and stop pressing as soon as the picker opens.
-  const card = eastCard(p,"Details"), number = visible(card,".lg-page-num");
-  const add = visible(card,"[data-add-section]");
+  await lockedDuringRead(v);
+  // Wait for the existing fallback, then press once on the redrawn card.
+  await p.getByRole("alert").filter({hasText:"Board not refreshed"}).waitFor({
+    timeout:Math.max(1,17000-(performance.now()-started))
+  });
+  await openPicker(v);
   const choice = visible(p,picker).getByText("Extra",{exact:true}).filter({visible:true});
-  while (performance.now()-started<17000 && !await choice.isVisible()) {
-    if (await number.isVisible() && await number.hover({timeout:300}).then(()=>true,()=>false)) {
-      if (await add.isVisible() && await add.isEnabled()) await add.click({timeout:300}).catch(()=>{});
-    }
-    if (!await choice.isVisible()) await p.waitForTimeout(75);
-  }
   const elapsed = performance.now()-started;
   check(elapsed<=17000 && await choice.isVisible() && await choice.isEnabled(),
     "Extra available within 17 seconds of the held read",{elapsed,board:await seen(p)});
@@ -1023,16 +1018,17 @@ for (const width of [390,1280]) describe(width+"px", () => {
   for (const mode of ["lost","503","offline"] as const)
     row("3 retry after "+mode,mode,v => addSection(v,mode,true));
   row("5 top Save and Back after a lost answer","lost",topSaveAndBack);
-  if (width===1280) {
+  if (width===1280)
     row("6 two refused page additions keep the stored Extra","refusePages",keepStored);
-    for (const status of [200,500] as const)
-      row("7 target Details across a delayed board read, "+status,"move",v=>rightPage(v,status));
+  for (const status of [200,500] as const)
+    row("7 target Details across a delayed board read, "+status,"move",v=>rightPage(v,status));
+  if (width===1280) {
     row("8 new section on East while West saves","holdWrite",newWhileSaving);
     for (const status of [503,422] as const)
       row("9 East confirmed before West "+status+", then drag Extra",status===503 ? "west503" : "west422",
         v=>eastConfirmed(v,status));
-    row("10 unanswered board read after + Page on East","move",unansweredRead);
   }
+  row("10 unanswered board read after + Page on East","move",unansweredRead);
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","empty","many","pending","lost","refused","conflict","saved"] as const)
       design(width,screen,state);
