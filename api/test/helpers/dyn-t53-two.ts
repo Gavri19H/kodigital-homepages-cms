@@ -162,6 +162,7 @@ const forAll = (w: Win) => w.page.locator("[data-insp-save-all]:visible").first(
 
 export interface Said { saved: boolean; refused: string[]; fresh: string[] }
 /** once; "spot" = a second press at once on the same spot; "again" = Save (and Save for all) pressed again while the answer is still out. */
+const SLOW = process.env.GITHUB_ACTIONS === "true" ? 3 : 1; // run 52466723824: the page's answer came after 2 s there
 export type How = "once" | "spot" | "again";
 /** Presses Save as an operator does. `settle` waits until nothing runs and nothing changes any more. */
 export async function press(w: Win, how: How = "once") {
@@ -192,7 +193,7 @@ export async function press(w: Win, how: How = "once") {
   async function settle(): Promise<Said> {
     const start = Date.now();
     let now = await words(w);
-    for (let was = "", since = start; Date.now() < start + 20_000 && (Date.now() - from < 2000 || Date.now() - start < 800 || Date.now() - since < 1200 || w.running > 0);) {
+    for (let was = "", since = start; Date.now() < start + 20_000 * SLOW && (Date.now() - from < 2000 * SLOW || Date.now() - start < 800 * SLOW || Date.now() - since < 1200 * SLOW || w.running > 0);) {
       await w.page.waitForTimeout(100);
       now = await words(w);
       for (const s of now) if (!before.has(s)) seen.add(s);
