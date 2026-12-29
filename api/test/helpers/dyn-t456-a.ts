@@ -3,14 +3,17 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { LISTS, LONG, PLANT, TABS, world, type Any } from "./dyn-t233-page";
 import { read, openMenu, openList, url, broken, noteBroken, type Key, type World } from "./dyn-t233-pick";
-import { settle, toTop, notWhole, check, stands, byName } from "./dyn-t308-pieces";
+import { answers, gone, line, lineCount, settle, toTop, notWhole, check, stands, byName } from "./dyn-t308-pieces";
+import type { Stage, Tab } from "./t39-stage";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./cms-design";
 import * as ui from "../../src/admin/leadgen/ui";
 import type { Page, Locator, Route } from "playwright";
 
 // The local trial runner sometimes passes the literal string "undefined".
-if((!process.env.DESIGN_PICS || process.env.DESIGN_PICS==="undefined") && existsSync("../.try/a1/out"))
-  process.env.DESIGN_PICS="../.try/a1/out";
+if(!process.env.DESIGN_PICS || process.env.DESIGN_PICS==="undefined"){
+  const dir=["../.try/t6/out","../.try/a1/out"].find(d=>existsSync(d));
+  if(dir)process.env.DESIGN_PICS=dir;
+}
 export const visible = (p: Page | Locator, css: string) => p.locator(css).filter({visible:true});
 export const cards = "[data-t233-card]";
 const caption=(l:Locator)=>l.evaluate((e:Any)=>String(e.innerText).trim().replace(/\s+/g," "));
@@ -18,7 +21,8 @@ export async function press(l: Locator) {
   await l.click();
   await settle(l.page());
 }
-export async function list(width: number, key: Key, longest: boolean, run: (w: World, db: Awaited<ReturnType<typeof world>>["stage"]["db"]) => Promise<void>) {
+type ListWorld = World & {stage:Stage; p:Tab};
+export async function list(width: number, key: Key, longest: boolean, run: (w: ListWorld, db: Stage["db"]) => Promise<void>) {
   const {p,stage,close} = await world(width,LISTS.find(l => l.key === key)!);
   try {
     const db = stage.db;
@@ -33,7 +37,7 @@ export async function list(width: number, key: Key, longest: boolean, run: (w: W
     }
     const all = (sql:string) => (db.prepare(sql).all() as Any[]).map(r=>String(r.x).replace(/\s+/g," ").trim());
     const names = [...new Set([...all("SELECT quote_name x FROM leadgen_quotes"), ...all("SELECT offer_name x FROM leadgen_offers"), ...all("SELECT section_name x FROM leadgen_sections"), ...all("SELECT auction_name x FROM leadgen_auctions"), ...all("SELECT name x FROM leadgen_dyn_product_offers")])];
-    const w = {p,names,long:all(`SELECT section_name x FROM leadgen_sections WHERE activity = '${LONG}'`)};
+    const w = {p:p as Tab,stage,names,long:all(`SELECT section_name x FROM leadgen_sections WHERE activity = '${LONG}'`)};
     await toTop(p.locator("main").first());
     await read(w,key,true);
     await run(w,db);
@@ -43,7 +47,7 @@ export async function list(width: number, key: Key, longest: boolean, run: (w: W
 export const longName = LONG+" with a second activity and an extended description";
 const firstName = (p:Page) => visible(p,"[data-builder-rows] tr[data-entity-name]").first().getAttribute("data-entity-name");
 const N = JSON.stringify;
-export type Trial = { w:World; p:Page; db:Parameters<Parameters<typeof list>[3]>[1]; width:number; longest:boolean; bad:string[] };
+export type Trial = { w:ListWorld; p:Page; db:Stage["db"]; width:number; longest:boolean; bad:string[] };
 const clean = (x:string)=>x.trim().replace(/\s+/g," ");
 const words = async (l:Locator)=>(await l.allInnerTexts()).map(clean);
 const shown = async (p:Page, selector:string) => {
@@ -105,19 +109,19 @@ const reasons=["no_active_schema","schema_validation_errors","test_untested","te
   "endpoint_missing","invalid_headers","carrier_parse_missing","carrier_parse_invalid"];
 const checks="[data-offer-eligibility=blocked]", block='[data-preflight-code="offer_ineligible"]';
 const warning="[data-offer-warning]", used='[data-insp-control="fn-library/find/used"]';
-async function verdicts(t:Trial, page:"offers"|"board") {
+async function verdicts(t:Trial, page:"offers"|"board", codes=reasons) {
   const {p}=t;
   const api=ui.apiJson;
   const mock=vi.spyOn(ui,"apiJson").mockImplementation(async (env,path)=>{
     const result=await api<Any>(env,path);
     if(page==="offers" && result.ok && path.startsWith("/api/admin/leadgen/offers?") && result.body.items.length){
       const item=result.body.items[0];
-      result.body.items=reasons.map((code,i)=>({...item,public_id:"test-check-"+i,offer_name:(t.longest?longName:"Example")+" "+i,
+      result.body.items=codes.map((code,i)=>({...item,public_id:"test-check-"+i,offer_name:(t.longest?longName:"Example")+" "+i,
         calls_provider_api:true, eligibility:{eligible:false,reasons:[code]}}));
       result.body.paging.has_next=false;
     }
     if(result.ok && /\/activation\b/.test(path))result.body.activation_preflight={...result.body.activation_preflight,
-      ok:false,problems:[],blocks:[{code:"offer_ineligible",offer_name:t.longest?longName:"Example",fields:reasons,fix_links:{}}]};
+      ok:false,problems:[],blocks:[{code:"offer_ineligible",offer_name:t.longest?longName:"Example",fields:codes,fix_links:{}}]};
     return result;
   });
   try {
@@ -138,14 +142,14 @@ async function verdicts(t:Trial, page:"offers"|"board") {
     if(await toggle.getAttribute("aria-expanded")!=="true")await press(toggle);
     const panel=await shown(p,"#lg-preflight-panel");
     await panel.scrollIntoViewIfNeeded();
-    await shot(t,"board");
+    if(codes===reasons)await shot(t,"board");
     const line=visible(panel,block+" [data-check-said]");
     check(await line.count(),"board shows the blocked offer",await panel.innerText());
     return (await caption(line.first())).split(": ").at(-1)!.split(/,\s*/);
   } finally {mock.mockRestore();}
 }
 
-async function warnings(t:Trial) {
+async function warnings(t:Trial, codes=reasons) {
   const {p}=t;
   await openList(t.w,"auction");
   const entry=visible(p,'[data-builder-rows] tr').filter({has:p.locator('[data-column="Offers"]',{hasText:/[1-9]/})}).first();
@@ -155,25 +159,27 @@ async function warnings(t:Trial) {
   const tab=await row.evaluate((e:Any)=>e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"));
   if(tab && !await row.isVisible())await press(visible(p,'[data-insp-tab-btn="'+tab+'"]').first());
   const offer=await row.getAttribute("data-offer-public-id");
-  await p.route(/\/auctions\/[^/]+\/offers(\?|$)/,route=>route.request().method()==="PUT"?
-    route.fulfill({json:{warnings:[{offer_id:offer,reasons}]}}):route.fallback());
+  const offersRoute=/\/auctions\/[^/]+\/offers(\?|$)/;
+  await p.route(offersRoute,route=>route.request().method()==="PUT"?
+    route.fulfill({json:{warnings:[{offer_id:offer,reasons:codes}]}}):route.fallback());
   await press(visible(row,"[data-part-enabled]").first());
   await press(visible(p,"[data-insp-host-save]").first());
   const chip=await shown(p,warning);
+  await p.unroute(offersRoute);
   return clean(await chip.innerText()).replace(/^[^:]+:\s*/,"").split(/\s*·\s*/);
 }
 // The compact Checks button only reports a count. Open the full Build checklist
 // in Templates, in addition to the board's Publish > Status check.
 const detail='[data-insp-entry="scr-build-path"]';
 const step=detail+' [data-checklist-step="5"]';
-async function checklist(t:Trial) {
+async function checklist(t:Trial, codes=reasons) {
   const {p}=t;
   await openList(t.w,"funnels");
   const href=await visible(p,'[data-builder-rows] a[href$="/edit"]').first().getAttribute("href");
   const edit=new URL(href!,p.url()), id=edit.pathname.split("/").at(-2)!;
   const route=/\/quotes\/[^/]+\/activation$/;
   await p.route(route,r=>r.fulfill({json:{quote_id:id,activation_preflight:{ok:false,problems:[],
-    blocks:[{code:"offer_ineligible",fields:reasons,fix_links:{}}]}}}));
+    blocks:[{code:"offer_ineligible",fields:codes,fix_links:{}}]}}}));
   try {
     await go(t,edit.href+"?screen=scr-build-path#tab=templates");
     const tab=detail+' [data-insp-tab-btn="Checklist"]';
@@ -190,13 +196,13 @@ async function checklist(t:Trial) {
   } finally {await p.unroute(route);}
 }
 
-export async function checklists(t:Trial) {
+export async function checklists(t:Trial,codes=reasons) {
   const sets:Record<string,string[]>={};
   for (const screen of ["offers","board","checklist","warnings"] as const) {
-    const values=await (screen==="warnings"?warnings(t):screen==="checklist"?checklist(t):verdicts(t,screen));
-    await shot(t,screen);
-    if(values.length!==reasons.length)t.bad.push(screen+" "+N(values));
-    reasons.forEach((reason,i)=>(sets[reason]??=[]).push(values[i]??""));
+    const values=await (screen==="warnings"?warnings(t,codes):screen==="checklist"?checklist(t,codes):verdicts(t,screen,codes));
+    await shot(t,codes===reasons?screen:screen+"-"+codes[0]);
+    if(values.length!==codes.length)t.bad.push(screen+" "+N(values));
+    codes.forEach((reason,i)=>(sets[reason]??=[]).push(values[i]??""));
   }
   return sets;
 }
@@ -319,6 +325,146 @@ export async function refuse(t:Trial,op:Action,target:Locator){
   return {requests,dialogs,focus,line,leak:body.includes(secret)||body.includes("unknown_456")};
 }
 
+const menuWrite=(method:string,path:string)=>/^(PATCH|POST)$/.test(method) &&
+  /^\/api\/admin\/leadgen\/quotes\/[^/]+(?:\/duplicate)?$/.test(path);
+const secret="ServerOnly456";
+const unconfirmed="Save not confirmed. Try again.";
+const siteRefusal="Turn its sites off first.";
+const confirmAction=(p:Page)=>visible(p,"dialog button,[role=dialog] button,[role=alertdialog] button")
+  .filter({hasText:/^(Archive|Reactivate|Confirm|Duplicate|Copy|Yes)$/i}).first();
+async function submitMenu(t:Trial,op:Action){
+  const {target}=await actions(t,op);
+  const key="data-quote-"+actionKeys[op],id=await target.getAttribute(key);
+  check(id,"menu entry belongs to a funnel",await caption(target));
+  const row=visible(t.p,'tr[data-entity-id="'+id+'"]');
+  const toggle=visible(row,"[data-kebab-toggle]");
+  const entry=visible(t.p,'['+key+'="'+id+'"]');
+  const confirm=confirmAction(t.p);
+  const copy=op==="Duplicate" || op==="Independent";
+  const [sent]=await Promise.all([
+    t.p.waitForRequest(r=>menuWrite(r.method(),new URL(r.url()).pathname)),
+    target.click().then(async()=>{if(!copy)await confirm.click();})
+  ]);
+  const path="/api/admin/leadgen/quotes/"+id;
+  check(new URL(sent.url()).pathname===path+(copy?"/duplicate":"") && sent.method()===(copy?"POST":"PATCH"),
+    op+" sent for the selected funnel",[sent.method(),sent.url()]);
+  return {id,row,toggle,entry,confirm,sent};
+}
+
+// A disabled entry must not queue a Playwright click that runs after release.
+async function hit(item:Locator){
+  await item.scrollIntoViewIfNeeded();
+  const r=await item.boundingBox();
+  check(r,"menu press has a box",await item.page().locator("body").innerText());
+  await item.page().mouse.click(r.x+r.width/2,r.y+r.height/2);
+  await settle(item.page());
+}
+const focused=(toggle:Locator)=>toggle.evaluateAll((es:Any[])=>es.length===1 && es[0]===es[0].ownerDocument.activeElement);
+export async function pendingMenu(t:Trial,op:Action){
+  const {p,w}=t;
+  const a=await answers({...w.stage,ask:async()=>Response.json({code:"unknown_456",error:secret},{status:409})},w.p,menuWrite);
+  a.way="late";
+  try{
+    const {row,toggle,entry,confirm,sent}=await submitMenu(t,op);
+    for(const end=Date.now()+5000;!a.asked.length && Date.now()<end;)await p.waitForTimeout(40);
+    await settle(p);
+    check(a.asked.length,"the first request is held",a.asked);
+    if(!await confirm.count()){
+      if(!await entry.count())await hit(toggle);
+      if(await entry.count())await hit(entry);
+    }
+    if(await confirm.count())await hit(confirm);
+    a.release();
+    await sent.response();
+    const problem=await stands(visible(row,"[data-quote-action-error]").filter({hasText:/try again/i}));
+    await shot(t,"held-"+op);
+    const result={requests:a.asked,dialogs:w.p.asked,focus:await focused(toggle),problem,
+      leak:/ServerOnly456|unknown_456/.test(await p.locator("body").innerText())};
+    const errors=(r:typeof result)=>r.requests.length===1 && !r.dialogs.length && r.focus && !r.problem && !r.leak ? [] : [op+" "+N(r)];
+    compare(t,"4",errors(result),errors({...result,requests:[...a.asked,...a.asked]}),op+" sent twice");
+    compare(t,"4",[],errors({...result,focus:false}),op+" loses focus");
+  }finally{a.release();}
+}
+
+export type CopyAnswer="lost"|"empty"|"broken";
+export async function copyAnswers(w:ListWorld,way:CopyAnswer){
+  const {stage,p}=w;
+  let first=true;
+  const a=await answers({...stage,ask:async(...args)=>{
+    const reply=await stage.ask(...args);
+    if(!first || !reply.ok || way==="lost")return reply;
+    first=false;
+    return new Response(way==="empty"?"":'{"public_id":',{status:200,headers:{"content-type":"application/json"}});
+  }},p,(m,path)=>m==="POST" && menuWrite(m,path) && path.endsWith("/duplicate"));
+  if(way==="lost")a.way="lost";
+  return a;
+}
+export function copiesSinceNow(db:Trial["db"]){
+  const last=(db.prepare("SELECT max(id) AS id FROM leadgen_quotes").get() as {id:number}).id;
+  return ()=>db.prepare("SELECT public_id,quote_name FROM leadgen_quotes WHERE id>? ORDER BY id").all(last) as {public_id:string;quote_name:string}[];
+}
+export async function duplicateRecovery(t:Trial,way:CopyAnswer){
+  const {p,w,db}=t;
+  const a=await copyAnswers(w,way), copies=copiesSinceNow(db);
+  const {row,entry,toggle,sent}=await submitMenu(t,"Duplicate");
+  const reply=await sent.response();
+  check(reply?.ok() && (way==="lost" || reply.status()===200),"Duplicate reached storage",{status:reply?.status(),asked:a.asked});
+  const message=line(row,unconfirmed);
+  const problem=await stands(message);
+  await shot(t,"duplicate-"+way);
+  const stored=copies();
+  check(stored.length===1 && a.asked.length===1,"one stored copy before retry",{stored,asked:a.asked});
+  const first={problem,dialogs:[...w.p.asked]};
+  const errors=(r:typeof first)=>!r.problem && !r.dialogs.length ? [] : [way+" "+N(r)];
+  compare(t,"4",errors(first),errors({...first,problem:"missing"}),way+" answer reported as success");
+  // Exercise recovery even if the error has the wrong wording. Once the list
+  // already shows success without any warning, another click is a new action.
+  const warning=visible(row,"[data-quote-action-error]:not(:empty)");
+  if(problem && !await warning.count())return;
+  if(!await entry.count())await press(toggle);
+  check(a.asked.length===1 && await (problem?warning:message).count()===1,"opening ⋯ keeps the unconfirmed line until retry",await p.locator("body").innerText());
+  const copy=stored[0]!;
+  const card=visible(p,'[data-builder-rows] tr[data-entity-id="'+copy.public_id+'"]');
+  await entry.click();
+  const shownCopy=await stands(card);
+  const remaining=await gone(warning);
+  const result={stored:copies(),shownCopy,remaining,dialogs:w.p.asked,requests:a.asked.length,
+    name:await card.count()===1?await words(visible(card,"[data-row-name]")):[]};
+  await shot(t,"retry-"+way);
+  const retry=(r:typeof result)=>N(r.stored)===N(stored) && !r.shownCopy && !r.remaining && !r.dialogs.length &&
+    r.requests===1 && N(r.name)===N([clean(copy.quote_name)])
+    ? [] : [way+" retry "+N({result:r,asked:a.asked})];
+  compare(t,"4",retry(result),retry({...result,stored:[copy,copy]}),"retry stored a second copy");
+  compare(t,"4",[],retry({...result,shownCopy:"missing"}),"stored copy absent from list");
+}
+
+export async function activeSite(t:Trial){
+  const {p,w}=t;
+  const first=visible(p,'[data-builder-rows] tr[data-entity-id]').filter({has:p.locator("[data-quote-archive]")}).first();
+  const id=await first.getAttribute("data-entity-id");
+  check(id,"an archivable funnel",await first.innerText());
+  w.stage.link("test456",id,"sample");
+  // Keep the real refusal code and status, mark server prose to expose leaks.
+  let sites:string[]=[];
+  const a=await answers({...w.stage,ask:async(...args)=>{
+    const res=await w.stage.ask(...args);
+    if(res.ok)return res;
+    const body=await res.json() as {live_sites?:string[]};
+    sites=body.live_sites??[];
+    return Response.json({...body,error:secret,message:secret},{status:res.status});
+  }},w.p,menuWrite);
+  const selected=await submitMenu(t,"Archive");
+  const reply=await selected.sent.response();
+  check(selected.id===id && reply?.status()===409 && sites.includes("test456.test"),
+    "server refused Archive of the linked funnel",{id,sites,asked:a.asked});
+  const problem=await stands(line(selected.row,siteRefusal));
+  await shot(t,"site-on");
+  const result={problem,requests:a.asked,dialogs:w.p.asked,leak:/ServerOnly456|test456\.test/.test(await p.locator("body").innerText())};
+  const errors=(r:typeof result)=>!r.problem && r.requests.length===1 && !r.dialogs.length && !r.leak ? [] : [N(r)];
+  compare(t,"4",errors(result),errors({...result,leak:true}),"server text in Archive refusal");
+  compare(t,"4",[],errors({...result,problem:"generic refusal"}),"unrecognized site refusal");
+}
+
 // A late answer from answers() is already stored. Here the request never reaches
 // storage and the browser must recover before the test releases the route.
 export async function pendingArchive(t:Trial){
@@ -357,13 +503,6 @@ export async function pendingArchive(t:Trial){
   }
   // A normal locator click on a disabled button would queue the second press
   // until after the timeout. Hit its actual position while the first is held.
-  async function hit(item:Locator){
-    await item.scrollIntoViewIfNeeded();
-    const r=await item.boundingBox();
-    check(r,"Archive press has a box",await body());
-    await p.mouse.click(r.x+r.width/2,r.y+r.height/2);
-    await settle(p);
-  }
   try {
     await submit();
     if(!await confirm.count()){
@@ -571,7 +710,7 @@ type ShortScreen="board"|"checklist"|"warnings"|"library";
 function wordsOnly(s:string):s is ShortScreen{
   return s==="board" || s==="checklist" || s==="warnings" || s==="library";
 }
-export const designRules=(s:Screen)=>wordsOnly(s)?"Words Look Layout Phone and computer":"Layout One place Minimal Words Controls Look Phone and computer";
+export const designRules=(s:Screen)=>s==="board"?"Words Layout Phone and computer":wordsOnly(s)?"Words Look Layout Phone and computer":"Layout One place Minimal Words Controls Look Phone and computer";
 export function visit(s:Screen):Key {
   if(s==="board" || s==="checklist" || s==="empty" || s==="dates" || s==="actions" || s==="refused")return "funnels";
   if(s==="warnings")return "auction";
@@ -746,7 +885,20 @@ async function shortDesign(t:Trial,s:ShortScreen){
     const errors:string[]=[];
     if(!values.length || values.some(x=>!x || x.split(/\s+/).length>3))errors.push("Words length "+N(values));
     if(N(values)!==N(expected))errors.push("Words match "+N({values,expected}));
+    if(s==="board" && labels.length!==1)errors.push("Layout expected one visible error "+N(labels));
     for(const item of await items.all()){
+      // The board intentionally ellipsizes the combined error. Check the
+      // complete labels above and the line's box here, never the clipped glyphs.
+      if(s==="board"){
+        const box=await item.evaluate((e:Any)=>{
+          const r=e.getBoundingClientRect(), w=e.ownerDocument.defaultView;
+          return {left:r.left,right:r.right,width:w.innerWidth,visible:e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})};
+        });
+        const lines=await lineCount(item);
+        if(lines!==1 || box.right-box.left<1)errors.push("Layout "+N({labels,lines,box}));
+        if(!box.visible || box.left< -1 || box.right>box.width+1)errors.push("Phone and computer "+N(box));
+        continue;
+      }
       const {fonts,beside,outside,covered}=await lettering(item,s);
       if(!fonts.length || fonts.some(f=>!/^["']?Inter\b/.test(f) || !beside.includes(f)))errors.push("Look "+N({fonts,beside}));
       if(outside.length)errors.push("Layout "+N(outside));
@@ -765,7 +917,8 @@ async function shortDesign(t:Trial,s:ShortScreen){
     ["Layout","words wider than their box"],
     ["Phone and computer","invisible letters"],
   ] as const){
-    await node.evaluate((e:Any,{rule,what})=>{
+    if(s==="board" && rule==="Look")continue;
+    await node.evaluate((e:Any,{rule,what,board})=>{
       e.oldChildren=[...e.childNodes];
       e.oldStyle=e.getAttribute("style");
       const set=(k:string,v:string)=>e.style.setProperty(k,v,"important");
@@ -777,9 +930,10 @@ async function shortDesign(t:Trial,s:ShortScreen){
       }
       if(rule==="Layout"){
         set("display","block");set("min-width","0");set("max-width","3px");set("white-space","nowrap");
+        if(board){set("width","0");set("max-width","0");set("padding","0");set("border","0");}
       }
       if(rule==="Phone and computer")set("opacity","0");
-    },{rule,what});
+    },{rule,what,board:s==="board"});
     try{
       await settle(p);
       const red=(await measure()).find(x=>x.startsWith(rule+" ") && !baseline.includes(x));

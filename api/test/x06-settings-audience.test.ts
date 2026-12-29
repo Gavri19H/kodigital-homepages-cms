@@ -152,7 +152,10 @@ describe("X06 Settings → General → Site Information (HTML)", () => {
       expect(line.className).toBe("form-error");
       expect(line.hidden).toBe(true);
     }
-    expect(html).toMatch(/\.form-label-row \{ display: flex; flex-wrap: wrap;/);
+    // The phone rule may be separate from the base flex layout.
+    const rows = [...html.matchAll(/\.form-label-row\s*\{([^{}]+)\}/g)].map(m => m[1]).join(";");
+    expect(rows).toMatch(/(?:^|;)\s*display\s*:\s*flex\s*(?:;|$)/);
+    expect(rows).toMatch(/(?:^|;)\s*flex-wrap\s*:\s*wrap\s*(?:;|$)/);
   });
 });
 

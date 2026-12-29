@@ -4,7 +4,7 @@ import { settle } from "./helpers/dyn-t308-pieces";
 import {
   list, type Trial, auctionWords, checklists, usage, empty, calendar, actions, refuse,
   createOffer, filters, design, screens, visit, plant, compare, designRules,
-  pendingArchive, removeFilter, showAll
+  pendingArchive, pendingMenu, duplicateRecovery, activeSite, removeFilter, showAll
 } from "./helpers/dyn-t456-a";
 
 const short = (words:string[]) => words.length > 0 && words.every(x=>x.trim() && x.trim().split(/\s+/).length <= 3);
@@ -42,6 +42,16 @@ for (const width of [390,1280]) describe(width+"px",()=>{
       ? [] : ["usage "+N({sections,library,reset})];
     t.bad.push(...errors());
     await plant(t,"2","change one usage choice",errors,library,choice);
+  });
+
+  // Give each offer just one reason. A combined list could hide a duplicate
+  // label, or assign the right labels to the wrong reasons.
+  row(2,"CHECK-WORDS no field list and missing fields read differently","offers",async t=>{
+    const none=(await checklists(t,["no_active_schema"])).no_active_schema!;
+    const missing=(await checklists(t,["schema_validation_errors"])).schema_validation_errors!;
+    const errors=(a:string[],b:string[])=>[a,b].every(group=>group.length===4 && short(group) && new Set(group).size===1)
+      && a[0]!.toLowerCase()!==b[0]!.toLowerCase() ? [] : [N({noList:a,missingFields:b})];
+    compare(t,"2",errors(none,missing),errors(none,none),"give both field checks the same short label everywhere");
   });
 
   row(3,"no matches for search and filters","funnels",async t=>{
@@ -99,6 +109,12 @@ for (const width of [390,1280]) describe(width+"px",()=>{
       compare(t,"6",check(rows),check(7),"filters in seven rows");
     }
   });
+
+  for(const op of ["Duplicate","Independent","Archive","Reactivate"] as const)
+    row(4,`FUNNEL-LIST-WINDOWS ${op} twice while held returns focus to ⋯`,"funnels",t=>pendingMenu(t,op));
+  for(const way of ["lost","empty","broken"] as const)
+    row(4,`FUNNEL-LIST-WINDOWS Duplicate stored with ${way} answer, retry shows one copy`,"funnels",t=>duplicateRecovery(t,way));
+  row(4,"FUNNEL-LIST-WINDOWS Archive refused for a site that is on","funnels",activeSite);
 
   for (const [what,key,run] of [
     ["4 Archive twice while pending, recover without an answer","funnels",pendingArchive],

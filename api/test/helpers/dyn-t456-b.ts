@@ -5,7 +5,8 @@ import { LISTS, labelsAndCards, world as listWorld, PLANT, ROOT } from "./dyn-t2
 import { world as rulesWorld } from "./dyn-t249";
 import { open } from "./dyn-t290";
 import { reached } from "./dyn-t343b";
-import { answers, check, line, lineCount, notWhole, openAt, openTab, pressAndHear, settle, stands, toTop, withoutMessages } from "./dyn-t308-pieces";
+import { answers, byName, check, gone, line, lineCount, notWhole, openAt, openTab, pressAndHear, settle, stands, toTop, withoutMessages } from "./dyn-t308-pieces";
+import { openPlace, startWorld, THE_PLACES, until } from "./dyn-t232-page";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./cms-design";
 
 const N = JSON.stringify;
@@ -29,9 +30,11 @@ export async function create(s: Stage, width: number) {
   return p;
 }
 export const siteWrite = (method: string, path: string) => method === "PATCH" && path === "/api/admin/settings";
+const privateError = "internal-storage-detail";
+const refused = "Not saved. Try again.", uncertain = "Save not confirmed. Try again.";
 export async function settings(s: Stage, width: number) {
   s.site("east");
-  let refusal: () => Response = () => Response.json({ error: "Not saved. Try again.", key: "site_name" }, { status: 422 });
+  let refusal: () => Response = () => Response.json({ error: privateError, key: "site_name" }, { status: 422 });
   let a!: Awaited<ReturnType<typeof answers>>;
   const p = await openAt(s, EDITOR + "/admin/settings?site_id=east", width, "#setting-site_name", async tab => {
     a = await answers(s, tab, siteWrite, () => refusal());
@@ -39,7 +42,8 @@ export async function settings(s: Stage, width: number) {
   return { p, a, refuse: (reply: () => Response) => { refusal = reply; a.way = "refused"; } };
 }
 export const screens = ["funnel-offer-rules", "answer-offer-map", "connections"] as const;
-export async function inspectors(width: number, full: boolean, read: (p: Page, screen: typeof screens[number]) => Promise<void>) {
+export async function inspectors(width: number, full: boolean, read: (p: Page, screen: typeof screens[number]) => Promise<void>,
+  visit: readonly typeof screens[number][] = screens) {
   const w = await rulesWorld({ full: true });
   try {
     const { p } = await open(w, width, "offer-rules");
@@ -52,13 +56,81 @@ export async function inspectors(width: number, full: boolean, read: (p: Page, s
     const url = new URL(start!, EDITOR);
     url.searchParams.delete("panel");
     url.searchParams.delete("embedded");
-    for (const screen of screens) {
+    for (const screen of visit) {
       url.pathname = "/admin/leadgen/dyn/r6-p16/scr-" + screen;
       await go(p, url.href);
       await settle(p);
       await read(p, screen);
     }
   } finally { await w.close(); }
+}
+
+const tabLook = (tab: Locator) => tab.evaluate((e: any) => {
+  const c = e.ownerDocument.defaultView.getComputedStyle(e);
+  return { ink: c.color, background: c.backgroundColor, size: c.fontSize, weight: c.fontWeight,
+    radius: c.borderRadius, shadow: c.boxShadow };
+});
+
+async function contentLook(width: number) {
+  const place = THE_PLACES.find(x => x.screen === "choice-content")!;
+  const w = await startWorld(width, place);
+  try {
+    await openPlace(w, place);
+    const tab = await byName(w.page.locator(place.root), "Content", "[data-insp-tab-btn]");
+    check(await tab.getAttribute("aria-selected") === "true", "Content is selected", await tab.getAttribute("aria-selected"));
+    return await tabLook(tab);
+  } finally { await w.close(); }
+}
+
+export async function connections(width: number) {
+  const reference = await contentLook(width), bad: string[] = [];
+  const names = ["Amplitude", "Facebook", "App account"];
+  await inspectors(width, false, async p => {
+    const root = visible(p, "[data-p16-screen=scr-connections]");
+    const tab = (name: string) => byName(root, name, "a, button, [role=tab]");
+    const inspect = async (wanted: string, keyboard = false) => {
+      const findings: string[] = [];
+      for (const name of names) {
+        const item = await tab(name), selected = await item.getAttribute("aria-selected");
+        const style = await tabLook(item), active = name === wanted;
+        const focused = await item.evaluate((e: any) => e === e.ownerDocument.activeElement);
+        if (selected !== String(active)) findings.push(name + " aria-selected " + N(selected));
+        if (active && keyboard && !focused) findings.push("focus did not reach " + name);
+        if (active && N(style) !== N(reference)) findings.push(name + " should look like Content " + N({ style, reference }));
+        if (!active && style.background === reference.background && style.ink === reference.ink && style.shadow === reference.shadow)
+          findings.push(name + " also looks selected " + N(style));
+      }
+      return findings;
+    };
+    const verify = async (action: string, wanted: string, keyboard = false) => {
+      await p.waitForLoadState("load");
+      await root.waitFor();
+      await p.mouse.move(2, 2);
+      await settle(p);
+      bad.push(...(await inspect(wanted, keyboard)).map(f => action + " → " + wanted + ": " + f));
+    };
+    await verify("open", "Amplitude");
+    await prove(p, await tab("Amplitude"), "Tabs", "wrong open connection colour",
+      { "background-color": "magenta" }, () => inspect("Amplitude"));
+    for (const name of ["Facebook", "App account", "Amplitude"]) {
+      await (await tab(name)).click();
+      await verify("click", name);
+      await p.reload();
+      await verify("reload", name);
+      await visible(p, "[data-p16-screen=scr-connections] select[data-picker=variant]").focus();
+      await p.keyboard.press("Tab");
+      await verify("Tab", name, true);
+    }
+    for (const [key, name] of [["ArrowRight", "Facebook"], ["ArrowRight", "App account"],
+      ["ArrowLeft", "Facebook"], ["ArrowLeft", "Amplitude"], ["ArrowRight", "Facebook"]] as const) {
+      await p.keyboard.press(key);
+      await until(p, () => root.locator('[aria-selected=true]').allInnerTexts(), t => t.includes(name), 1500);
+      await verify(key, name, true);
+    }
+    await p.reload();
+    await verify("reload after arrows", "Facebook");
+  }, ["connections"]);
+  check(!bad.length, "Connections", bad);
 }
 
 export async function survey(p: Page, screen: string, region: Region, message?: Locator) {
@@ -222,6 +294,8 @@ export async function editorPlaces(p: Page) {
 
 export async function editorFaults(p: Page) {
   await prove(p, name(p), "Look", "name with 1px padding", { padding: "1px" }, () => titleBar(p));
+  await prove(p, name(p), "Look", "oversized section name", { "font-size": "19px" }, () => titleBar(p));
+  await prove(p, name(p), "Look", "light section name", { "font-weight": "300" }, () => titleBar(p));
   await prove(p, button(p, "Save"), "Minimal", "Save below the window",
     { position: "relative", top: "200vh" }, () => titleBar(p));
   await prove(p, name(p), "Funnel editor", "name below title row",
@@ -233,11 +307,12 @@ export async function editorFaults(p: Page) {
 export async function titleBar(p: Page) {
   const bad: string[] = [];
   await toTop(name(p));
-  const padding = await name(p).evaluate((e: any) => {
+  const { padding, size, weight } = await name(p).evaluate((e: any) => {
     const c = e.ownerDocument.defaultView!.getComputedStyle(e);
-    return [c.paddingLeft, c.paddingRight];
+    return { padding: [c.paddingLeft, c.paddingRight], size: c.fontSize, weight: c.fontWeight };
   });
   if (padding.some(x => x !== "8px")) bad.push("name padding " + N(padding));
+  if (size !== "13px" || weight !== "700") bad.push("section name must be 13px bold (700) " + N({ size, weight }));
   for (const control of [name(p), button(p, "Save"), button(p, "Preview")]) {
     const cut = await notWhole(control);
     if (cut) bad.push(cut);
@@ -305,6 +380,17 @@ async function tabLine(p: Page) {
 export async function siteTabs(p: Page, state: string) {
   await toTop(siteName(p));
   const bad = await withoutMessages(p, () => tabLine(p));
+  for (const key of ["tagline", "site_description"]) {
+    const row = await visible(p, "[data-ai-write=" + key + "]").evaluate((button: any) => {
+      const parent = button.closest(".form-label-row"), label = parent.querySelector("label");
+      const style = button.ownerDocument.defaultView.getComputedStyle(parent);
+      const a = label.getBoundingClientRect(), b = button.getBoundingClientRect();
+      return { label: label.htmlFor, wrap: style.flexWrap, beside: label.checkVisibility() && a.right <= b.left + 1 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= 1, overflow: parent.scrollWidth - parent.clientWidth };
+    });
+    if (row.label !== "setting-" + key || !row.beside || row.overflow > 1 || (p.viewportSize()!.width === 390 && row.wrap !== "wrap"))
+      bad.push(key + " label beside Write with AI, wrapping on a phone " + N(row));
+  }
   for (const tab of state ? ["General"] : tabNames) {
     await openTab(p, "main [role=tab]", tab);
     bad.push(...await survey(p, "site-" + tab + state, siteRegion));
@@ -331,15 +417,28 @@ export async function siteTabs(p: Page, state: string) {
 }
 
 type Site = Awaited<ReturnType<typeof settings>>;
+const saveSite = (p: Page) => visible(p, "[data-action=save-settings]");
+const siteStatus = (p: Page) => visible(p, "[data-field=status_message]");
+const siteError = (p: Page) => visible(p, "#settings-form-error");
+
+async function siteFeedback(p: Page, expected: string, draft: string) {
+  const errors = await siteError(p).allInnerTexts(), status = (await siteStatus(p).allInnerTexts()).filter(Boolean);
+  const typed = await siteName(p).inputValue();
+  const leaked = (await p.locator("body").innerText()).includes(privateError);
+  const saved = expected === "Saved.";
+  return !leaked && typed === draft && N(errors) === N(saved ? [] : [expected]) && N(status) === N(saved ? [expected] : [])
+    ? [] : ["expected " + N({ expected, draft }) + " saw " + N({ errors, status, typed, leaked })];
+}
+
 export async function siteSaves({ p, a, refuse }: Site) {
   const bad: string[] = [];
   const state = async (key: string, message: Locator) => {
     bad.push(...await survey(p, "site-" + key, siteRegion, message));
     bad.push(...await withoutMessages(p, () => tabLine(p)));
   };
-  const save = visible(p, "[data-action=save-settings]");
-  const success = visible(p, "[data-field=status_message]").filter({ hasText: /^Saved\b/ });
-  const error = visible(p, "#settings-form-error");
+  const save = saveSite(p);
+  const success = siteStatus(p).filter({ hasText: /^Saved\b/ });
+  const error = siteError(p);
   const original = await siteName(p).inputValue();
   const reload = async (wanted: string) => {
     await p.reload();
@@ -356,33 +455,115 @@ export async function siteSaves({ p, a, refuse }: Site) {
   const refusal = await pressAndHear(p, save, siteWrite, error);
   check(!refusal && !await success.count() && await siteName(p).inputValue() === "Winter" && a.asked[0]?.status === 422, "refusal keeps draft", { refusal, asked: a.asked });
   await state("refused", error);
+  bad.push(...await siteFeedback(p, refused, "Winter"));
   const saved = await pressAndHear(p, save, siteWrite, success);
   check(!saved && !await error.count() && a.asked[1]?.status === 200, "save", { saved, asked: a.asked });
   await state("saved", success);
+  bad.push(...await siteFeedback(p, "Saved.", "Winter"));
+  await siteName(p).fill("Autumn");
+  const stale = await gone(success);
+  if (stale) bad.push("Saved must clear on edit: " + stale + " " + N(await siteStatus(p).allInnerTexts()));
   await reload("Winter");
   await siteName(p).fill("Spring");
   a.way = "lost";
   const lost = await pressAndHear(p, save, siteWrite, error);
   check(!lost && !await success.count() && a.asked[2]?.status === 200 && await siteName(p).inputValue() === "Spring", "lost response", { lost, asked: a.asked });
   await state("lost", error);
+  bad.push(...await siteFeedback(p, uncertain, "Spring"));
   await reload("Spring");
   check(a.asked.slice().length === 3, "no repeated writes", a.asked);
   // This form has no If-Match. Check the contents on a fresh read after
   // each failure instead of assuming a particular version or conflict UI.
-  for (const [status, body] of [[422, ""], [422, "{"], [503, "Unavailable"]] as const) {
+  for (const [status, body, cut] of [[422, ""], [422, "{"], [503, "Unavailable"], [422, "{", true],
+    [422, N({ error: privateError })], [422, N({ error: privateError, key: "site_name", code: "unknown" })]] as const) {
     await siteName(p).fill("Summer");
-    refuse(() => new Response(body, { status }));
+    refuse(() => new Response(body, { status, headers: {
+      "content-type": "application/json", ...(cut ? { "x-test-cut": "1", "content-length": "80" } : {}),
+    } }));
     const failed = await pressAndHear(p, save, siteWrite, error);
     check(!failed && !await success.count() && a.asked.at(-1)?.status === status && await siteName(p).inputValue() === "Summer",
       "failed Save keeps the draft", { status, failed, seen: await error.allInnerTexts() });
+    bad.push(...(await siteFeedback(p, status === 503 ? uncertain : refused, "Summer")).map(f => N({ status, body, cut }) + " " + f));
     await reload("Spring");
   }
   return bad;
 }
 
+// A dropped PATCH never reaches the handler. A cut reply reaches it once.
+// Keep the background read offline until the operator presses Save again.
+export async function siteRetry({ p, a, refuse }: Site, mode: "lost" | "offline" | "correct") {
+  const save = saveSite(p), error = siteError(p), bad: string[] = [];
+  const requests: string[] = [];
+  let retry = false, read = false, release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  p.on("response", response => {
+    const url = new URL(response.url());
+    if (retry && response.ok() && response.request().method() === "GET" && url.origin === EDITOR && url.pathname === "/api/admin/settings")
+      read = true;
+  });
+  await p.route(u => u.origin === EDITOR && u.pathname === "/api/admin/settings", async route => {
+    const req = route.request(), method = req.method();
+    if (!retry) {
+      if (method === "GET" || mode === "offline") return route.abort("internetdisconnected");
+    } else {
+      requests.push(method);
+      if (method === "PATCH" && !read) bad.push("write before the read returned");
+      if (method === "GET") {
+        if (new URL(req.url()).searchParams.get("site_id") !== "east") bad.push("wrong site " + req.url());
+        await held;
+      }
+    }
+    return route.fallback();
+  });
+  await siteName(p).fill("April");
+  if (mode === "offline") {
+    const failed = p.waitForEvent("requestfailed", r => siteWrite(r.method(), new URL(r.url()).pathname));
+    await Promise.all([failed, save.click()]);
+    const missing = await stands(error);
+    check(!missing && !a.asked.length, "offline save", { missing, writes: a.asked });
+  } else {
+    a.way = "lost";
+    const missing = await pressAndHear(p, save, siteWrite, error);
+    check(!missing && a.asked.length === 1 && a.asked[0]?.status === 200, "stored before cut", { missing, writes: a.asked });
+  }
+  bad.push(...await siteFeedback(p, uncertain, "April"));
+  const wanted = mode === "correct" ? "May" : "April";
+  if (mode === "correct") {
+    await siteName(p).fill(wanted);
+    refuse(() => Response.json({ error: privateError }, { status: 422 }));
+  }
+  retry = true;
+  try {
+    await save.click();
+    await until(p, () => requests.length, Boolean, 3000);
+    await settle(p);
+    if (N(requests) !== N(["GET"])) bad.push("retry must read before writing, saw " + N(requests));
+  } finally { release(); }
+  if (requests[0] === "GET") await until(p, () => read, Boolean, 3000);
+  if (!read) bad.push("no successful retry read");
+  if (mode === "correct") {
+    await until(p, () => error.allInnerTexts(), lines => lines.includes(refused), 3000);
+    await settle(p);
+    bad.push(...await siteFeedback(p, refused, wanted));
+    if (N(requests) !== N(["GET", "PATCH"]) || a.asked.at(-1)?.status !== 422) bad.push("correcting save " + N({ requests, writes: a.asked }));
+    const failed = await pressAndHear(p, save, siteWrite, siteStatus(p).filter({ hasText: /^Saved\b/ }));
+    if (failed) bad.push(failed);
+  }
+  const remaining = await gone(error, 3000);
+  if (remaining) bad.push(remaining + " " + N(await error.allInnerTexts()));
+  const expected = mode === "lost" ? ["GET"] : mode === "offline" ? ["GET", "PATCH"] : ["GET", "PATCH", "PATCH"];
+  if (N(requests) !== N(expected) || a.asked.at(-1)?.status !== 200 || await siteName(p).inputValue() !== wanted)
+    bad.push("retry expected " + N(expected) + " saw " + N({ requests, writes: a.asked, draft: await siteName(p).inputValue() }));
+  if (mode !== "lost" || (await siteStatus(p).allInnerTexts()).some(Boolean)) bad.push(...await siteFeedback(p, "Saved.", wanted));
+  await p.reload();
+  await settle(p);
+  const stored = await siteName(p).inputValue();
+  check(stored === wanted && !bad.length, "Save after " + mode, { bad, stored, wanted, requests });
+}
+
 export async function lateSave({ p, a }: Site) {
-  const save = visible(p, "[data-action=save-settings]");
-  const success = visible(p, "[data-field=status_message]").filter({ hasText: /^Saved\b/ });
+  const save = saveSite(p);
+  const success = siteStatus(p).filter({ hasText: /^Saved\b/ });
   await siteName(p).fill("January");
   a.way = "late";
   const first = p.waitForRequest(r => siteWrite(r.method(), new URL(r.url()).pathname));
@@ -402,11 +583,12 @@ export async function lateSave({ p, a }: Site) {
   const reply = await answer;
   check(reply?.ok(), "first site save", reply?.status());
   const said = await stands(success);
+  const status = await success.allInnerTexts();
   const kept = await siteName(p).inputValue();
   await p.reload();
   const stored = await siteName(p).inputValue();
-  check(!said && kept === "February" && stored === "January" && a.asked.length === 1,
-    "one write, later typing stays in the box", { said, kept, stored, writes: a.asked.map(w => [w.way, w.status]) });
+  check(!said && N(status) === N(["Saved."]) && kept === "February" && stored === "January" && a.asked.length === 1,
+    "one write, later typing stays in the box", { said, status, kept, stored, writes: a.asked.map(w => [w.way, w.status]) });
   check(!design.length, "Site settings while saving", design);
 }
 
@@ -510,6 +692,12 @@ async function ruleNames(root: Locator, longest: boolean, findings: Finding[] = 
   return bad;
 }
 
+async function funnelTitle(title: Locator) {
+  await toTop(title);
+  const text = (await title.innerText()).trim(), cut = await notWhole(title), lines = await lineCount(title);
+  return text === "Funnel rules" && !cut && lines === 1 ? [] : ["whole Funnel rules title " + N({ text, cut, lines })];
+}
+
 export async function standalone(p: Page, screen: typeof screens[number], state: string) {
   const root = "[data-p16-screen=scr-" + screen + "]";
   const bad = await survey(p, screen + state, { root, panelSpacing: true, tables: screen === "funnel-offer-rules", content: "tbody tr td:nth-child(2)" });
@@ -521,6 +709,10 @@ export async function standalone(p: Page, screen: typeof screens[number], state:
   }));
   if (!choices.length || choices.some(c => N(c) !== N(["11.5px", "7px", "8px"]))) bad.unshift("pickers " + N([...new Set(choices.map(c => c.join("/")))]));
   if (screen === "funnel-offer-rules") {
+    const title = visible(p, root + " h1");
+    bad.unshift(...await funnelTitle(title));
+    if (!state) await prove(p, title, "Phone and computer", "clipped Funnel rules title",
+      { "max-width": "10px", "min-width": "0", overflow: "hidden", "white-space": "nowrap" }, () => funnelTitle(title));
     const row = visible(p, root + " tbody tr").filter({ has: line(p, state ? longName : "Winter") });
     const edit = row.locator("a,button").filter({ visible: true, hasText: /^\s*Edit\s*$/ });
     if (await edit.count() !== 1) bad.unshift("missing Edit in the rule " + await p.locator(root).innerText());
