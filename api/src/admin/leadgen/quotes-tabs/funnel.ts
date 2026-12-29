@@ -10139,6 +10139,16 @@ ${CREATE_FETCH}
           // before the panel has been refreshed.
           f.confirmed = { pages: request.snapshot, pages_tag: value };
           request.pages.forEach(function (page, i) {
+            // Replacement gives every page a new id, including unchanged pages.
+            // Carry an unanswered creation along with its original page.
+            var oldKey = f.public_id + '/' + (page.page_id || i);
+            var nextKey = f.public_id + '/' + result.pages[i].page_id;
+            if (oldKey !== nextKey && pendingSections.has(oldKey)) {
+              sectionNotice(oldKey, '');
+              pendingSections.set(nextKey, pendingSections.get(oldKey));
+              pendingSections.delete(oldKey);
+              sectionNotice(nextKey, 'Save not confirmed. Try again.');
+            }
             page.page_id = result.pages[i].page_id;
             page.saved_index = i;
             request.snapshot[i].page_id = page.page_id;

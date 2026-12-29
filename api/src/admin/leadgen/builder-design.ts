@@ -1323,6 +1323,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
     &>*,& .l11-rows>*,& .event-plan>*{flex-shrink:0}
     &>.l11-rows{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
     & .l11-rows>[data-l11-list]{flex-shrink:1;min-height:0;overflow:auto}
+    &[data-panel=dyn-connectors] :is(button[aria-pressed],button[role=tab],button[role=radio]){border-radius:6px}
     &[data-fo-hosting=scr-event-plan]{
       & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
       & .event-plan>.table-wrapper{flex-shrink:1;border-bottom:1px solid #E1E6EE}
@@ -1922,7 +1923,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & .tbl th:has(details[open]){z-index:5}
   & .tbl th:has(.builder-menu){overflow:visible}
   & .tbl tbody th>div>span{min-width:0}
-  & .tbl td[data-l11-connector] button[data-l11-cell-key]{padding:3px 5px;font-weight:400}
+  & .tbl td[data-l11-connector] button[data-l11-cell-key]{padding:5px 12px;font-weight:600;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;height:auto}
   & .builder-menu{order:1}
   & .builder-menu summary{padding:2px 4px;font-size:11.5px;border-radius:7px}
   & .builder-pop{position:fixed;inset:auto;width:max-content;padding:4px;border-radius:8px;border-color:#D6DDE8}

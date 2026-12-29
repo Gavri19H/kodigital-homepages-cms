@@ -64,7 +64,9 @@ for (const width of widths) describe("piece 1", () => {
     await press(t,"Draft");
     check("Draft before Archive",r.stored("East").on,false);
     await cut(r.page,/\/quotes\/[^/]+$/, "empty");
-    await press(t,"Archived");
+    const archiving = press(t,"Archived");
+    await r.page.locator("dialog[open]").getByRole("button",{name:"Archive",exact:true}).click();
+    await archiving;
     await wasStored(r.page,"Archive");
     check("Archive with empty answer", await overFaults(t,lost), []);
   });
@@ -96,7 +98,13 @@ for (const width of widths) describe("piece 1", () => {
     await r.cutNext();
     await save(r,"East",{cut:true});
     check("Save lost", (await words(r.page)).includes(lost),true);
-    await save(r,"East");
+    // The retry can confirm the stored address by reading it back.
+    await open(r.page,"East");
+    await see(r.page, 'T234.mark(T234.button("East", "Save"), "save")');
+    const read = r.page.waitForResponse(a=>a.request().method()==="GET" && a.url().includes("/activation") && a.ok());
+    await r.page.locator("[data-t234-save]").click();
+    await read;
+    await r.page.getByText(lost,{exact:true}).first().waitFor({state:"hidden"});
     check("Save again",[view(r),(await words(r.page)).includes(lost)],[{...east,address:"again"},false]);
   });
   row("T328-save-launch-3 other window",async r=>{
@@ -110,10 +118,10 @@ for (const width of widths) describe("piece 1", () => {
     const from = r.sent.length;
     await see(r.page, 'T234.mark(T234.button("East", "Save"), "save")');
     await r.page.locator("[data-t234-save]").evaluate((e:any)=>{e.click();e.click();});
-    const confirm = r.page.getByRole("button",{name:/^Publish anyway$/}).first();
-    await r.page.waitForFunction('document.body.innerText.includes("Publish anyway") || !!document.querySelector("[data-site-line]")',undefined,{timeout:3000}).catch(()=>{});
-    if(await confirm.isVisible()) await confirm.click();
-    await r.page.waitForLoadState("networkidle");
+    const answered = r.page.waitForResponse(a=>a.request().method()!=="GET" && a.url().includes("/activation/east"));
+    await r.page.getByRole("button",{name:"Publish anyway",exact:true}).click();
+    await (await answered).finished();
+    await r.page.getByRole("button",{name:"Publish anyway",exact:true}).waitFor({state:"hidden"});
     check("East Save twice",[view(r).address,r.sent.slice(from).filter(x=>x.status>=200 && x.status<300).length],["twice",1]);
   });
   row("T328-save-launch-5 unsaved",async (r,t)=>{
@@ -196,9 +204,9 @@ for (const width of widths) describe("piece 2",()=>{
   data("T328-save-data-3 other window",async s=>{
     await s.rename("Start","Mine");
     const path=API+"/dyn/l11/quotes/"+s.id+"/connectors";
-    const area=await (await s.stage.ask(path,{method:"GET"})).json() as {connectors:unknown[]};
+    const area=await (await s.stage.ask(path,{method:"GET"})).json() as {v:number,connectors:unknown[]};
     const reply=await s.stage.ask(path,{method:"PUT",headers:{"content-type":"application/json","if-match":s.before.tag},
-      body:JSON.stringify({connectors:area.connectors,plan:plan.changed(s,"Start","Theirs")})});
+      body:JSON.stringify({v:area.v,connectors:area.connectors,plan:plan.changed(s,"Start","Theirs")})});
     check("Other window saves",reply.ok,true);
     await plan.save(s.p).click();
     await plan.words(s.p,conflict).waitFor();

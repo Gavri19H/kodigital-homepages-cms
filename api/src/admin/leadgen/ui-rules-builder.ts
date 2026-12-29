@@ -4302,7 +4302,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
   // API keeps its machine code; the operator reads the words only.
   function plainReason(text) { return String(text).replace(/(^|; )[a-z][a-z0-9_]*: /g, '$1')${allowFallback ? ".replace('Show the offer for (seconds)', 'Seconds')" : ""}; }
-  function fieldsErrorText(body) {
+  function fieldsErrorText(body) {${allowFallback ? "\n    return NOT_SAVED;" : `
     if (!body) { return 'Something went wrong.'; }
     if (body.fields && typeof body.fields === 'object') {
       var lines = [];
@@ -4311,7 +4311,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
       if (lines.length > 0) { return lines.join('\\n'); }
     }
     if (typeof body.error === 'string') { return body.error; }
-    return 'Something went wrong.';
+    return 'Something went wrong.';`}
   }
 
   // ---- quote -> funnel(+variants) / fields / offers loading -----------------

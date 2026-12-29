@@ -1,7 +1,7 @@
 import {afterAll,beforeAll,describe,it} from "vitest";
 import {go,openStage,type Page} from "./helpers/t39-stage";
 import {startEditor,type World} from "./helpers/dyn-t18-editor";
-import {check,cut,design,lost,paint,refused,wasStored,widths,words} from "./helpers/dyn-t328-check";
+import {check,conflict,cut,design,lost,paint,refused,wasStored,widths,words} from "./helpers/dyn-t328-check";
 import {rest} from "./helpers/dyn-t325";
 
 const shared="[data-shared-col]", own="[data-funnel-col]", chip="[data-sec-chip]";
@@ -50,7 +50,7 @@ async function again(b:Board,n:number) {
   await cut(p,/\/sections$/);
   await create(p,n);
   await wasStored(p,"New section");
-  const first=[b.added(),(await words(card(p,n))).includes(lost)];
+  const first=[b.added(),(await words(n===1?card(p,n):p.locator(own))).includes(lost)];
   await create(p,n);
   const after=[b.added(),await placed(p,n)];
   await go(p,b.q.edit);
@@ -129,11 +129,12 @@ for(const width of widths) {
       const other=await s.open(width,width===390?844:900);
       await go(other,q.edit);
       await create(other,2);
+      const there=await card(other,2).locator(chip).last().getAttribute("data-section-public-id");
       await create(p,2);
+      await p.getByText(conflict,{exact:true}).first().waitFor();
       await go(p,q.edit);
       await card(p,2).waitFor();
-      const there=await card(other,2).locator(chip).last().innerText();
-      check("Other window added section remains",[(await words(card(p,2))).includes(there.trim()),await placed(p,2)>=2],[true,true]);
+      check("Other window added section remains",[await placed(p,2),await card(p,2).locator(chip).last().getAttribute("data-section-public-id")],[2,there]);
     });
     row("T328-save-screens-5 leave open picker",async b=>{
       await picker(b.p,2);
@@ -143,10 +144,15 @@ for(const width of widths) {
     });
     row("T328-save-screens-6 A/B fork",async b=>{
       await create(b.p,2);
-      const before=await b.s.send("GET","/variants/"+b.q.variant);
+      const sections=(variant:string)=>b.s.db.prepare(`SELECT x.public_id FROM leadgen_funnel_variants v
+        JOIN leadgen_funnel_pages p ON p.variant_id=v.id
+        JOIN leadgen_funnel_variant_sections vs ON vs.page_id=p.id
+        JOIN leadgen_sections x ON x.id=vs.section_id
+        WHERE v.public_id=? ORDER BY p.position,vs.id`).all(variant);
+      const before=sections(b.q.variant);
       await b.s.send("POST","/variants/"+b.q.variant+"/fork",{arm:{share_bp:5000,start:true}});
       const variants=b.s.db.prepare("SELECT public_id FROM leadgen_funnel_variants ORDER BY id DESC").all() as {public_id:string}[];
-      const after=await b.s.send("GET","/variants/"+variants[0]!.public_id);
+      const after=sections(variants[0]!.public_id);
       const section=b.s.db.prepare("SELECT public_id FROM leadgen_sections ORDER BY id DESC LIMIT 1").get() as {public_id:string};
       check("A/B keeps new section",[b.added(),variants[0]?.public_id!==b.q.variant,...[before,after].map(r=>JSON.stringify(r).includes(section.public_id))],[1,true,true,true]);
     });
@@ -170,10 +176,10 @@ for(const width of widths) {
           const p=e.page;
           await p.setViewportSize({width,height:width===390?844:900});
           await e.write("head","Which roof do you have today");
-          await cut(p,step==="making"?/\/duplicate$/:/\/sections\/[^/]+$/,mode);
+          await cut(p,step==="making"?/\/duplicate$/:/\/sections\/lgs_[^/]+$/,mode);
           await e.chooseA();
           await wasStored(p,"Edit a copy "+step);
-          if(mode==="hang") await p.getByText(lost,{exact:true}).first().waitFor({timeout:16000});
+          await p.getByText(lost,{exact:true}).first().waitFor({timeout:mode==="hang"?16000:4000});
           await paint(p);
           const warning=(await words(p)).includes(lost);
           await e.write("head","Updated roof");
