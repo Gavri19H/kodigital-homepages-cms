@@ -28,13 +28,14 @@ export function withPriceReads(fetch: (url: string, init: RequestInit) => Promis
   };
 }
 
+type Watch = { childList?: boolean; subtree?: boolean; attributes?: boolean; characterData?: boolean; attributeFilter?: string[] };
 // L9 watches the mounted provider subtree for the actual charge published by L10.
 const observers = new WeakMap<MiniNode, Set<CheckoutObserver>>();
 export class CheckoutObserver {
-  private targets = new Map<MiniNode, MutationObserverInit>();
+  private targets = new Map<MiniNode, Watch>();
   private queued = false;
   constructor(private changed: () => void) {}
-  observe(node: MiniNode, options: MutationObserverInit) {
+  observe(node: MiniNode, options: Watch) {
     this.targets.set(node, options);
     if (!observers.has(node)) observers.set(node, new Set());
     observers.get(node)!.add(this);

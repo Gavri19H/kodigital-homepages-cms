@@ -60,7 +60,7 @@ async function visit(parts: DynamicComponentNode[][], timers = [sale], shown = [
   const warn = vi.fn();
   onTestFinished(() => { expect(warn.mock.calls).toEqual([]); });
   const offer = {
-      offer: { id: offerId, name: "Plans", provider: "stripe", mode: "test" }, arm: "only_one", applied: {},
+      offer: { id: offerId, name: "Plans", provider: "stripe", mode: "test" }, arm: "only_one", applied: {}, ticket: "ticket",
       currency: { code: "USD", display: "USD", decimals: 2, rate: 1 },
       products: [{ id: "plan", key: "weekly", name: "Weekly", kind: "subscription", regular_cents: 2400,
         interval: { unit: "week", count: 1 } }],

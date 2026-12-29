@@ -150,7 +150,7 @@ function visit(provider: Provider, { hasList = true, pending = false, claimBefor
     pay.className = "lg-dyn-pay-submit";
     publishCharge(pay, req);
   });
-  if (provider === "stripe") runtime.payment = { mount };
+  if (provider === "stripe") Object.assign(runtime, { payment: { mount } });
   const config = { sections: [...sections, popup], quote_id: quote, variant_label: "A", funnel_variant_id: "variant" };
   const engine = { config, current: () => 1, sectionEl: (i: number) => sectionEls[i], answers: () => ({}), next: vi.fn(), goTo: vi.fn() };
   const cell = PRESETS.amplitude.defaultCells.popup_converted!.find(c => c.event === "exit_intent_converted")!;
