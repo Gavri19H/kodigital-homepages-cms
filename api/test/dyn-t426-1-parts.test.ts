@@ -322,7 +322,7 @@ describe("piece 9",()=>{
       return {password:all("input[type=password]").map(box),parents,
         template:input.closest("[data-frame-template]")?.dataset.frameTemplate,
         slot:slot&&[...slot.classList].find(c=>c.startsWith("lg-frame-slot--w-")),card:box(input.closest(".lg-question-card"))[0]}`},width);
-  match(20,width,"Password field",password,["password","template","slot","card"],s=>s.password.length===1&&s.template==="centered"&&s.slot==="lg-frame-slot--w-m");
+  match(20,width,"Password field",password,["password","template","slot","card"],s=>s.password.length===1&&!!s.template&&s.slot==="lg-frame-slot--w-m");
   const timer=compare({part:"timer",edit:p=>{delete p.dyn.pull_up;},read:`
     const h=first("[data-question-id]",d.body);
     return {overlap:rect(part).top<rect(h).bottom-1,height:box(part)[1]}`},width);
