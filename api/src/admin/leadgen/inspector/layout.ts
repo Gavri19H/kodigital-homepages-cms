@@ -263,6 +263,7 @@ ${VALUE_NAME_SCRIPT}    var listNames = {
       'Show a message, then move on': 'Message, then on',
       'Show a message and stay': 'Message and stay',
       'Came back from payment without paying': 'Came back unpaid',
+      'Blend start and end': 'Blend endpoints',
       'One of several options': 'One of several',
       'Round, picture rises above': 'Raised circle',
       'Round photo rising above': 'Raised circle',
@@ -372,7 +373,6 @@ ${VALUE_NAME_SCRIPT}    var listNames = {
       'With the section timing': 'Use section timing',
       'Words at start and end': 'Start and end',
       '▶ Replay on the sample': 'Replay sample',
-      '+ New timer in Funnel › Values': '+ New timer',
       'After time on the screen': 'After delay',
       'When the visitor tries to leave': 'On exit',
       'When a timer ends': 'When timer ends',
@@ -749,6 +749,7 @@ ${choiceBarScript}    function shape(group) {
       }
     }
     var wordsFor = {
+      '+ New timer in Funnel › Values': 'Logic › Variables',
       'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
       'This section is not in a funnel yet. Add it to a funnel to choose a pop-up.':'Add this section to a funnel first.',
       'This section is not in a funnel yet. Add it to a funnel to choose a screen.':'Add this section to a funnel first.',
@@ -922,7 +923,11 @@ ${choiceBarScript}    function shape(group) {
           if (name && option.textContent !== name) option.textContent = name;
         });
       });
-      entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+      entry.querySelectorAll('[data-insp-rule-summary]').forEach(function (summary) {
+        var longName = 'Came back from payment without paying';
+        if (summary.textContent.includes(longName)) summary.textContent = summary.textContent.replaceAll(longName, listNames[longName]);
+      });
+      entry.querySelectorAll('option,a[data-insp-timer-values],.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
         // Offer and destination pickers mix generated actions with editable names.
         if (el.tagName === 'OPTION' && el.closest('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer],[data-insp-entry=part-exit-offer],[data-insp-entry=part-create-account]')) {
           var original = el.text.trim();
@@ -938,6 +943,11 @@ ${choiceBarScript}    function shape(group) {
         if (el.tagName === 'OPTION') {
           var builtIn = el.text.trim();
           // Value pickers can prefix the reference with the source kind.
+          var readyId = el.value.match(/ready:(click_aleid|click_alart|link_discount_code|link_referral_code|screen_report_name|ab_report_name)$/);
+          if (readyId) {
+            var valueName = nameOf({ id: readyId[0], label: builtIn });
+            if (el.label !== valueName) el.label = valueName;
+          }
           var moment = el.value.match(/ready:m_[a-z0-9_]+$/);
           if (moment && builtIn.startsWith('This moment: ')) {
             var eventName = nameOf({ id: moment[0], label: builtIn });
@@ -947,6 +957,7 @@ ${choiceBarScript}    function shape(group) {
             el.value === 'dyn:l9:back_from_payment' ||
             el.closest('[data-inspector-reqcond=when]') && !el.value ||
             el.value === 'country_name' || el.value === 'list_each';
+          if (el.closest('[data-insp-control$="/middle-colour"]') && builtIn === 'Blend start and end') fixed = true;
           if (fixed && Object.hasOwn(listNames, builtIn) && el.label !== listNames[builtIn]) el.label = listNames[builtIn];
         }
         if (el.closest(entryLists + ',select[data-insp-list],[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;

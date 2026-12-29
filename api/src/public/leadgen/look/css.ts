@@ -317,7 +317,14 @@ export const LOOK_CSS_TABLE: {
     one("place.below", "margin-bottom", px),
     one("place.left", "margin-left", sideMargin),
     one("place.right", "margin-right", sideMargin),
-    one("place.align", "align-items", String),
+    {
+      keys: ["place.align"],
+      write: c => {
+        const align = String(c.get("place.align"));
+        return c.role === "body_text" && align !== "stretch"
+          ? [["text-align", align]] : [["align-items", align]];
+      },
+    },
     {
       keys: ["place.gap"],
       write: c => {

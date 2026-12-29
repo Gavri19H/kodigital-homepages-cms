@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { editor, visitor } from "./helpers/t41-stage";
 import { world, phone, type World, type Obj } from "./helpers/dyn-t226-page";
@@ -7,6 +8,40 @@ import { area, show, unfoldAll } from "./helpers/dyn-t239";
 import { undo } from "./helpers/dyn-t304-rows";
 import { report, title, widths } from "./helpers/dyn-t321-cases";
 import { positions } from "./helpers/dyn-t321-panel";
+
+// Run the two editor handlers with the same selections as the saved fixture, without a page.
+function handler(file:string,from:string,to:string) {
+  const source=readFileSync(new URL("../src/admin/leadgen/"+file,import.meta.url),"utf8");
+  const start=source.indexOf(from), end=source.indexOf(to,start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  return source.slice(start,end);
+}
+describe("T496.1 without a browser",()=>{
+  it("restores an ordered product filter and keeps an implicit all",()=>{
+    const mode=handler("inspector/spec/parts-offers.ts","view.changeMode = function","view.changeProducts = function");
+    const mount=new Function("view","slot","record","choices","selected","multiple","update","readPath","draw",mode);
+    const choices=new Map([["a",1],["b",2],["c",3]]);
+    for(const products of [["b","a"],undefined]) {
+      const slot={addonSource:{value:"offer:plans"}};
+      let keys=products;
+      for(const several of [false,true]) {
+        const view:any={keys};
+        mount(view,slot,{question_id:"offer"},choices,keys??[...choices.keys()],!several,
+          (next:string[])=>{keys=next},()=>"a",()=>{});
+        view.changeMode(several);
+        expect(keys).toEqual(several?products:["a"]);
+      }
+    }
+  });
+  it("typing 90 preserves the stored minimum of 56",()=>{
+    const clear=handler("looks-copy/studio.ts","for (const field of fields) {","result = write();");
+    const write=new Function("entry","source","fields","inspector",clear);
+    const fields=["90","56"].map(value=>({dataset:{},querySelector(){return this},value}));
+    write("part-choice",fields[0],fields,{onInput(){}});
+    expect(fields.map(x=>x.value)).toEqual(["90","56"]);
+  });
+});
 
 const X="place.offset_x";
 const el=(r:Row,k:string)=>area(r.p).locator('[data-look-key="'+k+'"]').filter({visible:true}).first();
@@ -133,6 +168,19 @@ async function painted(r:Row,where:"canvas"|"visitor",axis:"x"|"y") {
   } finally {await v?.context().close()}
 }
 
+async function textPosition(r:Row,where:"canvas"|"visitor") {
+  const v=where==="visitor"?await visitor(r.w.s,r.f.slug,r.size,{still:true}):null;
+  try {
+    const text=(v??r.p.frameLocator(phone)).locator("p.lg-text-body:visible").filter({hasText:"Review the next step."}).first();
+    return await text.evaluate(e=>{
+      const range=e.ownerDocument.createRange();
+      range.selectNodeContents(e);
+      const box=e.getBoundingClientRect(), words=range.getBoundingClientRect();
+      return (words.left-box.left)/(box.width-words.width);
+    });
+  } finally {await v?.context().close()}
+}
+
 async function position(r:Row,k:string,val:string|boolean|number) {
   const {p}=r;
   const row=el(r,k);
@@ -160,6 +208,11 @@ async function position(r:Row,k:string,val:string|boolean|number) {
   const stored=me(await r.save(false));
   verify("Save "+k,values(stored,k),[val]);
   await r.reload();await reveal(r);verify("Reload "+k,await seen(),changed);
+  if(k==="place.align" && (val==="end" || val==="center")) {
+    const target=val==="end"?1:0.5;
+    await expect.poll(()=>textPosition(r,"canvas"),{timeout:6000}).toBeCloseTo(target,1);
+    expect(await textPosition(r,"visitor")).toBeCloseTo(target,1);
+  }
   if(typeof val==="number") for (const at of ["canvas","visitor"] as const) {
     // The canvas replaces its initial preview after the saved look arrives.
     const axis=k===X?"x":"y";
@@ -209,7 +262,7 @@ for (const width of widths) for(const batch of ["choices","horizontal","vertical
     let w:World;
     // setup reads the current section. Keep the original seed across adjacent edits.
     const fixtures=new Map<string,Awaited<ReturnType<typeof setup>>>();
-    beforeAll(async()=>{w=await world(batch==="choices"?["part-text","part-card","part-choice","part-checkout"]:["part-text"])},120000);
+    beforeAll(async()=>{w=await world(batch==="choices"?["part-text","part-card","part-choice","part-checkout","part-addon-offer"]:["part-text"])},120000);
     afterAll(async()=>{await w?.close()},30000);
     const test=(id:number,part:string,action:string,run:(r:Row)=>Promise<void>)=>{
       it(title(id,action,width),async()=>{
@@ -232,6 +285,33 @@ for (const width of widths) for(const batch of ["choices","horizontal","vertical
         finally {await p.context().close()}
       },90000);
     };
+    if(batch==="choices") test(9,"addon-offer","Restore several add-ons",async r=>{
+      await reveal(r,"Content");
+      const root=area(r.p);
+      const pick=async(name:string)=>{
+        await root.getByText(name,{exact:true}).filter({visible:true}).first().click();
+        await settle(r.p);
+      };
+      const checked=()=>root.locator("[data-addon-switches] input:checked").count();
+      await expect.poll(checked).toBe(2);
+      await pick("This add-on");
+      expect(me(await r.save(false)).props.products).toEqual(["extra_b"]);
+      await reveal(r,"Content");
+      await pick("One of several");
+      await expect.poll(checked).toBe(2);
+      expect(me(await r.save(false)).props.products).toEqual(["extra_a","extra_b"]);
+      await r.reload();await reveal(r,"Content");
+      await expect.poll(checked).toBe(2);
+    });
+    if(batch==="choices") test(11,"choice","Custom answer height",async r=>{
+      const field=area(r.p).locator('[data-insp-control$="/exact-card-height"]:visible');
+      const input=field.locator("input:visible").first();
+      await input.fill("90");await input.press("Tab");await settle(r.p);
+      expect(me(await r.save(false)).props.dyn.choice_look).toMatchObject({card_height:90,min_height:56});
+      await r.reload();await reveal(r);
+      verify("Custom height",await input.inputValue(),"90");
+      verify("Minimum height",await area(r.p).locator('[data-insp-control$="/minimum-answer-height"] input:visible').first().inputValue(),"56");
+    });
     if(batch==="choices") test(9,"text","Show when payment condition",async r=>{
       await reveal(r,"Show when");
       const root=area(r.p);
@@ -245,9 +325,12 @@ for (const width of widths) for(const batch of ["choices","horizontal","vertical
       await field.selectOption({label:"Came back unpaid"});
       await value.selectOption("yes");
       await settle(r.p);
+      const sentence=root.locator("[data-insp-rule-summary]:visible");
+      await expect.poll(()=>sentence.innerText()).toContain("Came back unpaid is Yes");
       expect(me(await r.save(false)).conditional).toEqual({when:payment,op:"eq",value:"yes"});
       await r.reload();
       await reveal(r,"Show when");
+      await expect.poll(()=>sentence.innerText()).toContain("Came back unpaid is Yes");
       verify("Reloaded payment field",await field.inputValue(),payment);
       verify("Reloaded payment name",await field.evaluate((o:any)=>o.selectedOptions[0].label),"Came back unpaid");
       verify("Reloaded payment value",await value.inputValue(),"yes");

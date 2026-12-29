@@ -630,7 +630,12 @@ export function offerFieldsScript(): string {
           view.multiple = several;
           var first = readPath(record, 'props.picked_first');
           if (!choices.has(first) || selected.indexOf(first) < 0) first = selected.find(function (key) { return choices.has(key); });
-          update(several ? undefined : [first || choices.keys().next().value]);
+          // An absent product list means every add-on. Keep an explicit selection in its original order.
+          var owner = JSON.stringify([record.question_id, slot.addonSource.value]);
+          if (!several) slot.previousAddons = { owner: owner, keys: view.keys };
+          var previous = slot.previousAddons;
+          var restored = previous && previous.owner === owner ? previous.keys : undefined;
+          update(several ? restored : [first || choices.keys().next().value]);
           draw();
         };
         view.changeProducts = function () {

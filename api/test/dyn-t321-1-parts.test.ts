@@ -29,6 +29,21 @@ for (const width of widths) for (let i=0; i<sweepParts.length; i+=8) {
         try {
           previous = await room.pick(width,part,undefined,previous);
           await readPanel(previous,part,issues);
+          if(part==="part-choice") {
+            await show(previous,"Style");await unfoldAll(previous);
+            const caption=area(previous).locator('[data-insp-control$="/exact-card-height"] .form-label:visible');
+            if(!(await caption.allInnerTexts()).some(x=>x.trim()==="Card height"))
+              issues.get(11)!.push("expected Card height on the custom number");
+          }
+          if(["part-ring-loader","part-line-chart","part-scale","part-rating","part-addon-offer"].includes(part)) {
+            const options=area(previous).locator("option");
+            const long=await options.evaluateAll(list=>list.flatMap(o=>{
+              const item:any=o;
+              if(!/ready:/.test(item.value) && item.text!=="Blend start and end") return [];
+              return item.label.trim().split(/\s+/).length>3?[item.label]:[];
+            }));
+            for(const word of long) issues.get(9)!.push("expected ≤3 words, saw "+word);
+          }
         } catch(e) {
           await previous?.context().close().catch(()=>{});
           previous = undefined;
@@ -105,6 +120,9 @@ for (const width of widths) describe("piece "+(++piece),()=>{
       await box.locator("option").filter({hasText:/Pick a timer|No timers|Could not load/}).first().waitFor({state:"attached"});
       const choices=await box.locator("option").allTextContents();
       const note=area(p).getByText("Add one in Logic › Variables.",{exact:true}).filter({visible:true});
+      const link=area(p).locator("a[data-insp-timer-values]:visible").first();
+      const place=(await link.innerText()).trim();
+      report("New timer",place==="Logic › Variables"?[]:["expected Logic › Variables, saw "+place]);
       report("Picked Timer",choices.includes("Pick a timer") && (await box.isVisible() || await area(p).getByText("Pick a timer",{exact:true}).filter({visible:true}).count()>0) && await note.count()===1?[]:
         ["expected Pick a timer and separate Add one in Logic › Variables. saw "+choices+" "+await area(p).innerText()]);
     } finally { await p.context().close(); }

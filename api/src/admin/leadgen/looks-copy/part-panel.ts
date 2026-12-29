@@ -202,6 +202,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         const owner = (node: any) => node.closest("[data-insp-look-held]") || node;
         owner(named).after(owner(exact));
         exact.setAttribute("data-part-pixels", "");
+        if (pixels === "exact-card-height") {
+          const label = exact.querySelector(".form-label");
+          if (label) {
+            label.hidden = false;
+            label.textContent = "Card height";
+          }
+        }
       }
     }
   }
