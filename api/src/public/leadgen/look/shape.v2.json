@@ -247,6 +247,7 @@
     "text.size": {
       "oneOf": [
         { "px": [6, 200], "step": 0.5 },
+        { "enum": ["0.875rem"] },
         { "oneOf": [{ "num": [0.01, 200], "step": 0.01, "unit": "rem" }], "stored": "<n>rem" },
         { "oneOf": [{ "num": [0.01, 200], "step": 0.01, "unit": "em" }], "stored": "<n>em" }
       ]
@@ -574,6 +575,9 @@
     },
     "place.variant": {
       "enum_per_role": {
+        "input": ["side_by_side", "stacked"],
+        "body_text": ["lines", "striped", "card"],
+        "chip": ["pill", "square_tag", "text_only"],
         "popup": ["side_drawer", "sheet", "card", "toast", "sheet_card", "full"],
         "slide_control": ["dots", "dashes", "tabs", "arrows", "swipe"],
         "group_box": ["label_left_right", "label_above", "two_per_row", "labels_inside", "underline"],
@@ -652,7 +656,7 @@
       "reader": "markup"
     },
     "size.picture_step": {
-      "enum_per_role": { "brand_strip": ["s", "m", "l"], "frame_image": ["s", "m", "l"] },
+      "enum_per_role": { "answer_picture": ["s", "m", "l", "xl"], "brand_strip": ["s", "m", "l"], "frame_image": ["s", "m", "l"] },
       "reader": "markup"
     },
     "text.list_style": {
@@ -842,6 +846,7 @@
       "curve": "curve",
       "marker": {
         "enum_per_role": {
+          "input": ["none", "tick"],
           "answer_card": [
             "fill",
             "outline",
@@ -850,9 +855,9 @@
         },
         "reader": "markup",
         "only_on": [
-          "picked"
+          "picked", "valid"
         ],
-        "v2": "the kind of picked look"
+        "v2": "the marker shown on selection or validation"
       },
       "left": {"px": [0, 4000], "only_on": ["stuck"], "not_on": ["progress_row"]},
       "right": {"px": [0, 4000], "only_on": ["stuck"], "not_on": ["progress_row"]},
@@ -1042,6 +1047,7 @@
           "bool"
         ],
         "only_on_phase": [
+          "in",
           "loop",
           "count"
         ],

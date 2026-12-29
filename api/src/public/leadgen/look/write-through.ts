@@ -17,6 +17,7 @@
 // the row's new keys as stored; any other removed field keeps today's path (a planner save that moved it to the new
 // key comes through here too). A planner refusal (e.g. the part does not draw the role) keeps today's path for that
 // control. Pure: no I/O.
+import { isTextSizePx } from "../components/typography";
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
@@ -207,6 +208,8 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   if (typeof v === "number") numberTrial(v);
   else if (v !== undefined) trial(v);
   for (const t of tries) {
+    // A named size may itself be a relative CSS length. It cannot also populate the exact pixel box.
+    if (t.path === "props.dyn.text_look.size_px" && !isTextSizePx(t.stored)) continue;
     const segs = t.path.split(".");
     if (member ? firstField?.key === "box.bar_colour" && !isFunnelColour(t.stored)
       : segs.includes("$row") || (!markup && at(record, segs) != null)) continue;

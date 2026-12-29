@@ -11,7 +11,7 @@ const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !
 function isMarkup(role: string, key: string, values?: object): boolean {
   if (frameDrawn(role, key, values)) return true;
   // The counting players read the part's own count_up (highlight/client/pack.ts, l3/client/count-up.ts), no style value.
-  if (key.startsWith("motion.count.")) return true;
+  if (key === "motion.in.in_turn" || key.startsWith("motion.count.")) return true;
   const spec = lookSpecOf(key);
   return typeof spec === "object" && spec.reader === "markup";
 }
@@ -94,23 +94,34 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       continue;
     }
     if (!Object.hasOwn(looks, row.role)) continue;
-    // The grid planner clamps columns to the number of answers and centres a partial row.
-    // Invert local presets before it runs. A CSS repeat() would overwrite those tracks.
-    if (row.role === "answer_list" && row.binding.path === "design_overrides.columns" &&
-        ["part-choice", "part-picture-answers", "part-multi-select"].includes(row.entry) && isObj(record.look)) {
-      const list = record.look.answer_list;
-      if (isObj(list) && typeof list["place.columns"] === "number" &&
-          list["place.columns@phone"] == null && list["place.columns@desktop"] == null) {
-        const field = shownField(row, { type: record.type }, record.look as Looks);
-        if (field) {
-          copy ??= structuredClone(record);
-          setField(copy, field.path, field.stored);
-          const local = copy.look as Looks;
-          delete local.answer_list!["place.columns"];
-          if (!Object.keys(local.answer_list!).length) delete local.answer_list;
+    // Let the original planner draw a complete scalar choice. In particular, a column
+    // count is clamped to the number of answers and a background picture is removed
+    // from flow. A second CSS declaration would override that layout. Responsive
+    // pairs and values outside the control's range still belong to the sheet.
+    const key = row.look[0];
+    const pathName = row.binding.path || bindingHomes(row, record)[0];
+    const grid = key === "place.columns" && pathName === "design_overrides.columns" && row.role === "answer_list"
+      && ["part-choice", "part-picture-answers", "part-multi-select"].includes(row.entry)
+      && isObj(record.look) && isObj(record.look.answer_list) && typeof record.look.answer_list[key] === "number";
+    const native = grid
+      || (key === "place.self" && row.role === "slot" && (pathName === "layout.align" || pathName === "props.alignment"))
+      || (key === "place.order" && pathName === "props.dyn.answer_media.place")
+      || (key === "text.size" && (pathName === "props.dyn.text_look.size" || pathName === "props.dyn.text_look.size_px"))
+      || (key === "text.weight" && pathName === "props.dyn.text_look.weight");
+    const values = looks[row.role];
+    if (native && key && values && values[key] != null && values[key + "@phone"] == null && values[key + "@desktop"] == null) {
+      const choice = shownField(row, { type: record.type }, looks);
+      if (choice && !validateLook({ [row.role]: choice.look }, "part").length) {
+        copy ??= structuredClone(record);
+        setField(copy, choice.path, choice.stored);
+        const local = copy.look as Looks | undefined;
+        const settings = local?.[row.role];
+        if (local && settings && same(settings[key], values[key])) {
+          delete settings[key];
+          if (!Object.keys(settings).length) delete local[row.role];
           if (!Object.keys(local).length) delete copy.look;
-          continue;
         }
+        continue;
       }
     }
     // A whole part spacing preset owns the visible edges, including labels and row

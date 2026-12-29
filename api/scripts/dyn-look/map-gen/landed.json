@@ -42,5 +42,77 @@
  "part-iconlist/style/space-between-icon-and-words": {
   "hash": "0bdce2b2df2083d37a84fdd166cd9b46f27a37a46c67a802a1d35ea2eedbe845",
   "run": "b1-240644"
+ },
+ "part-picture-answers/style/look": {
+  "hash": "042e7eda483d752ba1b96057029f3c360f45315d37ad423ddb6684885f8a7be4",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-picture-answers/style/answers-per-row": {
+  "hash": "f1b98d03be0c25874fa877d32763c0cd1962bf9fecc9ad34eb67b5fa60d1a5db",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-yes-no/style/look": {
+  "hash": "fdfa04f87c1227b0426d6c2541dbada7e879dfe02b5c37ca3b23a97c24a7de89",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-phone/animation/when-the-answer-is-valid": {
+  "hash": "06dd613dcc2a595af5eaf62137158954ef568b8fab57e2b932246083ca816ca5",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-name/style/layout": {
+  "hash": "67661382d0cc989f53a7b99eaaff59f3bd55a8c21e8b673eeccef9de01e8491e",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-name/animation/when-the-answer-is-valid": {
+  "hash": "54793e9a6a8e134bbd84944225ebe4bbbd23345a0b91b4545f9ab0efa1508474",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-zip/animation/when-the-answer-is-valid": {
+  "hash": "d235b4106032577da599628a749d3fa09b58c66e713f7a7bd7422d5864bb2adf",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-question-group/style/line-between-questions": {
+  "hash": "60cace2b8efa2ab0816687c7726d9bf2ed01144297155342ab1bc4f231bc992f",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-table/style/look": {
+  "hash": "cd59930d85889b7debd5c1934b2681bb8afc9094e973603b244fd79b02db41bf",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-table/animation/rows-appear": {
+  "hash": "4d617136fa1bfa555e856d86c8331122c2b67343e889d5dfd39ba15680797ac1",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-trust/style/badges-look": {
+  "hash": "272f688719f19492369591eaabb898d8590a219a11ca5b2d076ac7407f7fea5a",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-plan-cards/style/badge-look": {
+  "hash": "164ed8629adc968d38b7016b34b4d38e3aa03302f9411ac370bda33e513b37bd",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-picture-answers/style/pictures-and-icons-on-the-answers/place": {
+  "hash": "24b38aae493331a783dae0661be861ecb9fb2fb4d3dceeb06cbfda80b0851b92",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-multi-select/style/pictures-and-icons-on-the-answers/place": {
+  "hash": "d9ea7a4a353daa19b5617c17189fa734cd889d9c7a95fb5f360132d887786e0e",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-multi-select/style/pictures-and-icons-on-the-answers/size": {
+  "hash": "9e5161a242623b50ae526f3fd1330eca9bf60cc49562a5350f90444c6c3d2585",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-subheadline/style/alignment": {
+  "hash": "24c03fc6c7f9819b110b17d63147345e1bb6c0c565b016251c2821d5e73bd04b",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-text/style/size": {
+  "hash": "d26607a75739b8da65b5ee22958481f65fb8969fbc8bafa0d6b35ada10cc47a0",
+  "run": "dyn-look-s0-e.test.ts"
+ },
+ "part-rating/style/alignment": {
+  "hash": "040d9478c040e4bf4f28a759f78c49f0d1effb29c6cd6a96e0c1e2737e336272",
+  "run": "dyn-look-s0-e.test.ts"
  }
 }

@@ -949,16 +949,6 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
- "part-name/animation/when-the-answer-is-valid": {
-  "hash": "d3812908f0125a2e9977ecb6e2920b8156faeeac08dba58222910480b8a12425",
-  "run": "github-51572600651",
-  "why": "it plays when an answer becomes valid, and no element has such a state"
- },
- "part-name/style/layout": {
-  "hash": "7fe88939b1ff30ef1bea162f2455486a49c973b60f38cc47373be7bbdb647ebd",
-  "run": "github-51572600651",
-  "why": "it decides how the two boxes stand beside each other"
- },
  "part-name/style/look": {
   "hash": "9328e67b4cbf08f586ebf1b6750f58a3854ec846e52c6a2fb88d14ac89803e92",
   "run": "github-51572600651",
@@ -1089,11 +1079,6 @@
   "run": "github-51572600651",
   "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
  },
- "part-phone/animation/when-the-answer-is-valid": {
-  "hash": "d4514185b71279d9078a7b49c5c32725f0eafa5193d23736824456643286472d",
-  "run": "github-51572600651",
-  "why": "it plays when an answer becomes valid, and no element has such a state"
- },
  "part-phone/style/look": {
   "hash": "31b5aea73d6e532ce4d0ed94e97f318782843d73939b6954c15909a489bfaf31",
   "run": "github-51572600651",
@@ -1214,11 +1199,6 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
- "part-question-group/style/line-between-questions": {
-  "hash": "6359896eafb7dc12b0230e908505a02e27eea595413e903915318b89e747ad82",
-  "run": "github-51572196208",
-  "why": "the line is drawn between the questions visible at that moment"
- },
  "part-question-group/style/look": {
   "hash": "48e417a4d69344fb5267f9645504847ce845abfebd9eb72745ee57f176b3d607",
   "run": "github-51572196208",
@@ -1248,11 +1228,6 @@
   "hash": "7b7c96809c08326c36aaba4ea93ef11fdaee5def15765f12ad8c44b8e4fcec4a",
   "run": "github-51587088967",
   "why": "it plays on the stars and the score as they are filled, which no element of its own holds"
- },
- "part-rating/style/alignment": {
-  "hash": "f7ba36ec0a9f60f1b7bd60bff25b5551705afc3d4b19b13fb92bd89190251fc8",
-  "run": "github-51575509479",
-  "why": "it lines up the row, the column and the words by the form of the rating"
  },
  "part-rating/style/look": {
   "hash": "07d745f025ebaa5de6fb505850a3579561716a2810b4229b99ce759fd8f78621",
@@ -1564,16 +1539,6 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
- "part-table/animation/rows-appear": {
-  "hash": "d48621414d855fc871814342ed52791ccba7e56d053d8d98d657614641e03380",
-  "run": "github-51587088967",
-  "why": "it says in which order the things inside the part come, which no single element holds"
- },
- "part-table/style/look": {
-  "hash": "02162664727ab1b83c58ebbcf93236e01f2b5f70a4e0d81ecf0fc60d0082357d",
-  "run": "github-51587088967",
-  "why": "it decides how the table is built: its frame, its lines and its rows"
- },
  "part-table/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "dcdbe1abd9d8590128efd24e120089bba458fb6b5de6a321ad477ff2b2e14760",
   "run": "github-51586039091",
@@ -1698,11 +1663,6 @@
   "hash": "6b22fd8912862e3d6ba4dc59d8b28fa13771a6f0f1a91099ee2e570203bb8a3d",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
- },
- "part-zip/animation/when-the-answer-is-valid": {
-  "hash": "f0f81abf32685fbae86ded8efe12b6abc43cc316ac221ef8a87285a9cfa5aea6",
-  "run": "github-51572600651",
-  "why": "it plays when an answer becomes valid, and no element has such a state"
  },
  "part-zip/style/look": {
   "hash": "2c39cff6483cce217631b9ac999bb5d995923e6e85c87685258d61fd6ab3b0b2",
