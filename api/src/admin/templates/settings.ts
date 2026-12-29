@@ -30,6 +30,7 @@
 import { adminLayout, escapeHtml, mobileMenuButton } from "./layout";
 import { builderStyles, editorFontFaces } from "../leadgen/builder-design";
 import { formStyles } from "../leadgen/builder-form";
+import { PICK_SCRIPT } from "../leadgen/quotes-tabs/shared";
 import { SAVE_FETCH } from "../leadgen/save-fetch";
 import { mediaUrl } from "../../public/view-models/media-url";
 import { brandGlyphSvg, resolveBrandGlyphKey } from "../../public/templates/icons";
@@ -204,7 +205,7 @@ function renderSiteSelector(sites: ReadonlyArray<SiteOption>, selectedSiteId?: s
   </div>
   <div class="form-group" role="group" aria-labelledby="clear-site-cache-label">
     <span id="clear-site-cache-label" class="form-label">Public page cache</span>
-    <button type="button" id="clear-site-cache" class="btn btn-secondary"${selectedSiteId ? "" : " disabled"}>Clear this site now</button>
+    <button type="button" id="clear-site-cache" class="btn btn-secondary"${selectedSiteId ? "" : " disabled"}>Clear site</button>
     <p id="clear-site-cache-status" class="form-status" role="status"></p>
   </div>
 </div>`;
@@ -826,7 +827,7 @@ function renderBrandColorPicker(field: BrandColorField, parsed: Record<string, s
   const safeKey = escapeHtml(field.key);
   return `<div class="form-group brand-token-field" data-setting-key="${safeKey}">
     <label for="${id}" class="form-label">${escapeHtml(field.label)}</label>
-    <input id="${id}" type="color" class="form-color" data-brand-key="${safeKey}" value="${escapeHtml(value)}" />
+    <input id="${id}" type="color" data-pick-colour data-brand-key="${safeKey}" value="${escapeHtml(value)}" />
   </div>`;
 }
 
@@ -1082,8 +1083,9 @@ const SETTINGS_STYLES = `
   & .toolbar select{max-width:100%}
   & .toolbar .form-group{max-width:160px}
   & .toolbar button{white-space:nowrap}
-  & .settings-tablist{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;background:white;border-bottom:1px solid var(--a-line);padding:8px 12px}
+  & .settings-tablist{display:flex;flex-wrap:wrap;gap:4px;background:white;border-bottom:1px solid var(--a-line);padding:8px 12px}
   & .settings-tab{flex:none;white-space:nowrap}
+  @media(max-width:640px){& .settings-tab{padding-inline:5px}}
   & .settings-tab:not(.active){color:var(--a-muted)}
   & .settings-tabpanel,& .settings-form>.form-actions{width:min(100%,784px);margin-inline:auto;padding:10px 12px}
   & .settings-tabpanel,& .card,& .newsletter-provider-fields,& .ai-logo-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
@@ -1122,7 +1124,7 @@ const SETTINGS_STYLES = `
   & #favicon-remove{color:#C0392B}
   & #logo-ai-note:not([hidden])+.form-hint,& #favicon-square-note:not([hidden])+.form-help{display:none}
   & .brand-token-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-  & .form-color{width:56px;height:30px;padding:2px;border:1px solid #E1E6EE;border-radius:7px;cursor:pointer;background:white}
+  & [data-pick-colour]{width:20px;height:20px;padding:0;border-radius:4px}
 }
 `;
 
@@ -1701,6 +1703,6 @@ export function settingsPage(
     conversionsUiEnabled: branding.conversionsUiEnabled,
     content,
     styles: editorFontFaces + builderStyles + formStyles + SETTINGS_STYLES,
-    scripts: SETTINGS_SCRIPT,
+    scripts: SETTINGS_SCRIPT + PICK_SCRIPT,
   });
 }

@@ -10,6 +10,8 @@
 // FULL-FN (conductor ruling C-27, catalogue group "Offers and auction (their own CMS tabs)"): the lead offer, traffic
 // split, funnel offer rules, product offer, product-offer split and build path screens live on their own CMS pages
 // (inspector/native-host.ts; the build path on the funnel editor). The Studio opens those pages in its right inspector.
+export const FUNNEL_RULES = "Funnel rules";
+
 export const STUDIO_SCREEN_ENTRIES = [
   "screen-settings", "section-settings", "existing-funnels",
   // FULL-FN (C-27) moved the offer screens to their own pages; FULL-FO (C-28) moved Funnel connections to the quote editor.

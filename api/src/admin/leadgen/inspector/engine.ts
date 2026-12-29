@@ -10,6 +10,7 @@ import { bind as stdM08 } from "./spec/std/M08";
 import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
+import { FUNNEL_RULES } from "./screen-entries";
 import { ABSENT_IS_DEFAULT, SHOWN_WITH_NOTHING_STORED } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
@@ -371,7 +372,8 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${section ? "<span aria-hidden=\"true\">▣</span>Section" : escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
+    const heading = entry.id === "fn-routing" ? FUNNEL_RULES : entry.name;
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${section ? "<span aria-hidden=\"true\">▣</span>Section" : escapeHtml(heading)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
   }).join("");
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.

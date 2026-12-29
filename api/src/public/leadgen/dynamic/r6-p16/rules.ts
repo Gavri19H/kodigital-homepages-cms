@@ -3,6 +3,7 @@ import { jsonForScriptTag } from "../../../../admin/leadgen/dynamic/l11/connecto
 import { RULES_BUILDER_SCRIPT, type RulesBuilderField } from "../../../../admin/leadgen/ui-rules-builder";
 import { apiJsonAll, useInspectorV2, type UiContext } from "../../../../admin/leadgen/ui";
 import { funnelRuleFields } from "../../../../admin/leadgen/inspector/spec/offer-screens/scr-funnel-offer-rules";
+import { FUNNEL_RULES } from "../../../../admin/leadgen/inspector/screen-entries";
 import { control, enc, field, h, linkHere, read, screens, type PageBody, type Scope } from "./context";
 import { type RuleValues } from "./rule-edit";
 
@@ -87,7 +88,7 @@ export async function rulesPage(c: UiContext, scope: Scope, only?: string): Prom
   // T290: short names on the page; the catalogue keeps its own, and so does the older editor (?inspector=1).
   const short = useInspectorV2(c);
   const intro = field(short ? { ...splitControl, label:"Split" } : splitControl, h(split?.auction_name ?? "No split selected") + ' <a href="' + h(openSettings) + '">' + h(splitControl.suffix) + "</a>")
-    + field(short ? { ...also, label:"In the funnel" } : also, '<a href="' + h(go) + '">' + h(also.options![0]!.label) + "</a>");
+    + field(short ? { ...also, label:"In the funnel" } : also, '<a href="' + h(go) + '">' + h(short ? "Funnel tools › " + FUNNEL_RULES : also.options![0]!.label) + "</a>");
   const table = list("Rules");
   const rows = ruleList.items.map(r => `<tr><td>${r.priority}</td><td>${h(r.rule_name ?? "")}</td><td>${h(funnelRuleFields[rule("Type").id]!.valueMap!.find(o => o.stored === r.rule_type)?.option)}</td>`
     + `<td>${r.status === "disabled" ? "Off" : "On"}</td><td><a href="${h(linkHere(c,{rule:r.public_id}))}">Edit</a></td></tr>`).join("");

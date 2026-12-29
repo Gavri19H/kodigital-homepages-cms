@@ -1,6 +1,7 @@
 import { LEADGEN_FONT_FACE_CSS } from "../../public/leadgen/designs/fonts.generated";
 import { panelPieces } from "./panel-pieces";
 import { formStyles } from "./builder-form";
+import { FUNNEL_RULES } from "./inspector/screen-entries";
 
 export function builderCount(total: number | null): string {
   return typeof total === "number" ? `<span class="lg-chip">${total} ${total === 1 ? "result" : "results"}</span>` : "";
@@ -43,6 +44,7 @@ export const builderDeviceScript = `
 export const editorFontFaces = LEADGEN_FONT_FACE_CSS.Inter ?? "";
 
 const slotWindow = "[data-builder] #lg-quote-editor :is([data-shared-ab-dialog],[data-shared-ruled-dialog])";
+const pickRoot = "[data-builder] :is(#lg-quote-editor,#settings-editor-form)";
 
 export const builderStyles = `
 [data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu),body:has([data-builder])>.lg-board-guard,body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] {
@@ -722,7 +724,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-themes .lg-set{display:block;margin:0;padding:5px 0 0}
 [data-builder] #lg-quote-editor .lg-themes .lg-set>.form-label{display:block;margin:0 0 3px;color:var(--a-muted);font:600 10.5px/14px var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor .lg-themes :is(select,input){width:100%;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;color:var(--a-ink);font:400 11.5px/15px var(--a-font)}
-[data-builder] #lg-quote-editor .lg-themes select,[data-builder] #lg-quote-editor .lg-pick-box{padding-right:22px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238A93A3'/%3E%3C/svg%3E") calc(100% - 8px) 50%/8px 5px no-repeat}
+[data-builder] #lg-quote-editor .lg-themes select,${pickRoot} .lg-pick-box{padding-right:22px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238A93A3'/%3E%3C/svg%3E") calc(100% - 8px) 50%/8px 5px no-repeat}
 [data-builder] #lg-quote-editor .lg-themes .lg-set-px{display:flex;align-items:center;justify-content:space-between}
 [data-builder] #lg-quote-editor .lg-themes .lg-set-px>.form-label{margin:0}
 [data-builder] #lg-quote-editor .lg-themes input[type=number]{flex:none;width:58px;padding:5px;border-radius:5px;font-weight:700;text-align:center;appearance:textfield}
@@ -743,23 +745,23 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-themes .lg-fold>summary{display:flex;align-items:center;gap:6px;padding:4px 0;border:0;list-style:none;color:var(--a-ink);font:600 11.5px/16px var(--a-font);white-space:nowrap;cursor:pointer;box-shadow:none}
 [data-builder] #lg-quote-editor .lg-themes .lg-fold>summary::before{content:"";flex:none;border:4px solid transparent;border-left:5px solid var(--a-faint);border-right:0}
 [data-builder] #lg-quote-editor .lg-themes .lg-fold[open]>summary::before{transform:rotate(90deg)}
-[data-builder] #lg-quote-editor .lg-themes summary::-webkit-details-marker,[data-builder] #lg-quote-editor .lg-pick-box::-webkit-details-marker{display:none}
+[data-builder] #lg-quote-editor .lg-themes summary::-webkit-details-marker,${pickRoot} .lg-pick-box::-webkit-details-marker{display:none}
 [data-builder] #lg-quote-editor .lg-themes .lg-acts{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;margin-top:9px}
 [data-builder] #lg-quote-editor .lg-themes .lg-acts>*{flex:0 1 auto;min-width:0}
 [data-builder] #lg-quote-editor .lg-themes .lg-acts>.btn{flex:none;min-height:0;padding:5px 12px;border:1px solid var(--a-line);border-radius:7px;font:600 11.5px/17px var(--a-font);white-space:nowrap}
 [data-builder] #lg-quote-editor .lg-themes .lg-link{display:inline-block;margin-top:9px;color:#2A5D93;font:600 11.5px/1.45 var(--a-font)}
 /* One box, one menu: a funnel, a colour. */
-[data-builder] #lg-quote-editor .lg-pick{margin:0;padding:0;border:0}
-[data-builder] #lg-quote-editor .lg-pick-box{display:flex;align-items:center;gap:6px;min-height:0;padding:6px 22px 6px 8px;border:1px solid #E1E6EE;border-radius:7px;list-style:none;color:var(--a-ink);font:400 11.5px/15px var(--a-font);cursor:pointer;box-shadow:none}
+${pickRoot} .lg-pick{margin:0;padding:0;border:0}
+${pickRoot} .lg-pick-box{display:flex;align-items:center;gap:6px;min-height:0;padding:6px 22px 6px 8px;border:1px solid #E1E6EE;border-radius:7px;list-style:none;color:var(--a-ink);font:400 11.5px/15px var(--a-font);cursor:pointer;box-shadow:none}
 [data-builder] #lg-quote-editor .lg-themes .lg-pick[open]>.lg-pick-box{border-color:var(--a-navy)}
 [data-builder] #lg-quote-editor .lg-pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-[data-builder] #lg-quote-editor .lg-pick-says{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-[data-builder] #lg-quote-editor .lg-pick-dot{box-sizing:border-box;flex:none;width:14px;height:14px;border:1px solid #D6DDE8;border-radius:4px}
-[data-builder] #lg-quote-editor .lg-pick-menu{position:fixed;z-index:40;box-sizing:border-box;max-height:calc(100dvh - 16px);overflow:auto;padding:5px;border:1px solid #D6DDE8;border-radius:8px;background:#fff;box-shadow:0 8px 20px rgba(20,35,60,.14)}
+${pickRoot} .lg-pick-says{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+${pickRoot} .lg-pick-dot{box-sizing:border-box;flex:none;width:14px;height:14px;border:1px solid #D6DDE8;border-radius:4px}
+${pickRoot} .lg-pick-menu{position:fixed;z-index:40;box-sizing:border-box;max-height:calc(100dvh - 16px);overflow:auto;padding:5px;border:1px solid #D6DDE8;border-radius:8px;background:#fff;box-shadow:0 8px 20px rgba(20,35,60,.14)}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-role-strip{display:block}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-harmony-row{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:4px 0 0;padding:4px 0 0;border-top:1px solid #EEF1F6}
-[data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-height:0;padding:4px 7px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/17px var(--a-font);cursor:pointer;box-shadow:none}
-[data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow:none}
+${pickRoot} .lg-pick-menu .lg-pick-row{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-height:0;padding:4px 7px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/17px var(--a-font);cursor:pointer;box-shadow:none}
+${pickRoot} .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow:none}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:has(.selected){background:var(--a-navy);color:#fff}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:has(>[data-role-reset]:disabled){background:none;color:#8A93A3;cursor:default}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row>button{display:block;overflow:hidden;background:none;box-sizing:border-box;flex:none;width:14px;min-width:0;height:14px;min-height:0;padding:0;border:1px solid #D6DDE8;border-radius:4px;outline:0;box-shadow:none}
@@ -2551,7 +2553,7 @@ function standaloneForm(html: string, entry: string): string {
   const rules = entry === "scr-funnel-offer-rules" && !html.includes('id="p16-rule"');
   const content = html
     .replace('data-p16-screen=', `data-insp-entry="${entry}" data-p16-screen=`)
-    .replace('<h1>Funnel eligibility and redirect rules</h1>', '<h1>Funnel rules</h1>')
+    .replace('<h1>Funnel eligibility and redirect rules</h1>', `<h1>${FUNNEL_RULES}</h1>`)
     .replace(/(<main [^>]+>)(.*?)<h1>([^<"]+)<\/h1>/, (_, main, back, heading) =>
       main + '<header class="builder-head">' + back.replace('<a ', '<a class="builder-crumb" ')
       + '<h1 title="' + heading + '">' + heading + '</h1></header><div class="card"' + (rules ? ' data-insp-tab="Rules"' : '') + '>')
