@@ -282,7 +282,7 @@ export async function drag(p:Ed,one:One){
     if(!height||height===before.height)throw Error("panel drag unchanged "+height);
     return {...before,height};
   }
-  const edge=p.frameLocator(phone).locator("[data-m04-height-handle],[data-account-height-handle]").filter({visible:true}).first();
+  const edge=p.frameLocator(phone).locator(one.entry==="part-create-account"?"[data-account-height-handle]":"[data-m04-height-handle]").filter({visible:true}).first();
   await edge.scrollIntoViewIfNeeded();
   const box=await edge.boundingBox();
   if(!box)throw Error("no bottom edge");

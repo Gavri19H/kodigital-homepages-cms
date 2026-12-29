@@ -85,12 +85,14 @@ it.each(["Weight loss", "Existing activity"])("submits and stores the activity %
   expect(health.getAttribute("aria-pressed")).toBe("true");
   doc.getElementById("lg-quote-new-form")!.fire("submit");
 
-  expect(fetch).toHaveBeenCalledOnce();
-  const [url, init] = fetch.mock.calls[0]!;
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(fetch.mock.calls[0]![0]).toBe(apiPath + "?page_size=100&activity=" + encodeURIComponent(activity));
+  expect(fetch.mock.calls[0]![1].method).toBe("GET");
+  const [url, init] = fetch.mock.calls[1]!;
   expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
     apiPath, "POST", { quote_name: "Wellness", activity, verticals: ["Health"] },
   ]);
-  expect((await fetch.mock.results[0]!.value).status).toBe(201);
+  expect((await fetch.mock.results[1]!.value).status).toBe(201);
   const row = db.prepare("SELECT public_id, activity FROM leadgen_quotes WHERE quote_name = ?")
     .get("Wellness") as { public_id: string; activity: string };
   expect(row.activity).toBe(activity);
@@ -106,7 +108,7 @@ it("uses funnel wording throughout the mounted editor, including accessible labe
   const created = await call(db, "POST", apiPath, { quote_name: "Wellness", activity: "Health", verticals: ["Health"] });
   expect(created.status).toBe(201);
   const doc = miniDocument(await page(db, listPath + "/" + created.json.public_id + "/edit"));
-  expect(doc.querySelector(`.lg-new-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
+  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
   expect(doc.querySelector(".lg-qtabs")?.getAttribute("aria-label")).toBe("Funnel editor tabs");
   const rename = doc.getElementById("lg-quote-rename"); // its words are its name for a screen reader too
   expect(rename?.getAttribute("aria-label") ?? rename?.textContent).toBe("Rename funnel");

@@ -16,7 +16,7 @@ function head(snippet: string, location: object, referrer = "", more: object = {
   window.window = window;
   runInContext(/<script>([\s\S]*)<\/script>/.exec(snippet)![1]!, window);
   listeners.load?.forEach(listener => listener());
-  return { window, loaded, queued: Array.from(window.dataLayer as ArrayLike<unknown>[], args => Array.from(args)) };
+  return { window, loaded, listeners, queued: Array.from(window.dataLayer as ArrayLike<unknown>[], args => Array.from(args)) };
 }
 
 describe("S0-0189 the Google tag in the head", () => {
@@ -75,5 +75,75 @@ describe("S0-0189 the Google tag in the head", () => {
     const script = ga4HeadSnippet(`G-'"</script>`, ["who"]);
     expect(script.match(/<\/script>/g)).toHaveLength(1);
     expect(script.replace("script.async=true", "")).not.toMatch(/=>|\b(?:let|const|async|await)\b|`|\?\?|\?\.|<!--/);
+  });
+});
+
+describe("X96 automatic history views override both Google defaults", () => {
+  const endpoint = "https://region1.google-analytics.com/g/collect?";
+  const landing = site + "?email=pat%40example.com";
+  function automatic(start: string) {
+    const location = { href: start }, sent: string[][] = [];
+    const move = (url: string) => { location.href = url; };
+    const history = { pushState: move, replaceState: move };
+    const { window, listeners } = head(ga4HeadSnippet(id, ["who"]), location, "", {
+      history, fetch(url: string) {
+        const params = new URL(url).searchParams;
+        sent.push([params.get("dl")!, params.get("dr")!]);
+      },
+    });
+    let before = start;
+    function view() {
+      window.fetch(endpoint + new URLSearchParams({ en: "page_view", dl: location.href, dr: before }));
+      before = location.href;
+      expect(window["ga-disable-" + id]).toBeUndefined();
+    }
+    return { sent, location,
+      push(url: string) { history.pushState(url); view(); },
+      replace(url: string) { history.replaceState(url); view(); },
+      back(url: string) { move(url); listeners.popstate!.forEach(fn => fn()); view(); },
+    };
+  }
+  it("cleans the push and its use as the next referrer, keeping campaign bytes", () => {
+    const first = site + "?utm_source=News%20Letter#top", page = automatic(first);
+    page.push(landing);
+    expect(page.location.href).toBe(landing);
+    page.replace(site + "?phone=555&step=2");
+    page.push(site + "?Who=pat&step=3");
+    expect(page.sent).toEqual([[site, first], [site + "?step=2", site], [site + "?step=3", site + "?step=2"]]);
+  });
+  it("cleans Back, a private fragment and a repeat of the landing address", () => {
+    const page = automatic(landing);
+    page.push(landing);
+    page.push(site + "?a=1");
+    page.back(landing);
+    page.back(site + "#email=pat@example.com");
+    expect(page.sent).toEqual([[site, site], [site + "?a=1", site], [site, site + "?a=1"], [site, site]]);
+  });
+  it("covers beacon, fetch, XHR and image hits and leaves unrelated traffic alone", async () => {
+    const hits: string[] = [];
+    class Pixel { set src(value: string) { hits.push(value); } }
+    class Xhr {
+      open(_method: string, url: string) { hits.push(url); }
+      send(data: string) { hits.push(data); }
+    }
+    const { window } = head(ga4HeadSnippet(id), { href: site }, "", {
+      HTMLImageElement: Pixel, XMLHttpRequest: Xhr, Request,
+      navigator: { sendBeacon(url: string, data: string) { hits.push(url, data); return true; } },
+      fetch(url: string | Request, init?: RequestInit) { hits.push(String(url instanceof Request ? url.url : url), String(init?.body)); },
+    });
+    const raw = "dl=" + encodeURIComponent(landing), safe = "dl=" + encodeURIComponent(site);
+    const batch = "en=x&" + raw + "\nen=y&" + raw.replace("dl=", "dr=");
+    const clean = "en=x&" + safe + "\nen=y&" + safe.replace("dl=", "dr=");
+    const url = endpoint + raw, expected = endpoint + safe;
+    expect(window.navigator.sendBeacon(url, batch)).toBe(true);
+    window.fetch(url, { method: "POST", body: batch });
+    await window.fetch(new Request(url, { method: "POST", body: batch }));
+    const xhr = new Xhr();
+    xhr.open("POST", url);
+    xhr.send(batch);
+    new Pixel().src = url;
+    const other = "https://other.example/g/collect?" + raw;
+    window.fetch(other, { body: batch });
+    expect(hits).toEqual([expected, clean, expected, clean, expected, clean, expected, clean, expected, other, batch]);
   });
 });

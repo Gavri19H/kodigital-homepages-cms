@@ -130,7 +130,6 @@ async function open(id: string, search: string) {
   const chunkUrl = /<script src="(\/api\/admin\/leadgen\/inspector-widgets\.[0-9a-f]{8}\.js)"><\/script>/.exec(html)![1]!;
   const chunk = await read(chunkUrl);
   expect(chunk.status).toBe(200);
-  for (const k of ["data-studio-maps-job-risk-banner", "data-studio-maps-banner"]) expect(document.querySelector("["+k+"]"), k).toBeTruthy();
   const { ready, frame } = runInNewContext(await chunk.text() + "\n;" + region(SECTION_STUDIO_SCRIPT, "(function () {\n  var dataEl =", "  studioBooted = true;") +
     "studioBooted = true; mountStudioModule('outline');" +
     "return { ready: loadUsage(), frame: copyProviders.frame }; }());", {

@@ -285,6 +285,8 @@ export const LOOK_CSS_TABLE: {
         } else {
           if (c.has("size.height")) {
             out.push(["height", String(height)]);
+            // An exact canvas page height takes precedence over the device floor.
+            if (c.role === "page" && c.place === "canvas" && height !== "auto") out.push(["min-height", "0"]);
             // Lift the design's answer picture cap only for a saved height.
             if (c.role === "answer_picture" && height !== "auto") out.push(["max-height", "none"]);
             // A set size beats the lowest size of the unit buttons (see size.width).

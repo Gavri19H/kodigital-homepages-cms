@@ -135,6 +135,7 @@ import { hasVehicleQuestions, loadVehicleRenderData, type VehicleRenderData } fr
 import { embedFn } from "../../admin/leadgen/embed-fn";
 import { personalRule } from "./personal-address";
 import { googleWithoutPersonalData } from "./google-address";
+import { protectGoogleViews } from "./google-views";
 import { personalLinkParameters } from "./personal-answers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 import { metaKeyForFieldName } from "../../leadgen/meta-hash";
@@ -411,11 +412,7 @@ function jsStringLiteral(value: string): string {
 // www.googletagmanager.com.
 //   (e) Google is given the address and the referrer without personal data, and no visit is silenced for it (S0-0189, contract
 //       X96 (23), X106 (24)). The shell is shared by all visitors, so the browser cleans its own address before the first gtag
-//       call. An address without personal data changes nothing. gtag("set") holds for every later event of every ID on the page:
-//       https://developers.google.com/tag-platform/gtagjs/reference
-//       KNOWN LIMIT: Google also sends a page view by itself after a history change, as each later screen makes one. Its pages
-//       do not say whether that one takes the address set here or reads the address bar; then the raw address goes out:
-//       https://developers.google.com/analytics/devguides/collection/ga4/views
+//       call. Event values outrank the defaults, so also clean the final address fields of automatic history views.
 export function ga4HeadSnippet(measurementId: string | null, filled: readonly string[] = []): string {
   if (measurementId === null) return "";
   const id = measurementId.trim();
@@ -425,7 +422,9 @@ export function ga4HeadSnippet(measurementId: string | null, filled: readonly st
     "<script>window.dataLayer=window.dataLayer||[];" +
     "function gtag(){dataLayer.push(arguments);}" +
     "(function(w,d){var script;" +
-    `gtag("js",new Date());(${embedFn(googleWithoutPersonalData)})(w,${embedFn(personalRule)}(${JSON.stringify(filled)}).clean,gtag);` +
+    `var clean=(${embedFn(personalRule)})(${JSON.stringify(filled)}).clean;` +
+    `(${embedFn(protectGoogleViews)})(w,clean);` +
+    `gtag("js",new Date());(${embedFn(googleWithoutPersonalData)})(w,clean,gtag);` +
     `gtag("config",${jsStringLiteral(id)});` +
     "function insert(){if(script)return;" +
     "script=d.createElement('script');script.async=true;" +

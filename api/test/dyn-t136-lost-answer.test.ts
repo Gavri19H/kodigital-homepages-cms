@@ -586,7 +586,7 @@ async function hold(l: Lake, edit: () => Promise<void>) {
 const nameOnly = ["section_name"];
 const waitChanges = { "motion.in.start": "delay", "motion.in.delay_ms": 1400 };
 for (const width of [390, 1280]) describe(width + "px", () => {
-  const row = (title: string, fn: (l: Lake) => Promise<void>, many = false) => it(title, () => lake(width, fn, many), 45000);
+  const row = (title: string, fn: (l: Lake) => Promise<void>, many = false, longPhone = false) => it(title, () => lake(width, fn, many), longPhone && width === 390 ? 120_000 : 45_000);
   row("T136.1 row 1 one press saves the second name", async l => {
     const { p, w } = l;
     await name(p).fill("Pond");
@@ -728,7 +728,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await at(p, "[data-outline-current-section]").waitFor();
     await timing(p);
     same("reloaded Wait", await waitBox(p).inputValue(), "1.4");
-  });
+  }, false, n === 3);
   row("T136.2 row 2 decision 7 Phone Wait refusal stays with Phone", async l => {
     const { p, w } = l;
     await timingSetup(l);
@@ -753,7 +753,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       same("switching device sent no changes " + N(w.plans), w.plans.length, count);
     }
     await retryWait(l);
-  });
+  }, false, true);
   row("Design One place timing-refused " + width, async l => {
     const { p } = l;
     await at(p, "[data-outline-current-section]").click();

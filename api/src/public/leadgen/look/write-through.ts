@@ -147,7 +147,8 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): Map
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
 export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector): { path: string; stored: unknown; look: LookValues } | undefined {
-  return inverseField(row, record, looks, selector, false);
+  // The header draws the funnel's size look even when the old frame size is still stored.
+  return inverseField(row, row.control === "theme-header/header/logo-size" ? {} : record, looks, selector, false);
 }
 
 export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean) {
@@ -455,7 +456,7 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
   }
   const off = outOfForce(row, looks);
   const own = stored && !off && oldFieldOf(row, stored);
-  const was = own || (stored && !off && shownField(row, stored, looks)) || undefined;
+  const was = (stored && !off && shownField(row, stored, looks)) || own || undefined;
   const next = oldFieldOf(row, now);
   if (next && !resets && restoresSpacing(row, now, looks)) return null;
   if (next) return same(next.look, was?.look) ? null : { value: next.stored };

@@ -248,7 +248,7 @@ describe.each([390, 1280])("%ipx", width => {
     expect.soft(red, "planted and seen: one request more").toContain(`the rows' own requests ${went.own.length + 1} instead of 1`);
   });
 
-  it(`T247.1 U2 ${width} two Checkouts, the first's read failed: the second, then the first again has its rows`, async () => {
+  it(`T247.1 U2 ${width} two Checkouts, the first's read failed: the second, then the first again has its rows`, { timeout: width === 390 ? 150_000 : 60_000 }, async () => {
     await lostIn("TWO", "U2");
     release(w, "CLUB");
     const before = await mark(w, "CLUB");

@@ -1,6 +1,6 @@
 import type { Env } from "../../../../env";
 import { fieldsOf } from "../../../../leadgen/answers";
-import { flattenComponents, conditionalFieldRefs, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { flattenComponents, conditionalFieldRefs, leadgenComponentName, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { funnelImagePixels, sectionLogoUrls } from "../../../../public/leadgen/components/presets";
 import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { parseSavedFrameTemplateDefaults } from "../../../../public/leadgen/designs/frames";
@@ -325,11 +325,16 @@ const leadConditions: CheckRule = async (model, { db }) => {
     walkNodes(screen.nodes, node => {
       for (const ref of conditionalFieldRefs(node.conditional)) {
         const reason = reasons.get(ref);
-        if (!reason || !flattenComponents([node as LeadgenComponentNode]).some(part => fieldsOf(part).length)) continue;
+        if (!reason) continue;
+        const questions = flattenComponents([node as LeadgenComponentNode]).filter(part => fieldsOf(part).length);
+        const first = questions[0];
+        if (!first) continue;
+        const label = typeof first.props?.label === "string" ? first.props.label.trim() : "";
+        const more = questions.length > 1 ? ` + ${questions.length - 1} more` : "";
         const key = `lead_condition.${screen.section}.${node.question_id}.${ref}`;
         findings.set(key, { rule: "lead_condition", level: "block", key, section: screen.section,
           qid: node.question_id, tab: "show when",
-          message: `“${screen.sectionName}” — Lead questions can’t use the browser-only ${reason}.` });
+          message: `“${label || leadgenComponentName(first.type)}”${more} on “${screen.sectionName}” can’t use ${reason}: only the browser knows it.` });
       }
     });
   }

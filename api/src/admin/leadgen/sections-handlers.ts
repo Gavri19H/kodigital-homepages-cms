@@ -3115,8 +3115,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
-    // The canvas can echo the assigned theme as an explicit pick. Keep its funnel values in that case.
-    if (body.picture_editor === true && pickedThemeRecord && frame.themeRecord?.id === pickedThemeRecord.id && frame.composition) {
+    // Both Studio views echo the assigned theme. Keep the funnel overrides when the pick is unchanged.
+    const studioTheme = body.picture_editor === true || (body.look_read_back === true && body.match_live === true);
+    if (studioTheme && pickedThemeRecord && frame.themeRecord?.id === pickedThemeRecord.id && frame.composition) {
       pickedThemeRecord = frame.themeRecord;
       themeTokens = frame.composition.effectiveTokens;
     }

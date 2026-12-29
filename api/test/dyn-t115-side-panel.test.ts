@@ -2420,7 +2420,14 @@ async function restoreWait(p:Studio,displayed:"1.9"|"0"){
   await titleLine(p).locator("[data-timing-alert]").waitFor()
   await count(1)
   same([sent.length,sent[0]?.["motion.in.delay_ms"]],[1,2100],"one refused Wait change")
-  await restored.fill(displayed)
+  if(displayed==="0"){
+    // T226.2 turns a positive Wait into At time. At time 0 is still an explicit start.
+    const {list}=titleFields(p)
+    same(await selectedStart(list),"At time","positive Wait changed the start")
+    if(p.wide===390)await list.getByRole("button",{name:"With screen",exact:true}).click()
+    else await list.selectOption({label:"With screen"})
+    same(await selectedStart(list),"With screen","restored start")
+  }else await restored.fill(displayed)
   await idlePaint(p)
   await proveFault(p,"Controls","retain restored Wait refusal","restored Wait state",titleLine(p),e=>{
     const n=e.ownerDocument.createElement("div")

@@ -122,7 +122,7 @@ function studio({ v2 = true, oldParts = false, sectionGroup = true } = {}) {
     between(script, "  function bindForType(", "  function internalFieldsOf("),
     between(script, "  function slugify(", "  function moveNodeTo("),
     between(script, "  function removeNode(", "  function wrapSelection("),
-    between(script, "  function nodeRowId(", "  // A row-id worn by exactly ONE"),
+    between(script, "  function nodeRowId(", "  // A node LEAVES its row"),
     between(script, "  function reopenQuery(", "  // Set at boot when the link"),
     between(script, "  function selectComponent(", "  // §6.2/§6.4 per-choice selection:"),
     between(script, "  function showMoveNote(", "  function doMoveToFrame("),

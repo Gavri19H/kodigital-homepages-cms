@@ -2641,7 +2641,9 @@ ${inspectorHost ? "        checkLists();\n" : ""}        if (reverted.length) ${
   function writeConfigValue(path, value) {
     var group = path.split('.')[0];
     var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
-${inspectorHost ? "    if (target === workingFrame && path in panelLists) { value = listFromPanel(path, value); }\n" : ""}    if (path === 'mobile.logo_size' && value === null) {
+${inspectorHost ? `    // A primary version can already have its own logo size. Edit the size clientEffective showed.
+    if (path === 'header.logo_size' && editorArmOwnsTarget() && getPath(workingOverrides, path) != null) target = workingOverrides;
+` : ""}${inspectorHost ? "    if (target === workingFrame && path in panelLists) { value = listFromPanel(path, value); }\n" : ""}    if (path === 'mobile.logo_size' && value === null) {
       if (getPath(target, path) == null) { return; }
       // The funnel's size is a look: the save must say it was taken back (null), a missing field is no reset.
       if (target === workingFrame) { setPath(target, path, null); }
@@ -6277,7 +6279,10 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (themeDirty || groups.indexOf('theme') !== -1) named(tabName('themes'));
         if (variantDirty) named('Settings');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        var layoutUnsure = text === UNSURE && names.length === 1 && failed.some(function (failure) {
+          return failure.owner === 'frame' || failure.owner === 'quote-area:progress';
+        });
+        if (names.length && !layoutUnsure && text !== refusedTheme && text !== refusedPlace && text !== REFUSED) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // These stand beside their fields under Name (board-ab-editor.ts).
       ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });

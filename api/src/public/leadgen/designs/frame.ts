@@ -388,7 +388,7 @@ function renderHeaderBrandNameStyle(header: FrameHeaderConfig, design: DefaultFu
   const { logoColor, logoFontFamily, logoFontWeight } = design.header;
   return `<style>${row}{min-width:0;flex-wrap:nowrap;justify-content:${align};gap:${design.spacing.sm}}` +
     `${row}>:not(:last-child){min-width:0;max-width:50%;overflow:hidden}${row}>picture img{max-width:100%}` +
-    `${row}>.lg-frame-brand-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;` +
+    `${row}>.lg-frame-brand-name{min-width:0;white-space:normal;overflow-wrap:anywhere;` +
     `color:${logoColor};font-family:${logoFontFamily};font-weight:${logoFontWeight}}</style>`;
 }
 

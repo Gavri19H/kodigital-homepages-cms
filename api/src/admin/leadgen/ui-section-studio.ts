@@ -1504,7 +1504,7 @@ const STUDIO_CANVAS_MOTION_CSS = `
 // preview.ts replaces the viewport fallback with the scaled pane height.
 const STUDIO_CANVAS_HEIGHT_CSS = `
 body{min-height:100vh}
-#lg-studio-canvas-render,#lg-studio-canvas-render>:is(.lg-preview,#lg-funnel-root){min-height:inherit!important}
+#lg-studio-canvas-render,:where(#lg-studio-canvas-render)>:where(.lg-preview,#lg-funnel-root){min-height:inherit!important}
 `;
 
 // §6.1.4 canvas srcdoc shell (DEV-66): a COMPLETE same-origin document whose
