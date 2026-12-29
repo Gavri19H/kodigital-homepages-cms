@@ -46,7 +46,7 @@ export function overlayDocument(html: string, height: number): string {
     // Skip clears the answers and goes to the next visible screen. At the end it calls next() synchronously.
     "if(a==='skip'){skipping=true;setTimeout(function(){skipping=false},0);return true}" +
     "if(a==='popup_open'||a==='popup_close')return true;if(a&&a!=='continue')return false}" +
-    "if(t.closest('a[href],area[href],[data-lg-back]'))return false;if(t.closest('.lg-dyn-popup-host'))return true;" +
+    "if(t.closest('a[href],area[href]'))return false;if(t.closest('[data-lg-back],.lg-dyn-popup-host'))return true;" +
     "return !!q&&!t.closest('[data-lg-continue],[data-lg-vgo]')}" +
     "addEventListener('click',function(e){if(passes(e))return;e.preventDefault();e.stopImmediatePropagation()},true);" +
     "addEventListener('keydown',function(e){if(e.key!=='Escape'||d.querySelector('[data-lg-dyn-popup-open]'))return;" +

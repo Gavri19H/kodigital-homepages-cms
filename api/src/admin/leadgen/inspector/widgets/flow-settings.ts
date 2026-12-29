@@ -356,14 +356,20 @@ const backgroundHtml = `
 // Called by the Studio flow provider after its fresh GET. The PUT replaces the area,
 // whereas a widget owns just the local before/after difference on a specific screen.
 const mergeFlowScript = `
+  // The provider passes a fresh copy of its opening snapshot on every Save.
+  // Remember only the conflicting values reported on the last attempt.
+  var warnedFrameLooks = new Set();
   // Frame edits share the screen row. Keep edits to other roles and other values from the fresh read.
-  function mergeFrameLooks(fresh, before, edited) {
+  function mergeFrameLooks(fresh, before, edited, id, conflicts) {
     var next = Object.assign({}, fresh);
     ['header_row', 'progress_row', 'footer_row'].forEach(function (role) {
       var old = before && before[role] || {}, changed = edited && edited[role] || {};
       var values = Object.assign({}, next[role]);
       Object.keys(Object.assign({}, old, changed)).forEach(function (key) {
         if (old[key] === changed[key]) return;
+        if (values[key] !== old[key] && values[key] !== changed[key]) {
+          conflicts.add(JSON.stringify([id, role, key, old[key], values[key]]));
+        }
         if (changed[key] === undefined) delete values[key];
         else values[key] = changed[key];
       });
@@ -375,7 +381,8 @@ const mergeFlowScript = `
   inspector.mergeFlowScreenEdits = function (fresh, before, edited) {
     var previous = before.screens || [];
     var next = edited.screens || [];
-    var rows = fresh.screens || [];
+    var conflicts = new Set();
+    var rows = (fresh.screens || []).map(function (row) { return Object.assign({}, row); });
     var hadRows = rows.length > 0;
     var ids = new Set(previous.concat(next).map(function (row) { return row.section; }));
     ids.forEach(function (id) {
@@ -394,7 +401,7 @@ const mergeFlowScript = `
         }
       });
       fields.forEach(function (key) {
-        var value = key === 'frame_looks' ? mergeFrameLooks(target && target[key], oldRow[key], newRow[key]) : newRow[key];
+        var value = key === 'frame_looks' ? mergeFrameLooks(target && target[key], oldRow[key], newRow[key], id, conflicts) : newRow[key];
         if (value === undefined) {
           if (target) delete target[key];
         } else {
@@ -407,6 +414,11 @@ const mergeFlowScript = `
       });
       if (target && Object.keys(target).length === 1) rows.splice(rows.indexOf(target), 1);
     });
+    if (Array.from(conflicts).some(function (change) { return !warnedFrameLooks.has(change); })) {
+      warnedFrameLooks = conflicts;
+      throw new Error('Someone else changed this setting. Save again to use yours.');
+    }
+    warnedFrameLooks.clear();
     if (rows.length) fresh.screens = rows;
     else if (hadRows) delete fresh.screens;
   };

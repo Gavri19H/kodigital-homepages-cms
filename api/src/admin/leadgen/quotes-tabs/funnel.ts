@@ -2321,10 +2321,20 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   var FRAME_LISTS = ['trust_strip.logos', 'benefit_bar.items', 'cta_slots', 'disclosure.entries', 'free_text', 'brand_logos', 'footer.blocks', 'images'];
   // What a list held when the panel was last filled with it, for the lists where the panel is behind the layout taken over.
   var panelLists = {};
-  // Keep the original of each disputed entry until the next press. Only that
+  // Keep the original of each disputed entry and order until the next press. Only that
   // press can accept replacing the version we read with this draft.
   var listClashes = {}, listWarning = false, ambiguousList = false;
   var listMessage = 'Entry changed in another tab. Save again to replace it.';
+  function listClash(path) {
+    listWarning = true;
+    if (!listClashes[path]) listClashes[path] = { entries: new Map() };
+    return listClashes[path];
+  }
+  function sharedIds(rows, others) {
+    return Array.from(rows.keys()).filter(function (id) {
+      return others.every(function (other) { return other.has(id); });
+    });
+  }
   function hasEntryIds(path) { return path === 'images' || path === 'free_text'; }
   function comparableEntry(entry) {
     if (!entry) return entry;
@@ -2348,8 +2358,8 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     var redraw = false;
     Object.keys(listClashes).forEach(function (path) {
       var draft = getPath(workingFrame, path) || [], saved = getPath(frameState.frame_config, path) || [];
-      var next = draft.slice();
-      listClashes[path].forEach(function (original, id) {
+      var next = draft.slice(), clash = listClashes[path];
+      clash.entries.forEach(function (original, id) {
         function matches(item) { return item.id === id; }
         var index = next.findIndex(matches), stored = saved.findIndex(matches);
         if (!sameEntry(next[index], original)) {
@@ -2362,6 +2372,14 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (index !== -1) next.splice(index, 1);
         if (stored !== -1) next.splice(index === -1 ? stored : index, 0, deepClone(saved[stored]));
       });
+      if (clash.order) {
+        // Taking back a move accepts the saved order, keeping edits and new rows here.
+        var rows = new Map(next.map(function (entry) { return [entry.id, entry]; }));
+        var original = new Set(clash.order);
+        if (sameStored(sharedIds(rows, [original]), sharedIds(original, [rows]))) {
+          next = orderedEntries(saved, next, original, rows);
+        }
+      }
       if (sameStored(next, draft)) return;
       panelLists[path] = draft;
       setPath(workingFrame, path, next);
@@ -2388,23 +2406,26 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
       var was = by[0].get(id), here = by[1].get(id), there = by[2].get(id), kept = sameEntry(here, was) ? there : here;
       if (!sameEntry(here, was) && !sameEntry(there, was) && !sameEntry(here, there)) {
         if (!hasEntryIds(path)) clear = false;
-        else {
-          if (!listClashes[path]) listClashes[path] = new Map();
-          listClashes[path].set(id, was);
-          listWarning = true;
-        }
+        else listClash(path).entries.set(id, was);
       }
       if (kept) out.set(id, kept);
     });
-    function order(list) { return list.map(function (entry) { return entry.id; }).filter(function (id) { return by[0].has(id) && by[1].has(id) && by[2].has(id); }).join(); }
-    var moved = order(lists[1]) !== order(lists[0]);
-    if (!clear || (moved && order(lists[2]) !== order(lists[0]) && order(lists[1]) !== order(lists[2]))) return null;
-    var first = moved ? 1 : 2, ids = lists[first].map(function (entry) { return entry.id; }).filter(function (id) { return out.has(id); }), before = null;
-    lists[3 - first].forEach(function (entry) {
+    if (!clear) return null;
+    var orders = by.map(function (rows) { return sharedIds(rows, by); });
+    var moved = !sameStored(orders[1], orders[0]);
+    if (moved && !sameStored(orders[2], orders[0]) && !sameStored(orders[1], orders[2])) {
+      if (!hasEntryIds(path)) return null;
+      listClash(path).order = orders[0];
+    }
+    return orderedEntries(moved ? lists[1] : lists[2], moved ? lists[2] : lists[1], by[0], out);
+  }
+  function orderedEntries(first, second, base, out) {
+    var ids = first.map(function (entry) { return entry.id; }).filter(function (id) { return out.has(id); }), before = null;
+    second.forEach(function (entry) {
       if (!out.has(entry.id)) return;
       if (ids.indexOf(entry.id) === -1) {
         var at = ids.indexOf(before) + 1;
-        while (at < ids.length && !by[0].has(ids[at])) at++;
+        while (at < ids.length && !base.has(ids[at])) at++;
         ids.splice(at, 0, entry.id);
       }
       before = entry.id;

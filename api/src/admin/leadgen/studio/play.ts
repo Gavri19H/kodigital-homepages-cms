@@ -1175,7 +1175,7 @@ export const module: StudioModule = {
           // Keep the real next screen for Skip, plus alternatives when that screen can be
           // hidden. The visitor engine decides which one is visible after clearing answers.
           var mayHide = section.components.length && section.components.every(function (part) {
-            return part.moves_only || part.conditional;
+            return part.moves_only || part.conditional || (part.dyn && part.dyn.hidden === true);
           });
           if (after && after.length && section.display_mode !== 'popup' && (canSkip || (skip && mayHide))) {
             var next = after.shift();

@@ -640,6 +640,8 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
   const where = opts.partScope ? "part" : "theme";
+  // screenFrameStyle alone targets the frame of the active screen, including its canvas draft.
+  const screenFrame = where === "theme" && scope.startsWith("#lg-funnel-root:has([data-lg-section-id=");
   const mobile: string[] = [];
   const desktop: string[] = [];
   const phone: string[] = [];
@@ -656,6 +658,13 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
     if (!base.size && !twins.size && !phones.size) continue;
+    // Screen frame controls offer width and colour, but no style. Supply it only in the drawing.
+    if (screenFrame && ["header_row", "progress_row", "footer_row"].includes(role)) {
+      for (const pass of [base, twins]) {
+        if (!base.has("box.border.style") && !pass.has("box.border.style") &&
+            (pass.has("box.border.width") || pass.has("box.border.colour"))) pass.set("box.border.style", "solid");
+      }
+    }
     // The answer player reads placement on the page root before creating the toast.
     if (extras && role === "popup" && where === "theme" && scope) {
       const placement = (values: Map<string, LookValue>, sheet: string[]) => {
@@ -803,7 +812,8 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
   // The desktop block needs an lg-page container: the body around the scope root becomes one (only when a desktop key
   // is drawn), so the root itself (the page role) can answer the query too. Checked in Chromium 147: a container keeps
   // position:fixed (pinned bars, pop-ups) on the viewport and is no containing block for absolute children.
-  const container = scope ? rule([`body:has(${scope})`], [["container", "lg-page / inline-size"]]) : "";
+  // :has() cannot nest. Keep the active screen test on the declarations inside the container.
+  const container = scope ? rule([`body:has(${screenFrame ? "#lg-funnel-root" : scope})`], [["container", "lg-page / inline-size"]]) : "";
   const desktopBlock = drawDesktop ? `@container lg-page (min-width: ${min}){${desktop.join("")}}` : "";
   return `${mobile.join("")}${container}${desktopBlock}${phoneBlock}${sheetExtras}`;
 }
