@@ -554,7 +554,7 @@ describeDb("Participating-offer eligibility warnings (05 §5.1)", () => {
     expect(html).toContain("Ineligible offers · Save allowed · Activation blocked");
     // the embedded §5.1 label map carries ALL 8 operator labels
     for (const pair of [
-      '"no_active_schema":"Missing fields"',
+      '"no_active_schema":"No active fields"',
       '"schema_validation_errors":"Check fields"',
       '"test_untested":"Not tested"',
       '"test_failed":"Test failed"',

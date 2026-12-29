@@ -39,7 +39,7 @@ export async function settings(s: Stage, width: number) {
   const p = await openAt(s, EDITOR + "/admin/settings?site_id=east", width, "#setting-site_name", async tab => {
     a = await answers(s, tab, siteWrite, () => refusal());
   });
-  return { p, a, refuse: (reply: () => Response) => { refusal = reply; a.way = "refused"; } };
+  return { s, p, a, refuse: (reply: () => Response) => { refusal = reply; a.way = "refused"; } };
 }
 export const screens = ["funnel-offer-rules", "answer-offer-map", "connections"] as const;
 export async function inspectors(width: number, full: boolean, read: (p: Page, screen: typeof screens[number]) => Promise<void>,
@@ -109,11 +109,19 @@ export async function connections(width: number) {
       await settle(p);
       bad.push(...(await inspect(wanted, keyboard)).map(f => action + " → " + wanted + ": " + f));
     };
+    const navigate = async (name: string, press: () => Promise<void>) => {
+      const before = new URL(p.url());
+      await Promise.all([
+        p.waitForURL(url => url.pathname === before.pathname && url.searchParams.get("tab") === name, { waitUntil: "load" }),
+        press(),
+      ]);
+    };
     await verify("open", "Amplitude");
     await prove(p, await tab("Amplitude"), "Tabs", "wrong open connection colour",
       { "background-color": "magenta" }, () => inspect("Amplitude"));
     for (const name of ["Facebook", "App account", "Amplitude"]) {
-      await (await tab(name)).click();
+      const item = await tab(name);
+      await navigate(name, () => item.click());
       await verify("click", name);
       await p.reload();
       await verify("reload", name);
@@ -123,7 +131,7 @@ export async function connections(width: number) {
     }
     for (const [key, name] of [["ArrowRight", "Facebook"], ["ArrowRight", "App account"],
       ["ArrowLeft", "Facebook"], ["ArrowLeft", "Amplitude"], ["ArrowRight", "Facebook"]] as const) {
-      await p.keyboard.press(key);
+      await navigate(name, () => p.keyboard.press(key));
       await until(p, () => root.locator('[aria-selected=true]').allInnerTexts(), t => t.includes(name), 1500);
       await verify(key, name, true);
     }
@@ -561,10 +569,67 @@ export async function siteRetry({ p, a, refuse }: Site, mode: "lost" | "offline"
   check(stored === wanted && !bad.length, "Save after " + mode, { bad, stored, wanted, requests });
 }
 
-export async function lateSave({ p, a }: Site) {
+// Watch the visible line throughout the unconfirmed interval, including while
+// the form is waiting for a background read. A later error must not hide a false success.
+async function watchSaved(p: Page) {
+  const watcher = await p.evaluateHandle(() => {
+    const doc = (globalThis as any).document;
+    let shown = false;
+    const observer = new (globalThis as any).MutationObserver(() => {
+      for (const e of doc.querySelectorAll("[data-field=status_message]"))
+        if (e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && /^Saved\b/.test(e.innerText.trim())) shown = true;
+    });
+    observer.observe(doc.body, { childList: true, characterData: true, subtree: true, attributes: true });
+    return () => { observer.disconnect(); return shown; };
+  });
+  return () => watcher.evaluate(stop => stop());
+}
+
+export async function badConfirmation(s: Stage, width: number, fault: "another site" | "missing site name" | "empty body") {
+  // Alter just the confirmation, keeping the real handler's other fields.
+  const { p, a } = await settings({ ...s, async ask(path, init) {
+    const reply = await s.ask(path, init);
+    if (!siteWrite(init.method, path) || reply.status !== 200) return reply;
+    if (fault === "empty body") return new Response("", { headers: { "content-type": "application/json" } });
+    const data = await reply.json() as { site_id: string; updated_keys: string[] };
+    if (fault === "another site") data.site_id = "west";
+    else data.updated_keys = data.updated_keys.filter(key => key !== "site_name");
+    return Response.json(data);
+  } }, width);
+  const save = saveSite(p), error = siteError(p), requests: string[] = [];
+  let retry = false, failedRead = false;
+  // No independent confirmation is possible, even on the next press.
+  p.on("requestfailed", r => {
+    const url = new URL(r.url());
+    if (retry && r.method() === "GET" && url.origin === EDITOR && url.pathname === "/api/admin/settings") failedRead = true;
+  });
+  await p.route(u => u.origin === EDITOR && u.pathname === "/api/admin/settings", route => {
+    const r = route.request();
+    if (retry) requests.push(r.method() + " " + new URL(r.url()).searchParams.get("site_id"));
+    return r.method() === "GET" ? route.abort("internetdisconnected") : route.fallback();
+  });
+  await siteName(p).fill("March");
+  const sawSaved = await watchSaved(p);
+  const missing = await pressAndHear(p, save, siteWrite, error.or(siteStatus(p).filter({ hasText: /^Saved\b/ })));
+  const sent = JSON.parse(a.asked[0]?.body ?? "{}");
+  const first = await siteFeedback(p, uncertain, "March");
+  check(!missing && !first.length && a.asked.length === 1 && a.asked[0]?.status === 200 &&
+    sent.site_id === "east" && sent.updates?.site_name === "March", "unconfirmed 200: " + fault, { missing, first, writes: a.asked });
+  retry = true;
+  await save.click();
+  await until(p, () => failedRead || requests.some(r => r.startsWith("PATCH")), Boolean, 3000);
+  const still = await stands(error);
+  const again = await siteFeedback(p, uncertain, "March"), saved = await sawSaved();
+  check(failedRead && !still && !again.length && !saved && N(requests) === N(["GET east"]) && a.asked.length === 1,
+    "retry must read first and keep the draft", { still, again, saved, failedRead, requests, writes: a.asked });
+}
+
+export async function lateSave({ s, p, a }: Site) {
   const save = saveSite(p);
+  const writes = () => a.asked.map(w => [w.status, JSON.parse(w.body).updates?.site_name]);
   const success = siteStatus(p).filter({ hasText: /^Saved\b/ });
   await siteName(p).fill("January");
+  const sawSaved = await watchSaved(p);
   a.way = "late";
   const first = p.waitForRequest(r => siteWrite(r.method(), new URL(r.url()).pathname));
   let answered = false;
@@ -574,6 +639,7 @@ export async function lateSave({ p, a }: Site) {
     // Both attempts run in one browser task. A disabled button ignores the second.
     await save.evaluate((e: any) => { e.click(); e.click(); });
     await reached(p, a);
+    await until(p, () => a.asked[0]?.status, Boolean);
     await siteName(p).fill("February");
     await settle(p);
     design = await survey(p, "site-pending", siteRegion);
@@ -581,14 +647,26 @@ export async function lateSave({ p, a }: Site) {
       "first Save stored with its response still held", { answered, writes: a.asked, success: await success.allInnerTexts() });
   } finally { a.release(); }
   const reply = await answer;
-  check(reply?.ok(), "first site save", reply?.status());
-  const said = await stands(success);
-  const status = await success.allInnerTexts();
+  check(reply && reply.ok(), "first site save", reply?.status());
+  await reply.finished();
+  const ready = await until(p, () => save.isEnabled(), Boolean);
+  const stale = await gone(success);
+  const status = await siteStatus(p).allInnerTexts();
   const kept = await siteName(p).inputValue();
+  const read = await s.ask("/api/admin/settings?site_id=east", { method: "GET" });
+  const data = await read.json() as { settings: { key: string; value: string }[] };
+  const stored = data.settings.find(row => row.key === "site_name")?.value;
+  const saved = await sawSaved();
+  check(ready && !stale && !saved && kept === "February" && stored === "January" && N(writes()) === N([[200, "January"]]),
+    "one write, later typing stays unsaved", { ready, stale, saved, status, kept, stored, writes: a.asked });
+  const said = await pressAndHear(p, save, siteWrite, success);
+  const feedback = await siteFeedback(p, "Saved.", "February");
+  const wanted = [[200, "January"], [200, "February"]];
+  check(!said && !feedback.length && N(writes()) === N(wanted), "save the later typing once", { said, feedback, writes: a.asked });
   await p.reload();
-  const stored = await siteName(p).inputValue();
-  check(!said && N(status) === N(["Saved."]) && kept === "February" && stored === "January" && a.asked.length === 1,
-    "one write, later typing stays in the box", { said, status, kept, stored, writes: a.asked.map(w => [w.way, w.status]) });
+  await settle(p);
+  const reloaded = await siteName(p).inputValue();
+  check(reloaded === "February" && N(writes()) === N(wanted), "later typing after reload", { reloaded, writes: a.asked });
   check(!design.length, "Site settings while saving", design);
 }
 

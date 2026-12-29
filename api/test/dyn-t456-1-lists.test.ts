@@ -32,13 +32,15 @@ for (const width of [390,1280]) describe(width+"px",()=>{
   row(2,"same short checks and section usage","offers",async t=>{
     const sets=await checklists(t);
     for (const [meaning,words] of Object.entries(sets)) {
-      const errors=()=>words.length===4 && short(words) && new Set(words).size===1 ? [] : [meaning+" "+N(words)];
+      const errors=()=>words.length===4 && short(words) && new Set(words).size===1 &&
+        (meaning!=="no_active_schema" || words.every(word=>word==="No active fields")) ? [] : [meaning+" "+N(words)];
       t.bad.push(...errors());
       await plant(t,"2","different wording for "+meaning,errors,words,t.p.locator("[data-offer-warning]").first());
     }
     if(!Object.keys(sets).length)t.bad.push("no shared checks");
     const {sections,library,reset,choice}=await usage(t);
-    const errors=()=>sections.length>=3 && short(sections) && short(library) && N(sections)===N(library) && reset===sections[0]
+    const errors=()=>sections.length>=3 && sections[0]==="Any usage" && sections.includes("In live funnels") &&
+      short(sections) && short(library) && N(sections)===N(library) && reset===sections[0]
       ? [] : ["usage "+N({sections,library,reset})];
     t.bad.push(...errors());
     await plant(t,"2","change one usage choice",errors,library,choice);
@@ -50,8 +52,9 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     const none=(await checklists(t,["no_active_schema"])).no_active_schema!;
     const missing=(await checklists(t,["schema_validation_errors"])).schema_validation_errors!;
     const errors=(a:string[],b:string[])=>[a,b].every(group=>group.length===4 && short(group) && new Set(group).size===1)
-      && a[0]!.toLowerCase()!==b[0]!.toLowerCase() ? [] : [N({noList:a,missingFields:b})];
+      && a.every(word=>word==="No active fields") && a[0]!.toLowerCase()!==b[0]!.toLowerCase() ? [] : [N({noList:a,missingFields:b})];
     compare(t,"2",errors(none,missing),errors(none,none),"give both field checks the same short label everywhere");
+    compare(t,"2",[],errors(none.map(()=>"Missing fields"),missing),"use the old short label on all four screens");
   });
 
   row(3,"no matches for search and filters","funnels",async t=>{
@@ -114,6 +117,8 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     row(4,`FUNNEL-LIST-WINDOWS ${op} twice while held returns focus to ⋯`,"funnels",t=>pendingMenu(t,op));
   for(const way of ["lost","empty","broken"] as const)
     row(4,`FUNNEL-LIST-WINDOWS Duplicate stored with ${way} answer, retry shows one copy`,"funnels",t=>duplicateRecovery(t,way));
+  for(const scenario of ["source renamed","copy renamed","another person copied","nothing stored"] as const)
+    row(4,`FUNNEL-LIST-WINDOWS Duplicate lost answer, ${scenario}, press again`,"funnels",t=>duplicateRecovery(t,"lost",scenario));
   row(4,"FUNNEL-LIST-WINDOWS Archive refused for a site that is on","funnels",activeSite);
 
   for (const [what,key,run] of [

@@ -34,8 +34,8 @@ describe("X14 Settings — Tab icon field", () => {
     expect(ALLOWED_SETTINGS_KEYS.has("favicon_media_id")).toBe(true);
   });
 
-  it("renders the Tab icon directly under Logo and explains its uses, shape, size and fallback", () => {
-    const html = page({});
+  it.each(["", "2026/11/22/icon.png"])("renders the Tab icon directly under Logo and explains its uses, shape, size and fallback (icon %j)", icon => {
+    const html = page(icon ? { favicon_media_id: icon } : {});
     const doc = miniDocument(html);
     expect(html).toContain('<h3 class="card-title">Tab icon</h3>');
     expect(html).toContain('<label class="form-label" for="faviconFileInput">Tab icon</label>');
@@ -43,12 +43,12 @@ describe("X14 Settings — Tab icon field", () => {
     expect(card.querySelector(".card-title")!.textContent).toBe("Tab icon");
     const help = card.querySelectorAll("small.form-help").filter(el => !el.hidden && el.id !== "favicon-square-note")
       .map(el => el.textContent).join(" ").replace(/\s+/g, " ");
-    expect.soft(help).toMatch(/\bbrowser tabs?\b/i);
-    expect.soft(help).toMatch(/\b(?:phone|mobile) home screens?\b/i);
-    expect.soft(help).toMatch(/\bsquare\b/i);
-    expect.soft(help).toMatch(/\b180\s*[×x]\s*180\b/i);
-    const fallback = help.split(/[.!]/).find(sentence => /\bbadge\b/i.test(sentence));
-    expect.soft(fallback ?? "", help).toMatch(/\b(?:without (?:one|an? (?:image|icon)|it)|with none|no (?:tab )?(?:icon|image)|otherwise|by default|fallback|instead|if (?:none|empty|missing|blank)|left blank)\b/i);
+    const hint = help.split(/[.!?]/).find(sentence => /\bsquare\b/i.test(sentence)) ?? "";
+    expect.soft(hint, help).toMatch(/\bTabs and\b/i);
+    expect.soft(hint, help).toMatch(/\band home screens use\b/i);
+    expect.soft(hint, help).toMatch(/\buse a square\b/i);
+    expect.soft(hint, help).toMatch(/\bsquare ≥\s*180\s*×\s*180\s*px\b/i);
+    expect.soft(hint, help).toMatch(/\bpx or the badge\b/i);
     // Directly after the Site Logo card, before Brand Tokens.
     const logoAt = html.indexOf('<h3 class="card-title">Site Logo</h3>');
     const iconAt = html.indexOf('<h3 class="card-title">Tab icon</h3>');
