@@ -1,0 +1,258 @@
+// @ts-nocheck -- T355 list, save, design and conflict fixtures.
+import { describe, expect, it } from "vitest";
+import { dot, enter, go, inWorld, openFolds, press, reads, scan, until, type World } from "./helpers/dyn-t127-page";
+import { SETTINGS, control, use, type Setting } from "./helpers/dyn-t355-2";
+import { lines, pressSave } from "./helpers/dyn-t355-3";
+import { newStage } from "./helpers/dyn-t156-title";
+import { addCardPart, sampleFrame } from "./helpers/dyn-t427-frame";
+const T = { timeout: 120_000 }, FRAME = /\/(frame|progress)(\?.*)?$/, CHANGED = /changed in another tab/;
+type Place = "Images" | "Free text";
+const KEY = { Images: "images", "Free text": "free_text" } as const;
+const entry = (p: Place, id: string, v = id) => p === "Images"
+  ? { id: "img_" + id, url: `https://pictures.example/${id}.png`, alt: "Word " + v, slot: "above_section", size: "m", align: "left" }
+  : { id: "ft_" + id, slot: "above_section", align: "left", blocks: [{ type: "paragraph", text: "Word " + v }] };
+const end = (row: string, out: string[]) => { if (out.length) console.log(`${row} WRONG\n${out.join("\n")}`); expect(out).toEqual([]); };
+const other = async (w: World, s: Setting) => { const c = await control(w, s); await use(w, c, c.kind === "number" ? (reads(c) === "820" ? "840" : "820") : c.opts.find(o => o !== reads(c) && !/theme|template|own/i.test(o))!); };
+const show = async (w: World, place: string) => { await go(w, "Layout " + place); await openFolds(w.page); };
+/** The other window: it reads the frame, changes it and stores the whole of it. */
+const send = async (w: World, change: (f: any) => void) => {
+  const f = await w.page.evaluate(`fetch("/api/admin/leadgen/funnels/${w.funnel}/frame").then(r => r.json()).then(r => r.frame_config || {})`) as any;
+  change(f); await w.kit.send("PUT", `/funnels/${w.funnel}/frame`, { frame_config_json: f });
+};
+const seed = async (w: World, p: Place) => { await send(w, f => { f[KEY[p]] = [entry(p, "p1"), entry(p, "p2")]; }); await enter(w); };
+/** What is stored, as id:words. */
+const kept = (w: World, p: Place) => ((w.row().frame as any)[KEY[p]] ?? []).map((e: any) => e.id.replace(/^(img|ft)_/, "") + ":" + (p === "Images" ? e.alt : [...JSON.stringify(e.blocks).matchAll(/"([^"]*Word[^"]*)"/g)].map(m => m[1]!.replace(/<[^>]*>/g, ""))[0])).join(", ");
+/** The same of the panel. */
+const panel = (w: World, p: Place) => w.page.evaluate(`[...document.querySelector('[data-tplbox-list="${KEY[p]}"]').children].map(r => { const f = r.querySelector('[data-img-item-alt]') || [...r.querySelectorAll('textarea,input:not([type=hidden])')].find(e => /^Word/.test(e.value)); return r.querySelector('[data-img-item-id],[data-ft-entry-id]').value.replace(/^(img|ft)_/, '') + ':' + (f ? f.value : ''); }).join(', ')`) as Promise<string>;
+/** The words of an entry, found by the entry's own id. */
+const field = async (w: World, p: Place, id: string) => {
+  await w.page.evaluate(`(() => { document.querySelectorAll('[data-t6]').forEach(e => e.removeAttribute('data-t6'));
+    const r = [...document.querySelector('[data-tplbox-list="${KEY[p]}"]').children].find(r => r.querySelector('[data-img-item-id],[data-ft-entry-id]').value.endsWith('_${id}'));
+    (r.querySelector('[data-img-item-alt]') || [...r.querySelectorAll('textarea,input:not([type=hidden])')].find(e => /^Word/.test(e.value))).setAttribute('data-t6', ''); })()`);
+  return w.page.locator("[data-t6]");
+};
+/** Presses Save and does something while the request that fits is held back. */
+async function during(w: World, fits: (method: string, puts: number) => boolean, act: () => Promise<void>) {
+  let open = () => {}, held = false, puts = 0; const gate = new Promise<void>(ok => { open = ok; });
+  const wait = async (r: any) => { const m = r.request().method(); if (!held && fits(m, puts)) { held = true; await gate; } if (m === "PUT") puts++; await r.fallback(); };
+  await w.page.route(FRAME, wait); const saved = pressSave(w);
+  try { if (!await until(w.page, () => held, Boolean, 5000)) throw new Error("the request to hold back never came"); await act(); } finally { open(); await saved; }
+  await until(w.page, () => w.busy, x => x === 0); await w.page.waitForTimeout(900); await w.page.unroute(FRAME, wait);
+}
+
+import { js, find, pick, stored } from "./helpers/dyn-t127-page";
+import { judge, type Region } from "./helpers/cms-design";
+import { visit, drawnAs, prove, LAWS } from "./helpers/dyn-t355-2";
+import { isOpen, cancel, go as confirm } from "./helpers/dyn-t125-page";
+async function design(w: World, width: number): Promise<string[]> {
+  const { page } = w; await page.mouse.move(2, 2); await js(page, "T127.place()"); const region: Region = { root: "[data-t127=place]", content: "[data-t125=canvas], [data-insp-drawing]" };
+  const spots = await js<string[]>(page, `T125.q("select, summary, button", T127.place()).filter(e => T127.tint(e) || e.matches("select") && [...e.options].some(o => /muted text/i.test(o.text))).map(e => (T125.own(e) || e.getAttribute("aria-label") || e.value || "").slice(0, 40)).filter(Boolean)`);
+  return (await judge(page, region)).map(f => f.rule + ": " + f.says).filter(s => !(/: ends \d+ px under the window/.test(s)) && !(/box inside 6px x \d/.test(s) && spots.some(n => s.endsWith(": " + n)))); }
+async function copies(w,width){
+  const out=[],db=w.kit.database,V=await visit(w,width);
+    const b = await w.kit.send("POST", `/variants/${w.variant}/fork`, { arm: { share_bp: 0, start: true } }) as Record<string, any>, B = String(b.public_id ?? b.variant?.public_id ?? b.variant_public_id ?? ""); if (!/^lgn_/.test(B)) throw new Error("no version B: " + JSON.stringify(b).slice(0, 300));
+    db.prepare("UPDATE leadgen_funnel_variants SET status = CASE WHEN public_id = ? THEN 'active' ELSE 'archived' END WHERE funnel_id = (SELECT id FROM leadgen_funnels WHERE public_id = ?)").run(B, w.funnel); out.push(...drawnAs(await visit(w, width), V).map(x => "version B: " + x));
+    const c = await w.kit.send("POST", `/quotes/${w.quote}/duplicate`, {}) as Record<string, any>, id = db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(String(c.public_id ?? c.quote?.public_id ?? ""))?.id; if (!id) throw new Error("no copy: " + JSON.stringify(c).slice(0, 300));
+    db.prepare("UPDATE leadgen_quotes SET status = 'active' WHERE id = ?").run(id); db.prepare("UPDATE leadgen_funnels SET status = 'active' WHERE quote_id = ?").run(id); db.prepare("UPDATE leadgen_funnel_variants SET status = 'active' WHERE funnel_id IN (SELECT id FROM leadgen_funnels WHERE quote_id = ?)").run(id); db.prepare("UPDATE leadgen_site_quotes SET quote_id = ? WHERE slug = 'cedar'").run(id);
+  out.push(...drawnAs(await visit(w,width),V).map(x=>"copy "+x));
+  return out;
+}
+function verify(action,actual,expected){
+  if(JSON.stringify(actual)!==JSON.stringify(expected)) throw Error(action+" → "+JSON.stringify(actual).slice(0,500)+", expected "+JSON.stringify(expected).slice(0,400));
+}
+const change=async(w,p,id,value)=>{
+  const f=await field(w,p,id);await f.fill(value);await f.press("Tab");
+};
+for (const [i,width] of [390,1280].entries()) {
+  describe("piece "+(4+i),()=>{
+    for(const [p,same,revert] of [["Free text",false,false],["Free text",true,true],["Images",true,true],["Free text",true,false],["Images",true,false]]){
+      const key=same?"T427.2-23 S0:TEMPLATE-SAME-ENTRY-STUCK":"T427.2-20 S0:TEMPLATE-TEXT-FALSE-CONFLICT";
+      it(key+" "+p+(revert?" restore":" retry")+" "+width,T,()=>inWorld(width,{},async w=>{
+        await seed(w,p);await other(w,SETTINGS.content);await show(w,p);
+        await send(w,f=>{f[KEY[p]][same?0:1]=entry(p,same?"p1":"p2","theirs");});
+        await during(w,(m,n)=>m==="GET"&&n>0,async()=>{await change(w,p,"p1","Word mine");});
+        if(same){
+          if(!(await lines(w)).length) await pressSave(w);
+          verify("Concurrent Save preserves both drafts",[(await lines(w)).join(" ").match(CHANGED)!=null,kept(w,p).includes("Word theirs"),(await panel(w,p)).includes("Word mine")],[true,true,true]);
+          if(revert) await change(w,p,"p1","Word p1");
+        }
+        await pressSave(w);
+        const wanted="p1:Word "+(revert?"theirs":"mine")+", p2:Word "+(same?"p2":"theirs");
+        verify("Save again "+p,[await lines(w),kept(w,p),await panel(w,p)],[[],wanted,wanted]);
+        await enter(w);await show(w,p);verify("Reload "+p,await panel(w,p),wanted);
+      }));
+    }
+  });
+  describe("piece "+(6+i),()=>{
+    it("T427.2-10 P05:TR-039 store and draw "+width,{timeout:200000},()=>inWorld(width,{},async w=>{
+      const out=await prove(w,width,SETTINGS.content,["320","500","700"],LAWS.content,[]);
+      await use(w,await control(w,SETTINGS.content),"500");await pressSave(w);
+      verify("Content width 500",[out,JSON.stringify(w.row().theme?.looks??{}).includes("500"),w.row().frame?.section_slot?.max_width_px],[[],true,undefined]);
+    }));
+    for(const themed of [true,false])it("T427.2-24 order:196 "+(themed?"theme precedence ":"no theme width ")+width,T,()=>inWorld(width,{},async w=>{
+      await send(w,f=>{ f.section_slot={...f.section_slot,max_width_px:640}; });
+      const theme={...w.row().theme,looks:themed?{column:{"size.width@desktop":"520px"}}:{}};
+      w.kit.database.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify(theme),w.funnel);
+      await enter(w);
+      await control(w,SETTINGS.content);await js(w.page,"T127.place()");
+      const box=w.page.locator('[data-t127=place] [data-frame-key="section_slot.max_width_px"]:visible');
+      const words=await box.evaluate(e=>e.closest(".form-group").innerText.replace(/\s+/g," ").trim());
+      const note=/theme.{0,40}(width|overrid|wins|first|priority|instead|520)|width.{0,40}theme/i.test(words);
+      verify("Content width, "+words,note,themed);
+    }));
+    for(const live of [true,false])it("T427.2-17 P07:R8-028 "+(live?"live Add Card, cancel and agree ":"non-live Add Card without confirmation ")+width,T,async()=>{
+      const stage=await newStage();
+      try{await addCardPart(stage,width,live);}finally{await stage.close();}
+    });
+    it("T427.2-17 P07:R8-028 non-live Remove without confirmation "+width,T,()=>inWorld(width,{},async w=>{
+      w.kit.database.prepare("UPDATE leadgen_site_quotes SET enabled = 0 WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?)").run(w.quote);
+      await send(w,f=>{ f.section_slot={...f.section_slot,card:"card"}; });
+      await enter(w);
+      const card=await find(w,["Layout Background","Settings Page frame / Background"],/card/i,/choice|list/,/^Template$/);
+      const n=w.asked.length;
+      await pick(w,card,/^None$/);
+      if(!await isOpen(w))await pressSave(w);
+      verify("Remove without consent",[await isOpen(w),w.asked.slice(n),stored(w)["section_slot.card"]],[false,[],'"bare"']);
+    }));
+    it("T427.2-17 P07:R8-028 live Remove, cancel and agree "+width,T,()=>inWorld(width,{},async w=>{
+      const built=()=>w.kit.database.prepare("SELECT name,frame_json,is_default FROM leadgen_frame_templates ORDER BY id").all();
+      const was=built(),card=()=>find(w,["Layout Background","Settings Page frame / Background"],/card/i,/choice|list/,/^Template$/);
+      await pick(w,await card(),/^Card$/);await pressSave(w);await enter(w);
+      const n=w.asked.length;
+      await pick(w,await card(),/^None$/);
+      if(!await isOpen(w)&&w.asked.length===n) await pressSave(w);
+      const asked=await isOpen(w);
+      verify("Remove card before agreement",[asked||w.asked.slice(n).some(a=>/confirm.*card/i.test(a)),stored(w)["section_slot.card"]],[true,'"card"']);
+      if(asked)await cancel(w);
+      verify("Cancel removal",stored(w)["section_slot.card"],'"card"');
+      w.page.removeAllListeners("dialog");w.page.on("dialog",d=>d.accept());
+      await enter(w);
+      await pick(w,await card(),/^None$/);
+      if(await isOpen(w))await confirm(w);
+      await pressSave(w);if(await isOpen(w))await confirm(w);
+      verify("Confirm removal",[stored(w)["section_slot.card"],built()],['"bare"',was]);
+    }));
+  });
+}
+
+// T81's indexed boxes, with the current Layout panels and visitor from T355.
+import { stage as items, open, put, control as box } from "./helpers/dyn-t355-1";
+import { startWorld } from "./helpers/dyn-t127-page";
+import { afterAll } from "vitest";
+async function choose(w,attr,value){
+  await js(w.page,"T127.place()");
+  const field=w.page.locator('[data-t127=place] ['+attr+']').first();
+  if(await field.evaluate(e=>e.matches("select[data-bar]"))){
+    await field.locator('xpath=following-sibling::*[1]//button[@data-value="'+value+'"]').click();
+  } else await field.selectOption(value);
+}
+async function paint(w,width){
+  let view;
+  await visit(w,width,async p=>{
+    view=await p.locator("#lg-funnel-root").evaluate(root=>{
+      const one=s=>[...root.querySelectorAll(s)].find(e=>e.getBoundingClientRect().width>0);
+      const pos=e=>e?.getBoundingClientRect();
+      const image=one(".lg-frame-image"),slot=one(".lg-frame-slot"),strip=one(".lg-frame-brand-logos .lg-logo-strip");
+      const align=e=>e&&getComputedStyle(e).textAlign;
+      const imageAlign=()=>{const r=pos(image),pic=pos(image?.querySelector("img"));if(!r||!pic)return null;
+        return r.width>pic.width+2&&Math.abs(r.right-pic.right)<2?"right":align(image);};
+      return {above:pos(image)?.bottom<=pos(slot)?.top+1, image:imageAlign(),size:pos(image?.querySelector("img"))?.width,
+        text:align(one(".lg-frame-freetext")),footer:align(one(".lg-frame-footer2-about,.lg-frame-footer2-list")),
+        numbered:!!one("ol.lg-frame-footer2-list"),grid:strip&&[getComputedStyle(strip).display,getComputedStyle(strip).gridTemplateColumns,
+        ...[...strip.querySelectorAll("img")].map(e=>[Math.round(pos(e).x-pos(strip).x),Math.round(pos(e).y-pos(strip).y)])]};
+    });
+  });return view;
+}
+for(const [i,width] of [390,1280].entries()){
+  describe("piece "+(9+i),()=>{
+    let ready,w;
+    afterAll(async()=>{await w?.close();},60000);
+    const load=()=>ready??=(async()=>{
+      w=await startWorld(width);await enter(w);await items(w);
+      const panels=[];
+      for(const [place,mark,value] of [["Images","data-img-item-align","right"],["Free text","data-ft-align","center"],["Footer","data-footer-block-align","right"]]){
+        await open(w,place);
+        await js(w.page,"T127.place()");
+        const opts=await w.page.locator('[data-t127=place] ['+mark+'] option').allTextContents();
+        panels.push({place,opts,issues:await design(w,width)});
+        await choose(w,mark,value);
+        if(place==="Images"){
+          await choose(w,"data-img-item-size","l");await choose(w,"data-img-item-slot","above_section");
+        }
+      }
+      await pressSave(w,true);
+      const saved=w.row(),view=await paint(w,width);
+      await enter(w);return {saved,view,panels,looks:saved.theme?.looks||{}};
+    })();
+    const indexed=(looks,role,key,value)=>Object.entries(looks[role]??{}).some(([k,b])=>key.test(k)&&b?.items?.[0]===value);
+    it("T427.2-12 order:180 alignment controls "+width,T,async()=>{
+      const {panels}=await load();
+      for(const x of panels) verify(x.place+" alignment",x.opts,["Left","Centre","Right"]);
+    });
+    it("T427.2-12 order:180 design "+width,T,async()=>{
+      const {panels}=await load();verify("Open frame lists",panels.flatMap(x=>x.issues),[]);
+    });
+    it("T427.2-11 P06:ST-167 large above "+width,T,async()=>{
+      const {view,looks}=await load();
+      verify("Large above section",[indexed(looks,"frame_image",/size.picture_step/,"l"),indexed(looks,"frame_image",/^place/,"above_section"),view.above,view.size],[true,true,true,240]);
+    });
+    it("T427.2-13 P06:NT-31 footer right "+width,T,async()=>{
+      const {looks,view,saved}=await load();
+      verify("Footer Right",[indexed(looks,"footer_row",/align/,"right"),view.footer,saved.frame?.footer?.blocks?.[0]?.align],[true,"right",undefined]);
+    });
+    it("T427.2-14 P06:ST-166 image right and text centred "+width,T,async()=>{
+      const {view,looks}=await load();
+      verify("Right and Centre",[indexed(looks,"frame_image",/place.frame_align/,"right"),indexed(looks,"body_text",/place.frame_align/,"center"),view.image,view.text],[true,true,"right","center"]);
+    });
+    it("T427.2-18 P06:ST-212 image and numbered list "+width,T,async()=>{
+      const {looks}=await load();await open(w,"Footer");
+      await choose(w,"data-footer-block-type","list");
+      await w.page.locator("[data-t127=place] [data-footer-block-items]").first().fill("Oak\nAsh");
+      await choose(w,"data-footer-block-liststyle","ordered");await pressSave(w);await enter(w);
+      const view=await paint(w,width);
+      verify("Reload Numbered and Right",[view.numbered,indexed(w.row().theme?.looks??{},"footer_row",/text.list_style/,"ordered"),indexed(looks,"frame_image",/frame_align/,"right"),view.image],[true,true,true,"right"]);
+    });
+  });
+  describe("piece "+(11+i),()=>{
+    it("T427.2-19 P06:OL-32 Row and Grid "+width,T,()=>inWorld(width,{},async w=>{
+      const logos=Array.from({length:4},(_,i)=>({url:"/media/hero.webp",alt:"Logo "+i,size:"s"}));
+      await send(w,f=>{f.brand_logos={enabled:true,items:logos,layout:"grid",slot:"below_section"};});
+      await enter(w);await open(w,"Brand logos");
+      const before=await paint(w,width);
+      if(!before.grid)throw Error("Grid → no visible logos, expected four");
+      const field=await box(w.page,/^Layout$/,/choice|list/);
+      if(width===390&&!field.opts.includes("Row"))return;
+      await pick(w,field,/^Row$/);await pressSave(w);await enter(w);
+      const after=await paint(w,width);
+      if(!after.grid||JSON.stringify(before.grid)===JSON.stringify(after.grid))throw Error("Grid then Row → "+JSON.stringify(after.grid)+", expected different logo positions");
+    }));
+    it("T427.2-10 P05:TR-039 refusal, lost response, duplicate, B and copy "+width,{timeout:200000},()=>inWorld(width,{},async w=>{
+      const initial=stored(w);
+      await use(w,await control(w,SETTINGS.content),"500");
+      const errors=[];
+      for(const [as,msg] of [["400","Not saved. Try again."],["500","Save not confirmed. Try again."]]){
+        w.answer={to:/./,as,times:99};await pressSave(w);
+        if(!(await lines(w)).join(" ").includes(msg)||reads(await control(w,SETTINGS.content))!=="500"||JSON.stringify(initial)!==JSON.stringify(stored(w)))errors.push(as+" expected "+msg+" and retained draft");
+      }
+      w.answer={to:/./,as:"lost",times:99};
+      const n=w.writes.length;await pressSave(w,true);w.answer=null;await pressSave(w);
+      const writes=w.writes.slice(n).map(r=>r.method+r.path+r.body);
+      if(!writes.length||new Set(writes).size!==writes.length)errors.push("expected one write per change");
+      await enter(w);if(reads(await control(w,SETTINGS.content))!=="500")errors.push("500 lost");
+      verify("Save again",errors.concat(await copies(w,width)),[]);
+    }));
+  });
+}
+
+for(const [i,width] of [390,1280].entries()) describe("piece "+(17+i),()=>{
+  let sample;
+  const read=()=>sample??=sampleFrame(width);
+  it("T427.2-9 P06:CP-E75 T81 stored choices and visitor "+width,T,async()=>{
+    const {first,back,paths}=await read();
+    verify("Save frame and Continue",[first.gradient,first.aboveHeader,first.terms,first.text.alignment,first.footer.numbered,back.replace(/\s+/g," ").trim(),Object.keys(paths).length],[true,true,"Terms","right",true,"← Earlier",9]);
+  });
+  it("T427.2-16 P06:ST-217 strip, footer and image "+width,T,async()=>{
+    const {first}=await read();
+    verify("Save two logos, list and picture",[first.logos,first.footer,first.image],[{below:true,grid:true,images:[["A","24px"],["B","48px"]]},{numbered:true,items:["Oak","Ash"]},{above:true,width:240,height:240}]);
+  });
+});
