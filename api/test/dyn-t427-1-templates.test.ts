@@ -251,14 +251,21 @@ for(const [i,width] of [390,1280].entries()) describe("piece "+(19+i),()=>{
         await open(w,"Back button");
         await put(w,await box(w.page,/^Label$/,/text/),"Earlier");
       }else if(swatch){
-        const more=w.page.locator('[data-t127=place] summary[aria-label="Off theme · Colour"]');
+        const background=w.page.locator('[data-t127=place] [data-insp-control$="/background/colour"]');
+        const more=background.locator('summary[aria-label="Off theme · Colour"]');
         await clickVisible(more,"Off theme · Colour");
-        const saved=w.page.locator("[data-t127=place] [data-insp-saved-colours]");
+        const saved=background.locator("[data-insp-saved-colours]");
         await clickVisible(saved.getByRole("button",{name:"Use "+hex,exact:true}),"Funnel swatch "+hex);
       }else await chooseColour(w,colour,hex);
       await save200(w);await enter(w);await open(w,"Background");
       await check("Reload "+source);
-      if(seeded){
+      if(swatch){
+        await open(w,"Back button");
+        await put(w,await box(w.page,/^Label$/,/text/),"Earlier");
+        await save200(w);await enter(w);await open(w,"Background");
+        await check("Funnel swatch after saving Back button");
+      }
+      if(seeded||swatch){
         await open(w,"Back button");
         verify("Other setting saved",reads(await box(w.page,/^Label$/,/text/)),"Earlier");
       }
