@@ -247,7 +247,7 @@ export const TYPED_NUMBER_SOURCE = `  function typedNumber(box, empty) {
 // (offer_ineligible block fields) and the Auctions participating-picker
 // warning chips — operators never see raw codes.
 export const LEADGEN_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>> = {
-  no_active_schema: "Missing fields",
+  no_active_schema: "No active fields",
   schema_validation_errors: "Check fields",
   test_untested: "Not tested",
   test_failed: "Test failed",
@@ -481,8 +481,9 @@ const SHOW_CHOICES = [["", "All"], ["product", "Product offers"], ["lead", "Lead
 function renderOffersToolbar(props: OffersPageProps, builder = false): string {
   const kinds = dynOfferKinds();
   const product = kinds.find(kind => kind.key === "product");
+  const createClass = builder ? "lg-kebab-item" : "btn btn-secondary";
   const kindLinks = kinds.filter(kind => kind.key !== "product").map(kind =>
-    `<a class="btn btn-secondary" href="${escapeHtml(kind.href)}">${escapeHtml(kind.label)}</a>`,
+    `<a class="${createClass}" href="${escapeHtml(kind.href)}">${escapeHtml(kind.label)}</a>`,
   ).join("");
   const f = props.filters;
   const o = props.filterOptions;
@@ -535,9 +536,9 @@ function renderOffersToolbar(props: OffersPageProps, builder = false): string {
     ${builder ? "" : '<label for="lg-find-offer">Find an offer</label>'}<input id="lg-find-offer"${builder ? ' aria-label="Search offers"' : ""} type="search" name="search" class="form-input" placeholder="Name, provider or funnel" value="${escapeHtml(f.search)}">${hidden}
   </form>
   ${showFilter}
-  <div class="lg-offer-create">${product ? `<a class="btn btn-primary" href="${escapeHtml(product.href)}/new">+ Product offer</a>` : ""}
-    <a class="btn btn-secondary" href="/admin/leadgen/offers/new">+ Lead offer</a>
-    <a class="btn btn-secondary" href="/admin/leadgen/auction/new">+ Traffic split</a>${kindLinks}</div>
+  <div class="lg-offer-create">${product ? `<a class="${builder ? createClass : "btn btn-primary"}" href="${escapeHtml(product.href)}/new">+ Product offer</a>` : ""}
+    <a class="${createClass}" href="/admin/leadgen/offers/new">+ Lead offer</a>
+    <a class="${createClass}" href="/admin/leadgen/auction/new">+ Traffic split</a>${kindLinks}</div>
 </div>
 <div class="toolbar"${builder ? " data-offer-filters" : ""}><details class="lg-offer-filters"${f.provider || f.vertical || f.activity || f.offer_type || f.dynamic || (f.status && (f.status !== "archived" || (builder && f.show))) ? " open" : ""}>
   <summary>Filters</summary>${builder ? '<div class="lg-offer-choices">' : ""}
@@ -1824,6 +1825,7 @@ const OFFER_FILTER_STYLES = `
 [data-builder] .lg-offer-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
 [data-builder] .lg-offer-choices>[role=group]:not(.builder-filter-bar){min-width:0;contain:inline-size}
 [data-builder] .lg-offer-filters .lg-offer-choices [data-filter].builder-filter{max-width:none}
+[data-builder] .lg-offer-choices .builder-filter-bar a[href]{font-size:11.5px;border-radius:6px}
 @container(min-width:860px){
   [data-builder] .lg-offer-choices{grid-template-columns:auto auto auto}
   [data-builder] .lg-offer-choices .builder-filter-bar{width:max-content}

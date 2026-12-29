@@ -246,8 +246,8 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder] .builder-pop>button{justify-content:flex-start;text-align:left}
 [data-builder] .builder-pop>button:not(.btn-primary){border:none;background:var(--a-tint)}
 [data-builder] .builder-menu.builder-create>summary{font-size:13px;background:var(--a-navy);color:white;padding:5px 12px}
-[data-builder] .builder-create .lg-offer-create{display:grid;gap:8px}
-[data-builder] .builder-create .lg-offer-create a{justify-content:flex-start}
+[data-builder] .builder-create .builder-pop{width:max-content;min-width:150px;max-width:calc(100vw - 16px);padding:4px;border-color:#D6DDE8;border-radius:8px}
+[data-builder] .builder-create .lg-offer-create{display:grid;gap:0}
 [data-builder] .builder-context>summary{gap:4px;background:var(--a-tint);color:var(--a-muted);padding:3px 8px;border:0;border-radius:999px;font:500 11px/1.45 var(--a-font)}
 [data-builder] .builder-context :is([data-studio-status],.badge){text-transform:capitalize;color:inherit;background:none;padding:0;border:0}
 [data-builder] .builder-context>summary [data-tm-name-label]{max-width:min(35vw,240px);text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
@@ -265,7 +265,7 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder-studio] .studio-topbar[data-studio-topbar]{position:relative;z-index:20;flex-wrap:nowrap;font-size:12.5px}
 [data-builder-studio] .studio-topbar{--bar-chip:600 11.5px/1.45 var(--a-font)}
 [data-builder-studio] .studio-topbar .studio-back{flex:none;background:var(--a-tint);color:var(--a-muted);border-radius:7px;padding:5px 12px;font:var(--bar-chip);white-space:nowrap}
-[data-builder-studio] #lg-section-name{font:400 11.5px/1.45 var(--a-font);field-sizing:content;min-width:0;max-width:min(32vw,360px);
+[data-builder-studio] #lg-section-name{font:700 13px/1.45 var(--a-font);field-sizing:content;min-width:0;max-width:min(32vw,360px);
   width:auto;min-height:0;border:0;border-radius:7px;background:none;padding:6px 8px;text-overflow:ellipsis}
 [data-builder-studio] #lg-section-name:is(:hover,:focus,:placeholder-shown){box-shadow:0 0 0 1px var(--a-line)}
 [data-builder-studio] #lg-section-name::placeholder{color:#8A93A3;opacity:1}
@@ -2114,6 +2114,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   .lg-target-info :is(strong,span){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lg-target-info strong{color:var(--a-ink);font-weight:600;margin-bottom:4px}
 }
+[data-builder] .builder-create .lg-offer-create .lg-kebab-item,
 [data-builder] #lg-quote-editor :is([data-board-menu],.lg-section-list-menu) .lg-menu-item,
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop .lg-qr-act{
   padding:4px 7px;border-radius:6px;color:var(--a-ink);font:600 11.5px/17px var(--a-font);
@@ -2550,6 +2551,7 @@ function standaloneForm(html: string, entry: string): string {
   const rules = entry === "scr-funnel-offer-rules" && !html.includes('id="p16-rule"');
   const content = html
     .replace('data-p16-screen=', `data-insp-entry="${entry}" data-p16-screen=`)
+    .replace('<h1>Funnel eligibility and redirect rules</h1>', '<h1>Funnel rules</h1>')
     .replace(/(<main [^>]+>)(.*?)<h1>([^<"]+)<\/h1>/, (_, main, back, heading) =>
       main + '<header class="builder-head">' + back.replace('<a ', '<a class="builder-crumb" ')
       + '<h1 title="' + heading + '">' + heading + '</h1></header><div class="card"' + (rules ? ' data-insp-tab="Rules"' : '') + '>')
@@ -2594,10 +2596,51 @@ function standaloneForm(html: string, entry: string): string {
     & th:last-child{width:36px}
     & .rule-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
     & .table-wrapper{margin-bottom:6px}
+    @media(max-width:900px){
+      & .one-table:is(*,#one-table){
+        &, & thead, & tbody{display:block}
+        & tr{display:grid;grid-template-columns:54px minmax(0,1fr) 58px 36px}
+        & th{width:auto}
+        & th:nth-child(3){display:none}
+        & td:nth-child(2){padding-bottom:0}
+        & td:nth-child(3){grid-area:2/2;padding-top:0;box-shadow:none;color:var(--a-muted)}
+        & .rule-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+      }
+    }
   }
 }
-</style>${page}`;
+</style>${page}${entry === "scr-connections" ? connectionTabs : ""}`;
 }
+
+// These tabs load another page. The fragment returns focus to the open tab.
+const connectionTabs = `<script>
+(function () {
+  var nav = document.querySelector('main[data-p16-screen="scr-connections"] nav.studio-tabs');
+  if (!nav) return;
+  var tabs = nav.querySelectorAll('a.studio-tab');
+  var name = new URL(window.location.href).searchParams.get('tab');
+  var active = Array.prototype.find.call(tabs, function (tab) { return tab.textContent === name; }) || tabs[1];
+  nav.setAttribute('role', 'tablist');
+  tabs.forEach(function (tab, index) {
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(tab === active));
+    tab.tabIndex = tab === active ? 0 : -1;
+    tab.hash = 'connection-tab';
+    if (tab === active) tab.id = 'connection-tab';
+    tab.addEventListener('keydown', function (event) {
+      var next;
+      if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else if (event.key === ' ') next = index;
+      else return;
+      event.preventDefault();
+      tabs[next].click();
+    });
+  });
+}());
+</script>`;
 
 const standaloneLabels: Record<string, string> = {
   "Where this answer goes": "Destination",
