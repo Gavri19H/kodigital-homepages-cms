@@ -1,3 +1,4 @@
+import { beforeFrameAndColumnChanges } from "./helpers/recorded-page";
 import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
@@ -167,6 +168,6 @@ it("keeps the bare body for a light inline theme on the classic engine", async (
 it("matches the pinned classic shell and rebuilds the served 25.js byte for byte", async () => {
   const { pristine } = await shell([classicQuestion]);
   const pinned = readFileSync(new URL("./fixtures/dyn-f-shell-golden/legacy.html", import.meta.url));
-  expect(Buffer.from(pristine).equals(pinned)).toBe(true);
+  expect(Buffer.from(beforeFrameAndColumnChanges(pristine)).equals(pinned)).toBe(true);
   expect((await buildRuntimeBundle()).js === LEADGEN_RUNTIME_JS).toBe(true);
 });

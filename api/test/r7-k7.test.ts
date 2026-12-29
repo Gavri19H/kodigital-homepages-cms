@@ -142,6 +142,11 @@ it("Walk 18, 21, 24 and 40 save the edited parts through the section route and w
       const result = await call(db, "PATCH", path, { content_json: content });
       expect(result.status, id + " " + JSON.stringify(result.json.fields)).toBe(200);
       const saved = db.prepare("SELECT content_json FROM leadgen_sections WHERE id=?").get(id) as { content_json: string };
+      if (id === 100) {
+        expect(part.props.look).toBe("filled_circles");
+        delete part.props.look;
+        Object.assign(part, { look: { progress_track: { "place.variant": "filled_circles" } } });
+      }
       expect(JSON.parse(saved.content_json)).toEqual(content);
       const reloaded = await call(db, "GET", path);
       expect(reloaded.status).toBe(200);

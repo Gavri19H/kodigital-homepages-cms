@@ -1,3 +1,4 @@
+import { beforeFrameAndColumnChanges } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
 import { withNumber23 } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
@@ -98,7 +99,7 @@ async function checkPreview(content: object, expectedPacks: string[]) {
 
 const files = (...packs: string[]) => [LG_DYN_ENGINE_FILE, ...packs.map(name => LG_DYN_PACKS[name]!.file)].sort();
 // Full response bytes captured before the marker fix at f8d47a229 with PARTPACKS applied.
-const digest = (html: string) => createHash("sha256").update(html).digest("hex");
+const digest = (html: string) => createHash("sha256").update(beforeFrameAndColumnChanges(html)).digest("hex");
 
 it("keeps the dynamic config and all five scripts when a look save clears the last answer style", async () => {
   const saved = await saveLastGroup();

@@ -1,3 +1,4 @@
+import { beforeFrameAndColumnChanges } from "./helpers/recorded-page";
 import { readFileSync } from "node:fs";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { parse } from "postcss";
@@ -142,5 +143,5 @@ it("shows parts following a None theme and the pending slide while the motion pa
 it("serves the byte-pinned classic shell when the question has no new settings", async () => {
   const { pristine } = await serveShell();
   const classic = readFileSync(new URL("./fixtures/dyn-f-shell-golden/legacy.html", import.meta.url));
-  expect(Buffer.from(pristine).equals(classic)).toBe(true);
+  expect(Buffer.from(beforeFrameAndColumnChanges(pristine)).equals(classic)).toBe(true);
 });

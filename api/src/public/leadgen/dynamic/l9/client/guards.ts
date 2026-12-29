@@ -197,12 +197,14 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     if (!answer) return {};
     const currency = answer.currency;
     const price = product && services.price(answer, product, extra);
+    // A just-claimed list takes effect before its replacement form mounts.
+    const charge = product?.charge?.listId === price?.list?.id ? product?.charge : undefined;
     const interval = product?.interval;
     const code = answer.applied.code;
     const values: Facts = {
       chosen_plan: product?.name, plan_id: product?.id, plan_key: product?.key, plan_type: product?.plan_type,
-      price: price ? displayAmount(product?.charge?.cents ?? price.cents, currency) : undefined,
-      regular_price: product ? displayAmount(product.charge?.regular ?? product.regular_cents, currency) : undefined,
+      price: price ? displayAmount(charge?.cents ?? price.cents, currency) : undefined,
+      regular_price: product ? displayAmount(charge?.regular ?? product.regular_cents, currency) : undefined,
       plan_days: interval && interval.unit !== "once" ? interval.count * (interval.unit === "week" ? 7 : 30) : undefined,
       discount_pct: price?.savingPct, currency: currency.display, payment_provider: answer.offer.provider,
       offer_arm: answer.arm, link_code: code?.code, link_code_kind: code?.kind, checkout_coupon_id: answer.applied.coupon_id,

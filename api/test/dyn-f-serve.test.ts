@@ -1,3 +1,4 @@
+import { beforeFrameAndColumnChanges } from "./helpers/recorded-page";
 import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -142,7 +143,7 @@ describe.each(["empty", "populated"])("%s registry", registry => {
     seedShell(name);
     const read = vi.spyOn(env.CACHE, "get");
     const html = await pristineShell(name);
-    expect(html === withoutLogoChip(readFileSync(new URL(name + ".html", goldenDir), "utf8"))).toBe(true);
+    expect(beforeFrameAndColumnChanges(html) === withoutLogoChip(readFileSync(new URL(name + ".html", goldenDir), "utf8"))).toBe(true);
     expect(read).not.toHaveBeenCalledWith(LEADGEN_THEMES_KV_KEY);
   });
 });
@@ -153,7 +154,7 @@ it("preserves every byte of the legacy shell when the last variable span is clea
   const question = { ...yesNo, props: { dyn: { vars: { spans: {} } } } };
   db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 1").run(JSON.stringify({ components: [question] }));
   const html = await pristineShell("legacy");
-  expect(Buffer.from(html).equals(readFileSync(new URL("legacy.html", goldenDir)))).toBe(true);
+  expect(Buffer.from(beforeFrameAndColumnChanges(html)).equals(readFileSync(new URL("legacy.html", goldenDir)))).toBe(true);
 });
 
 it("defers the engine, first-screen packs and later packs in order, emitting each used pack once", async () => {

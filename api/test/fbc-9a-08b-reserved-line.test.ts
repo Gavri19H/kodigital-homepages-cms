@@ -1,3 +1,5 @@
+import { withPriceReads } from "./helpers/checkout-page";
+import { miniWindow } from "./helpers/mini-dom";
 import { createContext, runInContext } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { buildDynamicRuntime } from "../scripts/build-leadgen-runtime";
@@ -57,20 +59,21 @@ async function visit(parts: DynamicComponentNode[][], timers = [sale], shown = [
   const events = new EventTarget();
   const warn = vi.fn();
   onTestFinished(() => { expect(warn.mock.calls).toEqual([]); });
-  const fetch = async (url: string) => {
-    expect(url).toBe("/lg/dyn/l8/offer");
-    await offerReady;
-    return Response.json({
+  const offer = {
       offer: { id: offerId, name: "Plans", provider: "stripe", mode: "test" }, arm: "only_one", applied: {},
       currency: { code: "USD", display: "USD", decimals: 2, rate: 1 },
       products: [{ id: "plan", key: "weekly", name: "Weekly", kind: "subscription", regular_cents: 2400,
         interval: { unit: "week", count: 1 } }],
       price_lists: [{ id: "list", key: "discount", name: "Discount", kind: "extra",
         items: [{ product: "weekly", price_cents: 1800 }] }],
-    });
   };
-  const sandbox = createContext({
-    document, fetch, Date, setInterval, clearInterval, CustomEvent, crypto, URLSearchParams,
+  const fetch = async (url: string) => {
+    expect(url).toBe("/lg/dyn/l8/offer");
+    await offerReady;
+    return Response.json(offer);
+  };
+  const sandbox = createContext({ ...miniWindow(),
+    document, fetch: withPriceReads(fetch, offer), Date, setInterval, clearInterval, setTimeout, clearTimeout, CustomEvent, crypto, URLSearchParams,
     location: new URL("https://fixture.invalid/lg/walk"), CSS: { escape: String }, Node: { TEXT_NODE: 3 },
     Element: PageElement, HTMLElement: PageElement, getComputedStyle: () => ({ getPropertyValue: () => "" }),
     addEventListener: events.addEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events), console: { warn },

@@ -1,3 +1,4 @@
+import { beforeFrameAndColumnChanges } from "./helpers/recorded-page";
 import { execFileSync } from "node:child_process";
 import { relative } from "node:path";
 import { setImmediate as tick } from "node:timers/promises";
@@ -138,7 +139,7 @@ it.each([...liveThemes, { id: "null theme", theme_json: null }])("serves the bas
   expect(JSON.stringify(current) === JSON.stringify(old)).toBe(true);
   for (const frameRegions of [false, true]) {
     const css = funnelChromeCss(current.design, undefined, { frameRegions });
-    expect(css === baseline.funnelChromeCss(old.design, undefined, { frameRegions })).toBe(true);
+    expect(beforeFrameAndColumnChanges(css) === baseline.funnelChromeCss(old.design, undefined, { frameRegions })).toBe(true);
   }
 });
 
@@ -173,7 +174,7 @@ it("keeps a small legacy theme's exact font and CSS", () => {
   const current = resolveTokens(base, theme);
   expect(followTheme(current)).toBe(false);
   expect(current.design.input.fontSize).toBe(old.design.input.fontSize);
-  expect(funnelChromeCss(current.design) === baseline.funnelChromeCss(old.design)).toBe(true);
+  expect(beforeFrameAndColumnChanges(funnelChromeCss(current.design)) === baseline.funnelChromeCss(old.design)).toBe(true);
 });
 
 it("gives the visible number field the full row in the units pack", () => {

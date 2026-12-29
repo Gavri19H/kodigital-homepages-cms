@@ -1,3 +1,5 @@
+import { withPriceReads } from "./helpers/checkout-page";
+import { miniWindow } from "./helpers/mini-dom";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { buildDynamicRuntime } from "../scripts/build-leadgen-runtime";
@@ -62,7 +64,7 @@ async function checkout(look?: Look, { reduced = false, summary = true, addon = 
     if (path === "/lg/dyn/l8/offer") return Response.json({ ...offer, products: offer.products.map(plan => ({ ...plan, addon })) });
     throw new Error("Unexpected checkout request " + path);
   });
-  const sandbox = createContext({ document, fetch, crypto, URL, URLSearchParams, Date, setInterval, clearInterval, setTimeout, clearTimeout,
+  const sandbox = createContext({ ...miniWindow(), document, fetch: withPriceReads(fetch, offer), crypto, URL, URLSearchParams, Date, setInterval, clearInterval, setTimeout, clearTimeout,
     CustomEvent, CSS: { escape: String }, Element: PageElement, HTMLElement: PageElement, Node: { TEXT_NODE: 3 },
     location: new URL("https://fixture.invalid/lg/plans"), sessionStorage: session, localStorage: session,
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
@@ -83,7 +85,7 @@ async function checkout(look?: Look, { reduced = false, summary = true, addon = 
     amount, summary: () => document.querySelector("[data-l9-total] [data-l9-amount]")?.textContent,
     prices: () => [amount("week").textContent, amount("four").textContent, amount("guide").textContent],
     expire: async () => { vi.advanceTimersByTime(timer.seconds * 1000); await flush(); },
-    claim: () => runtime.actions.apply_price_list({ list: "exit" }),
+    claim: async () => { runtime.actions.apply_price_list({ list: "exit" }); await flush(); },
     redraw: () => runtime.c("screenEnter", 0, section, el),
   };
 }
@@ -115,7 +117,7 @@ it("counts each changed card and its per-day price from its own previous amount 
 
 it("counts a claimed exit price down when only the exit count is on", async () => {
   const page = await checkout({ new_price: "count_down_old_price" });
-  page.claim();
+  await page.claim();
   expect(page.prices()).toEqual(["$7.01", "$42.03", "$5.00"]);
   vi.advanceTimersByTime(224);
   const middle = page.amount("week").textContent;
@@ -152,6 +154,6 @@ it.each([
 
 it("honours Show at once for an exit even when ordinary price changes count", async () => {
   const page = await checkout({ total_changes: "count_new_price", new_price: "at_once" });
-  page.claim();
+  await page.claim();
   expect(page.prices()).toEqual(["$3.51", "$21.02", "$5.00"]);
 });

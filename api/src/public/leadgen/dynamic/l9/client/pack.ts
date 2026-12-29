@@ -47,7 +47,6 @@ type LaterPrice = "regular" | "renewal" | "crossed";
 type CheckoutTotal = {
   product: OfferProduct; timed?: CheckoutProps["timed_list"]; current: () => boolean;
   price: ReturnType<typeof productPrice>;
-  /** Later prices requested when Stripe prepared this form. */
   /** The charge named by the payment step. */
   charged?: Charge; amount: string;
 };
@@ -66,7 +65,7 @@ function paymentFor(state: OfferState, product: OfferProduct, timed: CheckoutPro
   return forms.find(form => form.timed?.list === timed?.list && form.timed?.timer === timed?.timer);
 }
 
-const pageViews = () => Array.from(entered).flatMap(index => views[index] ?? []);
+const pageViews = () => [...entered].flatMap(index => views[index] ?? []);
 
 // Resolve forms first so a sibling never draws the previous request at zero.
 function refreshPrices(siblingsOf?: OfferState, changed?: Set<HTMLElement>): void {
@@ -418,7 +417,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       const answer = other?.answer;
       if (trial && answer && (show.plans || show.summary)) names.add("regular");
     }
-    return Array.from(names);
+    return [...names];
   };
   const owner = { section_public_id: engine.config.sections[index]!.section_public_id, dyn_id: data.lgDynId! };
   const updateView = payment.watchVisibility(comp, host, render, changed => refreshPrices(undefined, changed));
@@ -464,7 +463,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const selected = state && chosenPlan(state);
     let fallback: HTMLElement | undefined;
     function preferredSlot(root: HTMLElement | null): HTMLElement | undefined {
-      for (const slot of Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? [])) {
+      for (const slot of root?.querySelectorAll<HTMLElement>(selector) ?? []) {
         if (!slot.firstChild || slot.closest(unavailableControl) || slot.closest(checkoutDialog) !== dialog) continue;
         fallback ??= slot;
         const checkout = slot.closest<HTMLElement>("[data-l9-checkout]");
@@ -560,6 +559,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       } : undefined;
       if (!checking && exitPopup) drawExitLine();
     }
+    // A list change precedes the replacement form. Never publish the old form's charge.
+    if (product?.charge && product.charge.listId !== price?.list?.id) product.charge = undefined;
     const facts = answer ? {
       offer_id: answer.offer.id, arm: answer.arm, provider: answer.offer.provider, currency: answer.currency.code,
       ...(product && price && {
@@ -581,13 +582,13 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const submitted = paymentInFlight(host);
     const previous = totals.get(host);
     const requestKey = answer && product && price ? JSON.stringify([
-      product.id, chargeUnits(price.cents, answer.currency.code, answer.offer.provider), answer.currency.code, price.list?.id, price.expired,
+      product.id, chargeUnits(price.cents, answer.currency.code, answer.offer.provider), answer.currency.code, price.list?.id,
+      // A regular-only form has no introductory or sale price to replace on expiry.
+      (product.first_cents !== undefined || price.list) && price.expired,
     ]) : undefined;
     const priceChanged = requestedPrice !== requestKey;
-    // A rule can reveal a renewal line or crossed price after Stripe prepared the form.
-    const prepare = priceChanged;
     const purchased = props.mode === "buy" && payment.paid();
-    const retainedSlot = submitted || (!purchased && !prepare && mountedSlot?.firstChild) ? mountedSlot : undefined;
+    const retainedSlot = submitted || (!purchased && !priceChanged && mountedSlot?.firstChild) ? mountedSlot : undefined;
     // Authorization pins the payable amount. Publish the live discount even
     // when the form itself has no cards or summary to redraw.
     if (submitted) {
@@ -597,7 +598,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     if (retainedSlot && previous && price) {
       previous.price = price;
       previous.timed = timed;
-      if (priceChanged && answer?.offer.provider !== "stripe") previous.charged = undefined;
+      // A submitted form keeps its authorized amount. The cards now describe the new offer.
+      if (priceChanged) previous.charged = undefined;
     }
     const form = show.payment ? retainedSlot && previous :
       product && current() ? paymentFor(state!, product, timed) : undefined;
@@ -622,10 +624,15 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         if (current() && state!.answer === answer && !payment.paid() && !paymentFor(state!, plan, timed)) readRegular(answer!, row.id, list);
       });
     }
+    // A provisional regular price must not seed a price-change animation.
+    let pending = false;
     function displayed(row: OfferProduct, typed: ReturnType<typeof productPrice>, charge?: Charge, covered = false) {
       if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription" && typed.list) {
         const verified = !covered && readPrice(row, row, typed.list.id);
-        if (!verified) return { cents: row.regular_cents, savingPct: 0 };
+        if (!verified) {
+          pending = true;
+          return { cents: row.regular_cents, savingPct: 0 };
+        }
         charge = verified;
       }
       if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription" && typed.crossed !== undefined && !typed.list) {
@@ -654,10 +661,10 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const cents = form || req ? (renewal === product ? charged?.regular : charged?.renewal) : readPrice(renewal, product)?.cents;
         renewalAmount = cents === undefined ? null : formatMoney(cents, currency);
       }
-      const shown = JSON.stringify([lines, renewalAmount, cards?.map(({ price, currency }) =>
+      const shown = JSON.stringify([lines, renewalAmount, pending, cards?.map(({ price, currency }) =>
         [price.cents, price.crossed, price.badge, currency.code])]);
-      const copyChanged = Array.from(timers).some(([ref, ended]) => ended !== !!timerPhase(ref));
-      if (checking && shown === lastShown && !copyChanged && !(show.payment && prepare && !submitted)) return;
+      const copyChanged = [...timers].some(([ref, ended]) => ended !== !!timerPhase(ref));
+      if (checking && shown === lastShown && !copyChanged && !(show.payment && priceChanged && !submitted)) return;
       lastShown = shown;
       timers.clear();
     }
@@ -728,7 +735,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const panel = group && host.querySelector(".l9-panel");
     if (!retainedSlot) mountedSlot = undefined;
     if (retainedSlot || group) {
-      for (const child of Array.from(host.childNodes)) {
+      for (const child of [...host.childNodes]) {
         if (child !== retainedSlot && child !== summaryNode && child !== group && child !== panel) host.removeChild(child);
       }
     } else host.textContent = "";
@@ -747,6 +754,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
         renderPlans(host, props, picker, variantLabel, format, {
           ...planOptions, renewalAmount, regularAmount: charged?.regular, cards,
+          countPrice: pending ? undefined : planOptions.countPrice,
           activate: tapOpensCheckout ? openCheckout : undefined,
         });
       }
@@ -762,7 +770,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
             checkoutPart(summary, { ...part, amount }, "Total today:");
           }
         }
-        if (!paymentInFlight()) countTotal(summary, today.cents, currency);
+        if (!paymentInFlight() && !pending) countTotal(summary, today.cents, currency);
       }
       if (retainedSlot && show.plans) {
         while (retainedSlot.nextSibling) host.insertBefore(retainedSlot.nextSibling, retainedSlot);
@@ -784,13 +792,14 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           // Prepare both prices so revealing a renewal line keeps the mounted form.
           const names = new Set<LaterPrice>(["regular", ...laterNames(product)]);
           if (product.renews_into) names.add("renewal");
-          return Array.from(names);
+          return [...names];
         };
         const showTotal = (amount?: string, charge?: Charge) => {
           // A payment status can replace the correction prompt during authorization.
           if (totals.get(host) !== form || payment.paid() || (!amount && paymentInFlight(host))) return;
           form.amount = amount ?? (charge ? formatMoney(charge.cents, chargedCurrency(currency, charge)) : payable);
-          form.charged = product.charge = charge;
+          form.charged = charge;
+          product.charge = charge && { ...charge, listId: price.list?.id };
           Object.assign(facts, chargeFacts(charge?.cents ?? price.cents, charge?.regular ?? product.regular_cents),
             { currency: charge?.currency ?? currency.code });
           // Another form can also show this plan as an unselected card.

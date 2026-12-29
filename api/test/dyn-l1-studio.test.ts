@@ -595,7 +595,7 @@ it("uses ready-made labels in the canvas and field preview without a selected qu
 });
 
 // R7-216 "A note shows when the answer list cannot load": without it only the list formats are missing.
-it("says so when the answer list can't load, and offers the list formats once it does", async () => {
+it("says so when the answer list can't load, and offers the list formats after reload", async () => {
   const ui = studio("?inspector=2");
   ui.frame.value = "17";
   const node = part({ label: "Goal {{v:s1}} {{v:s2}}", dyn: { vars: { spans: { s1: { var: goal.id }, s2: { var: today.id } } } } });
@@ -603,16 +603,16 @@ it("says so when the answer list can't load, and offers the list formats once it
   ui.fetch.mockImplementation(async url => url.includes("answer_refs=1") ? new Response(null, { status: 503 }) : load(url));
   ui.select(node);
   await settle();
-  const row = (id: string) => ui.root("vars").querySelector(`[data-l1-span="${id}"]`)!;
-  const note = "Could not load the answer list, so the list formats are missing here. Open this part again to retry.";
-  expect(row("s1").textContent).toContain(note);
-  expect(row("s2").textContent).not.toContain(note);
-  ui.fetch.mockImplementation(async url => url.includes("answer_refs=1")
-    ? Response.json({ groups: [{ group: "Answers", items: [{ ...goal, multiChoice: true }] }] }) : load(url));
-  ui.select(null);
-  ui.select(node);
+  const note = "Not loaded. Reload the page.";
+  const notes = (page: typeof ui) => page.document.querySelectorAll('[role="status"]').filter(el => el.textContent === note);
+  expect(notes(ui)).toHaveLength(1);
+  expect(ui.format("vars", "s1").querySelectorAll("option").map(option => option.value)).not.toContain("list");
+  expect(ui.format("vars", "s2").querySelectorAll("option").map(option => option.value)).toContain("month");
+  const reloaded = studio("?inspector=2", undefined, undefined, [{ ...goal, multiChoice: true }]);
+  reloaded.frame.value = "17";
+  reloaded.select(node);
   await settle();
-  expect(row("s1").textContent).not.toContain(note);
-  expect(ui.format("vars", "s1").querySelectorAll("option").map(option => option.value)).toContain("list");
+  expect(notes(reloaded)).toHaveLength(0);
+  expect(reloaded.format("vars", "s1").querySelectorAll("option").map(option => option.value)).toContain("list");
   expect(node.props.dyn).toEqual({ vars: { spans: { s1: { var: goal.id }, s2: { var: today.id } } } });
 });

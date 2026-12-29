@@ -828,7 +828,7 @@ const VOCAB_SOURCES = [
 // Two distinct probe values for an OPEN (free-string) field. Distinct enough
 // that a renderer which escapes, truncates or slugifies them still differs.
 const PROBE_TEXTS: readonly string[] = ["Probe alpha", "Probe beta"];
-const PROBE_FONT_MEDIA = "fonts/brand.woff2";
+const PROBE_FONT_MEDIA = "med_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 // Two distinct colours for a palette/role value.
 const PROBE_COLOURS: readonly string[] = ["#112233", "#AA5566"];
 
@@ -1070,7 +1070,7 @@ const FRAME_NON_KEYS: ReadonlyArray<{ member: string; reason: string }> = [
 // redirect/screen.ts, never the question page this sweep renders; its own
 // liveness probe — every key changes the rendered redirect screen — is
 // test/leadgen-f11-look.test.ts.
-const FRAME_ELEMENT_MEMBERS: readonly string[] = ["free_text", "brand_logos", "cta_slots", "trust_rows", "images", "redirect"];
+const FRAME_ELEMENT_MEMBERS: readonly string[] = ["free_text", "brand_logos", "cta_slots", "trust_rows", "images", "redirect", "help"];
 const FRAME_ARRAY_FIELDS: readonly string[] = [
   "disclosure.entries",
   "footer.links",
@@ -2161,6 +2161,21 @@ describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () =>
       // An inline value must also survive the funnel's own theme save (validateTheme accepts the dyn group).
       if (source === "inline") expect(validateTheme(setDotted({}, spec.key, value)).theme, `${spec.key} saves inline`).not.toBeNull();
       const doc = await dynThemeDocument(spec.key, probe, value, source);
+      if (spec.key === "dyn.motion") {
+        // T457 keeps pending content legible. Sample the actual entrance's
+        // first keyframe, after the visitor pack arms the marked answer.
+        const answer = doc.querySelector(probe.target)!;
+        expect(answer.getAttribute("data-lg-motion")).toBe("pending");
+        const css = doc.querySelectorAll("style").map(sheet => sheet.textContent).join("\n");
+        expect(css).toContain('[data-lg-motion="in"]{animation:lg-dyn-enter ');
+        expect(doc.querySelector('script[src="/lg/runtime/dyn/' + LG_DYN_PACKS.l5!.file + '"]')).not.toBeNull();
+        const start = /@keyframes lg-dyn-enter\s*\{\s*from\s*\{([^}]+)/.exec(css)?.[1];
+        expect(start).toContain("opacity:var(--lg-dyn-motion-from-opacity)");
+        answer.setAttribute("data-lg-motion", "in");
+        const sample = doc.createElement("style");
+        sample.textContent = '[data-lg-motion="in"]{' + start + '}';
+        doc.head!.appendChild(sample);
+      }
       if (probe.packs) await mountThemeConsumer(doc, spec.key, probe.packs);
       pages.push({ desktop: dynPaintPage(doc, 1280), mobile: dynPaintPage(doc, 375),
         scripts: doc.querySelectorAll("head script[src]").map(s => s.getAttribute("src")) });
@@ -2671,6 +2686,16 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
 
   // Renders + cascade-resolves one page per key per value; the vitest default
   // 5s budget is a wall-clock coin flip for this leg, so it is stated.
+  it("Help paints a visible link only when enabled and uses the selected destination", () => {
+    const url = "https://support.example/help";
+    const link = (enabled: boolean, href: string) => {
+      const page = sweepPage({ frame: { ...structuredClone(FRAME_PROBE_BASE), help: { enabled, url: href } } });
+      return visiblePage(page.css, page.html).visible.filter(v => v.el.attrs.get("href") === href);
+    };
+    expect(link(false, url)).toHaveLength(0);
+    for (const href of [url, url + "/billing"]) expect(link(true, href)).toHaveLength(1);
+  });
+
   it("FRAME CONFIG — every swept group key paints a visible element", { timeout: 120_000 }, () => {
     const dead = deadUnderVisiblePaint(
       FRAME_KEYS.keys.filter((k) => !exempt.has(k.key)),
@@ -2856,24 +2881,16 @@ describe("R2 P8 M2/R3 sweep — the predicate itself fails on a dead, a MIS-TARG
       "probe-progress-mark",
     ]);
     expect(deadUnderVisiblePaint([spec], paintedForFrameKey)).toEqual([]);
-    // The marker is a GENERATED box on `.lg-progress-fill`, which is exactly
-    // what the reviewer photographed. Name the layer, the declaration and the
-    // value — the operator's own media key, resolved through the inline
-    // `--lg-progress-icon-url` the region carries.
-    const fill = (value: unknown): PaintedEl => {
+    const markers = (value: unknown) => {
       const page = paintedForFrameKey(spec, value);
-      const el = visiblePage(page.css, page.html).visible.find((v) => v.classes.includes("lg-progress-fill"));
-      expect(el, "the progress fill is a VISIBLE element of the probe page").toBeTruthy();
-      return el as PaintedEl;
+      return visiblePage(page.css, page.html).visible.filter(v => v.classes.includes("lg-progress-mark"));
     };
-    const custom = fill("probe-progress-mark").pseudos.get("::before");
-    expect(custom?.get("background-image")?.value, "the operator's own image lands on the marker").toBe(
-      'url("/media/probe-progress-mark")',
-    );
-    expect(custom?.get("background-image")?.selector).toContain("lg-frame-progress--icon-custom");
-    expect(custom?.get("background-image")?.selector).toContain(".lg-progress-fill::before");
-    // …and with no image chosen the same layer carries no such declaration.
-    expect(fill(null).pseudos.get("::before")?.get("background-image")).toBeUndefined();
+    expect(markers(null)).toEqual([]);
+    const custom = markers("probe-progress-mark");
+    expect(custom).toHaveLength(1);
+    expect(custom[0]!.el.attrs.get("src")).toBe("/media/probe-progress-mark");
+    expect(custom[0]!.style.get("object-fit")?.value).toBe("scale-down");
+    expect(custom[0]!.style.get("object-fit")?.selector).toContain("lg-frame-progress--icon-custom");
   });
 
   // (3) The other direction, at the RUNNER level. Keep the class flip exactly
@@ -2904,12 +2921,15 @@ describe("R2 P8 M2/R3 sweep — the predicate itself fails on a dead, a MIS-TARG
         .filter((line) => !moved.some((token) => line.slice(0, line.indexOf("{")).includes(token)))
         .join("\n");
       expect(css.length, "rules really were removed from the REAL sheet").toBeLessThan(real.css.length);
-      return { css, html: real.html };
+      // T435 paints a real image. Remove that paint too, retaining the region's class.
+      const html = real.html.replace(/<img class="lg-progress-mark"[^>]*>/g, "");
+      if (value) expect(html).not.toBe(real.html);
+      return { css, html };
     };
     // The class flip SURVIVES the sabotage — only the paint behind it is gone.
     expect(
       classesOf(spec.values[1]).includes("lg-frame-progress--icon-custom"),
-      "the markup is untouched: the class is still flipped",
+      "the region class is still flipped",
     ).toBe(true);
     expect(
       deadUnderVisiblePaint([spec], sabotaged),

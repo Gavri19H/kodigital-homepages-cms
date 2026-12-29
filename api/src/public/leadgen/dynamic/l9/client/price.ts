@@ -15,7 +15,7 @@ export type OfferProduct = {
   interval: Interval;
   trial_days?: number;
   /** Only on the mounted answer. Never sent as part of the offer. */
-  charge?: Charge;
+  charge?: Charge & { listId?: string };
   renews_into?: string;
 };
 

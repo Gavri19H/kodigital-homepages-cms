@@ -35,3 +35,29 @@ export const withoutPlanSpace = (html: string): string => {
   if (pieces.length !== 2) throw new Error(`T36's space between plans and summary stands ${pieces.length - 1} times, not once`);
   return pieces.join("");
 };
+
+// T424 reduced each column's maximum share by its share of the gap. Preserve
+// the historical byte comparisons everywhere else, including the mobile rule.
+export function beforeFrameAndColumnChanges(html: string): string {
+  const row = '[data-funnel-design="default-funnel"] .lg-el-row';
+  const cell = ' > .lg-el[data-el-basis]';
+  const old = row + cell + "{flex-grow:0;flex-basis:var(--lg-el-basis)}";
+  const current = row + cell + "{flex-grow:0;flex-basis:min(var(--lg-el-basis), calc((100% - 24px) / 2))}\n" +
+    row + ":has(> .lg-el:nth-child(3))" + cell + "{flex-basis:min(var(--lg-el-basis), calc((100% - 2 * 24px) / 3))}";
+  if (!html.includes(current)) throw new Error("Missing T424 column limits");
+  let page = html.replaceAll(current, old);
+  // T435 uses a real image instead of painting the marker on a pseudo-element.
+  const scope = '[data-funnel-design="default-funnel"]';
+  const size = "width:calc(var(--lg-progress-marker) * 0.7);height:calc(var(--lg-progress-marker) * 0.7)";
+  for (const id of ["site_logo", "custom"]) {
+    const icon = ".lg-frame-progress--icon-" + id;
+    const fill = scope + " .lg-frame-region.lg-frame-progress--icon_on_track" + icon + " .lg-progress-fill::before{";
+    if (!page.includes(fill)) continue;
+    const image = fill + "content:none}\n" + scope + " " + icon + " .lg-progress-mark{" +
+      "position:absolute;top:50%;right:0;transform:translate(50%,-50%);z-index:2;object-fit:scale-down;max-width:none;" + size + "}";
+    if (!page.includes(image)) throw new Error("Missing T435 progress image rules for " + id);
+    page = page.replaceAll(image, fill + size + ";background:transparent;-webkit-mask-image:none;mask-image:none;" +
+      "background-image:var(--lg-progress-icon-url);background-repeat:no-repeat;background-position:center;background-size:contain}");
+  }
+  return page;
+}

@@ -243,8 +243,8 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
     };
     const cents = stated("charge"), currency = submit?.getAttribute("data-lg-pay-currency");
     const later = { regular: stated("regular"), renewal: stated("renewal") };
-    // A renewal price of its own changes the page without a message about today's total.
-    const charge = cents !== undefined && currency && (charged || later.regular !== undefined || later.renewal !== undefined)
+    // The prepared charge is authoritative even without a renewal or a correction prompt.
+    const charge = cents !== undefined && currency
       ? { cents, currency, ...later } : undefined;
     // The message names the real charge. The card, the total and Pay stay in the visitor's currency.
     const total = charged && charge && shownAmount?.(charge.cents, charge.currency) || charged;
@@ -261,7 +261,7 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
       draw(total, charge);
     }
   });
-  observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+  observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-lg-pay-charge", "data-lg-pay-regular", "data-lg-pay-renewal", "data-lg-pay-currency"] });
 }
 
 function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean, onSubmit?: () => void): () => void {

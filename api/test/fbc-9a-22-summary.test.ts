@@ -1,3 +1,4 @@
+import { CheckoutElement, CheckoutObserver } from "./helpers/checkout-page";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext, runInNewContext } from "node:vm";
@@ -71,7 +72,7 @@ async function checkout(extra: Record<string, unknown>, timed: boolean, listName
   const document = miniDocument('<html><head></head><body><section data-lg-section data-lg-index="0">' +
     '<div data-lg-dyn="Checkout" data-lg-dyn-id="checkout"></div></section></body></html>');
   document.readyState = "loading";
-  class PageElement extends MiniNode {
+  class PageElement extends CheckoutElement {
     get dataset() {
       const attr = (key: string) => "data-" + key.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
       return new Proxy<Record<string, string>>({}, {
@@ -124,7 +125,7 @@ async function checkout(extra: Record<string, unknown>, timed: boolean, listName
   const warn = vi.fn();
   const sandbox = createContext({
     document, fetch, Stripe, crypto, URL, URLSearchParams, Date, setTimeout, clearTimeout, setInterval, clearInterval,
-    MutationObserver: class { observe() {} disconnect() {} }, CustomEvent, AbortController, Headers, CSS: { escape: String },
+    MutationObserver: CheckoutObserver, CustomEvent, AbortController, Headers, CSS: { escape: String },
     Node: { TEXT_NODE: 3 }, Element: PageElement, HTMLElement: PageElement, Intl,
     localStorage: storage(), sessionStorage: storage(), location: new URL("https://checkout.invalid/lg/walk"),
     getComputedStyle: () => ({ getPropertyValue: () => "" }), console: { warn },

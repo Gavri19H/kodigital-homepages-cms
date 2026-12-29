@@ -50,6 +50,17 @@ function attributeBit(text: string): number {
 const findId = Symbol("findId");
 const lastFocused = new WeakMap<MiniNode, MiniNode>(); // one per page
 
+// Keep CSSOM methods out of the enumerable declarations serialized by fixtures.
+class MiniStyle {
+  setProperty(name: string, value: string) { Object.assign(this, { [name]: value }); }
+  removeProperty(name: string) {
+    const values = this as unknown as Record<string, string>;
+    const previous = values[name] ?? "";
+    delete values[name];
+    return previous;
+  }
+}
+
 export class MiniNode {
   nodeType: number;
   tagName: string;
@@ -65,7 +76,7 @@ export class MiniNode {
   content: MiniNode | null = null; // <template>
   focused = false;
   scrolled = false;
-  style: Record<string, string> = {};
+  style: Record<string, string> = Object.create(MiniStyle.prototype);
   private valueProp: string | null = null;
   private checkedProp: boolean | null = null;
 

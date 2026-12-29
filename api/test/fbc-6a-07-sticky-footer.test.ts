@@ -4,7 +4,7 @@ import { buildDynamicRuntime } from "../scripts/build-leadgen-runtime";
 import { mintPublicId } from "../src/leadgen/ids";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { buildPublicConfig } from "../src/public/leadgen/config-dto";
-import { DEFAULT_FUNNEL_SCOPE, funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
+import { DEFAULT_FUNNEL_SCOPE, dynamicPartCss, funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { LG_BANNERS_MOUNT_HTML, renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
@@ -32,7 +32,7 @@ type Hooks = {
 const themeGap = 8;
 const safeArea = 6;
 
-function visit(sticky = true, sectionCount = 1) {
+function visit(sticky = true, sectionCount = 1, edge = "bottom_after_first") {
   const resolved = makeResolved(Array.from({ length: sectionCount }, () => ({
     public_id: mintPublicId("section"), content_version: 1,
   })));
@@ -43,7 +43,7 @@ function visit(sticky = true, sectionCount = 1) {
     { type: "CardPanel", question_id: "stats", children: [
       { type: "TextBlock", question_id: "last", props: { text: "Goal weight" } },
     ] },
-    { type: "ContinueButton", question_id: "next", props: sticky ? { dyn: { stick: { to: "bottom" } } } : {} },
+    { type: "ContinueButton", question_id: "next", props: sticky ? { dyn: { stick: { to: edge } } } : {} },
   ] satisfies LeadgenComponentNode[] };
   expect(validateSectionContent(content).errors).toEqual([]);
   for (const { section } of resolved.sections) Object.assign(section, {
@@ -79,6 +79,12 @@ function visit(sticky = true, sectionCount = 1) {
       removeProperty(key: string) { delete el.style[prop(key)]; },
     });
   }
+  // The first card has scrolled above the viewport, so delayed fixed bars are active.
+  for (const section of sections) {
+    const first = section.querySelector("[data-component-type],[data-lg-dyn]")!;
+    const bounds = first.getBoundingClientRect();
+    first.getBoundingClientRect = () => ({ ...bounds, height: 80, bottom: 0 });
+  }
   buttons.forEach((button, i) => {
     const rect = button.getBoundingClientRect();
     button.getBoundingClientRect = () => ({ ...rect, height: heights[i]! });
@@ -93,7 +99,7 @@ function visit(sticky = true, sectionCount = 1) {
     document: doc, window: win, ResizeObserver: Observer, MutationObserver: Observer,
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     getComputedStyle: (el: MiniNode) => ({
-      paddingTop: "0px", paddingBottom: "0px", backgroundColor: "transparent", backgroundImage: "none",
+      ...doc.defaultView.getComputedStyle(el), paddingTop: "0px", paddingBottom: "0px", backgroundColor: "transparent", backgroundImage: "none",
       bottom: (themeGap + safeArea + parseFloat(el.style["--lg-stick-offset"] ?? "0")) + "px", ...el.style,
     }),
   });
@@ -101,7 +107,7 @@ function visit(sticky = true, sectionCount = 1) {
   const section = sections[0]!;
   for (const [i, entry] of config.sections.entries()) {
     const button = entry.components.find(part => part.question_id === "next")!;
-    expect(button.dyn?.stick).toEqual(sticky ? { to: "bottom" } : undefined);
+    expect(button.dyn?.stick).toEqual(sticky ? { to: edge } : undefined);
     hooks.decorateComponent(button, buttons[i]!);
   }
   return {
@@ -111,6 +117,20 @@ function visit(sticky = true, sectionCount = 1) {
     leave(i = 0) { hooks.screenLeave(i, config.sections[i]!); sections[i]!.hidden = true; },
   };
 }
+
+it("keeps an immediately pinned Continue in its own sticky footer with a safe bottom inset", () => {
+  const v = visit(true, 1, "bottom");
+  v.enter();
+  const wrapper = v.button.parentNode!;
+  expect(wrapper.hasAttribute("data-lg-pin-footer")).toBe(true);
+  const css = dynamicPartCss(packsFor(v.config).first);
+  expect(css).toMatch(/\[data-lg-pin-footer\]\{position:sticky;z-index:20;bottom:calc\(var\(--lg-pin-bottom,var\(--lg-space-sm,\.5rem\)\) \+ env\(safe-area-inset-bottom,0px\)\)/);
+  expect(css).toContain('[data-lg-pin-footer] > .lg-continue[data-lg-pin="bottom"]{position:relative!important');
+  expect(v.button.hasAttribute("data-lg-stick-fixed")).toBe(false);
+  expect(v.section.contains(wrapper)).toBe(true);
+  expect(v.page.style["--lg-stick-room"]).toBeUndefined();
+  v.leave();
+});
 
 it("raises the rendered section slot above its later footer only while a bottom part is fixed", () => {
   const v = visit();

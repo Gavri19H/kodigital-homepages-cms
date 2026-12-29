@@ -80,8 +80,10 @@ it("saves valid section content with a preceding role and the Studio seed requir
     expect(target!.type, id).toBe(tile.type);
     expect(entryForNode(target!), id).toBe(id);
     if (tile.childTypes) expect(target!.children?.map(c => c.type), id).toEqual(tile.childTypes);
-    // These two groups deliberately replace the library's hidden count and single sample review.
+    // Supply drawable data for blank charts, show the count and use two reviews.
     const defaults = structuredClone(tile.defaultProps);
+    if (id === "part-line-chart") Object.assign(defaults!, { start: { num: 0 }, end: { num: 100 } });
+    if (id === "part-scale") Object.assign(defaults!, { start: { num: 50 } });
     if (id === "part-ring-loader") Object.assign(defaults!.fill as object, { show: "number" });
     if (id === "part-reviews") defaults!.reviews = [5, 4].map(stars => ({
       stars, name: expect.stringMatching(/\S/), text: expect.stringMatching(/\S/),
@@ -203,7 +205,7 @@ it("names the omitted addable id in a separately saved and resolved version", as
 
 it("names the missing required script whether its tag or its bytes are absent", async () => {
   const { html, required, later } = await visitorScripts();
-  const missing = path + LG_DYN_PACKS.l9!.file;
+  const missing = path + LG_DYN_PACKS[later.filter(name => name !== "l9" && !name.startsWith("l9-") && name !== "l10").at(-1)!]!.file;
   expect(later).toContain("l9");
   const deferred = path + LG_DYN_PACKS["l9-memory"]!.file;
   expect(() => checkScripts(html.replace(deferred, ""), required)).toThrow(`Missing required scripts: ${deferred}`);

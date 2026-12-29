@@ -1,3 +1,5 @@
+import { withPriceReads, CheckoutElement, CheckoutObserver, publishCharge } from "./helpers/checkout-page";
+import { miniWindow } from "./helpers/mini-dom";
 import { setImmediate as settle } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
@@ -63,7 +65,7 @@ const required: LeadgenComponentNode = {
   type: "FreeTextQuestion", question_id: "name", internal_field: "name", required: true, props: { label: "Name" },
 };
 
-class VisitElement extends MiniNode {
+class VisitElement extends CheckoutElement {
   onclick?: (event: MiniEvent) => void;
   onkeydown?: (event: MiniEvent) => void;
   clears?: number;
@@ -151,8 +153,8 @@ async function visit(parts: (DynamicComponentNode | LeadgenComponentNode)[][], p
     const { id, ids } = (raw as CustomEvent<{ id?: string; ids?: string[] }>).detail;
     for (const ref of ids ?? (id ? [id] : [])) if (ref === "timer:" + timer.id) timerEvents.push([name, ref]);
   });
-  const sandbox = createContext({
-    document, fetch, Date, setInterval, clearInterval, setTimeout: vi.fn(), clearTimeout: vi.fn(), requestAnimationFrame: () => 0,
+  const sandbox = createContext({ MutationObserver: CheckoutObserver, ...miniWindow(),
+    document, fetch: withPriceReads(fetch, offer), Date, setInterval, clearInterval, setTimeout: vi.fn(), clearTimeout: vi.fn(), requestAnimationFrame: () => 0,
     URL, URLSearchParams, CustomEvent, crypto, CSS: { escape: String }, Node: { TEXT_NODE: 3 }, navigator: { language: "en" },
     location: new URL("https://fixture.invalid/lg/walk"), localStorage: storage(), sessionStorage: storage(),
     Element: VisitElement, HTMLElement: VisitElement, HTMLInputElement: VisitElement,
@@ -177,6 +179,7 @@ async function visit(parts: (DynamicComponentNode | LeadgenComponentNode)[][], p
     const pay = form.appendChild(document.createElement("button"));
     pay.className = "lg-dyn-pay-submit";
     pay.textContent = "Pay " + formattedAmount(request.amountCents, request.currency);
+    publishCharge(pay, request);
     mounts.push({ request, form, callbacks });
   } };
   document.root.fire("DOMContentLoaded");
@@ -270,7 +273,7 @@ it("prepares a new form at the same price after Back and an email correction", a
   expect(page.host("payment").querySelector("form")).toBe(page.mounts[1]!.form);
 });
 
-it("asks Stripe for renewal and crossed prices when a rule reveals the plans", async () => {
+it("prepares both prices before a rule reveals the plans and retains the form", async () => {
   const plans = checkout("plans", ["plans"], { plan_cards_look: { line_under_button: "Renews at {renews_at}" } });
   const ruled = { ...plans, conditional: { when: "name", op: "eq", value: "Ada" } };
   const week = { ...answer.products[0]!, trial_days: 7, first_cents: 0, renews_into: "month" };
@@ -278,14 +281,16 @@ it("asks Stripe for renewal and crossed prices when a rule reveals the plans", a
     { ...answer, products: [week, answer.products[1]!] });
   const names = () => (page.mounts.at(-1)!.request as PaymentRequest & { names(): string[] }).names();
   expect(page.host("plans").hidden).toBe(true);
-  expect(names()).toEqual([]);
+  expect(names()).toEqual(["regular", "renewal"]);
+  const original = page.mounts[0]!.form;
   const input = page.find('[data-lg-field="name"]');
   input.value = "Ada";
   input.fire("input");
   await settle();
   expect(page.host("plans").hidden).toBe(false);
-  expect(page.mounts).toHaveLength(2);
-  expect(names()).toEqual(["renewal", "regular"]);
+  expect(page.mounts).toHaveLength(1);
+  expect(page.mounts[0]!.form).toBe(original);
+  expect(names()).toEqual(["regular", "renewal"]);
 });
 
 it("keeps arrow selection on the page and validates every visible sibling before advancing", async () => {
@@ -428,7 +433,10 @@ it.each([false, true])("clears timer-derived lines and redraws each current view
   const payment = checkout("payment", ["payment"], { ...timed, dyn: vars, pay_look: { secure_line: "Secure price for {{v:sale}}" } });
   const later = checkout("later", ["plans", "summary"], timed);
   const page = await visit([[plans, summary], [reminder, payment, reserved], [later]], [0, 0, 1], true);
-  if (claimed) page.runtime.actions[ACTION_APPLY_PRICE_LIST]!({ list: "claimed" });
+  if (claimed) {
+    page.runtime.actions[ACTION_APPLY_PRICE_LIST]!({ list: "claimed" });
+    await settle();
+  }
   const totalRow = () => page.host("summary").querySelector("[data-l9-total]");
   const total = () => totalRow()?.querySelector("[data-l9-amount]")?.textContent;
   const pay = () => page.host("payment").querySelector(".lg-dyn-pay-submit")?.textContent;
@@ -484,7 +492,10 @@ it.each([false, true])("clears timer-derived lines and redraws each current view
 
   // Continue from a plans-only screen so the visitor can still buy after expiry.
   const unpaid = await visit([[plans, summary], [reminder, reserved, proceed], [later]], [0, 0, 1], true);
-  if (claimed) unpaid.runtime.actions[ACTION_APPLY_PRICE_LIST]!({ list: "claimed" });
+  if (claimed) {
+    unpaid.runtime.actions[ACTION_APPLY_PRICE_LIST]!({ list: "claimed" });
+    await settle();
+  }
   const hiddenCard = unpaid.card("week", "later");
   expect(hiddenCard.closest("[hidden]")).toBeTruthy();
   expect(unpaid.card("week").querySelector("[data-l9-price]")?.textContent).toBe(dayBefore);

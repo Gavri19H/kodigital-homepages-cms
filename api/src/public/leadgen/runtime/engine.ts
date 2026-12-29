@@ -1788,7 +1788,7 @@ export class LgEngine {
 
   private currentPageIndices(): number[] {
     const indices = this.pageIndicesFor(this.currentSection()?.section_public_id ?? "");
-    return indices.length > 0 ? indices : [this.si];
+    return indices.length ? indices : [this.si];
   }
 
   private visiblePageIndices(): number[] {
@@ -2143,7 +2143,7 @@ export class LgEngine {
         if (required !== -1) failures.splice(required, 1);
       });
     } /*END_LG_DYN*/
-    if (failures.length === 0) return true;
+    if (!failures.length) return true;
     /*LG_DYN*/ if (silent) return false; // No painting or events during a live validity probe.
     /*END_LG_DYN*/
 

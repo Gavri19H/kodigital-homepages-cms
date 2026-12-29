@@ -1,3 +1,4 @@
+import { withPriceReads, CheckoutElement, CheckoutObserver, publishCharge } from "./helpers/checkout-page";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { buildDynamicRuntime } from "../scripts/build-leadgen-runtime";
@@ -31,7 +32,7 @@ function offer(provider: Provider, hasList: boolean): OfferAnswer {
 }
 
 // mini-dom normally bubbles clicks. Keep the native capture/target/bubble path, even if Claim closes the dialog.
-class PageElement extends MiniNode {
+class PageElement extends CheckoutElement {
   get dataset() {
     const attr = (k: string) => "data-" + k.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
     return new Proxy<Record<string, string>>({}, {
@@ -128,9 +129,9 @@ function visit(provider: Provider, { hasList = true, pending = false, claimBefor
     }
     throw new Error("Unexpected stand-in request " + path);
   };
-  const sandbox = createContext({ document, location: new URL("https://fixture.invalid/lg/walk"), localStorage: session, sessionStorage: session,
+  const sandbox = createContext({ MutationObserver: CheckoutObserver, document, location: new URL("https://fixture.invalid/lg/walk"), localStorage: session, sessionStorage: session,
     [DYN_READY_GLOBAL]: ready, [GLOBAL_ACCOUNT]: { accessToken: "local-fixture", userId: "visitor" },
-    fetch, URL, URLSearchParams, Headers, Event, CustomEvent, AbortController, AbortSignal, crypto, Date,
+    fetch: withPriceReads(fetch, active, hidden), URL, URLSearchParams, Headers, Event, CustomEvent, AbortController, AbortSignal, crypto, Date,
     setTimeout, clearTimeout, setInterval, clearInterval, CSS: { escape: String }, Element: PageElement, HTMLElement: PageElement,
     getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: true }),
     addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
@@ -144,7 +145,11 @@ function visit(provider: Provider, { hasList = true, pending = false, claimBefor
     runInContext(built.packs[name]!.js, sandbox);
   };
   for (const name of ["l4", "l7", "l9-guards", "l9-payment", "l9", ...(provider === "paypro" ? ["l10"] : [])]) runInContext(built.packs[name]!.js, sandbox);
-  const mount = vi.fn();
+  const mount = vi.fn((host: MiniNode, req: { amountCents: number; currency: string }) => {
+    const pay = host.appendChild(document.createElement("button"));
+    pay.className = "lg-dyn-pay-submit";
+    publishCharge(pay, req);
+  });
   if (provider === "stripe") runtime.payment = { mount };
   const config = { sections: [...sections, popup], quote_id: quote, variant_label: "A", funnel_variant_id: "variant" };
   const engine = { config, current: () => 1, sectionEl: (i: number) => sectionEls[i], answers: () => ({}), next: vi.fn(), goTo: vi.fn() };
@@ -188,6 +193,7 @@ it.each(["stripe", "paypro"] as const)("Claim reports the picked plan's exit pri
   expect(page.trace.indexOf("button_tapped 35.99")).toBeGreaterThan(conversion);
   expect(page.storedList()).toBe(key);
   expect(page.paywall.querySelector('[aria-checked="true"]')?.getAttribute("data-l9-plan")).toBe("twelve");
+  await flush();
   expect(page.paywall.querySelector('[aria-checked="true"]')?.querySelector("[data-l9-price]")?.textContent).toBe("$35.99");
   expect(page.document.querySelector("[data-lg-dyn-popup-open]")).toBeNull();
   if (provider === "stripe") {

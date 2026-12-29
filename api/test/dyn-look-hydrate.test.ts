@@ -1,3 +1,4 @@
+import { beforeFrameAndColumnChanges } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
@@ -176,8 +177,14 @@ it("I1: keeps the parsed array and the served bytes for a dynamic page without l
   expect(parse.mock.results.map(r => r.value)).toContain(draw.mock.calls[0]![2]!.storedComponents);
   // The full response at 2817a8442, before the hydration change, but for the page script's own file name: that moves with every build
   // (dyn-r7-live-render pins the names); the visit's script (l12) stands under the name it had then. Measured in this file: the same number on 3d404339, where the whole was still 57e7ee060fb1.
+  const prefetch = LG_DYN_PACKS["l3-prefetch"]!.file;
+  expect(html.split(prefetch)).toHaveLength(2);
   expect(html.split(LG_DYN_ENGINE_FILE)).toHaveLength(3);
-  expect(createHash("sha256").update(html.replaceAll(LG_DYN_ENGINE_FILE, "engine.js").replaceAll(LG_DYN_PACKS.l12!.file, "l12.4c617857.js")).digest("hex")).toBe("181dc22f399c2d71542454048bba10722645d705ad201bbe4bbc1123b18da552");
+  const recorded = beforeFrameAndColumnChanges(html)
+    .replaceAll(LG_DYN_ENGINE_FILE, "engine.js")
+    .replaceAll(LG_DYN_PACKS.l12!.file, "l12.4c617857.js")
+    .replace(prefetch, "l3-prefetch.f5e6508b.js");
+  expect(createHash("sha256").update(recorded).digest("hex")).toBe("181dc22f399c2d71542454048bba10722645d705ad201bbe4bbc1123b18da552");
 });
 
 it("builds no markup on a classic page, even for a look that would create a dynamic group", async () => {
