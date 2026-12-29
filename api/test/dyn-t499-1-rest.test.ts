@@ -1,10 +1,11 @@
 import { describe, it } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
 import { mintPublicId } from "../src/leadgen/ids";
 import { judge, noteBreak, picture } from "./helpers/cms-design";
-import { byName, check, gone, line, lineCount, notWhole, openTab, otherWindow, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t308-pieces";
+import { byName, check, gone, line, openTab, otherWindow, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t499-pieces";
+import { bar, fit, measure, normalTabs, repeatSpacingOnReload, swipe, tabRow, tabs, walk, widen } from "./helpers/dyn-t499-tabs";
 import { inspectors, longName, plants, prove, screens, settings, siteName, siteRegion, siteWrite, stage,
   standalone, survey, tabNames, lateSave, siteRetry, siteSaves } from "./helpers/dyn-t456-b";
 import { list, longName as offerName, storedOffersDesign, visible, type Trial } from "./helpers/dyn-t456-a";
@@ -13,7 +14,7 @@ import { TOOLS } from "./helpers/dyn-t290";
 
 // T456 assigns its own fallback when the test runner supplies no picture directory.
 if (!process.env.DESIGN_PICS || ["undefined","test-results/t456-2","../.try/t6/out","../.try/a1/out"].includes(process.env.DESIGN_PICS))
-  process.env.DESIGN_PICS = existsSync("../.try/t3") ? "../.try/t3/out" : "test-results/t499-1";
+  process.env.DESIGN_PICS = existsSync("../.try/t4") ? "../.try/t4/out" : "test-results/t499-1";
 
 function proof(file:string) {
   const path = join(process.env.DESIGN_PICS!,file);
@@ -27,7 +28,6 @@ const clear = (p: Page) => visible(p, "#clear-site-cache");
 const success = (p: Page) => line(p, "Saved.");
 const timeout = 90000;
 
-const tabs = ".settings-tablist [role=tab]";
 const save = (p: Page) => visible(p, "[data-action=save-settings]");
 const error = (p: Page) => visible(p, "#settings-form-error");
 const leads = '[data-offer-kind="lead"]';
@@ -53,75 +53,16 @@ async function saveName({ p, a }: Site) {
   check(await siteName(p).inputValue() === longName, "stored site name", await siteName(p).inputValue());
 }
 
-async function tabRow(p: Page) {
-  const items = visible(p,tabs);
-  const places = await items.evaluateAll((es:any[])=>es.map(e=>{
-    const box = e.getBoundingClientRect(), css = e.ownerDocument.defaultView.getComputedStyle(e);
-    return {name:e.innerText,top:box.top,bottom:box.bottom,left:css.paddingLeft,right:css.paddingRight};
-  }));
-  const bad = [];
-  if (places.length!==tabNames.length || Math.min(...places.map(t=>t.bottom)) <= Math.max(...places.map(t=>t.top)))
-    bad.push("expected seven tabs in one row "+N(places));
-  for (const tab of await items.all()) if (await lineCount(tab)!==1) bad.push("wrapped tab "+await tab.innerText());
-  const padding = places.filter(t=>t.left!=="8px" || t.right!=="8px");
-  if (padding.length) bad.push("expected 8px tab padding (name, left, right) "+N(padding.map(t=>[t.name,t.left,t.right])));
-  return bad;
-}
-
-// Measurements precede any clicks or focus changes that could scroll a clipped tab into view.
-async function fit(p: Page) {
-  const bar = visible(p, ".settings-tablist");
-  await toTop(bar);
-  const names = await visible(p,tabs).allInnerTexts();
-  const bad = N(names) === N(tabNames) ? [] : ["tabs " + N(names)];
-  bad.push(...await tabRow(p));
-  const bounds = await bar.evaluate((e: any) => {
-    const d = e.ownerDocument, w = d.defaultView, box = e.getBoundingClientRect();
-    return { left:box.left + e.clientLeft, right:box.left + e.clientLeft + e.clientWidth, scroll:e.scrollLeft,
-      window:w.innerWidth, page:d.scrollingElement.scrollWidth, x:w.scrollX };
-  });
-  if (bounds.page > bounds.window + 1 || bounds.x) bad.push("sideways page " + N(bounds));
-  for (const tab of await visible(p,tabs).all()) {
-    const box = await tab.boundingBox(), cut = await notWhole(tab);
-    if (!box || box.x < bounds.left-1 || box.x+box.width > bounds.right+1 || cut)
-      bad.push((await tab.innerText()) + " cut " + N({box,bounds,cut}));
+async function startTabs({p,a}: Site, state: string) {
+  await openTab(p,tabs,"General");
+  if (state==="Logo") await openTab(p,tabs,"Logo");
+  if (state==="refused") {
+    await visible(p,"#setting-tagline").fill("Winter");
+    a.way = "refused";
+    const msg = await pressAndHear(p,save(p),siteWrite,line(p,failed));
+    check(!msg && await siteName(p).inputValue()===longName,"refused with long name",{msg,writes:a.asked});
   }
-  return bad;
-}
-
-const fields = ["#setting-site_name", "label[for=logoFileInput]", "#setting-robots_txt_content", "#setting-ad_provider",
-  "#setting-social_twitter_url", "#newsletter_provider", "#setting-custom_head_html"];
-async function opened(p: Page, name: string) {
-  await settle(p);
-  const selected = await visible(p,tabs+"[aria-selected=true]").allInnerTexts();
-  const panel = visible(p,"main [role=tabpanel]");
-  const seen = await panel.evaluateAll((es:any[])=>es.map(e=>e.id));
-  const field = fields[tabNames.indexOf(name)]!;
-  const focused = await visible(p,tabs+":focus").allInnerTexts();
-  const own = await visible(panel,field).count();
-  return N(selected) === N([name]) && N(focused) === N([name]) && seen.length === 1 && own
-    ? [] : ["open " + name + " " + N({selected,seen,field,own,focused})];
-}
-
-async function walk(p: Page) {
-  const bad = await fit(p);
-  for (const name of tabNames) {
-    const tab = await byName(p,name,tabs);
-    await tab.click();
-    bad.push(...await opened(p,name));
-  }
-  await clear(p).focus();
-  const seen: string[] = [];
-  for (let i=0; i<tabNames.length+4 && seen.length<tabNames.length; i++) {
-    await p.keyboard.press("Tab");
-    const [name] = await visible(p,tabs+":focus").allInnerTexts();
-    if (!name || seen.includes(name)) continue;
-    seen.push(name);
-    await p.keyboard.press(i%2 ? "Space" : "Enter");
-    bad.push(...await opened(p,name));
-  }
-  if (tabNames.some(name=>!seen.includes(name))) bad.push("reached by Tab " + N(seen));
-  return bad;
+  await toTop(bar(p));
 }
 
 const colours = [
@@ -507,23 +448,45 @@ async function history(width:number,design:boolean) {
 
 const designRules = "Design Layout Side panel One place Minimal Words Controls Look Tabs Phone and computer";
 for (const width of [390,1280]) describe(width+"px",()=>{
+  if (width===390) for (const state of ["General","Logo","refused"])
+    it("T499.1 row 1 wider tabs "+state+" "+width,()=>site(width,async v=>{
+      const {p} = v;
+      await saveName(v);
+      await repeatSpacingOnReload(p);
+      const bad = [], widths = [];
+      for (const percent of [6,10]) {
+        await startTabs(v,state);
+        const {css,...growth} = await widen(p,percent);
+        const screen = "t499-"+state+"-plus-"+percent;
+        await picture(p,screen);
+        const beforePress = await measure(p);
+        widths.push({percent, natural:growth.after, room:growth.room, rows:new Set(beforePress.buttons.map(b=>b.top)).size,
+          overflow:beforePress.overflow, extent:beforePress.extent});
+        const issues = await walk(p,true);
+        await p.evaluate(text=>(globalThis as any).sessionStorage.setItem("t499-spacing",text),css);
+        await reload(p);
+        const restored = await measure(p);
+        check(Math.abs(restored.natural-growth.after)<0.25,"wider letters persisted across reload",{growth,restored});
+        issues.push(...(await fit(p)).map(x=>"reload "+x));
+        writeFileSync(join(process.env.DESIGN_PICS!,screen+"-"+width+".json"),N({percent,growth,beforePress,restored,issues}));
+        if (issues.length) bad.push({percent,issues:[...new Set(issues)],growth});
+        await p.locator("style[data-wider]").evaluateAll((es:any[])=>es.forEach(e=>e.remove()));
+        await settle(p);
+      }
+      check(!bad.length,state+" wider tabs",{widths,bad});
+    }),timeout);
+
   for (const state of ["General","Logo","refused"]) it("T499.1 row 1 tabs "+state+" "+width,()=>site(width,async v=>{
-    const {p,a} = v;
+    const {p} = v;
     await saveName(v);
     const bad = [];
     for (let i=0; i<2; i++) {
-      if (i) await reload(p);
-      if (state==="Logo") await openTab(p,tabs,"Logo");
-      if (state==="refused") {
-        await visible(p,"#setting-tagline").fill("Winter");
-        a.way = "refused";
-        const msg = await pressAndHear(p,save(p),siteWrite,line(p,failed));
-        check(!msg && await siteName(p).inputValue()===longName,"refused with long name",{msg,writes:a.asked});
+      if (i) {
+        await reload(p);
+        bad.push(...(await fit(p)).map(x=>"reload "+x));
       }
-      if (!i) {
-        await toTop(visible(p,".settings-tablist"));
-        await picture(p,"t499-"+state+"-longest");
-      }
+      await startTabs(v,state);
+      if (!i) await picture(p,"t499-"+state+"-longest");
       bad.push(...await walk(p));
     }
     check(!bad.length,state+" tabs",[...new Set(bad)]);
@@ -577,7 +540,7 @@ for (const width of [390,1280]) describe(width+"px",()=>{
       }
       const bad = await survey(p,screen,siteRegion,screen==="site-lost"?error(p):undefined);
       proof("t456-"+screen+"-"+width+".png");
-      bad.push(...await fit(p));
+      bad.push(...await normalTabs(p));
       check(!bad.length,screen,bad);
     }),timeout);
   }
@@ -641,6 +604,35 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     for (const c of colours) await colourFaults(p,c);
     check(!missed.length,"planted design faults",missed);
     proof("BROKEN.md");
+  }),timeout);
+  if (width===390) it("T499.1 row 6 planted wider tabs 390",()=>site(width,async ({p})=>{
+    const row = bar(p);
+    await toTop(row);
+    await widen(p,10);
+    await picture(p,"t499-before-wider-plants");
+    // T456 already wraps. Only in this negative-control test, establish a single
+    // scrollable row before reintroducing that fault. Row 1 always uses the real layout.
+    if ((await measure(p)).wrap === "wrap") {
+      await row.evaluate((e:any)=>{
+        e.style.setProperty("flex-wrap","nowrap","important");
+        e.style.setProperty("overflow-x","auto","important");
+        for (const tab of e.querySelectorAll("[role=tab]")) tab.style.setProperty("flex-shrink","0","important");
+      });
+      await settle(p);
+    }
+    const initial = await fit(p);
+    check(!initial.length,"before planting at 10%",initial);
+    const design = await judge(p,siteRegion);
+    const touch = await swipe(p,await measure(p));
+    await prove(p,row,"Tabs","allow a second row",{"flex-wrap":"wrap"},()=>tabRow(p));
+    await prove(p,await byName(p,"Newsletter",tabs),"Tabs","shrink Newsletter",{
+      flex:"0 0 32px","min-width":"0","max-width":"32px"
+    },()=>tabRow(p));
+    await prove(p,row,"Phone and computer","hide horizontal overflow at 10%",{"overflow-x":"hidden"},()=>fit(p));
+    await openTab(p,tabs,"Advanced");
+    await prove(p,await byName(p,"Advanced",tabs),"Tabs","picked Advanced outside the row",
+      {position:"relative",left:"110vw"},async()=>(await fit(p)).filter(x=>x.startsWith("Advanced cut")));
+    check(!design.length && !touch.length,"scrollable row before planting",{design,touch});
   }),timeout);
   it("T499.1 row 6 planted rule words "+width,async()=>{
     await inspectors(width,true,async (p,screen)=>{

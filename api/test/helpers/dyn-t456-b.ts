@@ -9,6 +9,7 @@ import { reached } from "./dyn-t343b";
 import { answers, byName, check, gone, line, lineCount, notWhole, openAt, openTab, pressAndHear, settle, stands, toTop, withoutMessages } from "./dyn-t308-pieces";
 import { openPlace, startWorld, THE_PLACES, until } from "./dyn-t232-page";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./cms-design";
+import { fit, normalTabs, tabNames, tabRow, tabs } from "./dyn-t499-tabs";
 
 const N = JSON.stringify;
 // The list helper assigns HAND_PICTURES even when it is unset. Node then
@@ -358,8 +359,8 @@ export async function titleBar(p: Page, reference?: Awaited<ReturnType<typeof ti
 }
 
 export const siteName = (p: Page) => visible(p, "#setting-site_name");
-export const tabNames = ["General", "Logo", "SEO", "Ads", "Social", "Newsletter", "Advanced"];
-export const siteRegion: Region = { root: "main", tabs: tabNames, tabsAt: ".settings-tablist [role=tab]", panelSpacing: true };
+export { tabNames };
+export const siteRegion: Region = { root: "main", tabs: tabNames, tabsAt: tabs, panelSpacing: true };
 async function savedLine(message: Locator, findings: Finding[]) {
   const offset = findings.find(f => f.rule === "Look" && /^"Saved\b.*" starts -?\d+ px beside its box$/.test(f.says));
   if (!offset) return;
@@ -403,20 +404,9 @@ async function savedLine(message: Locator, findings: Finding[]) {
   offset.says = part + " starts " + seen.offset + " px from the box's left edge (" +
     seen.offset + " = round(" + (seen.mark ?? seen.words) + " - " + seen.box + ")), text offset " + seen.textOffset + " px " + N(seen);
 }
-async function tabLine(p: Page) {
-  const tabs = visible(p, "main [role=tab]");
-  const places = await tabs.evaluateAll((es: any[]) => es.map(e => {
-    const r = e.getBoundingClientRect();
-    return [e.textContent, r.top, r.bottom] as const;
-  }));
-  const bad = [];
-  if (places.length < 2 || Math.min(...places.map(t => t[2])) <= Math.max(...places.map(t => t[1]))) bad.push("tab rows " + N(places));
-  for (const tab of await tabs.all()) if (await lineCount(tab) !== 1) bad.push("wrapped tab " + await tab.innerText());
-  return bad;
-}
 export async function siteTabs(p: Page, state: string) {
   await toTop(siteName(p));
-  const bad = await withoutMessages(p, () => tabLine(p));
+  const bad: string[] = [];
   for (const key of ["tagline", "site_description"]) {
     const row = await visible(p, "[data-ai-write=" + key + "]").evaluate((button: any) => {
       const parent = button.closest(".form-label-row"), label = parent.querySelector("label");
@@ -431,6 +421,7 @@ export async function siteTabs(p: Page, state: string) {
   for (const tab of state ? ["General"] : tabNames) {
     await openTab(p, "main [role=tab]", tab);
     bad.push(...await survey(p, "site-" + tab + state, siteRegion));
+    bad.push(...await (tab === "Logo" ? normalTabs(p) : fit(p)));
     if (tab === "Logo") {
       const names = await visible(p, "main :is(button, [role=button], label, input[type=button]):not([role=tab], [data-action=save-settings])")
         .evaluateAll((es: any[]) => {
@@ -447,9 +438,9 @@ export async function siteTabs(p: Page, state: string) {
     await openTab(p, "main [role=tab]", "General");
     bad.unshift(...await plants(p, siteRegion));
     const tab = visible(p, "main [role=tab]").first();
-    await prove(p, tab, "Layout", "one tab lower", { position: "relative", top: "100px" }, () => tabLine(p));
+    await prove(p, tab, "Layout", "one tab lower", { position: "relative", top: "100px" }, () => tabRow(p));
     await prove(p, tab, "Tabs", "one tab wraps", { "white-space": "normal", "word-break": "break-all",
-      "max-width": "8px", "min-width": "0", padding: "0" }, () => tabLine(p));
+      "max-width": "8px", "min-width": "0", padding: "0" }, () => tabRow(p));
   }
   return bad;
 }
@@ -472,7 +463,7 @@ export async function siteSaves({ p, a, refuse }: Site, lostScreen = "lost") {
   const bad: string[] = [];
   const state = async (key: string, message: Locator) => {
     bad.push(...await survey(p, "site-" + key, siteRegion, message));
-    bad.push(...await withoutMessages(p, () => tabLine(p)));
+    bad.push(...await normalTabs(p));
   };
   const save = saveSite(p);
   const success = siteStatus(p).filter({ hasText: /^Saved\b/ });

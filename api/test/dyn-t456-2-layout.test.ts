@@ -2,6 +2,7 @@ import { describe, it } from "vitest";
 import { editSection, next } from "./helpers/t39-stage";
 import { check, dot, openAt, settle } from "./helpers/dyn-t308-pieces";
 import { see, until } from "./helpers/dyn-t233-page";
+import { normalTabs } from "./helpers/dyn-t499-tabs";
 import { create, inspectors, list, name, sections, settings, stage, survey, cards, titleBar, titlePaint, siteTabs,
   siteSaves, siteRetry, standalone, connections, longName, siteName, cardFaults, editorFaults, editorPlaces, lateSave, badConfirmation } from "./helpers/dyn-t456-b";
 
@@ -73,7 +74,8 @@ function cases(width: number, long: boolean) {
         await settle(p);
         check(await siteName(p).inputValue() === longName, "site name", await siteName(p).inputValue());
       }
-      const bad = await siteTabs(p, state);
+      const bad = await normalTabs(p);
+      bad.push(...await siteTabs(p, state));
       if (!long) bad.push(...await siteSaves(site));
       check(!bad.length, "Site settings", bad);
     } finally { await s.close(); }
