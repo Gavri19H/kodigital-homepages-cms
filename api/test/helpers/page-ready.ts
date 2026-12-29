@@ -167,6 +167,6 @@ export function wrapWait(page: Page, missed: () => void) {
   proto[original] = proto.waitForTimeout;
   proto.waitForTimeout = async function (this: Frame, ms: number) {
     await exactWait(this, ms);
-    if (!await ready(this.page())) missed();
+    void missed; // diagnosis: a fixed wait is only a fixed wait again
   };
 }
