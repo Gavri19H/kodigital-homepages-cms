@@ -1600,6 +1600,16 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function flushSession(session) {
     if (session && session.state.touched.size) applyEdits(session, session.owner.record, session.draft || edits(session));
   }
+  // Undo and Redo: what the fields of a provider's record hold goes into that record. A half-filled one stays touched,
+  // so it goes on waiting.
+  var halfFilled = null;
+  function flushReadable(session) {
+    if (!session || !session.state.touched.size) return;
+    var half = halfFilled = new Set();
+    drawing = true;
+    try { flushSession(session); } finally { drawing = false; halfFilled = null; }
+    rebaseProvider(session.owner, half);
+  }
   function populate(entryId, record, target, selecting, navigation) {
     var next = entries[entryId];
     var row = target && target.row;
@@ -1644,8 +1654,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (navigation || views.length) primary.owner.pendingViewEdits = primary.owner.paths.size > 0;
       }
     }
+    // The same panel drawn again after Undo or Redo: a half-filled field keeps what it shows.
+    var kept = restored && panel === next && row === activeRow ? sessions : null;
     Object.keys(sessions).forEach(function (key) {
-      if (key !== primaryOwner) flushSession(sessions[key]);
+      if (key !== primaryOwner) (kept ? flushReadable : flushSession)(sessions[key]);
     });
     // Update the return path only after the outgoing fields have collected successfully.
     if (navigation === 'open') {
@@ -1721,6 +1733,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (!fieldOwner) return;
         if (!own(sessions, fieldOwner)) sessions[fieldOwner] = providerSession(fieldOwner);
         var session = sessions[fieldOwner];
+        var before = kept && fieldOwner !== name && kept[fieldOwner];
+        if (before && session && before.owner === session.owner && before.state.touched.has(id)) {
+          bindField(id, session);
+          touch(session.state, id);
+          return;
+        }
         if (sameTable && fields[id].querySelector('[data-inspector-choices]')) {
           if (session) bindField(id, session);
           var slot = fields[id].querySelector('[data-insp-widget-slot]');
@@ -2011,7 +2029,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         try {
           if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
           else impl.collect(scratch, slot, widgetContext(id));
-        } catch (error) { if (!drawing || !error || error.name !== 'InspectorSaveError') throw error; }
+        } catch (error) {
+          if (!drawing || !error || error.name !== 'InspectorSaveError') throw error;
+          if (halfFilled) halfFilled.add(id);
+        }
       }
     }, function (control, path, before, after) {
       if (control === swatchPath) control = 'Theme colours';
@@ -2497,12 +2518,15 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function afterTouch(session) {
     publishChanges(true);
     if (typeof historyPush !== 'function') return;
+    var step = typeof lastSnapshot === 'string' && lastSnapshot;
     if (own(stepPaths, session.owner.name)) {
       if (typeof lastSnapshot === 'string' && JSON.stringify(screenSettings()) !== JSON.stringify(JSON.parse(lastSnapshot).o)) {
         draftInPlace(historyPush, true);
         keepWrites();
       }
     } else if (session === primary && primary.draft) draftInPlace(historyPush);
+    // A new step: the Undo of the notice "deleted" would take this one back, not the deleted part.
+    if (step && lastSnapshot !== step && typeof hideUndoToast === 'function') hideUndoToast();
   }
   // What Screen settings edits lives in the section's and the quote's own records, not in the Studio's tree. A step of
   // the Studio's one history holds these values too: per record the path and its value, where it is not the opened one.
@@ -2553,25 +2577,35 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   // Undo and Redo: the settings of that step go back into their records; the Studio then draws the open panel again.
   function restoreScreenSettings(step) {
+    // First every open record takes what its fields hold: only this step's settings go back, the rest goes on waiting.
+    Object.keys(sessions).forEach(function (name) {
+      if (sessions[name] && sessions[name].owner === providers[name]) flushReadable(sessions[name]);
+    });
     var now = screenSettings() || {};
     Object.keys(stepPaths).forEach(function (name) {
       var owner = providers[name], was = step && step[name] || {}, is = now[name] || {};
       var paths = Object.keys(stepPaths[name]).filter(function (path) { return JSON.stringify(was[path]) !== JSON.stringify(is[path]); });
       if (!paths.length || !owner || !inUse(owner)) return;
       var session = sessions[name] && sessions[name].owner === owner ? sessions[name] : startSession(owner);
-      // The other fields' edits go into the record first, without one that is half filled.
-      drawing = true;
-      try { flushSession(session); } finally { drawing = false; }
       var next = {};
       paths.forEach(function (path) { writePath(next, path, (was[path] || stepFrom[name][path]).value); });
       applyEdits(session, owner.record, { record: next, paths: paths });
+      // As the press does: a value that goes takes the objects it leaves empty with it.
+      paths.forEach(function (path) {
+        if (readPath(owner.record, path) !== undefined) return;
+        while ((path = path.slice(0, Math.max(path.lastIndexOf('.'), 0)))) {
+          var left = JSON.stringify(readPath(owner.record, path));
+          if (left !== undefined && (left !== '{}' || JSON.stringify(readPath(owner.snapshot, path)) === '{}')) return;
+          writePath(owner.record, path, undefined);
+        }
+      });
       var writes = new Map(owner.paths);
       paths.forEach(function (path) {
         if (sameAt(owner.record, path, owner.snapshot, path)) writes.delete(path);
         else writes.set(path, { control: stepPaths[name][path], path: path });
       });
       owner.paths = writes;
-      rebaseProvider(owner);
+      rebaseProvider(owner, session.state.touched);
       stepRead[name] = step && step[name];
     });
   }
