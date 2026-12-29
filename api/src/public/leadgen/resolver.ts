@@ -1964,6 +1964,44 @@ export async function resolveFunnelEntryVariant(
   return assigned?.variant ?? null;
 }
 
+// What an answer does to a visit: the version it moves to, or null = stay.
+// /lg/ck and the editor's Play both ask here. `from` is the version the visit
+// began in, once an answer has moved it (X93: the answer is decided anew).
+export async function resolveAnswerSwitch(
+  db: D1Database,
+  current: Pick<ResolvedActivatedFunnel, "quote" | "funnel">,
+  from: string | null | undefined,
+  entryCtx: EntryKnownContext,
+  answers: Readonly<Record<string, unknown>>,
+  sessionId: string,
+): Promise<{ match: QuoteRoutingMatch | null; targetFunnelId: number | null; variantId: string } | null> {
+  // (3b) evaluate the QUOTE's CHECKPOINT-plane routing rules (shared-page or
+  // in-funnel, §4.3-3b/c) over entry ctx UNION the re-normalized answers.
+  const match = evaluateQuoteCheckpointRouting(
+    await loadQuoteRoutingRules(db, current.quote.id),
+    entryCtx,
+    answers,
+    { quote_public_id: current.quote.public_id, session_id: sessionId },
+  );
+  // S6.2: QuoteRoutingMatch.target_funnel_id widened to `number | null` (the
+  // ENTRY evaluator now returns action-only winners too) — but
+  // evaluateQuoteCheckpointRouting's OWN filter is UNCHANGED (still requires
+  // target_funnel_id !== null to be a checkpoint-plane candidate at all), so
+  // this narrow is a pure type-safety statement, never reachable at runtime.
+  // The checkpoint-plane analogue (a feed/redirect-only winner pre-empting a
+  // lower-priority funnel-carrying checkpoint rule) is a real, structurally
+  // identical latent gap but is OUT OF SCOPE for this fix round — see the
+  // S6.2 follow-up report's open concern (no defined "matched, no switch, but
+  // still record" outcome shape for /lg/ck today).
+  const targetFunnelId = match?.target_funnel_id ?? null;
+  // §4.3-8: resolve the target FUNNEL's entry variant (A/B applies at funnel
+  // entry). A changed answer that no rule names brings the visitor's first
+  // variant back.
+  if (from == null ? targetFunnelId === null : targetFunnelId === current.funnel.id) return null;
+  const variantId = targetFunnelId === null ? from : (await resolveFunnelEntryVariant(db, targetFunnelId, sessionId))?.public_id;
+  return variantId == null ? null : { match, targetFunnelId, variantId };
+}
+
 // An answer rule moves the visitor to another funnel after the page is drawn.
 // /lg/ck names that funnel's sections, so the page must already hold them; the
 // attempt's plan keeps them out of the way until then. Every variant is
