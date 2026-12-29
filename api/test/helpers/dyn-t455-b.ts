@@ -13,6 +13,8 @@ export type Width = 390 | 1280;
 export const ENGINES: Engine[] = ["newer", "older"], WIDTHS: Width[] = [390, 1280];
 const MAIN: Record<Engine, RegExp> = { older: /^\/lg\/runtime\/\d+\.js$/, newer: /^\/lg\/runtime\/dyn\/engine\.[^/]+\.js$/ };
 const PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+// The headless browser's own name is refused by the site's guard against robots (403 at the auction): no end ever comes.
+const DESK = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
 const LEAD = "https://partner-two.example/lead", END = "We will call you", ARGS = ["--host-resolver-rules=MAP *.localhost 127.0.0.1"];
 const N = (x: unknown) => { const s = JSON.stringify(x) ?? "nothing"; return s.length > 420 ? s.slice(0, 420) + "…" : s; };
 
@@ -34,7 +36,7 @@ export class Checks {
 }
 export async function trial(name: string, engine: Engine, width: Width, body: (c: Checks) => Promise<void>) {
   const c = new Checks(name, engine, width);
-  try { await body(c); } catch (e) { c.that("the walk reaches its end", false, String(e).slice(0, 400), "no stop on the way"); }
+  try { await body(c); } catch (e) { c.that("the walk reaches its end", false, String(e).slice(0, 700), "no stop on the way"); }
   finally { await closeVisits(); }
   if (c.wrong.length) throw new Error(`${c.wrong.length} wrong\n` + c.wrong.join("\n"));
 }
@@ -115,18 +117,19 @@ const WHERE = (box: string) => `(() => { const seen = (e) => { if (!e || !e.chec
 
 export interface Told { answers: Record<string, string[]>; defaults: string[]; continues: number; errors: number }
 export class Visit {
-  all: Obj[] = []; asked = 0;
+  all: Obj[] = []; asked = 0; refused: string[] = [];
   private last = Date.now(); private began = rig.everything().length; private hold = false; private let_ = () => {}; private gate = Promise.resolve();
   constructor(readonly page: Page, readonly engine: Engine, readonly width: Width, readonly url: string, readonly ids: string[]) {}
 
   static async open(engine: Engine, width: Width, boxes: Obj[], o: { place?: 1 | 2; keeps?: boolean } = {}): Promise<Visit> {
     const place = o.place ?? 2, slug = await (funnels[engine + place + JSON.stringify(boxes)] ??= make(engine, boxes, place));
     const from = o.keeps ? await keeper() : plain;
-    const ctx = await from.newContext(width === 390 ? { viewport: { width, height: 844 }, userAgent: PHONE, hasTouch: true, isMobile: true } : { viewport: { width, height: 900 } });
+    const ctx = await from.newContext(width === 390 ? { viewport: { width, height: 844 }, userAgent: PHONE, hasTouch: true, isMobile: true } : { viewport: { width, height: 900 }, userAgent: DESK });
     await ctx.route("https://partner-*.example/**", (r) => r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, body: "{}" }));
     await ctx.route("http://elsewhere.localhost/**", (r) => r.fulfill({ contentType: "text/html", body: "<title>Elsewhere</title><p>Another site</p>" }));
     const page = await ctx.newPage(), v = new Visit(page, engine, width, `${rig.origin}/lg/${slug}`, boxes.map((b) => b.question_id));
     open.add(v); page.setDefaultTimeout(8000);
+    page.on("response", (r) => { if (r.status() >= 400) v.refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
     page.on("request", (r) => { const path = new URL(r.url()).pathname; if (r.method() === "POST") v.last = Date.now(); if (path === "/lg/track") try { v.all.push(...JSON.parse(r.postData() ?? "{}").events); } catch { v.all.push({ event_type: "a track nobody can read" }); } });
     await ctx.route("**/lg/runtime/**", async (r) => { if (MAIN[engine].test(new URL(r.request().url()).pathname)) { v.asked++; if (v.hold) await v.gate; } await r.fallback(); });
     const res = await page.goto(v.url, { waitUntil: "commit" });
@@ -138,7 +141,7 @@ export class Visit {
   }
   async until(what: string, done: () => boolean | Promise<boolean>, ms = 9000) {
     const end = Date.now() + ms;
-    while (!await done()) { if (Date.now() > end) throw new Error(`${what} did not come; screen ${await this.where()}`); await this.page.waitForTimeout(40); }
+    while (!await done()) { if (Date.now() > end) throw new Error(`${what} did not come; screen ${await this.where()}; refused ${N(this.refused)}; the page says ${N(await this.page.evaluate("document.body.innerText.replace(/\\s+/g, ' ').slice(0, 260)").catch(() => "nothing"))}`); await this.page.waitForTimeout(40); }
   }
   where = () => (this.page.evaluate(WHERE(this.ids[0]!)) as Promise<string>).catch(() => "none");
   at = (screen: string) => this.until("screen " + screen, async () => await this.where() === screen).then(() => this.page.waitForTimeout(450));
@@ -196,7 +199,7 @@ export class Visit {
   /** The last screen answered, the end reached: every lead partner two got in this visit. */
   async finish(): Promise<Obj[]> {
     await this.at("last"); await this.type(this.box("three"), "Done"); await this.press(this.button("Continue"));
-    await this.until("the end", async () => /end|none/.test(await this.where())); await this.quiet();
+    await this.until("the end", async () => /end|none/.test(await this.where()), 20_000); await this.quiet();
     return this.leads();
   }
   leads = (): Obj[] => rig.everything().slice(this.began).filter((r) => r.partner === 2).map((r) => { try { return JSON.parse(r.body).lead ?? {}; } catch { return { unreadable: r.body.slice(0, 200) }; } });

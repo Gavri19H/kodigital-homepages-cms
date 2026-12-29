@@ -20,7 +20,8 @@ const BOXES = [
 ];
 const KINDS: [string, string][] = [["number box", "q_num"], ["text box", "q_txt"], ["ZIP box", "q_zip"], ["From/To, both ends", "q_amt"], ["moved slider", "q_lvl"], ["picked answer", "q_car"], ["text box never answered", "q_blank"], ["number box never answered", "q_numblank"], ["slider never moved", "q_calm"]];
 const GIVEN = { amt_max: "42000 user_selected", amt_min: "12000 user_selected", car: "truck user_selected", lvl: "60 user_selected", num: "37 user_selected", txt: "Blue door user_selected", zip: "10001 user_selected" };
-const LED = { amt_max: 42000, amt_min: 12000, car: "truck", lvl: 60, num: 37, txt: "Blue door", zip: "10001" };
+// The stage's lead form carries no From/To (an ordinary visit's lead has neither end): those two are judged by what is stored and told.
+const LED = { car: "truck", lvl: 60, num: 37, txt: "Blue door", zip: "10001" };
 const pickOf = (o: Obj, keys: object) => Object.fromEntries(Object.keys(keys).map((k) => [k, o[k]]));
 
 async function answers(v: Visit) {
@@ -83,7 +84,7 @@ describe("T455.1-3", () => {
   });
   // X131: text the browser puts back, here into the wrong boxes, changes nothing. X129: what the visitor types before the script does.
   each("T455.1-3", "text put back by the browser, and typed anew before the script", async (c, engine, width) => {
-    const v = await Visit.open(engine, width, BOXES, { place: 1 }), was = await answers(v);
+    const ordinary = await ordinaryVisit(c, engine, width, 1), v = await Visit.open(engine, width, BOXES, { place: 1 }), was = await answers(v);
     await v.quiet(); const said = once(v.told());
     const put = (field: string, text: string) => v.box(field).evaluate((el: any, t) => { el.value = t; }, text);
     const told = await v.reloadHeld(async () => { await put("txt", "10001"); await put("zip", "90210"); await put("num", "5"); await put("amt_min", "20000"); });
@@ -92,12 +93,14 @@ describe("T455.1-3", () => {
     // The same value told once more is no fault (X131), so only another value counts here.
     await sameScreen(c, v, "text put back", was, []);
     c.is("text put back: no other value is told", other, []);
-    await v.reloadHeld(() => v.type(v.box("zip"), "30301"));
-    c.is("typed anew before the script: the ZIP box shows", (await v.look()).q_zip!.values, ["30301"]);
-    c.is("typed anew before the script: the text box beside it shows", (await v.look()).q_txt!.values, ["Blue door"]);
-    await v.goOn("last");
-    c.is("typed anew before the script: stored after Continue", pickOf(await v.stored(), GIVEN), { ...GIVEN, zip: "30301 user_selected" });
-    c.is("typed anew before the script: the partner's lead", pickOf((await v.finish()).at(-1) ?? {}, LED), { ...LED, zip: "30301" });
+    await goesOn(c, v, "text put back", ordinary);
+    const w = await Visit.open(engine, width, BOXES, { place: 1 }); await answers(w);
+    await w.reloadHeld(() => w.type(w.box("zip"), "30301"));
+    c.is("typed anew before the script: the ZIP box shows", (await w.look()).q_zip!.values, ["30301"]);
+    c.is("typed anew before the script: the text box beside it shows", (await w.look()).q_txt!.values, ["Blue door"]);
+    await w.goOn("last");
+    c.is("typed anew before the script: stored after Continue", pickOf(await w.stored(), GIVEN), { ...GIVEN, zip: "30301 user_selected" });
+    c.is("typed anew before the script: the lead is the ordinary one with the new ZIP", (await w.finish()).at(-1), { ...ordinary.leads.at(-1), zip: "30301" });
   });
   each("T455.1-3", "Remember off, a new tab starts at the first screen", async (c, engine, width) => {
     const v = await Visit.open(engine, width, BOXES); await answers(v);
@@ -187,7 +190,10 @@ async function agrees(c: Checks, v: Visit, when: string, source: string | null, 
   const look = await v.look(), stored = await v.stored(), out: Three = { shown: {}, stored: {} };
   c.record(`${when}: boxes and stored`, { sum: look.q_sum?.values, cnt: look.q_cnt?.values, stored: { sum: stored.sum, cnt: stored.cnt } });
   for (const [f, name] of [["sum", "amount"], ["cnt", "number"]] as const) {
-    const [value, from] = (stored[f] ?? "").split(" ");
+    // On the funnel's first page the tab's store is written only at the first press: until then the default the page told counts.
+    const told = v.told().defaults.find((d) => d.startsWith(f + " "))?.slice(f.length + 1);
+    if (stored[f] === undefined && told) c.record(`${when}: the ${name} is not written yet, the page told the default`, told);
+    const [value, from] = (stored[f] ?? (told ? told + " default_applied" : "")).split(" ");
     out.shown[f] = amount(look["q_" + f]?.values[0]); out.stored[f] = amount(value);
     c.is(`${when}: the ${name} box shows what is stored`, out.shown[f], out.stored[f]);
     if (wanted) c.is(`${when}: the ${name} box shows`, out.shown[f], wanted[f]);
@@ -196,12 +202,14 @@ async function agrees(c: Checks, v: Visit, when: string, source: string | null, 
   return out;
 }
 /** On to the end: the partner gets what stood in the boxes when Continue was pressed. */
-async function sends(c: Checks, v: Visit, when: string) {
+async function sends(c: Checks, v: Visit, when: string, wanted?: Record<string, string>) {
   const { q_sum, q_cnt } = await v.look(), saw = { sum: amount(q_sum?.values[0]), cnt: amount(q_cnt?.values[0]) };
   await v.goOn("last");
   const kept = await v.stored(), leads = await v.finish(), lead = leads.at(-1);
   c.record(`${when}: leads`, leads); c.record(`${when}: told`, v.told());
   c.that(`${when}: a lead went out`, leads.length > 0, leads.length, "at least one");
+  // "Nothing" on both sides would agree too: where a value belongs there, it is asked for by name.
+  if (wanted) { c.is(`${when}: the visitor saw at Continue`, saw, wanted); c.is(`${when}: the lead holds`, { sum: amount(lead?.sum), cnt: amount(lead?.cnt) }, wanted); }
   c.is(`${when}: stored is what the visitor saw`, { sum: amount(kept.sum?.split(" ")[0]), cnt: amount(kept.cnt?.split(" ")[0]) }, saw);
   c.is(`${when}: sent is what the visitor saw`, { sum: amount(lead?.sum), cnt: amount(lead?.cnt) }, saw);
 }
@@ -210,15 +218,15 @@ describe("T455.1-5", () => {
   // X129: a default that nobody touched is no answer of the visitor's: never told as one, kept as "default_applied".
   each("T455.1-5", "amount with a default, untouched", async (c, engine, width) => {
     const untouched = (v: Visit, when: string) => { const t = v.told(); c.is(`${when}: nothing told as the visitor's answer`, [t.answers.sum ?? [], t.answers.cnt ?? []], [[], []]); };
-    const p = await Visit.open(engine, width, SUM, { place: 1 });
-    await agrees(c, p, "untouched, first page of the funnel", "default_applied"); await sends(c, p, "untouched, first page of the funnel"); untouched(p, "untouched, first page of the funnel");
-    const v = await Visit.open(engine, width, SUM), first = await agrees(c, v, "untouched, first entry", "default_applied");
-    await v.reload(); await agrees(c, v, "untouched, reload", "default_applied", first.stored);
-    await v.goOn("last"); await v.back(); await agrees(c, v, "untouched, Back", "default_applied", first.stored);
+    const start = { sum: "1500", cnt: "3" }, p = await Visit.open(engine, width, SUM, { place: 1 });
+    await agrees(c, p, "untouched, first page of the funnel", "default_applied", start); await sends(c, p, "untouched, first page of the funnel", start); untouched(p, "untouched, first page of the funnel");
+    const v = await Visit.open(engine, width, SUM); await agrees(c, v, "untouched, first entry", "default_applied", start);
+    await v.reload(); await agrees(c, v, "untouched, reload", "default_applied", start);
+    await v.goOn("last"); await v.back(); await agrees(c, v, "untouched, Back", "default_applied", start);
     await v.quiet();
     const twice = v.told().defaults;
     c.is("untouched: the default is told once, not at every showing", twice.length, new Set(twice).size);
-    await sends(c, v, "untouched, after reload and Back"); untouched(v, "untouched, after reload and Back");
+    await sends(c, v, "untouched, after reload and Back", start); untouched(v, "untouched, after reload and Back");
   });
   each("T455.1-5", "amount with a default, changed to 2500", async (c, engine, width) => {
     const v = await Visit.open(engine, width, SUM), own = { sum: "2500", cnt: "7" };
@@ -226,7 +234,7 @@ describe("T455.1-5", () => {
     await agrees(c, v, "changed", "user_selected", own);
     c.is("changed, reload: tells no answer", v.told(await v.reload()).answers, {}); await agrees(c, v, "changed, reload", "user_selected", own);
     await v.goOn("last"); await v.back(); await agrees(c, v, "changed, Back", "user_selected", own);
-    await sends(c, v, "changed, after reload and Back");
+    await sends(c, v, "changed, after reload and Back", own);
     const { sum, cnt } = once(v.told());
     c.is("changed: told as the visitor's answer", { sum, cnt }, { sum: ["2500 user_selected"], cnt: ["7 user_selected"] });
   });
@@ -239,6 +247,6 @@ describe("T455.1-5", () => {
     await sends(c, v, "emptied, after Back and reload");
     const s = await Visit.open(engine, width, SUM);
     await s.type(s.box("sum"), "1"); await s.type(s.box("sum"), ""); await s.type(s.box("cnt"), "1"); await s.type(s.box("cnt"), "");
-    await sends(c, s, "emptied, Continue at once");
+    await sends(c, s, "emptied, Continue at once", none);
   });
 });
