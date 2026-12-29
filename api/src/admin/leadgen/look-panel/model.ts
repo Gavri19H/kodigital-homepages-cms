@@ -188,8 +188,8 @@ export function lookKindRows(role: RoleId, rows: readonly MapRow[] = MAP_ROWS): 
     && (!link.control || link.control.test(row.control))));
 }
 
-/** R-i: the old controls the editor hides while a look for each of `kinds` is stored at the funnel's scope: every row
- *  of the kind that is not a look row (a look row reads back from the look). Control id → the kind holding it. */
+/** R-i: the old controls hidden by a stored funnel look. Look rows read back from the look,
+ *  and unclassified rows stay visible. Control id → the kind holding it. */
 export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[] = MAP_ROWS): Map<string, { role: RoleId; label: string }> {
   const offered = new Map(lookPanelKinds().map(kind => [kind.role, kind]));
   const held = new Map<string, { role: RoleId; label: string }>();
@@ -199,7 +199,7 @@ export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[
       // Frame look bindings already read through the look. Unmapped fields
       // (including content and behaviour) have no value there to replace them.
       if (row.entry === "theme-header" || row.entry === "theme-frame") continue;
-      if (row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
+      if (row.kind && row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
     }
   }
   return held;

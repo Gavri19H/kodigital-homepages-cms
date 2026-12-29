@@ -57,7 +57,7 @@ export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: str
   var reasons = reply.refused.filter(function (issue) { return !issue.held; }).map(function (issue) {
     var name = names[issue.key];
     return name && issue.reason.toLowerCase().indexOf(name.toLowerCase()) < 0 ? name + ": " + issue.reason : issue.reason;
-  }).join(" ");
+  }).filter(function (reason, index, all) { return all.indexOf(reason) === index; }).join(" ");
   if (!reply.requests || !reply.requests.length) throw new Error(reasons);
   return { pending: pending, message: "Not saved: " + reasons + " Your other changes are saved." };
 }
@@ -161,7 +161,11 @@ export function lookPanelScript(): string {
     var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
     item.hidden = body.hidden = true;
     save.disabled = true;
-    [tabs, save, status].forEach(function (node) { body.appendChild(node); });
+    var footer = el('div', { 'data-look-footer': '' });
+    footer.appendChild(save);
+    footer.appendChild(status);
+    body.appendChild(tabs);
+    body.appendChild(footer);
     strip.appendChild(head);
     item.appendChild(body);
     function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }

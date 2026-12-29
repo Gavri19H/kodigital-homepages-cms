@@ -12,6 +12,7 @@ import { hereTabs } from "./here-panel";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
+import { widthConflict } from "../../../public/leadgen/look/width";
 import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookRefusals } from "../look-panel/panel";
 import type { LookPanelRole } from "../look-panel/model";
 import { LOOK_SHAPE } from "../../../public/leadgen/look/shape";
@@ -72,7 +73,7 @@ const drawnByKind = Object.fromEntries(MAP_ROWS.filter(r => r.role_by_node).map(
 
 function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
   roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
-  older: string, noFunnel: string, drawn: typeof drawnByKind, panel: ReturnType<typeof partPanel>, kinds?: unknown) {
+  conflict: typeof widthConflict, older: string, noFunnel: string, drawn: typeof drawnByKind, panel: ReturnType<typeof partPanel>, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0, editing: any;
@@ -184,6 +185,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const issues = new Map<string, string>();
       let reply: any, message = "", refusedKey = "", left: Record<string, unknown> | undefined;
       try {
+        // A previous field may already have settled into the draft during this Save.
+        if (Object.keys(h.edits).some(key => /^size[.](?:max_)?width(@|$)/.test(key))) {
+          const saved = partOf(h.qid, studio.savedContent?.() ?? {}).node;
+          message = conflict(saved?.look?.[h.role] ?? {}, node().look?.[h.role] ?? {}, h.edits);
+          if (message) throw new Error(message);
+        }
         reply = await plan(h.qid, node().type, h.funnelId, h.role, h.edits);
         if (merged && reply.refused?.length) {
           const fields = models[h.role]?.tabs.flatMap(t => t.keys);
@@ -1001,6 +1008,6 @@ export const differentHereModule = {
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
       ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
-      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${embedFn(partPanel)}(root.ownerDocument, ${jsonForScriptTag(lookCaptions)}), ${kindsSource()});
+      ${embedFn(widthConflict)}, ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${embedFn(partPanel)}(root.ownerDocument, ${jsonForScriptTag(lookCaptions)}), ${kindsSource()});
   } });`,
 } as const;

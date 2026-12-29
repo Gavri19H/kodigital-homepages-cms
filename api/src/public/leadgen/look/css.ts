@@ -1632,6 +1632,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   // shared box selectors whenever any instance is a layout, even if the leaf came first.
   const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
   const dropdowns = new Set<string>();
+  const dates = new Set<string>();
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
     const node = stack.pop();
@@ -1640,6 +1641,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     if (id !== undefined) {
       const layoutPart = L3_CONTAINER_TYPES.some(type => type === node.type);
       if (node.type === "DropdownQuestion") dropdowns.add(id);
+      if (node.type === "DateQuestion") dates.add(id);
       if (layoutPart || !parts.has(id)) parts.set(id, { node, layoutPart });
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
@@ -1651,6 +1653,11 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
+    // Clear wraps the field in a block. The ordinary margin yields to either authored side.
+    if (dates.has(id) && Object.keys((node.look as Looks).input ?? {}).some(k => /^size[.]width(@|$)/.test(k))) {
+      const box = ".l1-date-box > .lg-input";
+      css += scoped(scope, box + part.partScope) + "," + scoped(scope, part.partScope + " " + box) + "{margin-inline:auto}";
+    }
     if (dropdowns.has(id)) css += carDropdownCss(scope, part.partScope, node.look as Looks, breakpoints, part);
     if (dropdowns.has(id)) css += labelledBoxGap(scope, part.partScope, node.look as Looks, part.design);
   }

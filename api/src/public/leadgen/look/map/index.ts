@@ -186,6 +186,8 @@ export function assertBindingFields(row: MapRow): void {
     return fail("expected a writable look binding");
   }
   if (b.kind === "widget" && (b.path !== "" || !b.owns)) return fail("a widget must use owned paths");
+  // A conditional-only row reads its primary path but emits no unconditional value.
+  if (Array.isArray(b.fields) && !b.fields.length && row.with?.length && b.path) return;
   if (!Array.isArray(b.fields) || !b.fields.length) return fail("expected a non-empty array");
   const paths = new Set([b.path, ...(b.owns ?? []), ...b.valueMap.map(e => e.path)]);
   const destinations = new Set<string>();

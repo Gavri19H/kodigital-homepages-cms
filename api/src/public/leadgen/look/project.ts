@@ -20,7 +20,7 @@
 // Pure: no I/O; runs in the Worker, the editor and tests.
 import { isFunnelColour, ownColourHex } from "../designs/colour";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
+import { destination, bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import {
   LOOK_SHAPE, parseLookKey, validateLook,
@@ -247,7 +247,7 @@ export function rowFor(row: MapRow, node: unknown): MapRow {
 
 /** Each role a row can supply, once, even when several constants share a destination. */
 export function rowRoles(row: MapRow): RoleId[] {
-  return row.binding?.fields || row.companions ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
+  return row.with || row.binding?.fields || row.companions ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
 }
 
 function legacyValues(row: MapRow, stored: unknown) {
@@ -269,7 +269,9 @@ function project(row: MapRow, record: unknown, role = row.role, level: LookScope
   };
   let stored: unknown;
   const primary: { role: RoleId; key: LookKey; value: unknown }[] = [];
-  if (row.binding?.fields) {
+  if (row.with && row.binding.fields?.length === 0) {
+    stored = storedValue(row, record, read);
+  } else if (row.binding?.fields) {
     for (const source of bindingFields(row, record)) {
       const convert = (raw: unknown) => source.values(raw, key => oldToLook(raw, lookSpecOf(key), row.factor));
       if (source.path.includes(".$row.")) {
@@ -298,6 +300,26 @@ function project(row: MapRow, record: unknown, role = row.role, level: LookScope
     if (stored !== undefined) primary.push(...legacyValues(row, stored));
   }
   if (stored === undefined) return;
+  for (const condition of row.with ?? []) {
+    if (condition.for_options && !condition.for_options.includes(optionKey(stored))) continue;
+    const paths = typeof condition.path === "string" ? [condition.path] : condition.path;
+    const second = paths.map(path => readPath(record, path)).find(v => v !== undefined);
+    const option = optionKey(second);
+    const values = second === undefined ? condition.absent
+      : condition.values && Object.hasOwn(condition.values, option) ? condition.values[option] : condition.any;
+    if (!values) continue;
+    const replace = (v: unknown, key: LookKey) => v === "same" ? oldToLook(stored, lookSpecOf(key), row.factor)
+      : v === "$with" ? second : v;
+    for (const t of primary) t.value = replace(t.value, t.key);
+    for (const [name, raw] of Object.entries(values)) {
+      const target = destination(row, name);
+      const previous = primary.find(t => t.role === target.role && t.key === target.key);
+      const value = replace(raw, target.key);
+      if (!previous) primary.push({ ...target, value });
+      else if (!condition.sum) previous.value = value;
+      else if (typeof previous.value === "number" && typeof value === "number") previous.value += value;
+    }
+  }
   // Take-out is a write shortcut. Only a mapping that supplies the actual join can be its source.
   if (membership && !primary.some(t => t.role === "slot" && t.key === "place.row" && t.value === join)) return;
   const out = primary.filter(t => t.role === role).map(t => [t.key, t.value] as const);

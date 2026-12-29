@@ -54,7 +54,7 @@ export const bindings: Record<ControlId, Binding> = {
   }),
   // content-schema.ts:2021
   "part-card/style/corners": existing("CardPanel", "props.radius", {
-    absentOption: "Funnel default", valueMap: choices(cardSizes),
+    absentOption: "Funnel default", valueMap: choices({ None: "none", ...cardSizes }),
   }),
   "part-card/style/round-corners": existing("CardPanel", "props.round_corners", {
     absentOption: "All", valueMap: choices({ "Top only": "top" }),

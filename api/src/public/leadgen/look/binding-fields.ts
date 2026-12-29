@@ -54,13 +54,16 @@ export function placementRun(list: Member[], index: number, editor = false) {
   return { first, last, members, join: keep ? "with_next_keep" : "with_next" };
 }
 
+export function destination(row: MapRow, name: string) {
+  const colon = name.indexOf(":");
+  return { role: colon < 0 ? row.role : name.slice(0, colon), key: rowLookKey(row, name.slice(colon + 1)) };
+}
+
 /** X64 constants are qualified and validated on their own role. */
 export function companionTargets(row: MapRow, level: LookScope = "part"): { role: RoleId; key: LookKey; value: LookValue }[] {
   const targets = [];
   for (const [name, value] of Object.entries(row.companions ?? {})) {
-    const colon = name.indexOf(":");
-    const role = colon < 0 ? row.role : name.slice(0, colon);
-    const key = rowLookKey(row, name.slice(colon + 1));
+    const { role, key } = destination(row, name);
     if (!validateLook({ [role]: { [key]: value } }, level).length) targets.push({ role, key, value });
   }
   return targets;
@@ -113,5 +116,7 @@ export function rowDestinations(row: MapRow): { role: RoleId; key: LookKey }[] {
   const primary = row.binding?.fields ? bindingFields(row).flatMap(s => s.fields)
     : [...row.look, ...Object.values(row.options).flatMap(o => Object.keys(o))]
       .map(key => ({ role: row.role, key: rowLookKey(row, key) }));
-  return [...primary, ...companionTargets(row)];
+  const conditional = row.with?.flatMap(w => [w.absent, w.any, ...Object.values(w.values ?? {})]
+    .flatMap(values => Object.keys(values ?? {}).map(name => destination(row, name))));
+  return [...primary, ...companionTargets(row), ...(conditional ?? [])];
 }

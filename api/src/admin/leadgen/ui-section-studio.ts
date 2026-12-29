@@ -6491,6 +6491,9 @@ ${ENGINE_WAY_SCRIPT}
       var edit = pendingSectionEdit();
       return edit && edit.paths.indexOf(key) !== -1 ? edit.record[key] : withStripText({})[key];
     },
+    savedContent: function () {
+      return savedSectionBody && savedSectionBody.content_json ? JSON.parse(savedSectionBody.content_json) : {};
+    },
     draftSection: function () {
       var draft = {
         content: state.content, answer_maps: state.answer_maps, selected_offers: state.selected_offers,
