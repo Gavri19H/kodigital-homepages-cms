@@ -4996,6 +4996,15 @@ ${ENGINE_WAY_SCRIPT}
   var seenInputs = {};
   var sectionKeys = ['answer_maps', 'selected_offers', 'continue_mode', 'address_validation_enabled',
     'design_overrides', 'dyn', 'display_mode', 'continue_timing'].concat(Object.keys(sectionInputs));
+  // A name made in another window isn't in this list yet.
+  function fillSectionInput(input, key, value) {
+    input.value = value == null ? '' : value;
+    if (input.tagName === 'SELECT' && value && input.value !== value) {
+      appendOption(input, value, value);
+      input.value = value;
+    }
+    seenInputs[key] = input.value;
+  }
   function withSectionInputs(record) {
     Object.keys(sectionInputs).forEach(function (key) {
       if (sectionInputs[key]) { record[key] = sectionInputs[key].value; }
@@ -5652,12 +5661,7 @@ ${ENGINE_WAY_SCRIPT}
       var value = sectionValue(current, record[key], keys, 1);
       if (value === current) { return; }
       if (input) {
-        input.value = value == null ? '' : value;
-        if (input.tagName === 'SELECT' && value && input.value !== value) {
-          appendOption(input, value, value);
-          input.value = value;
-        }
-        seenInputs[key] = input.value;
+        fillSectionInput(input, key, value);
       }
       if (value === undefined) { delete target[key]; }
       else { target[key] = value; }
@@ -6168,7 +6172,7 @@ ${ENGINE_WAY_SCRIPT}
         return;
       }
       var input = sectionInput(key);
-      if (input) { input.value = value == null ? '' : value; seenInputs[key] = input.value; }
+      if (input) { fillSectionInput(input, key, value); }
       else state[key] = cloneJson(value);
     });
     Object.assign(savedSectionBody, form, columns);

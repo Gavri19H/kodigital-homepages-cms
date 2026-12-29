@@ -296,10 +296,10 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("C4 
 
   it("keeps an unbound catalogue row byte-identical beside live covered rows", () => {
     const ui = page([button], std(button));
-    // Exact pending field emitted at ee5d6c05, including the empty input and disabled attribute order.
+    // Keep the exact pending markup and attribute order with the T115 display label.
     const expected = '<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="' + smallLine
-      + '" data-insp-type="text" data-insp-pending aria-disabled="true"><span class="form-label">Small line under the label</span>'
-      + '<input class="form-input" type="text" data-insp-input aria-label="Small line under the label" disabled value="">'
+      + '" data-insp-type="text" data-insp-pending aria-disabled="true"><span class="form-label">Under label</span>'
+      + '<input class="form-input" type="text" data-insp-input aria-label="Under label" disabled value="">'
       + '<span class="form-help" data-insp-pending-note>Not available yet</span></div>';
     expect(ui.html).toContain(expected);
     const node = part(21, 6);

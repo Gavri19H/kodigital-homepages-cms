@@ -10,7 +10,8 @@ import * as engine from "../src/admin/leadgen/inspector/engine";
 import "../src/admin/leadgen/inspector/widgets/offer-map";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
-import { call, createDb, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import admin from "../src/admin/router";
+import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
 const publicId = "lgs_01KY29Y5MBGH9SEMM4A93A42H5"; // W0 Business Loans, section 19, Credit Score
@@ -58,11 +59,12 @@ async function openStudio(db: SqliteDb, { classic = false, newDraft = false } = 
   const button = legacy.querySelector(buttonSelector)!;
   const patches: { body: Partial<Body>; status: number; response: unknown }[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    const method = init?.method ?? "GET";
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    const result = await call(db, method, url, body);
-    if (method === "PATCH") patches.push({ body, status: result.status, response: result.json });
-    return Response.json(result.json, { status: result.status });
+    // Keep Studio's If-Match and the server's ETag for save confirmation.
+    const result = await admin.request(url, init, env(db));
+    if (init?.method === "PATCH") {
+      patches.push({ body: JSON.parse(String(init.body)), status: result.status, response: await result.clone().json() });
+    }
+    return result;
   });
   // Run the served handlers and bootstrap. Select and load offers without starting the preview frame.
   const served = document.querySelectorAll("script").at(-1)!.textContent;
@@ -98,10 +100,11 @@ async function openStudio(db: SqliteDb, { classic = false, newDraft = false } = 
   }
   async function save() {
     document.getElementById("lg-section-save")!.click();
-    // INT-M18b ruling: this section is live, so the L1-29 guard asks first; answer "Change it everywhere".
-    const saveAll = document.querySelector("[data-insp-save-all]")!;
-    await vi.waitFor(() => expect(patches.length === 1 || !saveAll.hidden).toBe(true), { interval: 1 });
-    if (!patches.length) saveAll.click();
+    // The live-section guard now creates the confirmation button when the dialog opens.
+    const saveAll = () => document.querySelector("dialog[open] [data-insp-save-all]");
+    await vi.waitFor(() => expect(saveAll()?.hidden).toBe(false), { interval: 1 });
+    expect(patches).toEqual([]);
+    saveAll()!.click();
     await vi.waitFor(() => expect(patches).toHaveLength(1), { interval: 1 });
     const sent = patches[0]!;
     expect(sent.status, JSON.stringify(sent.response)).toBe(200);

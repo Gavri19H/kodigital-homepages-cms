@@ -113,7 +113,7 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
   async function detail(id: number) {
     const response = await call(db, "GET", sectionsRoute + "/" + id);
     expect(response.status).toBe(200);
-    return response.json as { answer_maps: LeadgenSectionAnswerMapApi[]; headline_text: string };
+    return response.json as { public_id: string; answer_maps: LeadgenSectionAnswerMapApi[]; headline_text: string };
   }
   function patch(id: number, body: unknown) {
     return call(db, "PATCH", sectionsRoute + "/" + id, body);
@@ -217,7 +217,8 @@ describe.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(
   });
 
   it("refuses a paused mapping and selection copied onto a new section", async () => {
-    const body = await detail(3);
+    // A POST with the source public_id replays its creation. Ask for a fresh section.
+    const { public_id: _source, ...body } = await detail(3);
     const writes = changes();
     const response = await call(db, "POST", sectionsRoute, { ...body, selected_offers: [pausedOffer] });
     expect(response.status).toBe(400);

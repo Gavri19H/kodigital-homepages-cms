@@ -90,6 +90,7 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
     between(script, "  function cleanupEmpty(", "  function showRenameWarning("),
     between(script, "  function walkTree(", "  function internalFieldsOf("),
     between(script, "  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
+    between(script, "  function nodeRowId(", "  function countRowMembersInList("),
     between(script, "  function collectSection()", "  // §8.2 save-time warning"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "var part = state.content.components.find(function (node) { return node.type === 'ButtonAnswerGroup'; });",
