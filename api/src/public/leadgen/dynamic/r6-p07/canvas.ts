@@ -236,25 +236,39 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       // Measured once a round, without any corner's rules: the room below widens a part above, and must not count again.
       write(css);
       var wides = corners.map(function (one) { return one.above.getBoundingClientRect().width; });
+      // The first frame pads the text. Later frames pad the preceding
+      // frame, shifting its contents but leaving the outer corner fixed.
+      var framed = new Set<CanvasElement>();
+      var offsets = new Map<CanvasElement, number>();
       corners.forEach(function (one, index) {
-        var before = css, room = "", wide = wides[index]!;
+        var before = css, room = "", wide = Math.min(wides[index]!, one.most);
         var put = function (top: number, left: number) {
           css = before + room + selector(one.slot) + "{position:absolute!important;inset:auto!important;top:" + top + "px!important;left:" + left +
-            "px!important;" + (one.box ? "" : "width:" + (one.full ? Math.min(wide, one.most) + "px" : "fit-content") + "!important;") + "max-width:" + wide +
+            "px!important;" + (one.box ? "" : "width:" + (one.full ? wide + "px" : "fit-content") + "!important;") + "max-width:" + wide +
             "px!important;grid-area:auto!important;margin:0!important;z-index:1}";
           write(css);
         };
         put(0, 0);
         if (one.pad) {
-          room = selector(one.above) + "{" + one.pad + ":calc(" + one.base + " + " + one.slot.getBoundingClientRect().width + "px)!important" +
-            // With no room left the page still breaks a text between words only; the canvas's own sheet would break it anywhere.
-            (one.full ? ";overflow-wrap:normal!important" : "") + "}";
+          var width = one.slot.getBoundingClientRect().width;
+          if (!framed.has(one.above)) {
+            framed.add(one.above);
+            room = selector(one.above) + "{" + one.pad + ":calc(" + one.base + " + " + width + "px)!important" +
+              (one.full ? ";overflow-wrap:normal!important" : "") + "}";
+          } else if (one.side === "left") {
+            offsets.set(one.above, (offsets.get(one.above) || 0) + width);
+          }
           put(0, 0);
         }
         var mine = one.slot.getBoundingClientRect(), over = one.above.getBoundingClientRect();
         put(one.edge === "top" ? over.top - mine.top : over.bottom - mine.bottom,
           one.side === "left" ? over.left - mine.left : over.right - mine.right);
       });
+      // Shift only after measuring every corner against the same frame.
+      offsets.forEach(function (left, above) {
+        css += selector(above) + "{translate:" + left + "px 0!important}";
+      });
+      write(css);
     };
     lay();
     // Phone / Desktop, a picture that arrives, a text that wraps: everything that moves the corner changes one of these.

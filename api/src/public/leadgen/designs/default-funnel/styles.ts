@@ -60,6 +60,12 @@ const LINE_HEIGHT_FACTORS = { tight: 0.9, normal: 1, airy: 1.2 } as const;
 // above the question card is the defect this closes.
 const DISCLOSURE_REGION_LAYER = "41";
 
+export function pinFooterWidth(space: string): string {
+  return `min(var(--lg-pin-max,100%),calc(${space} - 2 * var(--lg-pin-inset,0px)))`;
+}
+
+export const COLUMN_TRACKS = { "50/50": "1fr 1fr", "60/40": "3fr 2fr", "40/60": "2fr 3fr", "70/30": "7fr 3fr" };
+
 function decls(pairs: Record<string, string>): string {
   return Object.entries(pairs)
     .map(([k, v]) => `${k}:${v}`)
@@ -837,7 +843,11 @@ const pinnedButtonCss = `
   left:0!important;right:0!important;margin-inline:auto!important;width:var(--lg-pin-width)!important;max-width:none!important;
   bottom:calc(var(--lg-stick-offset,0px) + var(--lg-pin-bottom,var(--lg-space-sm,.5rem)) + env(safe-area-inset-bottom,0px))!important}
 :is(#lg-funnel-root,.lg-preview) ${bottomButton}[data-lg-pin-sizing][data-l4-width="fit"]{width:fit-content!important;max-width:var(--lg-pin-width)!important}
-:is([data-lg-section],.lg-preview:not(#lg-funnel-root)):has(${bottomButton}[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-l4-wait-hidden],[data-l4-answer-hidden],[data-lg-motion="pending"]))::before{
+[data-lg-pin-footer]{position:sticky;z-index:20;bottom:calc(var(--lg-pin-bottom,var(--lg-space-sm,.5rem)) + env(safe-area-inset-bottom,0px));margin-inline:auto;width:${pinFooterWidth("100%")}}
+:is(#lg-funnel-root,.lg-preview) [data-lg-pin-footer] > .lg-continue[data-lg-pin="bottom"]{position:relative!important;inset:auto!important;display:block;margin:0!important;width:100%!important;max-width:100%!important;box-sizing:border-box}
+[data-lg-pin-footer]:has(${bottomButton}[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-lg-motion="pending"]))::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;inset:auto 0 calc(-1 * var(--lg-pin-bottom,var(--lg-space-sm,.5rem)));height:calc(100% + var(--lg-pin-bottom,var(--lg-space-sm,.5rem)) + 32px);background:linear-gradient(transparent,#fff 32px)}
+:is([data-lg-section],.lg-preview:not(#lg-funnel-root)):not(:has([data-lg-pin-footer])):has(${bottomButton}[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-l4-wait-hidden],[data-l4-answer-hidden],[data-lg-motion="pending"]))::before{
   content:"";position:fixed;z-index:19;pointer-events:none;inset:auto 0 0;height:calc(var(--lg-fade-height,80px) + 32px);background:linear-gradient(transparent,#fff 32px)}
 `;
 
@@ -2914,10 +2924,8 @@ export function funnelChromeCss(
       gap: columns.gap,
       "margin-bottom": columns.marginBottom,
     }),
-    rule(`${scope} .lg-columns[data-ratio="50/50"]`, { "grid-template-columns": "1fr 1fr" }),
-    rule(`${scope} .lg-columns[data-ratio="60/40"]`, { "grid-template-columns": "3fr 2fr" }),
-    rule(`${scope} .lg-columns[data-ratio="40/60"]`, { "grid-template-columns": "2fr 3fr" }),
-    rule(`${scope} .lg-columns[data-ratio="70/30"]`, { "grid-template-columns": "7fr 3fr" }),
+    ...Object.entries(COLUMN_TRACKS).map(([ratio, tracks]) =>
+      rule(`${scope} .lg-columns[data-ratio="${ratio}"]`, { "grid-template-columns": tracks })),
   );
   mobile.push(
     rule(`${scope} .lg-columns[data-mobile="stack"]`, { "grid-template-columns": "1fr" }),

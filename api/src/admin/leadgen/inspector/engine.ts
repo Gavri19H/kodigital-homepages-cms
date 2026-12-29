@@ -919,6 +919,19 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   ${ownColoursScript}
   function populateScalar(id, field, binding, record, path, session) {
     restorePlainField(field);
+    if (path === 'dyn.toast.style' || path === 'dyn.toast.corner') {
+      var previous = field.querySelector('[data-toast-source]');
+      if (previous) previous.remove();
+      var local = activeRecord && readPath(activeRecord, path === 'dyn.toast.style' ? 'props.dyn.answer_toast.look' : 'props.dyn.answer_toast.corners');
+      var option = (binding.valueMap || []).find(function (item) { return item.stored === local; });
+      if (local && option) {
+        var source = document.createElement('small');
+        source.className = 'form-help';
+        source.setAttribute('data-toast-source', '');
+        source.textContent = 'This question uses ' + option.option + '.';
+        field.appendChild(source);
+      }
+    }
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';

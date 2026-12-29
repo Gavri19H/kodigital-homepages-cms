@@ -33,6 +33,11 @@ export const bindings: Record<ControlId, Binding> = {
     ...existing("Stack", "props.gap", { absentOption: "Medium", valueMap: gapChoices }),
     clears: ["props.gap_px"],
   },
+  "part-group/style/first-column": {
+    kind: "scalar", owner: "part", forTypes: ["Stack"], path: "props.first_column_px", key: "existing:props.first_column_px",
+    absentOption: "", number: { min: 1, max: 1200, step: 1 },
+    showIf: { control: "part-group/style/direction", equals: ["Side by side"] },
+  },
   "part-group/style/exact-gap": {
     kind: "scalar", owner: "part", forTypes: ["Stack"], path: "props.gap_px", key: "KR7-Y2-02",
     absentOption: "", number: { min: 0, max: 160, step: 1 },

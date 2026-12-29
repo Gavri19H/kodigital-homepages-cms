@@ -168,7 +168,7 @@ export const TABLE: {
       "text.align": "progress_row", "text.font": "progress_row", "space.above": "progress_row",
       "text.colour": "progress_label", "state.picked.text": "progress_label", "text.size": "progress_label", "text.case": "progress_label", "text.letter-spacing": "progress_label", "text.line-height": "progress_label", // X46
     }, "header row": "header_row", "header text": "header_row",
-    "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar", toast: "popup",
+    "page/column": { "page.bg": "page", "column.box": "column", "column.padding-x": "column" }, "pinned rows": "pinned_bar", toast: "popup", timer: "big_number",
   },
   props: {
     // Text size keeps half pixels (shape step 0.5): 14.5px must not round to 15.

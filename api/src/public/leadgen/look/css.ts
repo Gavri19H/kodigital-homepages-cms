@@ -27,6 +27,7 @@
 // that role's rules at the same level; the sheet extras of custom_styling (CR-S9-2) right after all of lookCss's own
 // rules, theme scope only. Nothing registered → the same bytes as without them.
 import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour";
+import { COLUMN_TRACKS } from "../designs/default-funnel/styles";
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
@@ -278,8 +279,8 @@ export const LOOK_CSS_TABLE: {
         const out: Decl[] = [];
         // A card and its text must grow together when the words wrap. A group
         // height alone is also a minimum. Keep both floors across responsive overrides.
-        const grow = c.role === "group_box" || (minimum &&
-          (c.role === "info_card" || c.role === "info_card_text" || c.role === "chart_label"));
+        const grow = c.role === "group_box" || c.role === "info_card" || (minimum &&
+          (c.role === "info_card_text" || c.role === "chart_label"));
         if (typeof height === "string" && grow) {
           const floor = !minimum || height === minimum ? height : height === "auto" ? minimum : `max(${height},${minimum})`;
           out.push(["height", "auto"], ["min-height", floor]);
@@ -314,6 +315,23 @@ export const LOOK_CSS_TABLE: {
         // FORM has already constrained custom widths to resolveFieldSize's 4px grid and bounds.
         const cap = isObj(width) ? px(width.custom_px as number) : PART_WIDTH[width as keyof typeof PART_WIDTH];
         return [["max-width", cap], ["margin-inline", "auto"]];
+      },
+    },
+    {
+      keys: ["size.max_height"],
+      write: c => {
+        const height = px(c.get("size.max_height"));
+        const cap: Decl[] = [["max-height", height]];
+        if (c.role === "answer_list") {
+          // A percentage of an auto-height question has no definite reference.
+          // Use the answers' natural height, with a viewport fallback for older browsers.
+          if (height.endsWith("%")) {
+            cap.push(["max-height", height.slice(0, -1) + "vh"],
+              ["max-height", `calc-size(max-content, size * ${parseFloat(height) / 100})`]);
+          }
+          cap.push(["overflow-y", "auto"]);
+        }
+        return cap;
       },
     },
     one("place.above", "margin-top", px),
@@ -483,7 +501,7 @@ const afterTargets = (els: readonly El[], before: string, role: string): El[] =>
  *  once per element of its container role (none when the container has none; a pseudo-element holds nothing). */
 function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, partScope: string | undefined, layoutPart = false): El[] {
   const els = (def.elements ?? []).flatMap(({ part, selector: sel, pseudo: suffix, within, tick, list, ...flags }): El[] => {
-    if (partScope && THEME_ONLY_PARTS.has(part)) return [];
+    if (partScope && THEME_ONLY_PARTS.has(part) && def.id !== "popup" && def.id !== "progress_row") return [];
     const pseudo = suffix === "::before" || suffix === "::after" ? suffix : "";
     if (within === undefined) {
       let layoutBox: El["layoutBox"];
@@ -742,6 +760,14 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const allows = (k: string, stored = base) => !(stored === base && frameDrawn(role, k, values)) &&
         !(k === "text.align" && stored.has("place.content_align") && frameDrawn(role, "place.content_align")) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
       const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
+      if (layers.length && role === "pinned_bar") {
+        // The fade moves from the section to the sticky footer. The look tag stays on the button or its wrapper.
+        const pin = { sel: ':is([data-lg-pin="bottom"],[data-lg-pin][data-lg-stick-fixed="bottom"])[data-lg-pin-fade]', pseudo: "" };
+        const buttons = forms("", pin, opts.partScope).join(",");
+        const host = opts.partScope ? ":is([data-lg-pin-footer],[data-lg-section],.lg-preview:not(#lg-funnel-root))" : "[data-lg-pin-footer]";
+        layers.push(...forms(scope, { sel: `${host}:has(${buttons})`, pseudo: "::before", only }, undefined));
+        if (opts.partScope) layers.push(scoped(scope, `[data-lg-pin-footer]${opts.partScope}:has(> ${pin.sel})::before`));
+      }
       // Keep the registered colour-only drawing where it already paints this host. A tint,
       // custom geometry or responsive change needs the whole image composed below instead.
       if (layers.length && roleExtras.length && typeof base.get("box.overlay.colour") === "string" &&
@@ -796,9 +822,10 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       pass(mobile, base);
       pass(desktop, twins);
       if (phones.size || (base.size && breakpoints?.mobileMax)) pass(phone, phones);
-      // A declared layer owns the image. The legacy colour-only extra would otherwise force its 32px stop.
+      // The fade extra also paints an image for height or stop alone, defaulting to white.
+      // Keep all three inputs together on the declared layer.
       if (roleExtras.length) mobile.push(roleExtraCss(roleExtras, scope, def, els, opts.partScope, values, bad,
-        k => allows(k) && !(overlays.length && k === "box.overlay.colour")));
+        k => allows(k) && !overlays.some(el => el.only?.includes(k))));
     }
   }
   const sheetExtras = extras ? sheetExtraCss(looks, scope, where) : "";
@@ -1031,6 +1058,34 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = [...decls, ["flex", "none"]];
     }
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
+    if (def.id === "answer_list" && c.has("place.layout") && c.get("place.layout") === "row") {
+      decls = [...decls, ["flex-wrap", "nowrap"], ["grid-template-columns", "none"]];
+      out.push(rule(forms(scope, el, partScope).map(sel => sel + " > *"), [["flex", "1 1 0"], ["min-width", "0"]]));
+    }
+    if (def.id === "slot" && el.sel === ".lg-el" && (c.has("size.width") || c.has("place.bleed"))) {
+      const row = forms(scope, el, partScope).map(sel => sel + ":is(.lg-el-row > .lg-el)");
+      if (c.get("place.bleed") === true) {
+        out.push(rule(row, [["margin-inline", "0"], ["width", "auto"], ["max-width", "100%"], ["min-width", "0"],
+          ["flex", c.get("size.basis") === undefined ? "1 1 0" : "0 1 var(--lg-el-basis)"]]));
+      } else if (c.get("size.basis") === undefined && c.has("size.width")) {
+        out.push(rule(row, [["flex", "0 1 auto"], ["min-width", "0"]]));
+      }
+    }
+    if (el.sel === ".lg-columns" && c.has("place.layout") && c.get("place.layout") !== "stack") {
+      for (const [ratio, tracks] of Object.entries(COLUMN_TRACKS)) {
+        out.push(rule(forms(scope, el, partScope, s => `${s}[data-ratio="${ratio}"]`), [["--lg-columns-ratio", tracks]]));
+      }
+      decls = [...decls.filter(([p]) => p !== "display" && p !== "flex-direction"),
+        ["display", "grid"], ["grid-template-columns", "var(--lg-columns-ratio,1fr 1fr)"]];
+    }
+    if (el.sel.startsWith(".lg-stack") && c.phone && c.has("place.columns")) {
+      const stack = c.get("place.columns") === 1;
+      const groups = forms(scope, { ...el, sel: el.sel + '[data-direction="horizontal"]' }, partScope);
+      out.push(rule(groups, [["flex-flow", stack ? "column nowrap" : "row nowrap"]]));
+      // The phone look takes precedence over the older data-mobile setting for both flow and width.
+      out.push(rule(groups.map(s => s + '[style*="--lg-first-column"] > :first-child'),
+        [["width", stack ? "100%" : "var(--lg-first-column)"]]));
+    }
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
@@ -1176,6 +1231,36 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls.push(...decls.filter(([p]) => p === "background-color").map(([, v]) => ["accent-color", v] as const));
     }
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
+    if (name === "stuck" && def.id === "pinned_bar" &&
+        (c.has("state.stuck.left") || c.has("state.stuck.right") || c.has("state.stuck.max_width"))) {
+      // Fixed bars own their insets. A sticky footer paints the fade across the whole row.
+      const size = ([key]: Decl) => ["left", "right", "width", "max-width", "margin-inline"].includes(key);
+      out.push(rule(selectors.map(s => s + ":where(:not([data-lg-pin-footer] > *))"), decls.filter(size)));
+      const other = decls.filter(d => !size(d));
+      decls.length = 0;
+      decls.push(...other);
+      const pin = { sel: '.lg-continue[data-lg-pin="bottom"]', pseudo: "" };
+      const footers = forms(scope, pin, partScope, s => `[data-lg-pin-footer]:has(> ${s}[data-lg-stick-now])`);
+      out.push(rule(footers, [["width", "100%"]]));
+      const buttons = footers.map(s => s + " > " + pin.sel);
+      const canvas = forms(scope, pin, partScope, s => s + ":is(#lg-studio-canvas-render *)");
+      const dims: Decl[] = [];
+      for (const edge of ["left", "right", "max_width"] as const) {
+        const key = `state.stuck.${edge}` as const;
+        if (c.has(key)) dims.push([`--lg-stuck-${edge}`, `${c.get(key)}px`]);
+      }
+      // An unspecified edge keeps its centred resting position, including the pin's cap.
+      out.push(rule([...buttons, ...canvas], [
+        ...dims,
+        ["--lg-rest-edge", "max(var(--lg-pin-inset,0px),(var(--lg-pin-space,100%) - var(--lg-pin-max,100%))/2)"],
+        ["--lg-room", "max(0px,var(--lg-pin-space,100%) - var(--lg-stuck-left,var(--lg-rest-edge)) - var(--lg-stuck-right,var(--lg-rest-edge)))"],
+        ["--lg-span", "min(var(--lg-room),var(--lg-stuck-max_width,100%))"],
+        ["width", "var(--lg-span)"], ["max-width", "100%"],
+        ["margin-left", "calc(var(--lg-stuck-left,var(--lg-rest-edge)) + (var(--lg-room) - var(--lg-span))/2)"],
+        ["margin-right", "auto"],
+      ]));
+      out.push(rule(canvas, [["left", "var(--lg-pin-start,0px)"], ["right", "auto"]]));
+    }
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
     const effect = `state.${name}.effect`;
     if (selectors.length && c.has(effect)) {
@@ -1640,10 +1725,19 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
   const dropdowns = new Set<string>();
   const dates = new Set<string>();
+  let firstColumn = false, stackedColumn = false;
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
     const node = stack.pop();
     if (!isObj(node)) continue;
+    // First column is a Stack property, so the group may have no look id.
+    if (node.type === "Stack" && isObj(node.props) && node.props.direction === "horizontal") {
+      const first = node.props.first_column_px;
+      if (typeof first === "number" && Number.isInteger(first) && first > 0 && first <= 1200) {
+        firstColumn = true;
+        if (node.props.mobile !== "keep") stackedColumn = true;
+      }
+    }
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined) {
       const layoutPart = L3_CONTAINER_TYPES.some(type => type === node.type);
@@ -1654,6 +1748,15 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
   let css = "";
+  if (firstColumn) {
+    const group = scoped(scope, '.lg-stack[style*="--lg-first-column"]');
+    css += `${group}{flex-wrap:nowrap}` +
+      `${group} > :first-child{width:var(--lg-first-column);max-width:100%;flex-shrink:0}` +
+      `${group} > :not(:first-child){min-width:0}`;
+    if (stackedColumn && breakpoints.mobileMax && DESKTOP_MIN.test(breakpoints.mobileMax)) {
+      css += `@media (max-width: ${breakpoints.mobileMax}){${group}:not([data-mobile="keep"]) > :first-child{width:100%}}`;
+    }
+  }
   for (const [id, { node, layoutPart }] of parts) {
     const part = { partScope: partScopeOf(id), roles: opts.roles, place: opts.place, reduce: opts.reduce,
       design: opts.design ?? getFunnelDesign(), layoutPart, badgeText: hasBadgeText(node) };

@@ -5772,6 +5772,10 @@ export function renderStack(
     gap: gap !== undefined && Number.isInteger(gap) && gap >= 0 && gap <= 160
       ? gap + "px" : stackGapValue(design, propStr(node, "gap")),
   };
+  const first = propNum(node, "first_column_px");
+  if (direction === "horizontal" && first && Number.isInteger(first) && first > 0 && first <= 1200) {
+    stackStyle["--lg-first-column"] = first + "px";
+  }
   const keepRow = direction === "horizontal" && node.props?.mobile === "keep";
   if (keepRow) stackStyle["flex-flow"] = "row nowrap";
   const children = containerChildren(node);

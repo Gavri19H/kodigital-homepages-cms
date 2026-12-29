@@ -51,11 +51,11 @@ export type ValueSpec = string | Record<string, unknown>;
 
 export type LookShape = {
   values: Record<string, ValueSpec>;
-  states: { names: string[]; values: Record<string, ValueSpec> };
-  motion: { phases: string[]; values: Record<string, ValueSpec> };
-  roles: { id: string }[];
+  states: { names: readonly string[]; values: Record<string, ValueSpec> };
+  motion: { phases: readonly string[]; values: Record<string, ValueSpec> };
+  roles: readonly { id: string }[];
   desktop: { suffix: string };
-  colour_roles?: string[];
+  colour_roles?: readonly string[];
   curve?: ValueSpec;
 };
 

@@ -289,6 +289,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     // Keep one preset together with its exact editor when several mapped
     // controls for this role write only that same key.
     for (const tab of data.model.tabs) {
+      // A phone-only preset has no exact row to take over its source.
+      // Keep the part's own conditional chips, which also write the phone map.
+      tab.presets = tab.presets.filter((p: any) => {
+        const source = controls.find((m: any) => m.id === p.control);
+        return !source?.keys.length || !source.keys.every((k: string) => k.endsWith("@phone")) ||
+          !panel.querySelector('[data-insp-control="' + p.control + '"] [data-insp-option]');
+      });
       const corners = tab.presets.filter((p: any) => p.options.some((o: any) => Object.hasOwn(o.values, "box.corners.all"))
         && p.options.every((o: any) => Object.keys(o.values).every(k => k === "box.corners.all")));
       const primary = corners.find((p: any) => p.control === panel.dataset.inspEntry + "/style/corners") || corners[0];
@@ -324,6 +331,11 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const tab of data.model.tabs) for (const preset of tab.presets) {
       const key = preset.field;
       const exact = tab.keys.find((k: any) => k.key === key);
+      // The unit list already offers every named gap as well as exact px.
+      // Keep the list and its number field together, without a second pick.
+      if (key === "place.gap" && exact?.control.kind === "switch" &&
+          preset.options.every((o: any) => Object.keys(o.values).length === 1 &&
+            exact.control.alts.some((a: any) => a.options?.includes(o.values[key])))) preset.useUnits = true;
       if (exact?.control.kind !== "select" || !preset.options.every((o: any) => Object.keys(o.values).length <= 1)) continue;
       for (const value of exact.control.options) {
         if (preset.options.some((o: any) => o.values[key] === value)) continue;
@@ -383,6 +395,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     }
     const names = new Map<any, string>();
     for (const tab of data.model.tabs) for (const preset of tab.presets) {
+      if (preset.useUnits) {
+        const bar = presets.get(preset.control)?.querySelector('[data-look-control="chips"]');
+        if (bar) bar.style.setProperty("display", "none", "important");
+      }
       if (preset.singleChoice) presets.get(preset.control)?.setAttribute("data-single-choice", "");
     }
     // Do not bring a second copy of a mapped field back into the same

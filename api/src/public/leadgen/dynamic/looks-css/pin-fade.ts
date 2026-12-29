@@ -14,18 +14,21 @@ export const pinFadeExtra: LookRoleExtra = {
   role: "pinned_bar",
   css(values, selectors) {
     const value = values["box.overlay.colour"];
-    if (typeof value !== "string" || !value) return "";
-    const colour = isFunnelColour(value) ? funnelColourCss(value) : value;
-    const targets: string[] = [];
+    const height = values["box.overlay.height"], stop = values["box.overlay.stop"];
+    if (!value && height === undefined && stop === undefined) return "";
+    const colour = typeof value !== "string" ? "#fff" : isFunnelColour(value) ? funnelColourCss(value) : value;
+    const targets: string[] = [], footers: string[] = [];
     for (const selector of selectors) {
       const match = buttonEnd.exec(selector);
       if (!match) continue;
       const scope = selector.slice(0, match.index);
       const [, ancestor, button, self] = match;
       const pin = button === ".lg-continue[data-lg-stick]" ? ".lg-continue" : "";
+      footers.push(`${scope} [data-lg-pin-footer]:has(${ancestor}${pin}${bottomButton}${self ?? ""})::before`);
       const host = `:is(${scope} [data-lg-section],${scope}.lg-preview:not(#lg-funnel-root))`;
       targets.push(`${host}:has(${ancestor}${pin}${bottomButton}${self ?? ""}${visibleFade})::before`);
     }
-    return targets.length ? `${targets.join(",")}{background-image:linear-gradient(transparent,${colour} 32px)!important}` : "";
+    const size = typeof height === "number" ? `height:${height}px!important;` : "";
+    return targets.length ? `${[...footers, ...targets].join(",")}{${size}background-image:linear-gradient(transparent,${colour} ${stop ?? 32}px)!important}` : "";
   },
 };

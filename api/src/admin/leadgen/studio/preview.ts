@@ -1,3 +1,5 @@
+import { pinFooterWidth } from "../../../public/leadgen/designs/default-funnel/styles";
+import { phoneProgress } from "../../../public/leadgen/dynamic/l6/client/progress-slot";
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
@@ -183,7 +185,9 @@ export const module = {
 
     // The scriptless canvas never gets L5's entrance completion or the measurements
     // from L3 stick.layout. Match the visitor's section box, before iframe scaling.
+    var phoneProgress = ${embedFn(phoneProgress)};
     function layoutPins(doc) {
+      phoneProgress(doc);
       Array.prototype.forEach.call(doc.querySelectorAll('[data-lg-pin="bottom"]'), function (pin) {
         if (pin.getAttribute('data-lg-motion') === 'pending') pin.removeAttribute('data-lg-motion');
         var section = pin.closest('[data-lg-section]') || pin.closest('.lg-preview');
@@ -192,6 +196,24 @@ export const module = {
         if (!rect.width) return;
         section.style.setProperty('--lg-stick-left', rect.left + 'px');
         section.style.setProperty('--lg-stick-width', rect.width + 'px');
+        // The scriptless canvas pin is fixed. Give it the sticky footer's containing block.
+        var stuck = doc.defaultView.getComputedStyle(pin).getPropertyValue('--lg-rest-edge');
+        if (stuck || (pin.matches('.lg-continue:not([data-lg-stick-overlay])') && pin.closest('.lg-question-card,.lg-continue-slot'))) {
+          var parent = pin.parentElement;
+          if (parent.matches('[data-selection-wrap]')) parent = parent.parentElement;
+          if (parent.matches('.lg-el,.lg-continue-slot')) parent = parent.parentElement;
+          var bounds = parent.getBoundingClientRect(), css = doc.defaultView.getComputedStyle(parent);
+          var left = parseFloat(css.paddingLeft), right = parseFloat(css.paddingRight);
+          pin.style.setProperty('--lg-pin-start', (bounds.left + parent.clientLeft + left) + 'px');
+          pin.style.setProperty('--lg-pin-space', (parent.clientWidth - left - right) + 'px');
+          if (!stuck) {
+            pin.style.setProperty('width', '${pinFooterWidth("var(--lg-pin-space)")}', 'important');
+            pin.style.setProperty('max-width', '100%', 'important');
+            pin.style.setProperty('left', 'var(--lg-pin-start)', 'important');
+            pin.style.setProperty('right', 'calc(100% - var(--lg-pin-start) - var(--lg-pin-space))', 'important');
+            pin.style.setProperty('margin-inline', 'auto', 'important');
+          }
+        }
         if (pin.hasAttribute('data-lg-pin-fade')) {
           var bottom = parseFloat(doc.defaultView.getComputedStyle(pin).bottom) || 0;
           section.style.setProperty('--lg-fade-height', (pin.getBoundingClientRect().height + bottom) + 'px');
@@ -502,6 +524,8 @@ export const module = {
           }) || part;
         layer.parentNode.insertBefore(part, layer);
         layer.style.cssText = 'position:fixed;pointer-events:none;z-index:10;margin:0;padding:0;border:0';
+        // The section fade paints at 19, above the selection layer's usual 10.
+        if (part.matches('[data-lg-pin-fade]') || part.querySelector('[data-lg-pin-fade]')) layer.style.zIndex = '21';
         region.appendChild(layer);
         // Handles were measured relative to the old wrapper. Express their
         // centres relative to the part so resizing the pane keeps them aligned.

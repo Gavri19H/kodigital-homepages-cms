@@ -2446,9 +2446,11 @@ function renderContainerControl(type: string, control: ContainerControl): string
 // "§8.5 tokenized layout props" preamble that used to sit above this output
 // is gone (deliverable 2: "a clean, jargon-free Layout section... for
 // container types only").
-function renderContainerLayoutPanel(): string {
+function renderContainerLayoutPanel(v2: boolean): string {
   const groups = CONTAINER_PROP_CONTROLS.map((group) => {
-    const controls = group.controls.map((ctl) => renderContainerControl(group.type, ctl)).join("");
+    // The current inspector has its own working tablet control. Preserve classic Studio's frozen markup.
+    const controls = group.controls.filter(ctl => !v2 || ctl.key !== "columnsTablet")
+      .map(ctl => renderContainerControl(group.type, ctl)).join("");
     const cta =
       group.type === "HeaderBar"
         ? `<div class="form-group lg-inspector-field">
@@ -3477,7 +3479,7 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
 
       <div class="studio-hr"></div>
       <div class="studio-panel-eyebrow">Layout</div>
-      ${renderContainerLayoutPanel()}
+      ${renderContainerLayoutPanel(v2)}
       <div class="studio-hr"></div>
       ${renderStyleExtraControls(design)}
     </div>

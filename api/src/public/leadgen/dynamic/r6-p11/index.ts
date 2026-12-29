@@ -37,7 +37,7 @@ function previewToast(value: unknown, node: Record<string, unknown>, html: strin
   const showTick = (action?.icon ?? "tick") === "tick";
   const tick = showTick ? `<span aria-hidden="true" style="${TOAST_TICK_STYLE}">✓</span>` : "";
   const defaultIcon = showTick && !toast.icon_colour && !previewContext?.theme?.toast?.icon_colour ? "--lg-dyn-toast-icon:var(--lg-dyn-role-brand_primary,#1b3a5c);" : "";
-  const base = "display:flex;align-items:center;gap:.625rem;width:fit-content;max-width:100%;padding:.75rem 1rem;margin:.5rem auto 0;" +
+  const base = "display:flex;align-items:center;gap:.625rem;width:fit-content;max-width:100%;padding:.75rem 1rem;margin-inline:auto;margin-bottom:0;" +
     "box-sizing:border-box;overflow-wrap:anywhere;" +
     `background:${fill};color:var(--lg-dyn-toast-fg,var(--lg-dyn-role-text_primary,#1f2937));` +
     "border:var(--lg-dyn-toast-border,1px solid var(--lg-dyn-role-border,var(--lg-border)));border-radius:var(--lg-dyn-toast-radius,var(--lg-radius-md));box-shadow:var(--lg-dyn-toast-shadow,var(--lg-shadow-sm))";

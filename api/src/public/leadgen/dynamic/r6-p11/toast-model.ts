@@ -57,22 +57,23 @@ export const TOAST_LOOK_VARS = {
 export const TOAST_RADIUS = { rounded: "14px", pill: "999px", square: "4px" } as const;
 export const TOAST_WIDTH_CSS = { s: "40%", m: "60%", l: "80%", full: "100%" } as const;
 export const TOAST_HEIGHT_CSS = { s: "40px", m: "56px", l: "72px" } as const;
-type ToastRowPart = { style: { display: string; verticalAlign: string; maxWidth: string; margin: string } };
+type ToastRowPart = { style: { display: string; verticalAlign: string; maxWidth: string; marginInline?: string } };
 
 // Also embedded in the script-free canvas's layout pass.
 export function layoutToastRow(node: ToastRowPart, next: ToastRowPart): void {
   next.style.display = "inline-block";
   next.style.verticalAlign = "middle";
-  next.style.maxWidth = "calc(100% - 12rem)";
+  next.style.maxWidth = "calc(50% - .75rem)";
+  node.style.maxWidth = "calc(50% - .5rem)";
   node.style.display = "inline-flex";
   node.style.verticalAlign = "middle";
-  node.style.margin = "0 .75rem 0 0";
+  node.style.marginInline = "0 .75rem";
 }
 
 // Inline toasts with a lift or a partner keep the edges set by their own layout.
 export function toastPartSpace(toast: AnswerToast): string | undefined {
-  return toast.position === "inline" && toast.space && !toast.pull_up && !toast.beside_next
-    ? TOAST_SPACE_CSS[toast.space] : undefined;
+  return toast.position === "inline" && toast.space && (!toast.pull_up || toast.space === "none") && !toast.beside_next
+    ? toast.pull_up ? `calc(-1 * ${TOAST_PULL_CSS[toast.pull_up]})` : TOAST_SPACE_CSS[toast.space] : undefined;
 }
 
 export const TOAST_PULL_CSS = { sm: "var(--lg-space-sm)", md: "var(--lg-space-md)", lg: "var(--lg-space-lg)" } as const;
