@@ -10,7 +10,7 @@ const marker:Setting={
   prepare(c){delete c.props.dyn.field_appearance; delete c.props.selected_marker;},
   async set(r,on){await r.chooseAt("style/picked-answer-looks",on?"Tick mark":"Outline");},
   async shown(r){return await current(r,"style/picked-answer-looks")==="Tick mark";},
-  kept(c){return c.props.dyn?.field_appearance?.marker==="tick"||c.props.selected_marker==="mark";}
+  kept(c){return c.look?.answer_card?.["state.picked.marker"]==="tick"||c.props.dyn?.field_appearance?.marker==="tick"||c.props.selected_marker==="mark";}
 };
 const cases=[icons,other,group(false),group(true),calendar,marker,limits,yes];
 const saved=async(r:Panel,s:Setting)=>s.kept(bodyOf(await r.f.read()));

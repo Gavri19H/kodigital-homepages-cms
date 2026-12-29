@@ -39,9 +39,15 @@ async function list(r:Panel,out:Issues) {
 piece(2,"dropdown",many,[[2,list]]);
 piece(3,"multi-select",many,[[2,list]]);
 
-const provider=(r:Panel)=>rows(r).first().locator("button,summary").filter({hasText:/Provider values/i,visible:true}).first();
+async function provider(r:Panel){
+  const row=rows(r).first();
+  const more=row.locator("[data-answer-more]");
+  if(!await more.evaluate((el:any)=>el.open)) await more.locator("summary").click();
+  return row.locator("[data-choice-provider-chip]:visible").first();
+}
 async function gaps(r:Panel,out:Issues) {
-  const row=await rows(r).first().boundingBox(), chip=await provider(r).boundingBox();
+  const button=await provider(r);
+  const row=await rows(r).first().boundingBox(), chip=await button.boundingBox();
   const add=await r.root.getByText(/^\s*\+\s*Add choice/i).filter({visible:true}).first().boundingBox();
   const full=await r.root.getByText(/^Full answers table/).filter({visible:true}).first().boundingBox();
   const end=row&&chip?row.y+row.height-chip.y-chip.height:-1;
@@ -81,13 +87,14 @@ async function tables(r:Panel,out:Issues) {
     await design(r.p,"messages",out);
   });
   await record(out,"Press Provider values",async()=>{
-    await provider(r).click();
-    await table(r.p,rows(r).first(),out,"Provider values");
+    await (await provider(r)).click();
+    await table(r.p,rows(r).first().locator("[data-choice-provider-rows]"),out,"Provider values");
     await design(r.p,"provider",out);
   });
   await record(out,"Press Full answers table",async()=>{
     await openTable(r.p);
     await table(r.p,visible(r.p,TABLE).first(),out,"Full answers");
+    await r.open();
   });
 }
 async function full(r:Panel,out:Issues) {

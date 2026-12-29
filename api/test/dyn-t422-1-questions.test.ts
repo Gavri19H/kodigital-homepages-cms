@@ -1,3 +1,4 @@
+import { groupLook } from "./helpers/dyn-t422-settings";
 import { canvas, type Frame, type Tab } from "./helpers/t41-stage";
 import { bodyOf } from "./helpers/dyn-t337-save";
 import { design, piece, type Panel } from "./helpers/dyn-t422-panel";
@@ -64,10 +65,13 @@ async function relative(r:Panel,out:Issues) {
     c.props.dyn?.date_look?.look==="calendar_on_page" && c.props.min==="-1200m" && c.props.max==="-216m");
   await r.reload();await read("-1200m","-216m");
   await r.visit(async v=>{
-    const box=v.locator("input[type=date]").first();
+    // presets.ts renders only literal ISO attributes. config-dto resolves relative limits.
+    const config=JSON.parse(await v.locator("#lg-config").textContent()??"{}");
+    const bounds=config.sections.flatMap((section:any)=>section.components)
+      .find((part:any)=>part.question_id===c.question_id)?.client_validation;
     const today=new Date().toISOString().slice(0,10);
     for(const k of ["min","max"] as const){
-      const want=resolveDateBound(c.props[k],today),got=await box.getAttribute(k);
+      const want=resolveDateBound(c.props[k],today),got=bounds?.[k];
       check(out,"Visit stored "+k,got,String(want),got===want);
     }
   });
@@ -107,7 +111,7 @@ async function drawnGroup(r:Panel,out:Issues,look:string,line:boolean) {
     if(r.part==="contact") {
       const draw=await at.evaluate((e:any)=>{
         const i=e.querySelector("input:not([type=hidden])"), s=e.ownerDocument.defaultView.getComputedStyle(i);
-        return {inside:!!e.querySelector(".l1-contact-inside"),under:s.borderBottomWidth==="1px"&&s.borderTopWidth==="0px"};
+        return {inside:!!e.querySelector(".l1-contact-inside"),under:i.classList.contains("l1-contact-underline") && s.borderBottomWidth==="1px"&&s.borderTopWidth==="0px"};
       });
       check(out,"Draw contact "+look,draw,look,draw.inside===(look==="labels_inside") && draw.under===(look==="underline"));
       return;
@@ -133,8 +137,8 @@ for(const contact of [false,true]){
       if(i===1){await r.chooseAt("style/look",name!);await r.hit();}
       if(i===2){await g.set(r,true);await r.hit();}
       const seen=await current(r,"style/look");
-      const stored=bodyOf(await r.f.read()).props.dyn?.group_look;
-      check(out,"Reload "+name,[seen,stored],name!,stored?.look===key && (seen===name||seen===name!.split(",")[0]));
+      const stored=groupLook(bodyOf(await r.f.read()));
+      check(out,"Reload "+name,[seen,stored],name!,stored===key && (seen===name||seen===name!.split(",")[0]));
       await drawnGroup(r,out,key!,!contact&&i===2);
     });
   }]]);

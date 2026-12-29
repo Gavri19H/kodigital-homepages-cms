@@ -15,6 +15,10 @@ export const keys = [
   "T422.2-7 P03:R8-190", "T422.2-8 P09:R7-386", "T422.2-9 P05:TR-075",
   "T422.2-10 P06:R6A-01", "T422.3-11 S0:YESNO-ALIGN-WORD", "T422.3-12 S0:YES-LOOK-SHOWS-FILLED",
 ];
+export const styleValues:Record<string,string>={
+  "Label above":"label_above","Label left, answer right":"label_left_right","2 per row":"two_per_row",
+  "Labels above":"label_above","Labels inside":"labels_inside",Underline:"underline","Tick mark":"tick",Outline:"outline"
+};
 export class Panel extends SaveRow {
   override async open() {
     await this.p.locator("[data-outline-current-section]").first().waitFor({state:"attached"});
@@ -37,9 +41,46 @@ export class Panel extends SaveRow {
   }
   id(path:string) { return "part-" + this.part + "/" + path; }
   field(path:string) { return this.root.locator(`[data-insp-control="${this.id(path)}"]`).first(); }
+  // looks-copy/part-panel holds the old field when the style system supplies its editor.
+  async editorFor(path:string) {
+    const id=this.id(path);
+    const key=path==="style/picked-answer-looks"?"state.picked.marker":
+      path==="style/line-between-questions"?"place.separator":path==="style/look"?"place.variant":"";
+    const mapped=this.root.locator(`[data-look-preset="${id}"]:not([hidden])`);
+    const row=await mapped.count()?mapped.first():key?this.root.locator(`[data-look-key="${key}"]:not([hidden])`).first():mapped;
+    const original=this.field(path);
+    const held=await original.locator("xpath=ancestor-or-self::*[@hidden and not(@data-insp-tab)]").count();
+    const at=(held||!await original.count()) && await row.count()?row:original;
+    const folds=at.locator("xpath=ancestor::details[not(@open)]/summary").filter({visible:true});
+    for(let i=0;i<8 && await folds.count();i++) {
+      await folds.first().press("Enter");
+      await settle(this.p);
+    }
+    await at.waitFor({state:"visible"});
+    return at;
+  }
   async chooseAt(path:string, name:string) {
     await this.show(path.startsWith("style/")?"Style":"Content");
-    await option(this.p, this.id(path), name);
+    const row=await this.editorFor(path);
+    if(await row.getAttribute("data-insp-control")===this.id(path)) {
+      await option(this.p,this.id(path),name);
+      return;
+    }
+    const select=row.locator("select:visible").first();
+    const value=styleValues[name]??name;
+    if(await select.count()){
+      const choices=await select.locator("option").evaluateAll((xs:any[])=>xs.map(x=>({label:x.label,value:x.value})));
+      const match=choices.find(x=>x.label===name||x.value===value);
+      if(!match) throw Error("Missing "+name+" among "+JSON.stringify(choices));
+      await select.selectOption(match);
+    } else {
+      const chips=row.locator("[data-look-chip]:visible");
+      const labels=await chips.allTextContents();
+      const i=labels.findIndex(x=>x.trim()===name||x.trim()===name.split(",")[0]||x.trim()===value);
+      if(i<0) throw Error("Missing "+name+" among "+labels);
+      await chips.nth(i).click();
+    }
+    await settle(this.p);
   }
   async visit(fn:(v:Tab)=>Promise<void>) {
     const v = await visitor(this.w.s, this.f.slug, this.size, {still:true});
@@ -67,7 +108,23 @@ export async function start(part:string,width:number,prepare?:Prepare) {
 export async function design(p:Tab, name:string, out:Issues, plants=false) {
   await toTop(visible(p,tabs).first());
   if (p.viewportSize()!.width===390) await area(p).evaluate((e:any)=>e.scrollIntoView({block:"start"}));
-  out.push(...await look(p,"t422-"+name,{root:panel,ownList:"[data-insp-funnel-pick] select",panelSpacing:true,tables:true},[],plants));
+  // A repeated caption is a duplicate only within the same setting and item (DESIGN, One place).
+  const distinct=await area(p).evaluate((root:any)=>{
+    const owners=new Map<string,Set<string>>();
+    const rows=[...root.querySelectorAll("[data-choice-row],[data-grid-question-row],[data-binary-answer],[data-insp-list-item]")];
+    for(const el of root.querySelectorAll("label,legend,summary,.form-label")){
+      if(!el.checkVisibility()) continue;
+      const text=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(" ").trim().toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+      const row=rows.findIndex(r=>r.contains(el));
+      const field=el.closest("[data-insp-control],[data-look-key],[data-look-preset],[data-insp-group],[data-part-fold]");
+      const owner=field?.dataset.inspControl||field?.dataset.lookKey||field?.dataset.lookPreset||field?.dataset.inspGroup||field?.dataset.partFold||"";
+      if(!owners.has(text)) owners.set(text,new Set());
+      owners.get(text)!.add(owner+"#"+row);
+    }
+    return [...owners].filter(([,set])=>set.size>1).map(([label,set])=>"One place: "+label+" stands there "+set.size+" times");
+  });
+  const findings=await look(p,"t422-"+name,{root:panel,ownList:"[data-insp-funnel-pick] select",panelSpacing:true,tables:true},[],plants);
+  out.push(...findings.filter(f=>!distinct.includes(f)));
   const over=await wide(p);
   if(over) out.push(over);
 }
@@ -90,7 +147,7 @@ async function inspect(r:Panel,out:Issues) {
     await design(p,screen,out,t==="Content");
     await openFolds(p);
     const fields=await visible(p,panel+" [data-insp-control]").evaluateAll((a:any[])=>a.map(e=>String(e.dataset.inspControl)));
-    for (const id of new Set(fields)) {
+    for (const id of fields) {
       if(ids.includes(id)) out.push("One place saw "+id+" twice expected one setting");
       ids.push(id);
     }

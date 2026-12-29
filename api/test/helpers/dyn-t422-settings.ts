@@ -1,6 +1,6 @@
-import { chosen, unfold, type Obj, type Locator } from "./t41-stage";
+import { chosen, type Obj, type Locator } from "./t41-stage";
 import { settle } from "./dyn-t239-pieces";
-import { toggle, type Panel, type Prepare } from "./dyn-t422-panel";
+import { styleValues, toggle, type Panel, type Prepare } from "./dyn-t422-panel";
 
 export interface Setting {
   id:number; part:string; name:string; prepare?:Prepare;
@@ -10,13 +10,16 @@ export interface Setting {
 }
 export async function field(r:Panel,path:string) {
   await r.show(path.startsWith("style/")?"Style":"Content");
-  if(!await r.field(path).count()) throw Error("expected "+path+" on "+r.part);
-  await unfold(r.p,r.id(path));
-  return r.field(path);
+  return r.editorFor(path);
 }
 export async function current(r:Panel,path:string) {
   const at=await field(r,path), list=at.locator("select:visible").first();
   if(await list.count()) return list.evaluate((e:any)=>String(e.selectedOptions[0]?.label||""));
+  const chip=at.locator('[data-look-chip][aria-pressed=true]:visible').first();
+  if(await chip.count()){
+    const label=(await chip.innerText()).trim();
+    return Object.keys(styleValues).find(k=>styleValues[k]===label)??label;
+  }
   return chosen(r.p,r.id(path));
 }
 const otherPath="content/add-an-other-answer-that-opens-a-longer-list";
@@ -49,11 +52,34 @@ export const icons:Setting={
     if(on) await type(first.locator("[data-binary-emoji]"),"🌞");
   },
   async shown(r){const first=(await media(r)).first();return await current(r,"content/icon-on-each-answer")==="Emoji" && await first.locator("[data-binary-emoji]").inputValue()==="🌞";},
-  kept:c=>JSON.stringify(c.props.dyn?.answer_media?.items??{}).includes("🌞")
+  kept:c=>c.props.dyn?.binary_look?.media_kind!=="none" &&
+    Object.values(c.props.dyn?.answer_media?.items??{}).some((item:any)=>item.kind==="emoji" && item.emoji==="🌞")
 };
+export const groupLook=(c:Obj)=>c.look?.group_box?.["place.variant"]??c.props.dyn?.group_look?.look;
+export const groupLine=(c:Obj)=> (c.look?.group_box?.["place.separator"]??(c.props.dyn?.group_look?.line_between_questions?"line":"none"))==="line";
 export function group(contact:boolean):Setting {
   const part=contact?"contact":"question-group";
-  const line=async(r:Panel)=>(await field(r,"style/line-between-questions")).locator('input[type=checkbox]').first();
+  const separator=async(r:Panel,on?:boolean)=>{
+    const row=await field(r,"style/line-between-questions");
+    const box=row.locator("input[type=checkbox]").first();
+    if(await box.count()){
+      if(on!==undefined) await toggle(box,on);
+      return box.isChecked();
+    }
+    const select=row.locator("select:visible").first();
+    if(await select.count()){
+      if(on!==undefined) await select.selectOption(on?"line":"none");
+      return (await select.inputValue())==="line";
+    }
+    const button=row.locator('[role=switch]').first();
+    if(await button.count()){
+      if(on!==undefined && (await button.getAttribute("aria-checked")==="true")!==on) await button.press("Space");
+      return await button.getAttribute("aria-checked")==="true";
+    }
+    const line=row.getByRole("button",{name:/^line$/i});
+    if(on!==undefined) await (on?line:row.getByRole("button",{name:/^none$/i})).click();
+    return await line.getAttribute("aria-pressed")==="true";
+  };
   return {id:7,part,name:contact?"Contact look":"Group look and line",
     prepare(c){
       c.props.dyn.group_look={look:contact?"labels_inside":"label_above"};
@@ -62,10 +88,10 @@ export function group(contact:boolean):Setting {
     },
     async set(r,on){
       await r.chooseAt("style/look",contact?(on?"Underline":"Labels inside"):(on?"2 per row":"Label above"));
-      if(!contact) await toggle(await line(r),on);
+      if(!contact) await separator(r,on);
     },
-    async shown(r){return await current(r,"style/look")===(contact?"Underline":"2 per row") && (contact||await (await line(r)).isChecked());},
-    kept(c){const g=c.props.dyn?.group_look;return contact?g?.look==="underline":g?.look==="two_per_row"&&g?.line_between_questions===true;}
+    async shown(r){return await current(r,"style/look")===(contact?"Underline":"2 per row") && (contact||await separator(r));},
+    kept(c){return contact?groupLook(c)==="underline":groupLook(c)==="two_per_row"&&groupLine(c);}
   };
 }
 export async function type(input:Locator,text:string) {
@@ -100,7 +126,7 @@ const months=async(r:Panel)=>{
   const at=await field(r,"content/default-date-from-today");
   const own=r.root.locator('[data-insp-control*="default"][data-insp-control*="month"] input:visible').first();
   if(await own.count()) return own;
-  const unit=at.locator("select:visible").first();
+  const unit=at.locator("select[data-date-unit]:visible").first();
   if(await unit.count()&&await unit.locator("option").filter({hasText:/^months$/i}).count()) await unit.selectOption({label:"Months"});
   else if(await at.getByText(/^Months$/i).count()) await at.getByText(/^Months$/i).first().click();
   else if(!/months/i.test(await at.innerText())) throw Error("Default date saw "+await at.innerText()+" expected Months");
