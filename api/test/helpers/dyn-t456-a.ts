@@ -1006,8 +1006,18 @@ async function shortDesign(t:Trial,s:ShortScreen){
 
 export async function design(t:Trial,s:Screen) {
   if(wordsOnly(s))return shortDesign(t,s);
-  const {p,bad}=t;
   const where=await region(t,s);
+  await measureList(t,s,where);
+}
+
+// T499 uses the rendered list from the store, without verdicts()'s synthetic reason matrix.
+export async function storedOffersDesign(t:Trial) {
+  await read(t.w,"offers",true);
+  await measureList(t,"offers",listRegion);
+}
+
+async function measureList(t:Trial,s:Screen,where:Region) {
+  const {p,bad}=t;
   await toTop(p.locator(where.root).first());
   await p.mouse.move(1,1);
   await settle(p);

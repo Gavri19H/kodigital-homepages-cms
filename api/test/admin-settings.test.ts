@@ -345,7 +345,7 @@ describe("settings template (T32 settings port per-site)", () => {
     runInNewContext(SETTINGS_SCRIPT, { document, fetch: send });
     const button = document.getElementById("clear-site-cache")!;
     const status = document.getElementById("clear-site-cache-status")!;
-    expect(button.textContent).toBe("Clear this site now");
+    expect(button.textContent).toBe("Clear site");
     expect(button.getAttribute("type")).toBe("button");
     expect(status.getAttribute("role")).toBe("status");
 

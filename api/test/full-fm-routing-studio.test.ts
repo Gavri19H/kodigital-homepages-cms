@@ -1,4 +1,4 @@
-// FULL-FM: fn-routing ("Who sees which funnel") in the Studio. Its rows are drawn by the quote editor's routing-rules
+// FULL-FM: fn-routing ("Funnel rules") in the Studio. Its rows are drawn by the quote editor's routing-rules
 // rail, which before this change existed only on the quote editor page: the binding was a part's block (no owner →
 // "part"), so the Studio (a screen with no part) showed "Not available on this page." on every row. Now:
 //   - the binding belongs to the open section (owner "section", always provided by the Studio) and asks for the rail
