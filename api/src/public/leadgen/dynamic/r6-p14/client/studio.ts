@@ -51,7 +51,15 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
     for (const part of members()) {
       const node = part as any;
       if (except !== undefined && value === undefined && node.design_overrides?.size?.height_shown !== true) continue;
-      if (part.question_id === except || JSON.stringify(heightOf(node)) === JSON.stringify(value) &&
+      if (part.question_id === except) continue;
+      // A group edit supersedes the individual minimum even when the legacy height already matches.
+      if (node.look?.input && Object.prototype.hasOwnProperty.call(node.look.input, "size.min_height")) {
+        delete node.look.input["size.min_height"];
+        if (!Object.keys(node.look.input).length) delete node.look.input;
+        if (!Object.keys(node.look).length) delete node.look;
+        changed = true;
+      }
+      if (JSON.stringify(heightOf(node)) === JSON.stringify(value) &&
         (!marks || node.design_overrides.size.height_shown === true)) continue;
       changed = true;
       if (value === undefined) {

@@ -779,7 +779,16 @@
         ],
         "not_on": [
           "answer_text",
-          "progress_label"
+          "progress_label",
+          "progress_row",
+          "pinned_bar",
+          "chart_label",
+          "answer_tick",
+          "chip",
+          "button",
+          "button_text",
+          "input",
+          "unit_switch"
         ],
         "v2": "X21: not offered where it draws nothing"
       },

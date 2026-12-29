@@ -648,8 +648,10 @@ async function reloaded(l: Lake, stored: State, answers: string[]) {
   await at(p, panel + ' [data-insp-entry="part-card"]').waitFor();
   await tab(p, "Style");
   const shadow = entry(p).locator('[data-look-preset="part-card/style/shadow"]');
-  await show(p, shadow.locator("button"));
-  same("reloaded Shadow Medium", await button(shadow, "Medium").getAttribute("aria-pressed"), "true");
+  await show(p, shadow);
+  const list = at(shadow, "select");
+  if (await list.isVisible()) same("reloaded Shadow", await list.locator("option:checked").innerText(), "Medium");
+  else same("reloaded Shadow Medium", await button(shadow, "Medium").getAttribute("aria-pressed"), "true");
   await part(p, "body");
   same("reloaded Text", await textField(p).inputValue(), stored.text);
   await part(p, "choice");

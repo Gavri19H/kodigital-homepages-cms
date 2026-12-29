@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { test } from "./payment-gate";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { LgDynRuntime, PaymentHost } from "../src/public/leadgen/dynamic/client/hooks";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";

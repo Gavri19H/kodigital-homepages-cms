@@ -67,6 +67,7 @@ function visit(task, parent = "") {
     counts.red++;
     failed++;
   } else if (state === "skip" || state === "todo") {
+    if (/^test\/dyn-look-/.test(name)) fail(`look case skipped: ${name}`);
     counts.skip++;
   } else {
     fail(`incomplete case: ${name}`);

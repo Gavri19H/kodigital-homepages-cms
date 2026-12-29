@@ -200,11 +200,13 @@ async function main(): Promise<void> {
   const code = new Map<string, string>();
   const counts = Object.fromEntries(PLACES.map(place => [place, { drawn: 0, skipped: 0, ms: 0 }]));
   const engine = new Map<unknown, boolean>();
+  const unresolved: string[] = [];
   for (const item of corpusItems(corpus)) {
     const t0 = performance.now();
     let html: string;
-    try { html = await draw(corpus, base, item); } catch {
-      // Not drawable at BASE (no site, a broken record, a refused request): nothing to keep identical.
+    try { html = await draw(corpus, base, item); } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      unresolved.push(`${item.place} ${item.id_sha256}: ${reason}`);
       counts[item.place]!.skipped++;
       continue;
     }
@@ -219,6 +221,7 @@ async function main(): Promise<void> {
     }
   }
   corpus.db.close();
+  if (unresolved.length) throw new Error("BASE omissions must be resolved before capture:\n" + unresolved.join("\n"));
   const fixture: Fixture = { base: baseSha(), corpus_sha256, items,
     code: [...code].map(([id_sha256, out_sha256]) => ({ id_sha256, out_sha256 })).sort((a, b) => a.id_sha256 < b.id_sha256 ? -1 : 1) };
   // One item per line: a re-run's diff names the items that changed.

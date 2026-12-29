@@ -64,9 +64,10 @@ function collectEdits(
   bindings: Bindings,
   readControl: ReadControl,
   runWidget: RunWidget,
-  report: ReportWrite | undefined = undefined,
-  loaded: unknown = state.snapshot,
+  report?: ReportWrite,
+  loaded?: unknown,
 ): Collected {
+  if (loaded === undefined) loaded = state.snapshot;
   var snapshotText = JSON.stringify(state.snapshot);
   var working: unknown = JSON.parse(snapshotText);
   if (!state.touched.size) return { record: working, changed: false, paths: [] };
@@ -74,22 +75,22 @@ function collectEdits(
   var created = new WeakSet<object>();
   // The Studio embeds collect by source, so its path operations live here.
   var stored = {
-    path(path: string, row?: number): string | undefined {
+    path: function (path: string, row?: number): string | undefined {
       // Literal bindings also run in Studio callers that embed collect alone.
       return path.indexOf("$row") === -1 ? path : resolveRowPath(working, path, row);
     },
-    field(parent: unknown, key: string): unknown {
+    field: function (parent: unknown, key: string): unknown {
       if (parent === null || typeof parent !== "object" || !Object.prototype.hasOwnProperty.call(parent, key)) {
         return undefined;
       }
       return (parent as Record<string, unknown>)[key];
     },
-    read(root: unknown, path: string): unknown {
+    read: function (root: unknown, path: string): unknown {
       var keys = path.split(".");
       for (var i = 0; i < keys.length; i++) root = stored.field(root, keys[i]!);
       return root;
     },
-    update(current: unknown, original: unknown, keys: string[], depth: number, value: unknown, objectKey: boolean): unknown {
+    update: function (current: unknown, original: unknown, keys: string[], depth: number, value: unknown, objectKey: boolean): unknown {
       if (depth === keys.length) return value;
       if (current === null || typeof current !== "object") {
         if (value === undefined) return current;
@@ -110,7 +111,7 @@ function collectEdits(
       }
       return parent;
     },
-    edit(control: ControlId, path: string, value: unknown): void {
+    edit: function (control: ControlId, path: string, value: unknown): void {
       if (JSON.stringify(stored.read(working, path)) === JSON.stringify(value)) return;
       var copy = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
       working = stored.update(working, loaded, path.split("."), 0, copy, false);

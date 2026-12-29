@@ -1,3 +1,4 @@
+import { checkProviders, stripeBase } from "./test-ui/provider-gate";
 import { defineConfig, devices } from '@playwright/test';
 
 // T15.AC2/AC3 contract: `cd api && npx playwright test` runs to completion
@@ -12,7 +13,7 @@ import { defineConfig, devices } from '@playwright/test';
 //   --var DEV_BYPASS_AUTH:true    (short-circuit Cloudflare Access in
 //                                  api/src/auth/access-auth.ts so /admin
 //                                  returns 200 in dev)
-//   --var ADMIN_HOST:127.0.0.1    (match the URL hostname Playwright
+//   --var ADMIN_HOST:127.0.0.1 --var DYN_STRIPE_API_BASE:${stripeBase}    (match the URL hostname Playwright
 //                                  sends from baseURL=http://127.0.0.1:8787
 //                                  so the off-admin-host gate in
 //                                  api/src/index.ts accepts /admin*)
@@ -227,6 +228,7 @@ const ALL_GESTURE_SPECS = [...CROSS_ENGINE_GESTURE_SPECS, ...FIREFOX_ONLY_GESTUR
 // relative-path test against the wrong origin.
 const PW_PORT = process.env.PW_PORT || '8787';
 
+checkProviders();
 export default defineConfig({
   testDir: './test-ui',
   // LeadGen v2.5 15 §15.4: committed toHaveScreenshot baselines live under

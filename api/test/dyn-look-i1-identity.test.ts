@@ -100,8 +100,9 @@ const listedButSame = (expected: Map<string, string>, drawn: Map<string, Drawn>)
   .filter(([id]) => drawn.has(id) && !differs(id, drawn)).map(([id, file]) => `${id.slice(0, 12)} is listed in ${file} but does not differ`);
 
 if (!CORPUS) {
-  // CI has no corpus: skipped with the reason (gate step 8 runs I1 with it and compares the failing ids; a skip there fails).
-  it.skip(`I1 corpus missing — SKIPPED: no MANIFEST.json in LOOKS_CORPUS (${process.env.LOOKS_CORPUS ?? "unset"}) or <mission>/local/prodsnap`, () => {});
+  it("requires the comparison corpus", () => {
+    throw new Error("Missing MANIFEST.json. Set LOOKS_CORPUS to the comparison snapshot.");
+  });
 } else {
   let refusal: string | null = null;
   let corpus: Corpus | undefined;

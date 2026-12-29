@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import { test } from "./payment-gate";
+import { expect, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { DEFAULT_OFFER_SETTINGS, type OfferDoc } from "../src/public/leadgen/dynamic/l8/model";
 import { createProductOffer } from "./dyn-l8-seed";
 import { assignTheme, goalAnswers, makeSection, seedJourney, textSection } from "./dyn-l9-seed";

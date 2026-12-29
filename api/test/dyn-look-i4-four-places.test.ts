@@ -408,7 +408,7 @@ describe.skipIf(!BASE)(`real: one look, four places, on the fixture${BASE ? "" :
   }, 300_000);
 
   it("every test role's look draws the same declarations in page, canvas, preview and Play", async () => {
-    const t0 = Date.now();
+    const t0 = performance.now();
     const problems: string[] = [];
     const counts: string[] = [];
     let h: Harness | undefined;
@@ -438,7 +438,7 @@ describe.skipIf(!BASE)(`real: one look, four places, on the fixture${BASE ? "" :
       }
     } finally {
       if (h) h.store.set(THEMES_KEY, h.themesJson);
-      console.log(`i4_roles ${counts.join(" ")} i4_problems=${problems.length} i4_ms=${Date.now() - t0}`);
+      console.log(`i4_roles ${counts.join(" ")} i4_problems=${problems.length} i4_ms=${performance.now() - t0}`);
     }
     expect({ count: problems.length, first: problems.slice(0, 40) }).toEqual({ count: 0, first: [] });
   }, 300_000);

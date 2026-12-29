@@ -1,3 +1,4 @@
+import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { expect, test, type Page } from "@playwright/test";
 import liveSections from "../test/fixtures/fbc-8a-live-sections.json" with { type: "json" };
 import { seedQuote, useTheme, type SeededQuote } from "./dyn-l6-seed";
@@ -105,7 +106,7 @@ test("a local copy of live section 40 keeps the classic required error and body 
   const quote = await seedSimpleFunnel(request, "a22-classic", [section.id]);
   await page.setViewportSize({ width: 390, height: 844 });
   await openFunnel(page, quote);
-  await expect(page.locator('head script[src="/lg/runtime/23.js"]')).toHaveCount(1);
+  await expect(page.locator(`head script[src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"]`)).toHaveCount(1);
   await expect(page.locator("body")).toHaveCSS("margin", "8px");
   await page.locator("[data-lg-section]:visible [data-lg-continue]").click();
   const screen = page.locator(`[data-lg-section-id="${section.public_id}"]`);

@@ -1,3 +1,4 @@
+import { SPEC_FILES } from "./index";
 import type { ControlId } from "../types";
 import { ROWS as partButton } from "./pending/part-button";
 import { ROWS as partChoice } from "./pending/part-choice";
@@ -100,7 +101,7 @@ import { mechanismRows } from "./pending/mechanisms";
 // The IDs are explicit so a new drawing requires a binding or an intentional deferral.
 // S0: one file per entry (spec/pending/<entry>.ts) and per mechanism slice (spec/pending/<Mxx>.ts, SHARED rows);
 // assembled here in the original entry order, mechanism rows back in catalogue order inside their entry.
-export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = Object.assign({},
+const reasons: Record<ControlId, string> = Object.assign({},
   mechanismRows("part-button", partButton, "SHARED"),
   mechanismRows("part-choice", partChoice, "SHARED"),
   mechanismRows("part-picture-answers", partPictureAnswers, "SHARED"),
@@ -197,4 +198,9 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = Object.assi
   mechanismRows("scr-product-offer-split", scrProductOfferSplit, "SHARED"),
   mechanismRows("scr-test-links", scrTestLinks, "SHARED"),
   mechanismRows("scr-traffic-split", scrTrafficSplit, "SHARED"),
+);
+
+// A shared reason expires when the control acquires a binding.
+export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = Object.fromEntries(
+  SPEC_FILES.flatMap(spec => spec.pending.flatMap(id => reasons[id] ? [[id, reasons[id]]] : [])),
 );

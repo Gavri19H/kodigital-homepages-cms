@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { test } from "./payment-gate";
+import { expect, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
   attachCheckout, createAuction, createProductOffer, L8_API, PAYPRO_EXCLUDED_US_STATES, putMembers, seedL8Quote,
   seedLeadgenParticipants, utcDay, VARIANT_FACT, walkLikeOffer,
@@ -461,6 +462,7 @@ test("PAY-01 forcing link reaches the PayPro offer while the split stays Stripe 
   const { quote, auction, stripe, paypro } = await productAuction(request);
   const members = [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }];
   await putMembers(request, auction.public_id, members);
+  await attachCheckout(request, quote, { auction: auction.public_id });
   await page.goto(`/admin/leadgen/quotes/${quote.quotePublicId}/edit`);
   await button(page, "Flow").click();
   const flow = page.locator('[data-panel="dyn-flow"]');
