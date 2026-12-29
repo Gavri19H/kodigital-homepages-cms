@@ -225,3 +225,107 @@ for (const width of WIDTHS) {
     } finally { await stage.close(); }
   }, 30_000);
 }
+
+for (const width of WIDTHS) {
+  it(`slow widgets reveal the server card at three seconds and keep the selection ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      const { url } = await fixture(stage);
+      const page = await editor(stage, width);
+      await page.clock.install({ time: new Date("2026-12-29T12:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-12-29T13:00:00Z"));
+      await page.addInitScript(watchOpening, { width });
+      const widget = /\/inspector-widgets\.[a-f0-9]+\.js$/;
+      await page.route(widget, async route => { await held; await route.fallback(); });
+      const reading = page.waitForRequest(widget);
+      await page.goto(url + "&q=picked", { waitUntil: "commit" });
+      await reading;
+      const canvas = page.frameLocator("#lg-studio-canvas-frame");
+      await canvas.locator(".lg-preview .lg-card-panel").waitFor({ state: "attached" });
+      await page.clock.fastForward(2999);
+      expect(await page.evaluate("window.readCanvas()")).toBeUndefined();
+      await page.clock.fastForward(1);
+      expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: false });
+      expect(await page.locator("[data-preview-status]").innerText()).toMatch(/page frame/i);
+      await page.clock.resume();
+      release();
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      await canvas.locator('.studio-selected-node[data-question-id="picked"]').waitFor();
+      await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+      expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: true, viewport: width, padding: "3px" });
+    } finally { release(); await stage.close(); }
+  }, 30_000);
+
+  for (const read of ["catalogue", "usage"]) it(`unrelated ${read} refusal keeps the opening and chosen frames ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    try {
+      const { url, funnel } = await fixture(stage);
+      const other = await stage.quote("Other frame", [{ headline: "Other", parts: [go_on()] }]);
+      await stage.send("PUT", `/funnels/${other.funnel}/frame`, { frame_config_json: { version: 1, template: "centered" } });
+      const refused = read === "usage" ? "**/sections/*/usage"
+        : `**/quotes/${(await stage.quote("Unavailable", [{ headline: "Missing", parts: [go_on()] }])).id}/funnels`;
+      const page = await editor(stage, width);
+      await page.addInitScript(watchOpening, { width, funnel });
+      await page.route(refused, route => route.fulfill({ status: 503, json: {} }));
+      const canvas = page.frameLocator("#lg-studio-canvas-frame");
+      await page.goto(url + "&funnel=" + funnel);
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      const warning = page.locator('[data-preview-status][role="alert"]');
+      expect(await warning.innerText()).toMatch(/saved funnels/i);
+      const old = await canvas.locator(".lg-card-panel").elementHandle();
+      const drawing = page.waitForRequest(r => r.url().endsWith("/sections/preview") &&
+        r.postDataJSON()?.picture_editor && r.postDataJSON()?.frame_context?.funnel_public_id === other.funnel);
+      await page.locator("[data-preview-in]").selectOption(other.funnel, { force: true });
+      await drawing;
+      await old!.waitForElementState("hidden");
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      expect(await warning.innerText()).toMatch(/saved funnels/i);
+      expect(await page.evaluate("window.drawings.every(d => d.framed)")).toBe(true);
+    } finally { await stage.close(); }
+  }, 30_000);
+
+  for (const change of ["funnel", "version"]) it(`late ${change} drawing keeps its warning until paint ${width}`, async () => {
+    const stage = await openStage({ seedOffers: false, ordinaryBrowser: true });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      const { url, funnel, variant } = await fixture(stage);
+      const next = change === "funnel"
+        ? (await stage.quote("Second", [{ headline: "Other", parts: [go_on()] }])).funnel
+        : (await stage.send("POST", `/variants/${variant}/fork`, { arm: { start: true, share_bp: 5000 } })).public_id;
+      if (change === "funnel") await stage.send("PUT", `/funnels/${next}/frame`, { frame_config_json: { version: 1, template: "centered" } });
+      const page = await editor(stage, width);
+      await page.addInitScript(watchOpening, { width, funnel, variant });
+      await page.clock.install();
+      await page.goto(url + "&funnel=" + funnel);
+      const canvas = page.frameLocator("#lg-studio-canvas-frame");
+      await canvas.locator(".lg-frame-slot .lg-card-panel").waitFor();
+      // This case drives the page's clock itself, so rest shows in the status line: empty once the frame is drawn.
+      await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+      const previous = await canvas.locator(".lg-card-panel").elementHandle();
+      const field = change === "funnel" ? "funnel_public_id" : "variant_public_id";
+      const path = /\/sections\/preview$/;
+      await page.route(path, async route => {
+        const body = route.request().postDataJSON();
+        if (body.picture_editor && body.frame_context?.[field] === next) await held;
+        await route.fallback();
+      });
+      const painting = page.waitForRequest(r => path.test(r.url()) && r.postDataJSON()?.picture_editor &&
+        r.postDataJSON()?.frame_context?.[field] === next);
+      await page.locator(change === "funnel" ? "[data-preview-in]" : "[data-preview-version]").selectOption(next, { force: true });
+      await painting;
+      const status = page.locator("[data-preview-status]");
+      expect(await status.innerText()).toMatch(/updating page frame/i);
+      await page.clock.fastForward(3000);
+      expect(await previous!.isVisible()).toBe(true);
+      expect(await status.innerText()).toMatch(/page frame in time/i);
+      expect(await page.locator("[data-preview-retry]").isVisible()).toBe(true);
+      release();
+      await previous!.waitForElementState("hidden");
+      await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
+      expect(await page.evaluate("window.readCanvas()")).toMatchObject({ framed: true, viewport: width });
+    } finally { release(); await stage.close(); }
+  }, 30_000);
+}

@@ -1060,6 +1060,39 @@ for (const width of [390,1280]) describe(width+"px", () => {
   }
   row("10 unanswered board read after + Page on East","move",unansweredRead);
   row("11 dimmed presses without AbortSignal.timeout","move",v=>unansweredRead(v,true));
+  row("12 unanswered shared New section releases the open picker","move",async v => {
+    const {p} = v, bodies: string[] = [];
+    const shared = visible(p,"[data-shared-col]");
+    const add = shared.locator("[data-add-shared-section]");
+    const create = visible(p,picker).getByText(/^\+\s*New section$/i);
+    // The card's own actions show when a person points at it (on a phone: taps it).
+    const press = async () => {
+      const spot = visible(p,"[data-shared-page-card] .lg-page-num").first();
+      if (p.viewportSize()!.width === 390) await spot.tap(); else await spot.hover();
+      await add.click();
+    };
+    await p.route("**/api/admin/leadgen/sections", async route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      bodies.push(route.request().postData()!);
+      if (bodies.length > 1) return route.fallback();
+      await v.held;
+      await route.abort().catch(() => {});
+    });
+    await press();
+    const sent = p.waitForRequest(r => r.method() === "POST" && new URL(r.url()).pathname === API + "/sections");
+    await create.click();
+    await sent;
+    await press();
+    same(await create.getAttribute("aria-disabled"), "true", "only creation waits");
+    same(await visible(p,picker).getByText("Extra",{exact:true}).isEnabled(),true,"existing section available");
+    await shared.getByRole("alert").filter({hasText:message}).waitFor({timeout:17000});
+    same(await add.getAttribute("aria-busy"),null,"shared creation finished");
+    same(await create.getAttribute("aria-disabled"),null,"picker available again");
+    await create.click();
+    await shared.locator("[data-sec-chip]").filter({hasText:"New section"}).waitFor({timeout:8000});
+    same(bodies.length,2,"one retry");
+    check(JSON.parse(bodies[0]!).public_id && bodies[0] === bodies[1],"retry keeps the same section",bodies);
+  });
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","empty","many","pending","lost","refused","conflict","saved"] as const)
       design(width,screen,state);
