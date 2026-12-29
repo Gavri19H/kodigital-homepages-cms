@@ -27,6 +27,7 @@
 // that role's rules at the same level; the sheet extras of custom_styling (CR-S9-2) right after all of lookCss's own
 // rules, theme scope only. Nothing registered → the same bytes as without them.
 import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour";
+import { COLUMN_TRACKS } from "../designs/default-funnel/styles";
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
@@ -985,6 +986,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       }
     }
     if (el.sel === ".lg-columns" && c.has("place.layout") && c.get("place.layout") !== "stack") {
+      for (const [ratio, tracks] of Object.entries(COLUMN_TRACKS)) {
+        out.push(rule(forms(scope, el, partScope, s => `${s}[data-ratio="${ratio}"]`), [["--lg-columns-ratio", tracks]]));
+      }
       decls = [...decls.filter(([p]) => p !== "display" && p !== "flex-direction"),
         ["display", "grid"], ["grid-template-columns", "var(--lg-columns-ratio,1fr 1fr)"]];
     }
@@ -1599,10 +1603,19 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   // shared box selectors whenever any instance is a layout, even if the leaf came first.
   const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
   const dropdowns = new Set<string>();
+  let firstColumn = false, stackedColumn = false;
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
     const node = stack.pop();
     if (!isObj(node)) continue;
+    // First column is a Stack property, so the group may have no look id.
+    if (node.type === "Stack" && isObj(node.props) && node.props.direction === "horizontal") {
+      const first = node.props.first_column_px;
+      if (typeof first === "number" && Number.isInteger(first) && first > 0 && first <= 1200) {
+        firstColumn = true;
+        if (node.props.mobile !== "keep") stackedColumn = true;
+      }
+    }
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined) {
       const layoutPart = L3_CONTAINER_TYPES.some(type => type === node.type);
@@ -1612,6 +1625,14 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
   let css = "";
+  if (firstColumn) {
+    const group = scoped(scope, '.lg-stack[style*="--lg-first-column"]');
+    css += `${group} > :first-child{width:var(--lg-first-column);max-width:100%;flex-shrink:0}` +
+      `${group} > :not(:first-child){min-width:0}`;
+    if (stackedColumn && breakpoints.mobileMax && DESKTOP_MIN.test(breakpoints.mobileMax)) {
+      css += `@media (max-width: ${breakpoints.mobileMax}){${group}:not([data-mobile="keep"]) > :first-child{width:100%}}`;
+    }
+  }
   for (const [id, { node, layoutPart }] of parts) {
     const part = { partScope: partScopeOf(id), roles: opts.roles, place: opts.place, reduce: opts.reduce,
       design: opts.design ?? getFunnelDesign(), layoutPart, badgeText: hasBadgeText(node) };

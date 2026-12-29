@@ -60,6 +60,8 @@ const LINE_HEIGHT_FACTORS = { tight: 0.9, normal: 1, airy: 1.2 } as const;
 // above the question card is the defect this closes.
 const DISCLOSURE_REGION_LAYER = "41";
 
+export const COLUMN_TRACKS = { "50/50": "1fr 1fr", "60/40": "3fr 2fr", "40/60": "2fr 3fr", "70/30": "7fr 3fr" };
+
 function decls(pairs: Record<string, string>): string {
   return Object.entries(pairs)
     .map(([k, v]) => `${k}:${v}`)
@@ -2865,10 +2867,6 @@ export function funnelChromeCss(
   // per-instance GAP token value arrives inline from the preset (the
   // --lg-cols idiom) — everything else is class-driven.
   out.push(
-    rule(`${scope} .lg-stack[style*="--lg-first-column"] > :first-child`, {
-      width: "var(--lg-first-column)", "max-width": "100%", "flex-shrink": "0",
-    }),
-    rule(`${scope} .lg-stack[style*="--lg-first-column"] > :not(:first-child)`, { "min-width": "0" }),
     rule(`${scope} .lg-stack`, { display: "flex", "flex-direction": "column" }),
     rule(`${scope} .lg-stack[data-direction="horizontal"]`, {
       "flex-direction": "row",
@@ -2883,9 +2881,6 @@ export function funnelChromeCss(
   // buttons behavior) — vertical stacks are unaffected.
   mobile.push(
     rule(`${scope} .lg-stack[data-direction="horizontal"]`, { "flex-direction": "column" }),
-    rule(`${scope} .lg-stack[style*="--lg-first-column"]:not([data-mobile="keep"]) > :first-child`, {
-      width: "100%",
-    }),
   );
 
   // GridContainer: per-breakpoint columns via the --lg-gc-cols-* custom
@@ -2922,10 +2917,8 @@ export function funnelChromeCss(
       gap: columns.gap,
       "margin-bottom": columns.marginBottom,
     }),
-    rule(`${scope} .lg-columns[data-ratio="50/50"]`, { "--lg-columns-ratio": "1fr 1fr", "grid-template-columns": "1fr 1fr" }),
-    rule(`${scope} .lg-columns[data-ratio="60/40"]`, { "--lg-columns-ratio": "3fr 2fr", "grid-template-columns": "3fr 2fr" }),
-    rule(`${scope} .lg-columns[data-ratio="40/60"]`, { "--lg-columns-ratio": "2fr 3fr", "grid-template-columns": "2fr 3fr" }),
-    rule(`${scope} .lg-columns[data-ratio="70/30"]`, { "--lg-columns-ratio": "7fr 3fr", "grid-template-columns": "7fr 3fr" }),
+    ...Object.entries(COLUMN_TRACKS).map(([ratio, tracks]) =>
+      rule(`${scope} .lg-columns[data-ratio="${ratio}"]`, { "grid-template-columns": tracks })),
   );
   mobile.push(
     rule(`${scope} .lg-columns[data-mobile="stack"]`, { "grid-template-columns": "1fr" }),
