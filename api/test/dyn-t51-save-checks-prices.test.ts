@@ -173,7 +173,9 @@ for (const width of WIDTHS) {
   row("1.4–6 edit during a five second save, then confirm again", width, async r => {
     const { s, open, writes } = await note(r);
     const p = await open();
-    let count = 0, released = false;
+    let count = 0, released = false, pressed = () => {};
+    // The answer comes five seconds later, and never before the press below: a slow machine needs longer to get there.
+    const pressDone = new Promise<void>(done => { pressed = done; });
     await p.route("**/sections/" + s.public_id, async route => {
       const req = route.request();
       if (req.method() !== "PATCH") return route.fallback();
@@ -181,7 +183,7 @@ for (const width of WIDTHS) {
       const reply = await r.kit.ask(API + "/sections/" + s.public_id, { method: "PATCH", headers: req.headers(), body: req.postData() });
       const body = Buffer.from(await reply.arrayBuffer());
       if (n === 1) {
-        await new Promise(done => setTimeout(done, 5000));
+        await Promise.all([new Promise(done => setTimeout(done, 5000)), pressDone]);
         released = true;
       }
       await route.fulfill({ status: reply.status, headers: Object.fromEntries(reply.headers), body });
@@ -199,6 +201,7 @@ for (const width of WIDTHS) {
     await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     expect(released).toBe(false);
     expect(count).toBe(1);
+    pressed();
     await accepted(await answer);
     await op(p).settle();
     expect(count).toBe(1);

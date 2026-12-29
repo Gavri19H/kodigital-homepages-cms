@@ -960,11 +960,11 @@ async function gridDesign(p: Page, region: Region, suffix: string) {
         if(!card) say('Look','missing white table card',tables[0].className);
         for(const e of [...heads,...rows.flatMap(r=>all(r,':scope > td,:scope > th,:scope > [role=cell]'))]) {
           const h=heads.includes(e), s=style(e);
-          // T227: one-table paints the header line and the inset row rules with shadows.
+          // T227: one-table paints the header line and the inset row rules with shadows; over the first row stands the header line alone.
           if(h ? (s.fontSize!=='9.5px'||s.fontWeight!=='700'||s.textTransform!=='uppercase'||Math.abs(parseFloat(s.letterSpacing)-.665)>.05||
             s.color!=='rgb(138, 147, 163)'||s.padding!=='5px 6px'||s.boxShadow!=='rgb(228, 232, 239) 0px 1px 0px 0px') :
             (s.fontSize!=='11.5px'||!['400','600'].includes(s.fontWeight)||s.padding!=='6px'||
-             s.color!=='rgb(26, 31, 54)'||s.boxShadow!=='rgb(238, 241, 246) 0px 1px 0px 0px inset')) {
+             s.color!=='rgb(26, 31, 54)'||s.boxShadow!==(rows[0]?.contains(e) ? 'none' : 'rgb(238, 241, 246) 0px 1px 0px 0px inset'))) {
             say('Look','table '+(h?'head':'cell'),[text(e),s.fontSize,s.fontWeight,s.color,s.padding,s.boxShadow,s.letterSpacing]);break;
           }
         }
