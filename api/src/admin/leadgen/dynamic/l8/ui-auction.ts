@@ -364,13 +364,14 @@ ${asks ? "    savedShares = shares();\n" : ""}    message.textContent = 'Saved';
     });
   });
 ${asks ? `  // As numbers: 50 and 50.00 are the same share. An emptied box is not 0.
-  function shares() {
+  function shares(initial = false) {
     return all(members, '[data-l8-member]').map(function (row) {
       var box = row.querySelector('input');
-      return row.getAttribute('data-l8-member') + '=' + (box.value === '' ? '' : Number(box.value));
+      var raw = initial ? box.defaultValue : box.value;
+      return row.getAttribute('data-l8-member') + '=' + (raw === '' ? '' : Number(raw));
     }).join('|');
   }
-  var savedShares = shares();
+  var savedShares = shares(true);
   var form = byId('l8-members-form');
   var picker = addOffer.closest('.l8-controls');
   form.querySelector('[data-l8-share-help]').before(picker);

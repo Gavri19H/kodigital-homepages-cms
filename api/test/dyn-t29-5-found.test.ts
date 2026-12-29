@@ -126,7 +126,7 @@ describe("T29 found: App account pricing in the offer's editor", () => {
   it("a saved price ID stays when the Offer name is saved next, and the checkout goes on selling it", async () => {
     const editor = await shop.offerEditor("stripe"), page = pageOf(editor);
     await editor.read("Plan A", "App plan ID"); // opens 'More'
-    await page.locator("[data-l8-product]").first().getByLabel("Provider price or product ID", { exact: true }).fill("price_t29extra");
+    await page.locator("[data-l8-product]").first().getByLabel("Price ID", { exact: true }).fill("price_t29extra");
     await price(editor).fill("9.99");
     expect((await editor.save("Plan A")).saved, "set-up: the price ID").toBe(true);
     const first = await checkout();

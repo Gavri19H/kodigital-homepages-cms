@@ -18,17 +18,26 @@ function periodWords({ count, unit }: OfferProduct["interval"]): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, currency?: string, compact = false): string {
+// Also embedded in the editor for unsaved edits and save responses.
+export function shortPlanPrice(product: OfferProduct, renewal?: OfferProduct, currency?: string): string {
+  const first = product.first_cents ?? product.regular_cents;
+  const price = (currency ? currency + " " : "") + (first / 100).toFixed(2);
+  if (!renewal && product.interval.unit === "once") return price + " once";
+  const next = renewal ?? product;
+  const { count, unit } = next.interval;
+  const period = " / " + count + " " + unit + (count === 1 ? "" : "s");
+  const trial = product.trial_days;
+  const start = trial ? "Trial " + trial + " days, " + price : price + " today";
+  if (trial && next === product && first === next.regular_cents) return start + period;
+  return start + " · " + (trial || next !== product ? "then " : "")
+    + (next.regular_cents / 100).toFixed(2) + period;
+}
+
+function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, currency?: string): string {
   const price = (cents: number) => (currency ? currency + " " : "") + offerPriceAmount(cents);
   const first = product.first_cents ?? product.regular_cents;
   const when = product.trial_days ? `After a ${product.trial_days}-day trial` : "Today";
   const next = renewal ?? (product.interval.unit === "once" ? undefined : product);
-  if (compact) {
-    if (!next) return price(first) + " once";
-    const start = product.trial_days ? `Trial ${product.trial_days} days` : price(first) + " today";
-    return start + " · " + (next === product ? "" : "then ")
-      + offerPriceAmount(next.regular_cents) + " / " + periodWords(next.interval);
-  }
   let words = product.interval.unit === "once"
     ? `${when}, the one-time charge is ${price(first)}.`
     : `${when}, the first charge is ${price(first)} for ${periodWords(product.interval)}.`;
@@ -68,7 +77,7 @@ export function planDescriptions(products: readonly OfferProduct[], doc: PlanRul
     const currency = doc.settings?.currency.code;
     return {
       full: describePlan(product, renewal, currency),
-      ...(compact && { brief: describePlan(product, renewal, currency, true) }),
+      ...(compact && { brief: shortPlanPrice(product, renewal, currency) }),
     };
   });
 }
@@ -166,11 +175,17 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
     apiJsonAll<{ id: number; public_id: string; quote_name: string }>(c.env, "/api/admin/leadgen/quotes"),
   ]);
   const fallbacks: Choice[] = [["", "None"]];
-  for (const offer of offers) {
+  const names = new Map<string, number>();
+  const visible = offers.filter(o => o.id === fallback || (o.status !== "archived" && o.id !== doc.id));
+  for (const o of visible) names.set(o.name, (names.get(o.name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  for (const offer of visible) {
+    const index = (seen.get(offer.name) ?? 0) + 1;
+    seen.set(offer.name, index);
     const unavailable = offer.status === "archived" || offer.id === doc.id;
-    if (!unavailable || offer.id === fallback) fallbacks.push([offer.id, `${offer.name} (${offer.id})`, unavailable]);
+    if (!unavailable || offer.id === fallback) fallbacks.push([offer.id, useInspectorV2(c) ? offer.name + (names.get(offer.name)! > 1 ? ` (${index})` : "") : `${offer.name} (${offer.id})`, unavailable]);
   }
-  if (fallback && !fallbacks.some(([id]) => id === fallback)) fallbacks.push([fallback, `Unavailable offer (${fallback})`, true]);
+  if (fallback && !fallbacks.some(([id]) => id === fallback)) fallbacks.push([fallback, useInspectorV2(c) ? "Unavailable offer" : `Unavailable offer (${fallback})`, true]);
   const quotes = quoteList.ok ? quoteList.body.items : [];
   const query = c.req.query("quote_id");
   const quoteId = quotes.find(q => q.public_id === query || String(q.id) === query)?.public_id ?? "";

@@ -19,7 +19,7 @@ export const productOfferHost = String.raw`
   inspector.canSave = function () { return !!uncertain || !!refusedRepeat || baseCanSave(); };
   function paintOffer() {
     var dirty = inspector.canSave();
-    button.disabled = !!pending || !dirty;
+    button.setAttribute('aria-disabled', String(!!pending || !dirty));
     unsaved.hidden = !dirty && !pending;
     if (dirty && hostStatus.textContent === 'Saved.') {
       hostStatus.hidden = true;
@@ -207,6 +207,12 @@ export const productOfferHost = String.raw`
     // Nothing is sent or repeated from here. A lost press stays in uncertain for the next good Save.
     var stopped = root.stopAtBox();
     if (stopped) {
+      // While the page scrolls, the second click may hit an unrelated control.
+      function guard(event) {
+        if (event.detail > 1) { event.preventDefault(); event.stopImmediatePropagation(); }
+      }
+      document.addEventListener('click', guard, true);
+      setTimeout(function () { document.removeEventListener('click', guard, true); }, 500);
       refuse([stopped], standing());
       (stopped.focus || stopped.target).focus({ preventScroll: true });
       return Promise.resolve({ saved: [], failed: [{ owner: owner, message: stopped.message }] });

@@ -45,8 +45,8 @@ export interface SaveAnswer {
 /** The offer in the real editor page; `plan` is the plan's name as the editor shows it. */
 export interface OfferEditor {
   readonly page: Page;
-  type(plan: string, field: "App plan ID" | "Intro price id (Stripe)", value: string): Promise<void>;
-  read(plan: string, field: "App plan ID" | "Intro price id (Stripe)"): Promise<string>;
+  type(plan: string, field: "App plan ID" | "Intro price ID", value: string): Promise<void>;
+  read(plan: string, field: "App plan ID" | "Intro price ID"): Promise<string>;
   planSource(value: "This offer" | "App account"): Promise<void>;
   /** Adds an extra offer: 'Add-on' on, every 4 weeks, 'Add-on route' None. */
   addExtra(name: string, cents: number, appPlanId: string): Promise<void>;
@@ -665,7 +665,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
         await row.getByLabel("Regular price", { exact: true }).fill((cents / 100).toFixed(2));
         await row.locator("label").filter({ hasText: /^\s*Add-on\s*$/ }).click();
         if (!await row.locator("[name=addon]").isChecked()) throw new Error("'Add-on' did not turn on.");
-        await row.getByLabel("Provider price or product ID", { exact: true }).fill("price_t29extra");
+        await row.getByLabel("Price ID", { exact: true }).fill("price_t29extra");
         const found = [await row.getByLabel("Billing period", { exact: true }).inputValue(), await row.locator("[name=unit]").inputValue(), await row.locator("[name=addon_route]").inputValue()];
         if (found.join() !== "4,week,") throw new Error("A new extra offer is not every 4 weeks without a route: " + found.join());
         if (appPlanId) await row.getByLabel("App plan ID", { exact: true }).fill(appPlanId);

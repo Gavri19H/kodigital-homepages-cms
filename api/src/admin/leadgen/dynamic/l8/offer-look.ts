@@ -14,6 +14,7 @@ export const offerLookScript = String.raw`  function fold(card) {
   }
   function planLabels(scope) {
     scope.querySelectorAll('[data-l8-product]').forEach(function (row) {
+      row.querySelector('[name=unit] option[value=once]').textContent = 'One-time';
       var more = row.querySelector('details .l8-grid');
       // Keep the common fields first in both the visual and keyboard order.
       ['app_plan_id','provider_ref','unit','count'].forEach(function (key) {
@@ -23,7 +24,7 @@ export const offerLookScript = String.raw`  function fold(card) {
     [['provider_ref','Price ID'],['intro_provider_ref','Intro price ID']].forEach(function (pair) {
       scope.querySelectorAll('[data-l8-product] [name="' + pair[0] + '"]').forEach(function (input) {
         var label = input.parentElement.querySelector('.form-label');
-        input.setAttribute('aria-label', label.textContent);
+        input.setAttribute('aria-label', pair[1]);
         label.textContent = pair[1];
       });
     });
@@ -44,6 +45,39 @@ export const offerLookScript = String.raw`  function fold(card) {
     form.querySelector('[name=from_link]').parentElement.lastChild.textContent = 'Link codes';
     form.querySelector('[name=promo_from_link]').parentElement.lastChild.textContent = 'Any promo code';
     form.querySelector('[data-l8-codes-help]').textContent = 'Any promo code needs Link codes and Stripe.';
+    form.querySelector('[name=payment_forecast]').options[0].textContent = 'Offer forecast';
+    var quoteHint = form.querySelector('[name=variable_quote]').closest('div').querySelector('.form-help');
+    if (quoteHint.textContent.startsWith('Choose')) quoteHint.textContent = 'Adds a quote’s answers to the variable pickers.';
+    form.querySelector('[name=use_forecast]').parentElement.lastChild.textContent = 'Use forecast';
+    form.querySelector('[name=timeout_ms]').parentElement.querySelector('span').textContent = 'Longest wait (ms)';
+    form.querySelector('[name=payment_forecast_url]').placeholder = 'Choose On to enter an address';
+    form.querySelectorAll('[name^=paypro_p]').forEach(function (input) { input.placeholder = 'Choose a PayPro delivery first'; });
+    var fallback = form.querySelector('[name=fallback_offer_id]');
+    function title() { fallback.title = fallback.selectedOptions[0].textContent; }
+    fallback.addEventListener('change', title);
+    title();
+    ['pricelist', 'code'].forEach(function (kind) {
+      var list = form.querySelector('#l8-' + kind + 's');
+      var add = form.querySelector('[data-l8-action="add-' + kind + '"]');
+      add.textContent = '+ ' + add.textContent;
+      list.after(add);
+      if (!form.querySelector('[data-l8-new]')) list.closest('section').querySelector('h2').hidden = true;
+    });
+    function tidyOffer(scope) {
+      scope.querySelectorAll('[data-l8-label-note]').forEach(function (note) {
+        note.textContent = 'This replaces the funnel source on purchases.';
+        note.style.color = '#8A5A00';
+      });
+      scope.querySelectorAll('[data-l8-own-currency]').forEach(function (note) {
+        note.textContent = 'The charged currency always uses its own decimals.';
+      });
+      scope.querySelectorAll('[name=list_kind] option[value=sale]').forEach(function (option) { option.textContent = 'Timed sale'; });
+      scope.querySelectorAll('[name=paypro_delivery]').forEach(function (select) {
+        ['Default','Embedded','Redirect'].forEach(function (word, i) { select.options[i].textContent = word; });
+      });
+    }
+    tidyOffer(form);
+    document.querySelectorAll('template[id^=l8-]').forEach(function (template) { tidyOffer(template.content); });
     planLabels(form);
     // Added rows come from the templates. A new offer has no lists of IDs.
     ['l8-product-template','l8-id-lists-template'].forEach(function (id) {
@@ -67,7 +101,37 @@ ${offerLookScript}
 ${offerBarsScript}
 }());`;
 
-export const newOfferStyles = `<style>${offerLookStyles("[data-l8-new]", ":is(.l8-grid>*)")}
+export const offerStyles = `<style>
+body:has([data-builder] #l8-offer),body:has(#l8-offer [data-insp-entry]) :is(.admin-main,.admin-content){background:#EDF0F4}
+body:has(#l8-offer [data-insp-entry]) :is(.admin-sidebar,.admin-nav){font-family:Inter,sans-serif}
+body:has(#l8-offer [data-insp-entry]) :is(.admin-sidebar,.admin-nav) :is(.active,[aria-current=page]){background:#EAF0F6}
+[data-builder] #l8-offer {
+  & [data-p17-file-text], & input[type=datetime-local] {font:400 11.5px Inter,sans-serif!important;padding:6px 8px!important;border:1px solid #E1E6EE!important;border-radius:7px!important}
+  & [data-l8-product] :is([name=count],[data-choice-bar]), & [data-l8-pricelist] input {height:30px!important;box-sizing:border-box}
+  & [data-l8-product] details>.l8-actions{display:inline-flex;vertical-align:middle;gap:4px}
+  & [data-l8-product] details>.l8-actions button{padding-inline:6px}
+  & [data-l8-pricelist] summary{list-style:none}
+  & [data-l8-pricelist] summary::before{display:none;content:none}
+  & [data-l8-pricelist] summary::after{content:'▾';float:right;margin-left:auto}
+  & th {background:white!important}
+  & :is(td,th,[data-insp-control*="traffic-split"],[data-insp-control*="ready-to-go-live"]) {font-size:11.5px}
+  & [data-insp-control*="ready-to-go-live"]{background:white;border:1px solid #E4E8EF;border-radius:9px;padding:10px 12px}
+  & [data-insp-control*="ready-to-go-live"] :is(p,li,span,div){font-size:11.5px}
+  & [data-l8-static-label] {grid-template-columns:minmax(0,1fr);gap:6px}
+  & [data-l8-static-label] button {justify-self:start;width:auto}
+  & [data-l8-issue-path="label_settings"] :is(.form-group,.l8-entry,.form-help){max-width:540px}
+  & [data-l8-issue-path="label_settings"] button{margin-top:6px}
+  & [data-l8-new] .builder-more[open]>summary {margin-bottom:9px}
+  & .l8-issue{color:#C0392B}
+  @media(max-width:640px){
+    & :is(table:has([data-l8-label]),table:has([data-l8-label]) tbody,[data-l8-label],[data-l8-label] td){display:block;width:100%;min-width:0;box-sizing:border-box}
+    & table:has([data-l8-label]) thead{display:none}
+    & [data-l8-label] td{padding:4px 0;overflow-wrap:normal}
+  }
+}
+</style>`;
+
+export const newOfferStyles = offerStyles + `<style>${offerLookStyles("[data-l8-new]", ":is(.l8-grid>*)")}
 ${choiceBarStyles("[data-builder] #l8-offer [data-l8-new]")}
 [data-builder] #l8-offer [data-l8-new]{
   --insp-navy:#1B3A5C;--insp-line:#E1E6EE;--insp-muted:#6B7486;--insp-font:var(--a-font);

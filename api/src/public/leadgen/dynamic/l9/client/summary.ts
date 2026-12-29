@@ -21,7 +21,7 @@ export type SummarySettings = {
 export type SummaryAmount = { kind: "line" | "discount" | "daily" | "total"; amount: string };
 type SummaryLine = [part: SummaryAmount | "save", label: string];
 
-const DEFAULT_DISCOUNT_AMOUNT = "\u2212{amount}";
+const DEFAULT_DISCOUNT_AMOUNT = "-{amount}";
 const DEFAULT_DISCOUNT_LABEL = "{list} discount ({%})";
 const DEFAULT_DISCOUNT_LINE = DEFAULT_DISCOUNT_LABEL + " " + DEFAULT_DISCOUNT_AMOUNT;
 

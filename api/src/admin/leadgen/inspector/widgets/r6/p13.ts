@@ -656,6 +656,7 @@ ${savedDestinationScript}
     if (pick === p13Last) return;
     // Another pick: an earlier failure is forgotten, so the offer is asked anew. The same pick redrawn keeps it.
     p13Last = pick;
+    delete p13Wallets[id];
     p13Again = '';
     delete p13Lost[id];
   }
@@ -676,8 +677,9 @@ ${savedDestinationScript}
   }
   function p13PaymentRows(record) {
     var source = record && record.props && record.props.source || {};
-    var id = source.auction || source.follow_payment ? '' : source.offer, offer = p13Wallets[id];
+    var id = source.auction || source.follow_payment ? '' : source.offer;
     p13Pick(record, id);
+    var offer = p13Wallets[id];
     if (source.auction) return [['Set by the auction']];
     if (source.follow_payment) return [['The offer just paid']];
     if (!id) return [['No offer yet']];
@@ -697,11 +699,13 @@ ${savedDestinationScript}
     if (!list) {
       list = document.createElement('ul');
       list.setAttribute('data-part-rows', '');
+      list.setAttribute('role', 'status');
       field.appendChild(list);
     }
     // The same rows stay as they are: a redraw never takes a button from under the pointer.
     if (list.p13Drawn === drawn) return;
     list.p13Drawn = drawn;
+    var focusFirst = p13Again && rows[0] && rows[0][0] === 'Card';
     list.textContent = '';
     rows.forEach(function (cells) {
       var row = document.createElement('li');
@@ -725,6 +729,11 @@ ${savedDestinationScript}
         row.appendChild(again);
       }
       list.appendChild(row);
+      if (focusFirst && row === list.firstElementChild) {
+        p13Again = '';
+        row.tabIndex = -1;
+        if (document.activeElement === document.body) row.focus();
+      }
       if (again && p13Again === cells[2]) {
         p13Again = '';
         // Failed again: back to the button, unless the person went on to another field meanwhile.

@@ -1,4 +1,4 @@
-import { CLOSED_BOX, offerSave } from "./offer-save";
+import { CLOSED_BOX, offerSave, planPriceScript } from "./offer-save";
 import { varPickerScript } from "../var-picker";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 
@@ -13,12 +13,19 @@ const newOfferCheck = String.raw`
     if (fields.disabled) return '';
     clearIssues();
     status.textContent = '';
+    var names = all(form, '[name=offer_name],[name=product_name],[name=list_name]');
+    names.forEach(function (box) {
+      box.setCustomValidity(box.value.trim().length > 0 && box.value.trim().length <= 80 ? '' : 'use 1 to 80 characters.');
+    });
     var prices = all(form, '[data-price-box]');
     prices.forEach(readPrice);
     var stopped = refusedOfferBox({});
+    if (stopped && names.includes(stopped.target)) {
+      stopped.message = stopped.target.closest('label').querySelector('.form-label').textContent + ': use 1 to 80 characters.';
+    }
     // The browser passes over a box in a closed fold: showIssues() opens its folds, and it gets the line.
     // stopped.focus: the box itself is closed, which the browser passes over too.
-    if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details') || stopped.focus)) {
+    if (stopped) {
       showIssues([stopped]);
       (stopped.focus || stopped.target).focus();
       return stopped.message;
@@ -36,6 +43,10 @@ const newOfferCheck = String.raw`
       target.setCustomValidity('');
       if (stopped) message = stopped.message;
     }
+    if (path === 'settings.promo_from_link') message = 'Any promo code needs Link codes and Stripe.';
+    if (target && /^(offer_name|product_name|list_name)$/.test(target.name)) {
+      message = target.closest('label').querySelector('.form-label').textContent + ': use 1 to 80 characters.';
+    }
     return { target: target, message: message };
   }
   // The rest of a caption: heard, and read by refusedBox(), not seen.
@@ -47,8 +58,10 @@ const newOfferCheck = String.raw`
   }
   // After a refusal: the topmost box with a line.
   function focusRefused() {
-    var box = form.querySelector(':is(input,select,textarea)[aria-errormessage^="l8-issue-"]');
+    var box = form.querySelector('[aria-errormessage^="l8-issue-"]');
     if (!box) return;
+    if (box.tagName === 'FIELDSET') box = box.querySelector('input:checked') || box.querySelector('input');
+    if (box.nextElementSibling?.matches('[data-choice-bar]')) box = box.nextElementSibling.querySelector('button:not(:disabled)');
     box.scrollIntoView({ block: 'center' });
     box.focus({ preventScroll: true });
   }
@@ -298,10 +311,10 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       check.rows.forEach(showIdRow);${searchIds ? "\n      fitIdRows();" : ""}
       var verdicts = { ok: 'Every saved ID was found.', problems: 'Some saved IDs were not found.', unchecked: 'Some saved IDs could not be checked.' };
       checkStatus.textContent = check.rows.length ? verdicts[check.verdict] : 'No saved IDs to check.';
-      button.disabled = false;
+      button.disabled = false;${searchIds ? "\n      if (document.activeElement === document.body) button.focus();" : ""}
     }).catch(function () {
       if (version !== checkVersion) return;
-      clearIdCheck();
+      clearIdCheck();${searchIds ? "\n      if (document.activeElement === document.body) button.focus();" : ""}
       checkStatus.setAttribute('role', 'alert'); checkStatus.textContent = 'Could not check the IDs. Try again.';
     });
   }
@@ -398,7 +411,18 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     if (!keyRows) return;
     var changed = keyContextChanged(radio('provider'), radio('mode'));
     keys.querySelector('[data-l8-key-pending]').hidden = !changed;
-    if (changed && keyRows.parentNode) keys.removeChild(keyRows);
+    ${searchIds ? `if (changed && keyRows.parentNode && all(keyRows, 'input[type=password]').some(function (input) { return input.value; }) &&
+        !confirm('Discard unsaved keys and change provider or mode?')) {
+      ['provider', 'mode'].forEach(function (name) {
+        var original = form.querySelector('input[name="' + name + '"][value="' + keys.getAttribute('data-' + name) + '"]');
+        if (original && !original.checked) {
+          original.checked = true;
+          original.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+      return;
+    }
+    ` : ""}if (changed && keyRows.parentNode) keys.removeChild(keyRows);
     if (!changed && !keyRows.parentNode) keys.appendChild(keyRows);
   }
   function writeKey(row, save) {
@@ -452,7 +476,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     var name = event.target.getAttribute('name');
     invalidateIdEdit(event.target, name);
     edited();
-    if (name === 'product_name' || name === 'count') refreshProducts();
+    ${newOffer ? "if (/^(offer_name|product_name|list_name)$/.test(name)) event.target.setCustomValidity('');\n    " : ""}if (name === 'product_name' || name === 'count') refreshProducts();
     if (name === 'list_name') refreshCodeLists();
     if (name === 'label_name') {
       var labelNote = event.target.closest('[data-l8-label],[data-l8-product-label]').querySelector('[data-l8-label-note]');
@@ -658,7 +682,10 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     };
   }
   function readOffer() {
-    var labels = Object.create(null);
+    ${newOffer || searchIds ? `if (!value(form, 'payment_forecast') && value(form, 'payment_forecast_url')) {
+      if (!confirm('Offer forecast will discard the payment address. Continue?')) return null;
+    }
+    ` : ""}var labels = Object.create(null);
     var duplicates = [];
     var rows = all(form, '[data-l8-static-label]');
     for (var i = 0; i < rows.length; i++) {
@@ -763,7 +790,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       targets[prefix + 'on'] = row.querySelector('.l8-choices');
     });
     all(form, '[data-l8-static-label]').forEach(function (row) {
-      targets['label_settings.static.' + value(row, 'static_name')] = row;
+      targets['label_settings.static.' + value(row, 'static_name')] = ${newOffer ? "field(row, 'static_name')" : "row"};
     });
     return targets;
   }
@@ -803,7 +830,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
         noteId = 'l8-issue-' + index;
         note = document.createElement('span');
         note.setAttribute('id', noteId);
-        note.setAttribute('role', 'alert'); note.className = 'form-error l8-issue';
+        ${searchIds ? "" : "note.setAttribute('role', 'alert'); "}note.className = 'form-error l8-issue';
         ${searchIds ? `var label = target.closest('label');
         if (label) {
           // Both prices share one row. Keep their messages below the pair.
@@ -819,14 +846,15 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
           above.after(note);
         } else if (target.type === 'checkbox') target.closest('label').after(note);
         else ` : ""}host.appendChild(note);
-        target.setAttribute('aria-invalid', 'true');
+        ${searchIds || newOffer ? `if (target.nextElementSibling?.matches('[data-choice-bar]')) target.nextElementSibling.setAttribute('aria-invalid', 'true');
+      ` : ""}target.setAttribute('aria-invalid', 'true');
         target.setAttribute('aria-errormessage', noteId);
       }
       note.textContent += (note.textContent ? ' ' : '') + issue.message;
       ${searchIds ? "if (!first) { first = note; firstTarget = target; }" : "if (!first) first = isControl ? target : note;"}
     });${searchIds ? "\n    if (first) placeIssue(firstTarget, first);\n    if (hosted) return;" : ""}
     status.setAttribute('role', 'alert'); status.classList.add('form-error');
-    status.textContent = summary.join(' ');
+    status.textContent = ${newOffer ? "first ? '' : " : ""}summary.join(' ');
     ${searchIds ? "if (!first) status" : "(first || status)"}.scrollIntoView({ block: 'center' });
   }
 
@@ -857,7 +885,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     return aliases;
   }
   // Resolves with '' once the server has said yes, else with the reason (native-host.ts).
-  ${searchIds ? offerSave : ""}function persist(action${searchIds ? ", press" : ""}) {
+  ${searchIds || newOffer ? planPriceScript : ""}${searchIds ? offerSave : ""}function persist(action${searchIds ? ", press" : ""}) {
     if (fields.disabled) return Promise.resolve('The offer is still being saved.');
     clearIssues();
     var duplicate = action === 'duplicate';
@@ -887,7 +915,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
               return ${newOffer ? "namedIssue(targets[path], path, issue.message)" : "{ target: targets[path], message: issue.message }"};
             }));${newOffer ? "\n            focusRefused();" : ""}
           } else {
-            showIssues([{ message: saved.error || retry }]);
+            showIssues([{ message: ${newOffer ? "'Not saved. Try again.'" : "saved.error || retry"} }]);
           }
           return status.textContent;
         }
