@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { openKit } from "./helpers/t02-nothing-lost";
 import { frames, js, PAGE, panel, phone, toPanel } from "./helpers/dyn-t308-page";
-import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
+import { breakIt, judge as measured, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { funnel, N, say, SCREEN, SECTION, Stage, vis, type Kit } from "./helpers/dyn-t323-save";
 import { control, FIVE, look, mark, MARKED, NINE, names9, pick, proveBoxes, slug, tell } from "./helpers/dyn-t323-look";
 
@@ -14,6 +14,8 @@ const HEAD = "Middle screen", TABS = panel + " [role=tab]";
 const SCREENS = [["screen-settings-funnel", false, ["Look", "Flow"]], ["screen-settings-funnel-popup", true, ["Look", "Flow"]], ["panel-section", false, ["Content", "Timing", "Show when"]]] as const;
 const bar = [".studio-back", "#lg-section-name", "[data-studio-status]", "[data-studio-validation-chip]", ".builder-context > summary", "[data-preview-show]", "#lg-section-save"];
 
+/** cms-design files wrong tabs under "Funnel editor" as soon as "Look" is one of them. Look and Flow of Screen settings are tabs of the side panel: the same finding, under its own rule. */
+const judge = async (p: any, at: Region): Promise<Finding[]> => (await measured(p, at)).map(f => f.rule === "Funnel editor" && f.says.startsWith("tabs ") ? { ...f, rule: "Side panel" } : f);
 const layout = (p: any) => js<Finding[]>(p, `(()=>{${PAGE}
   const out=[],fail=(w,d)=>out.push({rule:"Layout",says:w+" "+JSON.stringify(d)}),items=${N(bar)}.map(s=>all(s,document.querySelector("[data-studio-topbar]"))[0]);
   if(items.some(e=>!e)||Math.max(...items.map(e=>rect(e).top))>=Math.min(...items.map(e=>rect(e).bottom)))fail("Back, name, status, Checks, menu, Preview, Save in one row",items.map(e=>e?clean(e):"missing"));
@@ -85,7 +87,7 @@ async function design(s: Stage, screen: string, tabs: readonly string[], popup: 
   await s.press(vis(p, TABS).first()); await s.rest(); await s.folds(panel); await toPanel(p);
   const where = `${screen} ${width}`, put = (html: string) => `document.querySelector("${panel}").insertAdjacentHTML("afterbegin",${N(`<div id="t323-plant">${html}</div>`)})`, gone = `document.querySelector("#t323-plant")?.remove()`;
   const noticed = (rule: string, what: string, red: boolean) => { say(`T323 | ${id} | planted: ${rule}, ${what} ${width} | wanted noticed | saw ${red ? "noticed" : "nothing"} | ${red ? "ok" : "WRONG: planted fault unnoticed"}`); if (!red) errors.push(`${where}: the planted fault stayed unnoticed: ${rule}, ${what}`); };
-  for (const [rule, what, html] of [["Side panel", "a tab too many", '<div data-insp-tab-btn role="tab">Surplus</div>'], ["Look", "words in magenta", '<div style="color:#ff00ff!important">Ink</div>'],
+  for (const [rule, what, html] of [["Look", "words in magenta", '<div style="color:#ff00ff!important">Ink</div>'],
     ["Words", "a label of six words", "<label>Choose when this part starts here</label>"], ["Controls", "a slider of the browser", '<input type="range" style="display:block!important">'],
     ["Phone and computer", "a word past the edge", '<div style="position:fixed!important;right:-30px!important;top:200px!important">Outside</div>'],
     ["Minimal", "a line under the window", '<div style="position:fixed!important;top:400vh!important">Below</div>']] as const)
@@ -95,6 +97,7 @@ async function design(s: Stage, screen: string, tabs: readonly string[], popup: 
     for (let i = 0; i < 3 && !red; i++) { await js(p, script); await frames(p); red = (await check()).find(f => f.rule === rule && !old.includes(f.says)); await js(p, undo); await frames(p); }
     if (red) noteBreak(rule, `${where} ${what}`, red.says); noticed(rule, what, !!red);
   };
+  await plant("Side panel", "a tab too many", put('<div data-insp-tab-btn role="tab">Surplus</div>'), gone, async () => (await judge(p, at)).filter(f => f.says.startsWith("tabs ")));
   await plant("One place", "a setting named twice", put("<label>Repeated</label><label>Repeated</label>"), gone, () => once(p));
   await plant("Layout", "Save missing", `document.querySelector("#lg-section-save").style.setProperty("display","none","important")`, `document.querySelector("#lg-section-save").style.removeProperty("display")`, () => layout(p));
   const doc = `const d=document.querySelector("${phone}").contentDocument;`;
