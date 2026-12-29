@@ -94,7 +94,7 @@ export async function staleSave(p: Tab) {
 }
 
 type BoxKey = "box.fill.colour" | "box.border.width" | "box.border.colour";
-export async function frameBox(p: Page, name: "header" | "progress") {
+export async function frameBox(p: Page, name: "header" | "progress" | "footer") {
   const { here } = await localStyle(p, name);
   const row = (key: BoxKey) => here.locator('[data-look-key="' + key + '"]').first();
   const reveal = async (key: BoxKey) => {
@@ -141,23 +141,49 @@ export async function progressBorder(at: Page | FrameLocator) {
 }
 
 /** The gap between settings and the line occupied by the screen icon are outside cms-design's table checks. */
-export async function frameSpacing(here: Locator) {
-  return here.locator("[data-look-key]").filter({ visible: true }).evaluateAll((rows: any[]) => {
+export async function frameSpacing(here: Locator, changed: BoxKey[] = []) {
+  return here.locator("[data-look-key]").filter({ visible: true }).evaluateAll((rows: any[], changed) => {
     const issues: string[] = [];
     let icons = 0, neighbours = 0;
-    const visible = (e: any) => e?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0;
+    const visible = (e: any) => e?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+      e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
+    for (const key of changed) {
+      if (!rows.some(row => row.dataset.lookKey === key)) issues.push(key + " missing changed setting");
+    }
     for (const row of rows) {
+      const key = row.dataset.lookKey;
       const button = row.querySelector("[data-look-desktop]");
-      if (!visible(button)) continue;
+      if (!visible(button)) {
+        if (changed.includes(key)) issues.push(key + " missing screen icon");
+        continue;
+      }
       const label = [...row.querySelectorAll(":scope > span:not([data-here-dot],[data-look-input],[data-look-control]),:scope > label,:scope > [data-part-caption]")]
         .find(e => visible(e) && e.innerText.trim());
       if (!label) { issues.push(row.dataset.lookKey + " missing label"); continue; }
       const text = row.ownerDocument.createRange();
       text.selectNodeContents(label);
-      const a = text.getBoundingClientRect(), b = (button.querySelector("svg") || button).getBoundingClientRect();
+      const icon = button.querySelector("svg") || button;
+      const a = text.getBoundingClientRect(), b = icon.getBoundingClientRect();
       icons++;
       if (b.top + b.height/2 < a.top || b.top + b.height/2 > a.bottom)
         issues.push(row.dataset.lookKey + " label and icon at " + JSON.stringify([a,b]));
+      if (!changed.includes(key)) continue;
+      const dot = row.querySelector("[data-here-dot]"), reset = row.querySelector("[data-look-reset]");
+      if (!visible(dot) || !visible(icon) || !visible(reset)) {
+        issues.push(key + " expected visible changed dot, screen icon and Reset");
+        continue;
+      }
+      const parts = { dot: dot.getBoundingClientRect(), label: a, icon: b, reset: reset.getBoundingClientRect() };
+      const centres = Object.values(parts).map(r => r.top + r.height/2);
+      if (Math.max(...centres) - Math.min(...centres) > 4)
+        issues.push(key + " dot, label, icon and Reset centres at " + JSON.stringify(centres));
+      const boxes = Object.entries(parts);
+      for (const [i, [name, rect]] of boxes.entries()) {
+        for (const [other, next] of boxes.slice(i+1)) {
+          if (rect.left < next.right && next.left < rect.right && rect.top < next.bottom && next.top < rect.bottom)
+            issues.push(key + " " + name + " overlaps " + other);
+        }
+      }
     }
     for (const row of rows) {
       let next = row.nextElementSibling;
@@ -168,11 +194,11 @@ export async function frameSpacing(here: Locator) {
       if (!across && Math.min(a.right,b.right) <= Math.max(a.left,b.left)) continue;
       neighbours++;
       const gap = across ? Math.max(a.left,b.left)-Math.min(a.right,b.right) : b.top-a.bottom;
-      if (gap > 16) issues.push(row.dataset.lookKey + " to " + next.dataset.lookKey + " gap " + gap + "px");
+      if (gap < 0 || gap > 16) issues.push(row.dataset.lookKey + " to " + next.dataset.lookKey + " gap " + gap + "px");
     }
     if (!icons || !neighbours) issues.push("Measured " + icons + " icons and " + neighbours + " neighbouring settings");
     return issues;
-  });
+  }, changed);
 }
 
 /** Read the saved JSON independently of the open editor, including screen settings held by the quote. */
