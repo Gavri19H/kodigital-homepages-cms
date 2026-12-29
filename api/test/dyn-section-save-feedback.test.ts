@@ -21,10 +21,10 @@ for (const width of [390, 1280]) {
       // Chromium answers no question from outside while a navigation is held (measured), so the page itself
       // reports the moment the user can read the word, and whether the editor is closed for typing by then.
       await page.evaluate(() => {
-        const status = document.querySelector("[data-insp-save-status]") as any;
-        new MutationObserver(() => {
+        const w = globalThis as any, status = w.document.querySelector("[data-insp-save-status]");
+        new w.MutationObserver(() => {
           if (status.textContent !== "Saved." || !status.getClientRects().length) return;
-          requestAnimationFrame(() => console.info("confirmation in view, inert " + document.body.inert));
+          w.requestAnimationFrame(() => console.info("confirmation in view, inert " + w.document.body.inert));
         }).observe(status, { childList: true, characterData: true, subtree: true, attributes: true });
       });
       const seen: string[] = [];
