@@ -12,13 +12,13 @@ function luminance(hex: string) {
     const c = parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
 
 // Only the Continue selectors used here. Preserve source order for equal specificity,
 // including :active while the mouse is still over the button.
 function rules(css: string, outline: boolean) {
-  return [...css.matchAll(/([^{}]+)\{([^{}]+)\}/g)].flatMap(([, list, body]) =>
+  return [...css.matchAll(/([^{}]+)\{([^{}]+)\}/g)].flatMap(([, list = "", body = ""]) =>
     list.replace(".lg-btn:is(:hover,:active)", ".lg-btn:hover,.x .lg-btn:active").split(",").flatMap(s => {
       const selector = s.trim().replace(/\[data-lg-look="\w+"\]/, ".part");
       if (!/^\.x \.(?:lg-btn(?:\.lg-continue)?|lg-continue)(?:\.part|\[data-btn-fill="outline"\])?(?::hover|:active)?$/.test(selector)
@@ -44,20 +44,20 @@ function paint(sheet: ReturnType<typeof rules>, inline: string, roles: Record<st
         values[k] = v;
       };
       if (key === "background") put("background-image", "none");
-      put(key === "background" ? "background-color" : key, value.replace("!important", ""));
+      put(key === "background" ? "background-color" : key!, value.replace("!important", ""));
     }
   }
   function resolve(value: string): string {
     return value.replace(/var\((--[\w-]+)(?:,\s*(.*))?\)/g, (_, name, fallback) =>
       resolve(!values[name] || values[name] === "initial" ? fallback ?? "unset" : values[name]));
   }
-  const ink = resolve(values.color);
-  const image = resolve(values["background-image"]);
-  const solid = resolve(values["background-color"]);
+  const ink = resolve(values.color!);
+  const image = resolve(values["background-image"]!);
+  const solid = resolve(values["background-color"]!);
   const ground = /^(transparent|#\w{6}00)$/.test(solid) ? roles.card_background : solid;
   const stops = image === "none" ? [ground] : image.match(/#[\da-f]{6}(?:00)?\b/gi);
   if (!stops || (image !== "none" && stops.length !== 2)) throw new Error(image);
-  return { ink, solid, image, stops: stops.map(c => c.length === 9 ? ground : c) };
+  return { ink, solid, image, stops: stops.map((c): string => c!.length === 9 ? ground! : c!) };
 }
 
 const clear = "#00000000";
@@ -88,13 +88,13 @@ for (const fill of ["outline", "fill"] as const) {
           if (hover) part["state.hover.fill"] = hover;
           if (pressed) part["state.pressed.fill"] = pressed;
           const node = { type: "ContinueButton" as const, question_id: "next", props: {}, look: { button: part } };
-          const html = renderContinueButton(node, design);
+          const html = renderContinueButton(node, design as unknown as Parameters<typeof renderContinueButton>[1]);
           const inline = html.match(/ style="([^"]+)"/)![1];
           const css = theme + partLookSheet(".x", node, design.breakpoints, { design, levels });
           if (fill === "fill") expect(css + inline).not.toContain("--lg-outline");
           const sheet = [...chrome, ...rules(css, fill === "outline")];
           for (const state of ["rest", "hover", "hover active", "active"]) {
-            const { ink, solid, image, stops } = paint(sheet, inline, roles, state);
+            const { ink, solid, image, stops } = paint(sheet, inline!, roles, state);
             const where = JSON.stringify({ name, hover, pressed, state, ink, solid, image });
             expect(image !== "none", where).toBe(name.includes("gradient"));
             const pick = (state.includes("active") && pressed) || (state.includes("hover") && hover);

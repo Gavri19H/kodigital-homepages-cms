@@ -5743,9 +5743,11 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
           if (res.status === 412) { site.sentOn = null; return; }
           // Keep the conflict and the result of this press separately readable.
           if (site.refused && !named) {
-            var refusal = document.createElement('span');
-            refusal.textContent = ' Not saved. Try again.';
-            site.row.querySelector('[data-site-line]').appendChild(refusal);
+            var told = site.row.querySelector('[data-site-line]');
+            var conflict = document.createElement('span'), refusal = document.createElement('span');
+            conflict.textContent = told.textContent;
+            refusal.textContent = 'Not saved. Try again.';
+            told.replaceChildren(conflict, ' ', refusal);
           }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;

@@ -175,6 +175,7 @@ ${studioPanel} [data-part-shortcut=empty],
 ${studioPanel} [data-look-key]:is(:has([data-here-dot]),[data-look-editing*="@desktop"]) [data-part-shortcut=original],
 ${studioPanel} [data-look-key]:has([data-part-shortcut=original]:not([hidden])):not(:has([data-here-dot]),[data-look-editing*="@desktop"])>[data-look-input]{display:none}
 ${studioPanel} [data-insp-tab=Animation]:has([data-insp-control$="/count-up-when-shown"] input:not(:checked)) [data-look-key^="motion.count."]:not(:has([data-here-dot])){display:none}
+${studioPanel} [data-studio-module=different-here] label{display:block}
 ${studioPanel} [data-studio-module=different-here] select{display:block;width:100%;margin-top:3px}
 ${studioPanel} :is([data-look-key],[data-look-preset]){display:flex;flex-wrap:wrap;align-items:center;gap:var(--label-gap) var(--action-gap);margin:var(--setting-gap) 0 0;min-width:0}
 ${studioPanel} [data-part-caption]{order:-2;flex:1 1 0;min-width:0;font:600 10.5px/1.45 var(--insp-font);color:#6B7486}

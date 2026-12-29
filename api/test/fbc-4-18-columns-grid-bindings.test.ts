@@ -185,8 +185,8 @@ function pressTabletReset(row: import("./helpers/mini-dom").MiniNode) {
   const panel = row.closest("[data-insp-entry]")!;
   Object.assign(panel, { dispatchEvent: (event: Event) => panel.fire(event.type) });
   for (const button of row.querySelectorAll("button")) Object.assign(button, { getClientRects: () => [{}] });
-  const reset = row.querySelector("[data-look-reset]")! as unknown as HTMLButtonElement;
-  reset.onclick!(new Event("click") as PointerEvent);
+  const reset = row.querySelector("[data-look-reset]")! as unknown as { onclick: ((e: Event) => void) | null };
+  reset.onclick!(new Event("click"));
 }
 
 it.each([false, true])("Reset clears legacy tablet columns with a current override: %s", current => {

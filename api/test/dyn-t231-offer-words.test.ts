@@ -192,7 +192,7 @@ async function own(p: Page, screen: Screen, state: string): Promise<Finding[]> {
       for (const [index, cell] of (await cells.all()).entries()) {
         const cut = await notWhole(cell);
         const singleLine = index < 2 && await cell.evaluate((e:any) => {
-          const style = getComputedStyle(e);
+          const style = (globalThis as any).getComputedStyle(e);
           return style.display === "table-cell" && style.whiteSpace === "nowrap" &&
             style.textOverflow === "ellipsis" && style.overflowX === "hidden" &&
             e.getBoundingClientRect().width >= (e.cellIndex === 0 ? 122 : 64);

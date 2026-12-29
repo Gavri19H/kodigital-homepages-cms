@@ -2903,7 +2903,9 @@ function previewDynRoleCss(
 ): string {
   const config = { sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig;
   const onPage = page.liveConfig ? { ...page.liveConfig, sections: [...page.liveConfig.sections, ...config.sections] } : config;
-  if (decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
+  // The canvas can be drawn before its funnel is known (the pickers still load): a stored look value shows then too.
+  const stored = looks && flattenComponents(nodes).some(node => Object.keys(previewObject((node as { look?: unknown }).look) ?? {}).length > 0);
+  if (!stored && decideEngine({ config: onPage, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker,
     previewOverride: page.previewOverride }) !== "dyn") return "";
   const css = (visitorSheet ? "" : dynRoleVarsCss(roles)) + storyPhotoCss(flattenComponents(nodes), roles) +
     (inspector ? dynamicPartCss(packsFor(config, undefined, undefined, page.marker).first) : "");
