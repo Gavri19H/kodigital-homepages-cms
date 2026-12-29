@@ -1048,7 +1048,7 @@ const lookAgain=(page:Page)=>page.evaluate(()=>{
   const part=doc?.querySelector(".studio-selected-node[data-question-id]"), r=part?.getBoundingClientRect(), f=el?.getBoundingClientRect(), b=pane?.getBoundingClientRect(), k=f?f.width/el.offsetWidth:0;
   return JSON.stringify({id:part?.dataset.questionId,top:r&&Math.round(f.top+r.top*k-b.top-pane.clientTop),paneH:pane?.clientHeight,scroll:pane&&Math.round(pane.scrollTop),canvas:el?.offsetHeight,
     page:Math.round(doc?.getElementById("lg-studio-canvas-render")?.getBoundingClientRect().bottom??0),status:d.querySelector("[data-preview-status]")?.textContent,
-    imgs:[...(doc?.images??[])].filter((i:any)=>!i.complete).length,vis:el?.style.visibility,who:(doc?.defaultView as any)?.__who?.slice(-14)});
+    imgs:[...(doc?.images??[])].filter((i:any)=>!i.complete).length,vis:el?.style.visibility,who:(doc?.defaultView as any)?.__who?.slice(-26)});
 });
 export async function savedPart(page:Page,id:string,screen:string,probe=false,pin=false) {
   const red=await savedPartOnce(page,id,screen,probe,pin);
@@ -1063,7 +1063,7 @@ async function savedPartOnce(page:Page,id:string,screen:string,probe=false,pin=f
   const frame=page.locator("#lg-studio-canvas-frame");
   // A late image can move the part and trigger another selection render.
   // Wait for the expected node and stable geometry in the loaded iframe.
-  await page.waitForFunction(async id=>{
+  await page.waitForFunction(async ({id,least})=>{
     const win=globalThis as any, el=win.document.querySelector("#lg-studio-canvas-frame");
     const doc=el?.contentDocument, pane=el?.closest(".studio-cell-canvas");
     const selected=()=>doc?.querySelector(".studio-selected-node[data-question-id]");
@@ -1080,12 +1080,13 @@ async function savedPartOnce(page:Page,id:string,screen:string,probe=false,pin=f
       ...Object.values(part.getBoundingClientRect().toJSON())].join();
     const before=geometry();
     // One frame alone also passes just before the page scrolls on a slow machine: at rest means 300 ms without a move.
-    for (const end=win.performance.now()+300; win.performance.now()<end;) {
-      await new Promise(resolve=>win.requestAnimationFrame(resolve));
+    let pictures=0; for (const end=win.performance.now()+300; win.performance.now()<end || pictures<least;) {
+      await new Promise(resolve=>win.requestAnimationFrame(resolve)); pictures++;
       if (!row.isConnected || !part.isConnected || part!==selected() || before!==geometry()) return false;
     }
+    const v=doc.defaultView; v?.__who?.push(Math.round(v.performance.now()-v.__t0)+" REST "+pictures+" pictures, canvas "+el.offsetHeight);
     return true;
-  },id,{timeout:15_000});
+  },{id,least:process.env.LG_LEAST?Number(process.env.LG_LEAST):0},{timeout:15_000});
   // Measure and restore in one task. Otherwise the reopen handler can
   // scroll to the planted part, or replace it before the second reading.
   const {before,after,covered}=await frame.evaluate((el:any,{id,probe,pin})=>{
@@ -1119,7 +1120,7 @@ async function savedPartOnce(page:Page,id:string,screen:string,probe=false,pin=f
       }
       return errors;
     };
-    const before=measure();
+    const before=measure(); { const v=doc.defaultView as any; v?.__who?.push(Math.round(v.performance.now()-v.__t0)+" MEASURED canvas "+el.offsetHeight+" red "+before.length); }
     // The page's background once counted as a pinned bar and made the canvas twice as long as its page (27 Dec).
     const page=doc.getElementById("lg-studio-canvas-render").getBoundingClientRect().bottom;
     if (el.offsetHeight>1000 && el.offsetHeight>page+200) before.push("Canvas longer than its page "+JSON.stringify({id,canvas:el.offsetHeight,page:Math.round(page)}));

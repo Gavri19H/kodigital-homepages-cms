@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shake: ['', '1']
+        shake: ['', '20']
         n: [1, 2, 3, 4, 5]
     env:
       LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
@@ -34,8 +34,8 @@ jobs:
           f=dyn-r7-fb4; w="1280px.*screens group [56]"; t0=$(date +%s)
           for i in 1 2 3 4 5 6; do
             [ $(( $(date +%s) - t0 )) -gt 720 ] && break
-            if [ -n "${{ matrix.shake }}" ]; then export LG_SHAKE=$((i * 17 + ${{ matrix.n }} * 101)); fi
+            if [ -n "${{ matrix.shake }}" ]; then export LG_LEAST=${{ matrix.shake }}; fi
             npx vitest run "test/$f.test.ts" -t "$w" --reporter=verbose --maxWorkers=1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' > /tmp/o.txt
             echo "ROUND $i shake=[${{ matrix.shake }}] $f | $w | ok $(grep -cE '^ +✓' /tmp/o.txt) red $(grep -cE '^ +×' /tmp/o.txt)"
-            grep -hE 'LATER|^ +×|^ +→' /tmp/o.txt | cut -c1-2600 | head -14
+            grep -hE 'LATER|^ +×|^ +→' /tmp/o.txt | cut -c1-4200 | head -14
           done
