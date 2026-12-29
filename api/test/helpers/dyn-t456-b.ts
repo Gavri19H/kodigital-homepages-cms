@@ -178,7 +178,7 @@ export async function survey(p: Page, screen: string, region: Region, message?: 
   return [...new Set(findings.map(f => `Design ${f.rule} ${screen} ${p.viewportSize()!.width} ${f.says}`))];
 }
 
-async function prove(p: Page, target: Locator, rule: string, what: string, styles: Record<string, string>, read: () => Promise<string[]>) {
+export async function prove(p: Page, target: Locator, rule: string, what: string, styles: Record<string, string>, read: () => Promise<string[]>) {
   const old = await read();
   const el = (await target.elementHandle())!;
   const was = await el.getAttribute("style");
@@ -197,7 +197,7 @@ async function prove(p: Page, target: Locator, rule: string, what: string, style
   }
 }
 
-async function plants(p: Page, region: Region) {
+export async function plants(p: Page, region: Region) {
   const missed = [];
   for (const rule of ["Words", "Controls", "Look", "Phone and computer"] as const) {
     const [what, put, undo] = PLANT[rule];
@@ -358,8 +358,8 @@ export async function titleBar(p: Page, reference?: Awaited<ReturnType<typeof ti
 }
 
 export const siteName = (p: Page) => visible(p, "#setting-site_name");
-const tabNames = ["General", "Logo", "SEO", "Ads", "Social", "Newsletter", "Advanced"];
-const siteRegion: Region = { root: "main", tabs: tabNames, tabsAt: ".settings-tablist [role=tab]", panelSpacing: true };
+export const tabNames = ["General", "Logo", "SEO", "Ads", "Social", "Newsletter", "Advanced"];
+export const siteRegion: Region = { root: "main", tabs: tabNames, tabsAt: ".settings-tablist [role=tab]", panelSpacing: true };
 async function savedLine(message: Locator, findings: Finding[]) {
   const offset = findings.find(f => f.rule === "Look" && /^"Saved\b.*" starts -?\d+ px beside its box$/.test(f.says));
   if (!offset) return;
@@ -468,7 +468,7 @@ async function siteFeedback(p: Page, expected: string, draft: string) {
     ? [] : ["expected " + N({ expected, draft }) + " saw " + N({ errors, status, typed, leaked })];
 }
 
-export async function siteSaves({ p, a, refuse }: Site) {
+export async function siteSaves({ p, a, refuse }: Site, lostScreen = "lost") {
   const bad: string[] = [];
   const state = async (key: string, message: Locator) => {
     bad.push(...await survey(p, "site-" + key, siteRegion, message));
@@ -506,7 +506,7 @@ export async function siteSaves({ p, a, refuse }: Site) {
   a.way = "lost";
   const lost = await pressAndHear(p, save, siteWrite, error);
   check(!lost && !await success.count() && a.asked[2]?.status === 200 && await siteName(p).inputValue() === "Spring", "lost response", { lost, asked: a.asked });
-  await state("lost", error);
+  await state(lostScreen, error);
   bad.push(...await siteFeedback(p, uncertain, "Spring"));
   await reload("Spring");
   check(a.asked.slice().length === 3, "no repeated writes", a.asked);

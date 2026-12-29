@@ -9,7 +9,7 @@ import { EDITOR } from "./t39-stage";
 const N = JSON.stringify;
 export type State = "offer-rules" | "offer-rules-not-loaded" | "offer-rules-none";
 export const NAMES = ["Quote", "Funnel", "Variant", "Split", "In the funnel"];
-export const SETTINGS = "Open Funnel settings ›", TOOLS = "Funnel tools › Who sees which funnel › Funnel rules";
+export const SETTINGS = "Open Funnel settings ›", TOOLS = "Funnel tools › Funnel rules";
 const PICKERS: Record<string, string> = { Quote: "#lg-frr-quote", Funnel: "#lg-frr-funnel", Variant: "#lg-frr-variant" };
 
 /** The page in one of its three states, scrolled to its top, the pointer on nothing. */
