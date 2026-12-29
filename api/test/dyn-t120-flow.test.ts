@@ -955,6 +955,7 @@ async function stay(p: Tab) {
   const dialogs: string[] = [];
   p.on("dialog", async d => { dialogs.push(d.type() + " " + d.message()); await d.dismiss(); });
   const url = p.url();
+  console.log("BEFORE BACK " + await p.evaluate(() => { const d = document as any, b = d.querySelector("[data-l12-save]"); return JSON.stringify({ save: b && { off: b.disabled, busy: b.ariaBusy, unsaved: typeof b.unsaved === "function" ? (() => { try { return b.unsaved(); } catch (e) { return String(e); } })() : "no guard" }, press: navigator.userActivation.hasBeenActive, hash: location.hash, frames: window.frames.length }); }));
   await p.goBack({ waitUntil: "commit" }).catch(e => { if (!dialogs.length) throw e; });
   check(dialogs.some(d => /^beforeunload|^confirm.*(unsaved|leave|discard|changes)/i.test(d)), "asked before leaving", dialogs);
   same("stayed", p.url(), url);

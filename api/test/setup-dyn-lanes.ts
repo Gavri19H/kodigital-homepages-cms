@@ -1,6 +1,12 @@
 import { expect } from "vitest";
 import { slower, SLOWER } from "./github-limits";
 
+// Throwaway: LG_SHAKE delays every answer from the server, and every drawing step now and then, by a random time, the same for the same number.
+const LG_SHAKE_JS = `(() => { let s = ${Number(process.env.LG_SHAKE) || 1} * 7919 + location.href.length; const r = () => (s = (s * 48271) % 2147483647) / 2147483647;
+  const f = window.fetch; if (f && !f.lg) { window.fetch = function () { return f.apply(this, arguments).then(v => new Promise(k => setTimeout(() => k(v), r() < .35 ? 300 + r() * 1500 : r() * 60))); }; window.fetch.lg = 1; }
+  const q = window.requestAnimationFrame; window.requestAnimationFrame = function (cb) { return r() < .12 ? q.call(window, () => q.call(window, () => q.call(window, cb))) : q.call(window, cb); };
+})()`;
+
 export function setDynamicLanesForTestFile(testPath: string | undefined): void {
   globalThis.__LG_DYN_LANES_OFF__ = !/\/dyn-[a-z0-9-]+\.test\.ts$/.test(testPath ?? "");
 }
@@ -59,7 +65,7 @@ if (process.env.GITHUB_ACTIONS === "true" && /\/dyn-[a-z0-9-]+\.test\.ts$/.test(
       done.add(proto);
       const context = proto.newContext, page = proto.newPage;
       proto.newContext = async function (...a: any[]) {
-        const c = more(await context.apply(this, a)), own = Object.getPrototypeOf(c);
+        const c = more(await context.apply(this, a)); if (process.env.LG_SHAKE) await c.addInitScript(LG_SHAKE_JS); const own = Object.getPrototypeOf(c);
         if (!own.lgPages) { const open = own.newPage; own.lgPages = true; own.newPage = async function (...b: any[]) { return waits(more(await open.apply(this, b))); }; }
         return c;
       };
