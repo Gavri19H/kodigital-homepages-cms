@@ -54,6 +54,8 @@ export async function renderConnectorsPanel(
     const at = /^connectors\[(\d+)\]\.pixel\.(?:call\.)?(\w+)$/.exec(path);
     const connector = at && area.connectors[Number(at[1])];
     if (!at || !connector?.pixel || (code !== "pixel_name_taken" && code !== "unusable_address")) return [];
+    // Keep the legacy editor's stored-value explanation separate from the Save refusal.
+    if (code === "unusable_address") message = connector.name + ": " + "visitors' browsers can't load a script from this address, so this pixel never sends. Enter the public script address from the pixel's own code.";
     const key = at[2]!;
     const text = message.slice(connector.name.length + 2);
     return [{ id: connector.id, key, value: key === "script_url" ? connector.pixel.script_url : connector.pixel.call[key as "global"],

@@ -2,7 +2,7 @@ import type { DynIssue } from "../../registry";
 import { DYN_MOMENTS } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE } from "../../shared/variables";
 import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, isRegisterMessageText,
-  isRegisterWait, PIXEL_PRESET_KEYS, pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Connector,
+  isRegisterWait, PIXEL_PRESET_KEYS, pixelGlobal, pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Connector,
   type ConnectorKind, type ConnectorsArea } from "./model";
 import { isTakenPageName } from "./page-names";
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
@@ -57,8 +57,8 @@ function loadsForVisitors(address: string): boolean {
 function neverSends(call: Fields, key: string): boolean {
   const value = call[key];
   if (typeof value !== "string") return false;
-  if (key === "global") return isTakenPageName(value);
-  if (key === "name_var") return isTakenPageName(value) || value === call.global;
+  if (key === "global") return isTakenPageName(pixelGlobal(value));
+  if (key === "name_var") return isTakenPageName(value) || (typeof call.global === "string" && value === pixelGlobal(call.global));
   return key === "init" && call.style === "push" && isTakenPageName(value);
 }
 
@@ -189,7 +189,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!isConnectorUrl(address)) issue(path + ".script_url", "invalid_url", "Enter an HTTPS script address. HTTP is allowed for localhost or 127.0.0.1.");
     // Stored settings stay readable for repair, so these two are asked only when saving.
     else if (forSave && input.script_url !== stored?.script_url && !loadsForVisitors(address!)) {
-      issue(path + ".script_url", "unusable_address", `${label}visitors' browsers can't load a script from this address, so this pixel never sends. Enter the public script address from the pixel's own code.`);
+      issue(path + ".script_url", "unusable_address", `${label}Use a public script address.`);
     }
     const call = input.call;
     if (!object(call, path + ".call", PIXEL_CALL_KEYS)) return;
@@ -199,9 +199,10 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const value = call[key];
       if (value === undefined && key !== "global" && key !== "track") continue;
       const pattern = key === "track" ? PIXEL_TRACK : PIXEL_NAME;
-      if (typeof value !== "string" || !pattern.test(value) || PIXEL_RESERVED.includes(value)) {
+      const name = key === "global" && typeof value === "string" ? pixelGlobal(value) : value;
+      if (typeof name !== "string" || !pattern.test(name) || PIXEL_RESERVED.includes(name)) {
         issue(path + ".call." + key, "invalid_pixel_name", "Use 1 to 32 letters, digits, $ or underscores, not starting with a digit and not a reserved browser name.");
-      } else if (forSave && neverSends(call, key) && !(stored?.call[key as "global"] === value && neverSends({ ...stored.call }, key))) {
+      } else if (forSave && neverSends(call, key) && !(stored && stored.call[key as "global"] === value && neverSends({ ...stored.call }, key))) {
         issue(path + ".call." + key, "pixel_name_taken", `${label}the browser or the page already uses the name "${value}", so this pixel never sends. Enter the name from the pixel's own code.`);
       }
     }

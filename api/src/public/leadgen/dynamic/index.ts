@@ -74,3 +74,13 @@ export function ensureDynamicRegistered(): void {
   if (globalThis.__LG_DYN_LANES_OFF__ === true) return;
   registerDynamicLanes(lanes);
 }
+
+// Public reads can still render legacy content after registry rollback.
+// Keep startup, validation and editor registration strict.
+export function registerForPublicRead(): void {
+  try {
+    ensureDynamicRegistered();
+  } catch {
+    // registerDynamicLanes rolls back all entries and permits a retry.
+  }
+}

@@ -37,6 +37,7 @@ export const INLINE_PLAN = String.raw`
   var copyFoot = copyDialog.querySelector('.table-actions');
   copyFoot.prepend(copyDialog.querySelector('[data-l11-copy-status]'), copyDialog.querySelector('[data-l11-cancel-copy]'));
   function resetCopy() {
+    removedNames.clear();
     copyTable.hidden = true;
     copyMatches.textContent = '';
     ['Connections', 'Screens', 'Questions', 'Parts', 'Variables'].forEach(function (title) {
@@ -48,10 +49,15 @@ export const INLINE_PLAN = String.raw`
     });
   }
   // The server repeats the reference when the source no longer has the thing it names.
+  var removedNames = new Map();
   function copyName(need, popup) {
     var name = need.label;
     if (name === need.ref) name = need.kind === 'screen' || need.kind === 'part' ? 'Removed ' + need.kind :
       name.slice(name.indexOf(':') + 1).replace(/_/g, ' ');
+    if (name === 'Removed screen') {
+      if (!removedNames.has(need.ref)) removedNames.set(need.ref, removedNames.size + 1);
+      name += ' ' + removedNames.get(need.ref);
+    }
     return popup ? 'Pop-up \u00b7 ' + name : name;
   }
   function copyMatch(kind, name) {
@@ -106,7 +112,10 @@ export const INLINE_PLAN = String.raw`
     return box;
   }
   if (document.addEventListener) {
-    document.addEventListener('scroll', closePlanMenu, true);
+    document.addEventListener('scroll', function () {
+      var open = grid.querySelector('.builder-menu[open]');
+      if (open) positionPlanMenu(open);
+    }, true);
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       var box = closePlanMenu();
@@ -116,6 +125,14 @@ export const INLINE_PLAN = String.raw`
     });
   }
   if (window.addEventListener) window.addEventListener('resize', closePlanMenu);
+  function positionPlanMenu(box) {
+    var button = box.querySelector('summary').getBoundingClientRect();
+    var pop = box.querySelector('.builder-pop');
+    var size = pop.getBoundingClientRect();
+    var below = button.bottom + 5;
+    pop.style.top = Math.max(4, below + size.height <= window.innerHeight ? below : button.top - 5 - size.height) + 'px';
+    pop.style.left = Math.max(4, Math.min(button.right, document.documentElement.clientWidth - 4) - size.width) + 'px';
+  }
   function menu(parent, name) {
     var box = append(parent, 'details');
     box.className = 'builder-menu';
@@ -129,11 +146,7 @@ export const INLINE_PLAN = String.raw`
       if (box.open) return;
       event.preventDefault();
       box.open = true;
-      var button = trigger.getBoundingClientRect();
-      var size = pop.getBoundingClientRect();
-      var below = button.bottom + 5;
-      pop.style.top = (below + size.height <= window.innerHeight ? below : button.top - 5 - size.height) + 'px';
-      pop.style.left = Math.max(4, Math.min(button.right, document.documentElement.clientWidth - 4) - size.width) + 'px';
+      positionPlanMenu(box);
     });
     pop.addEventListener('click', function () { box.open = false; });
     return pop;

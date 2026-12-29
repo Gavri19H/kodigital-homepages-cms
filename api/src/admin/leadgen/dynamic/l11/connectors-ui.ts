@@ -160,6 +160,7 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
   var revision = 0;
   var savedRevision = 0;${full ? String.raw`
   var savedArea = clone(area);
+  save.storedConnections = function () { return savedArea.connectors; };
   ${PLAIN_JSON_SCRIPT}
   // Taken back by hand is as stored: a moment without cells and a test switch that is off say the same as none.
   function plainArea(value) {
@@ -182,15 +183,15 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
   function confirmFacebookMove(next) {
     function facebook(connector) { return connector.kind === 'facebook'; }
     function populated(value) { return value.plan.some(function (row) { return row.cells.length > 0; }); }
-    if (!pixelIds.length || !next.connectors.some(facebook)) return true;
-    var added = next.connectors.filter(facebook).some(function (connector) {
-      return !savedArea.connectors.some(function (old) { return facebook(old) && old.id === connector.id; });
+    if (!pixelIds.length) return true;
+    var added = next.connectors.some(function (connector) {
+      return facebook(connector) && !savedArea.connectors.some(function (old) { return facebook(old) && old.id === connector.id; });
     });
-    if (!added && (populated(savedArea) || !populated(next))) return true;
+    if (!added && populated(savedArea) === populated(next)) return true;
     var publish = document.querySelector('#lg-publish-status');
-    return !publish || publish.getAttribute('data-effective-status') !== 'active' ||
-      window.confirm('Cancel leaves your changes unsaved. OK saves with the funnel’s Facebook pixel switched ' +
-        (populated(next) ? 'off.' : 'on.'));
+    if (!publish || publish.getAttribute('data-effective-status') !== 'active') return true;
+    return confirmStep({ title: 'Change Facebook tracking?', body: 'The funnel pixel will turn ' +
+      (populated(next) ? 'off.' : 'on.'), confirm: 'Save', cancel: 'Cancel' });
   }` : ""}
   var fieldNumber = 0;
   var applyEditor;
@@ -292,8 +293,8 @@ ${full ? ROWS_OPEN : String.raw`  function openDialog(dialog) {
 
   function showStatus(message) {
     if (message !== undefined) areaMessage = message;
-    status.textContent = pendingKeyInput() ? pendingKeyMessage : areaMessage;
-${full ? "    status.classList.toggle('is-bad', !/^(|Saved|Saving\\u2026|Unsaved changes)$/.test(status.textContent));\n    status.setAttribute('role', status.classList.contains('is-bad') ? 'alert' : 'status');\n    status.toggleAttribute('data-l11-refused', !!save.refusal && status.textContent === save.refusal);\n" : ""}  }
+    status.textContent = pendingKeyInput() ? pendingKeyMessage : ${full ? "areaMessage === 'Saved' ? 'Saved.' : " : ""}areaMessage;
+${full ? "    status.classList.toggle('is-bad', !/^(|Saved[.]|Saving\\u2026|Unsaved changes)$/.test(status.textContent));\n    status.setAttribute('role', status.classList.contains('is-bad') ? 'alert' : 'status');\n    status.toggleAttribute('data-l11-refused', !!save.refusal && status.textContent === save.refusal);\n" : ""}  }
 
   function keysReady() {
     var input = pendingKeyInput();
@@ -926,12 +927,12 @@ ${full ? ROWS_EDIT : String.raw`  function edit(draft, choice, isNew) {
 
 ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
 
-  function saveArea() {
+  function saveArea(approved) {
     // A removed connector's pending key write must finish before the server
     // checks shared references and deletes the last owner's keys.
     if (keyWrites.size || discards.size) {
       return Promise.all([Promise.all(keyWrites.keys()), Promise.all(discards.values())]).then(function (results) {
-        if (results[1].indexOf(false) < 0) return saveArea();
+        if (results[1].indexOf(false) < 0) return saveArea(approved);
         showStatus('Could not remove all saved keys. Try again.');
       });
     }
@@ -944,17 +945,24 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
       return;
     }
     ${full ? String.raw`var body = JSON.stringify(submitted);
-    var repeat = unconfirmed && unconfirmed.body === body;
-    if (!repeat && !confirmFacebookMove(submitted)) {
-      showStatus('Unsaved changes');
-      return;
+    var repeat = unconfirmed;
+    if (repeat) {
+      // Settle the previous PUT against its original version before sending newer edits.
+      body = repeat.body;
+      submitted = JSON.parse(body);
+      sentRevision = repeat.revision;
+    } else if (approved !== body) {
+      return Promise.resolve(confirmFacebookMove(submitted)).then(function (yes) {
+        if (yes) return saveArea(body);
+        showStatus('');
+      });
     }
     var version = repeat ? Promise.resolve(unconfirmed.tag) : possibleTags();
     ` : ""}var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = ${full ? String.raw`version.then(function (tag) {
       var headers = { 'Content-Type': 'application/json', 'If-Match': tag };
-      unconfirmed = { body: body, tag: tag };
+      unconfirmed = { body: body, tag: tag, revision: sentRevision };
       return saveFetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
         method: 'PUT', credentials: 'same-origin', headers: headers, body: body
       });
@@ -980,6 +988,8 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
         lostFields.clear();
         savedArea = stored;
         savedRevision = sentRevision;
+        if (repeat && body !== JSON.stringify(access.get())) return saveArea();
+        if (repeat) savedRevision = revision;
         planStored();
       });
       if (ended(response) === 'refused') unconfirmed = undefined;

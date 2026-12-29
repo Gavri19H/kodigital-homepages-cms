@@ -45,7 +45,7 @@ export const ROWS_SHELL = String.raw`
     add.textContent = '+ Connection';
     foot.appendChild(add);
     foot.appendChild(find('[data-l11-status]'));
-    foot.appendChild(find('[data-l11-save]'));
+    foot.appendChild(find('[data-l11-save]')).textContent = 'Save data';
     bar.parentNode.removeChild(bar);
     var site = make('details', { 'data-l11-site': '', 'class': 'l11-fold' });
     site.appendChild(make('summary', {}, 'Site connections'));
@@ -87,6 +87,9 @@ export const ROWS_LIST = String.raw`
     return Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === id; });
   }
   function sendState(connector) {
+    if (connector.kind === 'web' && !(connector.web.url || '').trim() ||
+        connector.kind === 'pixel' && !(connector.pixel.pixel_id || '').trim() ||
+        connector.kind === 'facebook' && !connector.facebook.pixel_ids.some(Boolean)) return 'Off';
     if (connector.kind === 'app_account') {
       // It sends with the key of the funnel's first product offer. A row that isn't saved yet says so until that is read.
       if (checkKeys && offerState === undefined) {
@@ -150,7 +153,7 @@ export const ROWS_LIST = String.raw`
       checkKeys = true;
       paintStates();
     });
-    seen.observe(find('[data-l11-foot]'));
+    seen.observe(list);
   } else checkKeys = true;`;
 
 export const ROWS_FIELD = String.raw`
@@ -227,6 +230,8 @@ export const ROWS_OPEN = String.raw`
     var inside = openId && !onPlan();
     var place = inside ? editor.querySelector('[data-l11-last]') : find('[data-l11-foot]');
     if (save.parentNode !== place) place.appendChild(save);
+    if (status.parentNode !== place) place.insertBefore(status, save);
+    save.textContent = 'Save data';
   }
   function openDialog(box) {
     box.hidden = false;
@@ -726,6 +731,14 @@ export const ROWS_EDIT = String.raw`
     var web = facebook ? draft.web || clone(choice.settings.web) : draft.kind === 'web' ? draft.web : undefined;
     var name = field(main, 'Name', 'name', 'text', draft.name);
     var initialName = name.value;
+    function showName() {
+      var row = bodyOf(draft.id);
+      if (row) {
+        row.querySelector('[data-l11-name]').textContent = name.value;
+        row.querySelector('[data-l11-edit]').title = name.value;
+      }
+    }
+    name.addEventListener('input', showName);
     var readers = [];
     var original = isNew ? undefined : clone(draft);
     var keyFields = choice.keyFields || [];
@@ -897,10 +910,12 @@ export const ROWS_EDIT = String.raw`
     var shown = platform.value;
     function showPlatform() { custom.hidden = !!pixelPresets[platform.value]; }
     if (isNew && pixelPresets[shown] && name.value === choice.label) name.value = pixelPresets[shown].label;
+    name.dispatchEvent(new Event('input'));
     platform.addEventListener('change', function () {
       var preset = pixelPresets[platform.value];
       if (preset) {
         if (pixelPresets[shown] && name.value === pixelPresets[shown].label) name.value = preset.label;
+        name.dispatchEvent(new Event('input'));
         call = clone(preset.call);
         script.value = preset.script_url;
         globalName.value = call.global;
@@ -973,6 +988,7 @@ export const ROWS_EDIT = String.raw`
       confirm: 'Remove', cancel: 'Cancel'
     }).then(function (yes) {
       if (!yes || !area.connectors.some(function (item) { return item.id === id; })) return;
+      var nextIndex = area.connectors.indexOf(removed);
       discardFresh(id, editor, function () {
         if (openId === id) closeDialog(editor);
         access.set(Object.assign({}, area, {
@@ -981,6 +997,8 @@ export const ROWS_EDIT = String.raw`
             return Object.assign({}, row, { cells: row.cells.filter(function (cell) { return cell.connector_id !== id; }) });
           })
         }));
+        var next = list.querySelectorAll('[data-l11-edit]')[nextIndex];
+        (next || find('[data-l11-add]')).focus();
       });
     });
   });
@@ -1072,8 +1090,8 @@ export const ROWS_SENDS = String.raw`
     var body = element(table, 'tbody');
     rows.forEach(function (row) {
       var tr = element(body, 'tr');
-      var answer = row.outcome === 'accepted' && connector.preset === 'ga4_server' ? 'Received' : answerLabels[row.outcome] || '';
-      [new Date(row.at).toISOString().slice(0, 19).replace('T', ' '), momentLabels[row.moment] || '', row.event,
+      var answer = row.reason === 'timeout' ? 'No answer' : row.outcome === 'accepted' && connector.preset === 'ga4_server' ? 'Received' : answerLabels[row.outcome] || '';
+      [new Date(row.at).toISOString().slice(0, 19).replace('T', ' '), planMomentLabels[row.moment] || momentLabels[row.moment] || '', row.event,
         answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text, i) { element(tr, 'td', '', text).setAttribute('data-label', columns[i]); });
     });
   }`;
