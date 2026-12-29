@@ -1,131 +1,47 @@
-name: Tests (shards)
-
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+name: Trial of one piece
+# Trial branch looks/ci/s0-aff1a only, never merged.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
-
+    branches: ['looks/ci/s0-aff1a']
 permissions:
   contents: read
-
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/36
+  trial:
+    name: Trial (${{ matrix.part }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     env:
+      DESIGN_PICS: /tmp/design-pics
       LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
-    defaults:
-      run:
-        working-directory: api
+        include:
+          - { part: 'r1', run: "--silent=false test/dyn-t115-side-panel.test.ts -t \"1280px T115.2 row 11 last Wait wins across two Timing openings|1280px T115.2 row 11 late Title Wait keeps Answer toast|1280px T115.2 row 11 late Title Wait keeps Answers table|1280px T115.2 row 11 late Title Wait keeps focus before typing in Answer toast|1280px T115.2 row 11 late Title Wait keeps focus before typing in Answers table|1280px T115.2 row 11 late Title read while typing Wait|1280px T115.2 row 11 late Title refusal while editing Button Content|1280px T115.2 row 11 late Title refusal while editing Button Wait|1280px T115.2 row 11 pending Wait is shared and undoable immediately|1280px T115.2 row 11 refused Title Start has its name beside the marker|1280px T115.2 row 11 refused Title Start returns to Timing|1280px T115.2 row 11 refused Title Wait returns to Timing|1280px T115.2 row 11 refused Wait stays out of Style and Checks Fix returns to it|1280px T115.2 row 11 restore displayed zero Wait over inactive 0.9s delay while writes still fail|1280px T115.2 row 11 restore stored Wait while writes still fail|1280px T115.3 row 9 lost name with Medium spacing allows the next name|1280px T115.4 row 2 addon.offer whole message lines after blur|1280px T115.4 row 2 checkout whole message lines after blur|1280px T115.4 row 2 uniform working folds and remaining settings group 15|1280px panel.account Design Phone and computer panel.account 1280 states|1280px panel.animation Design Phone and computer panel.animation 1280 states|1280px panel.answers Design Phone and computer panel.answers 1280 states|1280px panel.checkout.texts Design Controls panel.checkout.texts 1280|1280px panel.checkout.texts Design Look panel.checkout.texts 1280|1280px panel.checkout.texts Design Phone and computer panel.checkout.texts 1280 states\"" }
+          - { part: 'r2', run: "--silent=false test/dyn-t115-side-panel.test.ts -t \"1280px panel.content Design Phone and computer panel.content 1280 states|1280px panel.content T115.3 row 1 compare base catalogue and stored bindings|1280px panel.exit Design Phone and computer panel.exit 1280 states|1280px panel.folds Design Look panel.folds 1280|1280px panel.folds Design Phone and computer panel.folds 1280 states|1280px panel.popup Design Look panel.popup 1280|1280px panel.popup Design Phone and computer panel.popup 1280 states|1280px panel.save Design Canvas panel.save 1280|1280px panel.save Design Controls panel.save 1280|1280px panel.save Design Layout panel.save 1280|1280px panel.save Design Look panel.save 1280|1280px panel.save Design Minimal panel.save 1280|1280px panel.save Design One place panel.save 1280|1280px panel.save Design Phone and computer panel.save 1280|1280px panel.save Design Phone and computer panel.save 1280 states|1280px panel.save Design Side panel panel.save 1280|1280px panel.save Design Words panel.save 1280|1280px panel.section.all Design Look panel.section.all 1280|1280px panel.section.all Design Phone and computer panel.section.all 1280 states|1280px panel.section.colours Design Look panel.section.colours 1280|1280px panel.section.colours Design Phone and computer panel.section.colours 1280 states|1280px panel.section.content Design Phone and computer panel.section.content 1280 states|1280px panel.section.timing Design Phone and computer panel.section.timing 1280 states|1280px panel.section.timing T115.2 row 1 Timing arrows use button padding|1280px panel.section.timing T115.2 row 1 Timing reorder clearance\"" }
+          - { part: 'r3', run: "--silent=false test/dyn-t115-side-panel.test.ts -t \"1280px panel.section.when Design Phone and computer panel.section.when 1280 states|1280px panel.show.when Design Phone and computer panel.show.when 1280 states|1280px panel.style Design Phone and computer panel.style 1280 states|1280px panel.style T115.2 row 1 closed fold height and padding|1280px panel.toast Design Phone and computer panel.toast 1280 states|390px T115.2 row 1 typography and geometry in all folds group 1|390px T115.2 row 1 typography and geometry in all folds group 10|390px T115.2 row 1 typography and geometry in all folds group 11|390px T115.2 row 1 typography and geometry in all folds group 12|390px T115.2 row 1 typography and geometry in all folds group 13|390px T115.2 row 1 typography and geometry in all folds group 14|390px T115.2 row 1 typography and geometry in all folds group 15|390px T115.2 row 1 typography and geometry in all folds group 16|390px T115.2 row 1 typography and geometry in all folds group 2|390px T115.2 row 1 typography and geometry in all folds group 3|390px T115.2 row 1 typography and geometry in all folds group 4|390px T115.2 row 1 typography and geometry in all folds group 5|390px T115.2 row 1 typography and geometry in all folds group 6|390px T115.2 row 1 typography and geometry in all folds group 7|390px T115.2 row 1 typography and geometry in all folds group 8|390px T115.2 row 1 typography and geometry in all folds group 9|390px T115.2 row 10 timeline keeps full names with identical prefixes|390px T115.2 row 11 Title Start and Wait survive device changes and reload|390px T115.2 row 11 classic Timing after aborted read|390px T115.2 row 11 classic Timing after cut read\"" }
+          - { part: 'r4', run: "--silent=false test/dyn-t115-side-panel.test.ts -t \"390px T115.2 row 11 failed Desktop read cannot reset Phone|390px T115.2 row 11 first Desktop press while changing Wait|390px T115.2 row 11 last Wait wins across two Timing openings|390px T115.2 row 11 late Title Wait keeps Answer toast|390px T115.2 row 11 late Title Wait keeps Answers table|390px T115.2 row 11 late Title Wait keeps focus before typing in Answer toast|390px T115.2 row 11 late Title Wait keeps focus before typing in Answers table|390px T115.2 row 11 late Title read while typing Wait|390px T115.2 row 11 late Title refusal while editing Button Content|390px T115.2 row 11 late Title refusal while editing Button Wait|390px T115.2 row 11 pending Wait is shared and undoable immediately|390px T115.2 row 11 refused Title Start has its name beside the marker|390px T115.2 row 11 refused Title Start returns to Timing|390px T115.2 row 11 refused Title Wait returns to Timing|390px T115.2 row 11 refused Wait stays out of Style and Checks Fix returns to it|390px T115.2 row 11 restore displayed zero Wait over inactive 0.9s delay while writes still fail|390px T115.2 row 11 restore stored Wait while writes still fail|390px T115.2 row 11 unread Timing times out in 15 seconds|390px T115.3 row 9 lost name with Medium spacing allows the next name|390px T115.4 row 2 addon.offer whole message lines after blur|390px T115.4 row 2 checkout whole message lines after blur|390px T115.4 row 2 uniform working folds and remaining settings group 15|390px panel.account Design Phone and computer panel.account 390 states|390px panel.animation Design Phone and computer panel.animation 390 states|390px panel.answers Design Phone and computer panel.answers 390 states\"" }
+          - { part: 'r5', run: "--silent=false test/dyn-t115-side-panel.test.ts -t \"390px panel.checkout.texts Design Controls panel.checkout.texts 390|390px panel.checkout.texts Design Look panel.checkout.texts 390|390px panel.checkout.texts Design Phone and computer panel.checkout.texts 390 states|390px panel.content Design Phone and computer panel.content 390 states|390px panel.content T115.3 row 1 compare base catalogue and stored bindings|390px panel.exit Design Phone and computer panel.exit 390 states|390px panel.folds Design Look panel.folds 390|390px panel.folds Design Phone and computer panel.folds 390 states|390px panel.popup Design Look panel.popup 390|390px panel.popup Design Phone and computer panel.popup 390 states|390px panel.save Design Canvas panel.save 390|390px panel.save Design Controls panel.save 390|390px panel.save Design Layout panel.save 390|390px panel.save Design Look panel.save 390|390px panel.save Design Minimal panel.save 390|390px panel.save Design One place panel.save 390|390px panel.save Design Phone and computer panel.save 390|390px panel.save Design Phone and computer panel.save 390 states|390px panel.save Design Side panel panel.save 390|390px panel.save Design Words panel.save 390|390px panel.section.all Design Look panel.section.all 390|390px panel.section.all Design Phone and computer panel.section.all 390 states|390px panel.section.colours Design Look panel.section.colours 390|390px panel.section.colours Design Phone and computer panel.section.colours 390 states|390px panel.section.content Design Phone and computer panel.section.content 390 states\"" }
+          - { part: 'r6', run: "--silent=false test/dyn-t335-4-one-save.test.ts test/dyn-look-p05-theme-switch.test.ts test/dyn-t45-paywall.test.ts test/dyn-t155-1-half.test.ts test/dyn-t74-4-the-timers-links-and-name.test.ts test/dyn-look-b3-save-where-edited.test.ts test/dyn-look-b5-apply-undo.test.ts test/dyn-t292-card-tab.test.ts test/ci-pieces.test.ts test/r7-k8-editor.test.ts" }
+          - { part: 'r7', run: "--silent=false test/dyn-t115-side-panel.test.ts test/dyn-t125-3-apply.test.ts test/dyn-t322-stored.test.ts test/dyn-t331-2-design.test.ts test/dyn-t309-1c-place.test.ts test/dyn-t308-2-parts.test.ts test/dyn-look-p05-box.test.ts test/dyn-look-p05-one-value.test.ts test/dyn-t140-event-plan.test.ts test/dyn-look-b6-ab-tab.test.ts test/dyn-t69-canvas-checks.test.ts -t \"390px panel.section.timing Design Phone and computer panel.section.timing 390 states|390px panel.section.timing T115.2 row 1 Timing reorder clearance|390px panel.section.when Design Phone and computer panel.section.when 390 states|390px panel.show.when Design Phone and computer panel.show.when 390 states|390px panel.style Design Phone and computer panel.style 390 states|390px panel.style T115.2 row 1 closed fold height and padding|390px panel.toast Design Phone and computer panel.toast 390 states|1280px in between T125.1 Apply stored while something typed is unsaved. then Stay. the window is gone and Save works|1280px After 1 region rule. left. only .What it sends. put back 1280|1280px After 1 region rule. taken away again 1280|1280px After 2 Logo. left. only .What it sends. put back 1280|1280px After 2 Logo. taken away again 1280|1280px After 2 header. left. only .What it sends. put back 1280|1280px After 2 header. taken away again 1280|1280px After 2 placement label. left. only .What it sends. put back 1280|1280px After 2 placement label. taken away again 1280|1280px After 2 price. left. only .What it sends. put back 1280|1280px After 2 price. taken away again 1280|390px After 1 region rule. left. only .What it sends. put back 390|390px After 1 region rule. taken away again 390|390px After 2 Logo. left. only .What it sends. put back 390|390px After 2 Logo. taken away again 390|390px After 2 header. left. only .What it sends. put back 390|390px After 2 header. taken away again 390|390px After 2 placement label. left. only .What it sends. put back 390|390px After 2 placement label. taken away again 390|390px After 2 price. left. only .What it sends. put back 390|390px After 2 price. taken away again 390|1280px Design menu OLD panel.beside 1280|390px Design menu OLD panel.beside 390|Adjust position 1 T309.2 part.number Adjust position|Adjust position 1 T309.2 part.picture.answers Adjust position|Adjust position 7 T309.2 part.sticky Adjust position|Overlap above 6 T309.1 part.plan.stages Overlap above|T309.2 row 1 same distance line across parts 3|T308 part table 2 T308.1 rows 1.4. T308.2 rows 1.4 part.create.account P03.B127 P03.B126|U25. the Whole funnel look box reads and draws as designed on every Style tab at 375|U25. the Whole funnel look box the press on part.create.account. with the address of a funnel that does not use the screen. asks which funnel and never writes that one|U25. the Whole funnel look box the press on part.popup. with the address of a funnel that does not use the screen. asks which funnel and never writes that one|U26. one value. one control part.choice.style.corner.radius and the chips it replaces|U26. one value. one control part.choice.style.exact.answer.text.size and the chips it replaces|U26. one value. one control part.choice.style.exact.card.height and the chips it replaces|U26. one value. one control part.choice.style.exact.card.height shows one stored original and a chip replaces it|U26. one value. one control part.choice.style.minimum.answer.height and the chips it replaces|U26. one value. one control part.choice.style.minimum.answer.height shows one stored original and a chip replaces it|U26. one value. one control part.multi.select.style.exact.card.height shows one stored original and a chip replaces it|U26. one value. one control part.multi.select.style.minimum.answer.height shows one stored original and a chip replaces it|U26. one value. one control part.picture.answers.style.exact.card.height and the chips it replaces|U26. one value. one control part.picture.answers.style.exact.card.height shows one stored original and a chip replaces it|U26. one value. one control part.picture.answers.style.minimum.answer.height and the chips it replaces|U26. one value. one control part.picture.answers.style.minimum.answer.height shows one stored original and a chip replaces it|1280px T140 repair row 7 . 40.letter column title and unchanged height|1280px data.grid Design Controls data.grid 1280|390px T140 repair row 7 . 40.letter column title and unchanged height|390px data.grid Design Controls data.grid 390|the A.B tab at 1280 shares that don.t make 100 . are refused while the test runs. and nothing changes|the A.B tab at 1280 shares typed while a save is on its way stay unsaved. the page says so. and asks before they are lost|the A.B tab at 1280 shares typed. another funnel chosen in Templates. the shares saved. nothing is left to ask about|the A.B tab at 1280 the badge of the second funnel. its name. its shares. its Stop. the first funnel.s test is left alone. also after a reload|the A.B tab at 390 shares that don.t make 100 . are refused while the test runs. and nothing changes|the A.B tab at 390 shares typed while a save is on its way stay unsaved. the page says so. and asks before they are lost|the A.B tab at 390 shares typed. another funnel chosen in Templates. the shares saved. nothing is left to ask about|the A.B tab at 390 the badge of the second funnel. its name. its shares. its Stop. the first funnel.s test is left alone. also after a reload|T69.1 row 1 . pick Ready. at 1280|T69.1 row 1 . pick Ready. at 390|T69.1 row 2 . hold replies at 1280|T69.1 row 2 . hold replies at 390\"" }
+          - { part: 'r8', run: "--silent=false test/dyn-t239-1-head.test.ts test/dyn-look-p05-press-readback.test.ts test/dyn-look-b5-section-archive.test.ts" }
+          - { part: 'r9', run: "--silent=false test/dyn-look-b5-cleared-height.test.ts test/dyn-t115-side-panel.test.ts -t \"card 007.s own settings. a height typed. saved. cleared. Save works. 390|card 007.s own settings. both heights cleared. Save works. 1280|card 007.s own settings. both heights cleared. Save works. 390|part.choice. both heights stored. both cleared. Save works. 1280|part.choice. both heights stored. both cleared. Save works. 390|part.choice. one height typed. saved. cleared. Save works. 1280|part.choice. one height typed. saved. cleared. Save works. 390|part.multi.select. both heights stored. both cleared. Save works. 1280|part.multi.select. both heights stored. both cleared. Save works. 390|part.multi.select. one height typed. saved. cleared. Save works. 1280|part.multi.select. one height typed. saved. cleared. Save works. 390|1280px T115.2 row 1 typography and geometry in all folds group 1|1280px T115.2 row 1 typography and geometry in all folds group 10|1280px T115.2 row 1 typography and geometry in all folds group 11|1280px T115.2 row 1 typography and geometry in all folds group 12|1280px T115.2 row 1 typography and geometry in all folds group 13|1280px T115.2 row 1 typography and geometry in all folds group 14|1280px T115.2 row 1 typography and geometry in all folds group 15|1280px T115.2 row 1 typography and geometry in all folds group 16|1280px T115.2 row 1 typography and geometry in all folds group 2|1280px T115.2 row 1 typography and geometry in all folds group 3|1280px T115.2 row 1 typography and geometry in all folds group 4|1280px T115.2 row 1 typography and geometry in all folds group 5|1280px T115.2 row 1 typography and geometry in all folds group 6|1280px T115.2 row 1 typography and geometry in all folds group 7|1280px T115.2 row 1 typography and geometry in all folds group 8|1280px T115.2 row 1 typography and geometry in all folds group 9|1280px T115.2 row 10 timeline keeps full names with identical prefixes|1280px T115.2 row 11 Title Start and Wait survive device changes and reload|1280px T115.2 row 11 classic Timing after aborted read|1280px T115.2 row 11 classic Timing after cut read|1280px T115.2 row 11 first Desktop press while changing Wait\"" }
+    defaults: { run: { working-directory: api } }
     steps:
-      - name: Checkout
+      - id: c1
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: bash scripts/ci/install-browser.sh
-
-      - name: Tests (shard ${{ matrix.shard }}/36)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-36
-          mkdir -p .vitest-reports
-          code=0
-          # Parts 1 to 33: packed by measured seconds, two files at a time (four gave the browser files time-outs and saved 1.6 of 25 minutes, run 51602442746). Parts 34 to 36: files that touch the source folder, one by one.
-          # A long file comes as pieces, "test/x.test.ts#2/3". Vitest gets the file name, piece-runner.mjs the piece (TEST_PIECES).
-          if [ "${{ matrix.shard }}" -gt 33 ]; then part=alone$((${{ matrix.shard }} - 33)); workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
-          node scripts/ci/pack.mjs "$part" 33 > /tmp/files.txt
-          cp /tmp/files.txt "$report.files"
-          mapfile -t files < /tmp/files.txt
-          test "${#files[@]}" -gt 0
-          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]%%#*}" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with: { fetch-depth: 0 }
+      - if: steps.c1.outcome != 'success'
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: |
-          node scripts/ci/pack.mjs check 33
-          node scripts/ci/known-red.mjs
+        timeout-minutes: 4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: if [ -f scripts/ci/install-browser.sh ]; then bash scripts/ci/install-browser.sh; else npx playwright install --with-deps chromium; fi
+      - if: "!cancelled() && matrix.part == 'none'"
+        run: NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit -p .
+      - if: "!cancelled()"
+        run: npx vitest run --no-file-parallelism --reporter=verbose ${{ matrix.run }}
