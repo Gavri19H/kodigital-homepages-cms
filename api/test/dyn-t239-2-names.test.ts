@@ -117,7 +117,7 @@ for(const width of [390,1280])describe(width+"px",()=>{
       const leave=await byName(area(p),"Leave the row","button");
       check(await leave.isDisabled(),"Leave the row must be disabled after reload",await leave.evaluate(e=>e.outerHTML));
     }finally{await p.context().close()}
-  },90000);
+  },process.env.CI ? 200_000 : 90_000);
 
   it("T256.1 row 1 Design Minimal panel-names-address "+width,async()=>{
     const p=await room.pick(width,"part-address","Style");
