@@ -328,7 +328,12 @@ export const module = {
         try {
           var view = doc.defaultView, R = doc.getElementById('lg-studio-canvas-render');
           var tell = function (el) { var q = el.getBoundingClientRect(); return el.tagName + '.' + String(el.className).split(' ').slice(0, 2).join('.') + ' ' + view.getComputedStyle(el).position + ' ' + Math.round(q.top) + '-' + Math.round(q.bottom); };
-          if (view.__who) view.__who.push(Math.round(view.performance.now() - view.__t0) + ' FIT ' + frame.style.height + ' body ' + height + ' region ' + Math.round(R.getBoundingClientRect().height) + ' pad ' + doc.body.style.paddingTop + ' pins [' + (R.studioPins || []).map(tell).join('; ') + '] images open ' + Array.from(doc.images).filter(function (i) { return !i.complete; }).length + ' by ' + String(new Error().stack).split(String.fromCharCode(10)).slice(2, 7).map(function (x) { return x.trim().split(' ')[1]; }).join('<'));
+          var tall = new Map(), moved = [], was = view.__tall;
+          R.querySelectorAll('*').forEach(function (el) { var q = el.getBoundingClientRect(); tall.set(el, [Math.round(q.width), Math.round(q.height)]); });
+          if (was) tall.forEach(function (v, el) { var o = was.get(el); if (o && (o[1] !== v[1] || o[0] !== v[0])) moved.push([Math.abs(o[1] - v[1]), (el.getAttribute('data-question-id') || el.id || el.tagName + '.' + String(el.className).split(' ').slice(0, 3).join('.')) + ' ' + o.join('x') + '>' + v.join('x') + ' ' + view.getComputedStyle(el).display]); });
+          view.__tall = tall; moved.sort(function (a, b) { return b[0] - a[0]; });
+          var first = R.querySelector('.lg-preview'), state = ' wide ' + view.innerWidth + ' frame ' + frame.style.width + ' kind ' + (first ? first.className + ' ' + first.getAttribute('style') : 'none') + ' moving ' + (doc.getAnimations ? doc.getAnimations().length : -1) + ' changed ' + moved.length + ' {' + moved.slice(0, 9).map(function (x) { return x[1]; }).join(' | ') + '}';
+          if (view.__who) view.__who.push(Math.round(view.performance.now() - view.__t0) + ' FIT ' + frame.style.height + ' body ' + height + ' region ' + Math.round(R.getBoundingClientRect().height) + ' pad ' + doc.body.style.paddingTop + ' pins [' + (R.studioPins || []).map(tell).join('; ') + '] images open ' + Array.from(doc.images).filter(function (i) { return !i.complete; }).length + ' by ' + String(new Error().stack).split(String.fromCharCode(10)).slice(2, 7).map(function (x) { return x.trim().split(' ')[1]; }).join('<') + state);
         } catch (e) { if (view && view.__who) view.__who.push('0 FIT failed ' + e); }
         closeEditorGap();
       }
