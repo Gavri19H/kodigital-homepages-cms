@@ -5,7 +5,7 @@
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
 export function hereTabs(host: any, o: {
   role: string;
-  model: unknown;
+  model: { label?: string };
   view: { values: Record<string, unknown>; grey: Record<string, unknown>; dots: string[] };
   onChange(key: string, value: unknown): void;
   onTyping?(active: boolean): void;
@@ -47,7 +47,20 @@ export function hereTabs(host: any, o: {
       o.onChange(key, text);
     });
   }
+  const source = host.ownerDocument.createElement("div");
+  source.textContent = "From theme look ‘" + (o.model.label || o.role) + "’";
+  const summary = host.ownerDocument.createElement("div");
+  const count = host.ownerDocument.createElement("span");
+  const reset = host.ownerDocument.createElement("button");
+  reset.type = "button";
+  reset.className = "btn btn-sm btn-outline";
+  reset.textContent = "Reset to theme";
+  summary.appendChild(count);
+  summary.appendChild(reset);
   function mark(): void {
+    const n = Object.keys(values).length;
+    count.textContent = n + (n === 1 ? " value" : " values") + " different here · ";
+    summary.hidden = !n;
     fields.forEach(halfColours);
     fields.forEach(function (row: any) {
       var keys = (row.getAttribute("data-look-editing") || row.getAttribute("data-look-key")).split(" ");
@@ -65,6 +78,13 @@ export function hereTabs(host: any, o: {
   lookTabs(host, {
     role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds,
     onTyping: o.onTyping,
+    onReady(set: (key: string, value: unknown) => void) {
+      reset.addEventListener("click", () => {
+        Object.keys(values).forEach(key => set(key, null));
+        mark();
+        host.querySelector?.("[data-look-tabs] button[aria-selected=true]")?.focus();
+      });
+    },
     onRedraw: function () { mark(); o.onRedraw?.(); },
     onChange: function (key: string, value: unknown) {
       if (value === null || value === undefined) delete values[key];
@@ -72,6 +92,8 @@ export function hereTabs(host: any, o: {
       o.onChange(key, value === undefined ? null : value);
     },
   });
+  host.insertBefore(summary, host.firstChild);
+  host.insertBefore(source, summary);
   rows(host, fields).forEach(row => {
     const desktop = Array.from<any>(row.children).find(c => c.hasAttribute("data-look-desktop"));
     desktop?.addEventListener("click", mark);

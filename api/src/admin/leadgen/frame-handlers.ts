@@ -66,7 +66,7 @@ import { markupRecord, setField, withoutReplaced } from "../../public/leadgen/lo
 import { dropEmptiedGroups, mergedLooks, planLookSave, removeLeaf } from "../../public/leadgen/look/save";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
+  readBack, controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
@@ -245,11 +245,8 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     }
     if (theme !== null) {
       const saved = parsedJsonRecord(theme);
-      const validation = validateThemeForSave(saved);
-      if (!validation.theme) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
-      const fields: Record<string, string> = {};
-      mergeLooks(saved?.looks, undefined, "funnel", fields);
-      if (Object.keys(fields).length) return c.json({ error: "Validation failed", fields }, 400);
+      const checked = await prepareThemeBody(c, funnel, { theme_json: saved });
+      if (checked instanceof Response) return checked;
     }
     if (frame !== null) {
       const stored = parsedJsonRecord(frame);
@@ -549,7 +546,10 @@ async function themeProjection(
   // is what the saved theme's rows show over that record in this funnel's editor (studio-records.ts).
   const tokens = resolveTokens(design, theme, null, withFunnelOwnValues(themeRecord, saved));
   const own = funnelOwnThemeValues(saved);
-  return { theme: stored, effective_tokens: tokens.roles, problems, ...(own !== null && { own }) };
+  const looks = saved && funnelLooksOf(saved);
+  const shown = looks && await funnelRunsDynEngine(db, cache, funnel.public_id)
+    ? readBack(own ?? stored ?? {}, defaultRows, looks, "theme") : undefined;
+  return { theme: themeRecord ? stored : shown ?? stored, effective_tokens: tokens.roles, problems, ...(shown && themeRecord ? { own: shown } : own !== null && { own }) };
 }
 
 /** What "Save as a new theme" takes along of a funnel's own: its looks over those of its saved theme, and its own theme
@@ -633,15 +633,15 @@ async function putFunnelOwnDyn(c: AdminContext, funnel: LeadgenFunnelRow, serial
 
 // A group PUT edits the old field, a look PUT edits the key. Compare leaves, since both
 // requests can echo an entire group. A preset supplying several keys may still be needed.
-const defaultRows = MAP_ROWS.filter(row => row.entry === "part-defaults" && row.kind === "look" &&
-  row.look.length === 1 && (row.binding.owner === "funnel-theme" || row.binding.path?.startsWith("dyn.")));
+const defaultRows = MAP_ROWS.filter(row => row.kind === "look" && row.look.length &&
+  (row.binding.owner === "theme" || row.binding.owner === "funnel-theme"));
 
 async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>) {
   const before = parsedJsonRecord(funnel.theme_json);
   if (!before || before.theme_id !== raw.theme_id) return;
   const prior = funnelLooksOf(before), own = funnelLooksOf(raw);
   const edits = defaultRows.flatMap(row => {
-    const key = row.look[0]!;
+    const key = row.look.find(k => own?.[row.role]?.[k] !== prior?.[row.role]?.[k]) ?? row.look[0]!;
     const field = oldFieldOf(row, raw);
     const value = own?.[row.role]?.[key];
     const changed = value !== prior?.[row.role]?.[key];
@@ -654,10 +654,10 @@ async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw:
   for (const { row, key, value, changed, field } of edits) {
     // The editor copies the preset group on first edit. Its unchanged fields must not replace a look.
     if (!changed && previous && field.stored === oldFieldOf(row, previous)?.stored) continue;
-    if (!changed && value === undefined && saved?.looks?.[row.role]?.[key] === undefined) continue;
+    if (!changed && !prior && value === undefined && saved?.looks?.[row.role]?.[key] === undefined) continue;
+    if (!changed && !Object.keys(field.look).length) continue;
     const plan = planLookSave({ scope: "funnel", targetId: funnel.public_id, current: { theme: raw }, rows: MAP_ROWS,
-      ...(changed ? { role: row.role, changes: { [key]: value ?? null } }
-        : { control: { id: row.control, value: field.stored } }) });
+      role: row.role, changes: changed ? { [key]: value ?? null } : field.look });
     for (const { owner, path } of plan.clear) {
       if (owner === "frame") continue;
       removeLeaf(raw, path);

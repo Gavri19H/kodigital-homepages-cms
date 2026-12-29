@@ -2,7 +2,7 @@ import { FLOW_READ_ERROR } from "../dynamic/l12/flow-editor";
 import { SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
-import { INLINE_THEME_LABELS, inlineThemeRefusal } from "../../../public/leadgen/designs/theme-display";
+import { INLINE_THEME_LABELS } from "../../../public/leadgen/designs/theme-display";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
@@ -1055,102 +1055,7 @@ export function studioRecordsScript(): string {
     return copy;
   }
   var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
-  var inlineSettings = ${jsonForScriptTag(Object.fromEntries(Object.keys(INLINE_THEME_LABELS).map(path => [path, inlineThemeRefusal(path)])))};
-  var editingInline = false;
-  function setsInlineValue(record, path) {
-    return own(inlineSettings, path) && pathValue(record, path.split('.')) != null;
-  }
-  // Several chip rows have no empty choice. The strict PUT needs every remaining
-  // setting cleared together, so offer one removal on the affected theme panels.
-  function showInlineRemoval(record) {
-    if (!quoteEditor) return;
-    var paths = editingInline && record ? Object.keys(inlineSettings).filter(function (path) {
-      return setsInlineValue(record, path);
-    }) : [];
-    ['theme-fonts', 'part-defaults'].forEach(function (entry) {
-      var panel = root.querySelector('[data-insp-entry="' + entry + '"]');
-      if (!panel) return;
-      var previous = panel.querySelector('[data-insp-inline-remove]');
-      if (previous) previous.parentNode.removeChild(previous);
-      if (!paths.length) return;
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn btn-sm btn-outline';
-      button.setAttribute('data-insp-inline-remove', '');
-      button.textContent = 'Remove settings that need a saved theme';
-      button.addEventListener('click', function () {
-        var labels = ${jsonForScriptTag(INLINE_THEME_LABELS)};
-        if (!window.confirm('Remove these settings from this funnel now?\n' + paths.map(function (path) { return labels[path]; }).join('\n'))) return;
-        button.disabled = true;
-        savedThemeRecord.write({}, paths).then(function () {
-          paths.forEach(function (path) { inspector.overtake('theme', path, undefined); });
-          inspector.refreshChanges(true);
-        }, function (error) {
-          button.disabled = false;
-          window.alert(error.message);
-        });
-      });
-      panel.appendChild(button);
-    });
-  }
-  // What needs a saved theme stays pending and says why; everything else in the same Save is stored.
-  var inlineStored = [];
-  function showInlineRefusals(changes) {
-    var messages = [];
-    var previous = root.querySelectorAll('[data-insp-inline-refusal]');
-    var theme = editingInline && changes.some(function (change) { return own(inlineSettings, change.path); }) &&
-      inspector.collectOwners().find(function (item) { return item.owner === 'theme'; });
-    if (theme) changes.forEach(function (change) {
-      if (!setsInlineValue(theme.record, change.path)) return;
-      var message = inlineSettings[change.path];
-      if (messages.indexOf(message) !== -1) return;
-      messages.push(message);
-      var row = root.querySelector('[data-insp-control="' + change.control + '"]');
-      if (!row) return;
-      if (!row.querySelector('[data-insp-inline-refusal]')) {
-        var note = document.createElement('p');
-        note.className = 'form-help';
-        note.setAttribute('role', 'alert');
-        note.setAttribute('data-insp-inline-refusal', '');
-        note.textContent = message;
-        row.appendChild(note);
-      }
-    });
-    Array.prototype.forEach.call(previous, function (note) {
-      if (messages.indexOf(note.textContent) === -1) note.parentNode.removeChild(note);
-    });
-    return messages;
-  }
-  if (!Array.isArray(themeFunnels) && inspector.on && inspector.changes && inspector.saveOwners) {
-    inspector.on('changes', showInlineRefusals);
-    var saveOwners = inspector.saveOwners;
-    inspector.saveOwners = function (options) {
-      if (!editingInline || (options && options.except && options.except.indexOf('theme') !== -1)) return saveOwners(options);
-      var before = inspector.changes();
-      var refusals = showInlineRefusals(before);
-      if (!refusals.length) return saveOwners(options);
-      inlineStored = [];
-      return saveOwners(options).then(function (report) {
-        inspector.refreshChanges(true);
-        var left = inspector.changes();
-        function names(list) {
-          return list.map(function (change) { return change.label; }).filter(function (label, i, all) { return all.indexOf(label) === i; }).join(', ');
-        }
-        function isLeft(change) {
-          return inlineStored.indexOf(change.path) === -1 &&
-            left.some(function (item) { return item.control === change.control && item.path === change.path && item.part === change.part; });
-        }
-        // Of what was there at the press: a value typed since is a new change, not a refused one.
-        var stored = names(before.filter(function (change) { return !isLeft(change); })), kept = names(before.filter(isLeft));
-        // The quote editor's Save knows a changed assignment by its exact words.
-        var first = report.failed.find(function (failure) { return failure.message !== assignmentChanged; });
-        if (first && kept && before.length > refusals.length) {
-          first.message = (stored ? 'Saved: ' + stored + '. Not saved: ' + kept + '. ' : 'Nothing was saved. ') + first.message;
-        }
-        return report;
-      });
-    };
-  }
+  var inlineSettings = ${jsonForScriptTag(INLINE_THEME_LABELS)};
   // Every page with a Page frame panel, the Themes page too: a value put back after a refusal is no change any more,
   // yet another one may be stored. Save stays on until the panel has shown what is stored.
   if (inspector.saveOwners) {
@@ -1204,7 +1109,7 @@ export function studioRecordsScript(): string {
   }
   function checkInlineTheme(record, paths) {
     if (paths.some(function (path) {
-      if (own(inlineSettings, path)) return setsInlineValue(record, path);
+      if (own(inlineSettings, path)) return false;
       var keys = path.split('.');
       return (keys[0] === 'controls' || keys[0] === 'roles' || path === 'typography.font_media') &&
         pathValue(record, keys) !== undefined;
@@ -1240,7 +1145,6 @@ export function studioRecordsScript(): string {
   var givenBack = null;
   function registerSavedTheme() {
     var savedItem = null;
-    showInlineRemoval(null);
     ownValues = {};
     showToastWayBack();
     // Order 98 (S0, REQUESTS row 2476): Soft, Rounded and Under the answers are choices this funnel stores, so no option
@@ -1354,21 +1258,6 @@ export function studioRecordsScript(): string {
       if (!paths.length) return;
       // Read first: which half a setting belongs to depends on the funnel's own values.
       return Promise.resolve(read()).then(function (loaded) {
-        if (editingInline) {
-          var blocked = paths.filter(function (path) { return setsInlineValue(record, path); });
-          if (blocked.length) {
-            var refusal = new Error(blocked.map(function (path) { return inlineSettings[path]; }).join(' '));
-            var allowed = paths.filter(function (path) { return blocked.indexOf(path) === -1; });
-            if (!allowed.length) throw refusal;
-            var rest = JSON.parse(JSON.stringify(record));
-            blocked.forEach(function (path) { copyPath(rest, loaded || {}, path.split('.'), 0); });
-            return Promise.resolve(write(rest, allowed)).then(function () {
-              inlineStored = allowed;
-              refusal.stored = { record: rest, paths: allowed };
-              throw refusal;
-            });
-          }
-        }
         var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
         if (!kept.length || !shared.length) return write(record, paths);
         return Promise.resolve(write(record, shared)).then(function () {
@@ -1530,8 +1419,6 @@ export function studioRecordsScript(): string {
       shared: function (row, paths) { return funnelValues(row, paths) ? Promise.resolve() : askSharedTheme(row); },
       // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
       assigned: function (row, record) {
-        editingInline = funnelOwnTheme(row);
-        showInlineRemoval(record);
         checkEngine(row);
       }
     });

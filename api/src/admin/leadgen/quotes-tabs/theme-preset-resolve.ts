@@ -256,6 +256,9 @@ export function themePresetResolveSnippet(newerNames = false): string {
       if (hasAnyKey(fd)) { out.field_defaults = fd; }
     }
     if (hasAnyKey(bd)) { out.button_defaults = bd; }
+    ['card_defaults', 'dyn', 'looks'].forEach(function (key) {
+      if (rec && rec[key]) out[key] = JSON.parse(JSON.stringify(rec[key]));
+    });
     return out;
   }
   function presetCopyDrops(rec) {
@@ -291,14 +294,10 @@ export function themePresetResolveSnippet(newerNames = false): string {
       corners: copy.scales && copy.scales.radius, button_size: buttons.min_height,
       field_height: fields.min_height, field_focus_role: fields.focus_role, field_look: fields.look, field_label: fields.label
     });
-    Object.keys(rec.dyn || {}).forEach(function (key) {
-      var group = rec.dyn[key];
-      if (group && typeof group === 'object' && hasAnyKey(group)) { drops.push(name(key)); }
-    });
     // Identity stays on the preset. The groups above were checked field by field.
     // Every other stored top-level setting, including the spacing label, is lost.
     reportMissing(rec, { id: true, name: true, roles: true, extra_roles: true, button_style: true,
-      typography: true, controls: true, dyn: true });
+      typography: true, controls: true, dyn: true, card_defaults: true, looks: true });
     return drops;
   }
   // R2 P2 FIX-FIRST-2 (MINOR, fail-closed): fetching the applied preset is

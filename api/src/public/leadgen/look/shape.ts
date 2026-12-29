@@ -472,7 +472,7 @@ export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; re
   const refused: Refused[] = [];
   if (!isObj(looks)) {
     const issue = validateLook(looks, scope)[0]!;
-    return { kept, refused: [{ role: "", key: "", reason: issue.message }] };
+    return { kept, refused: [{ role: "", key: "looks", reason: issue.message }] };
   }
   for (const [role, settings] of Object.entries(looks)) {
     // Validate the whole entry when it has no individual settings to check.

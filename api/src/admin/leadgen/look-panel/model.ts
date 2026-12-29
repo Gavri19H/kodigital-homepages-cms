@@ -371,3 +371,19 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
   const rivals = Object.fromEntries(tabs.flatMap(tab => tab.keys.flatMap(k => exclusivePartners(k.key).length ? [[k.key, exclusivePartners(k.key)]] : [])));
   return { role, label: def.label, states, tabs, rivals };
 }
+
+/** Inventory the actual controls for each declared element. State is part of the shape key. */
+export function lookCapabilities(role: RoleId, keys: readonly string[]) {
+  const definition = roleById(role);
+  const available = new Set((["theme", "funnel", "part"] as const).flatMap(scope =>
+    lookPanelRole(role, MAP_ROWS, scope).tabs.flatMap(tab => tab.keys.map(k => k.key))));
+  const presets = new Set(MAP_ROWS.filter(row => row.role === role && row.look_kind === "preset").flatMap(row => row.look));
+  return (definition?.elements ?? []).flatMap(element => keys.flatMap(key =>
+    (["phone", "desktop"] as const).map(width => {
+      const base = key.replace(/@(phone|desktop)$/, "");
+      const supported = !element.only || element.only.includes(base);
+      const capability = !supported ? "NO" : available.has(base) || available.has(base + "@" + width)
+        ? "YES" : presets.has(base) ? "PRESET" : "NO";
+      return { element, key: base, width, capability };
+    })));
+}
