@@ -36,6 +36,11 @@ const NOGO = /download|app store|google play|install the app|apple pay|paypal|pa
 const NEVER = /(?!)/;
 
 // ---- in-page code (exact source strings: tsx keepNames would insert a helper the page does not have) ----
+function summarizeMotion(sm: any[], z: number) {
+      const mo: Record<string, any> = {}; let prev: any = null;
+      for (const [t, rec] of sm) { if (prev) for (const lab in rec) { const a = prev[lab], c = rec[lab]; if (a && JSON.stringify(a) !== JSON.stringify(c)) { const m = mo[lab] || (mo[lab] = { from: a, to: c, first: prev.__t - z, last: t - z }); m.to = c; m.last = t - z; } } prev = { ...rec, __t: t }; }
+      return Object.entries(mo).slice(0, 60).map(([lab, m]) => ({ lab, first: m.first, last: m.last, from: m.from, to: m.to }));
+}
 const S_SAMP_ON = String.raw`() => { window.__samp = true; window.__sm = []; }`;
 const S_SAMP_OFF = String.raw`() => { window.__samp = false; return window.__sm; }`;
 const S_SPEED = String.raw`() => new Promise(res => { let lcp = 0; try { new PerformanceObserver(l => { for (const e of l.getEntries()) lcp = Math.max(lcp, e.startTime); }).observe({ type: 'largest-contentful-paint', buffered: true }); } catch (e) {} setTimeout(() => { const n = performance.getEntriesByType('navigation')[0] || {}; const fcp = (performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime; res({ ttfb: Math.round(n.responseStart), dcl: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), fcp: Math.round(fcp || 0), lcp: Math.round(lcp), resources: performance.getEntriesByType('resource').length, htmlBytes: n.encodedBodySize }); }, 300); })`;
@@ -179,7 +184,9 @@ export async function walk(o: WalkOptions): Promise<void> {
       // X45: both frames timed by the page's own clock from the tap, each shot taken AT its target with no check before it; whether
       // the card had left is answered by the in-page rAF watcher (__goneAt); a frame taken after that moment is not kept.
       // at[] = ms after the tap when each kept shot started; inventories are read only after the last frame.
-      const pickSnap = async (cd: any, what: string) => { try { if (!anchor.length) return; const since: number = await ev(S_PICK_WATCH, anchor).catch(() => 0); const t0 = T() - since; const k1 = cd.n + '-pick' + (cd.picks.length + 1); const shots: string[] = [], at: number[] = []; for (const ms of [150, 600]) { const w = t0 + ms - T(); if (w > 0) await p.waitForTimeout(w); const s0 = T() - t0; await shot(`${k1}-${ms}.jpg`, 70); const s1 = T() - t0; const gone = await ev(S_GONE_AT).catch(() => null); if (gone !== null && gone <= s1) { fs.rmSync(path.join(OUT, `${k1}-${ms}.jpg`), { force: true }); break; } shots.push(`${k1}-${ms}.jpg`); at.push(Math.round(s0)); } if (!shots.length) return; const inv = LITE || shots.length < 2 ? null : await ev(INVENTORY).catch(() => null); const v = await ev(VIS).catch(() => ({})); cd.picks.push({ what, shots, at, inv150: null, inv, modal: v.modal || '' }); } catch (e) {} };
+      const pickSnap = async (cd: any, what: string) => { try { if (!anchor.length) return; const since: number = await ev(S_PICK_WATCH, anchor).catch(() => 0); const t0 = T() - since; const k1 = cd.n + '-pick' + (cd.picks.length + 1); const shots: string[] = [], at: number[] = []; for (const ms of [150, 600]) { const w = t0 + ms - T(); if (w > 0) await p.waitForTimeout(w); const s0 = T() - t0; await shot(`${k1}-${ms}.jpg`, 70); const s1 = T() - t0; const gone = await ev(S_GONE_AT).catch(() => null); if (gone !== null && gone <= s1) { fs.rmSync(path.join(OUT, `${k1}-${ms}.jpg`), { force: true }); break; } shots.push(`${k1}-${ms}.jpg`); at.push(Math.round(s0)); } const trace = await ev("() => [window.__tapAt, window.__sm]").catch(() => null);
+        const motion = trace?.[0] == null ? [] : summarizeMotion(trace[1].filter(([t]: number[]) => t! >= trace[0]), trace[0]);
+        if (!shots.length && !motion.length) return; const inv = LITE || shots.length < 2 ? null : await ev(INVENTORY).catch(() => null); const v = await ev(VIS).catch(() => ({})); cd.picks.push({ what, motion, shots, at, inv150: null, inv, modal: v.modal || '' }); } catch (e) {} };
       let tw = T(); while (!(await left()) && T() - tw < 40000) await p.waitForTimeout(50);
       if (!(await left())) { out.stop = 'no new card within 40 s after: ' + prevKey; log(out.stop); break; }
       let k = await key(); tw = T(); while (!k && T() - tw < 5000) { await p.waitForTimeout(50); k = await key(); }
@@ -192,9 +199,7 @@ export async function walk(o: WalkOptions): Promise<void> {
       // page stamps use the page clock, which ctx.clock (FIXED_NOW) fakes, origin included: map actT onto it (error <= half a round trip)
       const off = await (async () => { const t1 = T(); const pn: number | null = await ev(S_PAGE_NOW).catch(() => null); return pn === null ? 0 : (t1 + T()) / 2 - pn; })(); const z = actT - off;
       // motion summary: elements whose opacity/position/size/transform changed during the first 3 s, with first/last change ms
-      const mo: Record<string, any> = {}; let prev: any = null;
-      for (const [t, rec] of sm) { if (prev) for (const lab in rec) { const a = prev[lab], c = rec[lab]; if (a && JSON.stringify(a) !== JSON.stringify(c)) { const m = mo[lab] || (mo[lab] = { from: a, to: c, first: prev.__t - z, last: t - z }); m.to = c; m.last = t - z; } } prev = { ...rec, __t: t }; }
-      card.motion = Object.entries(mo).slice(0, 60).map(([lab, m]) => ({ lab, first: m.first, last: m.last, from: m.from, to: m.to }));
+      card.motion = summarizeMotion(sm, z);
       card.anims = await ev(S_ANIMS, z).catch(() => []); card.timesFrom = 'motion/anims ms are from the tap that left the previous card (or from load for card 1)';
       if (card.autoLeftMs === null) {
         { const kk = await key(); card.key = kk || card.key; const a2 = kk.split(' | ').filter(x => x.length > 4 && !CTA.test(x) && !/^(back|skip)$/i.test(x)).slice(0, 2); if (a2.length) anchor = a2; const v = await ev(VIS).catch(() => ({ modal: '' })); settledModal = v.modal; }

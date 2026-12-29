@@ -23,10 +23,10 @@ declare module "hono" {
 
 const STALE_COMPARE_MESSAGE = "The funnel changed since the comparison. Compare again.";
 
-interface FunnelRef { id: number; quote_id: number; funnel_name: string }
+interface FunnelRef { public_id: string; id: number; quote_id: number; funnel_name: string }
 
 function findFunnel(db: D1Database, publicId: string): Promise<FunnelRef | null> {
-  return db.prepare("SELECT id, quote_id, funnel_name FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(publicId).first<FunnelRef>();
+  return db.prepare("SELECT public_id, id, quote_id, funnel_name FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(publicId).first<FunnelRef>();
 }
 
 /** What the visitor page serves: every active version of the funnel (one, or a running test's arms; resolver.ts order,
@@ -59,7 +59,8 @@ async function compareHandler(c: Ctx): Promise<Response> {
   const funnel = await findFunnel(c.env.DB, c.req.param("funnelId") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const { token, sections } = await servedState(c.env.DB, funnel);
-  return c.json({ token, funnel_name: funnel.funnel_name,
+  const pictures = await c.env.CACHE.get("looks-move:pictures:" + funnel.public_id, "json");
+  return c.json({ ...(pictures ? { pictures } : {}), token, funnel_name: funnel.funnel_name,
     cards: sections.map(section => ({ section_public_id: section.public_id, section_name: section.section_name })) });
 }
 
@@ -84,7 +85,24 @@ async function moveHandler(c: Ctx): Promise<Response> {
   return c.json({ engine: "dyn", ...(state.versions > 1 && { versions: state.versions }) });
 }
 
+async function savePictures(c: Ctx): Promise<Response> {
+  const funnel = await findFunnel(c.env.DB, c.req.param("funnelId") ?? "");
+  if (!funnel) return c.json({ error: "Not Found" }, 404);
+  const report = await c.req.json().catch(() => null);
+  const { sections } = await servedState(c.env.DB, funnel);
+  const ids = new Set(sections.map(s => s.public_id));
+  if (!Array.isArray(report?.cards) || !report.cards.every((r: any) =>
+    Array.isArray(r?.sections) && r.sections.every((id: string) => ids.has(id)) &&
+    [390, 1280].includes(r.width) && (r.pixelPct === null ||
+      (Number.isFinite(r.pixelPct) && r.pixelPct >= 0 && r.pixelPct <= 100))))
+    return c.json({ error: "Invalid picture difference" }, 422);
+  const cards = report.cards.map(({ sections, width, pixelPct }: any) => ({ sections, width, pixelPct }));
+  await c.env.CACHE.put("looks-move:pictures:" + funnel.public_id, JSON.stringify({ cards }));
+  return c.json({ ok: true });
+}
+
 export const looksMoveRoutes: DynAdminRoute[] = [
+  { lane: "looks-move", method: "PUT", path: "looks-move/:funnelId/picture-differences", handler: savePictures },
   { lane: "looks-move", method: "GET", path: "looks-move/:funnelId/compare", handler: compareHandler },
   { lane: "looks-move", method: "POST", path: "looks-move/:funnelId", handler: moveHandler,
     publicChange: { quoteId: async c => c.get("looksMoveSavedQuoteId") ?? null } },

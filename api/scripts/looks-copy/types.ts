@@ -55,7 +55,7 @@ export interface Inv {
   rows: InvRow[];
 }
 
-export interface Pick { what: string; shots?: string[]; inv?: Inv; inv150?: Inv }
+export interface Pick { motion?: MotionSample[]; what: string; shots?: string[]; inv?: Inv; inv150?: Inv }
 /** One motion sample: label, first/last ms, [opacity, x, y] at start and end. */
 export interface MotionSample { lab: string; first: number; last: number; from?: (number | string)[]; to?: (number | string)[] }
 export interface HoverSample { k: string; t: string; rest?: InvRow[]; hov?: InvRow[] }

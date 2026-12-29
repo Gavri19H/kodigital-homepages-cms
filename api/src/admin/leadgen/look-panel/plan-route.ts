@@ -27,13 +27,17 @@ import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/preced
 import { rowDestinations } from "../../../public/leadgen/look/binding-fields";
 import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
-import { locatePart } from "../looks-copy/save-plan";
+import { locatePart, planProposal } from "../looks-copy/save-plan";
 import { keptPresets, partReadBack } from "../../../public/leadgen/look/write-through";
 import type { LeadgenFunnelRow } from "../db-types";
 import { frameVersion, prepareFunnelTheme } from "../frame-handlers";
 import { frameThemeTag, LOOK_VERSION } from "../record-etag";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
+import type { ProposalV1 } from "../looks-copy/types";
+import { recordTag } from "../record-etag";
+import { stageSectionPatch } from "../sections-handlers";
+import { commitLeadgenContentChange } from "../offers-handlers";
 import { sectionRevision } from "../section-revision";
 import { draftAsStored, funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
 import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from "./model";
@@ -81,6 +85,7 @@ export const UNSAVED_PART = "This part is new, or has moved, since the last save
 export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  if (body.proposal) return copyPlan(c, body, false);
   const bad = (field: string, message: string) => c.json({ error: message, fields: { [field]: message } }, 400);
   const { scope, targetId, role, changes, part, funnelId, customStyling, draft } = body;
   /** Shadow settings the panel takes back to what is stored: their null never clears the Cards setting behind them. */
@@ -304,4 +309,99 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     reply["customStyling"] = typeof stored === "string" ? stored : null;
   }
   return c.json(reply);
+}
+
+export async function saveProposal(c: AdminContext) {
+  return copyPlan(c, await readJsonBody(c) ?? {}, true);
+}
+
+async function copyPlan(c: AdminContext, body: Obj, save: boolean): Promise<Response> {
+  const invalid = () => c.json({ error: "Not saved. Try again." }, 422);
+  const stale = () => c.json({ error: "Changes found. Reload and review." }, 412);
+  const p = body.proposal as ProposalV1;
+  if (!p || p.version !== 1 || !Array.isArray(p.parts) || !isObj(p.theme)) return invalid();
+  const f = await readFunnel(c, String(body.funnelId));
+  if (!f || f.engine !== "dyn") return invalid();
+  const db = c.env.DB;
+  const { results: screens } = await db.prepare(`SELECT s.public_id, v.id AS variant
+    FROM leadgen_funnel_variants v JOIN leadgen_funnel_variant_sections vs ON vs.variant_id=v.id
+    JOIN leadgen_sections s ON s.id=vs.section_id WHERE v.funnel_id=? ORDER BY v.id,vs.position`)
+    .bind(f.row.id).all<{ public_id: string; variant: number }>();
+  const ids = new Set(screens.map(s => s.public_id));
+  const sections = new Map<string, { row: NonNullable<Awaited<ReturnType<typeof resolveSectionRow>>>; section: Obj; revision: string; patch: Obj }>();
+  const settings = [...(p.buttonSettings ?? []), ...(p.answerSettings ?? [])];
+  for (const x of [...p.parts, ...settings]) {
+    if (!ids.has(x.section)) {
+      const n = /^c?(\d+)$/i.exec(x.card)?.[1];
+      const target = n && screens.filter(s => s.variant === screens[0]?.variant)[Number(n) - 1];
+      if (!target) return invalid();
+      x.section = target.public_id;
+    }
+    if (sections.has(x.section)) continue;
+    const row = await resolveSectionRow(db, x.section);
+    if (!row) return invalid();
+    const section = sectionRowToApi(row);
+    sections.set(x.section, { row, section, revision: await sectionRevision(section), patch: {} });
+  }
+  const version = await recordTag(JSON.stringify([f.row.theme_json, f.row.frame_config_json,
+    screens, [...sections.values()].map(x => x.revision)]));
+  let theme = f.row.theme_json;
+  const writes: D1PreparedStatement[] = [];
+  try {
+    for (const change of planProposal(p, { funnelId: f.id })) {
+      const entry = sections.get(change.targetId);
+      const part = entry && change.part && locatePart(entry.section, change.part.partType, change.part.partIndex);
+      if (entry && !part) return invalid();
+      const current = entry ? { section: entry.section, ...part } : f.current;
+      const plan = saveLooks([change], { scope: change.scope, current, dryRun: true });
+      if (plan.refused.length) return invalid();
+      for (const req of plan.requests) {
+        if (!isObj(req.body)) return invalid();
+        if (entry) {
+          Object.assign(entry.patch, req.body);
+          Object.assign(entry.section, req.body);
+        } else {
+          if (!req.url.endsWith("/theme")) return invalid();
+          const next = await prepareFunnelTheme(c, { ...f.row, theme_json: theme }, req.body);
+          if (next instanceof Response) return next;
+          theme = next.serialized;
+          f.current.theme = next.raw ?? {};
+        }
+      }
+    }
+    for (const x of settings) {
+      const entry = sections.get(x.section)!;
+      const node = locatePart(entry.section, x.partType, x.partIndex)?.node as Obj | undefined;
+      if (!node) return invalid();
+      const props = (node.props ??= {}) as Obj, dyn = (props.dyn ??= {}) as Obj;
+      if ("button_look" in x && x.partType === "ContinueButton") {
+        dyn.button_look = { ...isObj(dyn.button_look) && dyn.button_look, ...x.button_look };
+        dyn.stick = { ...isObj(dyn.stick) && dyn.stick, to: "bottom" };
+      } else if ("after_answer" in x && x.after_answer.then === "move_after") {
+        dyn.after_answer = { then: "move_after", delay_ms: x.after_answer.delay_ms };
+      } else return invalid();
+      entry.patch.content_json = entry.section.content_json;
+    }
+  } catch { return invalid(); }
+  const same = theme === f.row.theme_json && [...sections.values()].every(x =>
+    JSON.stringify(x.section.content_json) === JSON.stringify(parseJsonColumn(x.row.content_json)));
+  if (!save) return c.json({ proposal: p, version, same });
+  if (version !== c.req.header("If-Match")) return stale();
+  for (const [id, x] of sections) {
+    const res = await stageSectionPatch(c, { id, revision: x.revision, body: x.patch, writes });
+    if (!res.ok) return res;
+  }
+  if (theme !== f.row.theme_json) {
+    writes.push(db.prepare(`SELECT json(CASE WHEN EXISTS (SELECT 1 FROM leadgen_funnels WHERE id=? AND theme_json IS ?
+      AND frame_config_json IS ?) THEN '1' ELSE 'changed' END)`).bind(f.row.id, f.row.theme_json, f.row.frame_config_json),
+      db.prepare("UPDATE leadgen_funnels SET theme_json=?, updated_at=MAX(updated_at+1,unixepoch()) WHERE id=?").bind(theme, f.row.id));
+  }
+  if (writes.length) {
+    const bump = db.prepare(`UPDATE leadgen_funnel_variants SET content_version=content_version+1 WHERE funnel_id=?
+      OR id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id IN (SELECT value FROM json_each(?)))
+      RETURNING id`).bind(f.row.id, JSON.stringify([...sections.values()].map(x => x.row.id)));
+    try { await commitLeadgenContentChange(c, writes, bump, "leadgen.looks.copy"); }
+    catch (e) { if (String(e).includes("malformed JSON")) return stale(); throw e; }
+  }
+  return c.json({ ok: true });
 }

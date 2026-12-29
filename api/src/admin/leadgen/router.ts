@@ -101,7 +101,7 @@ import {
   listThemesHandler,
   updateThemeHandler,
 } from "./themes-handlers";
-import { lookPlanHandler } from "./look-panel/plan-route";
+import { lookPlanHandler, saveProposal } from "./look-panel/plan-route";
 import {
   createFunnelExperimentHandler,
   putFunnelTrafficHandler,
@@ -304,6 +304,7 @@ routes.get("/themes/:id/funnels", themeFunnelsHandler);
 routes.get("/themes/:id", getThemeHandler);
 routes.patch("/themes/:id", updateThemeHandler);
 routes.delete("/themes/:id", deleteThemeHandler);
+routes.put("/looks/proposal", saveProposal);
 routes.post("/looks/plan", lookPlanHandler); // draw-api §10: the look panel's reads and save plans; writes nothing
 
 // --- Frame template records (Rework M5, §5-M5/§11D) — the DB-backed saved-

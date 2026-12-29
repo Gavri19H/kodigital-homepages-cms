@@ -81,6 +81,10 @@ export type ProposalV1 = {
   funnel: string;
   theme: Record<string, Record<string, LookValue>>;
   parts: PartLook[];
+  buttonSettings?: ReturnType<typeof import("./propose").buttonSettings>;
+  answerSettings?: (Pick<PartLook, "card" | "section" | "partType" | "partIndex"> & {
+    after_answer: { then: "move_after"; delay_ms: number };
+  })[];
   unmapped: Unmapped[];
   counts: { rules: number; exceptions: number; themeKeys: number; partKeys: number; unmapped: number };
 };

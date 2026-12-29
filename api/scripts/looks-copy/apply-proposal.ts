@@ -92,6 +92,16 @@ export async function applyProposal(p: ProposalV1, o: ApplyOptions): Promise<App
   if (!isLocalAdmin(o.admin)) throw new Error(`D8: refusing non-local admin ${o.admin} (only 127.0.0.1, localhost, [::1])`);
   const base = o.admin.replace(/\/+$/, '');
   const plan = planProposal(p, { funnelId: o.funnelId });
+  if (p.buttonSettings?.length || p.answerSettings?.length || p.funnel !== o.funnelId) {
+    const body = JSON.stringify({ proposal: p, funnelId: o.funnelId });
+    const headers = { "Content-Type": "application/json" };
+    const url = base + LG + "/looks/";
+    const preview = await o.fetch(url + "plan", { method: "POST", headers, body });
+    if (!preview.ok || o.dryRun) return { ok: preview.ok, sent: 0, skipped: [], retry: preview.ok ? [] : plan };
+    const { version } = await preview.json() as { version: string };
+    const result = await o.fetch(url + "proposal", { method: "PUT", body, headers: { ...headers, "If-Match": version } });
+    return { ok: result.ok, sent: 1, skipped: [], retry: result.ok ? [] : plan };
+  }
   const skipped: ApplyResult['skipped'] = [];
   let sent = 0;
 

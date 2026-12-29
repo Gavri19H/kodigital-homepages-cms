@@ -85,6 +85,8 @@
         "header_logo", "header_name", "header_badge", "link", "list_icon"
       ]
     },
+    "box.overlay.height": { "px": [0, 2000] },
+    "box.overlay.stop": { "px": [0, 2000] },
     "box.overlay.colour": "colour",
     "box.overlay.direction": {
       "enum": [
@@ -554,6 +556,7 @@
     },
     "place.variant": {
       "enum_per_role": {
+        "popup": ["side_drawer", "sheet", "card", "toast", "sheet_card", "full"],
         "frame_background": ["flat", "brand", "brand_gradient"],
         "back_button": ["hidden", "text", "icon_text", "arrow_only", "button", "round_icon"],
         "answer_card": [

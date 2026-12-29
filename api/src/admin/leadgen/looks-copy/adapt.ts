@@ -215,6 +215,7 @@ export const TABLE: {
     // Column box to its leftmost / rightmost endpoints ("right/left"), desktop only (the phone page has no column box).
     "column.padding-x": { desktop: true, conv: (v) => { const n = v.split("/").map(Number); return n.length === 2 && n.every(Number.isFinite) ? [["box.pad.right", n[0]!], ["box.pad.left", n[1]!]] : "no column box"; } },
     "column.box": { desktop: true, conv: (v) => { const m = /^(\d+)px wide at x-?\d+ (\S+)/.exec(v); const c = m ? colour(m[2] ?? "") : null; return m ? [["size.max_width", Number(m[1])], ...(c ? ([["box.fill.colour", c]] as Pairs) : [])] : "no column box"; } },
+    "state.off": { conv: v => colourKey("state.off.fill")(v.split(" text ")[0]!) },
     "state.hover.fill": { conv: colourKey("state.hover.fill") },
     "state.picked.fill": { conv: colourKey("state.picked.fill") },
     "state.picked.border": { conv: (v) => { if (v === "none") return [["state.picked.border_width", 0]]; const b = border(v); return typeof b === "string" ? b : [["state.picked.border_colour", b.colour], ["state.picked.border_width", b.width]]; } },
@@ -717,6 +718,22 @@ export function toV1(
       }
     }
   }
+  const answers: NonNullable<ProposalV1["answerSettings"]> = [];
+  const exitMeasured = new Set<string>();
+  if (!o.rulesOnly && keepRole("answer_card")) for (const x of obs) {
+    if (x.prop !== "motion.exit" || !x.section || x.partIndex === undefined ||
+        !["ButtonAnswerGroup", "SingleChoiceCardGroup", "PictureAnswerGroup"].includes(x.partType ?? "") ||
+        (o.cards && !o.cards.includes(x.origCard))) continue;
+    const id = [x.section, x.partType, x.partIndex].join("/");
+    if (exitMeasured.has(id)) continue;
+    exitMeasured.add(id);
+    const [delay, duration] = x.orig.split("/").map(Number);
+    if (!delay || !duration) continue;
+    const target = { card: x.origCard, section: x.section, partType: x.partType!, partIndex: x.partIndex };
+    answers.push({ ...target, after_answer: { then: "move_after", delay_ms: delay } });
+    parts.push({ ...target, role: "answer_card", key: "motion.out.type", value: "fade" },
+      { ...target, role: "answer_card", key: "motion.out.duration_ms", value: duration });
+  }
   parts.sort((a, b) => cmp(a.card, b.card) || cmp(a.section, b.section) || a.partIndex - b.partIndex || cmp(a.role, b.role) || cmp(a.key, b.key) || cmp(a.item ?? "", b.item ?? ""));
 
   // X47: page-level measured facts (one computed value the whole page inherits), checked like any key
@@ -737,6 +754,7 @@ export function toV1(
     funnel: o.funnel,
     theme: sortedTheme,
     parts,
+    ...(answers.length && { answerSettings: answers }),
     ...(settings.length && { buttonSettings: settings }),
     unmapped,
     counts: {

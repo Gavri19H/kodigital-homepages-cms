@@ -27,6 +27,8 @@ export function copyLookPanel(root: any, o: {
   var OUT = "looks-copy-out";
   var doc = root.ownerDocument;
   var proposal: any = null, kinds: any = {}, loads = 0, previews = 0;
+  var batch: any, version = "", uncertain = false;
+  function settings(): any[] { return (proposal.buttonSettings || []).concat(proposal.answerSettings || []); }
   var pending: (LookChange & { funnelId?: string })[] = [];
 
   function el(tag: string, attrs?: Record<string, string>, text?: string): any {
@@ -56,7 +58,7 @@ export function copyLookPanel(root: any, o: {
           var fallback = reply.status === 409 || reply.status === 412
             ? "Reload the page and review the changes before saving again."
             : "The server could not answer (HTTP " + reply.status + ").";
-          throw new Error((data && data.error) || fallback);
+          throw Object.assign(new Error(fallback), { status: reply.status });
         }
         return data;
       });
@@ -139,6 +141,7 @@ export function copyLookPanel(root: any, o: {
     return label === undefined ? null : label + (wide ? " (wide screens)" : "");
   }
   function keyIssue(role: string, key: string): string {
+    if (role === "answer_card" && /^motion\.out\.(type|duration_ms)$/.test(key)) kinds[role].keys[key] = key.endsWith("type") ? "Exit" : "Exit time";
     if (keyLabel(role, key) !== null) return "";
     return "\"" + key + "\" is not a look setting of the " + kinds[role].label.toLowerCase() +
       ", so this file was not loaded. Only look settings can be copied.";
@@ -177,9 +180,15 @@ export function copyLookPanel(root: any, o: {
       pending.push({ scope: "part", targetId: x.section, funnelId, part: { partType: x.partType, partIndex: x.partIndex },
         role: x.role, changes: { [x.key]: x.value } });
     });
+    settings().forEach(function (x) {
+      row(exceptions, "data-copy-exception", x.partType, "settings", [
+        "Card " + x.card, x.partType + " " + (x.partIndex + 1),
+        x.button_look ? "Pinned button" : "Move after " + x.after_answer.delay_ms + " ms",
+      ]);
+    });
     if (!exceptions.firstChild) add(exceptions, "li", {}, "No exceptions.");
     lists.hidden = false;
-    save.disabled = !pending.length;
+    save.disabled = !pending.length && !settings().length;
   }
 
   // The partIndex-th node of partType in the section's components, in document (pre-)order (save-plan.ts locatePart).
@@ -204,6 +213,18 @@ export function copyLookPanel(root: any, o: {
     var content = JSON.parse(JSON.stringify(sec.content || { components: [] }));
     var drawn = 0, missing: string[] = [];
     if (mode === "after") {
+      settings().forEach(function (x) {
+        if (x.section !== sec.public_id) return;
+        var n = locate(content, x.partType, x.partIndex);
+        if (!n) return;
+        n.props = n.props || {};
+        var dyn = n.props.dyn = n.props.dyn || {};
+        if (x.button_look) {
+          dyn.button_look = Object.assign({}, dyn.button_look, x.button_look);
+          dyn.stick = Object.assign({}, dyn.stick, { to: "bottom" });
+        } else dyn.after_answer = x.after_answer;
+        drawn++;
+      });
       proposal.parts.forEach(function (x: any) {
         if (x.section !== sec.public_id) return;
         var node = locate(content, x.partType, x.partIndex);
@@ -237,21 +258,23 @@ export function copyLookPanel(root: any, o: {
     if (!proposal || save.disabled) return;
     save.disabled = file.disabled = true;
     status.setAttribute("role", "status"); status.textContent = "Saving…";
-    var wrote = false;
     try {
-      for (var change of pending) {
-        var plan = await call("POST", api + "/looks/plan", change);
-        if (!plan?.requests?.length) throw new Error("No save requests were returned.");
-        for (var req of plan.requests) {
-          if (change.scope === "part" && !req.headers?.["If-Match"]) throw new Error("The section revision is missing.");
-          await call(req.method, req.url, req.body, req.headers);
-          wrote = true;
-        }
+      var confirmed = false;
+      if (uncertain) {
+        var current = await call("POST", api + "/looks/plan", batch);
+        confirmed = current.same;
+        if (!confirmed && current.version !== version) throw { status: 412 };
       }
+      if (!confirmed) await call("PUT", api + "/looks/proposal", batch, { "If-Match": version });
+      uncertain = false;
       status.textContent = "Saved — re-measure with the copy tool";
-    } catch (error) {
-      status.setAttribute("role", "alert"); status.textContent = "Save stopped. " + (error as Error).message + (wrote ? " Earlier saves still apply." : "");
-      file.value = "";
+    } catch (error: any) {
+      uncertain = !error.status || error.status >= 500;
+      status.setAttribute("role", "alert");
+      if (status.style) status.style.color = uncertain ? "#8A5A00" : "#C0392B";
+      status.textContent = uncertain ? "Save not confirmed. Try again." :
+        error.status === 412 ? "Changes found. Reload and review." : "Not saved. Try again.";
+      save.disabled = false;
     } finally {
       file.disabled = false;
     }
@@ -286,7 +309,7 @@ export function copyLookPanel(root: any, o: {
         return Promise.all(roles.map(function (role) {
           return call("POST", api + "/looks/plan", { scope: "funnel", targetId: funnel, role: role });
         }));
-      }).then(function (replies: any[]) {
+      }).then(async function (replies: any[]) {
         if (token !== loads) return;
         var found: any = {};
         replies.forEach(function (reply, n) {
@@ -303,7 +326,12 @@ export function copyLookPanel(root: any, o: {
           Object.keys(p.theme[role]).forEach(function (key) { var bad = keyIssue(role, key); if (bad) throw new Error(bad); });
         });
         p.parts.forEach(function (x: any) { var bad = keyIssue(x.role, x.key); if (bad) throw new Error(bad); });
-        proposal = p;
+        var planned = await call("POST", api + "/looks/plan", { proposal: p, funnelId });
+        if (token !== loads) return;
+        proposal = planned.proposal;
+        batch = { proposal, funnelId };
+        version = planned.version;
+        uncertain = false;
         say("");
         render(funnelId);
         view.hidden = false;

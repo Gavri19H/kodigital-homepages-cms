@@ -53,7 +53,7 @@ export const builderStyles = `
 [data-builder] *,[data-builder] *::before,[data-builder] *::after{box-sizing:border-box}
 /* These dialogs and menus mount on the document body, outside the editor. */
 body:has([data-builder])>.lg-board-guard{background:rgba(20,28,46,.42)}
-body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:9px;padding:4px}
+body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:8px;padding:4px}
 body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu) button{
   font:600 12px/1.45 var(--a-font);padding:5px 10px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
 body:has([data-builder])>.lg-board-guard button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
@@ -66,7 +66,7 @@ body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{b
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0;padding:16px 18px;line-height:1.5}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
-body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
+body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0;font-size:11.5px;padding:4px 7px}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
 /* The section and funnel editors' value window. Its own style sheet (var-picker.ts) comes later on the page, so each rule names the body too. */
@@ -1721,6 +1721,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:first-child{border-left:0}
 [data-builder] #lg-quote-editor .lg-tpl2-right [data-el-bar]>button.lg-tpl2-seg-item{border-radius:0!important}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:is(:has(:checked),[aria-pressed=true]){background:var(--a-navy);color:#fff}
+[data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:is(:has(:checked),[aria-pressed=true]) span{color:inherit!important}
 [data-builder] #lg-quote-editor .lg-tpl2-right select[data-bar]{display:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-unit{display:flex;align-items:center;gap:6px;color:var(--a-muted);font:400 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-unit>input{width:80px}
