@@ -20,6 +20,10 @@ function readTickBox(value: unknown): TickBoxSettings | DynIssue {
     return { code: "invalid_tick_box", path: "look", message: "Choose a tick box look from the list." };
   }
   const tick: TickBoxSettings = { must_tick };
+  if (value.initial !== undefined) {
+    if (typeof value.initial !== "boolean") return { code: "invalid_tick_box", path: "initial", message: "Choose the starting tick." };
+    tick.initial = value.initial;
+  }
   if (must_tick_text !== undefined) tick.must_tick_text = must_tick_text;
   if (look !== undefined) tick.look = look;
   return tick;

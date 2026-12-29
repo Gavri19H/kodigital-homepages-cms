@@ -46,7 +46,7 @@ function bar(parent: HTMLElement, height: string, fillColour = themeColor("line"
     fill.style.transition = reduced ? "none" : "width .35s cubic-bezier(.4,0,.2,1)";
     fill.style.width = `${total ? done / total * 100 : 0}%`;
   };
-  return Object.assign(update, { track });
+  return Object.assign(update, { track, fill });
 }
 
 // "Hide on these screens": the frame's own display rules (e.g. the back-beside-progress
@@ -136,14 +136,17 @@ function sectionsProgress(
       const filled = bySteps ? Number(stepPassed(positions, end)) : completed;
       done += filled;
       fill(filled, bySteps ? 1 : positions.length, reduced);
+      const earlier = completed > 0 && (active < 0 || i < active);
+      for (const node of [fill.track, fill.fill, ...(centred && i !== active ? [] : [label])]) {
+        if (i === active || earlier) node.setAttribute("data-lg-step-on", "");
+        else node.removeAttribute("data-lg-step-on");
+      }
       if (centred && i !== active) return;
       const raw = segment.label;
       const text = segment.spans ? window.__LG_DYN__.l6Text.fill(raw, segment.spans, window.__LG_DYN__, config) : raw;
       if (label.textContent !== text) label.textContent = text;
-      const earlier = completed > 0 && (active < 0 || i < active);
       label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
       Object.assign(label.style, stepLabelColours(i === active || earlier, labels, colours));
-      if (i === active || earlier) label.setAttribute("data-lg-step-on", ""); else label.removeAttribute("data-lg-step-on");
     });
     host.setAttribute("aria-label", segments[active]?.label.textContent || "Progress");
     host.setAttribute("aria-valuenow", String(done));

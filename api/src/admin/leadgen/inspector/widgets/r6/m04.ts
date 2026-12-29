@@ -395,6 +395,12 @@ registerInspectorWidget({
     },
     populate: function (record, slot, ctx) {
       slot.m04ControlId = ctx.controlId;
+      // A minimum below the list's content height has no visible effect.
+      if (ctx.controlId.indexOf('part-iconlist/') === 0) {
+        slot.querySelectorAll('[data-insp-option]').forEach(function (button) {
+          if (M04_PRESETS[button.getAttribute('data-insp-option')]) button.remove();
+        });
+      }
       var size = m04Size(record);
       slot.m04Value = size && size.height !== undefined ? cloneRecord(size.height) : undefined;
       if (slot.slotPixels) {

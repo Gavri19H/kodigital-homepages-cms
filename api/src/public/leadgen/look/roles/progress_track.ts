@@ -5,6 +5,7 @@ import type { RoleDef } from "../roles";
 export const role: RoleDef = {
   id: "progress_track", label: "Progress track", owner: "S2",
   elements: [
+    { part: "part-in-page-progress", selector: "[data-lg-inpage-progress]" },
     { part: "frame", selector: ".lg-progress-track", within: "progress_row" },
     { part: "frame", selector: "[data-lg-progress-track]", within: "progress_row" },
   ],

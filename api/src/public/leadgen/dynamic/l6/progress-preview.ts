@@ -23,7 +23,7 @@ function css(entries: Record<string, string>): string {
   return Object.entries(entries).map(([key, value]) => `${key}:${value}`).join(";");
 }
 
-function bar(height: string, done: number, total: number, colours: PreviewColours | undefined, cornerPx = 999): string {
+function bar(height: string, done: number, total: number, colours: PreviewColours | undefined, cornerPx = 999, on = false): string {
   const track = css({
     width: "100%", height, "border-radius": `${cornerPx}px`, overflow: "hidden", "background-color": colour("track", colours),
   });
@@ -31,7 +31,8 @@ function bar(height: string, done: number, total: number, colours: PreviewColour
     height: "100%", "border-radius": "inherit", "background-color": colour("line", colours),
     width: `${total ? done / total * 100 : 0}%`,
   });
-  return `<div data-lg-progress-track style="${escapeHtml(track)}"><div data-lg-progress-fill style="${escapeHtml(fill)}"></div></div>`;
+  const state = on ? " data-lg-step-on" : "";
+  return `<div data-lg-progress-track${state} style="${escapeHtml(track)}"><div data-lg-progress-fill${state} style="${escapeHtml(fill)}"></div></div>`;
 }
 
 function positionsOf(screens: readonly string[], ids: readonly string[]): number[] {
@@ -95,7 +96,7 @@ export function dynProgressPreview(
       const earlier = completed > 0 && (active < 0 || i < active);
       const cell = css({ flex: "1 1 0", "min-width": "0", display: "flex", "flex-direction": "column", gap: "4px" });
       return `<div data-lg-dyn-seg style="${escapeHtml(cell)}">${centred ? "" : renderLabel(text, i === active, earlier)}` +
-        bar(height ?? "5px", filled, bySteps ? 1 : positions.length, colours, look?.corner_px) + `</div>`;
+        bar(height ?? "5px", filled, bySteps ? 1 : positions.length, colours, look?.corner_px, i === active || earlier) + `</div>`;
     });
     attrs["aria-valuemax"] = String(bySteps ? segments.length : total);
     attrs["aria-label"] = activeLabel || "Progress";

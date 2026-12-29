@@ -4493,17 +4493,13 @@ export function funnelChromeCss(
           background: color.card,
         }),
         rule(`${scope} .lg-frame-region.lg-frame-progress--icon_on_track.lg-frame-progress--icon-${iconId} .lg-progress-fill::before`, {
-          // a real image gets more of the chip than a mask glyph does (a logo is
-          // wide, not a 24×24 square), but stays inside the ring.
+          content: "none",
+        }),
+        rule(`${scope} .lg-frame-progress--icon-${iconId} .lg-progress-mark`, {
+          position: "absolute", top: "50%", right: "0", transform: "translate(50%,-50%)",
+          "z-index": "2", "object-fit": "scale-down", "max-width": "none",
           width: "calc(var(--lg-progress-marker) * 0.7)",
           height: "calc(var(--lg-progress-marker) * 0.7)",
-          background: "transparent",
-          "-webkit-mask-image": "none",
-          "mask-image": "none",
-          "background-image": "var(--lg-progress-icon-url)",
-          "background-repeat": "no-repeat",
-          "background-position": "center",
-          "background-size": "contain",
         }),
       ]),
       // percent: the fill is CANDY-STRIPED, so a visitor tells it apart from

@@ -65,7 +65,7 @@ export const part: EntrySpecPart = {
       { option: "Large", stored: "l" }, { option: "Extra large", stored: "xl" },
     ]),
     [control("direction")]: stackSetting("props.direction", "ui-section-studio.ts:2150", "Top to bottom", [
-      { option: "Top to bottom", stored: "vertical" }, { option: "Side by side (stacks on phones)", stored: "horizontal" },
+      { option: "Top to bottom", stored: "vertical" }, { option: "Side by side when space allows", stored: "horizontal" },
     ]),
     [control("alignment")]: stackSetting("props.align", "ui-section-studio.ts:2152", "Stretch", [
       { option: "Left", stored: "start" }, { option: "Centre", stored: "center" },

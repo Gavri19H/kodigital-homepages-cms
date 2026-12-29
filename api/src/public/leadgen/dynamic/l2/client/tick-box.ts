@@ -128,7 +128,7 @@ function refreshTicks(report = false): boolean {
   let blocked = false;
   for (const { input, field, config, slot } of questions.values()) {
     const value = answers[field];
-    input.checked = value === true || value === "true";
+    input.checked = value === undefined ? config.initial === true : value === true || value === "true";
     if (config.look === "switch") input.setAttribute("aria-checked", String(input.checked));
     const hold = config.must_tick && !input.checked && !input.closest("[hidden]");
     if (hold) blocked = true;

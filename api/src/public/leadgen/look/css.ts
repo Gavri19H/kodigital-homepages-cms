@@ -1147,6 +1147,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const parts = splitSelectorList(def.states?.[name] ?? "");
     if (!parts.length) continue;
     const decls = STATE_ENTRIES.flatMap(([value, write]) => {
+      if (def.id === "progress_label" && name === "upcoming" && value !== "text_weight") return [];
       const key = `state.${name}.${value}`;
       return c.has(key) ? write(c.get(key)!) : [];
     });

@@ -22,7 +22,6 @@ type Component = LgComponentConfig & {
 type UnitRequest = { question_key: string; use(label: string | undefined): void };
 
 const NUMBER = "NumberInputQuestion";
-const COUNTRY = "ready:country";
 const VISITOR_COUNTRY = "ready:visitor_country";
 const fields = new WeakMap<Component, { refresh(): void; unit(): Unit }>();
 const liveValues = new Map<string, () => void>();
@@ -158,7 +157,7 @@ function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Un
     }
   }
   function byCountry(): void {
-    const country = runtime.vars(COUNTRY) || runtime.vars(VISITOR_COUNTRY) ||
+    const country = runtime.vars(VISITOR_COUNTRY) ||
       navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i)?.[1];
     select(startUnit(units, country), null);
   }
