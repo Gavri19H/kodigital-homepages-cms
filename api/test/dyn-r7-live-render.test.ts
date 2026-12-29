@@ -99,7 +99,9 @@ const liveAssets = {
   "l1-stepper.fe44c21d.js": "l1-stepper.e520a419.js",
   "l11-account.dd817580.js": "l11-account.420fa1c2.js",
   "l11-account.823adc79.js": "l11-account.420fa1c2.js",
+  "l11-account.cf2f1d27.js": "l11-account.420fa1c2.js",
   "l11.293d4c58.js": "l11.ba3beb0e.js",
+  "l11.76d61c89.js": "l11.ba3beb0e.js",
   "l11-pixels.08178313.js": "l11-pixels.285069c6.js",
   "l2.8a275b2e.js": "l2.0022179c.js",
   "l2-units.a5df5460.js": "l2-units.4c5edb83.js",
@@ -269,6 +271,7 @@ const liveAssets = {
   "r6-p11.87822c84.js": "r6-p11.cdfc46ce.js",
   "r6-p13.f824bfc4.js": "r6-p13.923c4776.js",
   "r6-p14.29024eab.js": "r6-p14.0a830eaf.js",
+  "r6-p14.da24981b.js": "r6-p14.0a830eaf.js",
   "story.af7fdfa7.js": "story.8935c182.js",
   "timer.dad99700.js": "timer.41c23ad7.js",
 };
