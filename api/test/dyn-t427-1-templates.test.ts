@@ -43,7 +43,7 @@ async function during(w: World, fits: (method: string, puts: number) => boolean,
 import { js, find, pick, stored } from "./helpers/dyn-t127-page";
 import { judge, type Region } from "./helpers/cms-design";
 import { visit, drawnAs, prove, LAWS } from "./helpers/dyn-t355-2";
-import { isOpen, cancel, go as confirm } from "./helpers/dyn-t125-page";
+import { isOpen } from "./helpers/dyn-t125-page";
 async function design(w: World, width: number): Promise<string[]> {
   const { page } = w; await page.mouse.move(2, 2); await js(page, "T127.place()"); const region: Region = { root: "[data-t127=place]", content: "[data-t125=canvas], [data-insp-drawing]" };
   const spots = await js<string[]>(page, `T125.q("select, summary, button", T127.place()).filter(e => T127.tint(e) || e.matches("select") && [...e.options].some(o => /muted text/i.test(o.text))).map(e => (T125.own(e) || e.getAttribute("aria-label") || e.value || "").slice(0, 40)).filter(Boolean)`);
@@ -118,19 +118,32 @@ for (const [i,width] of [390,1280].entries()) {
       const built=()=>w.kit.database.prepare("SELECT name,frame_json,is_default FROM leadgen_frame_templates ORDER BY id").all();
       const was=built(),card=()=>find(w,["Layout Background","Settings Page frame / Background"],/card/i,/choice|list/,/^Template$/);
       await pick(w,await card(),/^Card$/);await pressSave(w);await enter(w);
-      const n=w.asked.length;
-      await pick(w,await card(),/^None$/);
-      if(!await isOpen(w)&&w.asked.length===n) await pressSave(w);
-      const asked=await isOpen(w);
-      verify("Remove card before agreement",[asked||w.asked.slice(n).some(a=>/confirm.*card/i.test(a)),stored(w)["section_slot.card"]],[true,'"card"']);
-      if(asked)await cancel(w);
-      verify("Cancel removal",stored(w)["section_slot.card"],'"card"');
-      w.page.removeAllListeners("dialog");w.page.on("dialog",d=>d.accept());
+      const {page}=w,n=w.asked.length;
+      const question=page.locator("dialog[open]:visible, [role=dialog]:visible, [role=alertdialog]:visible");
+      const button=(name:string)=>question.getByRole("button",{name,exact:true});
+      for(const answer of ["Cancel","Escape","Remove"]){
+        const control=await card();
+        await pick(w,control,/^None$/);
+        const askedOnSave=await question.count()===0&&w.asked.length===n;
+        if(askedOnSave)await pressSave(w);
+        verify("Before "+answer,[await question.count(),w.asked.slice(n),stored(w)["section_slot.card"]],[1,[],'"card"']);
+        const titles=await question.locator(":is(b,h1,h2,h3,h4,[role=heading]):visible").allInnerTexts();
+        expect(titles[0],"Removal title").toMatch(/\bcard\b/i);
+        verify("Question actions",await question.getByRole("button").allInnerTexts(),["Cancel","Remove"]);
+        expect(await button("Cancel").evaluate(e=>e===document.activeElement)).toBe(true);
+        if(answer==="Escape")await page.keyboard.press("Escape");
+        else await button(answer).click();
+        await question.waitFor({state:"hidden",timeout:4000});
+        const shown=(await scan(page)).find(c=>c.sig===control.sig);
+        verify(answer+" shown",[shown&&reads(shown),w.asked.slice(n)],[answer==="Remove"?"None":"Card",[]]);
+        if(answer!=="Remove")verify(answer+" stored",stored(w)["section_slot.card"],'"card"');
+        else if(askedOnSave)await until(page,()=>stored(w)["section_slot.card"],v=>v==='"bare"');
+        else await pressSave(w);
+      }
+      verify("Save removal",[await question.count(),w.asked.slice(n),stored(w)["section_slot.card"],built()],[0,[],'"bare"',was]);
+      verify("Saved selection",reads(await card()),"None");
       await enter(w);
-      await pick(w,await card(),/^None$/);
-      if(await isOpen(w))await confirm(w);
-      await pressSave(w);if(await isOpen(w))await confirm(w);
-      verify("Confirm removal",[stored(w)["section_slot.card"],built()],['"bare"',was]);
+      verify("Reload removal",[reads(await card()),stored(w)["section_slot.card"],w.asked.slice(n)],["None",'"bare"',[]]);
     }));
   });
 }
