@@ -3195,7 +3195,7 @@ function readSize(e:any) {
         const arrows=more && [...more.querySelectorAll(".studio-choice-reorder button")].filter(b=>b.checkVisibility() && /^[↑↓]$/.test(b.innerText.trim()))
         if(more){
           const line=x.getBoundingClientRect()
-          return arrows.length===2 && Math.abs(line.height-16)<.55 && arrows.every((b:any)=>{
+          return arrows.length===2 && Math.abs(line.height-28)<.55 && arrows.every((b:any)=>{
             const r=b.getBoundingClientRect()
             const middle=(line.top+line.bottom)/2
             return middle>=r.top && middle<=r.bottom
