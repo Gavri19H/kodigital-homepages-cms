@@ -1,5 +1,6 @@
 // T335.4. One press saves once: Row width of Button. Counted on the wire: every PATCH of this section the page sends.
 import { afterAll, describe, it } from "vitest";
+import { exactWait } from "./helpers/page-ready";
 import { answers, dot, gone, line, pressAndHear } from "./helpers/dyn-t308-pieces";
 import { changes, choose, closeAll, look, mine, N, near, open, part, press, readRow, reload, save, seen, stored, tell, toStyle, type Ed, type One, type Width, type World } from "./helpers/dyn-t335-late";
 
@@ -24,10 +25,33 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
     await choose(p, "w", picks[0]!); say(red, "dot after the pick", await dot(p, true));
     if (way === "right") say(red, "Saved.", await hear(p, one, "Saved."));
     else {
+      // Arm before the click (including Save for all). Stop in the page only
+      // when the held PATCH reaches it, so releasing the route leaves no gap.
+      await p.evaluate(id => {
+        const w = globalThis as any, send = w.fetch;
+        const watch = new w.MutationObserver(() => {
+          const status = w.document.querySelector("[data-insp-save-status]");
+          if (status?.textContent.trim() === "Saved." && status.checkVisibility({ checkVisibilityCSS: true }))
+            w.sessionStorage.setItem("earlySaved", "yes");
+        });
+        watch.observe(w.document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+        w.fetch = (url: string, init: any) => {
+          const answer = send.call(w, url, init);
+          if (init?.method !== "PATCH" || !new w.URL(url, w.location.href).pathname.endsWith("/sections/" + id)) return answer;
+          return answer.then((reply: any) => {
+            watch.disconnect();
+            w.fetch = send;
+            return reply;
+          });
+        };
+      }, one.id);
       a.way = "late"; await press(p, () => a.asked.length);
-      for (let i = 0; i < 150 && !a.asked[0]?.status; i++) await p.waitForTimeout(40);
-      await p.waitForTimeout(700); if (await line(p, "Saved.").count()) red.push("Saved. stands before the answer");
+      for (let i = 0; i < 150 && !a.asked[0]?.status; i++) await exactWait(p, 40);
+      if (a.asked[0]?.status !== 200) throw Error("no stored PATCH to hold");
+      await exactWait(p, 1500); // Cover the full first second even on a fast store, independent of network rest.
+      if (await line(p, "Saved.").count()) red.push("Saved. stands before the answer");
       a.release(); await line(p, "Saved.").waitFor({ timeout: 8000 }).catch(() => red.push("no Saved."));
+      if (await p.evaluate("sessionStorage.getItem('earlySaved')")) red.push("Saved. appeared while the answer was held");
     }
     say(red, "dot after Saved.", await dot(p, false)); await p.waitForTimeout(1500);
     if (a.asked.length !== 1 || a.asked[0]!.status !== 200) red.push("one press sent " + wire(a));

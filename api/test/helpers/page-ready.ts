@@ -1,6 +1,10 @@
 import { performance } from "node:perf_hooks";
 import { clearTimeout, setTimeout } from "node:timers";
 import type { Frame, Page, Request } from "playwright";
+import { onGitHub, SLOWER } from "../github-limits";
+
+// GitHub's machines are up to three times slower: run 52505982998 said "ready" while the editor still waited for its page frame.
+export const HELD = 1500 * (onGitHub() ? SLOWER : 1), MOST = onGitHub() ? 10_000 : 5000;
 
 // A rejection handler on the page's fetch promise would suppress pageerror.
 // Page events also cover subframes and requests delegated by a replacement fetch.
@@ -82,9 +86,14 @@ export function installReady(wider: number) {
       timers.delete(id);
       changes++;
     }
-    if (timers.size || doc.getAnimations().some((a: any) =>
-      (a.pending || a.playState === "running") && Number.isFinite(a.effect?.getComputedTiming().endTime)
-    ) || doc.fonts.status !== "loaded") return -1;
+    // Only lg-dyn-failsafe (l5/theme-motion.ts) is no motion while it waits: it shows a part whose script never came, after
+    // ten seconds. Counted as motion it kept every page with such a part "moving" for its whole delay.
+    if (timers.size || doc.getAnimations().some((a: any) => {
+      if (!a.pending && a.playState !== "running") return false;
+      const time = a.effect?.getComputedTiming();
+      if (a.animationName === "lg-dyn-failsafe" && time.delay - (Number(a.currentTime) || 0) > 1000) return false;
+      return Number.isFinite(time?.endTime);
+    }) || doc.fonts.status !== "loaded") return -1;
     return changes;
   }
 
@@ -119,7 +128,7 @@ export function installReady(wider: number) {
 
 // A frozen renderer cannot enforce its own deadline. Retry on navigation within
 // the original budget and let the Node clock bound even a suspended rAF.
-export async function ready(page: Page, { most = 5000 } = {}): Promise<boolean> {
+export async function ready(page: Page, { most = MOST } = {}): Promise<boolean> {
   const end = performance.now() + most;
   const state = network.get(page);
   let alarm: NodeJS.Timeout;
@@ -133,9 +142,9 @@ export async function ready(page: Page, { most = 5000 } = {}): Promise<boolean> 
         )]);
         if (!stable || !state) return stable;
         // Give response handlers a fresh pair of frames, even for requests that
-        // started and finished during rest(). A held route only counts for 1.5 s.
+        // started and finished during rest(). A held route only counts for a while (HELD).
         const now = performance.now();
-        for (const [request, start] of state.pending) if (now - start >= 1500) state.pending.delete(request);
+        for (const [request, start] of state.pending) if (now - start >= HELD) state.pending.delete(request);
         if (!state.pending.size && before === state.changes) return true;
       } catch (e) {
         if (!/context was destroyed|cannot find context|navigation/i.test(String(e))) return false;

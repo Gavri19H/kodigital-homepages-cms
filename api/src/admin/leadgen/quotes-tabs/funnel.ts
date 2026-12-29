@@ -10152,7 +10152,7 @@ function boardPlacementScript(): string {
   var pendingSections = new Map(), creatingSections = new Set();
 ${CREATE_FETCH}
   function sectionNotice(pub, message) {
-    var col = pub === SHARED_TARGET_KEY ? document.querySelector('[data-shared-col]') : placementColumn({ public_id: pub.split('/')[0] });
+    var col = pub === SHARED_TARGET_KEY ? shell.querySelector('[data-shared-col]') : placementColumn({ public_id: pub.split('/')[0] });
     if (!col) return;
     var old = col.querySelector('[data-section-notice="' + pub + '"]');
     if (old) old.remove();
@@ -10164,7 +10164,7 @@ ${CREATE_FETCH}
     line.setAttribute('role', 'alert');
     line.textContent = message;
     row.appendChild(line);
-    col.insertBefore(row, col.querySelector('[data-funnel-body]'));
+    col.insertBefore(row, col.querySelector('[data-funnel-body],[data-shared-body]'));
   }
   function createBoardSection(sectionKey, body) {
     var pub = sectionKey, request = pendingSections.get(pub);

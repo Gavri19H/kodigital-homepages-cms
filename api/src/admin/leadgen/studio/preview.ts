@@ -108,7 +108,7 @@ export const module = {
     <iframe class="studio-preview-canvas" title="Funnel preview" sandbox="allow-same-origin" tabindex="-1"></iframe>
   </div>`,
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
-    .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+    .studio-preview-controls:has([data-preview-status]:empty){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
     [data-builder-studio] [data-studio-canvas-preview-error]{color:#C0392B;font-size:11.5px;font-weight:600;flex:none}
     @media(max-width:640px){
       [data-builder-studio] [data-studio-canvas-preview-error]{position:fixed;bottom:0;left:0;right:0;z-index:30;background:white;padding:6px;justify-content:center}
@@ -164,7 +164,8 @@ export const module = {
     var structure = null;
     var savedSiteUnavailable = false;
     var catalogueWarning = '', detailWarning = '', screenWarning = '';
-    var choicesLoaded, choiceTimer, frameless = false, canvasWarning = '';
+    var choicesLoaded, choiceTimer = editorFrame && editorFrame.openingTimer;
+    var frameless = false, painting = false, canvasWarning = '';
     var ready = false, contextVersion = 0, renderVersion = 0, drawnVersion = -1, timer;
     var playControls = document.querySelector('[data-play-controls]');
     if (playControls) {
@@ -1116,56 +1117,66 @@ export const module = {
         canvas.setAttribute('srcdoc', html);
         canvas.style.visibility = '';
         open.disabled = false;
-        var warning = [catalogueWarning, detailWarning, screenWarning, canvasWarning].filter(Boolean).join(' ');
-        message(warning, !!warning);
+        showStatus();
         if (studio.drawingArrived) studio.drawingArrived('preview');
       }).catch(function () {
         if (version === renderVersion && visiting() && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
       });
     }
-    // The server drawing stays measurable for selection. Reveal it on fallback, or
-    // reveal its replacement once the edit canvas has actually painted.
-    function revealCanvas() {
-      if (editorFrame) editorFrame.style.visibility = '';
-      if (ready && choiceTimer) clearTimeout(choiceTimer);
+    // Keep one deadline from discovery through the accepted edit paint. A
+    // visitor preview, or a fallback paint while reads are pending, cannot end it.
+    function showStatus() {
+      var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
+      var updating = painting && editorFrame && editorFrame.style.visibility !== 'hidden';
+      var progress = canvasWarning || (updating ? 'Updating page frame…' : '');
+      message([progress, warning].filter(Boolean).join(' '), !!(warning || canvasWarning));
     }
-    studio.on('canvasSettled', function () {
-      revealCanvas();
-      if (canvasWarning) { canvasWarning = ''; message('', false); }
-    });
+    function settled() {
+      painting = false;
+      if (editorFrame) editorFrame.style.visibility = '';
+      if (!ready) return;
+      if (choiceTimer) clearTimeout(choiceTimer);
+      choiceTimer = null;
+      canvasWarning = '';
+      showStatus();
+    }
+    studio.on('canvasSettled', settled);
     function failedChoices(reason) {
       if (choiceTimer) clearTimeout(choiceTimer);
+      choiceTimer = null;
       frameless = true;
       screen.value = '';
       showScreen();
-      message(reason, true);
+      canvasWarning = reason;
       refresh(0);
     }
-    function loadingChoices(label, restart) {
-      if (ready || restart) {
-        if (choiceTimer) clearTimeout(choiceTimer);
+    function timedOut() {
+      choiceTimer = null;
+      var reason = 'Could not load the page frame in time.';
+      if (!ready) { failedChoices(reason); return; }
+      if (editorFrame) editorFrame.style.visibility = '';
+      canvasWarning = reason;
+      showStatus();
+    }
+    if (editorFrame) editorFrame.onFrameTimeout = timedOut;
+    function loadingChoices(restart) {
+      if (restart || ready) {
+        if (choiceTimer && editorFrame && editorFrame.style.visibility !== 'hidden') {
+          clearTimeout(choiceTimer);
+          choiceTimer = null;
+        }
         canvasWarning = '';
         frameless = !studio.state().public_id;
-        // One deadline through catalogue, details, screens and the first paint.
-        // Leave the current request alive so a late answer can restore the frame.
-        if (typeof setTimeout === 'function') choiceTimer = setTimeout(function () {
-          var reason = 'Could not load the page frame in time.';
-          if (!ready) { failedChoices(reason); return; }
-          revealCanvas();
-          canvasWarning = reason;
-          message(reason, true);
-        }, 3000);
       }
       ready = false;
-      if (!frameless || restart) message(label, false);
-      refresh(0);
+      // Zero means the opening deadline passed before this module mounted.
+      if (choiceTimer === 0) timedOut();
+      else refresh(0);
     }
     function choicesReady() {
       ready = true;
-      if (choiceTimer && (!editorFrame || editorFrame.style.visibility !== 'hidden')) clearTimeout(choiceTimer);
-      var warning = catalogueWarning || detailWarning || screenWarning;
-      frameless = !!warning;
-      if (warning) message(warning, true);
+      var selected = funnels[picker.value];
+      frameless = !!(detailWarning || screenWarning || selected && selected.partial);
       refresh(0);
     }
     function refresh(delay) {
@@ -1173,17 +1184,21 @@ export const module = {
       if (typeof clearTimeout === 'function') clearTimeout(timer);
       open.disabled = true;
       if (!delay) canvas.style.visibility = 'hidden';
-      // Publish pending and settled choices synchronously, before either drawing can use a stale frame.
-      if (frameless || !frameToggle.checked || (ready && !picker.value)) revealCanvas();
-      if (studio.previewContextChanged) studio.previewContextChanged(ready || frameless || !frameToggle.checked, frameless);
+      var bare = frameless || !frameToggle.checked || (ready && !picker.value);
+      if (bare && editorFrame) editorFrame.style.visibility = '';
+      if (studio.previewContextChanged && studio.previewContextChanged(ready || bare, frameless)) painting = true;
+      if (ready && !painting) settled();
+      else {
+        if (!choiceTimer && !canvasWarning && typeof setTimeout === 'function') choiceTimer = setTimeout(timedOut, 3000);
+        showStatus();
+      }
       if (!ready) return;
       if (typeof setTimeout === 'function') timer = setTimeout(function () { draw(version); }, delay);
       else draw(version);
     }
-    function loadCatalogue(ticket) {
+    function loadCatalogue() {
       var catalogue = { quotes: [], groups: Object.create(null), incomplete: false };
       function incomplete() {
-        if (!catalogue.incomplete && ticket === contextVersion) failedChoices('Could not load all saved funnels.');
         catalogue.incomplete = true;
       }
       function page(n) {
@@ -1314,7 +1329,7 @@ export const module = {
       }
       // Only the board arm's pages ride /structure. The variant preview resolves
       // shared + version pages with sectionsFromPages (quotes-handlers.ts:6442).
-      loadingChoices('Loading screens…');
+      loadingChoices(false);
       setChoices(screen, [], '', 'Loading screens…');
       var version = owner.variants.find(function (v) { return v.public_id === variant.value; });
       var labels = Object.create(null);
@@ -1333,7 +1348,7 @@ export const module = {
     }
     function selectFunnel(byOperator, previousScreen) {
       var ticket = ++contextVersion;
-      loadingChoices('Loading preview…', byOperator);
+      loadingChoices(byOperator);
       structure = null;
       showThemeName();
       savedSiteUnavailable = false;
@@ -1393,10 +1408,11 @@ export const module = {
     function loadChoices() {
       var ticket = ++contextVersion;
       var previousScreen = screen.value;
-      loadingChoices('Loading preview…', true);
+      catalogueWarning = detailWarning = screenWarning = '';
+      loadingChoices(true);
       picker.disabled = variant.disabled = site.disabled = screen.disabled = true;
       var id = studio.state().public_id;
-      var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; })
+      var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; }).catch(function () { return null; })
         : Promise.resolve([]);
       // Use the inspector's opening choice, including its fallback for a stale address.
       var inspector = window.__LG_INSPECTOR__;
@@ -1406,11 +1422,11 @@ export const module = {
         if (!row && ticket === contextVersion) { frameless = true; refresh(0); }
         return row;
       });
-      choicesLoaded = Promise.all([loadCatalogue(ticket), usage, context]);
+      choicesLoaded = Promise.all([loadCatalogue(), usage, context]);
       choicesLoaded.then(function (replies) {
         if (ticket !== contextVersion) return;
-        catalogueWarning = replies[0].incomplete ? 'Could not load all saved funnels.' : '';
-        populateFunnels(replies[0], replies[1], replies[2]);
+        catalogueWarning = replies[0].incomplete || !replies[1] ? 'Could not load all saved funnels.' : '';
+        populateFunnels(replies[0], replies[1] || [], replies[2]);
         return selectFunnel(false, previousScreen);
       }).catch(function () {
         if (ticket === contextVersion) failedChoices('Could not load the saved funnels.');
@@ -1484,7 +1500,11 @@ export const module = {
       fit();
       doc.body.appendChild(frame);
     });
-    retry.addEventListener('click', loadChoices);
+    retry.addEventListener('click', function () {
+      // The same choice must be drawn again too: its last drawing may never have been answered.
+      if (studio.previewContextChanged) studio.previewContextChanged(false);
+      loadChoices();
+    });
     function refreshDraft() {
       if (!screen.value || screen.value === studio.state().public_id) refresh(200);
     }

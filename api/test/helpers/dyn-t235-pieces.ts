@@ -1,5 +1,6 @@
 // T235: own world (all 59 parts), the two lists of the tab Animation, and what a visitor gets. Editor, save, reload: T226's loop.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { exactWait } from "./page-ready";
 import { API, editSection } from "./t39-stage";
 import { go_on, openStage, text, type Obj, type Stage } from "./t41-stage";
 import { loadFixture, type Fixture } from "./dyn-look-p05-fixture-load";
@@ -120,8 +121,8 @@ export async function visit(s: Stage, one: One, width: number, fault: Fault = ""
     p = await s.open(width, 844); await p.context().addInitScript(REC); await p.context().addInitScript(WATCH(one.q));
     if (fault === "flash") await p.context().addInitScript(FLASHES(one.q));
     await p.goto(`https://one.test/lg/${one.slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
-    await p.waitForTimeout(1900);
-    if (fault && fault !== "flash") { await p.evaluate(`(()=>{const e=__part(),id=e.getAttribute("data-question-id")||e.getAttribute("data-lg-dyn-id");${FAULT[fault]};window.__w.f=[]})()`); await p.waitForTimeout(700); }
+    await exactWait(p, 1900); // a measuring time: the motion is recorded meanwhile, the page need not rest
+    if (fault && fault !== "flash") { await p.evaluate(`(()=>{const e=__part(),id=e.getAttribute("data-question-id")||e.getAttribute("data-lg-dyn-id");${FAULT[fault]};window.__w.f=[]})()`); await exactWait(p, 700); }
     const read = () => p.evaluate(`(()=>{const e=__part(),W=__w;if(!e)return {there:false,state:null,end:0,ins:[],flash:false,first:null,loop:null,anim:"",after:"",grows:0,light:false,wide:document.documentElement.scrollWidth-innerWidth,way:W.way,boxes:[],loops:[]};
       const id=e.getAttribute("data-question-id")||e.getAttribute("data-lg-dyn-id"),name=x=>x.getAttribute("data-question-id")||x.getAttribute("data-lg-dyn-id")||x.tagName,mine=__m.filter(x=>x[1]===id&&x[2]==="in"),at=mine[0]?.[0];
       const late=W.f.filter(x=>x[4]!=="in"&&(at===undefined||x[0]>at+100)).slice(-90),g=late.map(x=>x[2]);
@@ -129,7 +130,7 @@ export async function visit(s: Stage, one: One, width: number, fault: Fault = ""
         loop:e.getAttribute("data-lg-loop"),anim:getComputedStyle(e).animationName,after:getComputedStyle(e,"::after").animationName,grows:g.length?Math.round((Math.max(...g)-Math.min(...g))*1000)/1000:0,light:new Set(late.map(x=>x[3])).size>2,wide:document.documentElement.scrollWidth-innerWidth,way:W.way,
         boxes:__m.filter(x=>x[2]==="in"&&x[1]!==id).map(x=>x[1]+" "+x[3]).sort(),loops:[...document.querySelectorAll("[data-lg-loop]")].filter(x=>x!==e).map(x=>name(x)+" "+x.getAttribute("data-lg-loop")).sort()}})()`) as Promise<Seen>;
     let r = await read(); const { wide, way } = r;
-    for (let i = 0; i < 4 && r.loop && r.grows < .004 && !r.light; i++) { await p.waitForTimeout(500); r = await read(); } // a long loop needs a moment more
+    for (let i = 0; i < 4 && r.loop && r.grows < .004 && !r.light; i++) { await exactWait(p, 500); r = await read(); } // a long loop needs a moment more
     return { ...r, wide, way, png: await p.screenshot().catch(() => undefined) };
   } finally { await p?.context().close().catch(() => {}); give(); }
 }

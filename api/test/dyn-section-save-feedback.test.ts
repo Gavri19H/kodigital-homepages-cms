@@ -21,6 +21,8 @@ for (const width of [390, 1280]) {
       };
       await page.locator("#lg-section-name").fill("After");
       await text.waitFor();
+      // An empty status line beside a visible canvas: its drawing has settled. Nobody double-clicks a drawing that is being replaced.
+      await page.locator("[data-preview-status]:empty").waitFor({ state: "attached" });
       expect(await ready(page)).toBe(true);
       const patch = await hold(page, r => r.method() === "PATCH" && new URL(r.url()).pathname === API + "/sections/" + id);
       await save.click();
