@@ -336,7 +336,6 @@ export interface LeadgenSectionRenderCtx {
   storedComponents?: readonly LeadgenComponentNode[];
   /** Inside a solid Group card, uncoloured text uses the card's ink. */
   inheritCardInk?: boolean;
-  pictureDimensions?: LogoDimensions;
   /** Present on the dynamic visitor or the full editor. The selected CMS site owns this logo. */
   picture_branding?: Pick<SiteBranding, "logo_url" | "site_name"> | null;
   /** Read-only Studio previews can price a Checkout before the visitor packs run. */
@@ -5543,7 +5542,7 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
 // precedent to match; LogoStrip is a MULTI-logo strip and ImageCardAnswerGrid
 // is choice cards, neither is "one plain authored image"). Reuses the
 // logoMediaId->src convention already used by HeaderLogo/HeaderBar.
-function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnelDesign, dimensions?: LogoDimensions): string {
+function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnelDesign): string {
   const mediaId = propStr(node, "logoMediaId");
   const url = mediaUrl(mediaId);
   const alt = propStr(node, "alt") ?? "";
@@ -5571,29 +5570,21 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
     );
   }
   const fit = propStr(node, "image_fit");
-  const cropped = croppedPictureAttrs(node, url, alt);
-  const attrs = cropped ?? fluidImageAttrs(url, alt, [640, 960, 1280], "100vw");
-  // A crop owns its own ratio. For a plain upload let the column cap shrink
-  // the intrinsic width and scale the height with it, even before decode.
-  const size = cropped || dynOption(node, "picture")?.crop ? undefined : dimensions?.[url];
-  const box = size && Number.isSafeInteger(size.width) && Number.isSafeInteger(size.height) && size.width > 0 && size.height > 0
-    ? ` width="${size.width}" height="${size.height}"` : "";
   // An explicit Fit also wins inside a cropped box, whose default is cover.
   const fitStyle = style({
-    height: box ? "auto" : undefined,
     "object-fit": fit === "cover" || fit === "contain" ? fit + "!important" : undefined, "border-radius": ownCorner,
   });
   return (
     `<div class="lg-image-block"${hydration(node)} data-source="media"${style({ "--lg-dyn-shape-radius": corner })}>` +
-    `<img class="lg-image-block-img" ${attrs}${box}${fitStyle} loading="lazy">` +
+    `<img class="lg-image-block-img" ${croppedPictureAttrs(node, url, alt) ?? fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")}${fitStyle} loading="lazy">` +
     `</div>`
   );
 }
 
-export function renderImageBlock(node: LeadgenComponentNode, design: DefaultFunnelDesign, dimensions?: LogoDimensions): string {
+export function renderImageBlock(node: LeadgenComponentNode, design: DefaultFunnelDesign): string {
   return propStr(node, "source") === "auto_logo"
     ? renderImageBlockAutoLogo(node, design)
-    : renderImageBlockMedia(node, design, dimensions);
+    : renderImageBlockMedia(node, design);
 }
 
 // ---------------------------------------------------------------------------
@@ -6428,13 +6419,13 @@ function renderComponentMarkup(
       return renderTextBlock(node, design, state?.ctx);
     case "ImageBlock": {
       const ctx = state?.ctx;
-      if (ctx?.picture_branding === undefined) return renderImageBlock(node, design, ctx?.pictureDimensions);
+      if (ctx?.picture_branding === undefined) return renderImageBlock(node, design);
       const brand = ctx.picture_branding;
       const picture = brand && node.props?.source === "auto_logo"
         ? { ...node, props: { ...node.props, logoUrl: brand.logo_url ?? undefined, siteName: brand.site_name } }
         : node;
       const appearance = appearanceStyleEntries(picture, design);
-      return renderAuthoredPicture(picture, renderImageBlock(picture, design, ctx.pictureDimensions), appearance);
+      return renderAuthoredPicture(picture, renderImageBlock(picture, design), appearance);
     }
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.
