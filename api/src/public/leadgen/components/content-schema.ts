@@ -19,6 +19,8 @@ import { ensureDynamicRegistered } from "../dynamic";
 import { ALL_KEYS } from "../dynamic/keys";
 import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
 import { validateLook, type Looks } from "../look";
+import { partLookRows, shownField } from "../look/write-through";
+import { drawnInMarkup } from "../look/project";
 import { validateTypedQuestionProps } from "../dynamic/r6-p03/question-props";
 import { PICTURE_PX_MAX } from "../dynamic/r6-p05/picture-size";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
@@ -4311,7 +4313,21 @@ export function validateSectionContent(
           const group = optionGroups.find(def => def.key === key);
           const field = `${path}.${key}`;
           if (group && (group.forTypes === "*" || (typeof type === "string" && group.forTypes.includes(type)))) {
-            addDynamicIssues(field, group.validate(value, raw));
+            // A dependent setting (for instance a list interval) still needs its
+            // enable switch during validation after the switch moved into Looks.
+            // Supply only missing markup leaves in this group. Never mask bad input.
+            let checked = value;
+            if (isRecord(raw.look) && isRecord(value)) {
+              const prefix = "props.dyn." + key + ".";
+              for (const row of partLookRows(raw)) {
+                if (!row.binding.path.startsWith(prefix) || !row.look.some(drawnInMarkup)) continue;
+                const leaf = row.binding.path.slice(prefix.length);
+                if (leaf.includes(".") || Object.hasOwn(value, leaf)) continue;
+                const shown = shownField(row, raw, raw.look);
+                if (shown?.path === row.binding.path) checked = { ...(checked as Record<string, unknown>), [leaf]: shown.stored };
+              }
+            }
+            addDynamicIssues(field, group.validate(checked, raw));
           } else {
             push("unknown_dynamic_option", field, `The option '${key}' isn't available on this component.`);
           }

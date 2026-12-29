@@ -34,7 +34,7 @@ import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBER
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { widthConflict } from "./width";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles, type OldFieldSource, type StoredLooks } from "./project";
+import { bindingHomes, companionTargets, drawnInMarkup, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, presetValues, rowFor, rowLookKey, rowRoles, type OldFieldSource, type StoredLooks } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -128,11 +128,13 @@ function held(row: MapRow, scope: LookScope, value?: unknown, path?: string): bo
 
 /** The old-field paths of a row at `scope`: binding.path, valueMap entry paths, owns and clears; on a part whose type is
  *  listed in typePaths, that type's own path too. */
-function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown, leaves?: string[]): string[] {
+function oldPaths(row: MapRow, scope: LookScope, nodeType?: unknown, leaves?: string[], option?: string): string[] {
   if (!held(row, scope)) return [];
   const b = row.binding;
-  // clears: the array form, or every path of the per-option record (the value moves to the new key, so none stays).
-  const clears = Array.isArray(b.clears) ? b.clears : Object.values(b.clears ?? {}).flat();
+  // Option-specific clears may belong to the opposite choice. A markup
+  // switch keeps its interval when turned on and drops it when reset.
+  const clears = Array.isArray(b.clears) ? b.clears : Object.entries(b.clears ?? {})
+    .flatMap(([name, paths]) => option === undefined || name === option ? paths : []);
   const typePath = b.owner === "part" && typeof nodeType === "string" ? b.typePaths?.[nodeType] : undefined;
   const paths = leaves ? [...leaves, ...clears.filter(p => !b.fields!.some(f => f.path === p || f.path.startsWith(p + ".")))]
     : [b.path, typePath, ...(b.valueMap ?? []).map(v => v.path), ...(b.owns ?? []), ...clears];
@@ -295,7 +297,7 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
     return { ...looks };
   }
   const key = optionKey(value);
-  const option = row.options && Object.hasOwn(row.options, key) ? row.options[key] : undefined;
+  const option = presetValues(row, value);
   if (value === null || value === undefined || (option && Object.keys(option).length === 0)) {
     return Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries(rowKeys(row, role).map(k => [k, null]))]));
   }
@@ -491,7 +493,10 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
       }).flatMap(s => itemPaths.get(s.path) ?? [s.path]);
       if (!leaves.length) continue;
     }
-    for (const path of oldPaths(row, scope, records.node?.["type"], leaves)) {
+    const key = row.look[0];
+    const option = key && row.look.length === 1 && row.look_kind === "value" && drawnInMarkup(key)
+      ? row.binding.valueMap.find(e => e.stored === changed[row.role]?.[key])?.option : undefined;
+    for (const path of oldPaths(row, scope, records.node?.["type"], leaves, option)) {
       const id = `${owner} ${path}`;
       if (!holds(record, path)) continue;
       if (seen.has(id)) continue;

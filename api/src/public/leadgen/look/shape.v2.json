@@ -43,11 +43,22 @@
     ["size.row_width", "size.width", "size.max_width"]
   ],
   "values": {
+    "box.valid_tick": {"reader": "markup", "only_role": "input", "enum": ["none", "tick_appears"]},
+    "box.border.opacity": {"reader": "markup", "only_role": "input", "int": [0, 100]},
+    "place.direction": {"reader": "markup", "only_role": "group_box", "enum": ["vertical", "horizontal"]},
+    "place.slot_align": {"reader": "markup", "only_role": "slot", "enum": ["start", "center", "end"]},
+    "place.reveal": {"reader": "markup", "only_role": "body_text", "enum": ["one_by_one"]},
+    "place.label_position": {"reader": "markup", "only_role": "big_number", "enum": ["under", "above", "beside"]},
+    "text.label_style": {"reader": "markup", "only_role": "big_number", "enum": ["normal", "caps_spaced"]},
+    "box.panel_colour": {"reader": "markup", "only_role": "big_number", "oneOf": ["colour"]},
+    "place.tile_columns": {"reader": "markup", "only_role": "big_number", "int": [1, 4]},
+    "place.tile_layout": {"reader": "markup", "only_role": "big_number", "enum": ["value_over_label", "label_above_value_icon"]},
     "text.divider_word": {"maxChars": 40, "only_role": "divider", "reader": "markup"},
     "box.divider_line": {"reader": "markup", "only_role": "divider", "enum": ["thin", "thick", "dashed"]},
     "size.divider_width": {"reader": "markup", "only_role": "divider", "enum": ["full", "short_centred"]},
     "box.divider_draw": {"reader": "markup", "only_role": "divider", "enum": ["no", "left", "centre"]},
     "place.icon_columns": {"reader": "markup", "only_role": "body_text", "int": [1, 2]},
+    "size.media": {"reader": "markup", "only_role": "answer_picture", "enum": ["s", "m", "l", "xl"]},
     "size.list_icon": {"reader": "markup", "only_role": "body_text", "enum": ["small", "medium", "large"]},
     "box.icon_ticks": {"reader": "markup", "only_role": "body_text", "enum": ["shown", "tick_one_one"]},
     "box.badge_layout": {"reader": "markup", "only_role": "body_text", "enum": ["pills", "horizontal", "stacked"]},
@@ -1091,13 +1102,13 @@
     ]
   },
   "count": {
-    "box": 43,
-    "text": 16,
-    "size": 14,
-    "place": 23,
+    "box": 46,
+    "text": 17,
+    "size": 15,
+    "place": 30,
     "states": 156,
     "motion": 29,
-    "total": 281
+    "total": 293
   },
   "roles": [
     {
@@ -1485,6 +1496,13 @@
           { "object": { "custom_px": { "int": [200, 600], "step": 4 } } }
         ],
         "note": "Full leaves the part uncapped. A fixed width centres the part."
+      },
+      "answer_list:size.width": {
+        "object": { "custom_px": { "int": [200, 600], "step": 4 } }
+      },
+      "input:size.width": {
+        "object": { "custom_px": { "int": [200, 600], "step": 4 } },
+        "note": "A dragged field width keeps its exact setting even at a named step."
       },
       "headline:text.align": {
         "object": { "follow_theme": { "enum": ["start", "center", "end"] } },

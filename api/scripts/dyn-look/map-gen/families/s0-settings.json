@@ -1,0 +1,244 @@
+{
+  "plan": "S0",
+  "family": "settings",
+  "version": 1,
+  "rules": [
+    {
+      "match": {
+        "control": "^part-(amount|email|free-text)/animation/when-the-answer-is-valid$"
+      },
+      "role": "input",
+      "look_kind": "value",
+      "look": [
+        "box.valid_tick"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-(email|free-text)/style/border-opacity$"
+      },
+      "role": "input",
+      "look_kind": "value",
+      "look": [
+        "box.border.opacity"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-contact/style/direction$"
+      },
+      "role": "group_box",
+      "look_kind": "value",
+      "look": [
+        "place.direction"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-headline/style/alignment$"
+      },
+      "role": "slot",
+      "look_kind": "value",
+      "look": [
+        "place.slot_align"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-iconlist/animation/items-appear$"
+      },
+      "role": "body_text",
+      "look_kind": "value",
+      "look": [
+        "place.reveal"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-highlight/style/label-position$"
+      },
+      "role": "big_number",
+      "look_kind": "value",
+      "look": [
+        "place.label_position"
+      ],
+      "old_writes": {
+        "under": {
+          "props.dyn.highlight_style.label_position": "under"
+        },
+        "above": {
+          "props.dyn.highlight_style.label_position": "above"
+        },
+        "beside": {
+          "props.dyn.highlight_style.label_position": "beside"
+        }
+      }
+    },
+    {
+      "match": {
+        "control": "^part-highlight/style/tile-labels$"
+      },
+      "role": "big_number",
+      "look_kind": "value",
+      "look": [
+        "text.label_style"
+      ],
+      "old_writes": {
+        "normal": {
+          "props.dyn.highlight_style.tile_labels": "normal"
+        },
+        "caps_spaced": {
+          "props.dyn.highlight_style.tile_labels": "caps_spaced"
+        }
+      }
+    },
+    {
+      "match": {
+        "control": "^part-highlight/style/panel-colour$"
+      },
+      "role": "big_number",
+      "look_kind": "value",
+      "look": [
+        "box.panel_colour"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-highlight/style/tiles-per-row$"
+      },
+      "role": "big_number",
+      "look_kind": "value",
+      "look": [
+        "place.tile_columns"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-highlight/style/inside-a-tile$"
+      },
+      "role": "big_number",
+      "look_kind": "value",
+      "look": [
+        "place.tile_layout"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-choice/animation/gap-between-answers$"
+      },
+      "role": "answer_list",
+      "look_kind": "motion",
+      "look": [
+        "motion.in.stagger_ms"
+      ],
+      "factor": 1000
+    },
+    {
+      "match": {
+        "control": "^part-choice/style/pictures-and-icons-on-the-answers/picture-fit$"
+      },
+      "role": "answer_picture",
+      "look_kind": "value",
+      "look": [
+        "box.fit"
+      ]
+    },
+    {
+      "match": {
+        "control": "^part-car/style/more-style/answer-text-colour$"
+      },
+      "role": "answer_text",
+      "look_kind": "value",
+      "look": [
+        "text.colour"
+      ],
+      "role_by_node": {
+        "DropdownQuestion": "input",
+        "SearchableDropdownQuestion": "input"
+      }
+    },
+    {
+      "match": {
+        "control": "^part-choice/style/pictures-and-icons-on-the-answers/size$"
+      },
+      "role": "answer_picture",
+      "look_kind": "value",
+      "look": [
+        "size.media"
+      ],
+      "old_writes": {
+        "s": {
+          "props.dyn.answer_media.size": "s"
+        },
+        "m": {
+          "props.dyn.answer_media.size": "m"
+        },
+        "l": {
+          "props.dyn.answer_media.size": "l"
+        },
+        "xl": {
+          "props.dyn.answer_media.size": "xl"
+        }
+      }
+    },
+    {
+      "match": {
+        "control": "^part-(choice|multi-select|picture-answers)/style/pictures-and-icons-on-the-answers/place$"
+      },
+      "role": "answer_picture",
+      "look_kind": "preset",
+      "look": [
+        "place.order"
+      ],
+      "old_writes": {
+        "left": {
+          "props.dyn.answer_media.place": "left"
+        },
+        "right": {
+          "props.dyn.answer_media.place": "right"
+        },
+        "top": {
+          "props.dyn.answer_media.place": "top"
+        },
+        "background": {
+          "props.dyn.answer_media.place": "background"
+        }
+      },
+      "options": {
+        "left": {
+          "place.order": "before"
+        },
+        "right": {
+          "place.order": "after"
+        },
+        "top": {
+          "place.order": "above"
+        },
+        "background": {
+          "place.order": "behind"
+        }
+      }
+    },
+    {
+      "match": {
+        "control": "^part-button/style/letters$"
+      },
+      "role": "button_text",
+      "look_kind": "preset",
+      "look": [
+        "text.case",
+        "text.letter_spacing"
+      ],
+      "options": {
+        "as_typed": {
+          "text.case": "none",
+          "text.letter_spacing": 0
+        },
+        "caps_spaced": {
+          "text.case": "upper",
+          "text.letter_spacing": "0.16em"
+        }
+      }
+    }
+  ]
+}

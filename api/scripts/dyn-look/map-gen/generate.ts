@@ -8,6 +8,7 @@
 //
 //   npx tsx scripts/dyn-look/map-gen/generate.ts                the map files: a new rule is mapped only with a passing hash
 //   … --candidates   every rule mapped, so the proof can draw it; never commit this output
+//   … --family <name>   regenerate only this family, keeping unrelated rows and the global role inventory intact
 //   … --check        writes nothing; exit 1 and the file names when a map file is not this generator's output
 //   … --report       writes nothing; what is held, unproven or left out, and where the code states another binding
 //   … --score [--census <reds>] [--run <id>]   score.ts, and one line in $P05_STATE/score.tsv
@@ -39,15 +40,17 @@ export const keepsOwnSave = (r: MapRow, own = ownSaves()) => own[r.control]?.has
   && r.kind === "" && r.role === "" && r.look_kind === "" && !r.look.length && !Object.keys(r.options).length
   && r.why === "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.";
 
-export function generate(candidates: boolean) {
+export function generate(candidates: boolean, family?: string) {
   const base = json<Record<string, BaseRow>>(join(HERE, "base-rows.json"));
-  const specs = readdirSync(join(HERE, "families")).filter(f => f.endsWith(".json")).sort().map(f => json<FamilySpec>(join(HERE, "families", f)));
+  const specs = readdirSync(join(HERE, "families")).filter(f => family ? f === family + ".json" : f.endsWith(".json")).sort().map(f => json<FamilySpec>(join(HERE, "families", f)));
+  if (family && !specs.length) throw new Error("Unknown family " + family);
   const own = ownSaves(), landed = landedRows(), failed = json<Record<string, Proof>>(join(HERE, "failed.json"), {});
   const faults = validateFamilySpec(specs), report: string[] = [], rows: MapRow[] = [];
   let count = 0;
   const rules = new Map<string, FamilyRule>(), carry = new Map<string, FamilyRule>();
   if (!faults.length) for (const s of specs) for (const rule of s.rules) for (const u of matches(rule).hit) (isCarry(s) ? carry : rules).set(u.control, rule);
   for (const u of faults.length ? [] : controls()) {
+    if (family && !rules.has(u.control) && !carry.has(u.control)) continue;
     const was = base[u.control], rule = rules.get(u.control);
     if (!was) { faults.push(`${u.control}: no row in base-rows.json`); continue; }
     const carried = was.kind === "look";
@@ -91,6 +94,16 @@ export function generate(candidates: boolean) {
   for (const control of Object.keys(own)) if (!base[control]) faults.push(`${control}: own-saves.json names no control of the catalogue`);
   for (const control of Object.keys(base)) if (!controls().some(u => u.control === control)) faults.push(`${control}: base-rows.json names no control of the catalogue`);
   const files = new Map<string, string>();
+  if (family) {
+    for (const entry of new Set(rows.map(r => r.entry))) {
+      const file = join(LOOK, "map", entry + ".json");
+      const replacements = new Map(rows.filter(r => r.entry === entry).map(r => [r.control, r]));
+      const current = json<MapRow[]>(file);
+      for (const key of replacements.keys()) if (!current.some(r => r.control === key)) faults.push("Missing row " + key);
+      files.set(file, text(current.map(r => replacements.get(r.control) ?? r)));
+    }
+    return { faults, report, rows, files, candidates: count };
+  }
   for (const entry of new Set(controls().map(u => u.entry))) files.set(join(LOOK, "map", `${entry}.json`), text(rows.filter(r => r.entry === entry)));
   // W20: an element kind saves for the whole funnel once every row of every entry that draws it has landed.
   // A row ruled behaviour or content blocks nothing; one of the misfiled rows does until it lands.
@@ -104,9 +117,9 @@ export function generate(candidates: boolean) {
 
 if (process.argv[1] && /generate\.ts$/.test(process.argv[1])) {
   const flags = process.argv.slice(2);
-  const wrong = flags.filter(f => f.startsWith("--") && !["--candidates", "--check", "--report", "--score", "--census", "--run"].includes(f));
+  const wrong = flags.filter(f => f.startsWith("--") && !["--family", "--candidates", "--check", "--report", "--score", "--census", "--run"].includes(f));
   if (wrong.length) throw new Error(`unknown option ${wrong.join(", ")}`);
-  const { faults, report, files } = generate(flags.includes("--candidates"));
+  const { faults, report, files } = generate(flags.includes("--candidates"), flags.includes("--family") ? flags[flags.indexOf("--family") + 1] || "missing" : undefined);
   if (faults.length) {
     console.error(faults.join("\n") + `\n${faults.length} faults, nothing written`);
     process.exit(1);

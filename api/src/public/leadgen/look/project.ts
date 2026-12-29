@@ -217,7 +217,7 @@ export function bindingHomes(row: MapRow, record?: unknown): readonly string[] {
   const b = row.binding;
   if (!b) return [];
   const home = primaryPath(b, record);
-  return home ? [home] : (b.owns ?? []).filter(p => p && !b.valueMap.some(e => e.path === p));
+  return home ? [home] : (b.owns ?? []).filter(p => p && !b.valueMap.some(e => e.path === p || e.path?.startsWith(p + ".")));
 }
 
 /** The old field's stored value for `row` in `record`, or undefined. */
@@ -239,7 +239,8 @@ function storedValue(row: MapRow, record: unknown, read: (path: string) => unkno
 export function rowFor(row: MapRow, node: unknown): MapRow {
   if (!row.role_by_node || !isObj(node) || typeof node.type !== "string") return row;
   const kind = isObj(node.props) && typeof node.props.role === "string" ? node.props.role : "heading";
-  const role = Object.hasOwn(row.role_by_node, kind) ? row.role_by_node[kind]! : row.role;
+  const selector = Object.hasOwn(row.role_by_node, node.type) ? node.type : kind;
+  const role = Object.hasOwn(row.role_by_node, selector) ? row.role_by_node[selector]! : row.role;
   if (role === row.role) return row;
   const fields = row.binding.fields?.map(f => f.role === row.role ? { ...f, role } : f);
   return { ...row, role, ...(fields && { binding: { ...row.binding, fields } }) };
@@ -250,9 +251,19 @@ export function rowRoles(row: MapRow): RoleId[] {
   return row.with || row.binding?.fields || row.companions ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
 }
 
-function legacyValues(row: MapRow, stored: unknown) {
+/** A measured width is the continuous choice of the same preset widget.
+ * Keep the object so a drag to 384px still reopens as Custom, not Medium. */
+export function presetValues(row: MapRow, stored: unknown): LookValues | undefined {
   const key = optionKey(stored);
-  const option = Object.hasOwn(row.options, key) ? row.options[key] : undefined;
+  if (Object.hasOwn(row.options, key)) return row.options[key];
+  if (row.look_kind !== "preset" || row.look.length !== 1 || row.look[0] !== "size.width"
+    || !row.binding.owns?.includes("design_overrides.size.width") || !isObj(stored) || !Object.hasOwn(stored, "custom_px")) return;
+  const values = { "size.width": stored } as LookValues;
+  if (!validateLook({ [row.role]: values }, "part").length) return values;
+}
+
+function legacyValues(row: MapRow, stored: unknown) {
+  const option = presetValues(row, stored);
   const pairs: [LookKey, unknown][] = option ? Object.entries(option)
     : row.look_kind === "preset" ? [] : row.look.map(k => [k, oldToLook(stored, lookSpecOf(k), row.factor)]);
   return pairs.map(([k, value]) => ({ role: row.role, key: rowLookKey(row, k), value }));

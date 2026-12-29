@@ -94,23 +94,31 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       continue;
     }
     if (!Object.hasOwn(looks, row.role)) continue;
-    // The grid planner clamps columns to the number of answers and centres a partial row.
-    // Invert local presets before it runs. A CSS repeat() would overwrite those tracks.
-    if (row.role === "answer_list" && row.binding.path === "design_overrides.columns" &&
-        ["part-choice", "part-picture-answers", "part-multi-select"].includes(row.entry) && isObj(record.look)) {
-      const list = record.look.answer_list;
-      if (isObj(list) && typeof list["place.columns"] === "number" &&
-          list["place.columns@phone"] == null && list["place.columns@desktop"] == null) {
-        const field = shownField(row, { type: record.type }, record.look as Looks);
-        if (field) {
-          copy ??= structuredClone(record);
-          setField(copy, field.path, field.stored);
-          const local = copy.look as Looks;
-          delete local.answer_list!["place.columns"];
-          if (!Object.keys(local.answer_list!).length) delete local.answer_list;
-          if (!Object.keys(local).length) delete copy.look;
-          continue;
+    // Some controls also determine markup or player inputs. Restore the complete
+    // option before planning the grid, composing media, or collecting player packs.
+    // A local CSS order, width or stagger would otherwise draw the same choice twice.
+    const ownValues = isObj(record.look) && record.look[row.role];
+    const local = isObj(ownValues) && row.look.every(k => ownValues[k] != null &&
+      ownValues[k + "@phone"] == null && ownValues[k + "@desktop"] == null);
+    const sourcePath = row.binding.path || row.binding.owns?.[0];
+    const grid = row.role === "answer_list" && sourcePath === "design_overrides.columns" && row.look.includes("place.columns");
+    const measured = sourcePath === "design_overrides.size.width" && row.look.includes("size.width") &&
+      isObj(ownValues) && isObj(ownValues["size.width"]);
+    const native = sourcePath === "props.dyn.button_look.letters" || sourcePath === "props.dyn.answer_media.place" || sourcePath === "props.dyn.answer_style.fit" ||
+      sourcePath === "props.dyn.chart.line_start_colour" || sourcePath === "props.dyn.limit.gap_s" ||
+      (row.binding.typePaths && row.look.includes("text.colour"));
+    if (native || (local && (grid || measured))) {
+      const field = shownField(row, { type: record.type }, looks);
+      if (field && !validateLook({ [row.role]: field.look }, "part").length) {
+        copy ??= structuredClone(record);
+        setField(copy, field.path, field.stored);
+        if (local) {
+          const remaining = copy.look as Looks;
+          for (const key of Object.keys(field.look)) delete remaining[row.role]![key];
+          if (!Object.keys(remaining[row.role]!).length) delete remaining[row.role];
+          if (!Object.keys(remaining).length) delete copy.look;
         }
+        continue;
       }
     }
     // A whole part spacing preset owns the visible edges, including labels and row

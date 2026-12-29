@@ -263,7 +263,8 @@ export const LOOK_CSS_TABLE: {
       // A set size beats the lowest size of the unit buttons (r6-p03 appearance.ts: 5rem wide, 36px high).
       keys: ["size.width"],
       write: c => {
-        const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
+        const value = c.get("size.width")!;
+        const width = isObj(value) ? px(value.custom_px as number) : pick({ fill: "100%", fit: "fit-content" })(value);
         return [["width", width],
           ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []),
           ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : [])];

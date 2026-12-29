@@ -6,7 +6,7 @@
 //   G1 = every universe control listed + every row of the four G1 mapping files mapped; G2 = every row mapped.
 // Mapped keys use shape.v2.json. Only the historical X57 absence claims use shape.v1.json.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
+import { generate, keepsOwnSave } from "../scripts/dyn-look/map-gen/generate";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -252,6 +252,17 @@ describe("real mapping rows", () => {
     });
     expect(height?.options).toEqual({});
     expect(height).not.toHaveProperty("companions");
+  });
+
+  it("S0 settings match their generated rows and pass strict write-through", () => {
+    const { rows, files, faults } = generate(false, "s0-settings");
+    expect(faults).toEqual([]);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const [file, expected] of files) expect(readFileSync(file, "utf8"), file).toBe(expected);
+    for (const row of rows) {
+      expect(row.kind, row.control).toBe("look");
+      expect(strictProblems(row), row.control).toEqual([]);
+    }
   });
 
   it("every row with a kind passes the strict mapped checks (S2-R2R3: role, key group, desktop, options, write-through, why)", () => {
@@ -564,7 +575,12 @@ function writeThrough(row: LookRow, scope: LookScope): string[] {
     for (const stored of values) samples.push({ path, stored, type });
   }
   if (exact && !samples.length && !out.length) return ["no stored value to round-trip"];
+  const declared = row;
   for (const { stored, path, type } of samples) {
+    // Type-specific inspector paths may target a different element. Check that
+    // declared destination independently of the projector, including direct saves.
+    const role = type && declared.role_by_node?.[type];
+    const row = role ? { ...declared, role } : declared;
     if (path.split(".").includes("$row")) { out.push(`${b.owner}:${path} walks list rows ($row), so effectiveLook reads no old value`); continue; }
     const option = Object.hasOwn(row.options, textOf(stored)) ? row.options[textOf(stored)] : undefined;
     if (!option && preset) {

@@ -43,7 +43,12 @@ it.each(INPUTS.filter(([entry]) => entry !== "part-number"))("%s: Alignment stay
   const align = MAP_ROWS.find(r => r.control === `${entry}/style/more-style/alignment` && r.kind === "look")!;
   for (const [name, side] of Object.entries(align.options)) {
     const node: Obj = { ...part, question_id: "q", look: { [align.role]: { ...side }, input: { ...(align.role === "input" ? side : {}), "size.width": "384px" } } };
-    expect(draggedWidth(node, 248), name).toEqual({ ...part, question_id: "q", design_overrides: { size: { width: { custom_px: 248 } } }, look: { [align.role]: { ...side } } });
+    const saved = draggedWidth(node, 248);
+    expect(saved.look[align.role], name).toMatchObject(side);
+    expect(saved.look.input["size.width"], name).toEqual({ custom_px: 248 });
+    expect(saved.design_overrides?.size?.width, name).toBeUndefined();
+    const reopened = partReadBack({ components: [saved] }) as { components: Obj[] };
+    expect(reopened.components[0]!.design_overrides.size.width, name).toEqual({ custom_px: 248 });
   }
 });
 
