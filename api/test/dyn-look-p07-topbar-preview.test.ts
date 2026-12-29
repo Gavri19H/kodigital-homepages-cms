@@ -6,6 +6,7 @@
 //   Overlay   the keyboard stays inside and goes back; a page that cannot be drawn says so; the theme's name; the drawn
 //             page has the device's height and sends nothing.
 // The saved event (section and revision beside the body): inspector-engine-studio-hook.test.ts.
+import { exactWait } from "./helpers/page-ready";
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -175,7 +176,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0, status: "" });
       planted = { save: later(FINE), publish: NOTHING };
       await edit();
-      await page.waitForTimeout(700); // asked again, not answered yet
+      await exactWait(page, 700); // asked again, not answered yet
       expect(await now()).toEqual({ chip: "Checks", blocked: 0, warnings: 0, status: "Checking…" });
       expect(await rows("Nothing to fix here.")).toBe(0);
       await quiet();

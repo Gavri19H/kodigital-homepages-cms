@@ -1,5 +1,18 @@
 import type { Plugin } from "vite";
 
+// vitest.config.ts imports this module before it reads GITHUB_ACTIONS.
+// Normalize once for the config and existing per-test limits. A child process
+// can then deliberately unset GITHUB_ACTIONS, as the limits test does.
+export function onGitHub() {
+  const env = process.env;
+  if (env.LG_AS_GITHUB === "1" && !env.LG_GITHUB_NORMALIZED) {
+    env.GITHUB_ACTIONS = "true";
+    env.LG_GITHUB_NORMALIZED = "1";
+  }
+  return env.GITHUB_ACTIONS === "true";
+}
+onGitHub();
+
 /** GitHub's machines are up to three times slower than a Mac now and then. There a test or a hook gets three times the time it
  *  names before it counts as hanging. What a test asks of the page, and how long it waits for one thing, stays as written. */
 export const SLOWER = 3;

@@ -1,4 +1,5 @@
 // T335.1. The canvas keeps the size before: Button, Create account, Free text, Choice, Dropdown.
+import { exactWait } from "./helpers/page-ready";
 import { createHash } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { answers } from "./helpers/dyn-t308-pieces";
@@ -121,7 +122,7 @@ for (const width of [390, 1280] as Width[]) describe(width + "px", () => {
         await all.nth(n).fill("Go on now"); await p.keyboard.press("ArrowLeft"); await p.keyboard.press("ArrowLeft"); await p.keyboard.press("ArrowLeft"); await p.keyboard.type("x");
       } finally { a.release(); }
       const hand = () => js<unknown[]>(p, "(()=>{const e=document.activeElement;return [e.value,e.selectionStart,e.selectionEnd]})()");
-      for (const ms of [50, 1500, 1500]) { await p.waitForTimeout(ms); const s = await hand(); if (N(s) !== N(["Go on xnow", 7, 7])) red.push("the box holds " + N(s)); }
+      for (const ms of [50, 1500, 1500]) { await exactWait(p, ms); const s = await hand(); if (N(s) !== N(["Go on xnow", 7, 7])) red.push("the box holds " + N(s)); }
       const o = await dot(p, true); if (o) red.push(o);
       if (a.asked.length !== 1) red.push("saves sent " + a.asked.length);
     } finally { a?.release(); await p.context().close(); }

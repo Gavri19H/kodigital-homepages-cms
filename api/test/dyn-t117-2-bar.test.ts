@@ -1,4 +1,5 @@
 // T117.2 The same bar everywhere: twelve rows at 390 and 1280, expected values from the page of the task only.
+import { exactWait } from "./helpers/page-ready";
 import { afterEach, describe, expect, it } from "vitest";
 import { LIGHT, NAVY, OTHER, PLACES, FIVE, WHITE, all, bar, byEdit, chosenIn, closePreview, field, inPreview, inter, nameIs, onTop, openChecks, openPreview, pick, press, refusedByField, region, say, see, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
 import { noteBreak } from "./helpers/cms-design";
@@ -95,7 +96,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     const page = await open(width); await nameIs(page, "Summer"); w.hold.name = "reply";
     await onTop(page, "Save"); await expect.poll(() => w.held.length, { message: "row 8: the save is on its way", timeout: 10_000 }).toBe(1);
     const s = await saveButton(page); expect(s.off, "row 8: Save is off while it waits").toBe(true);
-    await page.mouse.click((s.left + s.right) / 2, s.mid); await page.waitForTimeout(3000);
+    await page.mouse.click((s.left + s.right) / 2, s.mid); await exactWait(page, 3000);
     expect((await saveButton(page)).off, "row 8: still off after three seconds").toBe(true); expect(await see(page, /^Saved\.$/), "row 8: Saved. before the reply").toBe(false);
     w.hold.name = undefined; w.held[0]!.go();
     await expect.poll(async () => { const b = await bar(page); return b.some(x => x.text === "Saved.") || await see(page, /^Saved\.$/); }, { message: "row 8: Saved.", timeout: 10_000 }).toBe(true);
@@ -117,7 +118,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     await onTop(page, "Save"); await expect.poll(() => w.held.length, { timeout: 10_000 }).toBe(1);
     // 81c855bbad standardised the message for an unanswered Save.
     const NO = /Save not confirmed\. Try again\./; let after = 0;
-    while (Date.now() - w.held[0]!.at < 40_000 && !after) { if (NO.test(await all(page)) || (await bar(page)).some(b => NO.test(b.text))) after = Date.now() - w.held[0]!.at; else await page.waitForTimeout(250); }
+    while (Date.now() - w.held[0]!.at < 40_000 && !after) { if (NO.test(await all(page)) || (await bar(page)).some(b => NO.test(b.text))) after = Date.now() - w.held[0]!.at; else await exactWait(page, 250); }
     expect(after, "no message that no answer came: " + (await all(page)).slice(0, 700)).toBeGreaterThan(0); expect(after, "too early").toBeGreaterThan(13_500); expect(after, "too late").toBeLessThan(22_000);
     const f = await field(page, "Name"); expect(await f.inputValue()).toBe("Summer"); expect(await f.isEditable()).toBe(true); expect((await saveButton(page)).off).toBe(false); expect(w.stored()).toBe("Member cover");
   });

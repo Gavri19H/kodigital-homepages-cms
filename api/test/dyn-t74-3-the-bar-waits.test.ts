@@ -1,5 +1,6 @@
 // T74.3: a bar pinned to the top waits for its own moment, then stands there. From the page tasks/T74-tester.md alone: the wait
 // is typed in the real editor, and the page measures itself, frame by frame, from the moment Pay becomes the current screen.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowser, emailQuestion, FOUR_PLAN, go, hasBrowser, picture, plansOnly, startShop, text, WIDTHS, type Obj, type Shop, type Visit } from "./helpers/dyn-t74-shop";
 
@@ -114,14 +115,14 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
 
   it("rows 1 and 2: at 11.4 seconds all three; the timer reads about 9:49 and falls; one screen down the bar is still at the top", async () => {
     const page = await openPay();
-    await page.waitForTimeout(4000);
+    await exactWait(page, 4000);
     expect(await seen()).toMatchObject({ bar: 0, special: 0, digits: 0 });
     await picture(page, "3-bar-before");
     const one = await allSeen(); moment(one, 11_400);
     expect(await page.evaluate(() => globalThis.scrollY), "SET-UP: not scrolled").toBe(0);
     const secs = (said: string) => { const [, m, s] = /(\d+)\D+(\d{2})/.exec(said) ?? []; return Number(m) * 60 + Number(s); };
     expect(Math.abs(secs(one.clock) - 589), one.clock).toBeLessThanOrEqual(1);
-    await page.waitForTimeout(3000);
+    await exactWait(page, 3000);
     const later = await page.evaluate(() => String(globalThis.__t74at("s_timer")?.innerText ?? "").replace(/\s+/g, "")) as string;
     expect(secs(one.clock) - secs(later), `${one.clock} and then ${later}`).toBeGreaterThanOrEqual(2);
     await picture(page, "3-bar-after");

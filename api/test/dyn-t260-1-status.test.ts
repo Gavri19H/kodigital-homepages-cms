@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { describe, expect, it } from "vitest";
 import type { Route } from "playwright";
 import { picture } from "./helpers/cms-design";
@@ -85,7 +86,7 @@ async function row2(t: Trial, place: Place) {
       await isHeld(held, "East's switch-off");
       await look(t, await press(t, "Archived", false), { over: busy("Archived"), silent: true, ms: 1200 }, "Archived while Draft waits");
       await look(t, await press(t, "Draft", false), { never: busy("Draft"), silent: true }, "Draft once more while it waits");
-      await page.waitForTimeout(Math.max(0, held.started + 16_000 - Date.now()));
+      await exactWait(page, Math.max(0, held.started + 16_000 - Date.now()));
     }
     const was = await r.wasCut(), first = place === "e" ? sent().find(s => s.path.endsWith("/activation/west")) : sent()[0], saw = { sent: sent(), was, armed, lists };
     if (place === "a") setUp(t, first?.status === -1 && store(r).East.on, "East's switch-off never arrived", saw);
@@ -130,7 +131,7 @@ async function twicePressed(t: Trial, state: State, old: State, how: "cut" | "er
   if (how === "cut") await r.cutNext(); if (how === "error") failNext(t); if (how === "silent") held = await hold(r.page, isWrite);
   try {
     const one = await confirmedStatus(t, state, !held);
-    if (held) { await isHeld(held, state); await r.page.waitForTimeout(Math.max(0, held.started + 16_000 - Date.now())); }
+    if (held) { await isHeld(held, state); await exactWait(r.page, Math.max(0, held.started + 16_000 - Date.now())); }
     const first = writesOf(t, one)[0], was = await r.wasCut();
     setUp(t, first && (how === "cut" ? was : how === "error" ? first.status === 500 : held!.started), `${state}: its answer is spoilt (${how})`, { sent: writesOf(t, one), was });
     await look(t, one, { over: UNSURE, marked: old, ...(state === "Draft" ? { question: "Reactivate this funnel?" } : {}) }, `${state}, ${how}`);

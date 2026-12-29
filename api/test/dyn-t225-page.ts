@@ -1,5 +1,6 @@
 // T225: what the three tests of the window "Insert a value" share. Written from the batch page alone, before any product code.
 // The set-up, the way to the window, one reading of the window as it is painted, the design checks and their planted faults.
+import { exactWait } from "./helpers/page-ready";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "vitest";
@@ -519,7 +520,7 @@ export const lineSeen = (p: Tab, words: string) => seen(p, w => besideOwn(w).oth
 /** A letter that no value of the box's own holds, then taken back, with the keys; what the window says 300 ms later. */
 export async function letterAndBack(p: Tab): Promise<Win> {
   await mark(p); await search(p).click(); await p.mouse.move(2, 2);
-  await p.keyboard.type("z"); await seen(p, w => w.boxValue === "z", "z in the box"); await p.waitForTimeout(300);
-  await p.keyboard.press("Backspace"); await seen(p, w => w.boxValue === "", "the box empty again"); await p.waitForTimeout(300);
+  await p.keyboard.type("z"); await seen(p, w => w.boxValue === "z", "z in the box"); await exactWait(p, 300);
+  await p.keyboard.press("Backspace"); await seen(p, w => w.boxValue === "", "the box empty again"); await exactWait(p, 300);
   return read(p);
 }

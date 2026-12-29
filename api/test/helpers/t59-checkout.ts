@@ -1,3 +1,4 @@
+import { exactWait } from "./page-ready";
 import { expect, vi } from "vitest";
 import { openShop, type Kit, type Shop } from "./t07-checkout";
 import { markNewerEngine } from "./dyn-look-engine-marker";
@@ -191,7 +192,7 @@ export async function openCheckout(width: number, visit: Visit) {
       // Repeat at the same coordinates even if the first tap disabled or replaced the button.
       const tap = () => page.touchscreen.tap(rect.x + rect.width / 2, rect.y + rect.height / 2);
       await tap();
-      if (taps === 2) { await page.waitForTimeout(80); await tap(); }
+      if (taps === 2) { await exactWait(page, 80); await tap(); }
       await expect.poll(() => side.charges.length, { timeout: 8000 }).toBeGreaterThan(0);
       await page.waitForLoadState("networkidle");
     },

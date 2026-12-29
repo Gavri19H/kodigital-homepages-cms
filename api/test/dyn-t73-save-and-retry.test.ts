@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import type { Locator, Page, Request as BrowserRequest } from "playwright";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { API, EDITOR, openKit } from "./helpers/t02-nothing-lost";
@@ -233,7 +234,7 @@ async function buy(fault: Fault, next: Next, trialDays = 0) {
         const tap = await centre(retry);
         log.holdNext();
         await tap();
-        await page.waitForTimeout(80);
+        await exactWait(page, 80);
         await tap();
       } else await retry.tap();
       await expect.poll(async () => await thanks.isVisible() || "Schedule creation replies: " + log.replies(),

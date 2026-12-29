@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { chooseElement, openParents, studioControl } from "./helpers/part-style";
 import { revealSetting } from "./helpers/dyn-look-style-fields";
 // B5 · what the operators of the card builds lost while typing (REPORT-P05-w1-tests-1.md, "EDITOR" 9, 11, 12). In the real editor in
@@ -241,7 +242,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await page.keyboard.press("ControlOrMeta+a");
       for (const [i, letter] of [...word].entries()) {
         await page.keyboard.type(letter);
-        await page.waitForTimeout(80);
+        await exactWait(page, 80);
         expect(await box().count(), `the box after "${word.slice(0, i + 1)}"`).toBe(1);
       }
       expect(await box().inputValue(), "every letter").toBe(word);

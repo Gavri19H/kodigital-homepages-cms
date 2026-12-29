@@ -1,6 +1,7 @@
 // Batch T17: whoever paid at the bank gets the purchase finished, also in a browser that remembers nothing, and never pays
 // twice. Judged only by what the buyer sees from the return on, by the server's answers, and by what the stand-in card
 // company was asked for; see helpers/t17-new-browser.ts. The return address is taken as the page gives it to the card company.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { hasBrowser } from "./helpers/t07-checkout";
 import { createHash } from "node:crypto";
@@ -154,7 +155,7 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     const told = () => fresh.seen.slice(from.seen).map(one => REFUSED.exec(one.text)?.[0]).find(Boolean);
     const ms = await until(fresh, 10_000, async () => !!told());
     // For a buyer to read it, it must still stand there a moment later.
-    await fresh.page.waitForTimeout(1500);
+    await exactWait(fresh.page, 1500);
     if (ms === undefined) wrong.push(`doesn't say that the payment was refused; it says "${now(fresh).slice(0, 160)}"`);
     else if (!REFUSED.test(now(fresh))) wrong.push(`"${told()}" was gone again after a moment`);
     if (shop.side.charges.length) wrong.push("charged although the bank said no");
@@ -313,7 +314,7 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     // The other version has a screen of its own after its paywall; without a paywall no screen is "after the purchase".
     const after = async () => await thanked(fresh) || other === "another offer" && now(fresh).includes(END);
     const ms = await until(fresh, 10_000, async () => await after() || STANDS.test(now(fresh)));
-    await fresh.page.waitForTimeout(2500);
+    await exactWait(fresh.page, 2500);
     if (ms === undefined) wrong.push(`never told that the purchase stands; it says "${now(fresh).slice(0, 160)}"`);
     else if (!await after() && !STANDS.test(now(fresh))) wrong.push("the word that the purchase stands went away");
     wrong.push(...neverShown(fresh, from), ...oneCharge());
@@ -486,7 +487,7 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     await fresh.page.addInitScript(() => Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get() { throw new globalThis.DOMException("The operation is insecure.", "SecurityError"); } }));
     const from = await back(fresh, address);
     if (await until(fresh, 10_000, async () => STANDS.test(now(fresh))) === undefined) wrong.push("never told that the purchase stands");
-    await fresh.page.waitForTimeout(2500);
+    await exactWait(fresh.page, 2500);
     if (!wrong.length && !STANDS.test(now(fresh))) wrong.push("the sentence went away");
     if (!naming(fresh, from).length) wrong.push("no answer of the server names $24.99");
     const record = shop.holding([String(shop.side.owner(payment)!.id)]).find(([table]) => /pay/.test(table))?.[1] ?? "";

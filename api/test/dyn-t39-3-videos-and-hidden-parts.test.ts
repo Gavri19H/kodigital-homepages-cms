@@ -1,6 +1,7 @@
 // T39.3: videos that play and two hidden parts of one kind. Written from the page alone, before product code was read.
 // What moves is read from pictures of the page (where the red or the blue stands), never from a player's own word alone.
 // Readings: "repeats" = still moving after more than two lengths of the 1.5 s video; "silently" = every player on the page is muted.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { button, editSection, go, next, openStage, press, put, run, unfold, until, yesNo, type Case, type Locator, type Obj, type Page, type Stage } from "./helpers/t39-stage";
 import { defaultVisualProps } from "../src/public/leadgen/dynamic/l6/visual-model";
@@ -23,7 +24,7 @@ async function ball(p: Page, at: Locator, colour: "red" | "blue"): Promise<numbe
 }
 async function watch(p: Page, at: Locator, colour: "red" | "blue", ms: number) {
   const out: Array<number | null> = [], end = Date.now() + ms;
-  while (Date.now() < end) { out.push(await ball(p, at, colour)); await p.waitForTimeout(120); }
+  while (Date.now() < end) { out.push(await ball(p, at, colour)); await exactWait(p, 120); }
   return out;
 }
 const moves = (l: Array<number | null>) => { const n = l.filter((x): x is number => x !== null); return n.length > 2 && Math.max(...n) - Math.min(...n) > 0.15; };
@@ -43,12 +44,12 @@ async function library(p: Page, show: "Video" | "Picture") {
 }
 async function plays(c: Case, p: Page, name: typeof VIDEOS[number], leave: () => Promise<unknown>) {
   const colour = name === "red-ball" ? "red" : "blue", foreign = colour === "red" ? "blue" : "red", t = tile(p, name);
-  await p.waitForTimeout(300);
-  const at = await watch(p, t, colour, 1600), later = (await p.waitForTimeout(1500), await watch(p, t, colour, 1600));
+  await exactWait(p, 300);
+  const at = await watch(p, t, colour, 1600), later = (await exactWait(p, 1500), await watch(p, t, colour, 1600));
   c.is(`${name}: players with sound`, await loud(p), 0);
   c.is(`${name}: the other ball in it`, await ball(p, t, foreign), null);
   await leave();
-  await p.waitForTimeout(400);
+  await exactWait(p, 400);
   const gone = await watch(p, t, colour, 1200);
   c.note(`${name}: ${JSON.stringify(at)}, later ${JSON.stringify(later)}, after leaving ${JSON.stringify(gone)}`);
   c.ok(`${name}: doesn't move`, moves(at), at);

@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, expect, it } from "vitest";
 import type { Page } from "playwright";
 import { closeBrowser, openShop, PriceSide, type Setup } from "./helpers/t07-checkout";
@@ -227,7 +228,7 @@ async function visit(run: Run, action: "open" | "pick" | "twice" | "back" | "swi
       await card("C").waitFor();
       // Switch during the read, without waiting for the renewal line.
       const until = Date.now() + 1200;
-      while (!side.late.length && Date.now() < until) await page.waitForTimeout(20);
+      while (!side.late.length && Date.now() < until) await exactWait(page, 20);
       expect((await read(page)).at(-1)?.cards.find(c => c.selected)?.name, story()).toBe("C");
       await card("A").tap();
       switched = Date.now();
@@ -243,7 +244,7 @@ async function visit(run: Run, action: "open" | "pick" | "twice" | "back" | "swi
           await card(target).scrollIntoViewIfNeeded();
           const box = (await card(target).boundingBox())!;
           for (let i = 0; i < 2; ++i) {
-            if (i) await page.waitForTimeout(80);
+            if (i) await exactWait(page, 80);
             await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
           }
         } else await card(target).tap();

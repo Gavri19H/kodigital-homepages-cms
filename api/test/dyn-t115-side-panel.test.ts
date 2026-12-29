@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { judgeStudioMenu } from "./helpers/dyn-t115-136-menu"
 import { tmpdir } from "node:os"
@@ -3008,7 +3009,7 @@ async function raceCards(p: Studio, mode: "late" | "cut") {
   try {
     await chooseRow(p, "first_card", "part-card")
     await openTab(p, "Style")
-    await Promise.race([held.wait, p.waitForTimeout(15_000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
+    await Promise.race([held.wait, exactWait(p, 15_000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
     await cardStyle(p,2); await oneValue(p,"Corners","13")
   } finally { gate.resolve() }
   await done.wait; await awaitLooks(p)

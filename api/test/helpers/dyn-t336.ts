@@ -1,4 +1,5 @@
 // T336. One route through the inspector, with the paint target and prerequisites next to each control.
+import { exactWait } from "./page-ready";
 import { it } from "vitest";
 import { API } from "./t39-stage";
 import { editor, funnelRow, type Page, type Frame } from "./t41-stage";
@@ -335,7 +336,7 @@ export async function stablePaint<T>(at: Frame | Page, label: string, read: () =
         }
       } else if (matched !== undefined) throw new Error("colour did not hold");
       const until = matched === undefined ? WAIT : matched + 2000;
-      await page.waitForTimeout(Math.max(1, Math.min(80, until - ms)));
+      await exactWait(page, Math.max(1, Math.min(80, until - ms)));
     }
   } catch (err) {
     throw new Error(label + " at " + (Date.now() - start) + "ms: " + err + " — " + history.join(" → "));

@@ -1,4 +1,5 @@
 // T67. Exercise the worker's actual scripts, including native range input before hydration.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Page } from "playwright";
 import { BUYER, closeBrowser, GO, hasBrowser, openShop, type Setup, type Shop } from "./helpers/t28-shop";
@@ -253,13 +254,13 @@ describe.skipIf(!hasBrowser)("T67.2 explicit account destination", () => {
         const start = Date.now();
         await shop.press(GO);
         if (row === 3) {
-          await page.waitForTimeout(1000);
+          await exactWait(page, 1000);
           expect(await page.locator("body").innerText()).toContain("Account page");
           // Use a real second tap even if the pending button is disabled.
           const box = await page.locator('[data-lg-continue][data-question-id="shop_make"]:visible').boundingBox();
           if (!box) throw new Error("Continue disappeared");
           await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-          await page.waitForTimeout(3000);
+          await exactWait(page, 3000);
           expect(await page.locator("body").innerText()).toContain("Account page");
           expect(accepted).toBe(Infinity);
           expect(side.partner).toEqual([]);

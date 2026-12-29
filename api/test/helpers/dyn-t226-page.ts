@@ -1,5 +1,6 @@
 // T226: the set-up (every part alone on a screen of its own funnel), the way to a part's Animation tab and its row in the
 // section's Timing, and what a visitor gets. It reads; what is right says dyn-t226-table.ts.
+import { exactWait } from "./page-ready";
 import { readFileSync, mkdirSync } from "node:fs";
 import { API, editSection } from "./t39-stage";
 import { editor, go_on, openStage, save, text, type Obj, type Stage, type Tab } from "./t41-stage";
@@ -210,9 +211,9 @@ export async function visit(w: World, one: One, width: number, o: { far?: boolea
     const read = () => js<Obj>(p, `(()=>{const e=__outer(),t=__t,r=e?.getBoundingClientRect(),m=k=>t.marks.find(x=>x[1]===k)?.[0]??null,sec=(a,b)=>a===null||b===null?null:Math.round((a-b)/10)/100;
       const marks=[];for(let a=e;a&&a.id!=="lg-funnel-root";a=a.parentElement)for(const x of a.attributes)if(/motion/.test(x.name))marks.push(x.name+"="+x.value);
       return {there:!!e,sight:e?Math.round(__sight(e)*100)/100:0,top:r?.top??0,inWindow:!!r&&r.top<innerHeight&&r.bottom>0,after:sec(m("part"),m("head")),eye:sec(t.eye,t.head??t.ready),first:sec(t.eye,t.ready),head:t.head!==null,moves:t.marks.filter(x=>x[1]==="part").length,marks:marks.sort().join(" ")}})()`);
-    await p.waitForTimeout(700); const soon = await read();
-    await p.waitForTimeout(o.far ? 1300 : 2900); let a = await read(), before6: number | undefined; const before = a;
-    if (o.long) { await p.waitForTimeout(4000); before6 = (await read()).sight; }
+    await exactWait(p, 700); const soon = await read();
+    await exactWait(p, o.far ? 1300 : 2900); let a = await read(), before6: number | undefined; const before = a;
+    if (o.long) { await exactWait(p, 4000); before6 = (await read()).sight; }
     if (o.far) { await js(p, `__outer()?.scrollIntoView({block:"center"})`); await p.waitForTimeout(1500); a = await read(); }
     return { there: a.there, soon: soon.sight, before: before.sight, before6, below: before.top > 844, seen: a.sight, inWindow: a.inWindow, after: a.after, eye: a.eye, first: a.first, head: a.head, moves: a.moves, marks: a.marks, png: await p.screenshot().catch(() => undefined) };
   } finally { await p.context().close(); }

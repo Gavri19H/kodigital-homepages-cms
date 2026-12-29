@@ -1,6 +1,7 @@
 // T39.2: who uses a pop-up and which activities a funnel offers. Written from the page alone, before product code was read.
 // Readings: names of activities are compared as shown, capitals aside. "Once" means one line of the opened Usage.
 // "Opens after two seconds" means absent at 1.2 s and visible by 4 s.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { EDITOR, SECTIONS, button, field, go, next, openStage, press, put, run, seen, until, words, type Obj, type Page, type Stage } from "./helpers/t39-stage";
 import { activityOfMore, openMore, openPlace } from "./helpers/quote-tabs";
@@ -104,7 +105,7 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     await p.goto("https://spring.test/lg");
     await p.getByText("Good to see you.").waitFor();
     const from = Date.now(), pop = p.getByText("One moment, please.");
-    await p.waitForTimeout(1200);
+    await exactWait(p, 1200);
     c.is("open after 1.2 s", await pop.isVisible(), false);
     await pop.waitFor({ timeout: 5000 });
     const ms = Date.now() - from;

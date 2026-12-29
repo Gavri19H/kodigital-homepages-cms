@@ -1,3 +1,4 @@
+import { exactWait } from "./helpers/page-ready";
 import { isDeepStrictEqual } from "node:util";
 import { isPublicId, mintPublicId } from "../src/leadgen/ids";
 import { resetVehicleStoreMemo } from "../src/leadgen/vehicles/store";
@@ -3650,7 +3651,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
     check(await first,"Save never sent",{fault,attempts,body:await page.locator("body").innerText()});
     if (lost) {
       try {
-        await Promise.race([storedReply,page.waitForTimeout(5000)]);
+        await Promise.race([storedReply,exactWait(page, 5000)]);
         check(committed[0] && committed[0]<300 && savedName(stage,id)===changed,
           "Save did not reach storage",{committed,attempts,stored:savedName(stage,id)});
       } finally { release(); }
@@ -3945,7 +3946,7 @@ async function saveState(lake:Lake,state:"local"|"conflict"|"typing") {
       const sent=page.waitForRequest(r=>r.method()==="PATCH" && new URL(r.url()).pathname===path);
       await save.click();
       await sent;
-      await Promise.race([handled,page.waitForTimeout(5000)]);
+      await Promise.race([handled,exactWait(page, 5000)]);
       check(savedName(stage,id)===name,"Save pending reply",page.sent.filter(s=>s.path===path));
       const newer="Afternoon walk";
       const field=page.locator(nameField);

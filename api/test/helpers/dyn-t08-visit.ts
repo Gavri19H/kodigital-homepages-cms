@@ -1,5 +1,6 @@
 // The set-up of T08.1, on top of the ready rig of T11 (dyn-t11-rig.ts: the real admin and visitor routes, every request to
 // the two made-up partners written down). Here: the funnels with a pickable question on screen 1, and a phone that picks.
+import { exactWait } from "./page-ready";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 import admin from "../../src/admin/router";
@@ -240,7 +241,7 @@ export async function startT08(): Promise<T08> {
       async tapSkipTwice(gap) {
         const [x, y] = await middle("Skip"), first = Date.now(); since = log().length;
         await page.touchscreen.tap(x, y);
-        await page.waitForTimeout(Math.max(0, gap - (Date.now() - first)));
+        await exactWait(page, Math.max(0, gap - (Date.now() - first)));
         const second = Date.now(); await page.touchscreen.tap(x, y);
         return second - first;
       },

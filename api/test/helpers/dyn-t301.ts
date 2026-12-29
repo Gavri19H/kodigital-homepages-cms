@@ -1,5 +1,6 @@
 // T301: an offer rule's address with its switch off. Written from the page of the order and its rulings alone.
 // The set-up is T289's, the window's pieces are T249's and T289's; own here: one reader of the whole window with its red line, and the steps.
+import { exactWait } from "./page-ready";
 import type { Page } from "playwright";
 import { noteBreak } from "./cms-design";
 import { WINDOW, inWindow, notWhole, planted, settle, until, type Here } from "./dyn-t249";
@@ -103,7 +104,7 @@ export async function fillNew(h: Here, w: World289) {
 const about = (body: string | null) => ((body ?? "").match(/"(rule_name|redirect_url|redirect_url_allowlisted)":("[^"]*"|[^,}]*)/g) ?? [(body ?? "").slice(0, 80)]).join(", ");
 /** Save rule pressed; what it sent until 600 ms after the page has shown its answer. */
 export async function pressSave(h: Here) {
-  const from = h.log.length; await inWindow(h.p, "Save rule").click(); await until(h.p, () => state(h.p), s => !!s.line || !s.open, 2500); await h.p.waitForTimeout(600); return h.writes(from).map(e => `${e.method} ${e.status} ${about(e.body)}`);
+  const from = h.log.length; await inWindow(h.p, "Save rule").click(); await until(h.p, () => state(h.p), s => !!s.line || !s.open, 2500); await exactWait(h.p, 600); return h.writes(from).map(e => `${e.method} ${e.status} ${about(e.body)}`);
 }
 
 /* ---------- what is stored ---------- */

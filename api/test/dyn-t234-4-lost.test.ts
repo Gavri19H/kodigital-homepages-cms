@@ -1,5 +1,6 @@
 // T234, repair 1 (R1 to R6): answers lost or refused, Draft beside a second window, a double click. Written from the page of the order alone,
 // without the product's code. "Cut off" = stored, the answer never arrives; "before the server" = nothing was stored.
+import { exactWait } from "./helpers/page-ready";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Page } from "playwright";
 import { onTop, pick, press, settle } from "./helpers/dyn-t117-editor";
@@ -258,15 +259,15 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await page.waitForTimeout(100); const b = await anyway.boundingBox(); expect(Math.abs(b!.x + 45 - p.x) + Math.abs(b!.y + 16 - p.y), `set-up: Publish anyway lies over the ${what}'s place ${JSON.stringify({ b, p })}`).toBeLessThan(4);
     // A real double click: the second press as soon as the row stands under the pointer, at the latest 400 ms after the first.
     await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.up(); const t0 = Date.now(); let u = await under(p);
-    while (!u.hit && Date.now() - t0 < 400) { await page.waitForTimeout(15); u = await under(p); }
+    while (!u.hit && Date.now() - t0 < 400) { await exactWait(page, 15); u = await under(p); }
     const gap = Date.now() - t0; await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); const t1 = Date.now();
-    await until(page, "T234.says(/\\bSaved\\b/).length > 0", "'Saved' after Publish anyway"); await page.waitForTimeout(Math.max(0, 900 - (Date.now() - t1)));
+    await until(page, "T234.says(/\\bSaved\\b/).length > 0", "'Saved' after Publish anyway"); await exactWait(page, Math.max(0, 900 - (Date.now() - t1)));
     const now = await see(page, `return { open: !!T234.field("East", "Address"), on: T234.toggle("East") ? T234.is(T234.toggle("East")) : null, saved: T234.says(/\\bSaved\\b/).length }`), late = await under(p);
     const saw = JSON.stringify({ gap, second: u, later: late, now, tabs, url: page.url(), sent: brief(r.sent), stored: plain(r.stored("East")), page: await words(page) }); print(`R5 ${what}`, saw);
     expect.soft(late.hit, `set-up: the ${what} stands under the pointer afterwards. ${saw}`).toBe(true);
     expect.soft(r.sent.length, `one write. ${saw}`).toBe(1); expect.soft(now, `the switch stays, the row stays open, 'Saved' stands. ${saw}`).toEqual({ open: true, on: true, saved: 1 });
     expect.soft([tabs, page.url().split("#")[0]], `no new tab. ${saw}`).toEqual([[], r.w.edit]); expect.soft(plain(r.stored("East")), saw).toEqual({ on: true, address: "next", id: "G-OLD" });
-    await page.waitForTimeout(Math.max(0, 1000 - (Date.now() - t1))); const again = await place(), n = tabs.length; if (!again) throw new Error("the row is gone; " + saw);
+    await exactWait(page, Math.max(0, 1000 - (Date.now() - t1))); const again = await place(), n = tabs.length; if (!again) throw new Error("the row is gone; " + saw);
     await page.mouse.click(again.x, again.y); await page.waitForTimeout(1200);
     if (what === "switch") expect.soft(await see(page, `T234.toggle("East") ? T234.is(T234.toggle("East")) : null`), `a single press 1 s later turns the switch. ${await words(page)}`).toBe(false);
     else expect.soft(tabs.length > n || page.url().split("#")[0] !== r.w.edit, `a single press 1 s later opens the link; tabs ${tabs.length}, ${page.url()}`).toBe(true);

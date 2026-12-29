@@ -1,6 +1,7 @@
 // Batch T26: a buyer who already has the running membership isn't charged again, is told so, and gets to the app. Judged
 // only by what the card company and the PayPro shop were asked for, what the partner was told, and what the page painted.
 // The membership is a real card purchase made earlier in the same test; see helpers/t26-member.ts.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, hasBrowser } from "./helpers/t07-checkout";
 import { BUYERS, GO, openShop, PRICE, type Screen, type Setup, type Shop } from "./helpers/t26-member";
@@ -107,7 +108,7 @@ async function goOn(times: Presses, wanted: Screen, never: Screen[]) {
   await shop.page.mouse.click(x, y);
   let second = "";
   if (times !== "once") {
-    await wait(times === "twice, 40 ms apart" ? 20 : 200);
+    await exactWait(shop.page, times === "twice, 40 ms apart" ? 20 : 200);
     const under = await button("Later").boundingBox({ timeout: 30 }).catch(() => null);
     second = `; second press on ${under ? "the new screen's button" : "the same spot"}`;
     if (under) await shop.page.mouse.click(under.x + under.width / 2, under.y + under.height / 2); else await shop.page.mouse.click(x, y);

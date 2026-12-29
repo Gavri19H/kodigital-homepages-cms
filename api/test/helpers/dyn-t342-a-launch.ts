@@ -1,5 +1,6 @@
 // @ts-nocheck -- its measurements run inside the page, and this build has no DOM types.
 // T342.3, the pieces: Status with the check open, read by its own eyes: the finished reader (dyn-t272) knows the link only as 'Open check ›'.
+import { exactWait } from "./page-ready";
 import { settle } from "./dyn-t249";
 import { save, tab, toSites, words } from "./dyn-t234-rig";
 import { toStatus } from "./dyn-t260";
@@ -116,7 +117,7 @@ const BOX = (title, names) => `(() => { const e = document.querySelector("#lg-au
 export const titleOf = v => v.label === "A" ? v.name : `${v.name}, version ${v.label}`;
 export const settingsNow = (t, v) => t.p.evaluate(BOX(titleOf(v), [...new Set(versions(t).map(x => x.name))]));
 export async function landed(t, label, v) {
-  const from = Date.now(), saw = []; let s; for (const ms of [300, 1000, 2000, 3000, 5000]) { await t.p.waitForTimeout(Math.max(0, from + ms - Date.now())); s = await settingsNow(t, v); if (ms !== 2000 && ms !== 3000) saw.push(`${ms} ms: ${N(s)}`); if (s.box && s.sight && s.focus && s.version) break; }
+  const from = Date.now(), saw = []; let s; for (const ms of [300, 1000, 2000, 3000, 5000]) { await exactWait(t.p, Math.max(0, from + ms - Date.now())); s = await settingsNow(t, v); if (ms !== 2000 && ms !== 3000) saw.push(`${ms} ms: ${N(s)}`); if (s.box && s.sight && s.focus && s.version) break; }
   const miss = []; if (!s.box) miss.push("there is no box Auction"); else { if (!s.sight) miss.push("the box Auction isn't in sight"); if (!s.focus) miss.push("the keyboard isn't in the box Auction"); if (!s.version) miss.push(`the settings are titled ${N(s.titles)}, not ${N(titleOf(v))}`); }
   for (const x of saw) process.stdout.write(`T342 | ${t.screen} | ${t.name} ${t.width} | ${label} | after ${x}\n`.slice(0, 1100)); step(t, label, `the box Auction of ${v.name}, version ${v.label}, in sight, the keyboard in it`, s, miss); return !miss.length;
 }

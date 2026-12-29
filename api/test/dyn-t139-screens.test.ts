@@ -1,5 +1,6 @@
 // T139.1 — Screens / Pages. Chromium and the stage's in-memory admin router.
 // Row 4 exercises the router directly, with no browser.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { API, EDITOR, button, next, openStage, seen, words, type Stage } from "./helpers/t39-stage";
@@ -272,7 +273,7 @@ async function secondPage(v: Visit) {
     const held = await drawn(p,"West");
     same(held,westAdded,"exactly one new empty page while West's answer is held");
     requests(v,"west",[200]);
-    await p.waitForTimeout(Math.max(0,3000-(Date.now()-start)));
+    await exactWait(p, Math.max(0,3000-(Date.now()-start)));
     same(await drawn(p,"West"),westAdded,"one new page before releasing West's answer");
     requests(v,"west",[200]);
   } finally {
@@ -301,7 +302,7 @@ async function addSection(v: Visit, mode: Reply, again: boolean) {
       check(typeof elapsed==="number" && elapsed>=15000 && elapsed<=16000,"message at 15000–16000 ms after fetch",elapsed);
       await uncertain(v);
     } finally {
-      await p.waitForTimeout(Math.max(0,17000-(Date.now()-start)));
+      await exactWait(p, Math.max(0,17000-(Date.now()-start)));
       v.release();
     }
     await waitFor(v,()=>!!v.puts[0]?.delivered || !!v.puts[0]?.error,"late delivery attempted");
@@ -406,7 +407,7 @@ async function topSaveAndBack(v: Visit) {
     watch();
   }`);
   await save.click();
-  await p.waitForTimeout(2000);
+  await exactWait(p, 2000);
   same(await p.evaluate("window.t139Watch.disconnect(); window.t139Fault"),null,
     "message, Try again and dot stay without Saved. for two seconds after Save");
   await uncertain(v);

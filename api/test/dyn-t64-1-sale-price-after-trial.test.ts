@@ -1,5 +1,6 @@
 // Batch T64.1: the sale price stands on the first bill after a free trial. Judged by the bills in the card company's
 // records from day 0 (the subscription is made) to day 45. The card company is a stand-in: helpers/t20-card-company.ts.
+import { exactWait } from "./helpers/page-ready";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, COUPON, openClub, THANKS, type Club, type Sold } from "./helpers/dyn-t64-club";
 import { CardCompany, DAY, unfold, type Coupon, type Money } from "./helpers/t20-card-company";
@@ -119,7 +120,7 @@ describe("T64.1 one week before four", () => {
     const middle = async () => { const box = (await pay.boundingBox())!; return [box.x + box.width / 2, box.y + box.height / 2] as const; };
     await page.mouse.dblclick(...await middle());
     // "Processing" moves the button down: press it again where it stands now, so that a press surely meets it.
-    await page.waitForTimeout(80);
+    await exactWait(page, 80);
     const at = await middle();
     expect(await page.evaluate(`document.elementFromPoint(${at})?.closest("button")?.textContent`), "the press meets Pay").toMatch(/^Pay/);
     await page.mouse.click(...at);

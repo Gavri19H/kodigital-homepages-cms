@@ -5,6 +5,7 @@
 // The sentence's words are the builder's. Accepted as "somebody else changed it": a sentence of four words or more that
 // names another person, window or time AND a change. As "the theme is gone": one with "theme" AND deleted, removed, gone,
 // no longer, exist or found. A question of the browser counts as a sentence too (it is answered with Cancel).
+import { exactWait } from "./helpers/page-ready";
 import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
@@ -324,7 +325,7 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
     const s = await press(b, async () => {
       const first = Date.now();
       await b.page.mouse.click(x, y);
-      await b.page.waitForTimeout(120);
+      await exactWait(b.page, 120);
       await b.page.mouse.click(x, y);
       apart = Date.now() - first;
       await came(h);
@@ -351,7 +352,7 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
     const s = await press(b, async () => {
       const first = Date.now();
       await b.page.mouse.click(x, y);
-      await b.page.waitForTimeout(150);
+      await exactWait(b.page, 150);
       await b.page.mouse.click(x, y);
       apart = Date.now() - first;
     });
