@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
-import { eligibilityReasonLine } from "../src/admin/leadgen/ui-offers";
+import { formatTestTimestamp } from "../src/admin/leadgen/ui-payload-builder";
 import { CANONICAL_MACROS } from "../src/leadgen/macros";
 import { miniDocument, MiniNode, type MiniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -103,6 +103,18 @@ const repairTargets: Record<string, [string, string]> = {
   carrier_parse_invalid: ["test", "lg-parse-carriers-path"],
 };
 
+// openEditor uses ?inspector=1. Keep these sentences independent of the new editor.
+const classicReasons: Record<string, string> = {
+  no_active_schema: "No active payload schema",
+  schema_validation_errors: "Active payload schema has validation errors",
+  test_untested: "Provider test has not been run yet",
+  test_failed: "Last provider test failed",
+  endpoint_missing: "No endpoint configured for the live (production) environment",
+  invalid_headers: "A request header cannot resolve (empty name or missing macro/secret reference)",
+  carrier_parse_missing: "Response parsing (carrier parse) is not configured",
+  carrier_parse_invalid: "Response parsing (carrier parse) configuration is invalid",
+};
+
 async function checkFixLinks(offer: Offer) {
   const detail = await call(db, "GET", offer.api);
   expect(detail.status).toBe(200);
@@ -118,7 +130,9 @@ async function checkFixLinks(offer: Offer) {
       find(document, `[data-lg-tab-btn="${origin}"]`).click();
       const code = line.getAttribute("data-eligibility-reason")!;
       const [tab, id] = repairTargets[code]!;
-      expect(line.firstChild?.textContent).toBe(eligibilityReasonLine(code, record));
+      const when = code === "test_failed" && record.last_test_source === "test" && record.last_test_at
+        ? " · from the Test tab at " + formatTestTimestamp(record.last_test_at) : "";
+      expect(line.firstChild?.textContent).toBe(classicReasons[code]! + when);
       const link = find(line, "a");
       expect([link.textContent, link.getAttribute("href")]).toEqual(["Fix ›", "#" + id]);
       const target = find(document, "#" + id);

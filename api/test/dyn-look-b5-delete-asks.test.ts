@@ -326,14 +326,40 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
   it("the Funnels list has one way to put a funnel away: Archive, with its name", async () => {
     await open("/admin/leadgen/quotes");
-    const words = await page.locator(`tr[data-entity-id="${quote.public_id}"] [role="menuitem"]`).allTextContents();
-    expect(words.map(word => word.trim()).filter(word => /archive|delete/i.test(word))).toEqual(["Archive"]);
-    await page.locator(`[data-quote-archive="${quote.public_id}"]`).evaluate((el: any) => el.click());
-    await page.waitForTimeout(300);
-    expect([asked, sent]).toEqual([["Archive “Harbour quote”? It stays in this list and can be reactivated."], []]);
-    yes = true;
-    await page.locator(`[data-quote-archive="${quote.public_id}"]`).evaluate((el: any) => el.click());
-    await expect.poll(() => (db.prepare("SELECT status FROM leadgen_quotes").get() as { status: string }).status).toBe("archived");
+    const row = page.locator(`tr[data-entity-id="${quote.public_id}"]`).filter({ visible: true });
+    const dialog = page.locator("dialog, [role=dialog], [role=alertdialog]").filter({ visible: true });
+    const status = () => (db.prepare("SELECT status FROM leadgen_quotes WHERE public_id=?").get(quote.public_id) as { status: string }).status;
+    const original = status();
+    expect(original).not.toBe("archived");
+    const question = async () => {
+      const archive = page.locator(`[data-quote-archive="${quote.public_id}"]`).filter({ visible: true });
+      if (!await archive.count()) await row.locator("[data-kebab-toggle]").click();
+      await archive.waitFor();
+      const words = await page.locator('[role="menuitem"]').filter({ visible: true }).allInnerTexts();
+      expect(words.map(word => word.trim()).filter(word => /archive|delete/i.test(word))).toEqual(["Archive"]);
+      await archive.click();
+      await expect.poll(async () => asked.length ? asked : await dialog.count()).toBe(1);
+      const text = (await dialog.innerText()).replace(/\s+/g, " ");
+      expect(text).toContain("Archive “Harbour quote”?");
+      expect(text).toMatch(/reactivat/i);
+      expect([asked, sent]).toEqual([[], []]);
+    };
+    await question();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.reload();
+    await row.waitFor();
+    expect([status(), asked, sent]).toEqual([original, [], []]);
+    await question();
+    const [write] = await Promise.all([
+      page.waitForRequest(r => r.method() === "PATCH"),
+      dialog.getByRole("button", { name: "Archive", exact: true }).click()
+    ]);
+    expect(write.postDataJSON()).toMatchObject({ status: "archived" });
+    expect((await write.response())?.ok()).toBe(true);
+    await expect.poll(status).toBe("archived");
+    await dialog.waitFor({ state: "hidden" });
+    expect([asked, sent]).toEqual([[], [`PATCH /quotes/${quote.public_id}`]]);
   });
 });
 

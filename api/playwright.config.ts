@@ -1,5 +1,8 @@
 import { checkProviders, stripeBase } from "./test-ui/provider-gate";
 import { defineConfig, devices } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 
 // T15.AC2/AC3 contract: `cd api && npx playwright test` runs to completion
 // and produces `api/test-results/index.html`. The html reporter's
@@ -8,7 +11,7 @@ import { defineConfig, devices } from '@playwright/test';
 // outputDir is nested under `test-results/artifacts/` so it does not
 // clash with the html-reporter folder (Playwright rejects nested clash).
 //
-// webServer.command launches `wrangler dev` with the two `--var` flags
+// webServer.command launches `wrangler dev` with the `--var` flags
 // the admin-ux-parity + domains-create-site specs require:
 //   --var DEV_BYPASS_AUTH:true    (short-circuit Cloudflare Access in
 //                                  api/src/auth/access-auth.ts so /admin
@@ -229,6 +232,15 @@ const ALL_GESTURE_SPECS = [...CROSS_ENGINE_GESTURE_SPECS, ...FIREFOX_ONLY_GESTUR
 const PW_PORT = process.env.PW_PORT || '8787';
 
 checkProviders();
+
+// A fresh worktree has no .dev.vars. Sign attempts, offer tickets and test
+// links and enable the vault fallback with one disposable key per worker
+// server. Leave an existing local key with Wrangler, out of the command line.
+const devVars = new URL('.dev.vars', import.meta.url);
+const signingFlag = existsSync(devVars) && parseEnv(readFileSync(devVars, 'utf8')).LEADGEN_CONFIG_SIGNING_KEY?.trim()
+  ? ''
+  : ` --var LEADGEN_CONFIG_SIGNING_KEY:${randomBytes(32).toString('hex')}`;
+
 export default defineConfig({
   testDir: './test-ui',
   // LeadGen v2.5 15 §15.4: committed toHaveScreenshot baselines live under
@@ -280,7 +292,8 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `npx wrangler dev --port ${PW_PORT} --ip 127.0.0.1 --var DEV_BYPASS_AUTH:true --var ADMIN_HOST:127.0.0.1`,
+      command: `npx wrangler dev --port ${PW_PORT} --ip 127.0.0.1 --var DEV_BYPASS_AUTH:true --var ADMIN_HOST:127.0.0.1${signingFlag}`,
+      env: { CLOUDFLARE_CF_FETCH_ENABLED: 'false' },
       url: `http://127.0.0.1:${PW_PORT}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

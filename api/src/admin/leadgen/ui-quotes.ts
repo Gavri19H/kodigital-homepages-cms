@@ -14,6 +14,7 @@
 
 import { storedLookKinds } from "./look-panel/stored-kinds";
 import { builderContent } from "./builder-design";
+import { SAVE_FETCH } from "./save-fetch";
 import { listChoices, listFilter, listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
 import { SCREENS_RULES_SCRIPT } from "./rules-rail";
 import {
@@ -112,6 +113,7 @@ import {
   type AvailableSection,
   type AuctionListItem,
   type ActivationBody,
+  PREFLIGHT_BLOCK_CODE_LABELS,
   type FrameGetBody,
   type ThemeGetBody,
   type FrameTemplateItem,
@@ -134,6 +136,7 @@ import { renderThemesTabPanel } from "./quotes-tabs/themes";
 import { renderAbPanel } from "./quotes-tabs/ab";
 import { preflightStateAttr, publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
+import { CLASSIC_ELIGIBILITY_REASON_LABELS, LEADGEN_ELIGIBILITY_REASON_LABELS, eligibilityReasonLabel } from "./ui-offers";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { flowEditorScript } from "./dynamic/l12/flow-editor";
 import { LAYOUT_GROUPS, PROGRESS_PANEL_SCRIPT, progressPanelMarkupScript } from "./inspector/progress-panel";
@@ -486,10 +489,10 @@ function renderQuoteListRow(q: QuoteListItem, builder: boolean): string {
   <td${builder ? " data-row-actions" : ""}><div class="table-actions">${builder ? reportButton : ""}
     <a href="/admin/leadgen/quotes/${escapeHtml(q.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="${escapeHtml(q.public_id)}" data-entity-name="${name}">Duplicate</button>
-    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="${builder ? "Independent screens" : "The copy gets its own screens, so editing it never changes this funnel"}">Duplicate with its own screens</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="${builder ? "Independent screens" : "The copy gets its own screens, so editing it never changes this funnel"}">${builder ? "Duplicate including screens" : "Duplicate with its own screens"}</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="${escapeHtml(q.public_id)}" aria-expanded="false">Usage</button>
     ${archiveOrReactivate}${KEBAB_CLOSE}
-  </div></td>
+  </div>${builder ? '<span role="alert" data-quote-action-error></span>' : ""}</td>
 </tr>
 <tr class="lg-usage-row" data-quote-usage-row="${escapeHtml(q.public_id)}" hidden>
   <td colspan="${QUOTE_LIST_COLUMNS.length}"><div class="lg-usage-panel" data-quote-usage-panel role="status" aria-live="polite"></div></td>
@@ -530,9 +533,118 @@ function renderQuotesToolbar(
 }
 
 
-// The list-page §15.6 analytics hydrator + archive action (strict ES5). Reads
-// /quotes/:id/analytics (per-funnel), aggregates across funnels, fills cells.
-const QUOTE_LIST_SCRIPT = `
+const QUOTE_LIST_STYLES = `
+[data-builder] .leadgen-quotes-list [data-row-actions]:has([data-quote-action-error]:not(:empty)){flex-direction:column;align-items:flex-end;gap:0}
+body:has(.leadgen-quotes-list[data-builder-rows])>[data-kebab-menu]:has([data-quote-duplicate]){
+  margin-top:4px;border-color:#D6DDE8;
+  & .lg-kebab-item{padding:4px 7px;border-radius:6px;font:600 11.5px/17px "Inter",sans-serif;color:#1A1F36}
+  & .lg-kebab-item:is(:hover,:focus-visible){background:#EAF0F6}
+  & .lg-kebab-danger{color:#C0392B;border-top:1px solid #E4E8EF}
+}
+`;
+
+const QUOTE_LIST_ACTIONS = `
+    var archiveId = el.getAttribute('data-quote-archive');
+    var reactivateId = el.getAttribute('data-quote-reactivate');
+    var id = dupId || archiveId || reactivateId;
+    if (id) {
+      // The open menu moves to body. Its opener and the refusal stay in the card.
+      var row = document.querySelector('.leadgen-quotes-list tr[data-entity-id="' + id + '"]');
+      if (window.lgCloseKebabs) window.lgCloseKebabs();
+      if (!row) return;
+      var opener = row.querySelector('[data-kebab-toggle]');
+      if (opener) opener.focus();
+      if (row.getAttribute('aria-busy') === 'true') return;
+      var line = row.querySelector('[data-quote-action-error]');
+      var list = '/api/admin/leadgen/quotes';
+      var url = list + '/' + encodeURIComponent(id);
+      var action = dupId ? 'Copy' : archiveId ? 'Archive' : 'Reactivate';
+      var refused = dupId ? 'Not duplicated.' : archiveId ? 'Not archived.' : 'Not reactivated.';
+      var before = dupId && JSON.parse(document.querySelector('.leadgen-quotes-list').getAttribute('data-quote-ids'));
+      var uncertain = function () {
+        row.removeAttribute('aria-busy');
+        if (dupId) row.setAttribute('data-copy-uncertain', '');
+        else row.setAttribute('data-status-uncertain', '');
+        line.textContent = 'Save not confirmed. Try again.';
+      };
+      var hasStatus = function (quote) {
+        return quote && quote.public_id === id && ['draft', 'active', 'archived'].indexOf(quote.status) >= 0;
+      };
+      var read = function (path) {
+        return saveFetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } }).then(function (reply) {
+          return reply.ok && !reply.redirected ? reply.json() : null;
+        });
+      };
+      // A new id could be anyone's copy. Show the list without claiming success.
+      var seen = Object.create(null);
+      var checkList = function (page) {
+        read(list + '?page_size=100&page=' + page).then(function (result) {
+          if (!result || !Array.isArray(result.items)) { uncertain(); return; }
+          for (var i = 0; i < result.items.length; i++) {
+            var item = result.items[i];
+            if (!item || typeof item.public_id !== 'string' || !item.public_id.trim() ||
+                typeof item.id !== 'number' || item.id <= 0) { uncertain(); return; }
+            if (before[item.public_id] !== item.id) { window.location.reload(); return; }
+            seen[item.public_id] = true;
+          }
+          if (!result.paging || result.paging.page !== page || typeof result.paging.has_next !== 'boolean') { uncertain(); return; }
+          if (result.paging.has_next) {
+            if (!result.items.length) { uncertain(); return; }
+            checkList(page + 1);
+            return;
+          }
+          if (Object.keys(seen).length !== result.paging.total) { uncertain(); return; }
+          row.removeAttribute('data-copy-uncertain');
+          send();
+        }).catch(uncertain);
+      };
+      var send = function () {
+        row.setAttribute('aria-busy', 'true');
+        if (dupId && row.hasAttribute('data-copy-uncertain')) { checkList(1); return; }
+        if (!dupId && row.hasAttribute('data-status-uncertain')) {
+          read(url).then(function (quote) {
+            if (!hasStatus(quote)) { uncertain(); return; }
+            row.removeAttribute('data-status-uncertain');
+            if ((quote.status === 'archived') === !!archiveId) { window.location.reload(); return; }
+            send();
+          }).catch(uncertain);
+          return;
+        }
+        line.textContent = '';
+        saveFetch(url + (dupId ? '/duplicate' : ''), {
+          method: dupId ? 'POST' : 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify(dupId ? (copyScreensId ? { copy_sections: true } : {}) : { status: archiveId ? 'archived' : 'active' })
+        }).then(function (reply) {
+          if (reply.redirected || reply.status >= 500) { uncertain(); return; }
+          return reply.json().catch(function () { return null; }).then(function (quote) {
+            if (reply.status >= 400) {
+              row.removeAttribute('aria-busy');
+              var live = archiveId && reply.status === 409 && quote && Array.isArray(quote.live_sites) && quote.live_sites.length;
+              line.textContent = live ? 'Not archived. Turn its sites off first.' : refused + ' Try again.';
+              return;
+            }
+            var done = dupId
+              ? quote && typeof quote.public_id === 'string' && quote.public_id.trim() && !before[quote.public_id]
+                && quote.duplicated_from && quote.duplicated_from.public_id === id
+              : hasStatus(quote) && (quote.status === 'archived') === !!archiveId;
+            if (!reply.ok || !done) { uncertain(); return; }
+            window.location.reload();
+          });
+        }).catch(uncertain);
+      };
+      if (dupId) send();
+      else window.__studio.messages.confirmStep({
+        title: archiveId ? 'Archive “' + row.getAttribute('data-entity-name') + '”?' : 'Reactivate this funnel?',
+        confirm: action, cancel: 'Cancel',
+        body: archiveId ? 'You can reactivate it later.' : 'It comes back as a draft.'
+      }).then(function (yes) { if (yes) send(); });
+      return;
+    }
+`;
+
+// The list's analytics hydrator and row actions. The old editor keeps its original script.
+const quoteListScript = (builder: boolean) => `
 (function () {
   function fmtInt(v) { var n = Number(v); if (!isFinite(n)) { n = 0; } return String(Math.round(n)); }
   function fmtMoney(v) { var n = Number(v); if (!isFinite(n)) { n = 0; } return n.toFixed(2); }
@@ -593,7 +705,7 @@ const QUOTE_LIST_SCRIPT = `
     for (j = 0; j < rows.length; j++) { fillRow(tables[t], rows[j]); }
   }
 
-  // Round-4 A-2 kebab rollout (row R4-02/R4-38): Archive/Reactivate are the
+${builder ? SAVE_FETCH + '\n' : ''}  // Round-4 A-2 kebab rollout (row R4-02/R4-38): Archive/Reactivate are the
   // unrestricted PATCH {status} leg; Delete is the SEPARATE guarded DELETE
   // (surfaces the server's plain-language 409 verbatim); Duplicate is a
   // fire-and-reload POST; Usage is a new inline expandable panel (mirrors
@@ -603,7 +715,7 @@ const QUOTE_LIST_SCRIPT = `
     if (!el || !el.getAttribute) { return; }
     var copyScreensId = el.getAttribute('data-quote-duplicate-screens');
     var dupId = el.getAttribute('data-quote-duplicate') || copyScreensId;
-    if (dupId) {
+${builder ? QUOTE_LIST_ACTIONS : `    if (dupId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(dupId) + '/duplicate', {
         method: 'POST', credentials: 'same-origin',
@@ -653,7 +765,7 @@ const QUOTE_LIST_SCRIPT = `
         return;
       });
     }
-    var usageId = el.getAttribute('data-quote-usage');
+`}    var usageId = el.getAttribute('data-quote-usage');
     if (usageId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
       var panelRow = document.querySelector('[data-quote-usage-row="' + usageId + '"]');
@@ -731,9 +843,20 @@ export async function leadgenQuotesListPage(c: UiContext): Promise<Response> {
 
   const items = listed.ok ? listed.body.items : [];
   const paging: Paging = listed.ok ? listed.body.paging : EMPTY_PAGING;
+  // A duplicate may fall outside the current filters or page.
+  let quoteIds: Record<string, number> = {};
+  if (builder && items.length) {
+    const all = search || activity || status || paging.total > items.length
+      ? (await c.env.DB.prepare("SELECT id, public_id FROM leadgen_quotes").all<{ id: number; public_id: string }>()).results
+      : items;
+    quoteIds = Object.fromEntries(all.map(item => [item.public_id, item.id]));
+  }
+  const empty = builder && (search || activity || status)
+    ? "<p>No matching funnels</p>"
+    : `<p>No funnels yet${builder ? "" : "."}</p><p class="form-help">Create a funnel to get started.</p>`;
   const rows =
     items.length === 0
-      ? `<tr><td colspan="${QUOTE_LIST_COLUMNS.length}"><div class="empty-state"><p>No funnels yet${builder ? "" : "."}</p><p class="form-help">Create a funnel to get started.</p></div></td></tr>`
+      ? `<tr><td colspan="${QUOTE_LIST_COLUMNS.length}"><div class="empty-state">${empty}</div></td></tr>`
       : items.map(item => renderQuoteListRow(item, builder)).join("");
 
   const headerCells = QUOTE_LIST_COLUMNS.map((col) => {
@@ -750,7 +873,7 @@ ${loadErrorHtml}
 ${renderQuotesToolbar({ search, activity, status }, activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery, listed.ok ? paging.total : null, builder)}
 <div class="${builder ? "builder-results" : "card"}">
   <div class="table-wrapper">
-    <table ${builder ? "data-builder-rows " : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
+    <table ${builder ? `data-builder-rows data-quote-ids="${escapeHtml(JSON.stringify(quoteIds))}" ` : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
       <thead><tr>${headerCells}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
@@ -766,8 +889,8 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
-      styles: LG_QUOTES_STYLES + LG_DATE_WINDOW_STYLES,
-      scripts: kebabMenuScript + QUOTE_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+      styles: LG_QUOTES_STYLES + LG_DATE_WINDOW_STYLES + (builder ? QUOTE_LIST_STYLES : ""),
+      scripts: kebabMenuScript + quoteListScript(builder) + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
 }
@@ -1236,6 +1359,19 @@ function builderNavigation(brand: LeadgenBranding): string {
   </details>`;
 }
 
+// The two preflight renderers predate the editor switch. Keep the original captions in
+// their classic markup without changing the verdict or any data sent to the browser.
+function classicPreflightChecks(html: string, activation: ActivationBody | null): string {
+  for (const block of activation?.activation_preflight?.blocks ?? []) {
+    if (block.code !== "offer_ineligible" || !block.fields?.length) continue;
+    const fields = block.fields;
+    const line = (builder: boolean) => PREFLIGHT_BLOCK_CODE_LABELS[block.code] + ": " +
+      fields.map(code => eligibilityReasonLabel(code, builder)).join(", ");
+    html = html.replaceAll(escapeHtml(line(true)), () => escapeHtml(line(false)));
+  }
+  return html;
+}
+
 function quoteEditorHtml(
   structure: StructureBody,
   selected: VariantNode,
@@ -1389,7 +1525,7 @@ function quoteEditorHtml(
     activePath: "/admin/leadgen/quotes",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
-    content,
+    content: inspectorV2 ? content : classicPreflightChecks(content, activation),
     styles: LG_QUOTES_STYLES,
     // P3b follow-up: QUOTE_RULES_SCRIPT (§8.2 RIGHT rail island) added.
     // RULES_BUILDER_SCRIPT stays — renderQuoteRulesRail's own doc comment
@@ -1401,7 +1537,8 @@ function quoteEditorHtml(
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
     scripts: withFrameDefaultOn(inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
-      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? SCREENS_RULES_SCRIPT : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
+      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)
+        .replace(JSON.stringify(LEADGEN_ELIGIBILITY_REASON_LABELS), JSON.stringify(CLASSIC_ELIGIBILITY_REASON_LABELS))) + RULES_BUILDER_SCRIPT + (inspectorV2 ? SCREENS_RULES_SCRIPT : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + progressPanelMarkupScript(headerCounterRows()) + "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + PROGRESS_PANEL_SCRIPT + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),

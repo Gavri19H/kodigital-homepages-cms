@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { openMore, openPlace } from "../test/helpers/quote-tabs";
 import { expect, test } from "@playwright/test";
 import { json, LG_API } from "./leadgen-rework-acceptance-helpers";
 
@@ -10,10 +11,12 @@ test("C1: a new funnel creates its first shared and funnel-page sections from th
     data: { quote_name: "First section", activity, verticals: ["life", "auto"] },
   }), "create a quote with an empty section library");
   await page.goto("/admin/leadgen/quotes/" + quote.public_id + "/edit");
-  await page.getByRole("button", { name: "Activation", exact: true }).click();
+  await openPlace(page, "activation");
   await expect(page.locator('[data-panel="activation"]')).toBeVisible();
 
-  await page.getByRole("button", { name: "Add the shared page's first section", exact: true }).click();
+  await openMore(page);
+  await page.locator(".builder-why > summary").click();
+  await page.locator("#lg-publish-why").getByRole("button", { name: "Add the shared page's first section", exact: true }).click();
   await expect(page.locator('[data-panel="builder"]')).toBeVisible();
   const items = page.locator("[data-template-menu]").getByRole("menuitem");
   await expect(items).toHaveText(["+ New section"]);
@@ -24,7 +27,11 @@ test("C1: a new funnel creates its first shared and funnel-page sections from th
   const sharedSectionId = await shared.getAttribute("data-section-public-id");
 
   await page.locator("[data-funnel-col] [data-add-page]").click();
-  await page.locator("[data-page-card] [data-add-section]").click();
+  // The provisional first page has no section picker until the board reads back its page id.
+  const card = page.locator("[data-page-card]");
+  await expect(card).toHaveAttribute("data-page-public-id", /.+/, { timeout: 20_000 });
+  await card.hover();
+  await card.locator("[data-add-section]").click();
   await expect(items).toHaveText(["+ New section", "New section"]);
   await items.first().click();
   const placed = page.locator("[data-page-card] [data-sec-chip]");

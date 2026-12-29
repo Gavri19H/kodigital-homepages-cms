@@ -31,7 +31,12 @@ export type Region = {
 function measure(o: Region): Finding[] {
   const out: { rule: string; says: string }[] = [], say = (rule: string, says: string) => { if (!out.some(f => f.rule === rule && f.says === says)) out.push({ rule, says }); };
   const R = document.querySelector(o.root) as HTMLElement | null;
-  if (!R) return [{ rule: "Clear", says: `nothing stands at ${o.root}` }];
+  // The editor owns both rows. The selector still identifies the row when
+  // every tab (or the row itself) is missing.
+  const editorTabs = o.tabs && (R?.closest(".lg-qtabs, .lg-qgroups, .lg-qrow") ||
+    /\.lg-q(?:groups?|row|tabs?)\b/.test(o.root + " " + (o.tabsAt ?? "")) ||
+    o.tabs.join("|") === "Screens|Look|Logic|Data|Launch");
+  if (!R) return [{ rule: editorTabs ? "Funnel editor" : "Clear", says: `nothing stands at ${o.root}` }];
   const hex = (c: string) => { const m = c.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/); return !m || m[4] === "0" ? "" : "#" + [m[1], m[2], m[3]].map(v => Math.round(Number(v)).toString(16).padStart(2, "0")).join(""); };
   const box = (e: Element) => e.getBoundingClientRect();
   const fullyClipped = (e: Element) => {
@@ -229,8 +234,17 @@ function measure(o: Region): Finding[] {
   // Tabs, and rows of buttons
   if (o.tabs) {
     const T = [...document.querySelectorAll(o.tabsAt ?? `${o.root} [role=tab]`)].filter(seen), names = T.map(e => (e.textContent || "").trim());
-    if (names.join("|") !== o.tabs.join("|")) say(/Screens|Look/.test(o.tabs.join()) ? "Funnel editor" : "Side panel", `tabs ${names.join(", ")} instead of ${o.tabs.join(", ")}`);
+    if (names.join("|") !== o.tabs.join("|")) say(editorTabs ? "Funnel editor" : "Side panel", `tabs ${names.join(", ")} instead of ${o.tabs.join(", ")}`);
     if (new Set(T.map(e => Math.round(box(e).top))).size > 1) say("Phone and computer", `tabs in ${new Set(T.map(e => Math.round(box(e).top))).size} rows`);
+  }
+
+  // Measure the inspector column itself, even when judging one of its tabs.
+  if (innerWidth === 390) {
+    const column = R.closest(".studio-cell-inspector");
+    for (const panel of column ? [column] : R.querySelectorAll(".studio-cell-inspector")) {
+      if (seen(panel) && innerWidth - box(panel).width >= 1)
+        say("Layout", `side panel is ${box(panel).width} px wide in ${innerWidth}`);
+    }
   }
 
   // Phone and computer: nothing cut, covered, past the edge

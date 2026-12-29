@@ -9,12 +9,7 @@ import vm from "node:vm";
 import { describe, it, expect } from "vitest";
 import { settingsPage, SETTINGS_SCRIPT } from "../src/admin/templates/settings";
 import { ALLOWED_SETTINGS_KEYS } from "../src/settings/custom-html";
-
-const HELP =
-  "The small picture in the browser tab and on phone home screens. Use a square picture, at least 180 × 180 (512 × 512 is best). With none, the site's badge is used.";
-const SQUARE_NOTE = "Square pictures look best: this one will be fitted inside a square.";
-const AI_NOTE =
-  "This logo was made by AI at site setup. Public pages show the site's badge until you upload a logo.";
+import { miniDocument } from "./helpers/mini-dom";
 
 const SITES = [{ id: "site-1", name: "Playful Path" }];
 
@@ -39,23 +34,37 @@ describe("X14 Settings — Tab icon field", () => {
     expect(ALLOWED_SETTINGS_KEYS.has("favicon_media_id")).toBe(true);
   });
 
-  it("renders the Tab icon field directly under the Logo card, with the exact help text", () => {
-    const html = page({});
+  it.each(["", "2026/11/22/icon.png"])("renders the Tab icon directly under Logo and explains its uses, shape, size and fallback (icon %j)", icon => {
+    const html = page(icon ? { favicon_media_id: icon } : {});
+    const doc = miniDocument(html);
     expect(html).toContain('<h3 class="card-title">Tab icon</h3>');
     expect(html).toContain('<label class="form-label" for="faviconFileInput">Tab icon</label>');
-    expect(html).toContain(`<small class="form-help">${HELP}</small>`);
+    const card = doc.getElementById("faviconFileInput")!.closest(".card")!;
+    expect(card.querySelector(".card-title")!.textContent).toBe("Tab icon");
+    const help = card.querySelectorAll("small.form-help").filter(el => !el.hidden && el.id !== "favicon-square-note")
+      .map(el => el.textContent).join(" ").replace(/\s+/g, " ");
+    const hint = help.split(/[.!?]/).find(sentence => /\bsquare\b/i.test(sentence)) ?? "";
+    expect.soft(hint, help).toMatch(/\bTabs and\b/i);
+    expect.soft(hint, help).toMatch(/\band home screens use\b/i);
+    expect.soft(hint, help).toMatch(/\buse a square\b/i);
+    expect.soft(hint, help).toMatch(/\bsquare ≥\s*180\s*×\s*180\s*px\b/i);
+    expect.soft(hint, help).toMatch(/\bpx or the badge\b/i);
     // Directly after the Site Logo card, before Brand Tokens.
     const logoAt = html.indexOf('<h3 class="card-title">Site Logo</h3>');
     const iconAt = html.indexOf('<h3 class="card-title">Tab icon</h3>');
     const aiPanelAt = html.indexOf('data-panel="ai-logo"');
     expect(logoAt).toBeGreaterThan(-1);
+    expect(aiPanelAt).toBeGreaterThan(logoAt);
     expect(iconAt).toBeGreaterThan(aiPanelAt);
+    const titles = doc.querySelectorAll(".card-title").map(el => el.textContent);
+    expect(titles.slice(titles.indexOf("Site Logo"), titles.indexOf("Site Logo") + 3))
+      .toEqual(["Site Logo", "Tab icon", "Brand Tokens"]);
     expect(tagById(html, "faviconFileInput")).toContain(
       'accept="image/png,image/jpeg,image/webp,image/svg+xml"',
     );
     // The square note is present but hidden until an upload proves non-square.
     expect(isHidden(tagById(html, "favicon-square-note"))).toBe(true);
-    expect(html).toContain(SQUARE_NOTE);
+    expect(doc.getElementById("favicon-square-note")!.textContent).toMatch(/\bfit(?:ted|s)? (?:in(?:side)?|into) a square\b/i);
   });
 
   it("with no tab icon: the badge shows, the picture and Remove are hidden, the hidden input is empty", () => {
@@ -105,7 +114,8 @@ describe("X14 Settings — Logo preview", () => {
     const ai = page({ logo_media_id: "ai/site-1/logo/site-1.png" });
     expect(ai).toContain('<img src="/media/ai/site-1/logo/site-1.png" alt="Current logo" />');
     expect(isHidden(tagById(ai, "logo-ai-note"))).toBe(false);
-    expect(ai).toContain(AI_NOTE);
+    const note = miniDocument(ai).getElementById("logo-ai-note")!.textContent;
+    expect(note).toMatch(/\b(?:AI[- ](?:made|generated|created)|(?:made|generated|created) (?:by|with) AI)\b/i);
 
     const uploaded = page({ logo_media_id: "2026/08/18/abc.png" });
     expect(isHidden(tagById(uploaded, "logo-ai-note"))).toBe(true);

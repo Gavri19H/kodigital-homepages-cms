@@ -81,7 +81,7 @@ import { LOOK_VERSION } from "./record-etag";
 import { CHANGED_ELSEWHERE } from "./save-fetch";
 import { buildPaging, offerFormTag, payloadVersionTag, type OfferUsageReport } from "./offers-handlers";
 import { editorFontFaces } from "./builder-design";
-import { listFilterBar, reportCells } from "./builder-list";
+import { listFilter, listFilterBar, reportCells } from "./builder-list";
 import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
 import type { Paging } from "./router";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
@@ -248,6 +248,17 @@ export const TYPED_NUMBER_SOURCE = `  function typedNumber(box, empty) {
 // (offer_ineligible block fields) and the Auctions participating-picker
 // warning chips — operators never see raw codes.
 export const LEADGEN_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>> = {
+  no_active_schema: "No active fields",
+  schema_validation_errors: "Check fields",
+  test_untested: "Not tested",
+  test_failed: "Test failed",
+  endpoint_missing: "Missing live address",
+  invalid_headers: "Check request headers",
+  carrier_parse_missing: "Missing response rules",
+  carrier_parse_invalid: "Check response rules",
+} satisfies Record<LeadgenDynamicIneligibilityReason, string>;
+
+export const CLASSIC_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>> = {
   no_active_schema: "No active payload schema",
   schema_validation_errors: "Active payload schema has validation errors",
   test_untested: "Provider test has not been run yet",
@@ -271,8 +282,8 @@ const ELIGIBILITY_FIX_FIELDS: Readonly<Record<LeadgenDynamicIneligibilityReason,
   carrier_parse_invalid: "lg-parse-carriers-path",
 };
 
-export function eligibilityReasonLabel(code: string): string {
-  return LEADGEN_ELIGIBILITY_REASON_LABELS[code] ?? `Blocked (${code.replace(/_/g, " ")})`;
+export function eligibilityReasonLabel(code: string, builder = true): string {
+  return (builder ? LEADGEN_ELIGIBILITY_REASON_LABELS : CLASSIC_ELIGIBILITY_REASON_LABELS)[code] ?? `Blocked (${code.replace(/_/g, " ")})`;
 }
 
 // X11 (OWNER 2026-11-05, decision 3): the "Blocked from live auction" banner
@@ -471,50 +482,73 @@ const SHOW_CHOICES = [["", "All"], ["product", "Product offers"], ["lead", "Lead
 function renderOffersToolbar(props: OffersPageProps, builder = false): string {
   const kinds = dynOfferKinds();
   const product = kinds.find(kind => kind.key === "product");
+  const createClass = builder ? "lg-kebab-item" : "btn btn-secondary";
   const kindLinks = kinds.filter(kind => kind.key !== "product").map(kind =>
-    `<a class="btn btn-secondary" href="${escapeHtml(kind.href)}">${escapeHtml(kind.label)}</a>`,
+    `<a class="${createClass}" href="${escapeHtml(kind.href)}">${escapeHtml(kind.label)}</a>`,
   ).join("");
   const f = props.filters;
   const o = props.filterOptions;
   const params = { ...dateWindowParams(props.timeframe), ...f };
-  const listHref = (changes: Partial<OffersPageFilters>): string => "/admin/leadgen/offers" + buildQuery({ ...params, ...changes });
+  function listHref(changes: Partial<OffersPageFilters>): string {
+    const path = "/admin/leadgen/offers";
+    if (!builder) return path + buildQuery({ ...params, ...changes });
+    const next = new URLSearchParams(props.currentQuery);
+    next.delete("page");
+    // Old bookmarks also spell the cross-kind Archived filter as show=archived.
+    if (changes.status !== undefined && next.get("show") === "archived") next.delete("show");
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    return path + (next.size ? "?" + next : "");
+  }
   function chip(label: string, changes: Partial<OffersPageFilters>, selected: boolean): string {
     return `<a class="lg-offer-chip" href="${escapeHtml(listHref(changes))}"${selected ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
   }
-  function filterGroup(key: keyof OffersPageFilters, label: string, values: readonly string[], labels?: Readonly<Record<string, string>>) {
-    const choices = ["", ...new Set([...values, ...(f[key] ? [f[key]] : [])])];
+  function filterGroup(key: keyof OffersPageFilters, label: string, all: string, values: readonly string[], labels?: Readonly<Record<string, string>>) {
+    const selected = builder && key === "status" && !f.show ? otherStatus : f[key];
+    const choices = ["", ...new Set([...values, ...(selected ? [selected] : [])])];
+    if (builder) {
+      const links = choices.filter(value => key !== "status" || value !== "archived" || f.show)
+        .map((value): [string, string, string] => [value, value ? labels?.[value] ?? value : all, listHref({ [key]: value })]);
+      if (labels) return listFilterBar(props.currentQuery, key, label, selected, links);
+      return `<div role="group" aria-label="${label}">${listFilter(props.currentQuery, key, label, selected, links)}</div>`;
+    }
     return `<div class="lg-offer-chip-group" role="group" aria-label="${label}"><b>${label}</b>${choices.map(value =>
       chip(value ? labels?.[value] ?? value : "Any", { [key]: value }, f[key] === value),
     ).join("")}</div>`;
   }
   const show = f.show || (f.status === "archived" ? "archived" : "");
   const otherStatus = f.status === "archived" ? "" : f.status;
-  const showChoices = SHOW_CHOICES.filter(([key]) => key !== "product" || product).map(([key, label]) => {
-    const changes = key === "archived" ? { show: "", status: "archived" } : { show: key, status: otherStatus };
+  const showChoices = SHOW_CHOICES.filter(([key]) => (key !== "product" || product)
+    && !(builder && f.show && key === "archived")).map(([key, label]) => {
+    const status = builder && f.show && key ? f.status : otherStatus;
+    const changes = key === "archived" ? { show: "", status: "archived" } : { show: key, status };
     return { key, label, changes };
   });
   const showFilter = builder
     ? listFilterBar(props.currentQuery, "show", "Show", show, showChoices.map(({ key, label, changes }) => [key, key ? label : "All offers", listHref(changes)]))
     : `<div class="lg-offer-chip-group" role="group" aria-label="Show"><b>Show</b>${showChoices.map(({ key, label, changes }) => chip(label, changes, show === key)).join("")}</div>`;
-  const hidden = Object.entries(params).filter(([key, value]) => key !== "search" && value).map(([key, value]) =>
+  const hidden = (builder ? Array.from(props.currentQuery) : Object.entries(params))
+    .filter(([key, value]) => key !== "search" && key !== "page" && (builder || value)).map(([key, value]) =>
     `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
   return `${builder ? "" : "<h1>Offers</h1>"}<div class="toolbar lg-offers-toolbar"${builder ? ' data-bars-from="610"' : ""}>
   <form class="toolbar-search" method="get" action="/admin/leadgen/offers" role="search">
     ${builder ? "" : '<label for="lg-find-offer">Find an offer</label>'}<input id="lg-find-offer"${builder ? ' aria-label="Search offers"' : ""} type="search" name="search" class="form-input" placeholder="Name, provider or funnel" value="${escapeHtml(f.search)}">${hidden}
   </form>
   ${showFilter}
-  <div class="lg-offer-create">${product ? `<a class="btn btn-primary" href="${escapeHtml(product.href)}/new">+ Product offer</a>` : ""}
-    <a class="btn btn-secondary" href="/admin/leadgen/offers/new">+ Lead offer</a>
-    <a class="btn btn-secondary" href="/admin/leadgen/auction/new">+ Traffic split</a>${kindLinks}</div>
+  <div class="lg-offer-create">${product ? `<a class="${builder ? createClass : "btn btn-primary"}" href="${escapeHtml(product.href)}/new">+ Product offer</a>` : ""}
+    <a class="${createClass}" href="/admin/leadgen/offers/new">+ Lead offer</a>
+    <a class="${createClass}" href="/admin/leadgen/auction/new">+ Traffic split</a>${kindLinks}</div>
 </div>
-<div class="toolbar"${builder ? " data-offer-filters" : ""}><details class="lg-offer-filters"${f.provider || f.vertical || f.activity || f.offer_type || f.dynamic || (f.status && f.status !== "archived") ? " open" : ""}>
-  <summary>Filters</summary>
-  ${filterGroup("provider", "Provider", o.providers)}
-  ${filterGroup("vertical", "Vertical", o.verticals)}
-  ${filterGroup("activity", "Activity", o.activities)}
-  ${filterGroup("status", "Status", OFFER_STATUS_VALUES, { active: "Active", paused: "Paused", archived: "Archived" })}
-  ${filterGroup("offer_type", "Offer type", LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS)}
-  ${filterGroup("dynamic", "Dynamic or static", ["1", "0"], { "1": "Dynamic", "0": "Static" })}
+<div class="toolbar"${builder ? " data-offer-filters" : ""}><details class="lg-offer-filters"${f.provider || f.vertical || f.activity || f.offer_type || f.dynamic || (f.status && (f.status !== "archived" || (builder && f.show))) ? " open" : ""}>
+  <summary>Filters</summary>${builder ? '<div class="lg-offer-choices">' : ""}
+  ${filterGroup("provider", "Provider", "All providers", o.providers)}
+  ${filterGroup("vertical", "Vertical", "All verticals", o.verticals)}
+  ${filterGroup("activity", "Activity", "All activities", o.activities)}
+  ${filterGroup("status", "Status", "All statuses", OFFER_STATUS_VALUES, { active: "Active", paused: "Paused", archived: "Archived" })}
+  ${filterGroup("offer_type", "Offer type", "All offer types", LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS)}
+  ${filterGroup("dynamic", "Dynamic or static", "All modes", ["1", "0"], { "1": "Dynamic", "0": "Static" })}${builder ? "</div>" : ""}
 </details>
   ${renderDateWindowControl(props.timeframe, props.currentQuery, builder)}
 </div>`;
@@ -537,7 +571,7 @@ function capBadge(o: OfferListItem): string {
 
 // Reuse the server's eligibility verdict. Show the first reason in the cell
 // and keep every reason in its title. Static offers are outside this check.
-function eligibilityBadge(o: OfferListItem): string {
+function eligibilityBadge(o: OfferListItem, builder: boolean): string {
   if (!o.calls_provider_api) {
     return `<span data-offer-eligibility="na">${EM_DASH}</span>`;
   }
@@ -548,7 +582,7 @@ function eligibilityBadge(o: OfferListItem): string {
   if (verdict.eligible) {
     return `<span class="badge badge-published" data-offer-eligibility="eligible">Ready</span>`;
   }
-  const labels = verdict.reasons.map(eligibilityReasonLabel);
+  const labels = verdict.reasons.map(code => eligibilityReasonLabel(code, builder));
   return `<span class="badge badge-archived" data-offer-eligibility="blocked" title="${escapeHtml(labels.join(" · "))}">${escapeHtml(labels[0] ?? "Blocked")}</span>`;
 }
 
@@ -608,7 +642,7 @@ function renderOfferRow(entry: OffersListEntry, builder: boolean): string {
   <td>${KIND_LABELS[entry.kind]}</td><td data-column="Provider">${escapeHtml(entry.provider || EM_DASH)}</td><td data-column="Mode">${escapeHtml(entry.mode || EM_DASH)}</td>
   <td data-offer-usage-links>${usage ? `<details><summary>Used by · ${entry.usedBy.length}</summary><div>${usage}</div></details>` : (entry.usageError ? "Usage unavailable" : "No usage")}${report}</td>
   <td data-row-status="${escapeHtml(entry.status)}">${statusBadge(entry.status)}</td>
-  <td data-eligibility-cell data-column="Check"${o ? "" : ` data-check="${escapeHtml(check)}"`}>${o ? `${eligibilityBadge(o)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(compactCheck)}</td>
+  <td data-eligibility-cell data-column="Check"${o ? "" : ` data-check="${escapeHtml(check)}"`}>${o ? `${eligibilityBadge(o, builder)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(compactCheck)}</td>
   ${o ? reportCells(OFFER_ANALYTICS_COLUMNS) : `<td colspan="${OFFER_ANALYTICS_COLUMNS.length}" aria-label="No lead report"></td>`}
 </tr>`;
   return `<tr data-offer-kind="${entry.kind}" data-entity-name="${name}"${o ? ` data-entity-id="${o.id}" data-offer-public-id="${id}"` : ""}>
@@ -616,7 +650,7 @@ function renderOfferRow(entry: OffersListEntry, builder: boolean): string {
   <td>${KIND_LABELS[entry.kind]}</td><td>${escapeHtml(entry.provider || EM_DASH)}</td><td>${escapeHtml(entry.mode || EM_DASH)}</td>
   <td>${usage || (entry.usageError ? "Usage unavailable" : EM_DASH)}${report ? `<div>${report}</div>` : ""}</td>
   <td>${statusBadge(entry.status)}</td>
-  <td data-eligibility-cell>${o ? `${eligibilityBadge(o)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(entry.check ?? EM_DASH)}</td>
+  <td data-eligibility-cell>${o ? `${eligibilityBadge(o, builder)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(entry.check ?? EM_DASH)}</td>
 </tr>`;
 }
 
@@ -1793,6 +1827,22 @@ const LG_OFFERS_LIST_ACTIONS_SCRIPT = `
 // List page assembly + route handlers
 // ---------------------------------------------------------------------------
 
+const OFFER_FILTER_STYLES = `
+[data-builder] [data-builder-rows] .badge[data-offer-eligibility=blocked]{text-transform:none}
+[data-builder] .lg-offer-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
+[data-builder] .lg-offer-choices>[role=group]:not(.builder-filter-bar){min-width:0;contain:inline-size}
+[data-builder] .lg-offer-filters .lg-offer-choices [data-filter].builder-filter{max-width:none}
+[data-builder] .lg-offer-choices .builder-filter-bar a[href]{font-size:11.5px;border-radius:6px}
+@container(min-width:860px){
+  [data-builder] .lg-offer-choices{grid-template-columns:auto auto auto}
+  [data-builder] .lg-offer-choices .builder-filter-bar{width:max-content}
+}
+@container(width < 860px){
+  [data-builder] .builder-filters .lg-offer-filters .lg-offer-choices .builder-filter-bar{display:none}
+  [data-builder] .builder-filters .lg-offer-filters .lg-offer-choices [data-beside-bar]{display:block}
+}
+`;
+
 const LG_OFFER_LIST_STYLES = `
 .lg-offer-chip-group,.lg-offer-create{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .lg-offer-chip{border:1px solid var(--c-border);border-radius:999px;padding:4px 10px;color:var(--c-text)}
@@ -1838,7 +1888,7 @@ ${renderLgDialogShell()}
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
-    styles: LG_OFFERS_STYLES + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES,
+    styles: LG_OFFERS_STYLES + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES + (native ? OFFER_FILTER_STYLES : ""),
     scripts: kebabMenuScript + LG_SHARED_SCRIPT + offerModalScript(!!native) + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT
       + (native ? native.scripts : ""),
   });
@@ -4057,6 +4107,20 @@ interface EditorPageData {
   clickoutMeta: ClickoutMetaStatusView;
 }
 
+// The payload and test panels call the same caption renderer without a version argument.
+// Restore only their generated reason lines and the last-test chip for the classic editor.
+function classicOfferChecks(html: string): string {
+  for (const [code, label] of Object.entries(LEADGEN_ELIGIBILITY_REASON_LABELS)) {
+    const classic = eligibilityReasonLabel(code, false);
+    const item = `<li data-eligibility-reason="${code}">`;
+    html = html.replaceAll(item + label, item + classic);
+    if (code === "test_untested" || code === "test_failed") {
+      html = html.replace(`— ${label} <button`, `— ${classic} <button`);
+    }
+  }
+  return html;
+}
+
 function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: NativeOfferHost): string {
   const o = data.offer;
   const content = `${renderLeadgenTabs("offers")}
@@ -4096,7 +4160,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
     activePath: "/admin/leadgen/offers",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
-    content,
+    content: native ? content : classicOfferChecks(content),
     styles: LG_OFFERS_STYLES + PAYLOAD_BUILDER_STYLES + "\n#lg-link-values [hidden]{display:none}\n" + (native ? native.styles : ""),
     scripts:
       LG_SHARED_SCRIPT +

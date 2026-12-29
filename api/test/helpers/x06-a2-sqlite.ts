@@ -13,6 +13,7 @@ import type { Env } from "../../src/env";
 import { buildEnv } from "./admin-test-kit";
 
 type SqliteStatement = {
+  columns?(): unknown[];
   run(...p: unknown[]): { changes?: number | bigint; lastInsertRowid?: number | bigint };
   get(...p: unknown[]): unknown;
   all(...p: unknown[]): unknown[];
@@ -50,9 +51,22 @@ function d1FromSqlite(sdb: SqliteDb): D1Database {
         return { results: sdb.prepare(sql).all(...binds) as T[], success: true, meta: {} };
       },
       async run() {
-        const r = sdb.prepare(sql).run(...binds);
+        const prepared = sdb.prepare(sql);
+        // SQLite knows which statements return rows, including CTEs and writes
+        // with RETURNING. Execute those once, then read the connection counters.
+        if (!prepared.columns || prepared.columns().length > 0) {
+          const counters = sdb.prepare("SELECT total_changes() AS total, changes() AS changes, last_insert_rowid() AS last_row_id");
+          const read = () => counters.get() as { total: number; changes: number; last_row_id: number };
+          const before = read().total;
+          const results = prepared.all(...binds);
+          const { total, changes, last_row_id } = read();
+          // changes() alone repeats the previous write's count for a SELECT.
+          return { success: true, results, meta: { changes: total === before ? 0 : changes, last_row_id } };
+        }
+        const r = prepared.run(...binds);
         return {
           success: true,
+          results: [],
           meta: { changes: Number(r?.changes ?? 0), last_row_id: Number(r?.lastInsertRowid ?? 0) },
         };
       },
