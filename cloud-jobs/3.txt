@@ -1,2 +1,5 @@
-looks/s0/look-d
-dyn-look-p05-asold|(part-choice|part-free-text)$
+looks/s0/join-2
+dyn-t426-1-design
+dyn-t426-1-draw
+dyn-t426-1-frame
+dyn-t426-1-parts

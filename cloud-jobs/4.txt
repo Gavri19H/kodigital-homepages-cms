@@ -1,2 +1,12 @@
-looks/s0/look-e
-dyn-look-p05-asold|(part-rating|part-plan-cards|part-yes-no)$
+looks/s0/join-2
+dyn-t347-1-design
+dyn-t347-1-panels
+dyn-t347-1-save
+dyn-t422-1-answers
+dyn-t422-1-map
+dyn-t422-1-questions
+dyn-t422-1-save
+dyn-t452-1-answers
+dyn-t452-1-copy
+dyn-t452-1-data
+dyn-t452-1-save
