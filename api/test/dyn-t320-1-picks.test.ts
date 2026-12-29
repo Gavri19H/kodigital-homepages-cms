@@ -72,13 +72,16 @@ async function pickedMedium(w: World, one: One, c: Pair, width: number, p: Ed, r
   if (notPicked(last, c.target)) red("Reset, then a choice", notPicked(last, c.target));
   const diff = kept ? delta(s1, s3) : { gone: delta(s0, s3).gone, come: delta(s0, s3).come.filter(l => !places(s3, c).includes(l)) }; if (diff.gone.length || diff.come.length) red("Reset, then a choice", `stored otherwise than after the first press: ${N(diff)}`);
 }
+/** The canvas's order summary is a sketch without a saving line, so an own colour is not seen on it: decided, and kept apart in the open row at the end of this file. */
+const SKETCH = "part-checkout/style/discount-and-save-colour";
 async function pickedTheme(w: World, one: One, c: Pair, width: number, p: Ed, red: Say, log: Say) {
   const s0 = part(w, one), [v0, seen] = await Promise.all([onPage(w, one, width), row(p, one, c)]), c0 = await onCanvas(p, one, width);
   log("start", `panel ‘${seen.picked}’ ${seen.hex} of ${N(seen.names.slice(0, 3))} | stored ${N(places(s0, c))}`);
   // A pop-up on the page has its close button, which the canvas leaves out: only its colours and words are laid side by side.
   const only = c.entry === "part-exit-offer" ? /^(ink|ground|font)$/ : undefined, other = seen.names.includes(OTHER) ? OTHER : seen.names.find(n => !/^(Theme|#)/.test(n))!;
   await row(p, one, c); await press(p, c, OWN); const c1 = await onCanvas(p, one, width);
-  if (!has(c1, OWN)) red("own colour before Save", `the canvas does not draw ${OWN}: ` + apart(c0, c1));
+  if (has(v0, OWN)) red("start", `the visitor's page draws ${OWN} before it was chosen`);
+  if (c.id === SKETCH) log("own colour before Save", `the canvas ${has(c1, OWN) ? "draws" : "does not draw"} ${OWN}: see OPEN-ROW CHECKOUT-SAVE-LINE`); else if (!has(c1, OWN)) red("own colour before Save", `the canvas does not draw ${OWN}: ` + apart(c0, c1));
   await saved(p, one); const [v1] = await Promise.all([onPage(w, one, width), again(p)]), mine = await row(p, one, c), s1 = part(w, one);
   log("own colour", `panel ‘${mine.picked}’ ${mine.hex} | stored ${N(delta(s0, s1).come)}`);
   if (notPicked(mine, OWN)) red("own colour after a reload", notPicked(mine, OWN)); if (!has(v1, OWN)) await shots(w, p, one, width, `${c.entry}-own-${width}`); if (!has(v1, OWN)) red("own colour after a reload", `the visitor's page does not draw ${OWN}`);
@@ -151,7 +154,8 @@ const eight: Item[] = [
     const v = await (w.s as any).open(width, 844); await v.goto(`https://one.test/lg/${one.slug}`); await v.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" }); await v.waitForTimeout(500);
     const img = v.locator(`[data-question-id="${one.q}"] img,[data-lg-dyn-id="${one.q}"] img`).first(), box = await img.boundingBox();
     // ‘Edge to edge’ is said of the column: the box whose padding the picture cancels, on a desktop not the window.
-    const column = await img.evaluate((e: any) => { for (let a = e.parentElement; a; a = a.parentElement) { const s = (globalThis as any).getComputedStyle(a); if (s.containerType === "normal" || !s.containerType) continue; const r = a.getBoundingClientRect(), l = parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth); return { x: r.x + l, width: r.width - l - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth) }; } return null; }) as { x: number; width: number } | null; await v.context().close(); log("after a reload", `panel ‘${re.picked}’ | ${N(d)} | visitor's picture ${N(box)} in the column ${N(column)}`);
+    // The picture's own box fills the column and has a border of its own (1 px): the picture fills the inside of that box.
+    const column = await img.evaluate((e: any) => { const between: string[] = []; let bl = 0, br = 0; for (let a = e.parentElement; a; a = a.parentElement) { const s = (globalThis as any).getComputedStyle(a), r = a.getBoundingClientRect(), L = parseFloat(s.borderLeftWidth), R = parseFloat(s.borderRightWidth); if (s.containerType === "normal" || !s.containerType) { if (a.matches("[data-lg-picture-column]")) { bl += L; br += R; } between.push(`${a.tagName}.${String(a.className).slice(0, 40)}[${[...a.attributes].map((t: any) => t.name).filter((t: string) => /^data-/.test(t)).slice(0, 4)}] x ${r.x} width ${r.width} border ${L}/${R} padding ${s.paddingLeft} margin ${s.marginLeft}`); continue; } const l = parseFloat(s.paddingLeft) + L; return { x: r.x + l + bl, width: r.width - l - parseFloat(s.paddingRight) - R - bl - br, borders: [bl, br], between }; } return null; }) as { x: number; width: number; borders: number[]; between: string[] } | null; await v.context().close(); log("after a reload", `panel ‘${re.picked}’ | ${N(d)} | visitor's picture ${N(box)} in the column ${N(column)}`);
     if (notPicked(re, "Edge to edge")) red("after a reload", notPicked(re, "Edge to edge")); if (!box || (width === 390 ? box.x > 1 || box.width < 388 : !column || Math.abs(box.x - column.x) > 1 || Math.abs(box.width - column.width) > 1)) red("drawn", `the visitor's picture keeps an inset: ${N(box)} in the column ${N(column)}`); if (d.come.length > 1) red("stored", N(d)); } },
   { title: "T320.1-11h Reset follows the field last used", entry: "part-email", start: x => bare(byId("part-email/style/border-colour"))(x), work: async (w, one, _width, p, red, log) => {
     const a = byId("part-email/style/border-colour"), b = byId("part-email/style/label-colour"); 
@@ -207,3 +211,9 @@ describe("readings", () => it("T320.1 readings notice a planted fault, and the s
   for (const [rule, what, says] of faults) { expect(says, "missed: " + what).not.toBe(""); noteBreak(rule, what, says); }
   expect(notPicked({ ...seen, picked: "Medium" }, "Medium")).toBe(""); expect(twoValues({ props: { size: "medium" } }, c)).toBe("");
 }));
+
+/* ---------- open: the canvas's order summary has no saving line (with S0) ---------- */
+for (const width of [390, 1280]) table("OPEN-ROW", width, theme.filter(c => c.id === SKETCH).map(c => ({ title: "OPEN-ROW CHECKOUT-SAVE-LINE at", entry: c.entry, start: ready(c), first: lowerPrice, work: async (w, one, at, p, red) => {
+  await row(p, one, c); await press(p, c, OWN); const before = await onCanvas(p, one, at); if (!has(before, OWN)) red("before Save", `the canvas does not draw ${OWN}`);
+  await saved(p, one); await again(p); const after = await onCanvas(p, one, at); if (!has(after, OWN)) red("after a reload", `the canvas does not draw ${OWN}`);
+} })));
