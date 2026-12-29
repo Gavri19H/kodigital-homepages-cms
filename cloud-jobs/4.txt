@@ -1,5 +1,7 @@
-looks/s0/build-2
-dyn-t354-2-logic-browser
-dyn-t366-2-screens
-dyn-t346-3-test
-dyn-t346-4-save
+looks/s0/join-2
+dyn-t500-canvas-honest
+dyn-t343-1-question
+dyn-t343-2-new-funnel
+dyn-t343-3-new-section
+dyn-t452-1-copy
+dyn-t452-1-data
