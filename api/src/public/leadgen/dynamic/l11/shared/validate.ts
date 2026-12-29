@@ -424,6 +424,12 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
         old === item.name && "spans" in from ? Object.values(from.spans).map(span => span.var) : []) : []);
       field(item, p, kind === "app_account" && input.op === "set_password", browserOnly);
       if (!record(item) || typeof item.name !== "string") return;
+      if (forSave && item.name.toLowerCase() === "funnel_source"
+        && !(target?.preset === "amplitude" && item.name === "funnel_source"
+          && record(item.source) && item.source.const === "Join-funnel")
+        && !(sameCell && storedCell?.fields.some(old => old.name === item.name && JSON.stringify(old) === JSON.stringify(item)))) {
+        issue(p + ".name", "reserved_property", "Choose another name. funnel_source is reserved.");
+      }
       fieldNames.add(item.name);
       if (forSave && kind === "facebook" && META_MATCH_KEYS.includes(item.name) && item.group !== "user_data") {
         issue(p + ".group", "meta_user_group", "Choose User data for the Facebook matching field " + item.name + ".");

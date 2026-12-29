@@ -451,7 +451,7 @@ async function stripeCall<T>(api: StripeApi, request: StripeCall, failure: strin
 }
 
 type Buyer = Awaited<ReturnType<typeof resolveBuyer>>;
-const finalizeTtlSeconds = 24 * 60 * 60;
+export const finalizeTtlSeconds = 24 * 60 * 60;
 export const finalizeCookieName = (attemptId: string): string => "lg_dyn_ft_" + attemptId;
 const utf8 = new TextEncoder();
 

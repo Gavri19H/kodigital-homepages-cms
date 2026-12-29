@@ -11,7 +11,7 @@ export const PRUNE_DELETED_ANSWER = `  function pruneDeletedAnswer(record, choic
     var key = String(choice.value), options = dyn(record);
     var props = record.props || {}, multi = record.type === 'MultiChoiceCardGroup';
     function matches(value) { return multi ? value === choice.value : String(value) === key; }
-    if (!record.choices.some(function (row) { return matches(row.value); })) {
+    if (!(record.choices || []).some(function (row) { return matches(row.value); })) {
       (multi ? ['defaultValue', 'default'] : ['defaultValue']).forEach(function (carrier) {
         var stored = props[carrier];
         if (Array.isArray(stored)) {
@@ -23,7 +23,7 @@ export const PRUNE_DELETED_ANSWER = `  function pruneDeletedAnswer(record, choic
         }
       });
     }
-    if (record.choices.some(function (other) { return String(other.value) === key; })) return;
+    if ((record.choices || []).some(function (other) { return String(other.value) === key; })) return;
     var only = options.only_this;
     if (only && only.values.includes(key)) {
       var values = only.values.filter(function (v) { return v !== key; });

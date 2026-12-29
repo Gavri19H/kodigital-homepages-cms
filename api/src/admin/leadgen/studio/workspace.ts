@@ -388,6 +388,8 @@ window.__studio.more = { add: function (entry) {
     if (!document.querySelector('[data-insp-screen="existing-funnels"]')) return;
     var more = add(list, 'button', 'Usage & locks ›');
     more.type = 'button';
+    more.className = 'studio-usage-link';
+    more.setAttribute('role', 'link');
     more.addEventListener('click', function () {
       show(false);
       document.querySelector('[data-insp-screen="existing-funnels"]').click();
@@ -466,27 +468,32 @@ window.__studio.more = { add: function (entry) {
   }
   // The refused box: red edge and a line under it, as in the product offer. They go when the value is put right, when
   // another part is picked and when a Save succeeds.
-  var refusedBox = null;
+  var refusals = {};
   var refusedWords = { headline_text: 'Enter a title.', activity: 'Choose an activity.', vertical: 'Choose a vertical.' };
-  function dropRefusal() {
-    if (!refusedBox) return;
-    refusedBox.line.remove();
-    // The Section's own box carries an older mark of the same refusal: it goes with this one.
-    ['headline', 'activity', 'vertical'].forEach(function (name) { one('#lg-section-' + name).classList.remove('studio-control-invalid'); });
-    ['aria-invalid', 'aria-errormessage', 'data-refused-box'].forEach(function (name) { refusedBox.box.removeAttribute(name); });
-    refusedBox = null;
+  function dropRefusal(key) {
+    var item = refusals[key];
+    if (!item) return;
+    item.line.remove();
+    item.box.classList.remove('studio-control-invalid');
+    ['aria-invalid', 'aria-errormessage', 'data-refused-box'].forEach(function (name) { item.box.removeAttribute(name); });
+    delete refusals[key];
   }
-  function pickedPart() { return (inspectorApi.studio.selected() || {}).question_id || ''; }
   function checkRefusal() {
-    if (!refusedBox) return;
-    var box = refusedBox.box, home = box.closest('[data-insp-entry]');
-    var wrong = !box.value.trim() || box.value === refusedBox.text;
-    if (!wrong || !box.isConnected || (home && home.hidden) || pickedPart() !== refusedBox.part) dropRefusal();
+    var keys = Object.keys(refusals);
+    keys.forEach(function (key) {
+      var item = refusals[key];
+      if (!item.box.isConnected || (item.box.value.trim() && item.box.value !== item.text)) dropRefusal(key);
+    });
+    var error = one('#lg-section-error');
+    if (keys.length && !Object.keys(refusals).length && error && error.textContent === 'Not saved. Check the marked part.') {
+      error.hidden = true;
+      error.textContent = '';
+    }
   }
   function markRefusal(box, key, message) {
-    dropRefusal();
+    dropRefusal(key);
     var line = document.createElement('span');
-    line.id = 'studio-refused-box';
+    line.id = 'studio-refused-box-' + key;
     line.className = 'form-error';
     line.setAttribute('role', 'alert');
     line.textContent = box.value.trim() ? message : refusedWords[key];
@@ -499,19 +506,23 @@ window.__studio.more = { add: function (entry) {
     box.setAttribute('aria-invalid', 'true');
     box.setAttribute('aria-errormessage', line.id);
     box.setAttribute('data-refused-box', '');
-    refusedBox = { box: box, line: line, text: box.value, part: pickedPart() };
+    refusals[key] = { box: box, line: line, text: box.value };
     line.scrollIntoView({ block: 'nearest' });
   }
   ['select', 'change'].forEach(function (name) { inspectorApi.studio.on(name, checkRefusal); });
   if (inspectorApi.on) ['changes', 'populate'].forEach(function (name) { inspectorApi.on(name, checkRefusal); });
   ['input', 'change'].forEach(function (name) { shell.addEventListener(name, checkRefusal); });
-  inspectorApi.studio.on('saved', dropRefusal);
+  inspectorApi.studio.on('saved', function () { Object.keys(refusals).forEach(dropRefusal); });
   // A refused title, activity or vertical: the cursor goes to the box to correct, wherever it was typed.
   inspectorApi.studio.on('save-refused', function (detail) {
-    var key = ['headline_text', 'activity', 'vertical'].filter(function (name) { return name in (detail.fields || {}); })[0];
-    if (!key) return;
+    var keys = Object.keys(refusedWords).filter(function (key) { return key in (detail.fields || {}); });
+    if (!keys.length) return;
     closeWork(true);
-    window.__studio.revealField(one('#lg-section-' + (key === 'headline_text' ? 'headline' : key)), function (box) { markRefusal(box, key, String(detail.fields[key])); });
+    keys.reverse().forEach(function (key) {
+      window.__studio.revealField(one('#lg-section-' + (key === 'headline_text' ? 'headline' : key)), function (box) {
+        markRefusal(box, key, String(detail.fields[key]));
+      });
+    });
   });
   function closeMenus(except) {
     Array.prototype.forEach.call(shell.querySelectorAll('.builder-menu[open]'), function (menu) {

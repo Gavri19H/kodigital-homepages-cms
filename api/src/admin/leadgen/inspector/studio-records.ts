@@ -921,7 +921,7 @@ export function studioRecordsScript(): string {
         }
         // The rules of this page alone, by their id: the menus and other windows add and change rules in the same list.
         function mergeRuleEdits(fresh, before, edited) {
-          var told = false;
+          var told = '';
           before.rules.forEach(function (was) {
             function same(rule) { return rule.id === was.id && rule.popup === was.popup; }
             var mine = edited.rules.find(same), now = fresh.rules.find(same), shown = JSON.parse(JSON.stringify(was));
@@ -930,7 +930,9 @@ export function studioRecordsScript(): string {
               if (JSON.stringify(mine[key]) === JSON.stringify(shown[key])) return;
               if (!now) throw new Error('This pop-up rule changed in another editor. Reload the page to review it.');
               if (JSON.stringify(now[key]) !== JSON.stringify(shown[key]) && JSON.stringify(now[key]) !== JSON.stringify(mine[key])) {
-                told = true;
+                var setting = key.replace(/_/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); });
+                told = setting + ' changed' + (key === 'shape' && ['sheet', 'card'].indexOf(now[key]) >= 0 ? ' to ' + now[key] : '')
+                  + '. Save again to use yours.';
                 copyPath(was, now, [key], 0);
               } else copyPath(now, mine, [key], 0);
             });
@@ -938,7 +940,7 @@ export function studioRecordsScript(): string {
           if (!told) return;
           // Said once: the page now knows the other value, so the next Save counts.
           snapshot = JSON.stringify(before);
-          throw new Error(changedElsewhere);
+          throw new Error(told);
         }
         return flow || renewTag ? renew() : send();
       });

@@ -336,7 +336,10 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason,.stu
 body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >button:is(.btn-primary,.is-main){background:#1B3A5C;color:#fff}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device{border-color:var(--a-line);flex:none;width:150px;margin:0;background:#fff;border-radius:7px}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
-[data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{visibility:hidden}
+[data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{display:none}
+[data-builder-studio] .studio-topbar[data-studio-topbar]>.studio-unsaved{position:sticky;left:4px;right:4px;z-index:2;width:auto;height:auto;margin:0;padding:2px 4px;border-radius:4px;background:white;color:#8A5A00;font:600 11.5px/1.4 var(--a-font);white-space:nowrap}
+[data-builder-studio] button.studio-usage-link{color:var(--a-blue,#2563eb);background:none;border:0;padding:0;cursor:pointer}
+[data-builder-studio] button.studio-usage-link:hover{text-decoration:underline}
 [data-builder-studio] [data-studio-module-region=top]{display:contents}
 [data-builder] .studio-preview-in{
   display:inline-flex;flex-wrap:nowrap;align-items:center;gap:6px;padding:4px 8px;min-height:31px;border:1px solid var(--a-line);
@@ -1239,7 +1242,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   }
 }
 /* T129: Connections. One white table, a line per connection, opened in its place. */
-.lg-qpanel[data-fo-hosting=scr-connections] :is([data-insp-root],[data-l11-plan],[data-l11-test-link]),
+.lg-qpanel[data-fo-hosting=scr-connections] :is([data-insp-root],[data-l11-plan]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows>:is([data-l11-list],[data-l11-picker],[data-l11-site]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows [data-l11-add]{display:none!important}
 .l11-rows{display:block;background:#fff}

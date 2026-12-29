@@ -130,12 +130,11 @@ export async function finishAlertPosts(db: D1Database, ids: number[], leaseUntil
 
 // Neither clean-up stops the other. The next hourly run tries a failed one again.
 export async function pruneDelivery(db: D1Database, now: number, onFailure: (cleanUp: string) => void = () => {}): Promise<void> {
-  const deadCutoff = now - 14 * DAY_MS;
+  const cutoff = now - 7 * DAY_MS;
   try {
     await db.batch([
       db.prepare("DELETE FROM leadgen_dyn_event_seen WHERE created_at < ?").bind(now - 2 * DAY_MS),
-      db.prepare(`DELETE FROM leadgen_dyn_event_retries WHERE status = 'dead' AND created_at < ?
-        AND (next_at <= ? OR ${ALERT_ATTEMPTS} IS NULL)`).bind(deadCutoff, deadCutoff),
+      db.prepare("DELETE FROM leadgen_dyn_event_retries WHERE created_at <= ?").bind(cutoff),
     ]);
   } catch {
     onFailure("delivery records");

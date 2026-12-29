@@ -62,7 +62,7 @@ export async function seedQuote(
 ): Promise<L11Quote> {
   const slug = options.plain ? "dyn-l11-plain" : "dyn-l11";
   const name = `${slug}-${randomUUID()}`;
-  // The visitor runtime needs a secure context for crypto.randomUUID().
+  // Visitor attempt IDs fall back to crypto.getRandomValues when randomUUID is unavailable.
   const host = `${name}.localhost`;
   const request = retryingRequest(rawRequest);
 

@@ -225,11 +225,11 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
   }
   const hiddenRefs = new Set<string>();
   for (const field of hiddenFields) {
-    hiddenRefs.add(`answer:${field}`);
+    if (!answersByRef.has(`answer:${field}`)) hiddenRefs.add(`answer:${field}`);
     for (const ref of answerRefsByField.get(field) ?? []) hiddenRefs.add(ref);
   }
   for (const [field, refs] of answerRefsByField) {
-    if ([...refs].some(ref => hiddenRefs.has(ref))) hiddenRefs.add(`answer:${field}`);
+    if (!answersByRef.has(`answer:${field}`) && [...refs].some(ref => hiddenRefs.has(ref))) hiddenRefs.add(`answer:${field}`);
   }
   for (const [field, value] of ruleValues) {
     const alias = `answer:${field}`;

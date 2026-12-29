@@ -86,6 +86,9 @@ const app = new Hono<{ Bindings: Env; Variables: AccessAuthVariables }>();
 app.use("*", async (c, next) => {
   configureImageTransforms(c.env.IMAGE_TRANSFORMS);
   await next();
+  if (c.req.path.startsWith("/lg/") && new URL(c.req.url).searchParams.has("payment_intent_client_secret")) {
+    c.header("Referrer-Policy", "no-referrer");
+  }
   const cf = (c.req.raw as unknown as {
     cf?: {
       botManagement?: { score?: number; verifiedBot?: boolean };
