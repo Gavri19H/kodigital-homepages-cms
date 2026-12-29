@@ -28,7 +28,12 @@ describe("T320 list", () => {
   const one = (id: string, body: Parameters<typeof row>[1], widths: readonly number[] = WIDTHS) => it.concurrent(`${id} (group ${group(id)})`, () => turn(() => row(id, body, widths)), T);
 
   /* ---------- 3 ---------- */
-  const LABEL: Pair = { ...pairOf("Title size"), name: "Button label size", entry: "part-button", named: ["/size"], exact: "/label-size" };
+  /** The label's size stands behind ‘Button text’; the ‘Text size’ first in sight is the button's own. */
+  const labelSize = async (p: Ed) => {
+    await js(p, `(()=>{const s=[...document.querySelectorAll('${panel} select')].find(e=>[...e.options].some(o=>o.value==="button_text"));s.value="button_text";s.dispatchEvent(new Event("change",{bubbles:true}))})()`);
+    const box = `[...document.querySelectorAll('${panel} [data-look-key="text.size"]')].find(e=>e.checkVisibility()&&/Label size/.test(e.innerText))`;
+    await p.waitForFunction(box, undefined, { timeout: 15_000 }); return js<string>(p, `${box}.querySelector("input[type=number]").value`);
+  };
   const OLD: [string, string, (c: Obj) => void, [label: string, shows: string][]][] = [
     ["Number, unit label size 90 and number size 400", "part-number", c => { c.props.unit = "kg"; dyn(c, "field_appearance", { unit_size: 90, number_size: 400 }); }, [["Unit label size", "90"], ["Number size", "400"]]],
     ["Button, label size 200", "part-button", c => dyn(c, "button_look", { label_px: 200 }), [["Label size", "200"]]],
@@ -37,7 +42,7 @@ describe("T320 list", () => {
   ];
   for (const [name, entry, seed, boxes] of OLD) for (const width of WIDTHS) one(`T320 list 3 ${name}, at ${width}`, async (red, note) => {
     const m = await screen(w, host(entry), "clean"); older(w, m, seed); const p = await at(w, m, width);
-    try { for (const [label, shows] of boxes) { const box = await (label === "Label size" ? read(p, LABEL).then(r => r.place ? r.number : "no box") : label === "Exact card height" ? read(p, pairOf("Choice card height")).then(r => r.place ? r.number : "no box") : px(p, m, label)).catch(e => String(e).slice(0, 160)); note(`${label}: box ‘${box}’`); if (box !== shows) red(`‘${label}’ shows ‘${box}’, stored is ${shows || "5000, which is not drawn: the box should be empty"}`); } }
+    try { for (const [label, shows] of boxes) { const box = await (label === "Label size" ? labelSize(p) : label === "Exact card height" ? read(p, pairOf("Choice card height")).then(r => r.place ? r.number : "no box") : px(p, m, label)).catch(e => String(e).slice(0, 160)); note(`${label}: box ‘${box}’`); if (box !== shows) red(`‘${label}’ shows ‘${box}’, stored is ${shows || "5000, which is not drawn: the box should be empty"}`); } }
     finally { await p.context().close(); }
   }, [width]);
 
