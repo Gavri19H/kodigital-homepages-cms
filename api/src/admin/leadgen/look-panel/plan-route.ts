@@ -271,6 +271,13 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       reply["sources"][key] = source;
     }
   }
+  // T320.2: an older Story's number without its mark isn't drawn (look/project.ts STORY_TEXT_SIZE): the box is empty, the number stays stored.
+  if (scope === "part" && partType === "Story" && role === STORY_TEXT_SIZE.role && isObj(current) && isObj(current["node"])) {
+    const node = current["node"], props = isObj(node["props"]) ? node["props"] : {};
+    if (props["text_size_drawn"] !== true) for (const key of STORY_TEXT_SIZE.keys) for (const shown of [reply["values"], reply["sources"]]) {
+      if (isObj(shown)) delete shown[key];
+    }
+  }
   if (changes !== undefined) {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
     try {
