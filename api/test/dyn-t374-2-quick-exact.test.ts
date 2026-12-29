@@ -3,27 +3,27 @@ import type {Page,Request} from "playwright";
 import {API,type World,type Obj} from "./helpers/dyn-t121-world";
 import {j,reload,until} from "./helpers/dyn-t121-themes";
 import {picture} from "./helpers/cms-design";
-import {box,check,mixed,sizes,themes,widths} from "./helpers/dyn-t364-c";
+import {box,check,mixed,sizes,themes,widths,type Size} from "./helpers/dyn-t364-c";
 
-const [height]=sizes;
-const pair=(d:Obj)=>({step:d.button_defaults?.min_height??null,px:d.button_defaults?.min_height_px??null});
+const [height,corners,card]=sizes;
+type Way="quick"|"hand"|"corners"|"card"|"back"|"alone";
+const pair=(d:Obj,s:Size)=>({step:d[s.scope]?.[s.key]??null,px:d[s.scope]?.[s.key+"_px"]??null});
 type Pair=ReturnType<typeof pair>;
-const medium=(v:Pair)=>v.step==="m"&&v.px===null;
-const kept=(rest:Pair,reopened:Pair,later:Pair[])=>medium(rest)&&medium(reopened)&&later.every(v=>v.step!=="l");
 
 // T374-25's Save trace, without a timer gate. Time the actual DOM events
 // in the same clock, excluding Playwright's wait before the first pick.
-async function observe(p:Page,path:string){
+async function observe(p:Page,path:string,large:string,back:boolean){
   await p.evaluate(`(()=>{
     window.trace374=[];
     document.addEventListener("input",e=>{
-      if(e.target.matches("select")&&e.target.value==="l")window.large374=performance.now();
+      if(${back}?e.target.matches("input")&&e.target.value==="7":
+        e.target.matches("select")&&e.target.value===${j(large)})window.start374=performance.now();
     },true);
     const real=window.fetch;
     let inSaveClick=false;
     document.addEventListener("click",e=>{
       if(e.target.closest("button")?.innerText.trim()!=="Save")return;
-      window.ms374=performance.now()-window.large374;
+      window.ms374=performance.now()-window.start374;
       inSaveClick=true;
       setTimeout(()=>inSaveClick=false,0);
     },true);
@@ -38,16 +38,22 @@ async function observe(p:Page,path:string){
   })()`);
 }
 
-async function press(p:Page,hand:boolean){
-  const b=await box(p,height),save=p.getByRole("button",{name:"Save",exact:true}).filter({visible:true}).first();
-  check(b.exact&&await b.inputs.inputValue()==="63","Exact 63 before Large",await b.describe());
+async function press(p:Page,size:Size,way:Way,px:number){
+  const b=await box(p,size),save=p.getByRole("button",{name:"Save",exact:true}).filter({visible:true}).first();
+  check(b.exact&&await b.inputs.inputValue()===String(size.px),"Exact "+size.px+" before editing",await b.describe());
   await b.list.scrollIntoViewIfNeeded();
-  if(hand){
-    await b.list.selectOption("l");
-    await b.list.selectOption(b.exact.value);
+  if(way!=="quick"){
+    if(way!=="back"){
+      await b.list.selectOption(size.steps[2]);
+      await b.list.selectOption(b.exact.value);
+    }
     await b.inputs.click();
     await b.inputs.selectText();
-    await b.inputs.pressSequentially("72");
+    await b.inputs.pressSequentially(String(px));
+    if(way==="back"){
+      check(await b.inputs.inputValue()==="72","typed Exact 72 before Large",await b.describe());
+      await b.list.selectOption("l");
+    }
     await save.click();
     return;
   }
@@ -69,10 +75,18 @@ async function press(p:Page,hand:boolean){
   },b.exact.value);
 }
 
-async function race(w:World,id:string,hand:boolean){
+async function race(w:World,id:string,way:Way){
   const p=w.page,url="/funnels/"+w.a.public_id+"/theme",path=API+url;
-  const read=()=>pair(w.theme(w.a)),before=read();
-  check(before.step==="s"&&before.px===63,"starting height",before);
+  const size=way==="corners"?corners:way==="card"?card:height;
+  const [,mid,big]=size.steps,back=way==="back",alone=way==="alone";
+  // T374's in-range corner value. The server refuses 72 for either radius.
+  const px=size===height?72:19;
+  const read=()=>pair(w.theme(w.a),size),before=read();
+  check(before.step===pair(mixed,size).step&&before.px===size.px,"starting "+size.label,before);
+  const wanted=back?71:alone?72:null;
+  const matches=(v:Pair)=>v.px===wanted&&(wanted!==null||v.step===mid);
+  const kept=(rest:Pair,reopened:Pair,later:Pair[])=>matches(rest)&&matches(reopened)&&
+    later.every(v=>v.step!==big&&(!back||v.px!==72));
   const pending=new Set<Request>();
   let last=Date.now();
   p.on("request",r=>{pending.add(r);last=Date.now();});
@@ -83,51 +97,70 @@ async function race(w:World,id:string,hand:boolean){
     const done=await until(p,async()=>!pending.size&&Date.now()-last>=2000,Boolean,15000);
     check(done,"two quiet seconds",{id,pending:[...pending].map(r=>r.url()),writes:w.writes});
   };
-  await observe(p,path);
+  await observe(p,path,big,back);
   const start=w.writes.length;
-  const writes=()=>w.writes.slice(start).map(r=>({method:r.method,path:r.path,status:r.status,...pair(r.body?.theme_json??{})}));
+  const writes=()=>w.writes.slice(start).map(r=>({method:r.method,path:r.path,status:r.status,...pair(r.body?.theme_json??{},size)}));
   // The T121 world queues the answer only after the actual handler ran.
-  w.hold.write=target=>target.split("?")[0]===path&&!w.held.length;
+  if(!alone)w.hold.write=target=>target.split("?")[0]===path&&!w.held.length;
   try{
-    await press(p,hand);
-    await until(p,async()=>w.held.length,Boolean);
-    const held=w.held[0],first=read();
+    await press(p,size,way,px);
+    const isThemePut=(r:{path:string;method:string})=>r.path.split("?")[0]===path&&r.method==="PUT";
+    await until(p,async()=>alone?writes().find(isThemePut)?.status:w.held.length,Boolean);
+    const held=w.held[0],first=read(),initial=writes(),index=initial.findIndex(isThemePut),sent=initial[index];
     const timing:{ms:number;trace:{method:string;caller:string;inSaveClick:boolean}[]}=
       await p.evaluate("({ms:window.ms374,trace:trace374})");
-    check(held&&first.px===72&&writes().some(r=>r.path===held.path&&r.status===200&&r.px===72),
-      "theme answer held after storing 72",{id,before,first,...timing,writes:writes()});
-    const theme=w.theme(w.a),group={...theme.button_defaults,min_height:"m"};
-    delete group.min_height_px;
-    await w.kit.send("PUT",url,{theme_json:{...theme,button_defaults:group}});
-    const other=read(),boundary=w.writes.length-start;
-    check(medium(other),"other window stored Medium without a number",{id,other});
-    const answer=p.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()==="PUT");
-    held.go();
-    await (await answer).finished();
+    const saved=(v:Pair)=>back?v.step===big&&v.px===null:v.px===px;
+    check(sent?.status===200&&saved(sent)&&saved(first),"Save stored "+(back?"Large without a number":px),
+      {id,before,first,...timing,writes:writes()});
+    let other:Pair|undefined,boundary=index+1;
+    if(!alone){
+      check(held&&held.path===sent.path,"theme answer held",{id,first,...timing,writes:writes()});
+      const theme=w.theme(w.a),group={...theme[size.scope]};
+      if(back)group.min_height_px=71;
+      else{
+        group[size.key]=mid;
+        delete group[size.key+"_px"];
+      }
+      await w.kit.send("PUT",url,{theme_json:{...theme,[size.scope]:group}});
+      other=read();
+      boundary=w.writes.length-start;
+      check(matches(other),"other window stored "+(back?"71":"Medium without a number"),{id,other});
+      const answer=p.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()==="PUT");
+      held.go();
+      await (await answer).finished();
+    }
     await settle();
     const rest=read();
-    await (await box(p,height)).list.scrollIntoViewIfNeeded();
+    const atRest=await box(p,size);
+    await atRest.list.scrollIntoViewIfNeeded();
+    const shown=await atRest.describe();
     await picture(p,id.replaceAll(" ","-"));
     await reload(w);
-    const b=await box(p,height);
+    const b=await box(p,size);
     await settle();
     const reopened=read(),visible=await b.describe(),all=writes(),later=all.slice(boundary);
-    const seen={id,...timing,before,first,other,rest,reopened,visible,
-      writes:[...all.slice(0,boundary),{method:"PUT",window:"other",...other},...later]};
+    const seen={id,...timing,before,first,other,rest,shown,reopened,visible,
+      writes:other?[...all.slice(0,boundary),{method:"PUT",window:"other",...other},...later]:all};
     console.log(id,j(seen));
-    const large={step:"l",px:null};
-    check(kept(other,other,[])&&!kept(large,large,[large])&&!kept(other,other,[large])&&
-      !kept(large,other,[])&&!kept(other,large,[]),"missed planted Large over Medium",seen);
+    const large={step:big,px:null},good=other??first;
+    check(kept(good,good,[])&&!kept(large,large,[large])&&!kept(good,good,[large])&&
+      !kept(large,good,[])&&!kept(good,large,[]),"missed planted Large",seen);
+    if(back)check(!kept(good,good,[{step:null,px:72}]),"missed planted 72 over 71",seen);
+    if(alone)check(!kept(good,good,[{step:big,px:72}]),"missed planted Large alongside 72",seen);
     const writer=timing.trace.find(c=>c.method==="GET"&&c.caller.split(" ").includes("write"));
     check(timing.ms>=0&&timing.ms<350&&writer?.inSaveClick,"page Save before automatic save",seen);
-    check(kept(rest,reopened,later),"Medium must survive release and reload without a later Large write",seen);
-    check(await b.list.inputValue()==="m"&&!visible.number.length,"Medium shown without a number on reload",seen);
+    const exact=(d:typeof visible)=>d.picked.length===1&&d.picked[0]===d.options.find(o=>o.value==="exact")?.label&&
+      d.number.length===1&&d.number[0]===String(wanted);
+    if(wanted!==null)check(!exact({...visible,number:["63"]}),"missed planted old number",seen);
+    check(kept(rest,reopened,later),(wanted??"Medium")+" must survive through reload without a later Large"+(back?" or 72":"")+" write",seen);
+    if(wanted===null)check(await b.list.inputValue()===mid&&!visible.number.length,"Medium shown without a number on reload",seen);
+    else check(exact(visible)&&(!alone||exact(shown)),"Exact "+wanted+" shown"+(alone?" before and":"")+" after reload",seen);
   }finally{w.held[0]?.go();}
 }
 
 for(const width of widths)describe(width+"px",()=>{
-  for(const way of ["hand","quick"]){
+  for(const way of ["hand","quick","corners","card","back","alone"] as const){
     const id="T374-31 "+width+" "+way;
-    it(id,()=>themes(width,w=>race(w,id,way==="hand"),mixed,false,true),60000);
+    it(id,()=>themes(width,w=>race(w,id,way),mixed,false,true),60000);
   }
 });
