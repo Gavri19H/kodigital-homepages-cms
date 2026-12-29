@@ -30,6 +30,7 @@
 import { adminLayout, escapeHtml, mobileMenuButton } from "./layout";
 import { builderStyles, editorFontFaces } from "../leadgen/builder-design";
 import { formStyles } from "../leadgen/builder-form";
+import { SAVE_FETCH } from "../leadgen/save-fetch";
 import { mediaUrl } from "../../public/view-models/media-url";
 import { brandGlyphSvg, resolveBrandGlyphKey } from "../../public/templates/icons";
 import { PLACEHOLDER_SAVE_ERROR } from "../../ai/site-audience";
@@ -420,12 +421,12 @@ function renderSiteLogoCard(values: SettingsValueMap): string {
     ? `<img src="${escapeHtml(previewUrl)}" alt="Current logo" />`
     : "";
   const isAiLogo = AI_SETUP_LOGO_PATH.test(previewUrl);
-  const aiNote = `<small id="logo-ai-note" class="form-help"${isAiLogo ? "" : " hidden"}>Visitors see the badge until you upload a logo.</small>`;
+  const aiNote = `<small id="logo-ai-note" class="form-help"${isAiLogo ? "" : " hidden"}>AI made this logo. Visitors see the badge until you upload one.</small>`;
   // T15: file upload (logoFileInput -> POST /admin/media -> site_logo_url).
   const fileUpload = `<div class="form-group" data-setting-key="site_logo_url">
     <label class="form-label" for="logoFileInput">Upload logo</label>
     <input id="logoFileInput" type="file" accept="image/*" class="form-input" />
-    <label class="btn btn-secondary" for="logoFileInput">Choose image</label>
+    <label class="btn btn-secondary" for="logoFileInput">Choose logo</label>
     <input type="hidden" id="setting-site_logo_url" name="site_logo_url" data-field="setting_value" data-key="site_logo_url" value="${escapeHtml(logoUrl)}" />
     <p id="logo-upload-status" class="form-status" role="status" aria-live="polite"></p>
     <div id="logo-upload-preview" class="site-logo-preview" aria-hidden="false">${previewImg}</div>
@@ -477,7 +478,7 @@ function renderSiteLogoCard(values: SettingsValueMap): string {
 // same teal badge + glyph the public header uses).
 // Code-owned copy (no operator input), so it is emitted as-is.
 const FAVICON_HELP =
-  "Use a square image, at least 180 × 180 pixels.";
+  "Tabs and home screens use a square ≥180×180 px or the badge.";
 const FAVICON_SQUARE_NOTE = "This image will fit inside a square.";
 
 function renderTabIconCard(values: SettingsValueMap): string {
@@ -498,7 +499,7 @@ function renderTabIconCard(values: SettingsValueMap): string {
       <div id="favicon-preview" class="favicon-preview">${img}${badge}</div>
       <div class="favicon-controls">
         <input id="faviconFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="form-input" />
-        <label class="btn btn-secondary" for="faviconFileInput">Choose image</label>
+        <label class="btn btn-secondary" for="faviconFileInput">Choose tab icon</label>
         <button type="button" id="favicon-remove" class="btn btn-secondary btn-sm"${faviconUrl !== null ? "" : " hidden"}>Remove</button>
       </div>
     </div>
@@ -1060,9 +1061,9 @@ function renderEditor(values: SettingsValueMap, selectedSiteId: string | null | 
   return `<form id="settings-editor-form" class="settings-form" data-action="submit-settings" data-method="PATCH">
     <input type="hidden" id="settings-site-id" name="site_id" data-field="site_id" value="${escapeHtml(selectedSiteId ?? "")}" />
     ${renderTabs(values)}
-    <p id="settings-form-error" class="alert alert-error" hidden role="alert"></p>
-    <p id="settings-editor-status" class="form-status" role="status" aria-live="polite" data-field="status_message"></p>
     <div class="form-actions">
+      <p id="settings-form-error" class="alert alert-error" hidden role="alert"></p>
+      <p id="settings-editor-status" class="form-status" role="status" aria-live="polite" data-field="status_message"></p>
       <button type="submit" class="btn btn-primary" data-action="save-settings">Save settings</button>
     </div>
   </form>`;
@@ -1084,14 +1085,15 @@ const SETTINGS_STYLES = `
   & .settings-tablist{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;background:white;border-bottom:1px solid var(--a-line);padding:8px 12px}
   & .settings-tab{flex:none;white-space:nowrap}
   & .settings-tab:not(.active){color:var(--a-muted)}
-  & .settings-tabpanel,& .settings-form>.form-actions,& .settings-form>p{width:min(100%,784px);margin-inline:auto;padding:10px 12px}
+  & .settings-tabpanel,& .settings-form>.form-actions{width:min(100%,784px);margin-inline:auto;padding:10px 12px}
   & .settings-tabpanel,& .card,& .newsletter-provider-fields,& .ai-logo-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
   & .settings-tabpanel{padding-bottom:0}
   & :is(.card-header,.form-group,.form-status){margin:0}
   & .card-title{font-size:12.5px}
   & .form-label,& .form-label-row{margin:0 0 3px}
   & .form-label-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
-  & .form-label-row .form-label{margin:0}
+  & .form-label-row .form-label{margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere}
+  & .form-label-row button{flex:none;white-space:nowrap}
   & :is(.form-input,.form-textarea,.form-select){display:block}
   & .form-textarea{min-height:40px}
   & .form-check{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;border-bottom:1px solid #EEF1F6;cursor:pointer;font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
@@ -1099,12 +1101,14 @@ const SETTINGS_STYLES = `
   & :is(.field-detail,.form-help,.form-hint,.char-counter){font:400 10.5px/1.45 var(--a-font);color:var(--a-faint)}
   & :is(small,.char-counter,.form-status){display:block;margin-top:3px}
   & .form-status{font-size:11.5px;color:var(--a-muted)}
-  & .form-status:empty,& .settings-form>p:empty,& .newsletter-provider-fields:empty{display:none}
+  & .form-status:empty,& .newsletter-provider-fields:empty{display:none}
   & .char-counter{text-align:right}
   & .char-counter.is-over{color:#8A5A00;font-weight:600}
   & .is-invalid{border-color:#C0392B}
   & .ai-filled{border-color:var(--a-navy);box-shadow:0 0 0 2px var(--a-tint)}
-  & .settings-form>.form-actions{text-align:right}
+  & .settings-form>.form-actions{display:flex;align-items:center;gap:6px;padding-left:25px;--refusal-gap:0px}
+  & .form-actions .form-status{margin:0}
+  & .form-actions button{margin-left:auto;flex:none}
   & .ai-logo-panel{border-top:1px solid var(--a-line);padding-top:9px}
   & :is(.ai-logo-preview,.site-logo-preview):empty{display:none}
   & :is(.ai-logo-preview,.site-logo-preview) img{display:block;max-height:60px;max-width:min(240px,100%);object-fit:contain;margin-top:6px}
@@ -1125,7 +1129,8 @@ const SETTINGS_STYLES = `
 // Exported so the inline client behavior (logo upload alignment + the directed
 // AI-logo LogoRequest POST, T24) can be exercised in a vm with a DOM stub.
 export const SETTINGS_SCRIPT = `
-(function(){
+(function(window){
+  ${SAVE_FETCH}
   var form = document.getElementById('settings-editor-form');
   var filter = document.getElementById('filter-site');
   var hidden = document.getElementById('settings-site-id');
@@ -1257,6 +1262,7 @@ export const SETTINGS_SCRIPT = `
       var text = res.ok && res.body && typeof res.body.text === 'string' ? res.body.text : '';
       if (!text) { aiFailed(); return; }
       el.value = text;
+      changed();
       setFieldError(key, '');
       updateCounter(key);
       toggleClass(el, 'ai-filled', true);
@@ -1325,20 +1331,7 @@ export const SETTINGS_SCRIPT = `
       window.location.href = '/admin/settings?site_id=' + encodeURIComponent(filter.value);
     }
   });
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    setError('');
-    if (!hidden.value) {
-      setStatus('Site is required');
-      setError('Site is required');
-      filter.focus();
-      return;
-    }
-    // X06: refuse an unfilled "{{…}}" token before anything is sent.
-    if (hasPlaceholderErrors()) {
-      setError(PLACEHOLDER_MSG);
-      return;
-    }
+  function readForm() {
     var fd = new FormData(form);
     var updates = {};
     // T22 ad-config (select/text) + T23 script keys ride the same value path as
@@ -1402,41 +1395,88 @@ export const SETTINGS_SCRIPT = `
       if (bv && bv !== bf.def) { brandObj[bf.key] = bv; }
     }
     updates['brand_tokens_json'] = JSON.stringify(brandObj);
-    var body = { site_id: hidden.value, updates: updates };
-    fetch('/api/admin/settings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-      redirect: 'manual'
-    }).then(function (r) {
-      // rescue-4 round-5 (issue 1/4): read as text FIRST. A non-JSON response
-      // (an unhandled 500 served as text/plain, or a Cloudflare Access login
-      // redirect served as HTML) used to throw inside r.json() and got
-      // mislabelled as the generic "Network error", hiding the real cause.
-      return r.text().then(function (t) {
-        var j = null;
-        try { j = t ? JSON.parse(t) : null; } catch (pe) { j = null; }
-        return { ok: r.ok, status: r.status, type: r.type, redirected: r.redirected, body: j, text: t };
+    return updates;
+  }
+
+  var saved = typeof FormData === 'function' ? readForm() : {};
+  var pending = null;
+  var saving = false;
+  function changed() { setStatus(''); }
+  form.addEventListener('input', changed);
+  form.addEventListener('change', changed);
+
+  // This endpoint has no conditional write. Read the site before retrying,
+  // including edits taken back since the unanswered press.
+  function retryChanges(siteId, draft) {
+    return saveFetch('/api/admin/settings?site_id=' + encodeURIComponent(siteId), {
+      method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error'
+    }).then(function (reply) {
+      if (!reply.ok) throw new Error();
+      return reply.json();
+    }).then(function (body) {
+      if (!body || body.site_id !== siteId || !Array.isArray(body.settings)) throw new Error();
+      var actual = Object.create(null);
+      body.settings.forEach(function (row) {
+        if (!row || typeof row.key !== 'string' || typeof row.value !== 'string') throw new Error();
+        actual[row.key] = row.value;
       });
-    }).then(function (res) {
-      if (res.ok) {
-        var ver = res.body && res.body.settings_version;
-        setStatus(ver ? ('Saved (settings version ' + ver + ')') : 'Saved');
-        return;
-      }
-      if (res.body && res.body.error) {
-        setError(res.body.error);
-        // X06: the server's "{{…}}" refusal names the field — mark it too.
-        if (res.body.key && res.body.error === PLACEHOLDER_MSG) { setFieldError(res.body.key, PLACEHOLDER_MSG); }
-      } else if (res.type === 'opaqueredirect' || res.redirected || (res.text && res.text.charAt(0) === '<')) {
-        setError('Your admin session expired. Reload the page, sign in again, then re-save.');
-      } else {
-        setError('Save failed (HTTP ' + res.status + ').');
-      }
-    }).catch(function (err) {
-      setError('Could not reach the server (network error). ' + ((err && err.message) ? err.message : ''));
+      var changes = {};
+      Object.keys(draft).forEach(function (key) {
+        if (draft[key] === saved[key] && pending[key] === saved[key]) return;
+        saved[key] = actual[key] || '';
+        if (draft[key] !== saved[key]) changes[key] = draft[key];
+      });
+      pending = null;
+      return changes;
     });
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (saving) return;
+    setStatus('');
+    var siteId = hidden.value;
+    if (!siteId) {
+      setError('Site is required');
+      filter.focus();
+      return;
+    }
+    if (hasPlaceholderErrors()) {
+      if (!pending) setError(PLACEHOLDER_MSG);
+      return;
+    }
+    var draft = readForm();
+    saving = true;
+    function send(updates) {
+      if (hidden.value !== siteId) return;
+      setError('');
+      if (!Object.keys(updates).length) return;
+      pending = draft;
+      return saveFetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site_id: siteId, updates: updates }),
+        credentials: 'same-origin',
+        redirect: 'manual'
+      }).then(function (reply) {
+        if (reply.status >= 400 && reply.status < 500) {
+          pending = null;
+          if (hidden.value === siteId) setError('Not saved. Try again.');
+          return;
+        }
+        if (!reply.ok) throw new Error();
+        return reply.json().then(function (body) {
+          if (!body || typeof body.settings_version !== 'number') throw new Error();
+          pending = null;
+          saved = draft;
+          if (hidden.value === siteId && JSON.stringify(readForm()) === JSON.stringify(draft)) setStatus('Saved.');
+        });
+      });
+    }
+    var request = pending ? retryChanges(siteId, draft).then(send) : send(draft);
+    request.catch(function () {
+      if (hidden.value === siteId) setError('Save not confirmed. Try again.');
+    }).then(function () { saving = false; });
   });
 
   // ---- T15: Site Logo file upload (logoFileInput -> POST /admin/media) ----
@@ -1453,7 +1493,7 @@ export const SETTINGS_SCRIPT = `
     logoFile.addEventListener('change', function () {
       var file = logoFile.files && logoFile.files[0];
       if (!file) { return; }
-      setError('');
+      if (!pending) setError('');
       setLogoUploadStatus('Uploading\\u2026');
       var fd = new FormData();
       fd.append('file', file);
@@ -1463,6 +1503,7 @@ export const SETTINGS_SCRIPT = `
         })
         .then(function (res) {
           if (res.ok && res.body) {
+            changed();
             var url = res.body.storage_key ? '/media/' + res.body.storage_key : (res.body.image_url || res.body.url || '');
             if (logoUrlHidden) { logoUrlHidden.value = String(url); }
             // T24 render-fix: the public site reads logo_media_id, so write the
@@ -1526,7 +1567,7 @@ export const SETTINGS_SCRIPT = `
         setFavStatus('Please choose a PNG, JPG, WEBP or SVG picture.');
         return;
       }
-      setError('');
+      if (!pending) setError('');
       setFavStatus('Uploading\\u2026');
       var ffd = new FormData();
       ffd.append('file', file);
@@ -1536,6 +1577,7 @@ export const SETTINGS_SCRIPT = `
         })
         .then(function (res) {
           if (res.ok && res.body && res.body.storage_key) {
+            changed();
             var key = String(res.body.storage_key);
             if (favHidden) { favHidden.value = key; }
             if (favImg) {
@@ -1556,6 +1598,7 @@ export const SETTINGS_SCRIPT = `
   }
   if (favRemove) {
     favRemove.addEventListener('click', function () {
+      changed();
       if (favHidden) { favHidden.value = ''; }
       if (favFile) { favFile.value = ''; }
       if (favImg) { favImg.onload = null; }
@@ -1580,7 +1623,7 @@ export const SETTINGS_SCRIPT = `
   }
   if (logoBtn) {
     logoBtn.addEventListener('click', function () {
-      setError('');
+      if (!pending) setError('');
       if (!hidden.value) {
         setLogoStatus('Site is required');
         setError('Site is required');
@@ -1609,6 +1652,7 @@ export const SETTINGS_SCRIPT = `
       }).then(function (res) {
         logoBtn.disabled = false;
         if (res.ok && res.body && res.body.ok) {
+          changed();
           if (logoInput) { logoInput.value = String(res.body.media_id); }
           if (logoPreview) {
             while (logoPreview.firstChild) { logoPreview.removeChild(logoPreview.firstChild); }
@@ -1627,7 +1671,7 @@ export const SETTINGS_SCRIPT = `
       });
     });
   }
-}());
+}(typeof window === 'undefined' ? {} : window));
 `;
 
 export function settingsPage(

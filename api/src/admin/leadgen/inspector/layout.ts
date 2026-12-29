@@ -778,7 +778,8 @@ ${choiceBarScript}    function shape(group) {
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
         var first = Array.from(group.children).find(function (row) {
-          return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row);
+          return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row) &&
+            !(getComputedStyle(row).display === 'contents' && Array.from(row.children).every(gone));
         });
         // Hidden fields can precede the first switch in a disclosure.
         if (group.firstSetting !== first) {
@@ -792,6 +793,10 @@ ${choiceBarScript}    function shape(group) {
         if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
         if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
         group.repeatLabel = repeat ? caption : null;
+      });
+      // A row that moved to another fold lost its mark when its old fold gave it up.
+      entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
+        if (group.firstSetting && !group.firstSetting.hasAttribute('data-first-setting')) group.firstSetting.setAttribute('data-first-setting', '');
       });
       entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
         if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
@@ -987,9 +992,11 @@ ${choiceBarScript}    function shape(group) {
         });
         restorePlacement(entry);
         // Conditional rows can separate two neighbouring folds in the DOM.
+        // A wrapper without a box of its own (display: contents) counts by what stands in it.
+        var painted = function (el) { return el.getBoundingClientRect().height || getComputedStyle(el).display === 'contents' && Array.from(el.children).some(painted); };
         entry.querySelectorAll('details.lg-insp-group').forEach(function (fold) {
           var prev = fold.previousElementSibling;
-          while (prev && !prev.getBoundingClientRect().height) prev = prev.previousElementSibling;
+          while (prev && !painted(prev)) prev = prev.previousElementSibling;
           var closed = id === 'part-checkout' && endsClosed(prev);
           fold.toggleAttribute('data-after-closed', closed);
           fold.toggleAttribute('data-after-setting', !!prev && !closed && !prev.matches('details:not([open]),summary'));

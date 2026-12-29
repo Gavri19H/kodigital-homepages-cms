@@ -1063,8 +1063,12 @@ export async function savedPart(page:Page,id:string,screen:string,probe=false,pi
     const geometry=()=>[list.clientHeight,list.scrollTop,row.getBoundingClientRect().top,pane.scrollTop,el.getBoundingClientRect().top,el.offsetHeight,
       ...Object.values(part.getBoundingClientRect().toJSON())].join();
     const before=geometry();
-    await new Promise(resolve=>win.requestAnimationFrame(resolve));
-    return row.isConnected && part.isConnected && part===selected() && before===geometry();
+    // One frame alone also passes just before the page scrolls on a slow machine: at rest means 300 ms without a move.
+    for (const end=win.performance.now()+300; win.performance.now()<end;) {
+      await new Promise(resolve=>win.requestAnimationFrame(resolve));
+      if (!row.isConnected || !part.isConnected || part!==selected() || before!==geometry()) return false;
+    }
+    return true;
   },id,{timeout:15_000});
   // Measure and restore in one task. Otherwise the reopen handler can
   // scroll to the planted part, or replace it before the second reading.

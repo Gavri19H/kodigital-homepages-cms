@@ -147,6 +147,7 @@ export async function still(w: World, width: number): Promise<string[]> {
     if (N(content(w, one).json) !== stood) out.push(`${width}: opening the editor altered the content`);
     await press(p, OTHER, "Solid"); await save(p); const now = flat(content(w, one).part), changed = [...new Set([...Object.keys(now), ...Object.keys(start)])].filter(k => now[k] !== start[k]);
     if (N(changed) !== N([OTHER.path])) out.push(`${width}: saving Box strength changed in the store ${N(changed.map(k => [k, start[k], now[k]]))}`);
+    for (let i = 0; i < 40 && await b.isEnabled(); i++) await p.waitForTimeout(100); // off a moment after the answer, later on a slow machine
     if (await b.isEnabled()) out.push(`${width}: Save can still be pressed after it saved`);
     for (const [v, key] of [[CHOICE, false], ["Part width", true]] as const) { await press(p, ROW, v, key);
       const got = await here(p, ROW, "[c.contains(document.activeElement),document.activeElement.dataset.inspOption??document.activeElement.tagName,state(c)]");

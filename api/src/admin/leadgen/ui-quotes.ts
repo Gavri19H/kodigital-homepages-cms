@@ -551,42 +551,85 @@ const QUOTE_LIST_ACTIONS = `
       // The open menu moves to body. Its opener and the refusal stay in the card.
       var row = document.querySelector('.leadgen-quotes-list tr[data-entity-id="' + id + '"]');
       if (window.lgCloseKebabs) window.lgCloseKebabs();
-      if (!row || row.getAttribute('aria-busy') === 'true') return;
+      if (!row) return;
       var opener = row.querySelector('[data-kebab-toggle]');
-      var line = row.querySelector('[data-quote-action-error]');
       if (opener) opener.focus();
-      if (row.hasAttribute('data-copy-uncertain') && dupId) { window.location.reload(); return; }
-      var url = '/api/admin/leadgen/quotes/' + encodeURIComponent(id);
+      if (row.getAttribute('aria-busy') === 'true') return;
+      var line = row.querySelector('[data-quote-action-error]');
+      var list = '/api/admin/leadgen/quotes';
+      var url = list + '/' + encodeURIComponent(id);
       var action = dupId ? 'Copy' : archiveId ? 'Archive' : 'Reactivate';
       var refused = dupId ? 'Not duplicated.' : archiveId ? 'Not archived.' : 'Not reactivated.';
+      var copyName = row.getAttribute('data-entity-name') + (copyScreensId ? ' (copy, own screens)' : ' (copy)');
       var uncertain = function () {
         row.removeAttribute('aria-busy');
-        row.setAttribute(dupId ? 'data-copy-uncertain' : 'data-status-uncertain', '');
-        line.textContent = action + ' not confirmed. ' + (dupId ? 'Reload and check the list.' : 'Try again.');
+        if (dupId) row.setAttribute('data-copy-uncertain', row.getAttribute('data-copy-uncertain') || copyName);
+        else row.setAttribute('data-status-uncertain', '');
+        line.textContent = 'Save not confirmed. Try again.';
+      };
+      var hasStatus = function (quote) {
+        return quote && quote.public_id === id && ['draft', 'active', 'archived'].indexOf(quote.status) >= 0;
+      };
+      var read = function (path) {
+        return saveFetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } }).then(function (reply) {
+          return reply.ok && !reply.redirected ? reply.json() : null;
+        });
+      };
+      // A copy starts as a draft, so search without the current filters.
+      var findCopy = function (name, page) {
+        var before = Number(document.querySelector('.leadgen-quotes-list').getAttribute('data-last-quote'));
+        read(list + '?page_size=100&page=' + page + '&search=' + encodeURIComponent(name)).then(function (result) {
+          if (!before || !result || !Array.isArray(result.items)) { uncertain(); return; }
+          for (var i = 0; i < result.items.length; i++) {
+            var item = result.items[i];
+            if (!item || typeof item.public_id !== 'string' || !item.public_id.trim() || typeof item.id !== 'number' || item.id <= 0 ||
+                typeof item.quote_name !== 'string' || !item.quote_name.trim()) { uncertain(); return; }
+            if (item.id > before && item.quote_name === name) { window.location.reload(); return; }
+          }
+          if (!result.paging || result.paging.page !== page || typeof result.paging.has_next !== 'boolean') { uncertain(); return; }
+          if (result.paging.has_next) {
+            if (!result.items.length) { uncertain(); return; }
+            findCopy(name, page + 1);
+            return;
+          }
+          row.removeAttribute('data-copy-uncertain');
+          send();
+        }).catch(uncertain);
       };
       var send = function () {
-        line.textContent = '';
         row.setAttribute('aria-busy', 'true');
+        var pendingCopy = dupId && row.getAttribute('data-copy-uncertain');
+        if (pendingCopy) { findCopy(pendingCopy, 1); return; }
         if (!dupId && row.hasAttribute('data-status-uncertain')) {
-          saveFetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
-            return reply.ok ? reply.json() : null;
-          }).then(function (quote) {
-            if (!quote || ['draft', 'active', 'archived'].indexOf(quote.status) < 0) { uncertain(); return; }
+          read(url).then(function (quote) {
+            if (!hasStatus(quote)) { uncertain(); return; }
             row.removeAttribute('data-status-uncertain');
             if ((quote.status === 'archived') === !!archiveId) { window.location.reload(); return; }
             send();
           }).catch(uncertain);
           return;
         }
+        line.textContent = '';
         saveFetch(url + (dupId ? '/duplicate' : ''), {
           method: dupId ? 'POST' : 'PATCH', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify(dupId ? (copyScreensId ? { copy_sections: true } : {}) : { status: archiveId ? 'archived' : 'active' })
         }).then(function (reply) {
-          if (reply.ok && !reply.redirected) { window.location.reload(); return; }
-          if (reply.status < 400 || reply.status >= 500) { uncertain(); return; }
-          row.removeAttribute('aria-busy');
-          line.textContent = refused + ' Try again.';
+          if (reply.redirected || reply.status >= 500) { uncertain(); return; }
+          return reply.json().catch(function () { return null; }).then(function (quote) {
+            if (reply.status >= 400) {
+              row.removeAttribute('aria-busy');
+              var live = archiveId && reply.status === 409 && quote && Array.isArray(quote.live_sites) && quote.live_sites.length;
+              line.textContent = live ? 'Not archived. Turn its sites off first.' : refused + ' Try again.';
+              return;
+            }
+            var done = dupId
+              ? quote && typeof quote.public_id === 'string' && quote.public_id.trim() && quote.public_id !== id
+                && quote.duplicated_from && quote.duplicated_from.public_id === id
+              : hasStatus(quote) && (quote.status === 'archived') === !!archiveId;
+            if (!reply.ok || !done) { uncertain(); return; }
+            window.location.reload();
+          });
         }).catch(uncertain);
       };
       if (dupId) send();
@@ -795,6 +838,13 @@ export async function leadgenQuotesListPage(c: UiContext): Promise<Response> {
 
   const items = listed.ok ? listed.body.items : [];
   const paging: Paging = listed.ok ? listed.body.paging : EMPTY_PAGING;
+  // Ignore older copies with the same name, including those outside this page.
+  let lastQuote = 0;
+  if (builder && items.length) {
+    lastQuote = search || activity || status || paging.total > items.length
+      ? (await c.env.DB.prepare("SELECT MAX(id) AS id FROM leadgen_quotes").first<{ id: number }>())?.id ?? 0
+      : Math.max(...items.map(item => item.id));
+  }
   const empty = builder && (search || activity || status)
     ? "<p>No matching funnels</p>"
     : `<p>No funnels yet${builder ? "" : "."}</p><p class="form-help">Create a funnel to get started.</p>`;
@@ -817,7 +867,7 @@ ${loadErrorHtml}
 ${renderQuotesToolbar({ search, activity, status }, activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery, listed.ok ? paging.total : null, builder)}
 <div class="${builder ? "builder-results" : "card"}">
   <div class="table-wrapper">
-    <table ${builder ? "data-builder-rows " : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
+    <table ${builder ? `data-builder-rows data-last-quote="${lastQuote}" ` : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
       <thead><tr>${headerCells}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
