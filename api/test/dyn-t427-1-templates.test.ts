@@ -251,7 +251,7 @@ for(const [i,width] of [390,1280].entries()) describe("piece "+(19+i),()=>{
         await open(w,"Back button");
         await put(w,await box(w.page,/^Label$/,/text/),"Earlier");
       }else if(swatch){
-        const background=w.page.locator('[data-t127=place] [data-insp-control$="/background/colour"]');
+        const background=w.page.locator('[data-t127=place] [data-insp-control="tpl/background.role"]');
         const more=background.locator('summary[aria-label="Off theme · Colour"]');
         await clickVisible(more,"Off theme · Colour");
         const saved=background.locator("[data-insp-saved-colours]");
