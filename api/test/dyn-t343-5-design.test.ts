@@ -38,7 +38,17 @@ async function places(p: Tab): Promise<Places> {
 }
 // ‹ has a word of its own on each page (‘‹ Funnels’, ‘‹ Offers’), so its width and right edge aren't compared.
 const KEYS: Record<keyof Places, (keyof Look)[]> = { bar: ["x", "right", "y", "high"], "‹": ["x", "y", "high", "font", "color", "back", "round"], card: ["x", "right", "y", "back", "edge", "round"], "first box": ["x", "right", "y", "high", "font", "back", "edge", "round"] };
-const placeFaults = (is: Places, as: Places) => (Object.keys(KEYS) as (keyof Places)[]).flatMap(k => unlike(`${k} against New product offer`, is[k], as[k], KEYS[k]));
+function placeFaults(is: Places, offer: Places, width: number) {
+  // T282 gave product offers a taller bar, an extra 8px gap and a multi-column card.
+  // Keep T343's original geometry for New funnel and compare all shared styling.
+  const expected: Places = {
+    bar: { ...offer.bar, high: 39 },
+    "‹": { ...offer["‹"], y: offer["‹"].y - 3 },
+    card: { ...offer.card, y: offer.card.y - 14, right: width === 1280 ? 814 : offer.card.right },
+    "first box": { ...offer["first box"], y: offer["first box"].y - 14, right: width === 1280 ? 801 : offer["first box"].right },
+  };
+  return (Object.keys(KEYS) as (keyof Places)[]).flatMap(k => unlike(`${k} on New funnel`, is[k], expected[k], KEYS[k]));
+}
 const controls = (p: Tab) => p.evaluate(`[...document.querySelectorAll("main button, main input, main select, main a, main h1, main label")].filter(e => e.checkVisibility()).map(e => e.tagName.toLowerCase() + ":" + (e.innerText || e.ariaLabel || e.placeholder || e.name || e.id || "").replace(/\\s+/g, " ").trim().slice(0, 40)).join(" | ").slice(0, 1200)`) as Promise<string>;
 /** Two of the verticals that are there, by chip or, on the older page, in its list. */
 async function pickTwo(p: Tab) {
@@ -64,7 +74,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const { wrong, step } = steps();
     let good: string[] = [], as: Places | undefined; await step("finished New product offer", async () => { const f = await finished(width); good = f.all; as = f.at; });
     await step("new-funnel", async () => { const p = await newFunnel(width); note(`${width} New funnel: ${await controls(p)}`); const bad = await look(p, "new-funnel", root.page, OLD, true, good);
-      const at = await places(p); note(`${width} places New funnel ${JSON.stringify(at)}`); if (as) bad.push(...placeFaults(at, as));
+      const at = await places(p); note(`${width} places New funnel ${JSON.stringify(at)}`); if (as) bad.push(...placeFaults(at, as, width));
       const rowFault = async () => { const row = await p.evaluate(`(() => { const f = (css, t) => [...document.querySelectorAll(css)].filter(e => e.checkVisibility() && t.test((e.innerText || e.value || "").trim())).map(e => e.getBoundingClientRect())[0]; const a = f("h1, h2, strong, b, span, div", /^New funnel$/), b = f("button, input[type=submit]", /^Create funnel$/); return a && b ? [Math.round(a.top + a.height / 2), Math.round(b.top + b.height / 2), Math.round(b.top)] : []; })()`) as number[];
         return row.length !== 3 || Math.abs(row[0]! - row[1]!) > 2 || row[2]! > 120 ? `name and ‘Create funnel’ aren't one row on top (middles ${row.join(", ")})` : ""; };
       const row = await rowFault(); if (row) bad.push(row); const push = (css: string) => button(p, "Create funnel").evaluate((e: any, c: string) => { e.style.cssText += c; }, css);

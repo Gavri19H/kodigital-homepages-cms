@@ -1322,6 +1322,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (place[2] === 'card-colour') return ['props.dyn.card_colour'];
     // The exact gap of a Group rules over the named one: one setting, so one Reset takes both.
     if (id === 'part-group/style/space-between-parts') return ['props.gap', 'props.gap_px'];
+    // Older grids may still carry the former tablet setting. Only an explicit Reset removes it.
+    if (id === 'part-grid/style/columns-on-tablets') return [binding.path, 'props.columnsTablet'];
     if (binding.kind === 'scalar') {
       return [binding.path].concat((binding.valueMap || []).map(function (option) { return option.path; }))
         .filter(function (path, at, all) { return path && all.indexOf(path) === at; });

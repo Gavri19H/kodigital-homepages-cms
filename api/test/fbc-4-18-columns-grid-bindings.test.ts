@@ -61,7 +61,7 @@ function open(node: LeadgenComponentNode) {
   valid(node);
   const entry = entryForNode(node)!;
   const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: [entry] }));
-  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
+  const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event });
   const original = JSON.stringify(node);
   client.select(node);
   expect(JSON.stringify(node)).toBe(original);
@@ -169,7 +169,7 @@ it.each(layouts)("%s %s displays the stored choice, changes one prop and removes
     // A tablet count of 3 is explicit. Reset restores inheritance from desktop.
     if (prop === "dyn.tablet_columns") {
       const { client, field } = open(saved.record);
-      field("style/columns-on-tablets").querySelector("[data-look-reset]")!.click();
+      pressTabletReset(field("style/columns-on-tablets"));
       expect(client.changes().map(change => change.path)).toEqual(["props.dyn.tablet_columns"]);
       expect(client.collect(saved.record)).toEqual({ changed: true, record: original });
       valid(original);
@@ -179,6 +179,27 @@ it.each(layouts)("%s %s displays the stored choice, changes one prop and removes
     expect(cleared).toEqual({ changed: true, paths: ["props." + prop], record: original });
     valid(cleared.record);
   });
+
+function pressTabletReset(row: import("./helpers/mini-dom").MiniNode) {
+  // MiniNode.click only delivers listeners. Reset uses the DOM onclick property.
+  const panel = row.closest("[data-insp-entry]")!;
+  Object.assign(panel, { dispatchEvent: (event: Event) => panel.fire(event.type) });
+  for (const button of row.querySelectorAll("button")) Object.assign(button, { getClientRects: () => [{}] });
+  const reset = row.querySelector("[data-look-reset]")! as unknown as HTMLButtonElement;
+  reset.onclick!(new Event("click") as PointerEvent);
+}
+
+it.each([false, true])("Reset clears legacy tablet columns with a current override: %s", current => {
+  const original = part("GridContainer", { columnsDesktop: 5 });
+  const saved = part("GridContainer", {
+    columnsDesktop: 5, columnsTablet: 2, dyn: { limit: savedLimit, ...(current && { tablet_columns: 4 }) },
+  });
+  const { client, field } = open(saved);
+  const row = field("style/columns-on-tablets");
+  pressTabletReset(row);
+  expect(client.collect(saved)).toEqual({ changed: true, record: original });
+  expect(row.querySelector("[data-look-reset]")).toBeNull();
+});
 
 it("seeds the registered Columns alignment and gap only when adding a new part", () => {
   const node = part("Columns");

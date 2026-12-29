@@ -12,7 +12,8 @@ describe.skipIf(!hasSqlite)("Archive in the open section", () => {
   let editor: Editor;
   beforeAll(async () => {
     editor = await startEditor();
-    editor.page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());
+    editor.page.on("dialog", d => d.type() === "beforeunload" ||
+      (d.type() === "confirm" && d.message() === "Reactivate this Section?") ? d.accept() : d.dismiss());
   }, 180_000);
   afterAll(() => editor?.stop());
 

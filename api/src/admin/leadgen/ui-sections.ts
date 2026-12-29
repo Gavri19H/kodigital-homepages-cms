@@ -737,7 +737,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
 
   return leadgenStandalonePageShell({
     content: content + library,
-    styles: LG_SECTIONS_STYLES,
+    styles: LG_SECTIONS_STYLES + (inspectorEnabled ? `[data-studio-save-problems]{top:${STUDIO_GEOMETRY.topBarHeight + 14}px}` : ""),
     scripts,
   });
 }

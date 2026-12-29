@@ -2,6 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { openCatalogue } from "./helpers/catalogue-store";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { miniDocument } from "./helpers/mini-dom";
+import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
+import { lookTabs } from "../src/admin/leadgen/look-panel/shell";
 
 // S0, REQUESTS line 1963, follow-up 2: the Studio's look panel cuts the value of "Border width" ("2 p" for the theme's 2 px).
 // The value with its unit must be fully visible at 390 and 1280. Driven in a real browser; what counts is the ink on the
@@ -13,23 +16,31 @@ const BORDER: Field = ["box", "box.border.width", 2];
 const LONGEST: Field[] = [["box", "box.border.width", 20], ["box", "box.shadow.spread", -100], ["box", "box.pad.top", 400],
   ["size", "size.min_height", 2000]];
 // One answer has no movement of its own (look/motion-played.ts): these boxes are offered on the whole list.
-const LONGEST_MOTION: Field[] = [["motion", "motion.in.distance", -400], ["motion", "motion.in.delay_ms", 30000]];
+const DELAY = "motion.in.delay_ms";
+const LONGEST_MOTION: Field[] = [["motion", "motion.in.distance", -400], ["motion", DELAY, 30000]];
+const longestByRole = [["answer_card", LONGEST], ["answer_list", LONGEST_MOTION]] as const;
 let db: CatalogueDb, ui: Awaited<ReturnType<typeof adminBrowser>>;
 
-beforeAll(async () => {
-  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
-  db = await openCatalogue();
-  await markNewerEngine(db.db, db.quote.funnels[0].public_id);
-  await db.request("PUT", "/variants/" + db.variant.public_id, { pages: [{ slots: [{ kind: "fixed", section_id: db.section.id }] }] });
+// Exercise the real Studio shell without a browser. The viewport tests below also check the final placement and ink.
+it.each([BORDER, ...LONGEST, ...LONGEST_MOTION])("Studio shell separates %s field %s (%i) from its unit", (group, key, value) => {
+  const doc = miniDocument('<div data-builder-studio><div data-insp-entry="part-choice"><div id="panel"></div></div></div>');
+  const host = doc.querySelector("#panel")!;
+  const role = group === "motion" ? "answer_list" : "answer_card";
+  lookTabs(host, { role, model: lookPanelRole(role), values: {}, grey: { [key]: value }, onChange() {} });
+  const input = host.querySelector(`[data-look-key="${key}"] input[type="number"]`)!;
+  expect(input.getAttribute("placeholder")).toBe(key === DELAY ? "30" : String(value));
+  const siblings = input.parentNode!.children;
+  const unit = siblings[siblings.indexOf(input) + 1]!;
+  expect(unit.tagName).toBe("SPAN");
+  expect(unit.textContent).toBe(key === DELAY ? "s" : "px");
+  expect(unit.hasAttribute("hidden")).toBe(false);
 });
-afterAll(() => vi.unstubAllGlobals());
-beforeEach(async () => { ui = await adminBrowser(db); });
-afterEach(() => ui.close());
 
 const panel = () => ui.page.locator('[data-studio-module="different-here"]');
 // The part panel moves the live controls into Style and Animation, then hides the source fieldset.
 const entry = () => ui.page.locator('[data-insp-entry]:visible').filter({ has: panel() }).first();
-const row = (key: string) => entry().locator(`[data-look-key="${key}"]`);
+const row = (key: string) => key === DELAY ? ui.page.locator("[data-part-start]:visible [data-timing-wait]")
+  : entry().locator(`[data-look-key="${key}"]`);
 const box = (key: string) => row(key).locator('input[type="number"]');
 
 /** Opens the answer part's look at one width, on a funnel whose theme gives answer cards these values. */
@@ -45,6 +56,11 @@ async function openPanel(width: number, theme: Field[], role = "answer_card") {
 }
 async function show([group, key]: Field) {
   if (group === "motion") await entry().locator('[data-insp-tab-btn="Animation"]').click();
+  // The selected part's Timing editor owns the delay and displays milliseconds as seconds.
+  if (key === DELAY) {
+    await entry().locator("[data-part-timing]:visible").click();
+    await ui.page.locator("[data-part-start]:visible [data-timing-desktop]:enabled").waitFor();
+  }
   await row(key).evaluate(el => {
     for (let node = el.parentElement; node; node = node.parentElement) {
       if (node.tagName === "DETAILS") node.setAttribute("open", "");
@@ -52,6 +68,25 @@ async function show([group, key]: Field) {
   });
   await box(key).waitFor({ state: "visible", timeout: 10000 });
   await box(key).scrollIntoViewIfNeeded();
+}
+
+// Check before cut() widens the box over its neighbour. A visible span can still have its text clipped.
+async function expectWholeUnit(key: string, width: number) {
+  const unit = row(key).locator('input[type="number"] + span');
+  expect(await unit.innerText(), key).toBe(key === DELAY ? "s" : "px");
+  const field = (await box(key).boundingBox())!, label = (await unit.boundingBox())!;
+  expect(label.x, key).toBeGreaterThanOrEqual(field.x + field.width - 1);
+  expect(label.x + label.width, key).toBeLessThanOrEqual(width);
+  expect(label.y + label.height / 2, key).toBeGreaterThanOrEqual(field.y);
+  expect(label.y + label.height / 2, key).toBeLessThanOrEqual(field.y + field.height);
+  // Hit-test the full text range, including both ends, against the viewport and any clipping ancestors.
+  expect(await unit.evaluate(el => {
+    const doc = el.ownerDocument, range = doc.createRange();
+    range.selectNodeContents(el);
+    const r = range.getBoundingClientRect();
+    return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 &&
+      [r.left + 0.5, r.right - 0.5].every(x => [r.top + 0.5, r.bottom - 0.5].every(y => doc.elementFromPoint(x, y) === el));
+  }), `${key} shows the whole unit`).toBe(true);
 }
 
 /** How many pixels wide the text in the box is drawn, its border and the hidden arrows aside. */
@@ -83,20 +118,38 @@ async function cut(key: string): Promise<string> {
 }
 
 describe.each([390, 1280])("at %i", width => {
+  beforeAll(async () => {
+    vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+    db = await openCatalogue();
+    await markNewerEngine(db.db, db.quote.funnels[0].public_id);
+    await db.request("PUT", "/variants/" + db.variant.public_id, { pages: [{ slots: [{ kind: "fixed", section_id: db.section.id }] }] });
+  });
+  afterAll(() => vi.unstubAllGlobals());
+  beforeEach(async () => { ui = await adminBrowser(db); });
+  afterEach(() => ui.close());
+
   it("shows the theme's border width with its unit in full", async () => {
     await openPanel(width, [BORDER]);
     await show(BORDER);
-    expect(await box(BORDER[1]).getAttribute("placeholder")).toContain("2 px");
+    expect(await box(BORDER[1]).inputValue()).toBe("");
+    expect(await box(BORDER[1]).getAttribute("placeholder")).toBe("2");
+    await expectWholeUnit(BORDER[1], width);
     expect(await cut(BORDER[1])).toBe("");
   });
 
   it("shows the longest theme value of every kind of number box in full", async () => {
     const wrong: string[] = [];
-    for (const [role, fields] of [["answer_card", LONGEST], ["answer_list", LONGEST_MOTION]] as const) {
+    for (const [role, fields] of longestByRole) {
       await openPanel(width, fields, role);
       for (const field of fields) {
         await show(field);
-        expect(await box(field[1]).getAttribute("placeholder")).toContain(String(field[2]));
+        const [, key, value] = field;
+        if (key === DELAY) expect(await box(key).inputValue()).toBe("30");
+        else {
+          expect(await box(key).inputValue()).toBe("");
+          expect(await box(key).getAttribute("placeholder")).toBe(String(value));
+        }
+        await expectWholeUnit(key, width);
         wrong.push(await cut(field[1]));
       }
     }
@@ -109,9 +162,7 @@ describe.each([390, 1280])("at %i", width => {
     await box(BORDER[1]).fill("20");
     await box(BORDER[1]).press("Tab");
     expect(await box(BORDER[1]).inputValue()).toBe("20");
-    const unit = (await row(BORDER[1]).getByText("px", { exact: true }).boundingBox())!, field = (await box(BORDER[1]).boundingBox())!;
-    expect(unit.x, "the unit is not under the box").toBeGreaterThanOrEqual(field.x + field.width - 1);
-    expect(unit.x + unit.width, "the unit is inside the window").toBeLessThanOrEqual(width);
+    await expectWholeUnit(BORDER[1], width);
     expect(await cut(BORDER[1])).toBe("");
   });
 });

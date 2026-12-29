@@ -5740,7 +5740,13 @@ ${inspectorHost ? `  // The one question before a site goes off, for Save and fo
           site.refused = res.status === 412 || (site.refused && !res.ok);
           if (res.status === 412) { site.elsewhere = true; }
           siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : (res.ok || named) ? '' : 'Not saved. Try again.');
-          if (res.status === 412) { site.sentOn = null; return; }` : ""}
+          if (res.status === 412) { site.sentOn = null; return; }
+          // Keep the conflict and the result of this press separately readable.
+          if (site.refused && !named) {
+            var refusal = document.createElement('span');
+            refusal.textContent = ' Not saved. Try again.';
+            site.row.querySelector('[data-site-line]').appendChild(refusal);
+          }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;
             site.sentOn = null;

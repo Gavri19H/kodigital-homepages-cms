@@ -87,11 +87,22 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
         P.push({ e, d, way: way(e), name: where + (e === d.scrollingElement ? "page" : e.tagName.toLowerCase() + (e.id ? "#" + e.id : "." + String(e.className).split(" ")[0])) }); } }; look(document, "");
       window.T119AT = () => P.map(p => { let e = p.e; if (!e.isConnected) { e = p.d.documentElement; for (const i of p.way) e = e?.children[i]; } return [p.name, e ? Math.round(e.scrollTop) : -1]; }); return P.map(p => p.name); })()`);
     // Let the nested preview establish its scroll range before setting the baseline.
-    await Promise.all(w.page.frames().map(frame => frame.evaluate(async () => {
-      const win = globalThis as any;
-      await win.document.fonts.ready;
-      await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
-    })));
+    // The preview replaces its first document. Wait for the current set of frames
+    // to finish painting together before measuring any of their scroll positions.
+    await expect.poll(async () => {
+      const frames = w.page.frames();
+      try {
+        await Promise.all(frames.map(frame => frame.evaluate(async () => {
+          const win = globalThis as any;
+          await win.document.fonts.ready;
+          await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
+        })));
+      } catch (error) {
+        if (/Execution context was destroyed|Frame was detached/i.test(String(error))) return false;
+        throw error;
+      }
+      return frames.length === w.page.frames().length && frames.every(frame => !frame.isDetached());
+    }, { timeout: 10000 }).toBe(true);
     const places = await collect();
     console.log(`scroll places at ${width}: ${j(places)}`); expect(places.length, "set-up: places that scroll: " + j(places)).toBeGreaterThan(width < 800 ? 0 : 1); await w.page.waitForTimeout(300);
     const at = () => js<[string, number][]>(w.page, "window.T119AT()"); // A scroll requested during preview layout can still be mid-flight (16 of 37).

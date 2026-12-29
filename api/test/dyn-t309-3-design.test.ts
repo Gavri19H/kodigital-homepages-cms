@@ -225,7 +225,8 @@ for(const width of [390,1280]) describe(width+"px",()=>{
       const lost=await pressAndHear(p,r.saveButton,r.mine,line(p,"Save not confirmed. Try again."));
       check(!lost,"stored without an answer",lost);
       await state("lost","#lg-section-save");
-      await r.save();
+      // T337 confirms a stored PATCH by reading it back. A second PATCH would overwrite a later edit.
+      await r.save(true, true);
       await state("saved","#lg-section-save");
       await r.press("Yes");
       check(!await line(p,"Saved.").count() && !await dot(p,true),"saved line goes at edit",await r.control.innerText());
