@@ -7050,7 +7050,7 @@ ${inspector ? `  // Per bind, what the latest "Use this part's" replaced in the 
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      hidden: typeof switchedOff !== 'undefined' ? switchedOff : {},\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : [],\n      w: typeof bindTook !== 'undefined' ? bindTook : undefined" : ""}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      hidden: typeof switchedOff !== 'undefined' ? switchedOff : {},\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : [],\n      w: typeof bindTook !== 'undefined' ? bindTook : undefined,\n      o: typeof inspectorApi !== 'undefined' && inspectorApi.screenSettings ? inspectorApi.screenSettings() : undefined" : ""}
     });
   }
 ${inspector ? `  // Undo and Redo of "Use this part's" move the section's box too, unless a person typed in it since.
@@ -7141,13 +7141,13 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   function historyReset() {
     undoStack.length = 0;
     redoStack.length = 0;
-    lastSnapshot = historyState();
+${inspector ? "    if (typeof inspectorApi !== 'undefined' && inspectorApi.forgetScreenSettings) { inspectorApi.forgetScreenSettings(); }\n" : ""}    lastSnapshot = historyState();
     lastPushFocus = null;
     updateHistoryButtons();
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof switchedOff !== 'undefined') switchedOff = snap.hidden || {};\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
+${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n    if (typeof inspectorApi !== 'undefined' && inspectorApi.restoreScreenSettings) { inspectorApi.restoreScreenSettings(snap.o); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof switchedOff !== 'undefined') switchedOff = snap.hidden || {};\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
