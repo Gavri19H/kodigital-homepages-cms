@@ -66,6 +66,7 @@ export const part: EntrySpecPart = {
     // dynamic/story/model.ts:51–54 and client/pack.ts:242. Only fades_up_after delays the caption.
     [entry + "/animation/text-comes-in"]: storyKey("K7a-65", [
       { option: "With the slide", stored: "slide" }, { option: "Fades up after it", stored: "fades_up_after" },
+      { option: "Fades up during", stored: "fades_up_during" },
     ], "With the slide"),
     // dynamic/story/model.ts:55–58. The Story photo uses K7a-66. Picture's timeline owns K7b-03.
     [entry + "/animation/photo"]: storyKey("K7a-66", [

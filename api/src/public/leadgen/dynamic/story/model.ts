@@ -11,9 +11,9 @@ export interface StorySlide {
 export interface StoryProps {
   slides: StorySlide[];
   look?: "big_text" | "full_screen_photo" | "card";
-  story_bars?: boolean;
+  story_bars?: boolean | "below";
   logo_photo_slides?: "shown" | "hidden";
-  text_comes?: "slide" | "fades_up_after";
+  text_comes?: "slide" | "fades_up_after" | "fades_up_during";
   photo_motion?: "still" | "slow_zoom";
   visitor_can?: ("tap_skip" | "swipe")[];
 }
@@ -42,7 +42,7 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
       if (look === "big_text" || look === "full_screen_photo" || look === "card") result.look = look;
       else issue("props.look", "Choose Big text, Full-screen photo, or Card for the Story look.");
     } else if (key === "story_bars") {
-      if (typeof props.story_bars === "boolean") result.story_bars = props.story_bars;
+      if (typeof props.story_bars === "boolean" || props.story_bars === "below") result.story_bars = props.story_bars;
       else issue("props.story_bars", "Choose whether to show story bars at the top.");
     } else if (key === "logo_photo_slides") {
       const logo = props.logo_photo_slides;
@@ -50,8 +50,8 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
       else issue("props.logo_photo_slides", "Choose Shown or Hidden for the logo on photo slides.");
     } else if (key === "text_comes") {
       const timing = props.text_comes;
-      if (timing === "slide" || timing === "fades_up_after") result.text_comes = timing;
-      else issue("props.text_comes", "Choose With the slide or Fades up after it for the Story text.");
+      if (timing === "slide" || timing === "fades_up_after" || timing === "fades_up_during") result.text_comes = timing;
+      else issue("props.text_comes", "Choose when the Story text appears.");
     } else if (key === "photo_motion") {
       const motion = props.photo_motion;
       if (motion === "still" || motion === "slow_zoom") result.photo_motion = motion;

@@ -34,6 +34,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/style/backdrop"]: loading("props.backdrop", choices("None", { None: "none", "World map": "world_map" })),
     ...visualSettings(entry, { "style/bar-end-colour": { colour: "theme-role", absentOption: "Same as bar colour" } }),
     [messages]: { kind: "widget", owner: "part", widget: "list", covers: [messages], owns: ["props.fill.messages"],
       config: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } },

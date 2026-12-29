@@ -8,7 +8,9 @@ import { isTakenPageName } from "./page-names";
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
-type ValidationContext = { secretAnswerKeys?: readonly string[]; popupIds?: readonly string[];
+type ValidationContext = {
+  passwordScreens?: readonly { public_id: string; passwordPart?: string }[];
+  secretAnswerKeys?: readonly string[]; popupIds?: readonly string[];
   /** The area this save replaces. What already never works there stays savable; only adding or changing it is refused. */
   stored?: ConnectorsArea };
 const KINDS = ["web", "facebook", "google_ads", "applovin", "app_account", "pixel"] as const;
@@ -401,6 +403,16 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     }
     noVault(input.event, path + ".event");
     if (input.op !== undefined && !choice(input.op, OPS)) issue(path + ".op", "invalid_action", "Choose a supported action.");
+    if (forSave && kind === "app_account" && input.op === "set_password" && ctx?.secretAnswerKeys?.length) {
+      const rules = input.rules as { parts?: unknown; screens?: unknown } | undefined;
+      const allows = (ids: unknown, id: string) => !Array.isArray(ids) || !ids.length || ids.includes(id);
+      const reachable = moment === "button_tapped" && ctx.passwordScreens?.some(screen =>
+        screen.passwordPart && allows(rules?.parts, screen.passwordPart) && allows(rules?.screens, screen.public_id));
+      const kept = ctx.stored?.plan.find(row => row.moment === moment)?.cells.find(cell => cell.key === input.key);
+      if (!reachable && (!kept || JSON.stringify(kept) !== JSON.stringify(input))) {
+        issue(path + ".op", "password_tap", "Choose the Create account button for hidden typing.");
+      }
+    }
     const register = kind === "app_account" && input.op === "register";
     if (input.messages !== undefined) {
       if (register) registerMessages(input.messages, path + ".messages");

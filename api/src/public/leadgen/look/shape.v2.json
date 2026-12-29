@@ -554,6 +554,7 @@
     },
     "place.variant": {
       "enum_per_role": {
+        "slide_control": ["dots", "dashes", "tabs", "arrows", "swipe"],
         "frame_background": ["flat", "brand", "brand_gradient"],
         "back_button": ["hidden", "text", "icon_text", "arrow_only", "button", "round_icon"],
         "answer_card": [

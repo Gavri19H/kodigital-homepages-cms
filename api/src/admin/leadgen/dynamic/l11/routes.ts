@@ -3,6 +3,7 @@ import { sha256Hex } from "../../../../public/leadgen/auction/parse";
 import { flattenComponents, leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
 import { collectAnswerKeyClaims } from "../../../../public/leadgen/components/presets";
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
+import { registrationParts, passwordSubmit, type AccountPart } from "../../../../public/leadgen/dynamic/r6-p14/form";
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
@@ -64,9 +65,13 @@ export async function readConnectorSections(db: D1Database, quoteId: number) {
     ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id),
              MIN(COALESCE(page.position, p.position)), MIN(p.position), s.id
   `).bind(quoteId, quoteId).all<{ public_id: string; name: string; content_json: string | null; display_mode: string | null }>();
-  return results.map(({ public_id, name, content_json, display_mode }) => ({
-    public_id, name, display_mode, nodes: flattenComponents(parseSectionComponents(content_json ?? "")),
-  }));
+  return results.map(({ public_id, name, content_json, display_mode }) => {
+    const parts = parseSectionComponents(content_json ?? "");
+    const account = parts as unknown as AccountPart[];
+    const submit = registrationParts(account)?.submit ?? passwordSubmit(account);
+    return { public_id, name, display_mode, nodes: flattenComponents(parts),
+      ...(submit && { passwordPart: submit.question_id }) };
+  });
 }
 
 async function quoteForRequest(c: AdminContext, param = "quote_id") {
@@ -207,11 +212,11 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   // A caller may have a server-side copy of the area. Check its input shape
   // too, but always derive the list being stored from this quote's own parts.
   if (input && "secret_answers" in input) {
-    const issues = validate(input, { secretAnswerKeys: hiddenAnswers, popupIds, stored: snapshot?.area });
+    const issues = validate(input, { secretAnswerKeys: hiddenAnswers, passwordScreens: sections, popupIds, stored: snapshot?.area });
     if (issues.length) return c.json({ issues }, 400);
   }
   const body: unknown = input && { ...input, secret_answers: secretAnswerKeys };
-  const issues = validate(body, { secretAnswerKeys: hiddenAnswers, popupIds, stored: snapshot?.area });
+  const issues = validate(body, { secretAnswerKeys: hiddenAnswers, passwordScreens: sections, popupIds, stored: snapshot?.area });
   if (issues.length) return c.json({ issues }, 400);
   const area = editableArea(body as ConnectorsArea);
   const json = JSON.stringify(body);
@@ -447,7 +452,7 @@ async function copyFrom(c: AdminContext): Promise<Response> {
   const popupIds = await popupIdsForSections(db, targetQuote.id, target.sections);
   const check = (plan: PlanRow[]) => validateConnectorsForSave({
     ...targetArea, plan: targetArea.plan.concat(plan), secret_answers: secretAnswerKeys,
-  }, { secretAnswerKeys: hiddenAnswersForSave(target.sections), popupIds, stored: targetArea });
+  }, { secretAnswerKeys: hiddenAnswersForSave(target.sections), passwordScreens: target.sections, popupIds, stored: targetArea });
   let plan = previewRows(rows);
   if (check(plan).length) {
     const issues = check([]);

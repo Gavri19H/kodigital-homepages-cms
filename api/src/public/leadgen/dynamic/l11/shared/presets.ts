@@ -491,7 +491,7 @@ amplitudeWalk.quote_started!.unshift(identify([
   ...Object.entries(landingRefs).map(([key, ref]) => ready(key, ref, "set", ["trim"])),
 ], anonymous, perPage));
 amplitudeWalk.quote_completed!.push(identify([...quizTraits.map(field => ({ ...field, group: "set" as const })),
-  answer("physical_barriers", "physical_barriers", "custom"), fact("quiz_completed_at", "ts_iso", "set")], anonymous, perPage));
+  answer("physical_barriers", "physical_barriers", "custom"), fixed("quiz_completed", true, "set"), fact("quiz_completed_at", "ts_iso", "set")], anonymous, perPage));
 amplitudeWalk.email_given!.push(
   identify([moment("email", "email", "set", normalized), fact("first_identified_at", "ts_iso", "set_once")], emailUser),
   identify([answer("first_name", "first_name", "set", ["trim", { default: "" }]), fixed("funnel_version", "v3", "set"),

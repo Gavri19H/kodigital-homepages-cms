@@ -12,11 +12,11 @@ export function renderStory(
   { slides, look, story_bars, logo_photo_slides }: StoryProps, deck?: StoryDeck, settings: StorySettings = {}, preview = false,
 ): string {
   const times = slides.map((slide, index) => deck?.times?.[index] ?? slide.time ?? 3);
-  const size = settings.text_size === "extra_large" ? "clamp(2.25rem,7vw,4.5rem)" : "clamp(1.75rem,5vw,3rem)";
+  const size = typeof settings.text_size === "number" ? settings.text_size + "px" : settings.text_size === "extra_large" ? "clamp(2.25rem,7vw,4.5rem)" : "clamp(1.75rem,5vw,3rem)";
   const loop = settings.last_slide === "loop";
   const previewDeck = settings.transition_s === undefined || deck?.transition_s !== undefined ? deck :
     { ...deck, mode: "slides" as const, transition_s: settings.transition_s };
-  const canvas = preview ? storyPreview(times, previewDeck, loop, story_bars === true, look === "full_screen_photo" || look === "card") : undefined;
+  const canvas = preview ? storyPreview(times, previewDeck, loop, !!story_bars, look === "full_screen_photo" || look === "card") : undefined;
   // The server puts the progress inside slide one so the deck only counts slides as direct children.
   const bars = story_bars ? '<div data-lg-story-bars aria-hidden="true">' +
     times.map(time => `<span data-lg-story-bar="empty" style="--lg-story-time:${time}s"><span></span></span>`).join("") + "</div>" : "";

@@ -54,6 +54,9 @@ export function readLoadingStepsProps(props: unknown = {}, issues: DynIssue[] = 
         }
         if (result.steps && seconds.length === result.steps.length) result.step_seconds = seconds;
       }
+    } else if (key === "backdrop") {
+      if (value === "world_map" || value === "none") result.backdrop = value;
+      else issue("props.backdrop", "Choose a backdrop.");
     } else if (key === "look") {
       const look = looks.find(choice => choice === value);
       if (look) result.look = look;

@@ -853,6 +853,11 @@ ${inline ? String.raw`    if (opened && save.cellUnsaved()) {
     var amplitude = connector.preset === 'amplitude';
     if (account) {
       remove(find('[data-l11-event]'));
+      if (hiddenAnswers.size && (moment !== 'button_tapped' ||
+          !sections.some(function (section) { return section.passwordPart; }))) {
+        var password = action.querySelector('option[value="set_password"]');
+        if (password) password.disabled = true;
+      }
       if (original && !actions[base.op]) {
         option(action, '', 'Choose an action');
         action.value = '';

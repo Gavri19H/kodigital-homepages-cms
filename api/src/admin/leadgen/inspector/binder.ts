@@ -9,7 +9,7 @@
  * Widgets receive the bound index as ctx.row during populate and collect.
  * Direct binder callers supply row on the scalar or widget binding.
  */
-import { CATALOGUE } from "./catalogue.generated";
+import { CATALOGUE } from "./motion-catalogue";
 import type { BinderState, Binding, CatalogueControl, ControlId, DesignBinding, EffectiveDesign, WidgetId } from "./types";
 
 export interface PendingChange {

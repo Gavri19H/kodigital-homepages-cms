@@ -7,7 +7,7 @@ import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../public
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
 import { followsTemplate } from "../../../public/leadgen/look/write-through";
 import { escapeHtml } from "../../templates/layout";
-import { CATALOGUE } from "./catalogue.generated";
+import { CATALOGUE } from "./motion-catalogue";
 import { SPEC_FILES } from "./spec";
 import { questionAnswersLinks } from "./spec/parts-questions";
 import type { Binding, CatalogueControl, CatalogueEntry, CatalogueOption, ControlId, ScalarBinding } from "./types";

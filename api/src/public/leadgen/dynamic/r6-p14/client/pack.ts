@@ -1,28 +1,13 @@
 import { onRegistrationSuccess } from "./success";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { LgSectionConfig } from "../../../runtime/state";
-import { registrationParts, type AccountPart } from "../form";
+import { passwordSubmit, registrationParts, type AccountPart } from "../form";
 import { ACCOUNT_CSS, drawAccount } from "./presentation";
 import type { AccountSettings } from "../settings";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 let engine: LgDynEngineApi & { pageValid(): boolean };
 const visits = new Map<number, () => void>();
-// A lone password can submit an account without the confirmation-based form layout.
-function passwordSubmit(parts: AccountPart[]) {
-  const passwords: AccountPart[] = [], buttons: AccountPart[] = [];
-  function visit(part: AccountPart) {
-    const dyn = part.props?.dyn ?? part.dyn;
-    if (part.type === "FreeTextQuestion" && dyn?.secret === true && dyn.hidden_typing) passwords.push(part);
-    if (part.type === "ContinueButton" && (!dyn?.button_action || dyn.button_action.do === "continue")) buttons.push(part);
-    part.children?.forEach(visit);
-  }
-  parts.forEach(visit);
-  if (passwords.length !== 1 || buttons.length !== 1) return;
-  const password = passwords[0]!;
-  if (!(password.props?.dyn ?? password.dyn)?.hidden_typing.must_match) return buttons[0];
-}
-
 window.__LG_DYN__.register("r6-p14", {
   boot(api) { engine = api as typeof engine; },
   screenEnter(index, section, el) {

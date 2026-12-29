@@ -2,6 +2,36 @@ import { escapeHtml } from "../../../../editor/sanitize";
 import { funnelColourCss } from "../../designs/colour";
 import type { LoadingStepsProps, StepsLook } from "./types";
 
+// Horizontal runs on a 48-column grid. The layer spans the loader and its adjacent review.
+function worldMap(): string {
+  const land = [
+    "8-13 16-19 30-34", "4-14 16-18 25-27 29-42", "1-13 16-17 24-44",
+    "4-11 13-14 23-24 26-42", "6-13 22-40 42", "7-12 23-24 26-39",
+    "7-11 21-27 29-38 41", "8-10 20-28 30-37", "9-10 12 20-29 32-33 36-37",
+    "10-14 21-28 32 36-39", "11-16 24-29 38 40", "11-17 24-28 37-41",
+    "12-16 24-27 29 40-43", "12-15 25-27 29 38-44", "12-14 25-26 38-44",
+    "12-13 42-44 47", "12 43 46", "12-13 45",
+  ];
+  let dots = "";
+  land.forEach((line, y) => {
+    for (const run of line.split(" ")) {
+      const [left, right] = run.split("-").map(Number);
+      for (let x = left!; x <= (right ?? left!); x++)
+        dots += `<circle cx="${x * 5}" cy="${y * 5 + 6}" r="1.5"/>`;
+    }
+  });
+  const points = [[47,32],[69,63],[122,20],[135,53],[178,37],[210,77]];
+  return `<style>
+    @keyframes lg-map-pulse{from{opacity:.35;transform:scale(.65)}to{opacity:1;transform:scale(1.2)}}
+    [data-lg-section]:has([data-lg-world-map]){position:relative;isolation:isolate}
+    [data-lg-world-map]{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;fill:#ccd9ea}
+    [data-lg-world-map] g{fill:#2563eb}
+    @media(prefers-reduced-motion:no-preference){[data-lg-world-map] g circle{transform-origin:center;transform-box:fill-box;animation:lg-map-pulse 1.25s ease-in-out infinite alternate}}
+    [data-lg-world-map]~ol [data-lg-step-status]{background:white;padding:.5em .8em;border-radius:999px;box-shadow:0 2px 10px #18396620}
+  </style><svg data-lg-world-map aria-hidden="true" viewBox="0 0 240 100">${dots}<g>${points.map(([x,y],i) =>
+    `<circle cx="${x}" cy="${y}" r="3" style="animation-delay:-${i * .3}s"/>`).join("")}</g></svg>`;
+}
+
 const success = "var(--lg-step-success)";
 const track = "var(--lg-dyn-role-border,var(--lg-border))";
 const fill = "var(--lg-step-fill,0%)";
@@ -59,7 +89,7 @@ export function renderLoadingSteps(props: Partial<LoadingStepsProps>, colour?: s
   const message = props.fill?.messages?.[0];
   const style = (props.align ? ";text-align:" + props.align : "") + (props.label_size === "small" ? ";font-size:.8125rem" : "");
   const percent = props.bars?.percent && ` data-lg-step-percent="${props.bars.tick === false ? "full" : ""}"`;
-  return (percent ? boldPercent : "") + `<ol data-lg-loading-steps="${look}"${percent ?? ""} role="list" aria-label="${escapeHtml(props.title || "Loading steps")}" style="list-style:none;padding:0;margin:0;` +
+  return (props.backdrop === "world_map" ? worldMap() : "") + (percent ? boldPercent : "") + `<ol data-lg-loading-steps="${look}"${percent ?? ""} role="list" aria-label="${escapeHtml(props.title || "Loading steps")}" style="list-style:none;padding:0;margin:0;` +
     `display:grid;gap:${hideWaiting ? "0" : gap};color:var(--lg-dyn-role-text_primary,var(--lg-text));--lg-step-success:${colour ?? "var(--lg-dyn-role-success,var(--lg-success))"}${style}` +
     `">${rows.join("")}</ol>` + (message === undefined ? "" : `<p data-lg-step-message>${escapeHtml(message)}</p>`);
 }

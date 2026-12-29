@@ -9,7 +9,7 @@ import { bind as stdM07 } from "./spec/std/M07";
 import { bind as stdM08 } from "./spec/std/M08";
 import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
-import { CATALOGUE } from "./catalogue.generated";
+import { CATALOGUE } from "./motion-catalogue";
 import { ABSENT_IS_DEFAULT, SHOWN_WITH_NOTHING_STORED } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";

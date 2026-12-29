@@ -70,7 +70,8 @@ export async function renderConnectorsPanel(
   // R7-033: the report name, with the name the event carries beside it (client/parts.ts partName).
   // By screen, then part: two screens can use the same part id.
   const partNames: Record<string, Record<string, string>> = {};
-  const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
+  const sections = rows.map(({ public_id, name, nodes, display_mode, passwordPart }) => ({
+    passwordPart,
     public_id, name,
     ...(display_mode === "popup" && { popup: true }),
     parts: nodes.flatMap((node, index) => {

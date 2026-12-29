@@ -413,6 +413,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     swiped = false;
     if (event.button !== 0 || event.isPrimary === false || target.closest('[data-lg-show-as="slides"]') !== el ||
       target.closest('[data-lg-slide-nav], input, [role="slider"]')) return;
+    if (peek && event.pointerType === "mouse" && !target.closest("textarea, [contenteditable]")) event.preventDefault();
     pointer = event;
     if (event.isTrusted) target.setPointerCapture(event.pointerId);
   });
