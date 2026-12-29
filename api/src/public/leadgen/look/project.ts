@@ -70,6 +70,8 @@ export function sameSize(name: MapRow, exact: MapRow): boolean {
   if (![name, exact].every(row => row.binding?.owner === "part" && row.binding.kind === "scalar") || name.entry !== exact.entry
     || name.entry === "part-text" // The Size of a Text keeps its own rule (T304).
     || name.role !== exact.role || !named(name) || named(exact)) return false;
+  // The titles of a Fold-out list have no look of their own: the two fields stand side by side.
+  if (name.entry === "part-foldout") return name.binding.path + "_px" === exact.binding.path;
   const keys = drawnKeys(name), number = drawnKeys(exact);
   return number.length === 1 && (keys.some(key => HEIGHTS.includes(key)) ? HEIGHTS.includes(number[0]!)
     : number[0] === "text.size" && keys.some(key => key === "text.size" || key === "text.scale"));
