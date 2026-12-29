@@ -293,6 +293,14 @@ describe("admin settings PATCH (T8.AC1)", () => {
   });
 });
 
+function expectSitePatch(html: string) {
+  // The background read also takes a siteId. Check the capture in the submit handler.
+  const submit = html.split("form.addEventListener('submit', function (e) {")[1] ?? "";
+  const [before, after] = submit.split("saveFetch('/api/admin/settings', {");
+  expect(before).toContain("var siteId = hidden.value;");
+  expect(after).toContain("body: JSON.stringify({ site_id: siteId, updates: updates })");
+}
+
 // T32 [B11] Settings port (per-site) — template contract.
 // The page must render the required Site selector, the legacy card
 // groups, one control per canonical key with values round-tripped, and
@@ -380,7 +388,7 @@ describe("settings template (T32 settings port per-site)", () => {
     const html = settingsPage(sites, {}, "st_a", {});
     expect(html).toContain("'/api/admin/settings'");
     expect(html).toContain("method: 'PATCH'");
-    expect(html).toContain("{ site_id: hidden.value, updates: updates }");
+    expectSitePatch(html);
     expect(html).toContain("'/api/admin/ai/logo'");
     // T24: the AI-logo button now POSTs an operator-directed LogoRequest. The
     // body starts from { site_id } and conditionally carries prompt / style /
@@ -478,7 +486,7 @@ describe("settings tab full parity (T15.AC1)", () => {
     expect(html).toContain("nlProvider ? nlProvider.value : ''");
     // still the T24 wire shape to the settings endpoint
     expect(html).toContain("'/api/admin/settings'");
-    expect(html).toContain("{ site_id: hidden.value, updates: updates }");
+    expectSitePatch(html);
   });
 
   it("wires the logo file upload to POST /admin/media (multipart) and reflects the result", () => {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { EDITOR, SECTIONS, button, go, openStage, type Page, type Stage, type Locator } from "./t39-stage";
 import { LISTS, labelsAndCards, world as listWorld, PLANT, ROOT } from "./dyn-t233-page";
 import { world as rulesWorld } from "./dyn-t249";
+import { C } from "./dyn-t129-page";
 import { open } from "./dyn-t290";
 import { reached } from "./dyn-t343b";
 import { answers, byName, check, gone, line, lineCount, notWhole, openAt, openTab, pressAndHear, settle, stands, toTop, withoutMessages } from "./dyn-t308-pieces";
@@ -43,10 +44,15 @@ export async function settings(s: Stage, width: number) {
 }
 export const screens = ["funnel-offer-rules", "answer-offer-map", "connections"] as const;
 export async function inspectors(width: number, full: boolean, read: (p: Page, screen: typeof screens[number]) => Promise<void>,
-  visit: readonly typeof screens[number][] = screens) {
+  visit: readonly typeof screens[number][] = screens, connectors = false) {
   const w = await rulesWorld({ full: true });
   try {
     const { p } = await open(w, width, "offer-rules");
+    if (connectors) {
+      // Without a connector both tabs show the same empty picker.
+      w.s.db.prepare("INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)")
+        .run(w.s.rowId("leadgen_quotes", w.quote), N({ v: 1, connectors: [C.Fern, C.Pine], plan: [], secret_answers: [] }));
+    }
     if (full) {
       await w.there({ rule_name: longName });
       w.s.db.prepare("UPDATE leadgen_quotes SET quote_name=? WHERE public_id=?").run(longName, w.quote);
@@ -87,9 +93,15 @@ export async function connections(width: number) {
   const names = ["Amplitude", "Facebook", "App account"];
   await inspectors(width, false, async p => {
     const root = visible(p, "[data-p16-screen=scr-connections]");
-    const tab = (name: string) => byName(root, name, "a, button, [role=tab]");
+    const tab = (name: string) => byName(root, name, "[role=tab]");
     const inspect = async (wanted: string, keyboard = false) => {
       const findings: string[] = [];
+      const selectedTabs = await root.locator('[role=tab][aria-selected=true]').filter({ visible: true }).allInnerTexts();
+      if (selectedTabs.length !== 1) findings.push("expected one selected tab " + N(selectedTabs));
+      const settings = await root.locator('select[aria-label="API version"], input[aria-label="Test email endings"], select[data-picker=product]')
+        .filter({ visible: true }).evaluateAll((es: any[]) => es.map(e => e.getAttribute("aria-label")));
+      const expected = wanted === "Facebook" ? "API version" : wanted === "Amplitude" ? "Test email endings" : "Product offer";
+      if (settings.length !== 1 || settings[0] !== expected) findings.push("expected settings for " + wanted + " " + N(settings));
       for (const name of names) {
         const item = await tab(name), selected = await item.getAttribute("aria-selected");
         const style = await tabLook(item), active = name === wanted;
@@ -116,7 +128,11 @@ export async function connections(width: number) {
         press(),
       ]);
     };
-    await verify("open", "Amplitude");
+    // The standalone route defaults to Facebook (6e25ade2c, r6-p16/connections.ts).
+    await verify("open", "Facebook");
+    const amplitude = await tab("Amplitude");
+    await navigate("Amplitude", () => amplitude.click());
+    await verify("click", "Amplitude");
     await prove(p, await tab("Amplitude"), "Tabs", "wrong open connection colour",
       { "background-color": "magenta" }, () => inspect("Amplitude"));
     for (const name of ["Facebook", "App account", "Amplitude"]) {
@@ -137,7 +153,7 @@ export async function connections(width: number) {
     }
     await p.reload();
     await verify("reload after arrows", "Facebook");
-  }, ["connections"]);
+  }, ["connections"], true);
   check(!bad.length, "Connections", bad);
 }
 
@@ -301,6 +317,8 @@ export async function editorPlaces(p: Page) {
 }
 
 export async function editorFaults(p: Page) {
+  const paint = await titlePaint(p);
+  await prove(p, name(p), "Look", "wrong section name colour", { color: "magenta" }, () => titleBar(p, paint));
   await prove(p, name(p), "Look", "name with 1px padding", { padding: "1px" }, () => titleBar(p));
   await prove(p, name(p), "Look", "oversized section name", { "font-size": "19px" }, () => titleBar(p));
   await prove(p, name(p), "Look", "light section name", { "font-weight": "300" }, () => titleBar(p));
@@ -312,15 +330,26 @@ export async function editorFaults(p: Page) {
     { position: "relative", left: "200vw" }, () => editorPlaces(p));
 }
 
-export async function titleBar(p: Page) {
+// The long title must keep the colours and edges judged on the short title.
+export const titlePaint = (p: Page) => name(p).evaluate((e: any) => {
+  const c = e.ownerDocument.defaultView.getComputedStyle(e);
+  return { ink: c.color, background: c.background, border: c.border, radius: c.borderRadius, padding: c.padding };
+});
+
+export async function titleBar(p: Page, reference?: Awaited<ReturnType<typeof titlePaint>>) {
   const bad: string[] = [];
   await toTop(name(p));
-  const { padding, size, weight } = await name(p).evaluate((e: any) => {
+  if (reference) {
+    const paint = await titlePaint(p);
+    if (N(paint) !== N(reference)) bad.push("section title changed appearance " + N({ paint, reference }));
+  }
+  const { padding, family, size, weight } = await name(p).evaluate((e: any) => {
     const c = e.ownerDocument.defaultView!.getComputedStyle(e);
-    return { padding: [c.paddingLeft, c.paddingRight], size: c.fontSize, weight: c.fontWeight };
+    return { padding: [c.paddingLeft, c.paddingRight], family: c.fontFamily, size: c.fontSize, weight: c.fontWeight };
   });
   if (padding.some(x => x !== "8px")) bad.push("name padding " + N(padding));
-  if (size !== "13px" || weight !== "700") bad.push("section name must be 13px bold (700) " + N({ size, weight }));
+  if (!/^["']?Inter\b/.test(family) || size !== "13px" || weight !== "700")
+    bad.push("section name must be Inter 13px bold (700) " + N({ family, size, weight }));
   for (const control of [name(p), button(p, "Save"), button(p, "Preview")]) {
     const cut = await notWhole(control);
     if (cut) bad.push(cut);
@@ -407,9 +436,10 @@ export async function siteTabs(p: Page, state: string) {
         .evaluateAll((es: any[]) => {
           const files = es.filter(e => e.control?.type === "file");
           const buttons = files.length === 2 ? files : es.filter(e => !e.matches("label") || e.control?.type === "file" || e.matches("[role=button]"));
-          return buttons.map(e => (e.innerText || e.value || "").trim().replace(/\s+/g, " "));
+          return buttons.map(e => (e.getAttribute("aria-label")?.trim() || e.title?.trim() ||
+            e.innerText?.trim() || (e.matches("input[type=button]") ? e.value.trim() : "")).replace(/\s+/g, " "));
         });
-      if (names.length < 2 || names.some(n => !n) || twice(names).length)
+      if (names.length < 2 || names.some(n => !n) || new Set(names).size !== names.length || twice(names).length)
         bad.push("Logo image buttons need distinct names " + N(names));
     }
   }

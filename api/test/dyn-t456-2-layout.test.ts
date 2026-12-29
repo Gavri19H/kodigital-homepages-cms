@@ -1,8 +1,8 @@
 import { describe, it } from "vitest";
-import { next } from "./helpers/t39-stage";
-import { check, dot, settle } from "./helpers/dyn-t308-pieces";
+import { editSection, next } from "./helpers/t39-stage";
+import { check, dot, openAt, settle } from "./helpers/dyn-t308-pieces";
 import { see, until } from "./helpers/dyn-t233-page";
-import { create, inspectors, list, name, sections, settings, stage, survey, cards, titleBar, siteTabs,
+import { create, inspectors, list, name, sections, settings, stage, survey, cards, titleBar, titlePaint, siteTabs,
   siteSaves, siteRetry, standalone, connections, longName, siteName, cardFaults, editorFaults, editorPlaces, lateSave, badConfirmation } from "./helpers/dyn-t456-b";
 
 function cases(width: number, long: boolean) {
@@ -30,19 +30,37 @@ function cases(width: number, long: boolean) {
     try {
       const p = await create(s, width);
       const bad: string[] = [];
+      const bar = { root: "[data-studio-topbar]", fits: true };
+      let paint: Awaited<ReturnType<typeof titlePaint>> | undefined;
       if (long) {
+        // cms-design classifies inputs by width, even after blur or reload.
+        // Judge a short populated title, then check the long title against it.
+        await name(p).fill("May");
+        await name(p).blur();
+        check(!await dot(p, true), "unsaved short title", await name(p).inputValue());
+        check(await name(p).inputValue() === "May", "short section title", await name(p).inputValue());
+        bad.push(...await survey(p, "new-section-short", bar), ...await titleBar(p));
+        paint = await titlePaint(p);
         await name(p).fill(longName);
+        await settle(p);
         check(await name(p).inputValue() === longName, "section name", await name(p).inputValue());
         check(!await dot(p, true), "unsaved section", await name(p).inputValue());
         bad.push(...await titleBar(p), ...await editorPlaces(p));
-        // T343 measures the bar at rest. Keep the long title in place after editing.
         await name(p).blur();
         await settle(p);
         check(await name(p).inputValue() === longName, "section name at rest", await name(p).inputValue());
       }
-      bad.push(...await survey(p, "new-section" + state, { root: "[data-studio-topbar]", fits: true }));
-      bad.unshift(...await titleBar(p), ...await editorPlaces(p));
-      if (!long) await editorFaults(p);
+      const region = long ? { ...bar, content: "#lg-section-name" } : bar;
+      bad.push(...await survey(p, "new-section" + state, region));
+      bad.unshift(...await titleBar(p, paint), ...await editorPlaces(p));
+      if (long) {
+        const id = await s.section(longName, [next()]);
+        const saved = await openAt(s, editSection(id), width, "#lg-section-name");
+        check(await name(saved).inputValue() === longName, "stored section title", await name(saved).inputValue());
+        const dirty = await dot(saved, false);
+        check(!dirty, "stored section at rest", dirty);
+        bad.push(...await survey(saved, "saved-section" + state, region), ...await titleBar(saved, paint), ...await editorPlaces(saved));
+      } else await editorFaults(p);
       check(!bad.length, "New section", bad);
     } finally { await s.close(); }
   }, 90000);
