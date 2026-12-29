@@ -20,7 +20,7 @@ import { CHIP_NAMES } from "./chip-names";
 import { COLOUR_NAMES } from "../colour-names";
 import { FOOTER_EXTRAS, IMAGE_PLACE_SCRIPT, PAGE_COLOUR_PICK, TEXT_COLOUR_SCRIPT } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
-import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_FETCH_WITH_FALLBACK, SAVE_TIMEOUT } from "../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
@@ -7292,7 +7292,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   function hide(el) { if (el) { el.className = el.className.replace(/\\s*lg-hidden/g, '') + ' lg-hidden'; } }
   function show(el) { if (el) { el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
   function closeMenus() {
-${inspectorHost ? "    if (busyLine && (!busyLine.isConnected || openMenuEl && openMenuEl.contains(busyLine))) clearBusyLine();\n" : ""}    if (openMenuEl) { hide(openMenuEl); openMenuEl = null; }
+    if (openMenuEl) { hide(openMenuEl); openMenuEl = null; }
     menuCtx = null;${inspectorHost ? `
     if (openMenuAnchor) { openMenuAnchor.removeAttribute('data-board-opener'); }` : ""}
     openMenuAnchor = null;
@@ -7331,7 +7331,6 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
     menuCtx = ctx || {};${inspectorHost ? `
     if (name === 'funnel') {
       var column = anchor.closest('[data-funnel-col]');
-      syncRename(column);
       ['theme', 'template'].forEach(function (kind) {
         var chip = column.querySelector('[data-' + kind + '-picker]');
         var value = menuEl.querySelector('[data-menu-action="' + kind + '"] .lg-menu-name');
@@ -7839,7 +7838,7 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
         el.setAttribute('tabindex', '0');
         el.appendChild(document.createTextNode(it.label));${inspectorHost ? `
         if (tm.classList.contains('lg-section-list-menu')) { el.title = it.label; }` : ""}
-        el.addEventListener('click', function (ev) { ev.stopPropagation(); ${inspectorHost ? "if (el.getAttribute('aria-disabled') === 'true') return; " : ""}closeMenus(); onPick(it.value); });
+        el.addEventListener('click', function (ev) { ev.stopPropagation(); closeMenus(); onPick(it.value); });
         tm.appendChild(el);
       }(items[i]));
     }
@@ -7889,7 +7888,7 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
         section_name: name, activity: BOARD.activity, vertical: BOARD.vertical,
         headline_text: name, content_json: { components: [{ type: 'ContinueButton', question_id: 'continue' }] }
       }).then(function ${inspectorHost ? "placeCreated" : ""}(res) {
-        anchor.removeAttribute('aria-busy');${inspectorHost ? "\n        syncNewSection();\n        if (!res) return;" : ""}
+        anchor.removeAttribute('aria-busy');${inspectorHost ? "\n        if (!res) return;" : ""}
         var section = res.body;
         if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, firstFieldError(section)); return; }
         ${inspectorHost ? `// The refresh replaces both the target cards and the picker library.
@@ -7907,10 +7906,10 @@ ${inspectorHost ? `  function beginRename(nameEl, pub) {
         }
         ` : ""}addSection(section.public_id);
       }, function () {
-        anchor.removeAttribute('aria-busy');${inspectorHost ? "\n        syncNewSection();" : ""}
+        anchor.removeAttribute('aria-busy');
         showInlineErr(anchor, 'Could not confirm section creation. Reload the board to check the section library.');
       });
-    }, true);${inspectorHost ? "\n    syncNewSection();" : ""}
+    }, true);
   }
   /* ============ PREVIEW (POST /variants/:id/preview -> new tab, Blob) ======= */
   function previewFunnel(funnel) {
@@ -8892,7 +8891,7 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomp
   var DRAG_SKIP_SELECTOR = '[data-chip-kebab],[data-page-kebab],[data-funnel-kebab],[data-add-section],[data-add-shared-section],[data-add-page],[data-preview],[data-ab-badge],[data-theme-picker],[data-template-picker],[data-funnel-name],[data-lib-search],[data-lib-filter]';
   function dragSourceFor(t, isTouch) {
     if (!t || !t.closest) { return null; }
-    if (t.closest(DRAG_SKIP_SELECTOR)${inspectorHost ? " || t.closest('[aria-disabled=true]')" : ""}) { return null; }
+    if (t.closest(DRAG_SKIP_SELECTOR)) { return null; }
     var chipGrip = t.closest('[data-chip-grip]');
     if (chipGrip) { var chip = chipGrip.closest('[data-sec-chip]'); return chip ? { kind: 'chip', el: chip } : null; }
     var pageGrip = t.closest('[data-page-grip]');
@@ -8935,7 +8934,7 @@ ${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomp
     var t = ev.target;
     if (!t || !t.closest) { return; }
 
-${inspectorHost ? "    if (t.closest('[aria-disabled=true]')) return;\n" : ""}    var actEl = t.closest('[data-menu-action]');
+    var actEl = t.closest('[data-menu-action]');
     if (actEl && openMenuEl && openMenuEl.contains(actEl)) {
       ev.stopPropagation();
       var action = actEl.getAttribute('data-menu-action');
@@ -9030,7 +9029,7 @@ ${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
       var f2 = funnelOfEl(addSec);
       var targetPage = f2 && f2.model && f2.model.pages[pageIndexOfEl(addSec)];
       if (targetPage) {
-        openSectionPicker(addSec, function (pub) {
+        ${inspectorHost ? "if (sendingPages || drawingPages) return;\n        " : ""}openSectionPicker(addSec, function (pub) {
           // A save may move or replace the page while the section POST is in flight.
           var current = funnelByPublic(f2.pub); var i;
           for (i = 0; current && i < current.pages.length; i++) {
@@ -9151,7 +9150,7 @@ ${inspectorHost ? `    if (openMenuEl && ev.key === 'Escape') {
     var lib = t.closest('[data-lib-card]');
     if (lib) {
       ev.preventDefault();
-      ${inspectorHost ? "if (lib.getAttribute('aria-disabled') === 'true') return;\n      " : ""}var libPub = lib.getAttribute('data-section-public-id');
+      var libPub = lib.getAttribute('data-section-public-id');
       openPopoverList(lib, boardTargetItems(), function (targetKey) {
         addSectionToBoardTarget(libPub, targetKey, lib);
       }, true);
@@ -9824,7 +9823,7 @@ function boardPlacementScript(): string {
   const multiChip = renderSectionChip("", "", { scope: "funnel", builder: true,
     edit: renderChipEdit(["a", "b"].map(section_id => ({ section_id, section_name: "" })), "draft") });
   return `
-  ${SAVE_FETCH_WITH_FALLBACK}
+  ${SAVE_FETCH}
   var names = {}, nameEpoch = 0, sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
   var drawingPages = false, waitingSections = [], placementFailures = 0;
   function hasPageConflict() {
@@ -9840,64 +9839,7 @@ function boardPlacementScript(): string {
     });
     return --temporarySlot;
   }
-  // Capture before the picker item's own click and the board's delegated keyboard shortcuts.
-  var busyControl, busyLine;
-  function clearBusyLine() {
-    if (busyLine) busyLine.remove();
-    busyControl = busyLine = null;
-  }
-  function explainBusy(event) {
-    if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    clearBusyLine();
-    busyControl = event.currentTarget;
-    busyLine = document.createElement('div');
-    busyLine.setAttribute('role', 'alert');
-    busyLine.className = 'lg-board-loading';
-    busyLine.textContent = 'The board is still loading. Try again in a moment.';
-    var menu = busyControl.closest('[data-board-menu],[data-template-menu]');
-    if (menu) { busyControl.after(busyLine); positionAt(menu, openMenuAnchor); }
-    else busyControl.closest('[data-funnel-col],#lg-screen-library').prepend(busyLine);
-    busyLine.scrollIntoView({ block: 'nearest' });
-  }
-  function disableBoardControl(el, busy) {
-    if (busy) {
-      el.setAttribute('aria-disabled', 'true');
-      el.addEventListener('click', explainBusy, true);
-      el.addEventListener('keydown', explainBusy, true);
-    } else {
-      el.removeAttribute('aria-disabled');
-      el.removeEventListener('click', explainBusy, true);
-      el.removeEventListener('keydown', explainBusy, true);
-      if (el === busyControl) clearBusyLine();
-    }
-  }
-  // While creation is in flight the picker can still offer existing sections.
-  function syncNewSection() {
-    if (!openMenuAnchor || !openMenuAnchor.matches('[data-add-section],[data-add-shared-section]')) return;
-    var target = funnelOfEl(openMenuAnchor);
-    disableBoardControl(openMenuEl.querySelector('[role=menuitem]'),
-      openMenuAnchor.getAttribute('aria-busy') === 'true' || creatingSections.has(target ? target.pub : SHARED_TARGET_KEY));
-  }
-  function syncRename(col) {
-    var pub = col.getAttribute('data-funnel-public-id');
-    var busy = sendingPages || drawingPages || names[pub] && names[pub].busy;
-    disableBoardControl(col.querySelector('[data-funnel-name]'), busy);
-    if (menuCtx && menuCtx.funnelPub === pub) disableBoardControl(menusRoot.querySelector('[data-menu-action="rename"]'), busy);
-  }
-  // The page plan is locked across all columns until the replacement board (or fallback) is drawn.
-  function syncPageControls() {
-    var busy = sendingPages || drawingPages;
-    var actions = '[data-add-page],[data-add-section],[data-page-kebab],[data-page-grip],[data-chip-kebab],[data-chip-grip]';
-    shell.querySelectorAll('[data-lib-card],[data-funnel-body] :is(' + actions + ')').forEach(function (el) {
-      disableBoardControl(el, busy);
-    });
-    board.querySelectorAll('[data-funnel-col]').forEach(syncRename);
-    if (openMenuAnchor && openMenuAnchor.getAttribute('aria-disabled') === 'true') closeMenus();
-  }
   function resumeSections() {
-    syncPageControls();
     while (!sendingPages && !drawingPages && waitingSections.length) waitingSections.shift()();
   }
   function drawConfirmed() {
@@ -9910,12 +9852,7 @@ function boardPlacementScript(): string {
     }
   }
   function placementBlocked(f) {
-    // A drag can start before a background placement locks the controls.
-    if (sendingPages || drawingPages) {
-      showInlineErr(null, 'The board is still loading. Try again in a moment.');
-      return true;
-    }
-    if (!f || boardSaveBlocked(null)) return true;
+    if (sendingPages || drawingPages || !f || boardSaveBlocked(null)) return true;
     if (!f.pages_tag || f.pages_tag === '*' || !f.active_variant_public_id) {
       showInlineErr(placementColumn(f), 'Not loaded. Reload the page.');
       return true;
@@ -9963,7 +9900,7 @@ function boardPlacementScript(): string {
     return 'lgs_' + id;
   }
   function sectionNotice(pub, message) {
-    var col = pub === SHARED_TARGET_KEY ? shell.querySelector('[data-shared-col]') : placementColumn({ public_id: pub });
+    var col = placementColumn({ public_id: pub });
     if (!col) return;
     var old = col.querySelector('[data-section-notice]');
     if (old) old.remove();
@@ -9974,10 +9911,11 @@ function boardPlacementScript(): string {
     line.setAttribute('role', 'alert');
     line.textContent = message;
     row.appendChild(line);
-    col.insertBefore(row, col.querySelector('[data-funnel-body],[data-shared-body]'));
+    col.insertBefore(row, col.querySelector('[data-funnel-body]'));
   }
   function createBoardSection(target, body) {
-    var pub = target ? target.pub : SHARED_TARGET_KEY, request = pendingSections.get(pub);
+    if (!target) return req('POST', API + '/sections', body);
+    var pub = target.pub, request = pendingSections.get(pub);
     if (!request) {
       body.public_id = newSectionId();
       request = { id: body.public_id, body: JSON.stringify(body) };
@@ -10082,7 +10020,6 @@ function boardPlacementScript(): string {
       drawDraft(f);
       if (f.pagesConflict) pageAlert(placementColumn(f), pageConflict);
     });
-    if (sendingPages || drawingPages) syncPageControls();
     pageNotice();
     pendingSections.forEach(function (_, pub) {
       if (!creatingSections.has(pub)) sectionNotice(pub, 'Save not confirmed. Try again.');
@@ -10167,7 +10104,6 @@ function boardPlacementScript(): string {
     }
     var request = heldPages, f = request.funnel;
     sendingPages = true;
-    syncPageControls();
     var saved = document.getElementById('lg-quote-ok');
     if (saved && /^Saved[.]/.test(saved.textContent)) saved.hidden = true;
     pageEpoch++;
@@ -10274,7 +10210,6 @@ function boardPlacementScript(): string {
     var col = placementColumn({ public_id: pub });
     if (!col) return;
     var el = col.querySelector('[data-funnel-name]');
-    syncRename(col);
     if (el.getAttribute('data-editing') !== '1') el.title = el.textContent = text;
     return nameLine(col, line);
   }
