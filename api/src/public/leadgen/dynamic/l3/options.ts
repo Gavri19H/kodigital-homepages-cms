@@ -1012,6 +1012,9 @@ const textLookOption: DynOptionGroupDef = {
   ...textLook,
   serverAttrs(value, node): Record<string, string> {
     const options = textLook.project(value, node);
+    const body = node.type === "TextBlock" && isRecord(node.look) ? node.look.body_text : undefined;
+    const place = isRecord(body) ? body["place.align"] : undefined;
+    const elementAlign = place === "end" ? "right" : place === "start" ? "left" : place === "center" ? "center" : undefined;
     const styles: string[] = [];
     if (options?.look === "band") {
       styles.push("width:100%;box-sizing:border-box;" +
@@ -1033,7 +1036,7 @@ const textLookOption: DynOptionGroupDef = {
       }
       if (fit) {
         const placement = isRecord(node.layout) ? node.layout.align : undefined;
-        const align = options.align ?? (placement === "end" ? "right" : placement === "center" ? "center" : "left");
+        const align = elementAlign ?? options.align ?? (placement === "end" ? "right" : placement === "center" ? "center" : "left");
         // withOwnWidth already caps a part set to a fixed width. Keep that cap on longer labels.
         const size = isRecord(node.design_overrides) ? node.design_overrides.size : undefined;
         if (!isRecord(size) || size.width === undefined || size.width === "full") styles.push("max-width:100%");
@@ -1054,7 +1057,7 @@ const textLookOption: DynOptionGroupDef = {
       const size = textSizes[options.size];
       styles.push("font-size:" + (heading && options.size === "large" ? `max(${size},1.5em)` : size));
     }
-    if (options?.align) styles.push(`text-align:${options.align}`);
+    if (options?.align && !elementAlign) styles.push(`text-align:${options.align}`);
     return styles.length ? { style: styles.join(";") } : {};
   },
 };

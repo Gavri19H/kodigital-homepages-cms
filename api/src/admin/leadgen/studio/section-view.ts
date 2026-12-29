@@ -171,7 +171,7 @@ ${studioPanel} [data-insp-tab] [data-part-fold="More"][open]:has([data-insp-cont
 ${studioPanel} [data-insp-control$="/pull-up-over-the-part-above"][hidden]{display:none!important}
 ${studioPanel} [data-insp-control$="/fine-tune-position-up-to-48-px-each-way"] :is(output,[data-fh-placement-note],[data-r6-toast-extra=nudge],[data-p13-note]){display:block;flex-basis:100%;font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
 ${studioPanel} [data-part-shortcut]{order:-1;flex:1 0 100%}
-${studioPanel} [data-part-shortcut]>.form-label,
+${studioPanel} [data-part-shortcut]:not([data-insp-control$="/exact-card-height"])>.form-label,
 ${studioPanel} [data-part-shortcut=empty],
 ${studioPanel} [data-look-key]:is(:has([data-here-dot]),[data-look-editing*="@desktop"]) [data-part-shortcut=original],
 ${studioPanel} [data-look-key]:has([data-part-shortcut=original]:not([hidden])):not(:has([data-here-dot]),[data-look-editing*="@desktop"])>[data-look-input]{display:none}

@@ -1,3 +1,7 @@
+import {ensureDynamicRegistered} from "../src/public/leadgen/dynamic";
+import {validateSectionContent} from "../src/public/leadgen/components/content-schema";
+import {projectCheckout} from "../src/public/leadgen/dynamic/l9/model";
+import {l3OptionGroups} from "../src/public/leadgen/dynamic/l3/options";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { editor, visitor } from "./helpers/t41-stage";
@@ -33,6 +37,46 @@ describe("T496.1 without a browser",()=>{
         expect(keys).toEqual(several?products:["a"]);
       }
     }
+  });
+  it.each([
+    {products:["extra_a","extra_c"],several:false},
+    {products:["extra_c"],several:true},
+  ])("restores $products across a saved mode change",({products,several})=>{
+    ensureDynamicRegistered();
+    const file="inspector/spec/parts-offers.ts";
+    const mode=handler(file,"view.changeMode = function","view.changeProducts = function");
+    const mount=new Function("view","slot","record","choices","selected","multiple","update","readPath","draw",mode);
+    const collect=new Function("slot","record","ctx","addonSlot","writePath",
+      handler(file,"if (ctx.controlId === addonSlot && slot.addonView && slot.addonView.edited)", "function tokenPicker").split("};")[0]!);
+    const choices=new Map(["a","b","c","d"].map(k=>["extra_"+k,true]));
+    let record:any={type:"Checkout",question_id:"offer",props:{mode:"one_tap",source:{follow_payment:true},products}};
+    for(const next of [several,!several]) {
+      const keys=record.props.products;
+      const view:any={keys};
+      const slot={addonView:view,addonSource:{value:"follow_payment"},checkoutDraft:structuredClone(record),checkoutPaths:new Set()};
+      mount(view,slot,record,choices,keys??[...choices.keys()],!next,
+        (value:string[])=>{view.keys=value;view.edited=true},()=>undefined,()=>{});
+      view.changeMode(next);
+      collect(slot,record,{controlId:"addon"},"addon",(obj:any,path:string,value:any)=>{
+        const parts=path.split(".");
+        const last=parts.pop()!;
+        parts.reduce((o,k)=>o[k],obj)[last]=value;
+      });
+      const content={components:[record]};
+      expect(validateSectionContent(content).errors).toEqual([]);
+      record=JSON.parse(JSON.stringify(content)).components[0];
+      expect(projectCheckout(record)).toEqual(projectCheckout({props:record.props}));
+      if(next===several) expect(record.props.products).toEqual(several?undefined:["extra_a"]);
+    }
+    expect(record.props.products).toEqual(products);
+  });
+  it.each([["center","auto"],["end","0"]])("moves the fitted box to %s despite older left alignment",(align,right)=>{
+    const group:any=l3OptionGroups.find((g:any)=>g.key==="text_look")!;
+    const options={background:"soft_box_theme_colour",box_width:"fit_content",align:"left"};
+    const style=(place?:string)=>group.serverAttrs!(options,{type:"TextBlock",look:{body_text:{"place.align":place}}},false).style;
+    expect(style()).toContain("margin-left:0;margin-right:auto");
+    expect(style(align)).toContain("margin-left:auto;margin-right:"+right);
+    expect(style(align)).not.toContain("text-align:left");
   });
   it("typing 90 preserves the stored minimum of 56",()=>{
     const clear=handler("looks-copy/studio.ts","for (const field of fields) {","result = write();");
@@ -306,9 +350,12 @@ for (const width of widths) for(const batch of ["choices","horizontal","vertical
     if(batch==="choices") test(11,"choice","Custom answer height",async r=>{
       const field=area(r.p).locator('[data-insp-control$="/exact-card-height"]:visible');
       const input=field.locator("input:visible").first();
+      const named=()=>expect.poll(()=>field.locator(".form-label:visible").allTextContents()).toEqual(["Card height"]);
+      await named();
       await input.fill("90");await input.press("Tab");await settle(r.p);
       expect(me(await r.save(false)).props.dyn.choice_look).toMatchObject({card_height:90,min_height:56});
       await r.reload();await reveal(r);
+      await named();
       verify("Custom height",await input.inputValue(),"90");
       verify("Minimum height",await area(r.p).locator('[data-insp-control$="/minimum-answer-height"] input:visible').first().inputValue(),"56");
     });
