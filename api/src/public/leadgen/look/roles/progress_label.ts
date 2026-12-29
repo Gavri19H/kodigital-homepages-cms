@@ -9,5 +9,5 @@ export const role: RoleDef = {
     { part: "frame", selector: ".lg-progress-label", within: "progress_row" },
     { part: "frame", selector: "[data-lg-progress-label]", within: "progress_row" },
   ],
-  states: { picked: "&[data-lg-step-on]" },
+  states: { picked: "&[data-lg-step-on]", upcoming: "&[data-lg-progress-label]:not([data-lg-step-on])" },
 };

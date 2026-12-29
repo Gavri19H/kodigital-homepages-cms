@@ -130,7 +130,7 @@ function bindMotion(suffix: string, key: string, field: string, options: Record<
     return typeof projected === "object" && projected !== null && Reflect.get(projected, field) === stored;
   });
   if (ready) {
-    bindings[id] = { kind: "scalar", owner: "part", key, path: `props.dyn.answer_motion.${field}`, valueMap, absentOption: "None", seed: "drawn" };
+    bindings[id] = { kind: "scalar", owner: "part", key, path: `props.dyn.answer_motion.${field}`, valueMap, absentOption: "None", pruneEmpty: true, seed: "drawn" };
   } else {
     pendingReasons[id] = `NEEDS: ${dependency} to validate and project ${key} on Address.`;
   }

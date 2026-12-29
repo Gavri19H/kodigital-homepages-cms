@@ -101,6 +101,7 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
       kind: "widget", widget: "dyn-group", config: { groupKey: L2_KEYS.afterAnswer },
       owns: ["props.dyn.after_answer"], covers: [afterAnswer],
     },
+    [entry + "/content/ticked-at-start"]: existing("props.dyn.tick_box.initial", "dynamic/l2/tick-box.ts"),
     [control("must-be-ticked-to-continue")]: existing("props.dyn.tick_box.must_tick", "public/leadgen/dynamic/l2/tick-box.ts:12"),
     [control("message-when-not-ticked")]: existing("props.dyn.tick_box.must_tick_text", "public/leadgen/dynamic/l2/tick-box.ts:16", { absentOption: "" }),
   };

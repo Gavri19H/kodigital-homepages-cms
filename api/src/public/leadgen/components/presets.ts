@@ -5735,6 +5735,13 @@ export function renderStack(
   };
   const keepRow = direction === "horizontal" && node.props?.mobile === "keep";
   if (keepRow) stackStyle["flex-flow"] = "row nowrap";
+  const children = containerChildren(node);
+  const contact = !keepRow && direction === "horizontal" && children.length === 3 &&
+    ["NameFieldsGroup", "EmailInputQuestion", "PhoneInputQuestion"].every(type => children.some(child => child.type === type));
+  if (contact) {
+    stackStyle.display = "grid";
+    stackStyle["grid-template-columns"] = "repeat(auto-fit,minmax(clamp(26%,(40rem - 100%) * 1000,100%),1fr))";
+  }
   const background = propStr(node, "background");
   if (background && LEADGEN_PANEL_BACKGROUNDS.some(value => value === background)) {
     stackStyle.background = cardPanelBackgroundValue(design, background);

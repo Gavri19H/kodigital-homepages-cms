@@ -250,6 +250,7 @@ export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "p
   if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
   // While pinned, a bar has a fill, a border colour and a shadow of its own (order 211); the progress row also its three old sizes.
   // Other values would change the bar's height or its words under the visitor's thumb, or draw nothing (the tick).
+  if (key.startsWith("state.upcoming.") && key !== "state.upcoming.text_weight") return false;
   if (key.startsWith("state.stuck.") && !/\.(fill|border_colour|shadow|above|min_height|pad_y)(@|$)/.test(key)) return false;
   const spec = lookSpecOf(key);
   if (typeof spec === "object" && spec.reader === "markup") {

@@ -32,7 +32,7 @@ export interface ChoiceUnits extends Omit<Units, "custom"> {
 }
 export interface NumberLook { look: "big" }
 export interface HiddenTyping { show_hide?: true; min_length?: number; must_match?: string; mismatch_text?: string; short_text?: string }
-export interface TickBox { must_tick: boolean; must_tick_text?: string }   // never {} — empty objects are dropped by projection (config-dto.ts:224)
+export interface TickBox { initial?: boolean; must_tick: boolean; must_tick_text?: string }   // never {} — empty objects are dropped by projection (config-dto.ts:224)
 export interface LinkedWords { links: Array<{ words: string; url?: string; popup?: string }> }
 // Answer layout of a choice question. Each key is opt-in; absent keys keep today's look.
 export interface ChoiceLook {

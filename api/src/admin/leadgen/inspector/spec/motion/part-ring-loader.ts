@@ -31,6 +31,7 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/content/maximum"]: existing("props.max.num", { number: { min: 1 }, absentOption: "100" }),
     ...visualSettings(entry, {
       "style/exact-number-size": { absentOption: "", number: { min: 8, max: 128, step: 1 } },
       "style/number-weight": { absentOption: "Inherit", valueMap: [

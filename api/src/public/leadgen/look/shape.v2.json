@@ -564,7 +564,10 @@
           "picture_right",
           "pills"
         ],
+        "progress_track": ["numbered", "filled_circles", "dots", "bar", "segments", "down_page"],
+        "progress_row": ["continuous", "segments"],
         "progress_label": [
+          "each", "centred",
           "label",
           "no_label"
         ],

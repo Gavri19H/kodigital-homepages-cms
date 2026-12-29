@@ -767,7 +767,11 @@ function renderProgressRegion(
         // operator who picks "My own image" and never picks the image therefore
         // sees the pre-P7 dot, never an empty hole.
         if (url === null) classes = classes.replace(` lg-frame-progress--icon-${icon}`, " lg-frame-progress--icon-dot");
-        else styleDecls.push(`--lg-progress-icon-url:url(&quot;${escapeHtml(url)}&quot;)`);
+        else {
+          // A replaced image honours its intrinsic size with object-fit: scale-down.
+          inner = inner.replace(/(<div class="lg-progress-fill"[^>]*>)/, opening =>
+            opening + `<img class="lg-progress-mark" alt="" src="${escapeHtml(url)}">`);
+        }
       }
     }
   }

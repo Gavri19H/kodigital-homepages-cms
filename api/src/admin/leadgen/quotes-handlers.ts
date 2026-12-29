@@ -6529,6 +6529,14 @@ function advanceFrameProgress(
     from = renderProgressBar(node("ProgressBar", { mode: "step", step: 1, totalSteps: total }), design);
     to = renderProgressBar(node("ProgressBar", { mode: "step", step: target, totalSteps: total }), design);
   }
+  if (p.style === "icon_on_track") {
+    const mark = pageHtml.match(/<img class="lg-progress-mark"[^>]*>/)?.[0];
+    if (mark) {
+      const marked = (html: string) => html.replace(/<div class="lg-progress-fill"[^>]*>/, open => open + mark);
+      from = marked(from);
+      to = marked(to);
+    }
+  }
   const at = pageHtml.indexOf(from);
   return at === -1 ? pageHtml : pageHtml.slice(0, at) + to + pageHtml.slice(at + from.length);
 }

@@ -213,6 +213,7 @@ registerInspectorWidget({
     } else {
       var attrs = { type: 'number', step: 'any', 'class': 'form-input', 'data-insp-input': '',
         'aria-label': key === 'seconds' ? 'Count-up time' : 'Count up from' };
+      if (key === 'from') { attrs.type = 'text'; attrs.inputmode = 'decimal'; }
       if (key === 'seconds') { attrs.min = '0.3'; attrs.max = '10'; }
       timing.input = element('input', slot, attrs);
       if (key === 'seconds') element('span', slot, { 'class': 'form-help' }, ' seconds (0.3–10)');
@@ -263,8 +264,8 @@ registerInspectorWidget({
         return;
       }
       if (timing.input.disabled) return;
-      var raw = timing.input.value;
-      if (timing.input.validity && timing.input.validity.badInput) throw new Error('Enter a number.');
+      var raw = timing.input.value.trim();
+      if (timing.input.validity && timing.input.validity.badInput) throw new Error('Enter a number for ' + timing.input.getAttribute('aria-label') + '.');
       if (raw === '') { delete count[timing.key]; return; }
       var value = Number(raw);
       if (!Number.isFinite(value) || (timing.key === 'seconds' && (value < 0.3 || value > 10))) {

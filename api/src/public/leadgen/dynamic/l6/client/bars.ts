@@ -180,6 +180,25 @@ registerDrawer("bars", ctx => {
   });
 
   const root = visualRoot(ctx.host);
+  if (bars?.chart) {
+    const chart = div(root);
+    Object.assign(chart.style, { width: "min(100%, 12rem)", aspectRatio: "1", borderRadius: "50%", margin: "auto" });
+    if (bars.chart === "donut") chart.style.maskImage = "radial-gradient(circle, transparent 38%, black 39%)";
+    const colours = items.map(({ item }, index) =>
+      effects?.barColour(options, item, index, count) || ctx.color(tones[index % tones.length]!));
+    let end = 0;
+    const slices = items.map(({ label, value }, index) => {
+      const line = div(root);
+      line.textContent = [label, ctx.format(value, items[index]!.item.value)].filter(Boolean).join(" · ");
+      line.style.borderInlineStart = "0.75rem solid " + colours[index];
+      line.style.paddingInlineStart = "0.5rem";
+      const start = end;
+      end += total > 0 ? relative[index]! / total * 100 : 100 / count;
+      return colours[index] + " " + start + "% " + end + "%";
+    });
+    chart.style.background = slices.length ? "conic-gradient(" + slices.join(",") + ")" : ctx.color("track");
+    return { frame(t) { chart.style.opacity = String(t); } };
+  }
   let gap = "", corners = "";
   if (segments) {
     const style = getComputedStyle(root);

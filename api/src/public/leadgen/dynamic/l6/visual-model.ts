@@ -60,6 +60,7 @@ type Segments = { count: number; gap_px: number; corner_px: number };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
   direction: "across" | "up" | "behind_label";
+  chart?: "pie" | "donut";
   look?: "continuous" | "segments";
   segments?: Segments;
   // Only the public projection supplies SVG for a chosen Button icon.
@@ -405,6 +406,7 @@ const readSegments: Reader<Segments> = (value, path, issues) => {
 
 const readBars = object("Bar settings", defaultBars, {
   direction: choice("bar direction", ["across", "up", "behind_label"]),
+  chart: optional(choice("chart type", ["pie", "donut"])),
   look: optional(choice("bar look", ["continuous", "segments"])),
   segments: optional(readSegments),
   items: (raw, path, issues) => {

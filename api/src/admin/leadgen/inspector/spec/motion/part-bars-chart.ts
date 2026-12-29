@@ -65,6 +65,10 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [entry + "/content/kind"]: {
+      ...visual, key: "existing:props.bars.chart", path: "props.bars.chart", parent: barsConfig.parent,
+      absentOption: "Bars", valueMap: [{ option: "Pie", stored: "pie" }, { option: "Donut", stored: "donut" }],
+    },
     ...visualSettings(entry, { "style/gradient-inside-each-bar": { presence: { on: true } } }),
     [order]: {
       ...barKey("K7a-24"), absentOption: "As built", parent: barsConfig.parent,
