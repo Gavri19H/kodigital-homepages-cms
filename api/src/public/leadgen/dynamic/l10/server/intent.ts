@@ -25,7 +25,7 @@ import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALU
 import {
   cardFallback, checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan,
 } from "./offer";
-import { configuredAppPlanId, requirePlanId } from "./plans";
+import { configuredAppPlanId, requirePlanId, resolvePlanFromAppAccount } from "./plans";
 import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type BuyerPage, type PayAttempt, type PurchaseReport } from "./store";
 import {
   createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateRetryKind, stripeCreateWithLegacyMetadata, stripePaypalNotActive,
@@ -223,7 +223,7 @@ async function readSelection(c: PaymentContext) {
   // Keep both IDs for attempt replay. The dates only affect pricing a new purchase.
   const sourceEndsAt = offer.price_lists.find(list => list.id === priceListId)?.ends_at;
   if (!useFallback) {
-    const regularPriceOnly = offer.provider === "stripe" && body.mode !== "one_tap" && askedList === undefined &&
+    const regularPriceOnly = offer.provider === "stripe" && body.mode !== "one_tap" && (askedList === undefined || sourceEndsAt != null) &&
       isRecord(body.expired) && typeof body.expired.list === "string" && !!claims?.pl.includes(body.expired.list) &&
       await verifiedExpiry(c.env.DB, quote.id, body.offer_id, product.id, body.expired);
     return { body, quoteId: quote.id, offer, product, priceListId, regularPriceOnly, fallbackSource: undefined,
@@ -292,15 +292,9 @@ function publicAppBase(base: string | undefined): string | undefined {
   return undefined;
 }
 
-async function regularPrice(
-  env: Env, offer: DynPaymentOffer, { plan, renewalPlan, trialDays }: CheckoutPlans,
-  coupon: Awaited<ReturnType<typeof couponTotal>> | undefined, deadline: number,
+function regularPrice(
+  { plan, renewalPlan }: CheckoutPlans, coupon: Awaited<ReturnType<typeof couponTotal>> | undefined,
 ) {
-  if ((trialDays ?? 0) > 0 && offer.payment_settings?.plan_source !== "app_account") {
-    const later = await stripePlan(env, offer, { ...plan, firstChargePrice: undefined }, deadline);
-    if (later.currency !== offer.currency_display.toLowerCase()) throw new OfferError("PLANS_UPSTREAM", 502);
-    return later.price;
-  }
   return coupon?.coversRenewal && !renewalPlan && plan.interval === "week" && plan.intervalCount === 4
     ? coupon.amount : plan.price;
 }
@@ -309,6 +303,11 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const { offer, product, priceListId } = selection;
   const currency = offer.currency_display.toLowerCase();
   const oneTap = selection.body.mode === "one_tap";
+  if (oneTap && offer.provider === "stripe" && product.addon_route && !selection.body.returning) {
+    const plan = await resolvePlanFromAppAccount(offer.payment_settings?.app_api_base, product.app_plan_id, fetch, { deadline, fresh: true });
+    if (!Number.isSafeInteger(plan.price) || plan.price < 0) throw new OfferError("PLANS_UPSTREAM", 502);
+    return { amountCents: plan.price, currency: plan.currency.toLowerCase(), planType: planTypeOf(product) };
+  }
   const stripeSubscription = offer.provider === "stripe" && product.kind === "subscription" && !product.addon_route;
   const stripeBuy = !oneTap && stripeSubscription;
   const ended = stripeBuy && saleEnded(selection);
@@ -325,10 +324,10 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   // The page says which prices it draws besides today's. A price it doesn't name is not read and stops no sale.
   const names = Array.isArray(selection.body.names) ? selection.body.names : [];
   const charged = !oneTap;
-  const plans = await requestedPlans(env, selection, { deadline, charged, renewalNamed: names.includes("renewal") });
-  const coupon = listItem?.provider_ref && (oneTap || !plans.trialDays && !saleEnded(selection))
+  const plans = await requestedPlans(env, selection, { deadline, charged: charged && (!product.trial_days || names.includes("regular") || !!product.first_cents), renewalNamed: names.includes("renewal") });
+  const coupon = listItem?.provider_ref && (oneTap || (!plans.trialDays || names.includes("regular")) && !saleEnded(selection))
     ? await couponTotal(env, offer, listItem.provider_ref, plans.plan, deadline, charged) : undefined;
-  const regularCents = charged && names.includes("regular") ? await regularPrice(env, offer, plans, coupon, deadline) : undefined;
+  const regularCents = charged && names.includes("regular") ? regularPrice(plans, coupon) : undefined;
   const expired = stripeBuy && saleEnded(selection);
   const invalid = !expired && coupon?.valid === false;
   const { expectedFirstCharge } = buildSubscriptionParams({
@@ -551,7 +550,7 @@ async function pricedPlans(
 ) {
   let { plan, renewalPlan } = plans;
   if (offer.payment_settings?.plan_source !== "app_account") [plan, renewalPlan] = await Promise.all([
-    charged && !plans.trialDays && plan.stripeProductId === undefined ? stripePlan(env, offer, plan, deadline) : plan,
+    charged && plan.stripeProductId === undefined ? stripePlan(env, offer, plan, deadline) : plan,
     // A renewal is charged at the plan's normal price, never at its first one.
     renewalPlan && renewalNamed ? stripePlan(env, offer, { ...renewalPlan, firstChargePrice: undefined }, deadline) : renewalPlan,
   ]);
@@ -838,14 +837,15 @@ async function createSubscription(
   const couponId = couponFor(offer, priceListId, product.id);
   // A recovered subscription already has an invoice. Only a new press needs this comparison.
   const renewalNamed = shown?.renewalCents !== undefined;
-  const readPrice = !freeTrial && !!shown && (selection.regularPriceOnly || dated || !!couponId || shown.regularCents !== undefined || renewalNamed);
+  const readPrice = !!shown && (shown.regularCents !== undefined ||
+    !freeTrial && (selection.regularPriceOnly || dated || !!couponId || renewalNamed));
   const deadline = priceDeadline();
   const priced = await pricedPlans(env, offer, plans, { deadline, charged: readPrice, renewalNamed });
-  const coupon = shown && couponId && !freeTrial && !saleEnded(selection)
+  const coupon = shown && couponId && (!freeTrial || shown.regularCents !== undefined) && !saleEnded(selection)
     ? await couponTotal(env, offer, couponId, priced.plan, deadline) : undefined;
   // A lasting coupon lowers the renewal, but the crossed price alone names the undiscounted plan.
   const namedRegular = shown?.regularCents === undefined ? undefined
-    : await regularPrice(env, offer, priced, shown.crossedOnly ? undefined : coupon, deadline);
+    : regularPrice(priced, shown.crossedOnly ? undefined : coupon);
   const firstTime = audit.isFirstTime;
   function quote(expired: boolean) {
     if (expired && !shown) throw new OfferError("PLANS_UPSTREAM", 502);
@@ -893,7 +893,7 @@ async function createSubscription(
     const params = built.createParams;
     if (built.branch === "B") {
       const coupon = await stripeCall<{ id: string }>(api, {
-        method: "POST", path: "/v1/coupons", params: buildOneTimeIntroCoupon(plan), idempotencyKey: idempotencyKey + "-coupon",
+        method: "POST", path: "/v1/coupons", params: buildOneTimeIntroCoupon(priced.plan), idempotencyKey: idempotencyKey + "-coupon",
       }, "COUPON_CREATE_FAILED");
       if (typeof coupon?.id !== "string" || !coupon.id) throw new OfferError("COUPON_CREATE_INVALID", 502);
       params.discounts = [{ coupon: coupon.id }];

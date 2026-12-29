@@ -84,14 +84,13 @@ async function afterCoupon(
   if (off?.applies_to) {
     const { products } = off.applies_to;
     if (!Array.isArray(products) || products.some(id => typeof id !== "string" || !id)) throw unread();
-    if (products.length) {
-      // App plans already carry the amount, but only Stripe knows the product.
-      if (stripeProductId === undefined) {
-        stripeProductId = productId(await read<StripePrice>("/v1/prices/" + encodeURIComponent(stripePriceId)));
-      }
-      if (!stripeProductId) throw unread();
-      if (!products.includes(stripeProductId)) return undefined;
+    if (!products.length) return undefined;
+    // App plans already carry the amount, but only Stripe knows the product.
+    if (stripeProductId === undefined) {
+      stripeProductId = productId(await read<StripePrice>("/v1/prices/" + encodeURIComponent(stripePriceId)));
     }
+    if (!stripeProductId) throw unread();
+    if (!products.includes(stripeProductId)) return undefined;
   }
   if (typeof off?.percent_off === "number") return linkPromoCents(regular, off.percent_off);
   if (!Number.isSafeInteger(off?.amount_off) || off.currency?.toLowerCase() !== currency) throw unread();

@@ -130,7 +130,10 @@ async function chargeApp(
     const path = special ? "/stripe/subscription/special" : "/stripe/payment/feature-unlock";
     ctx.beginSubmission();
     const url = prepared.appApiBase.replace(/\/+$/, "") + path;
-    const payload = JSON.stringify({ planId: prepared.appPlanId, ...attempt.attribution });
+    const payload = JSON.stringify({
+      planId: prepared.appPlanId, ...attempt.attribution,
+      shown: { amountCents: prepared.amountCents, currency: prepared.currency.toLowerCase() },
+    });
     const response = await ctx.services.accountRequest(bearer => fetch(url, {
       method: "POST", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + bearer, "X-Idempotency-Key": attempt.id },
@@ -281,9 +284,10 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
 
   function showRevisedTotal() {
     const total = formattedAmount(prepared.amountCents, prepared.currency);
-    // The new press is on the amount itself. The app charges its own add-ons, so those have no amount to press.
+    req.revisedAddon?.(Math.round(majorAmount(prepared.amountCents, prepared.currency) * 100), prepared.currency.toUpperCase());
     ui = feedback(el, ctx.text("pay_amount", { amount: total }));
-    ui.showError(ctx.text("addon_revised_total", { total }), prepared.addonRoute ? undefined : () => {
+    ui.showError(ctx.text("addon_revised_total", { total }), () => {
+      if (!ui || !ctx.active()) return;
       ui = undefined;
       el.textContent = "";
       void submit();

@@ -78,29 +78,35 @@ function refreshPrices(siblingsOf?: OfferState, changed?: Set<HTMLElement>): voi
 }
 
 // Share reads only within this signed offer answer. A failed read can be retried on a later draw.
-const regularReads = new WeakMap<OfferAnswer, Map<string, number | "pending">>();
+const regularReads = new WeakMap<OfferAnswer, Map<string, Charge | "pending">>();
 
-function readRegular(answer: OfferAnswer, id: string) {
+function priceKey(id: string, list?: string) {
+  return JSON.stringify([id, list]);
+}
+
+function readRegular(answer: OfferAnswer, id: string, list?: string) {
+  const key = priceKey(id, list);
   let reads = regularReads.get(answer);
   if (!reads) regularReads.set(answer, reads = new Map());
-  if (reads.has(id)) return;
-  reads.set(id, "pending");
+  if (reads.has(key)) return;
+  reads.set(key, "pending");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   void fetch("/lg/dyn/pay/regular-prices", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
-    body: JSON.stringify({ quote_id: engine.config.quote_id, offer_id: answer.offer.id, ticket: answer.ticket, product_ids: [id] }),
+    body: JSON.stringify({ quote_id: engine.config.quote_id, offer_id: answer.offer.id, ticket: answer.ticket, product_ids: [id], price_list_id: list }),
   }).then(res => res.ok ? res.json() : undefined).then(prices => {
     const price = prices?.[id];
     const currency = price?.currency?.toUpperCase();
     if (currency === answer.currency.code.toUpperCase() && Number.isSafeInteger(price.amount) && price.amount >= 0) {
-      return Math.round(majorAmount(price.amount, currency) * 100);
+      const cents = (value: number) => Math.round(majorAmount(value, currency) * 100);
+      return { cents: cents(price.amount), currency, regular: list ? cents(price.regular ?? price.amount) : undefined };
     }
-  }).catch(() => undefined).then(cents => {
+  }).catch(() => undefined).then(charge => {
     clearTimeout(timer);
-    if (cents === undefined) reads.delete(id);
+    if (!charge) reads.delete(key);
     else {
-      reads.set(id, cents);
+      reads.set(key, charge);
       for (const view of pageViews()) if (view.state?.answer === answer) view.check();
     }
   });
@@ -527,7 +533,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const submitted = paymentInFlight(host);
     const previous = totals.get(host);
     const requestKey = answer && product && price ? JSON.stringify([
-      product.id, chargeUnits(price.cents, answer.currency.code, answer.offer.provider), answer.currency.code, price.list?.id,
+      product.id, chargeUnits(price.cents, answer.currency.code, answer.offer.provider), answer.currency.code, price.list?.id, price.expired,
     ]) : undefined;
     const priceChanged = requestedPrice !== requestKey;
     // A rule can reveal a renewal line or crossed price after Stripe prepared the form.
@@ -562,17 +568,22 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     // A mounted form supplies its own regular and renewal prices. For plans
     // without a form, wait until all siblings have mounted before reading.
     const stripe = !addon && answer?.offer.provider === "stripe";
-    function regular(row: OfferProduct, plan: OfferProduct) {
-      const known = regularReads.get(answer!)?.get(row.id);
-      if (typeof known === "number") return known;
+    function readPrice(row: OfferProduct, plan: OfferProduct, list?: string) {
+      const known = regularReads.get(answer!)?.get(priceKey(row.id, list));
+      if (known && known !== "pending") return known;
       if (!known && current() && !purchased) void Promise.resolve().then(() => {
-        if (current() && state!.answer === answer && !payment.paid() && !paymentFor(state!, plan, timed)) readRegular(answer!, row.id);
+        if (current() && state!.answer === answer && !payment.paid() && !paymentFor(state!, plan, timed)) readRegular(answer!, row.id, list);
       });
     }
     function displayed(row: OfferProduct, typed: ReturnType<typeof productPrice>, charge?: Charge, covered = false) {
+      if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription" && typed.list) {
+        const verified = !covered && readPrice(row, row, typed.list.id);
+        if (!verified) return { cents: row.regular_cents, savingPct: 0 };
+        charge = verified;
+      }
       if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription" && typed.crossed !== undefined && !typed.list) {
         // Never display a guessed introductory comparison while waiting.
-        const value = covered ? undefined : regular(row, row);
+        const value = covered ? undefined : readPrice(row, row)?.cents;
         charge = { cents: typed.cents, currency: answer!.currency.code, regular: value ?? typed.cents };
       }
       return chargedPrice(answer!, typed, charge);
@@ -593,7 +604,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     if (answer && product && today && currency) {
       if (cards && stripe && renewalToken.test(props.plan_cards_look?.line_under_button ?? "")) {
         const renewal = answer.products.find(p => p.key === product.renews_into) ?? product;
-        const cents = form || req ? (renewal === product ? charged?.regular : charged?.renewal) : regular(renewal, product);
+        const cents = form || req ? (renewal === product ? charged?.regular : charged?.renewal) : readPrice(renewal, product)?.cents;
         renewalAmount = cents === undefined ? null : formatMoney(cents, currency);
       }
       const shown = JSON.stringify([lines, renewalAmount, cards?.map(({ price, currency }) =>
@@ -738,7 +749,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       }
       addon.render(host, { ...props, texts }, state!, picker, addons.products, addons.picked, price ?? undefined,
         runtime, engine, format, current, once, facts, receivedAt, index, {
-          renderPlans: (el, settings, plans, label, format) => renderPlans(el, settings, plans, label, format, planOptions),
+          renderPlans: (el, settings, plans, label, format, options) => renderPlans(el, settings, plans, label, format, { ...planOptions, ...options }),
           mountPayment: mount, allowNext: () => payment.allowAddon(host), decline: () => guards?.decline(index, host.dataset.lgDynId),
         });
     }
