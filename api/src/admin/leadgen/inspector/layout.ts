@@ -152,6 +152,10 @@ export const inspectorLayoutScript = `(function () {
     var root = document.querySelector('[data-insp-root]');
     if (!root || typeof MutationObserver !== 'function' || typeof ResizeObserver !== 'function') return;
     var pen = document.createElement('canvas').getContext('2d');
+    // Rewriting even an identical attribute wakes the legacy slot observer.
+    function mark(el, key, value) {
+      if (el.getAttribute(key) !== value) el.setAttribute(key, value);
+    }
     var holds = 'button,input,select,textarea,a,img,svg,canvas,video,iframe';
 ${goneScript}    // Does the box hold anything besides its own heading? Works in a closed group too: only display is read.
     function filled(box) {
@@ -202,7 +206,7 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       }
       var picked = -1;
       buttons.forEach(function (b, i) {
-        if (labels[i] === customChoice && words[i] !== labels[i]) select.options[i].title = b.title;
+        if (labels[i] === customChoice && words[i] !== labels[i]) mark(select.options[i], 'title', b.title);
         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
         if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
       });
@@ -330,30 +334,33 @@ ${goneScript}    // Does the box hold anything besides its own heading? Works in
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
+      var captions = labels.map(function (label, i) { return shortChoice(list[i], label); });
+      var measure = JSON.stringify([room, captions]);
+      if (group.inspOverflow !== measure) group.inspOverflow = null;
+      var form = !group.inspOverflow && fits(captions, room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
-        var short = shortChoice(item, label);
+        var short = captions[i];
         if (short === label) return;
         // Dispatch the original option even when the bar shows a shorter caption.
-        if (item.hasAttribute('data-insp-action')) item.setAttribute('data-studio-caption', label);
+        if (item.hasAttribute('data-insp-action')) mark(item, 'data-studio-caption', label);
         if (label === 'Keep side by side on phones' && item.getAttribute('aria-label') === label) item.setAttribute('aria-label', short);
         if (label === customChoice) {
           item.inspChoiceName = label;
-          if (!item.disabled || !item.title) item.title = label;
+          if (!item.disabled || !item.title) mark(item, 'title', label);
         } else if (!item.dataset.inspOption && !item.hasAttribute('data-account-choice')) return;
         if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) {
-          if (item.matches('button[data-insp-action]')) item.setAttribute('data-studio-caption', label);
           item.lastChild.data = short;
         }
       });
-      if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
+      mark(group, 'data-insp-form', form);
       if (form === 'joined' && list.some(function (item) {
         var cell = item.type === 'radio' ? item.parentElement : item;
         return cell.clientWidth && cell.scrollWidth > cell.clientWidth;
       })) {
+        group.inspOverflow = measure;
         form = 'list';
-        group.setAttribute('data-insp-form', form);
+        mark(group, 'data-insp-form', form);
       }
       mirror(group, list, form === 'list');
     }
@@ -374,8 +381,8 @@ ${choiceBarScript}    function shape(group) {
       var same = [room, need].concat(list.map(function (b) { return b.textContent; })).join('|');
       if (group.inspShape === same) return;
       group.inspShape = same;
-      group.setAttribute('data-insp-form', need <= room ? 'joined' : 'chips');
-      if (group.scrollWidth > group.clientWidth) group.setAttribute('data-insp-form', 'chips'); // a word would be cut off
+      mark(group, 'data-insp-form', need <= room ? 'joined' : 'chips');
+      if (group.scrollWidth > group.clientWidth) mark(group, 'data-insp-form', 'chips'); // a word would be cut off
     }
     var countUp = '/animation/count-up-when-shown', itsRows = ['count-up-from', 'count-up-time', 'several-numbers', 'speed'];
     function hasSetting(tab) {
@@ -424,7 +431,7 @@ ${choiceBarScript}    function shape(group) {
         actions.className = 'studio-pair';
         row.querySelectorAll('button').forEach(function (button) {
           if (button.textContent === 'Move up' || button.textContent === 'Move down') {
-            button.setAttribute('aria-label', button.textContent);
+            mark(button, 'aria-label', button.textContent);
             button.textContent = button.textContent === 'Move up' ? '↑' : '↓';
           }
           actions.appendChild(button);
@@ -616,7 +623,8 @@ ${choiceBarScript}    function shape(group) {
         box.addEventListener('blur', function () { box.scrollTop = box.scrollLeft = 0; });
         var name = head.textContent.trim();
         head.setAttribute('data-message-label', '');
-        head.title = box.title = name;
+        mark(head, 'title', name);
+        mark(box, 'title', name);
         if (Object.hasOwn(messageNames, name)) head.textContent = messageNames[name];
         if (name === 'Total changed' && entry.dataset.inspEntry === 'part-addon-offer') head.textContent = 'Add-on total changed';
       });
@@ -665,7 +673,7 @@ ${choiceBarScript}    function shape(group) {
           if (el.matches('[data-m07-label]') && text.startsWith('Message for ')) {
             var value = text.slice(12).replace(/^[“"]|[”"]$/g, '');
             var letters = Array.from(value);
-            el.title = 'Message: ' + value;
+            mark(el, 'title', 'Message: ' + value);
             short = 'Message: ' + letters.slice(0,24).join('') + (letters.length > 24 ? '…' : '');
           }
           if (text.startsWith('Sale price until ')) short = 'Timed sale price';
@@ -713,7 +721,7 @@ ${choiceBarScript}    function shape(group) {
           head.innerHTML = '<span role="columnheader">Answer</span><span role="columnheader">Actions</span>';
           list.before(head);
         }
-        Array.from(list.children).forEach(function (row) { row.setAttribute('role', 'row'); });
+        Array.from(list.children).forEach(function (row) { mark(row, 'role', 'row'); });
       }
       entry.querySelectorAll('[data-l2=sets-rows] legend').forEach(function (name) {
         Array.from(name.childNodes).forEach(function (node) {
@@ -758,7 +766,7 @@ ${choiceBarScript}    function shape(group) {
           var more = document.createElement('details');
           var title = document.createElement('summary');
           title.textContent = 'Picture link';
-          input.setAttribute('aria-label', title.textContent);
+          mark(input, 'aria-label', title.textContent);
           more.appendChild(title);
           while (cell.firstChild) more.appendChild(cell.firstChild);
           cell.appendChild(more);
@@ -799,10 +807,10 @@ ${choiceBarScript}    function shape(group) {
       entry.querySelectorAll('[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
         if (button.textContent === '+ Value') {
           button.textContent = '{+}';
-          button.setAttribute('aria-label', 'Insert value');
+          mark(button, 'aria-label', 'Insert value');
         } else if (button.textContent === 'Format of a value…') {
           button.textContent = 'Format';
-          button.setAttribute('aria-label', 'Format value');
+          mark(button, 'aria-label', 'Format value');
         }
       });
       var number = entry.querySelector('[data-insp-control="part-highlight/content/the-number"] [data-insp-widget-slot]');
@@ -852,7 +860,7 @@ ${choiceBarScript}    function shape(group) {
         head.replaceChildren(icon, title);
       }
       var heading = head && head.querySelector('b');
-      if (heading) heading.title = heading.textContent;
+      if (heading) mark(heading, 'title', heading.textContent);
       entry.querySelectorAll('fieldset:has(> label > [data-l2=media-place])').forEach(function (field) {
         var bar = document.createElement('div');
         bar.setAttribute('role', 'radiogroup');
@@ -904,7 +912,7 @@ ${choiceBarScript}    function shape(group) {
           'Follows the theme':'Theme' };
         var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];
         if (!short) return;
-        if (el.hasAttribute('data-insp-action')) el.setAttribute('data-studio-caption', words);
+        if (el.hasAttribute('data-insp-action')) mark(el, 'data-studio-caption', words);
         if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
         el.textContent = short;
       });

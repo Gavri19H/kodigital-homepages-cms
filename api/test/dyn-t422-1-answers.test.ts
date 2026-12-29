@@ -36,9 +36,20 @@ async function list(r:Panel,out:Issues) {
   const height=await r.root.evaluate((e:any)=>e.scrollHeight);
   check(out,"Open Content",height,"common settings fit in 854 px",height<=854);
 }
-piece(2,"dropdown",many,[[2,list]]);
-piece(3,"multi-select",many,[[2,list]]);
+piece(2,"dropdown",many,[[2,async(r,out)=>{await list(r,out);await add(r,out);}]]);
+piece(3,"multi-select",many,[[2,async(r,out)=>{await list(r,out);await add(r,out);}]]);
 
+async function add(r:Panel,out:Issues) {
+  const answers=rows(r);
+  await answers.last().evaluate((e:any)=>e.scrollIntoView({block:"end"}));
+  await r.root.locator("#lg-choice-add:visible").click();
+  const seen=await answers.last().evaluate((row:any)=>{
+    const list=row.parentElement,b=list.getBoundingClientRect(),k=row.getBoundingClientRect();
+    return [list.children.length,row.ownerDocument.activeElement===row.querySelector('[data-choice-field=label]'),
+      k.top>=b.top-1 && k.bottom<=b.bottom+1];
+  });
+  check(out,"Add choice at end",seen,"41st row visible with cursor",seen.join()==="41,true,true");
+}
 async function provider(r:Panel){
   const row=rows(r).first();
   const more=row.locator("[data-answer-more]");
@@ -71,6 +82,18 @@ async function table(p:Tab,scope:Locator,out:Issues,where:string) {
       word:{text:e.innerText,size:s.fontSize,weight:s.fontWeight,ink,caps:s.textTransform,gap:parseFloat(s.letterSpacing)||0}};
   }));
   out.push(...headFaults({heads:measured} as unknown as Look,[]).map(s=>where+" "+s));
+  const starts=await heads.evaluateAll((cells:any[])=>{
+    const h=cells[0],doc=h.ownerDocument;
+    const box=h.parentElement, full=box.hasAttribute("data-answer-head");
+    const row=full?box.nextElementSibling.firstElementChild:box.matches(".m07-head")?
+      box.nextElementSibling.firstElementChild:box.nextElementSibling;
+    const targets=full?[row.querySelector("[data-choice-cell=label]"),row.querySelector(".studio-choice-reorder")]:Array.from(row.children);
+    const name=row.querySelector(".m07-answer,.studio-provider-name");
+    return {offsets:cells.map((c,i)=>c.getBoundingClientRect().left+parseFloat(doc.defaultView.getComputedStyle(c).paddingLeft)
+      -targets[i].getBoundingClientRect().left),size:name?doc.defaultView.getComputedStyle(name).fontSize:null};
+  });
+  check(out,"Read "+where+" columns",starts,"heads above cells and names 11.5 px",
+    starts.offsets.every((v:number)=>Math.abs(v)<1) && (where==="Full answers"||starts.size==="11.5px"));
   for(const i of new Set([0,Math.floor((n-1)/2),Math.max(0,n-2)])) {
     const row=body.nth(i);
     await row.evaluate((e:any)=>e.scrollIntoView({block:"center",inline:"nearest"}));
@@ -126,7 +149,7 @@ async function full(r:Panel,out:Issues) {
   }
   await design(r.p,"full-answers",out);
 }
-piece(4,"choice",many,[[2,list],[3,gaps],[6,tables],[4,full]]);
+piece(4,"choice",many,[[2,list],[3,gaps],[6,tables],[4,async(r,out)=>{await full(r,out);await r.open();await add(r,out);}]]);
 piece(5,"picture-answers",c=>{delete c.props.other;},[[5,async(r,out)=>{
   const id="content/add-an-other-answer-that-opens-a-longer-list";
   await unfold(r.p,r.id(id));
@@ -142,6 +165,14 @@ piece(5,"picture-answers",c=>{delete c.props.other;},[[5,async(r,out)=>{
         return [k.width,k.height,Math.round(b.right-k.right),s.borderBottomWidth,s.borderBottomColor];
       });
       check(out,"Read Other answers switch",shape,"26×15 right aligned with thin line",shape.join("|")==="26|15|0|1px|rgb(238, 241, 246)");
+    }
+    if(enabled) {
+      const pos=await box.evaluate((e:any)=>{
+        const row=e.closest("[data-insp-control]"),name=row.querySelector(":scope > .form-label").getBoundingClientRect();
+        const k=e.getBoundingClientRect(), label=row.querySelector("[data-other-label]").getBoundingClientRect();
+        return [Math.abs(k.top-name.top),label.top-k.bottom,label.width/row.clientWidth] as const;
+      });
+      check(out,"Open Other list",pos,"name level with switch, full width below",pos[0]<5 && pos[1]>0 && pos[1]<45 && pos[2]>.95);
     }
     await design(r.p,"picture-other-"+enabled,out);
   }

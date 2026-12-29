@@ -1,3 +1,4 @@
+import { inspectorLayoutScript } from "../src/admin/leadgen/inspector/layout";
 import { readFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { check, report } from "./helpers/dyn-t422-cases";
@@ -26,6 +27,45 @@ describe("piece 1", () => {
       check(issues, "Open " + part + " " + control, [row?.kind, row?.look_kind, row?.role, row?.look], "a mapped style",
         row?.kind === "look" && !!row.look_kind && !!row.role && !!row.look.length);
     }
+    report(issues);
+  });
+});
+
+
+describe("piece 1", () => {
+  it("T494.1 one answer edit settles after the slot repaint", () => {
+    let pending=false, writes=0, passes=0;
+    const children=Array.from({length:40},()=>{
+      let role:string|null=null;
+      return {
+        getAttribute:()=>role,
+        // A slot write repaints the covered fields even for the same value.
+        setAttribute:(_key:string,value:string)=>{role=value;writes++;pending=true;}
+      };
+    });
+    const list={children,clientWidth:0};
+    const entry={
+      matches:()=>false,hasAttribute:()=>false,children:[],childNodes:[],
+      dataset:{inspEntry:"part-answers-table"},
+      getAttribute:()=>"part-answers-table",
+      closest:(s:string)=>s==="[data-builder-studio]",
+      querySelectorAll:()=>[],
+      querySelector:(s:string)=>s==="[data-inspector-choices]"?list:s==="[data-answer-head]"?{}:null
+    };
+    const root={querySelector:()=>entry,addEventListener(){}};
+    const doc={createTreeWalker:()=>({nextNode:()=>null}),querySelectorAll:()=>[],querySelector:()=>root,addEventListener(){},getElementById:()=>null,createElement:()=>({getContext:()=>({})})};
+    let tidy=()=>{};
+    class Observer {
+      constructor(fn:()=>void){tidy=fn;}
+      observe(){}
+    }
+    new Function("document","window","MutationObserver","ResizeObserver","NodeFilter",inspectorLayoutScript)(doc,{},Observer,Observer,{SHOW_TEXT:4});
+    const issues:string[]=[];
+    check(issues,"Open full answers",writes,"40 marked rows",writes===40);
+    children[0]!.setAttribute("role","presentation");
+    writes=0;
+    while(pending && passes<6){pending=false;passes++;tidy();}
+    check(issues,"Change one row",[passes,writes],"one repair and a quiet repaint",passes===2 && writes===1 && !pending);
     report(issues);
   });
 });

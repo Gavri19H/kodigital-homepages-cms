@@ -77,6 +77,21 @@ async function relative(r:Panel,out:Issues) {
   });
   await setLimit(r,"max","+1m"); await setLimit(r,"min","-37w"); await r.hit();
   await r.reload();await read("-37w","+1m");
+  for(const key of ["min","max"]) {
+    await setLimit(r,key,"abc");
+    const box=r.root.locator('[data-inspector-vprop="'+key+'"]:visible');
+    const seen=await box.evaluate((e:any)=>{
+      const b=e.getBoundingClientRect(),note=e.parentElement.querySelector("[role=alert]");
+      return {gap:b.top-e.previousElementSibling.getBoundingClientRect().bottom,
+        red:e.ownerDocument.defaultView.getComputedStyle(e).borderTopColor,
+        reason:note && note.getBoundingClientRect().top>=b.bottom && note.innerText};
+    });
+    check(out,"Type abc in "+key,seen,"3 px or more, red box with reason below",
+      seen.gap>=3 && seen.red==="rgb(192, 57, 43)" && /[+-][0-9]+[dwm]/.test(seen.reason));
+    await setLimit(r,key,key==="min"?"-37w":"+1m");
+    check(out,"Correct "+key,await box.getAttribute("aria-invalid"),"error cleared",
+      !await r.root.locator("[data-bound-error]:visible").count());
+  }
 }
 piece(7,"date",limits.prepare,[[10,relative]]);
 async function event(r:Panel,out:Issues) {

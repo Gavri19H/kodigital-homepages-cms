@@ -12912,7 +12912,8 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
     if (!node) { return; }
     var key = input.getAttribute('data-inspector-vprop');
     if (!key) { return; }
-    var props = ensureObj(node, 'props');
+    var props = ensureObj(node, 'props');${inspector ? `
+    if (node.type === 'DateQuestion' && (key === 'min' || key === 'max')) explainDateBound(input);` : ""}
     if (input.value === '' || (key === 'pattern_preset' && input.value === 'none')) {
       delete props[key];
       if (key === 'pattern_preset') { delete props.pattern; }
@@ -12976,13 +12977,33 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
   // token string or a literal ISO date. Self-gates on node.type — for any
   // non-Date field it hides the token dropdown and leaves the generic
   // number/text input exactly as populateValidation set it.
-  function populateDateBound(node, key) {
+${inspector ? `  function explainDateBound(input) {
+    var note = input.parentNode.querySelector('[data-bound-error]');
+    var wrong = !input.parentNode.querySelector('[data-inspector-vdate]').hidden && !input.hidden && input.type === 'text' && input.value && !/^[+-][0-9]{1,4}[dwm]$/.test(input.value);
+    if (wrong) {
+      if (note) return;
+      note = document.createElement('div');
+      note.id = input.id + '-error';
+      note.setAttribute('data-bound-error', '');
+      note.setAttribute('role', 'alert');
+      note.textContent = 'Enter a signed number of days, weeks or months, e.g. +5d, -37w or +4m.';
+      input.after(note);
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', note.id);
+    } else if (note) {
+      note.remove();
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    }
+  }
+` : ""}  function populateDateBound(node, key) {
     var wrap = document.querySelector('[data-vprop="' + key + '"]');
     if (!wrap) { return; }
     var sel = wrap.querySelector('[data-inspector-vdate="' + key + '"]');
     var input = wrap.querySelector('[data-inspector-vprop="' + key + '"]');
     var isDate = !!node && node.type === 'DateQuestion';
-    if (sel) { sel.hidden = !isDate; }
+    if (sel) { sel.hidden = !isDate; }${inspector ? `
+    if (input && sel && !isDate) explainDateBound(input);` : ''}
     if (!isDate) { return; }
     var v = (node && node.props) ? node.props[key] : undefined;
     var isIso = typeof v === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v);
@@ -12995,6 +13016,7 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
         input.placeholder = '-37w or +4m';
         input.hidden = false;
         input.value = v;
+        explainDateBound(input);
         return;
       }
     }` : ""}
@@ -13007,7 +13029,8 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
     } else {
       if (sel) { sel.value = ''; }
       if (input) { input.hidden = true; input.value = ''; }
-    }
+    }${inspector ? `
+    if (input && sel) explainDateBound(input);` : ""}
   }
 
   // Write a Date bound from the token dropdown: a token/'' is stored (or cleared)
@@ -13026,6 +13049,7 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
       input.value = relative && /^[+-]/.test(props[key]) ? props[key] : relative ? '' : props[key] || '';
       input.placeholder = relative ? '-37w or +4m' : '';
       input.hidden = false;
+      explainDateBound(input);
       input.focus();
       return;
     } else ` : ""}if (sel.value === '__custom__') {
@@ -13037,7 +13061,7 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
       props[key] = sel.value;
       if (input) { input.hidden = true; input.value = ''; }
     }
-    cleanupEmpty(node, 'props');
+    ${inspector ? "if (input) explainDateBound(input);\n    " : ""}cleanupEmpty(node, 'props');
     afterModelChange();
   }
 
@@ -20929,7 +20953,12 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
     choiceAdd.addEventListener('click', function () {
       var c = choiceContainer();
       // Collected at once, like "+ Add value" below: a row the part doesn't know is lost when the panel redraws.
-      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); collectChoices(); }
+      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); collectChoices(); }${inspector ? `
+      var label = c && c.lastElementChild && c.lastElementChild.querySelector('[data-choice-field="label"]');
+      if (label) {
+        label.focus({ preventScroll: true });
+        label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }` : ""}
     });
   }
   // Rework §6.5: the authored "Other" values editor controls — enable toggle
