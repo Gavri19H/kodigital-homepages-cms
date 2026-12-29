@@ -60,8 +60,12 @@ const answersHeading = "'Earlier answers'";
 const classicAnswersHeading = "'Answers (only from screens before this one)'";
 
 // Some lanes append the picker before the editor version is known (including checkout).
-// This fragment is ASCII, so it also matches in groups that escape non-ASCII characters.
+// Swap the ASCII picker as a unit so new v2-only branches stay out of classic groups.
 export function classicPickerScript(script: string): string {
+  if (script.includes(VAR_PICKER_SCRIPT)) {
+    return script.replace(VAR_PICKER_SCRIPT, () => CLASSIC_VAR_PICKER_SCRIPT);
+  }
+  // Other picker variants (e.g. search by ID) still share these fragments.
   return script.replace(hiddenAnswerFilter, "").replace(localTokens, "").replace(initialTokens, "")
     .replace(answersHeading, classicAnswersHeading);
 }

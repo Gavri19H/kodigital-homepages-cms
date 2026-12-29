@@ -836,8 +836,7 @@ ${v2 && key === "vars_section" ? `    // The section strip can be open without a
     })) {
       catalogueAt(answerRefsUrl(quote)).ready.catch(function () { valueLoadFailed(field); });
     }
-` : ""}
-  }
+` : ""}${v2 ? "\n" : ""}  }
 
   function previewFields() {
     var saved = section && state.dyn && state.dyn.vars_section;
