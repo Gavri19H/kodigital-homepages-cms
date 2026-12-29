@@ -91,8 +91,14 @@ for (const [i,width] of [390,1280].entries()) {
     }));
     for(const themed of [true,false])it("T427.2-24 order:196 "+(themed?"theme precedence ":"no theme width ")+width,T,()=>inWorld(width,{},async w=>{
       await send(w,f=>{ f.section_slot={...f.section_slot,max_width_px:640}; });
-      const theme={...w.row().theme,looks:themed?{column:{"size.width@desktop":"520px"}}:{}};
-      w.kit.database.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify(theme),w.funnel);
+      const {item}=await w.kit.send("POST","/themes",{
+        name:"Navy",
+        roles:{brand_primary:"#1B3A5C",accent:"#E85D26",page_bg:"#F5F7FA",card:"#FFFFFF",text:"#1A1F36",success:"#0E7C3A",error:"#D32F2F"},
+        typography:{headline_font:"Newsreader",body_font:"Inter",base_px:16},
+        controls:{field_height:"medium",button_size:"m",corners:"rounded"},
+        looks:themed?{frame_background:{"size.frame_width":520}}:{},
+      },{"X-Look-Version":"1"});
+      await w.kit.send("PUT",`/funnels/${w.funnel}/theme`,{theme_json:{theme_id:item.id}});
       await enter(w);
       await control(w,SETTINGS.content);await js(w.page,"T127.place()");
       const box=w.page.locator('[data-t127=place] [data-frame-key="section_slot.max_width_px"]:visible');
