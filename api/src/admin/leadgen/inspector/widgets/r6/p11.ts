@@ -267,7 +267,7 @@ registerInspectorWidget({
   owns: ["props.dyn.answer_toast", "props.dyn.after_answer"],
   source: {
     kind: "script",
-    html: () => `<div class="studio-segmented lg-insp-pics" role="group" aria-label="Look">` +
+    html: () => `<div class="studio-segmented lg-insp-pics" role="group" aria-label="Local look">` +
       ["Soft", "Solid", "Outline"].map(label => `<button type="button" data-r6-toast-look="${label.toLowerCase()}" ` +
         `aria-pressed="false">${label}</button>`).join("") + `</div>` +
       `<p class="form-help" data-r6-toast-default>Funnel default (Part and motion defaults › Short messages)</p>`,

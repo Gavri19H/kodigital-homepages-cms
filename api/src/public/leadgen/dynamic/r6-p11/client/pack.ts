@@ -38,7 +38,9 @@ function unhide(): void {
   hidden = undefined;
 }
 
+let finishLeave: (() => void) | undefined;
 function remove(animate: boolean): void {
+  finishLeave?.();
   const current = shown;
   if (!current) return;
   shown = undefined;
@@ -46,12 +48,14 @@ function remove(animate: boolean): void {
   current.watch?.disconnect();
   const leave = current.entry.toast.leave;
   const done = () => {
+    if (finishLeave === done) finishLeave = undefined;
     current.node.remove();
     current.restore?.();
     current.restore = undefined; // animationend and the fallback timer can both fire.
   };
   if (animate && (leave === "fade_out" || leave === "drop_down") &&
       !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    finishLeave = done;
     current.node.style.animation = `r6-toast-out-${leave} var(--lg-dyn-motion-ms,.3s) ease-in both`;
     current.node.addEventListener("animationend", done, { once: true });
     setTimeout(done, 1000);
@@ -89,8 +93,10 @@ function show(entry: Entry): void {
   const place = toast.position ?? (inherited === "top" || inherited === "bottom" ? inherited : "inline");
   let restore: (() => void) | undefined;
   node.setAttribute("data-l2-toast", place);
+  const placed = { ...toast, position: place } as const;
   if (place === "inline") {
     node.style.maxWidth = "";
+    node.style.cssText += ";" + toastStyle(placed);
     const next = toast.beside_next ? nextPart(el) : null;
     if (next) {
       // Side by side with the next part: the toast and that part share one row while the toast shows.
@@ -102,10 +108,18 @@ function show(entry: Entry): void {
   } else {
     const column = el.closest(".lg-content") ?? el;
     node.style.maxWidth = `min(${column.getBoundingClientRect().width}px, calc(100% - 2rem))`;
+    node.style.cssText += ";" + toastStyle(placed);
+    if (place === "top") {
+      for (const progress of root.querySelectorAll(".lg-frame-progress,.lg-progress,[role=progressbar]")) {
+        const rect = progress.getBoundingClientRect();
+        if (rect.height && rect.bottom > 0 && rect.top < window.innerHeight / 2) {
+          node.style.top = `max(1rem,env(safe-area-inset-top),${rect.bottom + 8}px)`;
+          break;
+        }
+      }
+    }
     root.appendChild(node);
   }
-  const placed = { ...toast, position: place } as const;
-  node.style.cssText += ";" + toastStyle(placed);
   if (toast.appear) {
     node.style.animation = toast.appear === "none" ? "none"
       : `r6-toast-in-${toast.appear} var(--lg-dyn-motion-ms,.3s) ease-out both`;

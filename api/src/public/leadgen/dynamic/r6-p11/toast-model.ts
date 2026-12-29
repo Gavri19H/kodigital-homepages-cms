@@ -63,7 +63,8 @@ type ToastRowPart = { style: { display: string; verticalAlign: string; maxWidth:
 export function layoutToastRow(node: ToastRowPart, next: ToastRowPart): void {
   next.style.display = "inline-block";
   next.style.verticalAlign = "middle";
-  next.style.maxWidth = "calc(100% - 12rem)";
+  next.style.maxWidth = "calc(50% - .75rem)";
+  node.style.maxWidth = "calc(50% - .5rem)";
   node.style.display = "inline-flex";
   node.style.verticalAlign = "middle";
   node.style.margin = "0 .75rem 0 0";
@@ -71,8 +72,8 @@ export function layoutToastRow(node: ToastRowPart, next: ToastRowPart): void {
 
 // Inline toasts with a lift or a partner keep the edges set by their own layout.
 export function toastPartSpace(toast: AnswerToast): string | undefined {
-  return toast.position === "inline" && toast.space && !toast.pull_up && !toast.beside_next
-    ? TOAST_SPACE_CSS[toast.space] : undefined;
+  return toast.position === "inline" && toast.space && (!toast.pull_up || toast.space === "none") && !toast.beside_next
+    ? toast.pull_up ? `calc(-1 * ${TOAST_PULL_CSS[toast.pull_up]})` : TOAST_SPACE_CSS[toast.space] : undefined;
 }
 
 export const TOAST_PULL_CSS = { sm: "var(--lg-space-sm)", md: "var(--lg-space-md)", lg: "var(--lg-space-lg)" } as const;

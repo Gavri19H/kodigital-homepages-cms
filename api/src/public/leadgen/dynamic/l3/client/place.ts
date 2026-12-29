@@ -139,7 +139,8 @@ function partMargins(parts: HTMLElement[]) {
         margins[edge].set(box, "0px");
         box = box.parentElement;
       }
-      setEdge(box, edge, part.getAttribute("data-lg-part-space")!);
+      const length = part.getAttribute("data-lg-part-space")!;
+      setEdge(box, edge, edge === "bottom" && length.startsWith("calc(-1 *") ? "0px" : length);
     }
   }
   // A grid track cannot shrink below zero. Subtracting a large gutter from

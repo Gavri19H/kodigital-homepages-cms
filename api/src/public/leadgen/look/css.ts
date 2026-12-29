@@ -277,8 +277,8 @@ export const LOOK_CSS_TABLE: {
         const out: Decl[] = [];
         // A card and its text must grow together when the words wrap. A group
         // height alone is also a minimum. Keep both floors across responsive overrides.
-        const grow = c.role === "group_box" || (minimum &&
-          (c.role === "info_card" || c.role === "info_card_text" || c.role === "chart_label"));
+        const grow = c.role === "group_box" || c.role === "info_card" || (minimum &&
+          (c.role === "info_card_text" || c.role === "chart_label"));
         if (typeof height === "string" && grow) {
           const floor = !minimum || height === minimum ? height : height === "auto" ? minimum : `max(${height},${minimum})`;
           out.push(["height", "auto"], ["min-height", floor]);
@@ -313,6 +313,7 @@ export const LOOK_CSS_TABLE: {
         return [["max-width", cap], ["margin-inline", "auto"]];
       },
     },
+    one("size.max_height", "max-height", px),
     one("place.above", "margin-top", px),
     one("place.below", "margin-bottom", px),
     one("place.left", "margin-left", sideMargin),
@@ -472,7 +473,7 @@ const afterTargets = (els: readonly El[], before: string, role: string): El[] =>
  *  once per element of its container role (none when the container has none; a pseudo-element holds nothing). */
 function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, partScope: string | undefined, layoutPart = false): El[] {
   const els = (def.elements ?? []).flatMap(({ part, selector: sel, pseudo: suffix, within, tick, list, ...flags }): El[] => {
-    if (partScope && THEME_ONLY_PARTS.has(part)) return [];
+    if (partScope && THEME_ONLY_PARTS.has(part) && def.id !== "popup" && def.id !== "progress_row") return [];
     const pseudo = suffix === "::before" || suffix === "::after" ? suffix : "";
     if (within === undefined) {
       let layoutBox: El["layoutBox"];
@@ -970,6 +971,28 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = [...decls, ["flex", "none"]];
     }
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
+    if (def.id === "answer_list" && c.has("place.layout") && c.get("place.layout") === "row") {
+      decls = [...decls, ["flex-wrap", "nowrap"], ["grid-template-columns", "none"]];
+      out.push(rule(forms(scope, el, partScope).map(sel => sel + " > *"), [["flex", "1 1 0"], ["min-width", "0"]]));
+    }
+    if (def.id === "slot" && el.sel === ".lg-el" && (c.has("size.width") || c.has("place.bleed"))) {
+      const row = forms(scope, el, partScope).map(sel => sel + ":is(.lg-el-row > .lg-el)");
+      if (c.get("place.bleed") === true) {
+        out.push(rule(row, [["margin-inline", "0"], ["width", "auto"], ["max-width", "100%"], ["min-width", "0"],
+          ["flex", c.get("size.basis") === undefined ? "1 1 0" : "0 1 var(--lg-el-basis)"]]));
+      } else if (c.get("size.basis") === undefined && c.has("size.width")) {
+        out.push(rule(row, [["flex", "0 1 auto"], ["min-width", "0"]]));
+      }
+    }
+    if (el.sel === ".lg-columns" && c.has("place.layout") && c.get("place.layout") !== "stack") {
+      decls = [...decls.filter(([p]) => p !== "display" && p !== "flex-direction"),
+        ["display", "grid"], ["grid-template-columns", "var(--lg-columns-ratio,1fr 1fr)"]];
+    }
+    if (el.sel.startsWith(".lg-stack") && c.phone && c.has("place.columns")) {
+      const stack = c.get("place.columns") === 1;
+      out.push(rule(forms(scope, { ...el, sel: el.sel + '[data-direction="horizontal"]' }, partScope),
+        [["flex-flow", stack ? "column nowrap" : "row nowrap"]]));
+    }
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);

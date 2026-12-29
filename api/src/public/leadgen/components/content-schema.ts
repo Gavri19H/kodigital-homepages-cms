@@ -2076,6 +2076,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
     mobile: enumSpec(LEADGEN_COLUMN_MOBILE_MODES),
     gap: enumSpec(LEADGEN_GAP_TOKENS),
     gap_px: intSpec(0, 160),
+    first_column_px: intSpec(1, 1200),
     align: enumSpec(LEADGEN_STACK_ALIGNS),
     background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
     shadow: enumSpec(LEADGEN_PANEL_SHADOWS),

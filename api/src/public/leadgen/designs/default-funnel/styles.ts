@@ -837,7 +837,11 @@ const pinnedButtonCss = `
   left:0!important;right:0!important;margin-inline:auto!important;width:var(--lg-pin-width)!important;max-width:none!important;
   bottom:calc(var(--lg-stick-offset,0px) + var(--lg-pin-bottom,var(--lg-space-sm,.5rem)) + env(safe-area-inset-bottom,0px))!important}
 :is(#lg-funnel-root,.lg-preview) ${bottomButton}[data-lg-pin-sizing][data-l4-width="fit"]{width:fit-content!important;max-width:var(--lg-pin-width)!important}
-:is([data-lg-section],.lg-preview:not(#lg-funnel-root)):has(${bottomButton}[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-l4-wait-hidden],[data-l4-answer-hidden],[data-lg-motion="pending"]))::before{
+[data-lg-pin-footer]{position:sticky;z-index:20;bottom:calc(var(--lg-pin-bottom,var(--lg-space-sm,.5rem)) + env(safe-area-inset-bottom,0px));margin-inline:auto;width:min(var(--lg-pin-max,100%),calc(100% - 2 * var(--lg-pin-inset,0px)))}
+:is(#lg-funnel-root,.lg-preview) [data-lg-pin-footer] > .lg-continue[data-lg-pin="bottom"]{position:relative!important;inset:auto!important;display:block;margin:0!important;width:100%!important;max-width:100%!important;box-sizing:border-box}
+[data-lg-pin-footer]:has(${bottomButton}[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-lg-motion="pending"]))::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;inset:auto 0 calc(-1 * var(--lg-pin-bottom,var(--lg-space-sm,.5rem)));height:calc(100% + var(--lg-pin-bottom,var(--lg-space-sm,.5rem)) + 32px);background:linear-gradient(transparent,#fff 32px)}
+:is([data-lg-section],.lg-preview:not(#lg-funnel-root)):not(:has([data-lg-pin-footer])):has(${bottomButton}[data-lg-pin-fade]:not([hidden],[data-lg-stick-hidden],[data-l4-wait-hidden],[data-l4-answer-hidden],[data-lg-motion="pending"]))::before{
   content:"";position:fixed;z-index:19;pointer-events:none;inset:auto 0 0;height:calc(var(--lg-fade-height,80px) + 32px);background:linear-gradient(transparent,#fff 32px)}
 `;
 
@@ -2861,6 +2865,10 @@ export function funnelChromeCss(
   // per-instance GAP token value arrives inline from the preset (the
   // --lg-cols idiom) — everything else is class-driven.
   out.push(
+    rule(`${scope} .lg-stack[style*="--lg-first-column"] > :first-child`, {
+      width: "var(--lg-first-column)", "max-width": "100%", "flex-shrink": "0",
+    }),
+    rule(`${scope} .lg-stack[style*="--lg-first-column"] > :not(:first-child)`, { "min-width": "0" }),
     rule(`${scope} .lg-stack`, { display: "flex", "flex-direction": "column" }),
     rule(`${scope} .lg-stack[data-direction="horizontal"]`, {
       "flex-direction": "row",
@@ -2911,10 +2919,10 @@ export function funnelChromeCss(
       gap: columns.gap,
       "margin-bottom": columns.marginBottom,
     }),
-    rule(`${scope} .lg-columns[data-ratio="50/50"]`, { "grid-template-columns": "1fr 1fr" }),
-    rule(`${scope} .lg-columns[data-ratio="60/40"]`, { "grid-template-columns": "3fr 2fr" }),
-    rule(`${scope} .lg-columns[data-ratio="40/60"]`, { "grid-template-columns": "2fr 3fr" }),
-    rule(`${scope} .lg-columns[data-ratio="70/30"]`, { "grid-template-columns": "7fr 3fr" }),
+    rule(`${scope} .lg-columns[data-ratio="50/50"]`, { "--lg-columns-ratio": "1fr 1fr", "grid-template-columns": "1fr 1fr" }),
+    rule(`${scope} .lg-columns[data-ratio="60/40"]`, { "--lg-columns-ratio": "3fr 2fr", "grid-template-columns": "3fr 2fr" }),
+    rule(`${scope} .lg-columns[data-ratio="40/60"]`, { "--lg-columns-ratio": "2fr 3fr", "grid-template-columns": "2fr 3fr" }),
+    rule(`${scope} .lg-columns[data-ratio="70/30"]`, { "--lg-columns-ratio": "7fr 3fr", "grid-template-columns": "7fr 3fr" }),
   );
   mobile.push(
     rule(`${scope} .lg-columns[data-mobile="stack"]`, { "grid-template-columns": "1fr" }),

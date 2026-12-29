@@ -23,6 +23,7 @@ export const role: RoleDef = {
   id: "group_box", label: "Group box", owner: "S4",
   elements: [
     { part: "part-group", selector: STACK },
+    { part: "part-columns", selector: ".lg-columns" },
     { part: "part-contact", selector: STACK },
     { part: "part-question-group", selector: QUESTION_GRID },
     { part: "part-foldout", selector: FOLD_BODY },

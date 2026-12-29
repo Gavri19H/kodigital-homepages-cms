@@ -277,7 +277,9 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
   function checkStuck() {
     if (!active || root.hidden) return;
     for (const el of stuck) {
+      const footer = el.closest("[data-lg-pin-footer]");
       el.toggleAttribute("data-lg-stick-now", el.hasAttribute("data-lg-stick-fixed") ||
+        (!!footer && footer.getBoundingClientRect().bottom >= window.innerHeight - (parseFloat(getComputedStyle(footer).bottom) || 0) - 1) ||
         (el.hasAttribute("data-lg-stick-active") && heldAtTop(el)));
     }
   }
@@ -408,6 +410,24 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       // L6a-29 K6a-19: a stored See-through background stays see-through when stuck.
       if (hasTransparentBackground(css) && !el.hasAttribute("data-lg-stick-see-through")) el.setAttribute("data-lg-stick-surface", "");
       el.setAttribute("data-lg-stick-active", edge);
+      if (edge === "bottom" && el.getAttribute("data-lg-pin") === "bottom" && el.classList.contains("lg-continue") &&
+          !el.hasAttribute("data-lg-stick-overlay") && el.closest(".lg-question-card,.lg-continue-slot")?.matches?.(".lg-question-card,.lg-continue-slot")) {
+        // Keep the footer in the card's flow. Its measured width and bottom
+        // inset also define the fade, including when the viewport changes.
+        let footer = el.parentElement!;
+        if (!footer.hasAttribute("data-lg-pin-footer")) {
+          if (!footer.matches(".lg-continue-slot,.lg-el")) {
+            footer = document.createElement("div");
+            el.before(footer);
+            footer.appendChild(el);
+          }
+          footer.setAttribute("data-lg-pin-footer", "");
+        }
+        for (const key of ["--lg-pin-inset", "--lg-pin-bottom", "--lg-pin-max"]) {
+          footer.style.setProperty(key, css.getPropertyValue(key));
+        }
+        continue;
+      }
       if (edge === "top" && !clipped(el, root)) {
         const parent = el.parentElement;
         if (parent === root || (parent?.classList.contains("lg-question-card") && parent.parentElement === root)) continue;

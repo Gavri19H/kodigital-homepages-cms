@@ -304,7 +304,7 @@ const themeDetailBindings: Record<string, Binding> = {
     covers: [selectedAnswer], owns: ["button_style.selected", "dyn.motion.selected"] },
 };
 const alignment = choices({ Left: "left", Centre: "center", Right: "right" });
-const phonePositions = choices({ "Top of page": "top", "Under the header": "under_header" });
+const phonePositions = choices({ "Top of page": "top", "Under the header": "under_header", "Above the question": "above_unit", "Inside the card": "in_card" });
 const counterPlace = themeKey("K8a-05", "quote-area:progress");
 const counterFormat = themeKey("K8a-19", "quote-area:progress");
 const counterSideKey = themeKey("K8a-06", "quote-area:progress");
@@ -566,9 +566,7 @@ const headerProgressBindings: Record<string, Binding> = {
   [track]: { kind: "scalar", owner: "theme", key: "existing:dyn.visuals.track", path: "dyn.visuals.track", absentOption: "Theme: Border" },
   [look + "show-the-label-e-g-step-2-of-5"]: frameField("progress.show_label", { absentOption: "Frame default" }),
   [look + "alignment"]: frameField("progress.align", { valueMap: alignment }),
-  [look + "position"]: frameField("progress.position", { valueMap: [
-    ...phonePositions, ...choices({ "Above the question": "above_unit", "Inside the card": "in_card" }),
-  ] }),
+  [look + "position"]: frameField("progress.position", { valueMap: phonePositions }),
   [look + "position-on-phones"]: frameField("mobile.progress_position", { absentOption: "Same", valueMap: phonePositions }),
   [look + "thickness"]: frameField("progress.thickness", { valueMap: choices({ Thin: "s", Medium: "m", Thick: "l" }) }),
   [look + "width"]: frameField("progress.width", { valueMap: choices({ "Content width": "content", "Full width": "full" }) }),

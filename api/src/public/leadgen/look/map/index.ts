@@ -227,7 +227,30 @@ export function assertBindingFields(row: MapRow): void {
 }
 
 /** Every mapping row, entry files in catalogue order. */
-export const MAP_ROWS: readonly MapRow[] = FILES.flat() as MapRow[];
+// Direct look controls have no old prop to project or clear. Desktop edits use
+// the same storage as the panel's other width-specific values.
+function direct(entry: string, role: RoleId, key: string, desktop = false): MapRow {
+  return { entry, role, control: entry + "/style/" + key + (desktop ? "@desktop" : ""),
+    kind: "look", look_kind: "value", look: [key], options: {}, desktop, why: "", owner: "S5",
+    binding: { kind: "", owner: "", path: "", valueMap: [] } };
+}
+const rows = FILES.flat() as MapRow[];
+rows.push(direct("part-grid", "answer_list", "size.max_height"),
+  direct("theme-progress", "progress_row", "size.max_width"),
+  direct("part-button", "pinned_bar", "box.overlay.height"),
+  direct("part-button", "pinned_bar", "box.overlay.stop"),
+  direct("part-answer-toast", "popup", "place.above"),
+  direct("part-answer-toast", "popup", "place.below"));
+const widthKey = /^(size\.|place\.(layout|align|gap|columns|above|below|left|right)$|box\.pad[._]|text\.size$)/;
+const desktopRows = new Map<string, MapRow>();
+for (const r of rows) {
+  if (r.kind !== "look" || !r.role || r.desktop || !r.look.some(key => !key.includes("@") && widthKey.test(key))) continue;
+  for (const key of r.look) {
+    if (key.includes("@") || rows.some(t => t.entry === r.entry && t.role === r.role && t.desktop && t.look.includes(key))) continue;
+    desktopRows.set([r.entry, r.role, key].join("/"), direct(r.entry, r.role, key, true));
+  }
+}
+export const MAP_ROWS: readonly MapRow[] = [...rows, ...desktopRows.values()];
 
 /** One index entry per destination, including options and companions that share a key. */
 function rowKeys(r: MapRow): string[] {
