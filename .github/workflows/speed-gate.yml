@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main, reconcile/conversions-x-leadgen-r2]
   workflow_call:
+  push:
+    branches: ['s0-speed-*']
 
 permissions:
   contents: read
