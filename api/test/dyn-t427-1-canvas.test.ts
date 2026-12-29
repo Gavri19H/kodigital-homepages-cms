@@ -174,9 +174,20 @@ for(const [i,width] of [390,1280].entries())describe("piece "+(15+i),()=>{
  }));
  it("T427.2-22 spacing P06:ST-049 "+width,T,()=>alone(async stage=>{
    const {p}=await open(stage);
-   const box=await frameBox(p,"progress");
-   await box.reveal("box.border.width");
-   assertSame("Progress Style settings, gaps and screen icons",await frameSpacing(box.here),[]);
+   const issues=[];
+   const fill=["box.fill.colour","#3a7bd5"] as const;
+   const border=[["box.border.width","3"],["box.border.colour","#bd3456"]] as const;
+   for(const name of ["progress","header","footer"] as const){
+     const box=await frameBox(p,name);
+     const field=name==="progress"?"box.border.width":"box.fill.colour";
+     await box.reveal(field);
+     for(const issue of await frameSpacing(box.here))issues.push(name+" untouched: "+issue);
+     const changes=name==="progress"?[fill,...border]:[fill];
+     for(const [key,value] of changes)await box.set(key,value);
+     await box.reveal(field);
+     for(const issue of await frameSpacing(box.here,changes.map(([key])=>key)))issues.push(name+" changed: "+issue);
+   }
+   assertSame("Style settings, gaps and screen icons",issues,[]);
  }));
  it("T427.2-15 order:190 frame migration "+width,T,()=>alone(async stage=>{
    const p=await stage.open(width,width===390?844:900);
