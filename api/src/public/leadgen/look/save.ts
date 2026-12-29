@@ -30,7 +30,7 @@ import { getFunnelDesign } from "../designs/registry";
 import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
 import { lookResetKeeps } from "../dynamic/r6-m02/look-units";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import { layoutReader, bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { widthConflict } from "./width";
@@ -677,7 +677,12 @@ export function lookSavePlanner(deps: {
       for (const dest of result.affected) {
         const before = effectiveLook(dest, original);
         const after = effectiveLook(dest, cleared);
-        const own = selected ? selected.fields.filter(f => f.role === dest).map(f => f.key) : row && rowKeys(row, dest);
+        // An alias of the same leaf contributes the old preset's derived
+        // padding or box sizing. The layout pass derives these again.
+        const homes = row && layoutReader(row) ? bindingHomes(row, records.node) : [];
+        const own = selected ? selected.fields.filter(f => f.role === dest).map(f => f.key)
+          : homes.length ? rows.filter(r => r === row || homes.includes(r.binding.path)).flatMap(r => rowKeys(r, dest))
+          : row && rowKeys(row, dest);
         const saved = stored[dest];
         for (const [key, value] of Object.entries(before)) {
           if (Object.hasOwn(looks[dest] ?? {}, key) || own?.includes(key) || (isObj(saved) && [key, ...exclusivePartners(key)].some(k => Object.hasOwn(saved, k)))
@@ -693,6 +698,8 @@ export function lookSavePlanner(deps: {
     shadows(records, true);
     for (const [dest, changes] of Object.entries(looks)) {
       const next = parseObj(mergedLooks(stored, { [dest]: changes })?.[dest]), rest = withoutCleared(scope, records, clear);
+      // The original layout pass applies its own height floor and padding.
+      if (row && layoutReader(row)) continue;
       besideTyped(dest, changes, next, { ...input.below, old: { ...input.below?.old, [scope]: oldSource(rest) }, rows }, rest.node);
     }
     // A reset takes the setting that supplies the value as a whole, nothing of it is carried over. A key that only makes

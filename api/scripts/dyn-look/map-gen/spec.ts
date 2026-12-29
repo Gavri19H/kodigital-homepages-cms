@@ -15,6 +15,8 @@ type Field = NonNullable<MapBinding["fields"]>[number];
 export interface FamilyRule {
   /** The sender's item ids. A note: the generator does not read it. */
   items?: string[];
+  /** A reversible part value consumed by the original layout planner before CSS. */
+  reader?: "markup";
   /** control: a pattern over control ids. binding_path: equals an owned path, or sits below one. */
   match: { control: string; binding_path?: string };
   role?: string;
@@ -45,7 +47,7 @@ export interface BaseRow { kind: MapRow["kind"]; role?: string; owner: MapRow["o
   /** Filed as behaviour, ruled a look (behaviour-classification-2026-12-22.json, MISFILED-LOOK). */
   misfiled?: true }
 
-const RULE_KEYS = new Set(["items", "match", "role", "role_by_node", "look_kind", "look", "options", "options_by_entry", "fields", "item_path",
+const RULE_KEYS = new Set(["items", "reader", "match", "role", "role_by_node", "look_kind", "look", "options", "options_by_entry", "fields", "item_path",
   "rows", "scope", "with", "old_writes", "factor", "companions", "desktop", "picture_source"]);
 const WITH_KEYS = new Set(["path", "values", "absent", "any", "for_options", "sum"]);
 /** The forms a row can hold that look/project.ts, save.ts and write-through.ts cannot read yet. A rule that needs one is
@@ -112,12 +114,18 @@ function bindingOf(rule: FamilyRule, u: UniverseRow): MapBinding {
   // Each option that writes one field of several keeps its own field (C6).
   const writes = Object.entries(rule.old_writes ?? {}).map(([option, w]) => [option, Object.entries(w)] as const);
   const perOption = paths.length > 1 && rule.options && !rule.fields && !items.length && writes.every(([, w]) => w.length <= 1);
+  // Keep the actual type of a switch or numeric widget. Object keys in
+  // options alone cannot distinguish true from "true" or 2 from "2".
+  const typed = rule.reader && paths.length === 1 && !code.valueMap.length
+    ? writes.flatMap(([option, entries]) => entries.flatMap(([path, stored]) =>
+      path === paths[0] && (typeof stored === "boolean" || typeof stored === "number") ? [{ option, stored }] : []))
+    : [];
   const samples = writes.flatMap(([, w]) => w.map(([, stored]) => optionKey(stored)));
   const missing = perOption ? Object.keys(statedOf(rule, u)).filter(o => !samples.includes(o)) : [];
   if (missing.length) throw new Error(`old_writes has no sample for option ${missing.join(", ")}`);
   return {
     ...code, kind: (code.kind || proof?.binding.kind || "widget") as MapBindingKind, owner, path: "",
-    valueMap: perOption ? writes.flatMap(([option, w]) => w.map(([path, stored]) => ({ option, stored, path }))) : code.valueMap,
+    valueMap: typed.length ? typed : perOption ? writes.flatMap(([option, w]) => w.map(([path, stored]) => ({ option, stored, path }))) : code.valueMap,
     owns: paths,
   };
 }
@@ -169,12 +177,17 @@ export function compile(rule: FamilyRule, u: UniverseRow, base: BaseRow): Compil
   if (fields) binding.fields = fields;
   const constants = Object.fromEntries(companions.filter(([, v]) => v !== "same"));
   const withs = list(rule.with);
-  const row: MapRow = {
+  const row: MapRow & Pick<FamilyRule, "reader"> = {
+    ...(rule.reader && { reader: rule.reader }),
     control: u.control, entry: u.entry, binding, kind: "look", look_kind: rule.look_kind as MapLookKind, role, look: rule.look ?? [], options,
     desktop: rule.desktop ?? false, why: "", owner: base.owner,
     ...(rule.factor !== undefined && { factor: rule.factor }), ...(Object.keys(constants).length && { companions: constants }),
     ...(withs.length && { with: withs }), ...(Object.keys(nodes).length && { role_by_node: nodes }),
   };
+  if (rule.reader && (rule.reader !== "markup" || binding.owner !== "part" || fields || withs.length ||
+      companions.some(([name]) => name.includes(":")) || !rule.look.length || (binding.path ? 1 : binding.owns?.length) !== 1)) {
+    throw new Error("A layout reader requires one part field");
+  }
   const held = [
     rule.look_kind === "funnel_action" && "The press for the whole funnel does not save looks yet (P05 W20).",
     withs.length && !READER.with && "Its value depends on a second setting, and the product cannot read that yet (REQUESTS line 1584).",

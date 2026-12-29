@@ -95,6 +95,7 @@
         "header_logo", "header_name", "header_badge", "link", "list_icon"
       ]
     },
+    "box.overlay.enabled": { "only_role": "pinned_bar", "oneOf": ["bool"], "reader": "markup" },
     "box.overlay.height": { "only_role": "pinned_bar", "px": [0, 2000] },
     "box.overlay.stop": { "only_role": "pinned_bar", "px": [0, 2000] },
     "box.overlay.colour": "colour",
@@ -564,7 +565,7 @@
         "group_box": ["full", "peek"],
         "frame_image": ["above_section", "below_section", "above_header", "below_footer"]
       },
-      "not_on": ["back_button", "group_box", "popup"],
+      "not_on": ["back_button", "popup"],
       "reader": "markup",
       "v2": "where in the page the element is placed"
     },
@@ -854,6 +855,7 @@
         ],
         "v2": "the kind of picked look"
       },
+      "below": {"px": [0, 400], "only_on": ["stuck"], "not_on": ["progress_row"]},
       "left": {"px": [0, 4000], "only_on": ["stuck"], "not_on": ["progress_row"]},
       "right": {"px": [0, 4000], "only_on": ["stuck"], "not_on": ["progress_row"]},
       "max_width": {"px": [0, 4000], "only_on": ["stuck"], "not_on": ["progress_row"]},

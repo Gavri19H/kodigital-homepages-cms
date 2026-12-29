@@ -1,0 +1,501 @@
+{
+ "plan": "S0",
+ "family": "layout",
+ "version": 1,
+ "rules": [
+  {
+   "match": {
+    "control": "^part-(headline|subheadline)/style/width$",
+    "binding_path": "design_overrides.size.width"
+   },
+   "reader": "markup",
+   "role": "headline",
+   "role_by_node": {
+    "part-subheadline": "sub_line"
+   },
+   "look_kind": "value",
+   "look": [
+    "size.max_width"
+   ],
+   "old_writes": {
+    "Small": {
+     "design_overrides.size.width": "s"
+    },
+    "Custom": {
+     "design_overrides.size.width": {
+      "custom_px": 316
+     }
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-highlight/style/width$"
+   },
+   "role": "slot",
+   "reader": "markup",
+   "look_kind": "value",
+   "look": [
+    "size.max_width"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(choice|multi-select|picture-answers)/style/width$"
+   },
+   "reader": "markup",
+   "role": "answer_list",
+   "look_kind": "value",
+   "look": [
+    "size.max_width"
+   ],
+   "old_writes": {
+    "Small": {
+     "design_overrides.size.width": "s"
+    },
+    "Custom": {
+     "design_overrides.size.width": {
+      "custom_px": 316
+     }
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(choice|multi-select|picture-answers|yes-no)/style/exact-card-width$"
+   },
+   "reader": "markup",
+   "role": "answer_card",
+   "look_kind": "value",
+   "look": [
+    "size.width"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(choice|multi-select|picture-answers)/style/exact-card-height$"
+   },
+   "reader": "markup",
+   "role": "answer_card",
+   "look_kind": "value",
+   "look": [
+    "size.height"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(choice|multi-select|picture-answers)/style/minimum-answer-height$"
+   },
+   "reader": "markup",
+   "role": "answer_card",
+   "look_kind": "value",
+   "look": [
+    "size.min_height"
+   ],
+   "companions": {
+    "box.pad.top": 0,
+    "box.pad.bottom": 0
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(address|amount|button|car|date|email|free-text|multi-select|name|number|phone|picture-answers|zip)/style/more-style/height$"
+   },
+   "reader": "markup",
+   "role": "input",
+   "look_kind": "value",
+   "look": [
+    "size.min_height"
+   ],
+   "old_writes": {
+    "Small": {
+     "design_overrides.size.height": "small"
+    },
+    "Custom": {
+     "design_overrides.size.height": {
+      "custom_px": 240
+     }
+    }
+   },
+   "role_by_node": {
+    "part-button": "button",
+    "part-car": "answer_card",
+    "part-picture-answers": "answer_card",
+    "part-multi-select": "answer_card"
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(card|dropdown|headline|highlight|multi-select|number|picture-answers|slider|subheadline|tick-box|yes-no)/style/(?:(?:more-style|more-placement)/)?alignment$"
+   },
+   "reader": "markup",
+   "role": "slot",
+   "look_kind": "value",
+   "look": [
+    "place.align"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(choice|multi-select|picture-answers)/style/answer-text$"
+   },
+   "reader": "markup",
+   "role": "answer_card",
+   "look_kind": "preset",
+   "look": [
+    "place.align"
+   ],
+   "options": {
+    "left": {
+     "place.align": "start"
+    },
+    "center": {
+     "place.align": "center"
+    },
+    "right": {
+     "place.align": "end"
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(car|choice|multi-select|picture-answers)/style/on-phones$"
+   },
+   "reader": "markup",
+   "role": "answer_list",
+   "look_kind": "value",
+   "look": [
+    "place.columns@phone"
+   ],
+   "old_writes": {
+    "1": {
+     "props.dyn.choice_look.phone_cols": 1
+    },
+    "2": {
+     "props.dyn.choice_look.phone_cols": 2
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(grid)/style/columns-on-phones$"
+   },
+   "reader": "markup",
+   "role": "slot",
+   "look_kind": "value",
+   "look": [
+    "place.columns@phone"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(grid|reviews)/style/(?:more-style/)?columns-on-desktop$"
+   },
+   "reader": "markup",
+   "role": "slot",
+   "look_kind": "value",
+   "look": [
+    "place.columns@desktop"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(columns)/style/split$"
+   },
+   "reader": "markup",
+   "role": "group_box",
+   "look_kind": "preset",
+   "look": [
+    "place.columns"
+   ],
+   "options": {
+    "50/50": {
+     "place.columns": "1:1"
+    },
+    "60/40": {
+     "place.columns": "3:2"
+    },
+    "40/60": {
+     "place.columns": "2:3"
+    },
+    "70/30": {
+     "place.columns": "7:3"
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(columns|grid|group)/style/space-between-(?:parts|tiles)$"
+   },
+   "reader": "markup",
+   "role": "slot",
+   "look_kind": "preset",
+   "look": [
+    "place.gap"
+   ],
+   "options": {
+    "xs": {
+     "place.gap": "xs"
+    },
+    "s": {
+     "place.gap": "sm"
+    },
+    "m": {
+     "place.gap": "md"
+    },
+    "l": {
+     "place.gap": "lg"
+    },
+    "xl": {
+     "place.gap": "xl"
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(slides/style/next-slide|reviews/animation/more-motion/next-card)-peeks-in$"
+   },
+   "reader": "markup",
+   "role": "group_box",
+   "look_kind": "preset",
+   "look": [
+    "place.region"
+   ],
+   "options": {
+    "true": {
+     "place.region": "peek"
+    },
+    "false": {
+     "place.region": "full"
+    }
+   },
+   "old_writes": {
+    "Yes": {
+     "props.dyn.show_as.peek": true
+    },
+    "No": {
+     "props.dyn.show_as.peek": false
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(choice|multi-select)/style/circle-size$"
+   },
+   "reader": "markup",
+   "role": "answer_tick",
+   "look_kind": "value",
+   "look": [
+    "size.width"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(sticky)/style/more-placement/height$"
+   },
+   "reader": "markup",
+   "role": "pinned_bar",
+   "look_kind": "value",
+   "look": [
+    "size.min_height"
+   ],
+   "old_writes": {
+    "Small": {
+     "design_overrides.size.height": "small"
+    },
+    "Custom": {
+     "design_overrides.size.height": {
+      "custom_px": 240
+     }
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(group)/style/direction$"
+   },
+   "reader": "markup",
+   "role": "group_box",
+   "look_kind": "preset",
+   "look": [
+    "place.layout"
+   ],
+   "options": {
+    "vertical": {
+     "place.layout": "stack"
+    },
+    "horizontal": {
+     "place.layout": "row"
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(group)/style/on-phones$"
+   },
+   "reader": "markup",
+   "role": "group_box",
+   "look_kind": "preset",
+   "look": [
+    "place.layout@phone"
+   ],
+   "options": {
+    "stack": {
+     "place.layout@phone": "stack"
+    },
+    "keep": {
+     "place.layout@phone": "row"
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(choice|multi-select|picture-answers)/style/pictures-and-icons-on-the-answers/picture-reaches-the-card-edge$"
+   },
+   "reader": "markup",
+   "role": "answer_picture",
+   "look_kind": "value",
+   "look": [
+    "place.bleed"
+   ],
+   "old_writes": {
+    "Yes": {
+     "props.dyn.answer_media.bleed": true
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-picture-answers/style/side-picture-width$"
+   },
+   "reader": "markup",
+   "role": "answer_picture",
+   "look_kind": "value",
+   "look": [
+    "size.width"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-picture-answers/style/side-picture-height$"
+   },
+   "reader": "markup",
+   "role": "answer_picture",
+   "look_kind": "value",
+   "look": [
+    "size.height"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(picture|picture-answers)/style/(?:picture-)?fit$"
+   },
+   "reader": "markup",
+   "role": "picture",
+   "look_kind": "value",
+   "look": [
+    "box.fit"
+   ],
+   "role_by_node": {
+    "part-picture-answers": "answer_picture"
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(beforeafter)/style/chip-position$"
+   },
+   "reader": "markup",
+   "role": "compare_label",
+   "look_kind": "value",
+   "look": [
+    "place.region"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(card|columns|grid|group)/style/more-placement/sit-on-a-corner-of-the-part-above$"
+   },
+   "reader": "markup",
+   "role": "group_box",
+   "look_kind": "preset",
+   "look": [
+    "place.anchor"
+   ],
+   "options": {
+    "{\"at\":\"top_left\"}": {
+     "place.anchor": "tl"
+    },
+    "{\"at\":\"top_right\"}": {
+     "place.anchor": "tr"
+    },
+    "{\"at\":\"bottom_left\"}": {
+     "place.anchor": "bl"
+    },
+    "{\"at\":\"bottom_right\"}": {
+     "place.anchor": "br"
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-text/style/box-width$"
+   },
+   "reader": "markup",
+   "role": "body_text",
+   "look_kind": "preset",
+   "look": [
+    "size.width"
+   ],
+   "options": {
+    "fit_content": {
+     "size.width": "fit"
+    }
+   }
+  },
+  {
+   "match": {
+    "control": "^part-(button)/style/side-inset-when-pinned$"
+   },
+   "reader": "markup",
+   "role": "pinned_bar",
+   "look_kind": "state",
+   "look": [
+    "state.stuck.left",
+    "state.stuck.right"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(button)/style/bottom-inset-when-pinned$"
+   },
+   "reader": "markup",
+   "role": "pinned_bar",
+   "look_kind": "state",
+   "look": [
+    "state.stuck.below"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(button)/style/maximum-pinned-width$"
+   },
+   "reader": "markup",
+   "role": "pinned_bar",
+   "look_kind": "state",
+   "look": [
+    "state.stuck.max_width"
+   ]
+  },
+  {
+   "match": {
+    "control": "^part-(button)/style/white-fade-behind-the-button$"
+   },
+   "reader": "markup",
+   "role": "pinned_bar",
+   "look_kind": "value",
+   "look": [
+    "box.overlay.enabled"
+   ]
+  }
+ ]
+}

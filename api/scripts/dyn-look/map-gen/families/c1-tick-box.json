@@ -7,6 +7,7 @@
    "match": {
     "control": "^part-tick-box\\/style\\/box-size$"
    },
+   "reader": "markup",
    "role": "answer_tick",
    "look_kind": "preset",
    "look": [

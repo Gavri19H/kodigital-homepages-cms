@@ -22,6 +22,10 @@ const FOLD_BODY = "[data-lg-fold-body]";
 export const role: RoleDef = {
   id: "group_box", label: "Group box", owner: "S4",
   elements: [
+    // Only the track choice belongs to the deck. Its cards keep their own styles.
+    ...["part-slides", "part-reviews"].map(part => ({ part, selector: "[data-lg-slide-track]", only: ["place.region"] })),
+    { part: "part-card", selector: ".lg-card-panel", only: ["place.anchor"] },
+    { part: "part-grid", selector: ".lg-grid-container", only: ["place.anchor"] },
     { part: "part-group", selector: STACK },
     { part: "part-columns", selector: ".lg-columns" },
     { part: "part-contact", selector: STACK },

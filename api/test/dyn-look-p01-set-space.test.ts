@@ -159,7 +159,7 @@ function measure(html: string, shared: boolean) {
 it("accounts for all controls and preserves the unconfigured visitor document", () => {
   expect(rows).toHaveLength(59);
   expect(parts).toHaveLength(55);
-  expect(parts.filter(r => !r.kind).map(r => r.entry).sort()).toEqual(["part-columns", "part-grid", "part-group"]);
+  expect(parts.filter(r => !r.kind)).toEqual([]);
   expect(rows.filter(r => !parts.includes(r)).map(r => [r.entry, r.look]).sort()).toEqual([
     ["part-answer-toast", []], ["part-create-account", []], ["part-exit-offer", []], ["part-popup", []],
   ]);

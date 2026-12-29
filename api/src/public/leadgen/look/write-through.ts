@@ -20,7 +20,7 @@
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
-import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import { layoutReader, bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
@@ -151,6 +151,11 @@ export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: 
   return inverseField(row, row.control === "theme-header/header/logo-size" ? {} : record, looks, selector, false);
 }
 
+// Bare numbers are CSS limits. The part widget uses a name or a custom_px object.
+export function partSizeForm(field: { path: string; stored: unknown }) {
+  return !field.path.startsWith("design_overrides.size.") || typeof field.stored !== "number";
+}
+
 export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean) {
   if (isRowMembership(row.binding)) return;
   const b = row.binding;
@@ -207,6 +212,11 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   if (typeof v === "number") numberTrial(v);
   else if (v !== undefined) trial(v);
   for (const t of tries) {
+    // A CSS-only choice (for example width: auto) is not a numeric widget value.
+    if (layoutReader(row)) {
+      if (b.valueMap.length && !b.valueMap.some(e => same(e.stored, t.stored))) continue;
+      if (["size.width", "size.height"].includes(first!) && row.look_kind === "value" && typeof t.stored !== "number") continue;
+    }
     const segs = t.path.split(".");
     if (member ? firstField?.key === "box.bar_colour" && !isFunnelColour(t.stored)
       : segs.includes("$row") || (!markup && at(record, segs) != null)) continue;
@@ -342,6 +352,7 @@ export function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, o
   const shown = controls(rows, record).flatMap(({ row, source }) => {
     if (hidden.includes(row)) return [];
     const field = shownField(row, record, looks, source);
+    if (field && layoutReader(row) && !partSizeForm(field)) return [];
     if (row.binding.owner === owner && row.binding.kind !== "widget" && row.look_kind === "preset") {
       if (field) {
         for (const key of Object.keys(field.look)) matched.add(row.role + ":" + key);
@@ -542,6 +553,10 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
     if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
     for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding) || staysInField(row)) continue;
+      // A scalar preset and a drag widget can be two views of one leaf.
+      // Write it through the complete binding once. Older presets still read back.
+      if (row.look_kind === "preset" && row.binding.path && local.some(other =>
+        other !== row && layoutReader(other) && other.binding.owns?.includes(row.binding.path))) continue;
       const edit = editOf(row, was, node, was?.look, node.look, resets, source);
       if (edit) out.push({ row, nodePath, ...edit });
     }

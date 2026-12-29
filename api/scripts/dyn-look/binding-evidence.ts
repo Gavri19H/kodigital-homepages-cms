@@ -60,6 +60,8 @@ function widgetPaths(c: Control, source: string, b: WidgetBinding): readonly str
     const paths = [...child("props.dyn.binary_look", "picked"), ...owns(marker)];
     return paths.length === 2 ? paths : [];
   }
+  if (b.widget === "r6-p11" && id === "animation/more-motion/next-card-peeks-in") return child("props.dyn.show_as", "peek");
+  if (b.widget === "r6-p02-3" && config?.use === "tick-box" && id === "style/box-size") return child("props.dyn.binary_look", "tick_size");
   if (b.widget === HEIGHT_WIDGET) {
     const height = direct ? HEIGHT_CONTROLS.includes(c.control) || c.control === "part-picture/style/height"
       : source === "part-picture/style/height" && Array.isArray(config?.sameField) && config.sameField.includes(c.control);

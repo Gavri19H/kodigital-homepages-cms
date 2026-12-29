@@ -2,6 +2,12 @@
 import type { MapBinding, MapRow } from "./map/index";
 import { LOOK_SHAPE, indexedLookOffered, validateLook, type LookKey, type LookScope, type LookValue, type RoleId } from "./shape";
 
+/** Local values whose exact inverse feeds the original layout pass.
+ * The generator restricts these to a single control leaf. */
+export function layoutReader(row: MapRow): boolean {
+  return "reader" in row && row.reader === "markup";
+}
+
 /** The stored key of a primary value, option or companion. */
 export function rowLookKey(row: MapRow, key: LookKey): LookKey {
   return row.desktop && !key.endsWith("@desktop") ? key + "@desktop" : key;

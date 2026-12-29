@@ -1,9 +1,9 @@
 import { readVehicleSource, VEHICLE_CARD_TYPES } from "../../../leadgen/vehicles/props";
-import { isPartSpacing, isRowMembership } from "./binding-fields";
+import { layoutReader, isPartSpacing, isRowMembership } from "./binding-fields";
 import { rowsFor, type MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
 import { frameDrawn, validateLook, type Looks } from "./shape";
-import { controls, countValue, holdsField, inverseField, same, shownField } from "./write-through";
+import { controls, countValue, holdsField, inverseField, partSizeForm, same, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -94,13 +94,35 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       continue;
     }
     if (!Object.hasOwn(looks, row.role)) continue;
+    // Some exact part choices feed a layout calculation before styles are
+    // drawn. Consume only the reversible local value on the render copy.
+    // A free CSS value or a responsive override still needs the CSS writer.
+    if (layoutReader(row)) {
+      const key = rowLookKey(row, row.look[0]!);
+      const own = isObj(record.look) && record.look[row.role];
+      if (!isObj(own) || row.look.some(k => {
+        const name = rowLookKey(row, k);
+        return own[name] == null || own[name + "@phone"] != null || own[name + "@desktop"] != null;
+      })) continue;
+      const field = shownField(row, { type: record.type }, record.look);
+      if (!field || !partSizeForm(field) || !same(field.look[key], own[key]) || validateLook({ [row.role]: field.look }, "part").length) continue;
+      copy ??= structuredClone(record);
+      setField(copy, field.path, field.stored);
+      const local = copy.look as Looks;
+      for (const name of Object.keys(field.look)) delete local[row.role]![name];
+      if (!Object.keys(local[row.role]!).length) delete local[row.role];
+      if (!Object.keys(local).length) delete copy.look;
+      continue;
+    }
     // The grid planner clamps columns to the number of answers and centres a partial row.
     // Invert local presets before it runs. A CSS repeat() would overwrite those tracks.
     if (row.role === "answer_list" && row.binding.path === "design_overrides.columns" &&
         ["part-choice", "part-picture-answers", "part-multi-select"].includes(row.entry) && isObj(record.look)) {
       const list = record.look.answer_list;
       if (isObj(list) && typeof list["place.columns"] === "number" &&
-          list["place.columns@phone"] == null && list["place.columns@desktop"] == null) {
+          (list["place.columns@phone"] == null || rows.some(r => layoutReader(r) &&
+            r.role === row.role && r.look[0] === "place.columns@phone" && shownField(r, {}, record.look))) &&
+          list["place.columns@desktop"] == null) {
         const field = shownField(row, { type: record.type }, record.look as Looks);
         if (field) {
           copy ??= structuredClone(record);

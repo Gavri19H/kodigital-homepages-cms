@@ -9,6 +9,7 @@
 //   npx tsx scripts/dyn-look/map-gen/generate.ts                the map files: a new rule is mapped only with a passing hash
 //   … --candidates   every rule mapped, so the proof can draw it; never commit this output
 //   … --check        writes nothing; exit 1 and the file names when a map file is not this generator's output
+//   … --only-run <id>  update just the mapped rows proven in that run, preserving the release's other rows
 //   … --report       writes nothing; what is held, unproven or left out, and where the code states another binding
 //   … --score [--census <reds>] [--run <id>]   score.ts, and one line in $P05_STATE/score.tsv
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -38,6 +39,25 @@ const ownSaves = () => json<Record<string, Proof & { why: string }>>(join(HERE, 
 export const keepsOwnSave = (r: MapRow, own = ownSaves()) => own[r.control]?.hash === rowHash(r) || r.control.startsWith("part-defaults/cards/")
   && r.kind === "" && r.role === "" && r.look_kind === "" && !r.look.length && !Object.keys(r.options).length
   && r.why === "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.";
+
+/** Regenerate selected controls against a release snapshot. Other families may
+ * already have landed changes outside this generator's source catalogue. */
+export function selectedMaps(rows: readonly MapRow[], controls: ReadonlySet<string>) {
+  const selected = new Map(rows.filter(row => controls.has(row.control)).map(row => [row.control, row]));
+  if (selected.size !== controls.size) throw new Error("Missing control in generated rows");
+  const files = new Map<string, string>();
+  for (const entry of new Set([...selected.values()].map(row => row.entry))) {
+    const file = join(LOOK, "map", entry + ".json");
+    const previous = json<MapRow[]>(file);
+    const present = new Set(previous.map(row => row.control));
+    for (const row of selected.values()) if (row.entry === entry && !present.has(row.control)) {
+      throw new Error("Missing release row " + row.control);
+    }
+    files.set(file, text(previous.map(row => selected.get(row.control) ?? row)));
+  }
+  if (!files.size) throw new Error("No selected map rows");
+  return files;
+}
 
 export function generate(candidates: boolean) {
   const base = json<Record<string, BaseRow>>(join(HERE, "base-rows.json"));
@@ -104,13 +124,20 @@ export function generate(candidates: boolean) {
 
 if (process.argv[1] && /generate\.ts$/.test(process.argv[1])) {
   const flags = process.argv.slice(2);
-  const wrong = flags.filter(f => f.startsWith("--") && !["--candidates", "--check", "--report", "--score", "--census", "--run"].includes(f));
+  const wrong = flags.filter(f => f.startsWith("--") && !["--candidates", "--check", "--report", "--score", "--census", "--run", "--only-run"].includes(f));
   if (wrong.length) throw new Error(`unknown option ${wrong.join(", ")}`);
-  const { faults, report, files } = generate(flags.includes("--candidates"));
+  const { faults, report, files: all, rows } = generate(flags.includes("--candidates"));
   if (faults.length) {
     console.error(faults.join("\n") + `\n${faults.length} faults, nothing written`);
     process.exit(1);
   }
+  const only = flags.indexOf("--only-run");
+  const run = flags[only + 1], landed = landedRows();
+  const selected = new Set(Object.keys(landed).filter(id => landed[id]!.run === run));
+  if (only >= 0 && rows.some(row => selected.has(row.control) && !passes(row, landed))) {
+    throw new Error("The selected run no longer proves these rows");
+  }
+  const files = only < 0 ? all : selectedMaps(rows, selected);
   if (flags.includes("--report")) console.log(report.join("\n"));
   else if (flags.includes("--check")) {
     const differs = [...files].filter(([file, out]) => !existsSync(file) || readFileSync(file, "utf8") !== out).map(([file]) => file.slice(LOOK.length));

@@ -128,7 +128,7 @@ const FONTS: ReadonlySet<string> = new Set(THEME_RECORD_FONT_NAMES);
 const LABELS: Readonly<Record<string, string>> = {
   "box.fill.type": "Fill type", "box.fill.colour": "Fill colour", "box.fill.colour2": "Second fill colour",
   "box.fill.angle": "Gradient angle", "box.overlay.colour": "Overlay colour", "box.overlay.direction": "Overlay direction",
-  "box.overlay.height": "Fade height", "box.overlay.stop": "Distance to solid colour", "box.fit": "Image fit",
+  "box.overlay.enabled": "Show fade", "box.overlay.height": "Fade height", "box.overlay.stop": "Distance to solid colour", "box.fit": "Image fit",
   "box.shadow.step": "Theme shadow", "box.backdrop_blur": "Backdrop blur",
   "box.border.width": "Border width", "box.border.colour": "Border colour", "box.border.style": "Border style",
   "box.corners.all": "Corners", "box.corners.tl": "Top-left corner", "box.corners.tr": "Top-right corner",
