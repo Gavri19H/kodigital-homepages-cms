@@ -2602,9 +2602,8 @@ function standaloneForm(html: string, entry: string): string {
         & tr{display:grid;grid-template-columns:54px minmax(0,1fr) 58px 36px}
         & th{width:auto}
         & th:nth-child(3){display:none}
-        & td:nth-child(2){padding-bottom:0}
+        & td:nth-child(2){min-width:0;padding-bottom:0}
         & td:nth-child(3){grid-area:2/2;padding-top:0;box-shadow:none;color:var(--a-muted)}
-        & .rule-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
       }
     }
   }

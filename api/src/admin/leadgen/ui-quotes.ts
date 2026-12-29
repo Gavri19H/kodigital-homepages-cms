@@ -560,10 +560,10 @@ const QUOTE_LIST_ACTIONS = `
       var url = list + '/' + encodeURIComponent(id);
       var action = dupId ? 'Copy' : archiveId ? 'Archive' : 'Reactivate';
       var refused = dupId ? 'Not duplicated.' : archiveId ? 'Not archived.' : 'Not reactivated.';
-      var copyName = row.getAttribute('data-entity-name') + (copyScreensId ? ' (copy, own screens)' : ' (copy)');
+      var before = dupId && JSON.parse(document.querySelector('.leadgen-quotes-list').getAttribute('data-quote-ids'));
       var uncertain = function () {
         row.removeAttribute('aria-busy');
-        if (dupId) row.setAttribute('data-copy-uncertain', row.getAttribute('data-copy-uncertain') || copyName);
+        if (dupId) row.setAttribute('data-copy-uncertain', '');
         else row.setAttribute('data-status-uncertain', '');
         line.textContent = 'Save not confirmed. Try again.';
       };
@@ -575,31 +575,32 @@ const QUOTE_LIST_ACTIONS = `
           return reply.ok && !reply.redirected ? reply.json() : null;
         });
       };
-      // A copy starts as a draft, so search without the current filters.
-      var findCopy = function (name, page) {
-        var before = Number(document.querySelector('.leadgen-quotes-list').getAttribute('data-last-quote'));
-        read(list + '?page_size=100&page=' + page + '&search=' + encodeURIComponent(name)).then(function (result) {
-          if (!before || !result || !Array.isArray(result.items)) { uncertain(); return; }
+      // A new id could be anyone's copy. Show the list without claiming success.
+      var seen = Object.create(null);
+      var checkList = function (page) {
+        read(list + '?page_size=100&page=' + page).then(function (result) {
+          if (!result || !Array.isArray(result.items)) { uncertain(); return; }
           for (var i = 0; i < result.items.length; i++) {
             var item = result.items[i];
-            if (!item || typeof item.public_id !== 'string' || !item.public_id.trim() || typeof item.id !== 'number' || item.id <= 0 ||
-                typeof item.quote_name !== 'string' || !item.quote_name.trim()) { uncertain(); return; }
-            if (item.id > before && item.quote_name === name) { window.location.reload(); return; }
+            if (!item || typeof item.public_id !== 'string' || !item.public_id.trim() ||
+                typeof item.id !== 'number' || item.id <= 0) { uncertain(); return; }
+            if (before[item.public_id] !== item.id) { window.location.reload(); return; }
+            seen[item.public_id] = true;
           }
           if (!result.paging || result.paging.page !== page || typeof result.paging.has_next !== 'boolean') { uncertain(); return; }
           if (result.paging.has_next) {
             if (!result.items.length) { uncertain(); return; }
-            findCopy(name, page + 1);
+            checkList(page + 1);
             return;
           }
+          if (Object.keys(seen).length !== result.paging.total) { uncertain(); return; }
           row.removeAttribute('data-copy-uncertain');
           send();
         }).catch(uncertain);
       };
       var send = function () {
         row.setAttribute('aria-busy', 'true');
-        var pendingCopy = dupId && row.getAttribute('data-copy-uncertain');
-        if (pendingCopy) { findCopy(pendingCopy, 1); return; }
+        if (dupId && row.hasAttribute('data-copy-uncertain')) { checkList(1); return; }
         if (!dupId && row.hasAttribute('data-status-uncertain')) {
           read(url).then(function (quote) {
             if (!hasStatus(quote)) { uncertain(); return; }
@@ -624,7 +625,7 @@ const QUOTE_LIST_ACTIONS = `
               return;
             }
             var done = dupId
-              ? quote && typeof quote.public_id === 'string' && quote.public_id.trim() && quote.public_id !== id
+              ? quote && typeof quote.public_id === 'string' && quote.public_id.trim() && !before[quote.public_id]
                 && quote.duplicated_from && quote.duplicated_from.public_id === id
               : hasStatus(quote) && (quote.status === 'archived') === !!archiveId;
             if (!reply.ok || !done) { uncertain(); return; }
@@ -838,12 +839,13 @@ export async function leadgenQuotesListPage(c: UiContext): Promise<Response> {
 
   const items = listed.ok ? listed.body.items : [];
   const paging: Paging = listed.ok ? listed.body.paging : EMPTY_PAGING;
-  // Ignore older copies with the same name, including those outside this page.
-  let lastQuote = 0;
+  // A duplicate may fall outside the current filters or page.
+  let quoteIds: Record<string, number> = {};
   if (builder && items.length) {
-    lastQuote = search || activity || status || paging.total > items.length
-      ? (await c.env.DB.prepare("SELECT MAX(id) AS id FROM leadgen_quotes").first<{ id: number }>())?.id ?? 0
-      : Math.max(...items.map(item => item.id));
+    const all = search || activity || status || paging.total > items.length
+      ? (await c.env.DB.prepare("SELECT id, public_id FROM leadgen_quotes").all<{ id: number; public_id: string }>()).results
+      : items;
+    quoteIds = Object.fromEntries(all.map(item => [item.public_id, item.id]));
   }
   const empty = builder && (search || activity || status)
     ? "<p>No matching funnels</p>"
@@ -867,7 +869,7 @@ ${loadErrorHtml}
 ${renderQuotesToolbar({ search, activity, status }, activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery, listed.ok ? paging.total : null, builder)}
 <div class="${builder ? "builder-results" : "card"}">
   <div class="table-wrapper">
-    <table ${builder ? `data-builder-rows data-last-quote="${lastQuote}" ` : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
+    <table ${builder ? `data-builder-rows data-quote-ids="${escapeHtml(JSON.stringify(quoteIds))}" ` : ""}class="${builder ? "" : "table table--sticky-edges "}leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
       <thead><tr>${headerCells}</tr></thead>
       <tbody>${rows}</tbody>
     </table>

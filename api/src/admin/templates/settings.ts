@@ -1091,7 +1091,7 @@ const SETTINGS_STYLES = `
   & :is(.card-header,.form-group,.form-status){margin:0}
   & .card-title{font-size:12.5px}
   & .form-label,& .form-label-row{margin:0 0 3px}
-  & .form-label-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  & .form-label-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
   & .form-label-row .form-label{margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere}
   & .form-label-row button{flex:none;white-space:nowrap}
   & :is(.form-input,.form-textarea,.form-select){display:block}
@@ -1450,7 +1450,8 @@ export const SETTINGS_SCRIPT = `
     function send(updates) {
       if (hidden.value !== siteId) return;
       setError('');
-      if (!Object.keys(updates).length) return;
+      var keys = Object.keys(updates);
+      if (!keys.length) return;
       pending = draft;
       return saveFetch('/api/admin/settings', {
         method: 'PATCH',
@@ -1466,7 +1467,10 @@ export const SETTINGS_SCRIPT = `
         }
         if (!reply.ok) throw new Error();
         return reply.json().then(function (body) {
-          if (!body || typeof body.settings_version !== 'number') throw new Error();
+          if (!body || body.site_id !== siteId || typeof body.settings_version !== 'number' ||
+              body.settings_version < 1 || body.settings_version % 1 !== 0 ||
+              !Array.isArray(body.updated_keys) || body.updated_keys.length !== keys.length ||
+              !keys.every(function (key) { return body.updated_keys.indexOf(key) !== -1; })) throw new Error();
           pending = null;
           saved = draft;
           if (hidden.value === siteId && JSON.stringify(readForm()) === JSON.stringify(draft)) setStatus('Saved.');
