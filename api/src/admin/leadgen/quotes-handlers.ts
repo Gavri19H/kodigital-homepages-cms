@@ -25,7 +25,7 @@
 // P8. Variant `/fork` is a real editable-clone (new lgn_), also a P8-adjacent
 // affordance. Each seam is commented at its handler.
 import { servedVersion } from "../../leadgen/served-version";
-import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
+import { isPublicId, quoteIdForPress, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
 import { funnelLooksOf, hasPhoneInsetLooks, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
@@ -1845,7 +1845,8 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   const { errors, value } = validateQuoteCreate(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
-  const quotePublicId = mintPublicId("quote");
+  const key = c.req.header("Idempotency-Key");
+  const quotePublicId = key ? await quoteIdForPress(key) : mintPublicId("quote");
   const funnelPublicId = mintPublicId("funnel");
   const variantPublicId = mintPublicId("funnel_variant");
   const funnelName = trimmedString(body["funnel_name"]) ?? `${value.quote_name} — Funnel A`;
@@ -1854,7 +1855,7 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   // public_id) → single active variant (linked by the funnel's public_id). This
   // core batch touches ONLY pre-rework columns, so it applies on any leadgen
   // schema (some money-path harnesses still replay only 0036–0044; theme_json is 0041: a new funnel is born on the newer engine).
-  const [insertedQuote] = await c.env.DB.batch([
+  const batch = await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json, status)
        VALUES (?, ?, ?, ?, ?)`,
@@ -1868,7 +1869,15 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
          (public_id, funnel_id, variant_label, traffic_allocation_bp, funnel_design_id, status)
        VALUES (?, (SELECT id FROM leadgen_funnels WHERE public_id = ?), 'A', 10000, 'default', 'active')`,
     ).bind(variantPublicId, funnelPublicId),
-  ]);
+  ]).catch(async (error: unknown) => {
+    if (key) {
+      const existing = await resolveQuoteRow(c.env.DB, quotePublicId);
+      if (existing) return c.json(await quoteDetailJson(c.env.DB, existing));
+    }
+    throw error;
+  });
+  if (batch instanceof Response) return batch;
+  const [insertedQuote] = batch;
   // Rework M4 (§4.3-1/§4.3-7): the seed funnel is the board's first column
   // (display_order = 1) and the quote's default funnel — so a fresh single-funnel
   // quote is activatable (mirrors the 0049 backfill). Best-effort: a pre-rework
@@ -2242,7 +2251,7 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
   ensureDynamicRegistered();
   const [funnels, sharedPages, settingsTable] = await Promise.all([
     readQuoteFunnels(c.env.DB, src.id),
-    copySections ? loadSharedPages(c.env.DB, src.id) : [],
+    loadSharedPages(c.env.DB, src.id),
     c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
       .bind("leadgen_dyn_quote_settings").first(),
   ]);
@@ -2322,9 +2331,9 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
       return prepareSectionDuplicate(c.env.DB, section, toSectionId);
     }));
     for (const copy of copies) statements.push(...copy.statements);
-    const shared = pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote");
-    counts.sections += shared.candidates;
   }
+  const shared = pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote");
+  counts.sections += shared.candidates;
 
   // Rework M3/M4: source funnel id -> clone's new funnel public id (for the
   // routing-rule target_funnel_id remap + the default_funnel_id remap below).

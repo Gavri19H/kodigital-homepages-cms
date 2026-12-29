@@ -1,6 +1,7 @@
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { PLAIN_JSON_SCRIPT } from "../slots";
+import { SAVE_FETCH } from "../../save-fetch";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
 
 // Panel colour choices: the theme's card colour (as before), then the theme colours
@@ -543,7 +544,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.setAttribute('role', 'status'); status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
-    fetch(url, {
+    ${v2 ? SAVE_FETCH + "\n    saveFetch" : "fetch"}(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {
@@ -556,7 +557,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
         status.textContent = 'Saved';
       } else return response.json().then(showIssues);
     }).catch(function () {
-      status.setAttribute('role', 'alert'); status.textContent = 'Could not save the pop-up rules. Try again.';
+      status.setAttribute('role', 'alert'); status.textContent = '${v2 ? "Save not confirmed. Try again." : "Could not save the pop-up rules. Try again."}';
     }).then(function () { save.ariaBusy = 'false'; setBusy(false); });
   });
 

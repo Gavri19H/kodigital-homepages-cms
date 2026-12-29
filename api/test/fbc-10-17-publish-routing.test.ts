@@ -223,7 +223,7 @@ describe.skipIf(!hasSqlite)("L10-17 funnel Publish, rules, Flow and Values", () 
     fresh.document.querySelector("[data-l11-add]")!.click();
     fresh.document.querySelector('[data-l11-choice="google_ads"]')!.click();
     const table = fresh.document.querySelector("[data-l11-editor] table")!;
-    expect(table.querySelector("caption")!.textContent).toBe("Measurement ID (from Publish › Per site, read-only)");
+    expect(table.querySelector("caption")!.textContent).toBe("Measurement ID (from Publish › Sites, read-only)");
     expect(table.querySelector("input,select,textarea")).toBeNull();
     expect(table.querySelector("tbody")!.children.map(row => row.children.map(cell => cell.textContent))).toEqual([
       ["central.example", "none: no Google Analytics on this funnel there"], ["east.example", "G-EAST"],

@@ -1586,6 +1586,8 @@ function themeLibraryClientScript(): string {
       var generation = ++epoch; ++previewEpoch; boundTarget = '';
       status(page, '');
       var quote = t.quote ? request('/quotes/' + encodeURIComponent(t.quote)) : Promise.resolve(null);
+      var chips = window.__lgChipNames, kind = page === templatesPage ? 'template' : 'theme';
+      var turn = chips && chips.ask(kind);
       var load = page === templatesPage ? Promise.all([quote, request('/frame-template-records')]) :
         Promise.all([quote, request('/themes'), quote.then(function (q) { return fetchQuotes(q, 1); })]);
       pendingRead = load.then(function (result) {
@@ -1596,6 +1598,7 @@ function themeLibraryClientScript(): string {
           themes = result[1].items; quotes = result[2];
           if (!quiz && t.funnel) quiz = quotes.find(function (q) { return byId(q.funnels, t.funnel); });
         } else savedTemplates = result[1].items;
+        if (chips) chips.take(kind, turn, result[1].items);
         funnel = quiz && (byId(quiz.funnels, t.funnel || quiz.default_funnel_id) ||
           (!t.funnel && quiz.funnels.length === 1 ? quiz.funnels[0] : null));
         version = funnel && (t.version ? byId(funnel.variants, t.version) :

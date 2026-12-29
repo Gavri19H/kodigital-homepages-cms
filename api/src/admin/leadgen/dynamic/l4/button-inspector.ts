@@ -131,7 +131,16 @@ ${v2 ? savedDestinationScript + "\n" : ""}  function fillChoices(pick, choices, 
     var select = pick.select;${v2 ? "\n    select.setAttribute('data-entry-list', '');" : ""}
     select.textContent = '';
     appendOption(select, '', pick.none || (pick.optional ? 'None' : 'Choose a ' + pick.noun));
-    choices.forEach(function (choice) { appendOption(select, choice.value, choice.label); });
+    ${v2 ? `var groups = new Map();
+    choices.forEach(function (choice) {
+      if (choice.group && !groups.has(choice.group)) {
+        var group = document.createElement('optgroup');
+        group.label = choice.group;
+        select.appendChild(group);
+        groups.set(choice.group, group);
+      }
+      appendOption(groups.get(choice.group) || select, choice.value, choice.label);
+    });` : "choices.forEach(function (choice) { appendOption(select, choice.value, choice.label); });"}
     if (selected && !choices.some(function (choice) { return choice.value === selected; })) {
       var saved = appendOption(select, selected, 'Saved ' + pick.noun + (missingInPreview ? ' (unavailable in this preview)' : ''));
       if (pick.prop === 'screen' || pick.prop === 'popup' || pick.prop === 'part') saved.disabled = true;
@@ -259,11 +268,29 @@ ${v2 ? savedDestinationScript + "\n" : ""}  function fillChoices(pick, choices, 
       return choices;
     }
 
-    function screenChoices(data, popup) {
+${v2 ? `    function destinations(data, quote) {
+      if (typeof state !== 'object' || !state || !state.public_id || !Array.isArray(data.screens)) return data;
+      var usage = typeof usageRows !== 'undefined' && usageRows.length ? Promise.resolve(usageRows) :
+        fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id) + '/usage')
+          .then(function (r) { return r.json(); }).then(function (body) { return body.usage.variants; });
+      return usage.then(function (rows) {
+        var quotes = new Map();
+        rows.forEach(function (row) { quotes.set(row.quote_public_id, row.quote_name); });
+        if (!quotes.has(quote.id)) quotes.set(quote.id, '');
+        return Promise.all(Array.from(quotes, function (entry) {
+          var source = entry[0] === quote.id ? Promise.resolve(data) :
+            fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(entry[0])).then(function (r) { return r.json(); });
+          return source.then(function (body) {
+            return body.screens.map(function (screen) { return Object.assign({ group: entry[1] }, screen); });
+          }).catch(function () { return []; });
+        })).then(function (lists) { return Object.assign({}, data, { screens: lists.flat() }); });
+      }).catch(function () { return data; });
+    }
+` : ""}    function screenChoices(data, popup) {
       return data.screens.filter(function (screen) {
         return screen.popup === popup;
       }).map(function (screen) {
-        return { value: screen.id, label: screen.name || screen.headline || 'Untitled ' + (popup ? 'pop-up' : 'screen') };
+        return { value: screen.id, label: ${v2 ? "(" : ""}screen.name || screen.headline || 'Untitled ' + (popup ? 'pop-up' : 'screen')${v2 ? ") + (typeof state === 'object' && state && screen.id === state.public_id ? ' (this screen)' : ''), group: screen.group" : ""} };
       });
     }
 
@@ -290,7 +317,7 @@ ${v2 ? `      [thenPick, thenPopup].forEach(function (pick) {
       fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote.id)).then(function (response) {
         if (!response.ok) throw new Error('Could not load choices.');
         return response.json();
-      }).then(function (data) {
+      })${v2 ? ".then(function (data) { return destinations(data, quote); })" : ""}.then(function (data) {
         if (request === thenRevision) fillThen(data);
       }).catch(function () { /* The saved screen stays selected. */ });
     }
@@ -351,7 +378,7 @@ ${v2 ? `      [thenPick, thenPopup].forEach(function (pick) {
       fetch(url).then(function (response) {
         if (!response.ok) throw new Error('Could not load choices.');
         return response.json();
-      }).then(function (data) {
+      })${v2 ? ".then(function (data) { return prices ? data : destinations(data, quote); })" : ""}.then(function (data) {
         if (request !== revision) return;
         if (kind === 'copy' && thenAllowed()) fillThen(data);
         var choices = prices ? priceChoices(data.offers) : kind === 'copy' ? secretChoices(data.secrets || [])

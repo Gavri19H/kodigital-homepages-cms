@@ -446,6 +446,9 @@ export const SITE_BRANDING_SCRIPT = `
         status.hidden = true;
       }).catch(function () { status.textContent = 'Could not load branding. Reload to try again.'; });
   }
+  block.addEventListener('lg:branding', function (event) {
+    if (event.target.hasAttribute('data-branding-site')) loadSite(event.target);
+  });
   function load() {
     var sites = block.querySelectorAll('[data-branding-site]');
     for (var i = 0; i < sites.length; i++) loadSite(sites[i]);

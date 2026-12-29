@@ -23,7 +23,7 @@ ${SAVE_FETCH}
 function request(url, method, body) {
   var headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  var send = method === 'PATCH' && (url === headerUrl || url === abUrl) ? saveFetch : fetch;
+  var send = method === 'PATCH' || url.indexOf('/api/admin/media') === 0 || url === '/api/admin/ai/image' ? saveFetch : fetch;
   return send(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
     body: body === undefined ? undefined : JSON.stringify(body) }).then(function(response) {
     return response.json().then(function(data) {
@@ -208,9 +208,9 @@ function landerPicker(slot) {
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }
   // refused: an upload; the common rule of builder-design.ts paints it.
-  function fail(error, token, refused) {
+  function fail(error, token) {
     if (token !== sequence) return;
-    arrived(); message.setAttribute('role', refused ? 'alert' : 'status');
+    arrived(); message.setAttribute('role', 'alert');
     message.textContent = error.status || error.name !== 'Error' ? 'No picture came back. Try again.' : error.message;
   }
   // The two refusals of uploadMediaHandler (media-crud-handlers.ts) that a person can put right; 413 is Cloudflare's own, before the handler.
@@ -224,20 +224,22 @@ function landerPicker(slot) {
   window.__lgLanderWaits = function(done) { if (coming) told = done; return !!coming; };
   showPicture(slot);
   button(actions, 'Upload', function() {
-    var token = begin(), file = element(tools, 'input', 'Upload an image');
+    var file = element(tools, 'input', 'Upload an image');
+    file.addEventListener('cancel', function () { file.remove(); });
     file.type = 'file'; file.hidden = true; file.accept = 'image/*';
     file.addEventListener('change', function(e) {
       e.stopPropagation(); if (!file.files.length) return;
       var form = new FormData(); form.append('file', file.files[0]);
+      var token = begin();
       coming = token; message.textContent = 'Uploading…';
-      fetch('/api/admin/media/upload', { method: 'POST', credentials: 'same-origin', body: form }).then(function(response) {
+      saveFetch('/api/admin/media/upload', { method: 'POST', credentials: 'same-origin', body: form }).then(function(response) {
         return response.json().catch(function() { return {}; }).then(function(data) {
           if (!response.ok) throw uploadRefusal(response.status, data.error);
           // The media library takes videos and fonts too.
           if (/^(video|font)\\//.test(data.item.mime_type)) throw uploadRefusal(400, 'Invalid file type. ');
           apply(data.item.storage_key, token);
         });
-      }).catch(function(error) { fail(error, token, true); });
+      }).catch(function(error) { fail(error, token); });
     });
     file.click();
   });
@@ -261,8 +263,8 @@ function landerPicker(slot) {
     prompt.addEventListener('input', function(event) { event.stopPropagation(); });
     prompt.addEventListener('change', function(event) { event.stopPropagation(); });
     var generate = button(tools, 'Create picture', function() {
-      if (!prompt.value.trim()) { message.textContent = 'Describe the image first.'; return; }
-      generate.disabled = true; coming = token; message.textContent = 'Creating picture…';
+      if (!prompt.value.trim()) { message.setAttribute('role', 'alert'); message.textContent = 'Describe the image first.'; return; }
+      generate.disabled = true; message.setAttribute('role', 'status'); coming = token; message.textContent = 'Creating picture…';
       request('/api/admin/ai/image', 'POST', { prompt: prompt.value.trim() })
         .then(function(data) { apply(data.storage_key, token); })
         .catch(function(error) { fail(error, token); })

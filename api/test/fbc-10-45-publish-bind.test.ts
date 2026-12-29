@@ -22,7 +22,7 @@ import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 const original = { other: { labels: ["  keep  "], enabled: false }, ga4_measurement_id: "G-OLD" };
-const analyticsId = "per-site/analytics-id-for-this-funnel-on-this-site";
+const analyticsId = "sites/analytics-id";
 const api = "/api/admin/leadgen";
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: { variants: Entity[] }[] };
@@ -306,7 +306,7 @@ it("keeps an independently saved address when retrying an earlier activation edi
 
 it("ships all Publish uses and the selected pop-up row's two catalogue choices through conformance", async () => {
   const ids = ["sites/insurissimo-com", "sites/address", "sites/visitors-open", "sites/btns-4", analyticsId,
-    "per-site/branding-read-from-the-site", "per-site/btns-5", "live-funnel/then", "status/check", "status/funnel-status"];
+    "sites/address", "sites/btns-4", "live-funnel/then", "status/check", "status/funnel-status"];
   const widget = inspectorWidgets().find(def => def.id === "publish")!;
   expect(widget.source.kind).toBe("legacy-dom");
   for (const path of ids) {
