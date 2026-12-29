@@ -4922,6 +4922,19 @@ ${ENGINE_WAY_SCRIPT}
   var saveRunning = false, archiving = false;
   // Where the focus stood at the person's own press on Save. A press that goes on by itself after a wait keeps it.
   var saveHeld, saveGoesOn = false;
+  // Opening the canvas editor alone is not a change. Until Enter or blur, the field holds the draft.
+  function inlineSession(field, key, finish) {
+    var original = field[key];
+    return { changed: function () { return field[key] !== original; }, finish: finish };
+  }
+  function typingInEditor() {
+    return typingHere || (inlineEditing && inlineEditing.changed());
+  }
+  function endInlineSession(apply) {
+    inlineEditing = false;
+    // Escape can undo the only change left after a successful Save.
+    if (!apply && inspectorApi.refreshChanges) inspectorApi.refreshChanges(true);
+  }
   function goOnSaving() {
     saveGoesOn = true;
     try { studioSaveButton.click(); } finally { saveGoesOn = false; }
@@ -4939,6 +4952,8 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         return;
       }
+      // A Save press need not move focus out of the frame. Finish as on blur before collecting.
+      if (inlineEditing) inlineEditing.finish(true);
       var name = document.getElementById('lg-section-name');
       var alert = document.getElementById('lg-section-error');
       if (replayConflict) {
@@ -5243,7 +5258,7 @@ ${ENGINE_WAY_SCRIPT}
       feedback(justSaved);
     };
     function paint(changes) {
-      var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
+      var off = changes.length === 0 && !typingInEditor() && !uncertainSection && !uncertainCreation;
       if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
@@ -6921,7 +6936,7 @@ ${ENGINE_WAY_SCRIPT}
     if (!inspectorApi.saveOwners) { return; }
     ownerSave = inspectorApi.saveOwners({ except: ['section'], press: ownersPress }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
-      if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
+      if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingInEditor() && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
         error.textContent = result.unconfirmed ? 'Section saved. Other changes not confirmed. Try again.'
@@ -8585,7 +8600,7 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
   }
   function startInlineEdit(el, committer) {
     if (inlineEditing || !el) { return false; }
-    inlineEditing = true;
+    inlineEditing = ${inspector ? "inlineSession(el, 'textContent', finish)" : "true"};
     if (typeof inlineEditHost !== 'undefined') { inlineEditHost = el; }
     // the card's ✕ cannot act while its label is being edited: hidden, not dead (review 10 MINOR-3)
     var editCardX = el.closest && el.closest('[data-lg-choice]') ? el.closest('[data-lg-choice]').querySelector('[data-choice-x]') : null;
@@ -8599,7 +8614,7 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     caretTo(true);
     function finish(apply) {
       if (!inlineEditing) { return; }
-      inlineEditing = false;
+      ${inspector ? "endInlineSession(apply)" : "inlineEditing = false"};
       if (typeof inlineEditHost !== 'undefined') { inlineEditHost = null; }
       if (editCardX) { editCardX.style.visibility = ''; }
       el.removeAttribute('contenteditable');
@@ -8652,15 +8667,14 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     if (inlineEditing || !inputEl) { return false; }
     var ref = findRef(qid);
     if (!ref) { return false; }
-    inlineEditing = true;
-    var props = ref.node.props || {};
+${inspector ? "" : "    inlineEditing = true;\n"}    var props = ref.node.props || {};
     var original = inputEl.value;
-    inputEl.value = (props.placeholder === undefined || props.placeholder === null) ? '' : String(props.placeholder);
+    inputEl.value = (props.placeholder === undefined || props.placeholder === null) ? '' : String(props.placeholder);${inspector ? "\n    inlineEditing = inlineSession(inputEl, 'value', finish);" : ""}
     if (inputEl.focus) { inputEl.focus(); }
     if (inputEl.select) { inputEl.select(); }
     function finish(apply) {
       if (!inlineEditing) { return; }
-      inlineEditing = false;
+      ${inspector ? "endInlineSession(apply)" : "inlineEditing = false"};
       inputEl.removeEventListener('blur', onBlur);
       inputEl.removeEventListener('keydown', onKey);
       var typed = inputEl.value;
@@ -10480,7 +10494,7 @@ ${inspector ? `  function renderBindBanner() {
   // would paint older content and wind the shown revision back, so the
   // canvas stayed "behind" and ignored every click (review 7 F7-1).
   function acceptCanvasPaint(rev) {
-    if (rev < canvasShownRev${inspector ? " || rev < canvasModelRev" : ""}) { return false; }
+    if (rev < canvasShownRev${inspector ? " || rev < canvasModelRev || inlineEditing" : ""}) { return false; }
     canvasShownRev = rev;
     return true;
   }
