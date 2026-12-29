@@ -2,8 +2,8 @@
 // Written blind, before the build. RUN (from api): npx vitest run -t "390" test/dyn-t323-4-save.test.ts; smaller: -t "save-screen-1", "save-panel" and so on.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { openKit, VISITOR, type Obj } from "./helpers/t02-nothing-lost";
-import { HEADER, N, REFUSED, SHOW, SLIDES, SUBTITLE, trial, UNSURE, vis, type Fault, type Kit, type Lines, type SaveStage, type Setting } from "./helpers/dyn-t323-save";
+import { openKit, type Obj } from "./helpers/t02-nothing-lost";
+import { FONT, HALF_REFUSED, HALF_UNSURE, HEADER, N, REFUSED, SHOW, SLIDES, SUBTITLE, trial, UNSURE, vis, type Fault, type Kit, type Lines, type SaveStage, type Setting } from "./helpers/dyn-t323-save";
 
 const TOLD = /not saved|not confirmed|another window|changed (in|by|else)|reload|try again/i;
 const each = async (list: Setting[], read: (x: Setting) => Promise<string>) => { const out: string[] = []; for (const x of list) out.push(`${x.name}: ${await read(x)}`); return out.join(", "); };
@@ -43,7 +43,7 @@ describe.skipIf(!hasSqlite)("T323 the Save", () => {
       if (kind === "screen") for (const [half, other] of [[HEADER, SLIDES], [SLIDES, HEADER]] as const) for (const fault of ["400", "500"] as Fault[])
         row(1, `one Save of two, only ${half.name} refused, ${fault}`, async (s, t) => {
           const what = `only ${half.name} refused, ${fault}`; await pick(s); s.fault = fault; s.at = half.half;
-          const sent = await s.hit(), said = await s.standing(), sentence = fault === "400" ? REFUSED : UNSURE;
+          const sent = await s.hit(), said = await s.standing(), sentence = half === HEADER ? fault === "400" ? HALF_REFUSED : HALF_UNSURE : fault === "400" ? REFUSED : UNSURE;
           t.is(`${what}: it says so`, sentence, `${N(said)}; ${sent}`, has(said, sentence)); noServer(t, what, s);
           t.is(`${what}: the refused one stays picked`, half.ours, await s.shown(half));
           t.is(`${what}: the refused one is not stored`, half.start, await s.stored(half));
@@ -57,12 +57,13 @@ describe.skipIf(!hasSqlite)("T323 the Save", () => {
       for (const at of settings) row(2, `the answer of ${at.name} is lost, then Save again`, async (s, t) => {
         const t337 = at.half === "section", what = `${at.name} lost`; await pick(s); s.fault = "lost"; s.at = at.half; const from = s.log.length, sent = await s.hit(); s.fault = "";
         t.is(`${what}: the server stored it`, at.ours, await s.stored(at)); t.is(`${what}: what was picked stays`, values(settings, "ours"), await each(settings, x => s.shown(x)));
-        const said = await s.standing(), open = has(said, UNSURE);
-        t.is(`${what}: the sentence, or already read again and saved`, UNSURE, `${N(said)}; ${sent}`, open || has(s.heard, "Saved") || new RegExp(`WRITE ${at.half} \\d+ > .*read ${at.half} 200`).test(sent), t337);
-        const again = open ? await s.hit() : "not pressed", list = s.log.slice(from).filter(x => x.half === at.half), first = list.findIndex(x => x.write);
+        const sentence = at.half === "funnel" ? HALF_UNSURE : UNSURE, said = await s.standing(), open = has(said, sentence);
+        t.is(`${what}: the sentence, or already read again and saved`, sentence, `${N(said)}; ${sent}`, open || has(s.heard, "Saved") || new RegExp(`WRITE ${at.half} \\d+ > .*read ${at.half} 200`).test(sent), t337);
+        const second = s.log.length, again = open ? await s.hit() : "not pressed", list = s.log.slice(from).filter(x => x.half === at.half), first = list.findIndex(x => x.write);
         t.is(`${what}: sent once`, "one write", s.order(from), s.writes(at.half, from).length === 1, t337);
         t.is(`${what}: read after it`, "a reading after the write", `${again}`, list.slice(first + 1).some(x => !x.write && x.status === 200), t337);
-        const after = await s.standing(); t.is(`${what}: the line is gone`, "no line", after, !has(after, UNSURE), t337);
+        if (at.half === "funnel" && open) t.is(`${what}: the section, stored already, is not sent again`, "no write of the section", again, !s.writes("section", second).length);
+        const after = await s.standing(); t.is(`${what}: the line is gone`, "no line", after, !has(after, sentence), t337);
         await all(s, t, what, "ours");
       });
 
@@ -91,15 +92,16 @@ describe.skipIf(!hasSqlite)("T323 the Save", () => {
       });
 
       row(4, "pressed twice, also while one runs", async (s, t) => {
-        const twice = async (what: string, how: Parameters<SaveStage["hit"]>[0]) => {
-          const from = s.log.length, sent = await s.hit(how);
+        const twice = async (what: string, taps: number, gap: number) => {
+          const from = s.log.length, seen: string[] = []; let onSave = false; const sent = await s.hit(async b => { onSave = await s.finger(b, taps, gap, seen); });
+          t.is(`${what}: brought into view, the first tap is on Save`, "Save", seen.join("; ") || sent, onSave);
           for (const half of [...new Set(settings.map(x => x.half))]) t.is(`${what}: the ${half} is sent once`, 1, s.writes(half, from).length);
           t.is(`${what}: no red line`, "none", `${N([...s.heard])}; ${sent}`, !has(s.heard, REFUSED) && !has(s.heard, UNSURE));
         };
-        await pick(s); await twice("two quick presses", async b => { const r = (await b.boundingBox())!, x = r.x + r.width / 2, y = r.y + r.height / 2; for (let i = 0; i < 2; i++) await (width === 390 ? s.p.touchscreen.tap(x, y) : s.p.mouse.click(x, y)); });
+        await pick(s); await twice("two quick presses", 2, 60);
         await all(s, t, "two quick presses", "ours");
         for (const x of settings) await s.choose(x, x.start);
-        s.hold = 1500; await twice("pressed while one runs", async b => { await s.press(b); for (let i = 0; i < 2; i++) { await s.p.waitForTimeout(500); const r = await b.boundingBox().catch(() => null); if (r) await (width === 390 ? s.p.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2) : s.p.mouse.click(r.x + r.width / 2, r.y + r.height / 2)); } });
+        s.hold = 1500; await twice("pressed while one runs", 3, 500);
         s.hold = 0; await all(s, t, "pressed while one runs", "start");
       });
 
@@ -120,7 +122,11 @@ describe.skipIf(!hasSqlite)("T323 the Save", () => {
 
       /** A copy of a part, then a version B with all visitors: the settings stay, on the canvas and for the visitor. */
       const keeps = (list: Setting[], pop: boolean, name: string) => row(6, `a copied part and a version B keep ${name}`, async (s, t) => {
-        const { p } = s, db = kit.database; await pick(s); await s.hit(); await all(s, t, "saved", "ours");
+        const { p } = s, db = kit.database, sheet = list.includes(SLIDES);
+        if (list.includes(HEADER)) await s.withHeader(); if (sheet) await s.withOpener();
+        const drawn = await s.canvas(), first = await s.visitor(sheet);
+        t.is("before: the visitor reaches the middle screen", "Middle screen" + (sheet ? " as a sheet, 300 ms, not in Roboto" : list.includes(HEADER) ? " under a header" : ""), first, !!first.middle && (!sheet || first.up === 300 && !first.fonts.includes(FONT.ours)) && (!list.includes(HEADER) || first.header));
+        await pick(s); await s.hit(); await all(s, t, "saved", "ours");
         const line = vis(p, '[data-outline-qid="words"]').first(), item = p.getByText(/^(Duplicate|Copy|Make a copy)$/).filter({ visible: true });
         const more = line.locator("button,summary").filter({ visible: true }); if (width === 1280) await line.hover();
         for (let i = 0; i < await more.count() && !await item.count(); i++) { await s.press(more.nth(i)); await p.waitForTimeout(300); }
@@ -128,28 +134,22 @@ describe.skipIf(!hasSqlite)("T323 the Save", () => {
           await s.press(item.first()); await s.rest(); await s.hit();
           t.is("a part copied", 5, kit.stored(s.section).length); await all(s, t, "a part copied", "ours");
         } else t.is("Duplicate in the part's menu", "Duplicate", "no such line", false);
-        // What the page in the phone and the visitor's page say of it.
-        const facts = `(()=>{const w=[...document.querySelectorAll("*")],a=k=>w.flatMap(e=>[...e.attributes].filter(x=>k.test(x.name)).map(x=>x.name+"="+x.value)),h=[...document.querySelectorAll("header,[class*=frame-header],[data-lg-header]")].some(e=>e.checkVisibility()&&e.getBoundingClientRect().height>1);
-          return{hidden:[...new Set(a(/^data-lg-screen-hidden$/))].join(" "),header:h,up:[...new Set(a(/enter-ms$/))].join(" "),subtitle:document.body.innerText.includes(${N(SUBTITLE.ours)})}})()`;
-        const canvas = async () => (await (await p.locator("#lg-studio-canvas-frame,iframe[name=lg-studio-canvas-frame]").first().elementHandle())!.contentFrame())!.evaluate(facts) as Promise<Obj>;
-        const visitor = async () => { kit.live(s.quote); const v = await kit.open(width, 844); try {
-          await v.goto(`${VISITOR}/lg`); await v.waitForTimeout(1500); const go = v.getByRole("button", { name: "Continue" }).filter({ visible: true }).first();
-          if (await go.count()) { await (width === 390 ? go.tap() : go.click()); await v.waitForTimeout(1500); }
-          const got = await v.evaluate(facts) as Obj; if (process.env.D2_PICS) await v.screenshot({ path: `${process.env.D2_PICS}/visitor-${kind}-6-${name.replace(/\W+/g, "-")}-${width}.png` }); return got; } finally { await v.context().close(); } };
-        const right = (f: Obj) => list.every(x => x === HEADER ? /header/.test(f.hidden) || !f.header : x === SLIDES ? /700/.test(f.up) : x === SUBTITLE ? f.subtitle : true);
-        const old = await canvas(), seen = await visitor();
-        if (list.includes(SLIDES)) t.note("the visitor's page and the canvas name the 700 ms", `${N(seen)}; ${N(old)}`, right(seen) ? "SEEN" : "NOT SEEN HERE: a pop-up opens by a press, test B");
-        else { t.is("the canvas shows it", name, old, right(old)); t.is("the visitor sees it", name, seen, right(seen)); }
+        const right = (was: Obj, f: Obj) => list.every(x => x === HEADER ? was.header && !f.header : x === SLIDES ? f.up === 700 : x === FONT ? N(f.fonts) === N([FONT.ours]) : x === SUBTITLE ? !was.subtitle && f.subtitle : true);
+        const still = ({ ran, ...f }: Obj) => f, now = await s.canvas(), seen = await s.visitor(sheet), told = `before ${N(first)}, now ${N(seen)}`;
+        if (list.includes(SHOW)) t.note("what the visitor finds behind Continue, before and after", told, "PRINTED: when a pop-up opens is another order");
+        else t.is("the visitor sees it", want(list, x => x.ours), told, seen.middle && right(first, seen));
+        if (sheet) t.is("the visitor's sheet really slides for that time", "350 to 1400 ms", `${seen.ran} ms, before ${first.ran} ms`, seen.ran >= 350 && seen.ran <= 1400);
+        else if (!list.includes(SHOW)) t.is("the canvas shows it", want(list, x => x.ours), `before ${N(drawn)}, now ${N(now)}`, now.middle && right(drawn, now));
         const had = (db.prepare("SELECT public_id FROM leadgen_funnel_variants WHERE funnel_id=(SELECT id FROM leadgen_funnels WHERE public_id=?)").all(s.quote.funnel) as Obj[]).map(x => x.public_id);
         await kit.send("POST", `/variants/${s.quote.variant}/fork`, { arm: { start: true, share_bp: 5000 } });
         const id = (db.prepare("SELECT public_id FROM leadgen_funnel_variants WHERE funnel_id=(SELECT id FROM leadgen_funnels WHERE public_id=?)").all(s.quote.funnel) as Obj[]).map(x => x.public_id).find(x => !had.includes(x));
         if (!t.is("version B is made", "one more", id, !!id)) return;
         db.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp=0 WHERE public_id=?").run(s.quote.variant);
         db.prepare("UPDATE leadgen_funnel_variants SET status='active', traffic_allocation_bp=10000 WHERE public_id=?").run(id);
-        t.is("version B: the visitor gets the same", seen, await visitor());
-        await s.load(`?variant=${id}`); t.is("version B: the panel shows", values(list, "ours"), await each(list, x => s.shown(x))); t.is("version B: the canvas draws it", old, await canvas());
+        const other = await s.visitor(sheet); t.is("version B: the visitor gets the same", still(seen), other, N(still(seen)) === N(still(other)));
+        await s.load(`?variant=${id}`); t.is("version B: the panel shows", values(list, "ours"), await each(list, x => s.shown(x))); t.is("version B: the canvas draws it", now, await s.canvas());
       }, list, pop);
-      if (kind === "screen") { keeps([HEADER], false, "Header"); keeps([SLIDES], true, "Sheet slides up"); } else { keeps([SUBTITLE], false, "Subtitle"); keeps([SHOW], false, "Show as"); }
+      if (kind === "screen") { keeps([HEADER], false, "Header"); keeps([SLIDES, FONT], true, "Sheet slides up and Sheet font"); } else { keeps([SUBTITLE], false, "Subtitle"); keeps([SHOW], false, "Show as"); }
     }
   });
 });
