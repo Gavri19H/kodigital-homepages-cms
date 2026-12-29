@@ -1,3 +1,4 @@
+import { CREATE_FETCH, SAVE_FETCH } from "../../save-fetch";
 import { CLOSED_BOX, offerSave, planPriceScript } from "./offer-save";
 import { varPickerScript } from "../var-picker";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
@@ -888,6 +889,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     return aliases;
   }
   // Resolves with '' once the server has said yes, else with the reason (native-host.ts).
+  ${newOffer ? (searchIds ? "" : SAVE_FETCH) + CREATE_FETCH : ""}
   ${searchIds || newOffer ? planPriceScript : ""}${searchIds ? offerSave : ""}function persist(action${searchIds ? ", press" : ""}) {
     if (fields.disabled) return Promise.resolve('The offer is still being saved.');
     clearIssues();
@@ -906,7 +908,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     fields.disabled = true;
     status.textContent = archive ? 'Archiving...' : duplicate ? 'Duplicating...' : 'Saving...';
     var retry = 'Could not ' + action + ' the offer. Try again.';
-    return fetch(url, options).then(function (response) {
+    return ${newOffer ? "createFetch" : "fetch"}(url, options).then(function (response) {
       return response.json().then(function (saved) {
         if (!response.ok) {
           fields.disabled = false;
@@ -951,6 +953,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       });
     }).catch(function () {
       fields.disabled = false;
+      ${newOffer ? "retry = 'Save not confirmed. Try again.'; status.style.color = '#8A5A00';" : ""}
       status.setAttribute('role', 'alert'); status.textContent = retry;
       return retry;
     });

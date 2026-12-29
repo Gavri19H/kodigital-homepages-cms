@@ -84,7 +84,7 @@ import { DIALOG_SHADE } from "./studio/messages";
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
-import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
+import { CHANGED_ELSEWHERE, CREATE_FETCH, SAVE_FETCH } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
@@ -5074,14 +5074,16 @@ ${ENGINE_WAY_SCRIPT}
         !bound.some(function (change) { return !change.part && change.path.split('.')[0] === key; });
     }).map(function (key) { return { control: key, path: key, label: labels[key], part: null }; });
   }
+  ${CREATE_FETCH}
   function saveGuardJson(path, init) {
     var options = !init && path.endsWith('/usage') ? { cache: 'no-store', credentials: 'same-origin' } : init;
-    return (init ? fetch : saveFetch)('/api/admin/leadgen/' + path, options).then(function (reply) {
+    return (init ? createFetch : saveFetch)('/api/admin/leadgen/' + path, options).then(function (reply) {
       return reply.json().then(function (body) {
         if (!reply.ok || (path.endsWith('/usage') && (!body || !body.usage || !Array.isArray(body.usage.variants) ||
             !Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0))) {
           throw Object.assign(new Error('Usage not loaded. Try again.'), { status: reply.status, reason: body && body.error });
         }
+        if (init && init.copyTarget) body.copyRevision = reply.headers.get('ETag');
         return body;
       });
     });
@@ -5312,7 +5314,7 @@ ${ENGINE_WAY_SCRIPT}
       var copied = false;
       saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/duplicate', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ for_variant: row.variant_public_id })
+        copyTarget: row.variant_public_id, body: JSON.stringify({ for_variant: row.variant_public_id })
       }).then(function (body) {
         if (!body.public_id || body.public_id === state.public_id || !body.swapped || body.swapped.variant_public_id !== row.variant_public_id) {
           throw new Error('Could not identify the copy for this funnel.');
@@ -5364,15 +5366,16 @@ ${ENGINE_WAY_SCRIPT}
         fillNewChoicesOnLists();
         return submitInspectorSection('/api/admin/leadgen/sections/' + encodeURIComponent(body.public_id), {
           method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
-        }, fetch).then(function (reply) {
+        }, saveFetch, body.copyRevision).then(function (reply) {
           return reply.json().then(function () {
             if (reply.ok) { return finishCopy(); }
-            throw new Error('Copy save failed.');
+            throw Object.assign(new Error('Copy save failed.'), { status: reply.status });
           });
         });
       }).catch(function (error) {
         holdPage(false);
-        if (copied) { copyRefused = 'Copy created. Check your changes and save again.'; loadUsage(); }
+        if (!(error.status >= 400 && error.status < 500)) copyRefused = 'Save not confirmed. Try again.';
+        if (copied) { copyRefused = copyRefused || 'Copy created. Check your changes and save again.'; loadUsage(); }
         else if (error.status === 409) {
           // No copy (e.g. 409: only on the shared page): the next Save asks without Edit a copy.
           picker.hidden = copy.hidden = cancel.hidden = true;
@@ -6050,10 +6053,10 @@ ${ENGINE_WAY_SCRIPT}
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
-  function submitInspectorSection(url, options, sendRequest) {
+  function submitInspectorSection(url, options, sendRequest, copyRevision) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
-    saveEnds = submitInspectorSectionNow(url, options, sendRequest || saveFetch).then(function (reply) { settled(); return reply; },
+    saveEnds = submitInspectorSectionNow(url, options, sendRequest || saveFetch, copyRevision).then(function (reply) { settled(); return reply; },
       function (error) { settled(); throw error; });
     return saveEnds;
   }
@@ -6265,7 +6268,7 @@ ${ENGINE_WAY_SCRIPT}
     openCreatedSection(saved, tag);
     return { resumeSave: true };
   }
-  function submitInspectorSectionNow(url, options, sendRequest) {
+  function submitInspectorSectionNow(url, options, sendRequest, copyRevision) {
     if (replayConflict) return Promise.resolve(replayConflict);
     if (uncertainCreation && options.method === 'POST') {
       return saveFetch(url + '/' + encodeURIComponent(state.creation_id) + '?look_view=1',
@@ -6332,8 +6335,16 @@ ${ENGINE_WAY_SCRIPT}
     function requestSection(attempt, draft, reading) {
       var patch = attempt.options.method === 'PATCH';
       function unconfirmed() {
-        if (patch) uncertainSection = attempt;
-        else uncertainCreation = true;
+        if (patch) {
+          // The copy's first PATCH went without If-Match. Recover against the
+          // duplicate's own columns (including its new name) and guard any replay.
+          if (copyRevision) {
+            attempt.options = Object.assign({}, attempt.options, {
+              headers: Object.assign({}, attempt.options.headers, { 'If-Match': copyRevision })
+            });
+          }
+          uncertainSection = attempt;
+        } else uncertainCreation = true;
         throw new Error('Save not confirmed. Try again.');
       }
       var viewOptions = { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } };

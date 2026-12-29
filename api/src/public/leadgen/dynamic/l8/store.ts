@@ -297,8 +297,9 @@ async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.str
   return offer!.meta.changes > 0;
 }
 
-export async function createProductOffer(db: D1Database, value: unknown): Promise<OfferDoc> {
+export async function createProductOffer(db: D1Database, value: unknown, publicId?: string): Promise<OfferDoc> {
   const doc = identifyOffer(validated(value));
+  if (publicId) doc.id = publicId;
   await writeOffer(db, doc);
   return doc;
 }

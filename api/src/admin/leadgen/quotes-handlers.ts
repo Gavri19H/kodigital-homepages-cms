@@ -1,3 +1,4 @@
+import { creation } from "./create-once";
 // LeadGen Quotes admin API — the full contract 03 §8.2 Quotes block (Phase-7
 // Stage B). Registered from router.ts, so the Cloudflare Access gate +
 // ADMIN_HOST 404 wall + no-store headers apply unchanged (03 §8.1).
@@ -2531,13 +2532,14 @@ export async function listQuoteFunnelsHandler(c: AdminContext): Promise<Response
 
 // Create a stable Funnel (lgf_) under the Quote + its control Variant (lgn_).
 export async function createQuoteFunnelHandler(c: AdminContext): Promise<Response> {
+  const { id: funnelPublicId, stored: alreadyCreated } = await creation(c.env.DB, "leadgen_funnels", mintPublicId("funnel"), c.req.header("X-Creation-Id"));
+  if (alreadyCreated) return c.json({ public_id: funnelPublicId });
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
   const funnelName = trimmedString(body["funnel_name"]);
   if (funnelName === null) return c.json({ error: "Validation failed", fields: { funnel_name: "funnel_name is required" } }, 400);
 
-  const funnelPublicId = mintPublicId("funnel");
   const variantPublicId = mintPublicId("funnel_variant");
   // Rework M5 / §11D: the current is_default template SEEDS this new funnel
   // (create-time). null when no default set / pre-M5 schema ⇒ frame_template_id
@@ -2795,6 +2797,8 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
 // pages/rules (the SAME clone shape duplicateQuote uses). Quote routing rules
 // are NOT copied (they target the SOURCE funnel; a fresh clone is untargeted).
 export async function duplicateFunnelHandler(c: AdminContext): Promise<Response> {
+  const { id: newFunnelPublicId, stored: alreadyCreated } = await creation(c.env.DB, "leadgen_funnels", mintPublicId("funnel"), c.req.header("X-Creation-Id"));
+  if (alreadyCreated) return c.json({ public_id: newFunnelPublicId });
   const src = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (src === null) return c.json({ error: "Not Found" }, 404);
   const refusal = checkCopiedTheme(c, src);
@@ -2802,7 +2806,6 @@ export async function duplicateFunnelHandler(c: AdminContext): Promise<Response>
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["funnel_name"]) ?? `${src.funnel_name} (copy)`;
 
-  const newFunnelPublicId = mintPublicId("funnel");
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, frame_config_json, theme_json, display_order, frame_template_id)

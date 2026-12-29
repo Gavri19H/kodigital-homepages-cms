@@ -1372,6 +1372,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
       &>[data-l11-list]>thead>tr>th{position:sticky;top:0;&::before{content:"";position:absolute;inset:-10px 0 100%;background:#fff}}
       &>[data-l11-foot]{position:sticky;bottom:-10px;z-index:4;background:#fff}
     }
+    &[data-panel=dyn-connectors] :is(button[aria-pressed],button[role=tab],button[role=radio]){border-radius:6px}
     &[data-fo-hosting=scr-event-plan]{
       & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
       & .event-plan button{font-weight:600!important;padding:5px 12px!important}
@@ -1972,7 +1973,7 @@ ${panelPieces}
   & .tbl th:has(details[open]){z-index:5}
   & .tbl th:has(.builder-menu){overflow:visible}
   & .tbl tbody th>div>span{min-width:0}
-  & .tbl td[data-l11-connector] button[data-l11-cell-key]{padding:3px 5px;font-weight:400}
+  & .tbl td[data-l11-connector] button[data-l11-cell-key]{padding:5px 12px;font-weight:600;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;height:auto}
   & .builder-menu{order:1}
   & .builder-menu summary{padding:2px 4px;font-size:11.5px;border-radius:7px}
   & .builder-pop{position:fixed;inset:auto;width:max-content;padding:4px;border-radius:8px;border-color:#D6DDE8}
@@ -2125,8 +2126,9 @@ ${panelPieces}
     &, &:has(#lg-screen-library:not([hidden])){grid-template-columns:minmax(0,1fr)}
     .lg-board-center,.lg-board-cols{flex-direction:column}
     .lg-board,.lg-board-center,.lg-col-body{overflow:visible}
-    /* The stacked funnels share the board height with the conflict message. */
-    .lg-board>[data-page-conflict]+.lg-board-cols{min-height:0;margin-top:10px}
+    /* The stacked funnels share the board height with any alert above them. */
+    .lg-board>.lg-board-inline-err+.lg-board-cols{min-height:0}
+    .lg-board>[data-page-conflict]+.lg-board-cols{margin-top:10px}
     :is(.lg-col-shared,.lg-col-funnel,.lg-stub-col,.lg-board-right){width:100%;flex:auto;max-height:none}
     .lg-board-left{--board-limit:330px}
   }

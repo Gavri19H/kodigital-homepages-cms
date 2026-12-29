@@ -3082,7 +3082,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
           showMsg('lg-a-rule-msg', (res.status === 409 ? 'Conflict: ' : '') + msg, false);
         }, function () {
           if (ruleAddBtn) { ruleAddBtn.disabled = false; }
-          showMsg('lg-a-rule-msg', editing ? 'Save failed. Check your connection and try again.' : 'Add failed. Check your connection and try again.', false);
+          showMsg('lg-a-rule-msg', ${builder ? "!editing ? 'Save not confirmed. Try again.' : " : ""}editing ? 'Save failed. Check your connection and try again.' : 'Add failed. Check your connection and try again.', false);
         });
     });
   }
@@ -3474,7 +3474,7 @@ ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucke
       bkShowErrors(res.body);${builder ? "\n      if (btn) { focusBack(btn, 0); }" : ""}
     }, function () {
       if (btn) { btn.disabled = false; }
-      bkError('form', "Couldn't save. Check your connection and try again.");${builder ? `
+      bkError('form', ${builder ? "!bkEditing ? 'Save not confirmed. Try again.' : " : ""}"Couldn't save. Check your connection and try again.");${builder ? `
       window.requestAnimationFrame(function () {
         var current = byId('lg-bk-save');
         if (current) { focusBack(current, 0); }

@@ -1,3 +1,4 @@
+import { creation } from "./create-once";
 // LeadGen admin JSON API — the contract 03 §8.2 **Auction** block (Phase 9
 // Stage B). Configures auctions; it does NOT run them — the §19 `/lg/auction`
 // runtime + provider fetch + explainability is Phase 10. `/auctions/:id/simulate`
@@ -2088,6 +2089,8 @@ async function prepareRule(
 }
 
 export async function createAuctionRuleHandler(c: AdminContext): Promise<Response> {
+  const { id: publicId, stored: alreadyCreated } = await creation(c.env.DB, "leadgen_auction_rules", mintPublicId("auction_rule"), c.req.header("X-Creation-Id"));
+  if (alreadyCreated) return c.json({ public_id: publicId });
   const auction = await resolveAuctionRow(c.env.DB, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
@@ -2128,7 +2131,6 @@ export async function createAuctionRuleHandler(c: AdminContext): Promise<Respons
     return c.json({ error: "Rule conflict: equal-priority strictly_override rules with opposing actions", conflicts: hard }, 409);
   }
 
-  const publicId = mintPublicId("auction_rule");
   // F27: share_id is written only for a rule in a share, so a database that
   // predates 0084 keeps saving every rule of an Auction without Buckets.
   const shareCol = shareId !== null ? ", share_id" : "";

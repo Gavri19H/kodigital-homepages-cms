@@ -1,3 +1,4 @@
+import { creation } from "./create-once";
 // LeadGen Offers admin API — the full contract 03 §8.2 Offers block (Phase-4
 // Stage B1): list/create/search/read/update/archive + usage + analytics +
 // cap status + payload-schema versioning (04 §10–§11). Registered from
@@ -962,6 +963,8 @@ async function unratedCurrency(db: D1Database, offer: FixedPrice): Promise<strin
 // FIRST placement in the request becomes the default (is_default=1,
 // satisfying uq_leadgen_offerplacement_default).
 export async function createOfferHandler(c: AdminContext): Promise<Response> {
+  const { id: publicId, stored: alreadyCreated } = await creation(c.env.DB, "leadgen_offers", mintPublicId("offer"), c.req.header("X-Creation-Id"));
+  if (alreadyCreated) return c.json({ public_id: publicId });
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
@@ -970,7 +973,6 @@ export async function createOfferHandler(c: AdminContext): Promise<Response> {
   const unrated = await unratedCurrency(c.env.DB, { ...value, status: "active", send_only_json: null });
   if (unrated !== null) return c.json({ error: "Validation failed", fields: { static_bid_currency: unrated } }, 400);
 
-  const publicId = mintPublicId("offer");
   const statements = [
     c.env.DB.prepare(
       `INSERT INTO leadgen_offers

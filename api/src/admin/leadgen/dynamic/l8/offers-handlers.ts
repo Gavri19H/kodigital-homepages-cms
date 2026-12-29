@@ -1,3 +1,4 @@
+import { creation } from "../../create-once";
 import type { Env } from "../../../../env";
 import { productOfferKeyCipher, productOfferKeyGet, VaultError } from "../../../../leadgen/dyn-vault";
 import { sha256Hex } from "../../../../leadgen/meta-hash";
@@ -378,7 +379,13 @@ export async function writeOfferHandler(c: AdminContext): Promise<Response> {
 
   try {
     const id = c.req.param("id");
-    if (id === undefined) return c.json(await createProductOffer(c.env.DB, input), 201);
+    if (id === undefined) {
+      const token = c.req.header("X-Creation-Id");
+      if (!token) return c.json(await createProductOffer(c.env.DB, input), 201);
+      const receipt = await creation(c.env.DB, "leadgen_dyn_product_offers", "lgpo_" + "0".repeat(26), token);
+      if (receipt.stored) return c.json({ id: receipt.id });
+      return c.json(await createProductOffer(c.env.DB, input, receipt.id), 201);
+    }
     // Beside the offer: the page's earlier Saves whose answer was lost (product-offer-host.ts).
     let lost: unknown[] = [];
     if (input !== null && typeof input === "object" && "lost" in input) {

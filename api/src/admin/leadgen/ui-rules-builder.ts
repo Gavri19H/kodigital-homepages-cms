@@ -4318,7 +4318,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
   // API keeps its machine code; the operator reads the words only.
   function plainReason(text) { return String(text).replace(/(^|; )[a-z][a-z0-9_]*: /g, '$1')${allowFallback ? ".replace('Show the offer for (seconds)', 'Seconds')" : ""}; }
-  function fieldsErrorText(body) {
+  function fieldsErrorText(body) {${allowFallback ? "\n    return NOT_SAVED;" : `
     if (!body) { return 'Something went wrong.'; }
     if (body.fields && typeof body.fields === 'object') {
       var lines = [];
@@ -4327,7 +4327,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
       if (lines.length > 0) { return lines.join('\\n'); }
     }
     if (typeof body.error === 'string') { return body.error; }
-    return 'Something went wrong.';
+    return 'Something went wrong.';`}
   }
 
   // ---- quote -> funnel(+variants) / fields / offers loading -----------------
@@ -4734,7 +4734,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
             if (items && adopt(items)) { return; }
             mine.lost = true; refuse(items && mine.pub ? ELSEWHERE : UNSAVED);
           });
-        }).then(null, function () { if (!mine.pub) { mine.sent = now; } refuse(UNSAVED); }); // perhaps stored: the list is read before the next Save, or once its window is gone
+        }).then(null, function () { if (!mine.pub) { mine.sent = now; } refuse(UNSURE); }); // perhaps stored: the list is read before the next Save, or once its window is gone
     }
     if (!mine.pub && !mine.sent && listed) { post(); return; }
     // Perhaps stored, or no list yet to know the older rules by: read first, and write nothing when that fails.
