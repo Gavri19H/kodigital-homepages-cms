@@ -164,16 +164,25 @@ export class Funnel {
       const box = [...e.querySelectorAll("input:not([type=hidden])")].filter(v).filter((x: any) => !x.closest("[data-insp-own]")).map((x: any) => x.type === "checkbox" ? String(x.checked) : x.value);
       return [on.join("+") || (box.length ? "" : "none picked"), ...more, ...box].filter(Boolean).join(" "); });
   }
-  async pick(key: Key, c: Choice | "Theme") {
-    const p = this.editor!, row = this.row(key), name = c === "Theme" ? "Theme" : c.name;
-    await this.press(row.getByRole("button", { name, exact: true }).filter({ visible: true }).first()); await settle(p); await p.waitForTimeout(400);
-    if (c !== "Theme" && c.kind === "colour") {
-      const list = row.locator('select[name="background_role"]');
-      await list.selectOption(ROLE); await settle(p); await p.waitForTimeout(400);
-    }
-    if (c !== "Theme" && c.kind === "image") {
-      await this.press(row.getByRole("button", { name: /Choose image/ }).filter({ visible: true }).first());
-      const tile = this.vis(`[data-media-pick="${PICTURE}"]`).first(); await tile.waitFor(); await this.press(tile); await settle(p); await p.waitForTimeout(600);
+  /** Picks a choice as a person does. A step that can't be done is a red line with what the row shows, and the trial goes on. */
+  async pick(say: Lines, key: Key, c: Choice | "Theme"): Promise<boolean> {
+    const p = this.editor!, row = this.row(key), name = c === "Theme" ? "Theme" : c.name; let step = `the choice '${name}'`;
+    try {
+      await this.press(row.getByRole("button", { name, exact: true }).filter({ visible: true }).first()); await settle(p); await p.waitForTimeout(400);
+      if (c !== "Theme" && c.kind === "colour") {
+        step = "the theme colour's list"; await row.locator('select[name="background_role"]').selectOption(ROLE); await settle(p); await p.waitForTimeout(400);
+      }
+      if (c !== "Theme" && c.kind === "image") {
+        // The row's own "Choose image" is hidden on purpose; Upload, Library and Create with AI stand in its place.
+        step = "'Library' or 'Choose image' in the row"; await this.press(row.locator('[data-picture-row-action="Library"],[data-flow-pick]').filter({ visible: true }).first());
+        step = `the picture ${PICTURE} in the library`; const tile = this.vis(`[data-media-pick="${PICTURE}"]`).first(); await tile.waitFor(); await this.press(tile); await settle(p); await p.waitForTimeout(600);
+      }
+      return true;
+    } catch (e) {
+      const shows = await row.evaluate((e: any) => `words: ${e.innerText} | buttons: ` + [...e.querySelectorAll("button")].map((b: any) => `${b.innerText.trim() || b.textContent.trim()}${b.checkVisibility() ? "" : " (hidden)"}${b.disabled ? " (grey)" : ""}`).join(", "), undefined, { timeout: 2000 }).catch(() => "the row is not in sight");
+      say.is(`${name}: ${step} can be used`, "yes", `no: ${String(e).split("\n")[0]!.slice(0, 120)} | the row shows ${shows}`);
+      await p.keyboard.press("Escape").catch(() => {}); await p.waitForTimeout(400); await this.settings();
+      return false;
     }
   }
   /** The canvas once it stands still for 700 ms and is right, or as it was last seen. */

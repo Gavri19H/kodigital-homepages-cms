@@ -61,7 +61,7 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     for (const c of s.choices) it(`${s.id} ${s.name}: ${c.name}, picked, saved, loaded again ${width}`, async () => {
       const say = new Lines(s.id, width), f = await start(width, {}, s.key === "logo"), b = await ready(f); shows(say, b, s.key === "logo");
       say.is(`${c.name}: before the press the panel says`, "Theme", await f.says(s.key));
-      await f.pick(s.key, c);
+      await f.pick(say, s.key, c);
       say.is(`${c.name}: the panel says`, label(c), await f.says(s.key));
       const paint = c.kind === "colour" ? await f.themeColour("canvas") : "", w = wanted(b.canvas, c, paint);
       drawn(say, `${c.name}: the canvas follows before Save`, await f.canvas(x => fits(x, w)), w);
@@ -70,8 +70,8 @@ for (const width of WIDTHS) describe(`${width}`, () => {
 
     it(`${s.id} ${s.name}: back to Theme is as before the first press ${width}`, async () => {
       const say = new Lines(s.id, width), f = await start(width, {}, s.key === "logo"), b = await ready(f), c = s.choices[0]!; shows(say, b, s.key === "logo");
-      await f.pick(s.key, c); await f.save(); say.is(`${c.name} was stored first`, true, s.fields.some(k => k in f.mine()));
-      await f.open(); await f.settings(); await f.pick(s.key, "Theme");
+      await f.pick(say, s.key, c); await f.save(); say.is(`${c.name} was stored first`, true, s.fields.some(k => k in f.mine()));
+      await f.open(); await f.settings(); await f.pick(say, s.key, "Theme");
       say.is("Theme: the panel says", "Theme", await f.says(s.key));
       drawn(say, "Theme: the canvas before Save", await f.canvas(x => N(x) === N(b.canvas)), b.canvas);
       say.is("Theme: Save writes the funnel's screens once", [200], (await f.save()).map(w => w.status));
@@ -83,9 +83,9 @@ for (const width of WIDTHS) describe(`${width}`, () => {
       say.is("Theme: the edge of the window painted as before", true, walk.edges.middle === b.walk.edges.middle); neighbours(say, "Theme", b.walk, walk); say.end();
     }, TIME);
 
-    it(`${s.id} ${s.name}: Undo and Redo of one press ${width}`, async () => {
+    it(`${s.id} ${s.name}: Undo and Redo ${width}`, async () => {
       const say = new Lines(s.id, width), f = await start(width, {}, s.key === "logo"), c = s.choices[0]!; await f.open(); await f.settings();
-      const canvas = await f.canvas(); await f.pick(s.key, c);
+      const canvas = await f.canvas(); await f.pick(say, s.key, c);
       const paint = c.kind === "colour" ? await f.themeColour("canvas") : "", w = wanted(canvas, c, paint); drawn(say, `${c.name}: the canvas`, await f.canvas(x => fits(x, w)), w);
       // Background takes two presses (the kind, then its colour): Undo until the panel says Theme, at most twice.
       let steps = 0, did = { how: "", no: "" };
@@ -111,7 +111,7 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     const say = new Lines(id.split(" ")[0]!, width), f = await start(width, {}, id.endsWith("Logo")), plain = await f.visit(); await f.seed({ ...BESIDE, ...held });
     await f.open(); await f.settings(); const s = setting(key), c = choice === "Theme" ? "Theme" as const : s.choices.find(x => x.name === choice)!;
     for (const x of SETTINGS) { const kept = x.choices.find(y => Object.entries(y.stored).every(([k, v]) => held[k] === v)); say.is(`${name}: saved before, '${x.name}' says`, kept ? label(kept) : "Theme", await f.says(x.key)); }
-    await f.pick(key, c); drawn(say, `${name}: the canvas before Save`, await f.canvas(x => fits(x, then)), then);
+    await f.pick(say, key, c); drawn(say, `${name}: the canvas before Save`, await f.canvas(x => fits(x, then)), then);
     say.is(`${name}: Save writes the funnel's screens once`, [200], (await f.save()).map(w => w.status));
     const want: Obj = { ...BESIDE, ...held }; for (const k of s.fields) delete want[k]; if (c !== "Theme") Object.assign(want, c.stored);
     say.is(`${name}: stored`, want, f.mine(), same(want, f.mine()));
@@ -140,7 +140,7 @@ for (const width of WIDTHS) describe(`${width}`, () => {
     const read = async () => { const out: Obj = {}; for (const k of rows) out[k.split("/").at(-1)!.slice(0, 24)] = await f.says(k.split("/").at(-1)!); return out; };
     const was = await read(), progress = f.words("progress"); say.is("rows found", "at least 4", rows.length, rows.length >= 4); say.note("the rows say", N(was));
     for (const s of SETTINGS) {
-      await f.pick(s.key, s.choices[0]!); say.is(`${s.name} saved`, [200], (await f.save()).map(w => w.status));
+      await f.pick(say, s.key, s.choices[0]!); say.is(`${s.name} saved`, [200], (await f.save()).map(w => w.status));
       const mine = f.mine(); say.is(`${s.name}: Counter number and 'Keep on top' stored as before`, BESIDE, { counter_number: mine.counter_number, keep_on_top: mine.keep_on_top });
       say.is(`${s.name}: Counter and Progress stored as before`, progress, f.words("progress"));
       await f.open(); await f.settings(); say.is(`${s.name}: the rows say the same`, was, await read());
