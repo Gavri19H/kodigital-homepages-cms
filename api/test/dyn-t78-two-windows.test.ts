@@ -183,7 +183,8 @@ async function run(kit: Kit, row: number) {
     const canvas = fresh.frameLocator("#lg-studio-canvas-frame");
     await canvas.locator('[data-question-id="q_n_line"]').first().waitFor();
     // The canvas stands in the funnel's frame and draws the funnel's own bar too; the section's bar is the one that moves.
-    expect(await canvas.locator('[data-question-id="q_progress"][data-component-type="ProgressBar"]').count()).toBe(kept ? 1 : 0);
+    const own = canvas.locator('[data-component-type="ProgressBar"]:not([data-question-id="frame_progress"])');
+    expect(await own.evaluateAll(l => l.map(e => e.getAttribute("data-question-id")))).toEqual(kept ? ["q_progress"] : []);
     await check(text, progress, kept);
   }
   const move = b.locator('[data-insp-root] [data-frame-move="q_progress"]');

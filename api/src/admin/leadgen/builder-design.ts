@@ -382,7 +382,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
  [data-builder-studio] .studio-canvas-controls .studio-canvas-switch{height:29px}
  /* Move up and Move down stay beside the switch: a second line would push the canvas away under a double-click. */
  [data-builder-studio] .studio-canvas-controls:not(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))){flex-wrap:nowrap}
- [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=structure] button{padding-inline:5px}
+ [data-builder-studio] .studio-canvas-controls:not(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))) [data-toolbar-cluster=structure] button{padding-inline:5px}
  [data-builder-studio] .studio-canvas-controls [data-studio-selection-toolbar]:where(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))){
    display:flex;flex:0 0 100%;flex-wrap:nowrap;min-width:0;align-items:center;justify-content:center;gap:4px;background:var(--a-bg)}
  [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{flex-wrap:nowrap;justify-content:center}
@@ -440,6 +440,9 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
   position:absolute;inset:calc(100% + 5px) 0 auto auto;margin:0;width:max-content;display:grid;grid-template-columns:1fr;
   gap:3px;padding:5px;border:1px solid #D6DDE8;border-radius:8px}
 [data-builder-studio] .studio-canvas-controls .builder-menu .builder-pop>button{width:100%}
+@container (width < 380px){
+ [data-builder-studio] .studio-canvas-controls:not(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))) [data-toolbar-cluster=structure] span{display:none}
+}
 @container (width < 560px){
  [data-builder-studio] [data-studio-selection-toolbar]:has([data-add-question]:not([hidden])):has([data-add-answer]:not([hidden])) [data-toolbar-cluster=structure] span{display:none}
  [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice] :is([data-choice-act=left],[data-choice-act=right]){padding-inline:5px}
