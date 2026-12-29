@@ -7,7 +7,7 @@ import { expand, rootFor, studio, type View } from "./dyn-t368-page";
 export async function design(v:View,full=false) {
   const {p,k}=v, root=rootFor(k);
   await picture(p,(full?"T368-longest-":"T368-")+k);
-  const issues=await judge(p,{root,panelSpacing:true,fits:!full && v.width===1280 && k!=="popup-rule",
+  const issues=await judge(p,{root,content:"[data-colour-swatch],.lg-insp-pics button span:empty",panelSpacing:true,fits:!full && v.width===1280 && k!=="popup-rule",
     ...(studio(k)?{tabs:["Content","Style","Animation","Show when"],tabsAt:root+" [data-insp-tab-btn]"}:{})});
   need(!issues.length,issues,"DESIGN measurements on "+k);
 }
@@ -96,7 +96,10 @@ export async function gaps(root:Locator,look=false) {
         for(let i=0;i<labels.length;i++){
           const l=labels[i]; if(!l)continue;
           const prev=i?rows[i-1]:head;
-          const bottom=rect(prev).bottom-(i?0:parseFloat(css(head).paddingBottom));
+          // Picture pickers, thumbnails and actions also occupy space between labels.
+          const above=Array.from<any>(d.querySelectorAll("button,input,select,textarea,img,summary,[role=button],[role=switch]"))
+            .filter(x=>seen(x)&&!rows[i].contains(x)&&!x.contains(l)&&rect(x).bottom<=rect(l).top&&rect(x).right>rect(l).left&&rect(x).left<rect(l).right&&x!==head);
+          const bottom=Math.max(rect(prev).bottom-(i?0:parseFloat(css(head).paddingBottom)),...above.map(x=>rect(x).bottom));
           const gap=rect(l).top-bottom;
           if(rect(l).left>=rect(prev).right||rect(l).top<rect(prev).top)continue;
           if(Math.abs(gap-9)>1)bad.push(name+" / "+l.innerText.trim()+" "+gap.toFixed(1)+"px");

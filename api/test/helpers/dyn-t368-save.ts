@@ -38,7 +38,10 @@ async function value(v:View) {
 async function edit(v:View,other=false) {
   const before=await value(v);
   const code=other?"#643210":own;
-  const target=v.k==="theme-page"?(before===code.toLowerCase()?"#154876":code):
+  // Each case starts with the previous case's committed palette.
+  const target=v.k==="themes-colour"?
+    (other?["text","error","success"]:["success","error","text"]).find(role=>roles[role]?.toLowerCase()!==before && roles[role])!:
+    v.k==="theme-page"?(before===code.toLowerCase()?"#154876":code):
     v.k==="popup-rule"?(other?"text_primary":before==="page_background"?"button_primary_bg":"page_background"):other?"error":before==="success" || before===roles.success?.toLowerCase()?"accent":"success";
   await choose(v,target);
   const changed=await value(v);
@@ -138,12 +141,14 @@ export async function saveCase(v:View,n:number) {
   if(n===2){
     const b=eyes(p,saveFor(v.k));
     await until(async()=>!await b.getAttribute("aria-busy") || await b.getAttribute("aria-busy")==="false","Save finishes after the lost answer");
+    // Studio reconciles the stored answer by reloading the same URL.
+    const loaded=studio(v.k)?p.waitForEvent("domcontentloaded"):undefined;
     if(await b.isEnabled())await press(v,true);
     else {
       const box=await b.boundingBox();
       if(box)await p.mouse.click(box.x+box.width/2,box.y+box.height/2);
     }
-    if(studio(v.k)) await p.waitForLoadState("domcontentloaded");
+    await loaded;
     await settle(p);
     need(!/Save not confirmed|Not saved/i.test(await messages()),await messages(),"lost reply reconciled");
   }

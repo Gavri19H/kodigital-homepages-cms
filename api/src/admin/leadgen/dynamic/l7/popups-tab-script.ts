@@ -366,7 +366,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
 
   function ruleCell(row, label) {
     var cell = append(row, 'td');
-    var caption = append(cell, 'span', label);
+    var caption = append(cell, 'span', ${v2 ? "label === 'When' ? 'Opens when' : " : ""}label);
     caption.className = 'form-label';
     caption.setAttribute('data-l7-cell-label', '');
     caption.setAttribute('aria-hidden', 'true');
@@ -575,7 +575,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   }
 
   function showIssues(body) {
-    status.setAttribute('role', 'alert'); status.textContent = body.error || 'Could not save the pop-up rules.';
+    status.setAttribute('role', 'alert'); status.textContent = ${v2 ? "'Not saved. Try again.'" : "body.error || 'Could not save the pop-up rules.'"};
     (body.issues || []).forEach(function (issue) {
       var match = /^rules\[(\d+)\]/.exec(issue.path);
       var row = match && rows.children[Number(match[1])];
@@ -603,7 +603,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
         closeCondition();
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
-      } else return response.json().then(showIssues);
+      } else return response.json().then(showIssues${v2 ? ", function () { showIssues({}); }" : ""});
     }).catch(function () {
       status.setAttribute('role', 'alert'); status.textContent = 'Could not save the pop-up rules. Try again.';
     }).then(function () { save.ariaBusy = 'false'; setBusy(false); });

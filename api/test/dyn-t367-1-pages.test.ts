@@ -166,7 +166,9 @@ for(const width of widths) describe("piece 5 "+width,()=>{
       await inWorld(width,{thick:true},async(w,p)=>{
         if(style==="font") {
           await go(w,"Settings Fonts and text sizes");
-          const select=p.locator("select[data-font-field]:visible").first();
+          // Covered fields use the host select, not the widget's local fallback.
+          const select=p.locator('select:visible').filter({has:p.locator('option[value="system"]')}).first();
+          await select.waitFor({state:"visible"});
           for(const value of await select.locator("option").evaluateAll((es:any[])=>es.map(e=>String(e.value)))) {
             await select.selectOption(value,{timeout:1500});
             if(await p.locator(css+":visible").count()) break;
@@ -186,7 +188,8 @@ for(const width of widths) describe("piece 5 "+width,()=>{
             return new Set(Array.from(range.getClientRects(),(x:any)=>Math.round(x.top))).size;
           });
           r.check("read "+style,lines,"one line on desktop",width===390 || lines===1);
-          await note.evaluate((e:any)=>e.parentElement.setAttribute("data-t367-note",""));
+          // The enclosing panel also holds independent template reset choices.
+          await note.evaluate((e:any)=>e.setAttribute("data-t367-note",""));
           await checkDesign(p,r,"note-"+style.replace(" ","-"),"[data-t367-note]");
         }
       });

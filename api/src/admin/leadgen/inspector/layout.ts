@@ -955,6 +955,8 @@ ${choiceBarScript}    function shape(group) {
       Array.prototype.slice.call(entry.querySelectorAll('[data-insp-control]:not([data-insp-control$="/screen-timeline-read-only"]),.lg-insp-group')).reverse().forEach(function (box) {
         box.toggleAttribute('data-insp-empty', !filled(box));
       });
+      // The templates Settings host is outside Section Studio.
+      if (!studio && id === 'part-defaults') tidyTabs(entry);
       if (studio) {
         Array.from(entry.querySelectorAll('details[data-insp-group],details[data-part-fold]')).reverse().forEach(function (group) {
           var empty = !hasSetting(group) && !group.querySelector('a[href], [data-insp-view], [data-insp-link], [data-m08-plan-links]');

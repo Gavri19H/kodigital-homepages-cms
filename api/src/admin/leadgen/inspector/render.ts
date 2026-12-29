@@ -462,7 +462,14 @@ const displayScript = `
         }
       });
       var backing = select.getAttribute('data-insp-inherited-colour');
-      if (inherited && backing) colour = backing;
+      if (inherited && backing) {
+        colour = backing;
+        var selected = select.options[select.selectedIndex];
+        if (selected && selected.textContent === 'Theme' && select.closest('[data-builder-studio]')) {
+          var names = ${JSON.stringify(FUNNEL_TOKEN_ROLE_LABELS)};
+          if (names[backing]) selected.textContent = names[backing];
+        }
+      }
       var section = studio.state && studio.state();
       var overrides = section && section.design_overrides && section.design_overrides.palette;
       if (overrides && Object.hasOwn(overrides, colour)) colour = overrides[colour];

@@ -50,14 +50,14 @@ async function bench(place:Place,width:Width,buttons=false) {
   }
   const w=await cedar(width),p=w.page;
   await enter(w); await namedSteps(w,true); await enter(w);
-  // Both the Look switch and the named steps belong to the progress frame.
-  const read=async()=>String(stored(w)["progress.show_label"]);
+  // Named steps have their own switch, on when absent (progress-panel.ts).
+  const read=async()=>String(stored(w)["progress.show_step_names"] ?? true);
   return {w,p,variant:w.variant,kit:w.kit,change:async()=>flip(w,0),read,
     draft:async()=> (await look(w)).on===0?"false":"true",reload:()=>enter(w),target:"false",rival:"true",
     second:async()=>{
       // Independent client changes the frame after the first editor read it.
       const frame=JSON.parse(JSON.stringify(w.row().frame));
-      frame.progress={...frame.progress,show_label:true,thickness:"s"};
+      frame.progress={...frame.progress,show_step_names:true,thickness:"s"};
       await w.kit.send("PUT","/funnels/"+w.funnel+"/frame",{frame_config_json:frame});
     }};
 }
@@ -128,7 +128,11 @@ async function run(place:Place,width:Width,way:number,buttons=false,offline=fals
     }
     await b.change();
     await settle(p);
-    if(way===0) await finger(p,saveButton,r);
+    // The rail commits the edit itself. A manual Save after a refused
+    // autosave would already be the retry.
+    if(place==="themes" && (way===1 || way===2) && !offline) {
+      if(!sent.length) await p.waitForRequest(writing,{timeout:3000});
+    } else if(way===0) await finger(p,saveButton,r);
     else if(way===4) await saveButton.evaluate((e:any)=>{e.click();e.click();});
     else await saveButton.press("Enter",{timeout:3000});
     await idle();

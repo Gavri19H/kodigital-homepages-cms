@@ -24,6 +24,10 @@ export function stageFor(entries: string[]) {
         const original = sample.screens.find((x:Obj) => x.entry === key).section.content_json.components[1];
         props.dyn = { units: original.props.dyn.units, field_appearance: {unit_position:"beside"} };
       } else {
+        // The regular offer has no discount row (l9/model.ts, summaryRows).
+        w.s.db.prepare("UPDATE leadgen_dyn_price_lists SET kind='sale' WHERE key='exit_offer'").run();
+        props.picked_first = "plan_a";
+        props.show_save_line = true;
         props.show.summary = true;
         delete props.summary_look.discount_save_colour;
       }
