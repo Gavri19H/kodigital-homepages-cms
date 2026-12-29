@@ -2883,6 +2883,9 @@ export function funnelChromeCss(
   // buttons behavior) — vertical stacks are unaffected.
   mobile.push(
     rule(`${scope} .lg-stack[data-direction="horizontal"]`, { "flex-direction": "column" }),
+    rule(`${scope} .lg-stack[style*="--lg-first-column"]:not([data-mobile="keep"]) > :first-child`, {
+      width: "100%",
+    }),
   );
 
   // GridContainer: per-breakpoint columns via the --lg-gc-cols-* custom

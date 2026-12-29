@@ -175,6 +175,16 @@ export const module = {
         if (!rect.width) return;
         section.style.setProperty('--lg-stick-left', rect.left + 'px');
         section.style.setProperty('--lg-stick-width', rect.width + 'px');
+        // The scriptless canvas pin is fixed. Give it the sticky footer's containing block.
+        if (doc.defaultView.getComputedStyle(pin).getPropertyValue('--lg-rest-edge')) {
+          var parent = pin.parentElement;
+          if (parent.matches('[data-selection-wrap]')) parent = parent.parentElement;
+          if (parent.matches('.lg-el,.lg-continue-slot')) parent = parent.parentElement;
+          var bounds = parent.getBoundingClientRect(), css = doc.defaultView.getComputedStyle(parent);
+          var left = parseFloat(css.paddingLeft), right = parseFloat(css.paddingRight);
+          pin.style.setProperty('--lg-pin-start', (bounds.left + parent.clientLeft + left) + 'px');
+          pin.style.setProperty('--lg-pin-space', (parent.clientWidth - left - right) + 'px');
+        }
         if (pin.hasAttribute('data-lg-pin-fade')) {
           var bottom = parseFloat(doc.defaultView.getComputedStyle(pin).bottom) || 0;
           section.style.setProperty('--lg-fade-height', (pin.getBoundingClientRect().height + bottom) + 'px');
@@ -455,6 +465,8 @@ export const module = {
         layer.studioTarget = part;
         layer.parentNode.insertBefore(part, layer);
         layer.style.cssText = 'position:fixed;pointer-events:none;z-index:10;margin:0;padding:0;border:0';
+        // The section fade paints at 19, above the selection layer's usual 10.
+        if (part.matches('[data-lg-pin-fade]') || part.querySelector('[data-lg-pin-fade]')) layer.style.zIndex = '21';
         region.appendChild(layer);
         // Handles were measured relative to the old wrapper. Express their
         // centres relative to the part so resizing the pane keeps them aligned.

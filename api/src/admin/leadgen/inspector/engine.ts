@@ -877,6 +877,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var option = (binding.valueMap || []).find(function (item) { return item.stored === local; });
       if (local && option) {
         var source = document.createElement('small');
+        source.className = 'form-help';
         source.setAttribute('data-toast-source', '');
         source.textContent = 'This question uses ' + option.option + '.';
         field.appendChild(source);

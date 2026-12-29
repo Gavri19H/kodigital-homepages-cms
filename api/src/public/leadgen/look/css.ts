@@ -1128,6 +1128,34 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls.push(...decls.filter(([p]) => p === "background-color").map(([, v]) => ["accent-color", v] as const));
     }
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
+    if (name === "stuck" && def.id === "pinned_bar" &&
+        (c.has("state.stuck.left") || c.has("state.stuck.right") || c.has("state.stuck.max_width"))) {
+      // Fixed bars own their insets. A sticky footer owns its button's box instead.
+      const size = ([key]: Decl) => ["left", "right", "width", "max-width", "margin-inline"].includes(key);
+      out.push(rule(selectors.map(s => s + ":where(:not([data-lg-pin-footer] > *))"), decls.filter(size)));
+      const other = decls.filter(d => !size(d));
+      decls.length = 0;
+      decls.push(...other);
+      const pin = { sel: '.lg-continue[data-lg-pin="bottom"]', pseudo: "" };
+      const footers = forms(scope, pin, partScope, s => `[data-lg-pin-footer]:has(> ${s}[data-lg-stick-now])`);
+      const canvas = forms(scope, pin, partScope, s => s + ":is(#lg-studio-canvas-render *)");
+      const dims: Decl[] = [];
+      for (const edge of ["left", "right", "max_width"] as const) {
+        const key = `state.stuck.${edge}` as const;
+        if (c.has(key)) dims.push([`--lg-stuck-${edge}`, `${c.get(key)}px`]);
+      }
+      // An unspecified edge keeps its centred resting position, including the pin's cap.
+      out.push(rule([...footers, ...canvas], [
+        ...dims,
+        ["--lg-rest-edge", "max(var(--lg-pin-inset,0px),(var(--lg-pin-space,100%) - var(--lg-pin-max,100%))/2)"],
+        ["--lg-room", "max(0px,var(--lg-pin-space,100%) - var(--lg-stuck-left,var(--lg-rest-edge)) - var(--lg-stuck-right,var(--lg-rest-edge)))"],
+        ["--lg-span", "min(var(--lg-room),var(--lg-stuck-max_width,100%))"],
+        ["width", "var(--lg-span)"], ["max-width", "100%"],
+        ["margin-left", "calc(var(--lg-stuck-left,var(--lg-rest-edge)) + (var(--lg-room) - var(--lg-span))/2)"],
+        ["margin-right", "auto"],
+      ]));
+      out.push(rule(canvas, [["left", "var(--lg-pin-start,0px)"], ["right", "auto"]]));
+    }
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
     const spinner = `state.${name}.spinner`;
     if (c.has(spinner)) {
