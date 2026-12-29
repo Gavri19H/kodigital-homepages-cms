@@ -1,6 +1,6 @@
 // T455.1 rows 1, 2 and 6 (X93, X117, X118, X129, X131). Written blind: what is wanted comes from the order and the contract.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SKIP, car, checks, question, startStage, text, type Cars, type Engine, type FunnelSpec, type Sent, type Stage, type Visit } from "./helpers/dyn-t455-a";
+import { SKIP, TITLE, car, checks, question, startStage, text, type Cars, type Engine, type FunnelSpec, type Sent, type Stage, type Visit } from "./helpers/dyn-t455-a";
 
 const WIDTHS = [390, 1280], LIMIT = 220_000;
 let stage: Stage;
@@ -80,8 +80,8 @@ describe("T455.1-2", () => {
   const NOW = () => question("ButtonAnswerGroup", "now", "enum", false, { auto_advance: false }, { choices: CHOICES });
   const PICTURE = { type: "ImageBlock", question_id: "p_compare", props: { source: "media", logoMediaId: "2026/12/07/left.webp", alt: "Before", dyn: { compare: {
     right: "2026/12/07/right.webp", left_label: "Now {{v:a}}", right_label: "Goal {{v:b}}", spans: { a: { var: "answer:now" }, b: { var: "answer:goal" } } } } } };
-  const later = (engine: Engine): FunnelSpec => ({ name: "compare later", engine, fields: ["now", "goal", "two"], screens: [[NOW(), text("goal", false), SKIP], [PICTURE, text("two", true)]] });
-  const same: FunnelSpec = { name: "compare same screen", engine: "newer", fields: ["one", "now", "goal", "two"], screens: [[text("one", false)], [PICTURE, NOW(), text("goal", false), text("two", true), SKIP]] };
+  const later = (engine: Engine): FunnelSpec => ({ name: "compare later", engine, fields: ["now", "goal", "two"], screens: [[TITLE, NOW(), text("goal", false), SKIP], [TITLE, PICTURE, text("two", true)]] });
+  const same: FunnelSpec = { name: "compare same screen", engine: "newer", fields: ["one", "now", "goal", "two"], screens: [[TITLE, text("one", false)], [TITLE, PICTURE, NOW(), text("goal", false), text("two", true), SKIP]] };
   const answers = async (v: Visit, label: string, goal: string) => { await v.picks(label); await v.types("goal", goal); await v.leaves(); await v.quiet(); };
 
   it.each(WIDTHS)("T455.1-2 comparison text after Skip %i", { timeout: LIMIT }, async (width) => {

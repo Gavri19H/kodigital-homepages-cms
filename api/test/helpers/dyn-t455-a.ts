@@ -32,6 +32,8 @@ export const question = (type: string, key: string, answer_type: string, require
   ({ type, question_id: "q_" + key, question_key: key, internal_field: key, answer_type, required, props: { label: "Your " + key, ...props }, ...more });
 export const text = (key: string, required: boolean) => question("FreeTextQuestion", key, "string", required);
 export const car = (asks: string, more: Obj = {}) => question("DropdownQuestion", asks, "enum", false, { choice_source: "vehicle", vehicle_asks: asks, ...more });
+/** The part that draws a screen's own headline ("SCREEN 1"): without it no headline stands on the page. */
+export const TITLE: Obj = { type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" };
 export const SKIP: Obj = { type: "ContinueButton", question_id: "b_skip", props: { label: "Skip", dyn: { button_action: { do: "skip" } } } };
 
 export async function startStage() {
@@ -103,7 +105,7 @@ export async function startStage() {
     const small = width < 700, height = small ? 844 : 900;
     const ctx = await browser.newContext({ viewport: { width, height }, ...(small && { userAgent: PHONE_UA, hasTouch: true, isMobile: true }) });
     const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000);
-    const began = rig.everything().length, direct: Obj[] = [], errors: string[] = [];
+    const began = rig.everything().length, direct: Obj[] = [], errors: string[] = [], requests: string[] = [];
     let events: Obj[] = [], asked = 0, hold = held, last = Date.now(), let_go!: () => void, gate = new Promise<void>((r) => { let_go = r; });
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("request", (r) => {
@@ -113,6 +115,8 @@ export async function startStage() {
       if (new URL(r.url()).pathname !== "/lg/track") return;
       try { events.push(...JSON.parse(r.postData() ?? "{}").events); } catch { errors.push("a /lg/track nobody can read"); }
     });
+    page.on("response", (r) => requests.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`));
+    page.on("requestfailed", (r) => requests.push(`failed ${r.method()} ${new URL(r.url()).pathname}`));
     await page.route("**/lg/runtime/**", async (route) => {
       if (MAIN[s.engine].test(new URL(route.request().url()).pathname)) { asked++; if (hold) await gate; }
       await route.fallback();
@@ -137,9 +141,10 @@ export async function startStage() {
       }
       return "0";
     }).catch(() => "0");
+    const says = () => page.evaluate(() => String((globalThis as any).document.body?.innerText ?? "(no page yet)").replace(/\s+/g, " ").trim().slice(0, 400)).catch((e) => `(unreadable: ${String(e).slice(0, 80)})`);
     const until = async (what: string, done: () => boolean | Promise<boolean>, ms = 9000) => {
       const end = Date.now() + ms;
-      while (!await done()) { if (Date.now() > end) throw new Error(`set-up: ${what} did not come; the page stands on ${await screen()} ${errors.join(" ")}`); await page.waitForTimeout(25); }
+      while (!await done()) { if (Date.now() > end) throw new Error(`set-up: ${what} did not come; the page stands on ${await screen()}; it says "${await says()}"; last requests: ${requests.slice(-8).join(", ")}; errors: ${errors.join(" ") || "none"}`); await page.waitForTimeout(25); }
     };
     const touch = (l: Locator) => small ? l.tap() : l.click();
     const quiet = async (ms = 1200) => {
