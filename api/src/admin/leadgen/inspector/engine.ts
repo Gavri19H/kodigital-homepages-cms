@@ -906,9 +906,17 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else clearSource(id);
   }
   ${ownColoursScript}
+  // An older number outside today's limits: the readers of these settings leave it out, so the page is drawn as with nothing
+  // stored and the box says that. The record keeps the number until a new one is typed. (Title has its own Size row for it.)
+  var leavesOut = /^props[.](dyn(?![.]title_appearance)|choice_text|addon_look|bars[.]height_px|bars[.]segments[.]count|scale[.]blocks[.]count|line[.]points|fill[.]seconds|fill_seconds|show_at_most|stars)([.]|$)/;
+  function leftOut(binding, path, value) {
+    var limits = binding.number;
+    return !!limits && typeof value === 'number' && leavesOut.test(path) && (value < limits.min || value > limits.max);
+  }
   function populateScalar(id, field, binding, record, path, session) {
     restorePlainField(field);
     var reading = scalarValue(binding, record, path);
+    if (leftOut(binding, path, reading.value)) reading = { stored: undefined, value: binding.absentOption, custom: false };
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
     if ((stored === undefined && unmatchedPreset(record, id)) || sizeTyped(record, id) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
