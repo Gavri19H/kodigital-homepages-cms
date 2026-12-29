@@ -928,7 +928,7 @@ ${inline ? String.raw`      shapeField(editor.row);
 ${inline ? String.raw`      var line = find('[data-l11-cell-status]');
       if (problem && problem.kind === 'server') {
         var field = form.querySelectorAll('[data-l11-cell-field]')[problem.index];
-        var box = field || (problem.code === 'invalid_frequency' ? find('[name=how_often]').closest('fieldset') :
+        var box = field || (problem.code === 'invalid_frequency' ? find('[name=how_often]').closest('label') :
           problem.code === 'invalid_action' ? find('[data-l11-action]:not([hidden]),[data-l11-amplitude]:not([hidden])') :
           find('[data-l11-cell-fields]').closest('fieldset'));
         if (box) {
@@ -1003,7 +1003,7 @@ ${inline ? String.raw`    shapeForm(form);
     placeEditor();
     if (refusal) showProblem(refusal);
     revealEditor();
-    if (refusal) find('[data-l11-cell-status]').scrollIntoView({ block: 'nearest' });
+    if (refusal) find('[data-l11-cell-status]').scrollIntoView({ block: refusal.code === 'invalid_frequency' ? 'center' : 'nearest' });
     return true;
 ` : `    if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');`}

@@ -627,11 +627,13 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder] #lg-quote-editor #lg-quote-error [data-panel-warning=true],
 [data-builder] #lg-quote-editor>#lg-quote-error[data-panel-warning=true]{color:#8A5A00}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
+[data-builder] #lg-quote-editor .lg-board-inline-err:has(>[data-engine-way]){margin-bottom:6px!important}
 [data-builder] .lg-board-inline-err [data-engine-way]{max-width:100%;white-space:normal}
 /* 'Save allocations' says its line with the shares. */
 [data-builder] #lg-quote-editor [data-ab-shares-line]{order:1;flex:0 0 100%;margin:-2px 0 0!important;padding:0;background:none;border:0;font:600 11.5px/1.45 var(--a-font)!important;color:#C0392B!important}
 @media (max-width:560px){[data-builder] #lg-quote-editor [data-ab-shares-line]{order:0}}
 [data-builder] #lg-quote-editor [data-ab-shares-line][data-good]{color:#1F8A5B!important}
+[data-builder] #lg-quote-editor .lg-board-inline-err [data-engine-way],
 [data-builder] #lg-quote-editor>#lg-quote-ok .btn{padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>[data-board-held]{margin:0;padding:6px 12px;background:var(--a-tint);color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 /* Under Screens the Save on top stores these same fields; a second one would only push the row down. */

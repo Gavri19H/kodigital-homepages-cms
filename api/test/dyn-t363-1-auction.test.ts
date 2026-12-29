@@ -1,7 +1,7 @@
 import {describe} from "vitest";
 import type {Page} from "playwright";
 import {Checks,deny,exercise,id,line,open,raw,REFUSED,rest,row,saves,stage,visible,widths,type Flow} from "./helpers/dyn-t363-rows";
-import {EDITOR,hit,yes,type World} from "./helpers/dyn-t325";
+import {EDITOR,hit,PRESS,yes,type World} from "./helpers/dyn-t325";
 import {box,fresh,openWorld,save} from "./helpers/dyn-t258-new-offer";
 const rules=(p:Page)=>visible(p,"[data-frr-row]");
 const modal=(p:Page)=>p.locator("#lg-frr-modal");
@@ -59,7 +59,8 @@ async function refused(c:Checks,w:World,width:number,design=false){
         await rest(p);
       }finally{c.is(action+" requests",await done(),1);}
       c.is(action+" stored",stored(w),before);
-      await line(c,p,target,action,REFUSED,"Not Found");
+      if(action==="Delete")await line(c,p,target,action,REFUSED,"Not Found");
+      else await line(c,p,visible(p,"[data-frr-refused]"),action,PRESS,"Not Found");
     });
     const title="First time buyers with comprehensive family coverage";
     const input=await f.edit(p,title), before=stored(w),done=await deny(p);
