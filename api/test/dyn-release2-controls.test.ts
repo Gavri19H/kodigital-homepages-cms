@@ -66,3 +66,55 @@ it("lets narrow pills and ribbons wrap only between words", () => {
     expect(css).not.toContain("overflow-wrap:anywhere");
   }
 });
+
+import { createPayUI } from "../src/public/leadgen/dynamic/l10/client/ui";
+import { formatRef } from "../src/public/leadgen/dynamic/l1/client/fill";
+import { runInNewContext } from "node:vm";
+import { questionCanvasScript } from "../src/public/leadgen/dynamic/r6-p03/canvas";
+
+it("Pay $24.99 and Try again use the theme's button label", () => {
+  const doc = miniDocument("<main></main>");
+  vi.stubGlobal("document", doc);
+  const ui = createPayUI(doc.querySelector("main")! as never, key => key === "pay" ? "Pay $24.99" : "Try again");
+  expect(ui.pay.querySelector(".lg-btn-label")?.textContent).toBe("Pay $24.99");
+  expect(doc.querySelector(".lg-dyn-pay-retry .lg-btn-label")?.textContent).toBe("Try again");
+});
+
+it("echoes 200 lbs on the page when the answer stores 91 kg", () => {
+  const values: Record<string, unknown> = { "answer:mass": 91, "ready:unit_mass": "alt", "ready:exact_mass": 200 / 2.205 };
+  const component = { type: "NumberInputQuestion", internal_field: "mass", question_id: "q", props: {},
+    dyn: { units: { base: "kg", alt: "lbs", factor: 2.205, pair: "kg_lbs" } } };
+  const config = { sections: [{ components: [component] }] };
+  for (const format of ["unit_visitor", "kg_lbs"]) {
+    expect(formatRef("answer:mass", format, id => values[id], config as never)).toBe("200 lbs");
+  }
+  expect(formatRef("answer:mass", "whole", id => values[id], config as never)).toBe("91");
+});
+
+it("the canvas kg and lbs buttons match the same 19px and 600 switch rule as the page", () => {
+  const doc = miniDocument('<div id="lg-studio-canvas-render"><span class="lg-field-boxed"><input data-lg-input data-component-type="NumberInputQuestion" data-question-id="mass"></span></div>');
+  const input = doc.querySelector("input")!, box = input.parentNode!;
+  Object.assign(input, { ownerDocument: doc, matches: () => true });
+  Object.assign(box, { insertBefore(node: typeof input, before: typeof input) {
+    node.parentNode = box;
+    box.childNodes.splice(before ? box.childNodes.indexOf(before) : box.childNodes.length, 0, node);
+  } });
+  const outer = miniDocument('<iframe id="lg-studio-canvas-frame"></iframe>');
+  Object.assign(outer.querySelector("iframe")!, { contentDocument: doc });
+  const appearance = { switch_size: 19, switch_weight: 600 };
+  const components = [{ type: "NumberInputQuestion", question_id: "mass", props: { dyn: {
+    units: { pair: "kg_lbs", switch_look: "text_links" }, field_appearance: appearance,
+  } } }];
+  runInNewContext(questionCanvasScript, { document: outer, window: {
+    __LG_INSPECTOR__: { on() {}, studio: { draftSection: () => ({ content: { components } }) } },
+    MutationObserver: class { observe() {} }, requestAnimationFrame(fn: () => void) { fn(); },
+  } });
+  expect(switchCss("input", appearance)).toMatch(/input \+ .l2-number \[data-l2-units\] \[data-l2-unit\]\{font-size:19px!important;?font-weight:600!important/);
+  expect(box.childNodes[1]?.className).toBe("l2-number");
+  expect(box.querySelectorAll("[data-l2-units] [data-l2-unit]").map(n => n.textContent)).toEqual(["kg", "lbs"]);
+});
+
+it("an overlong pill word gets an ellipsis in a text formatting block", () => {
+  const pill = cardLookCss({ label: "pill" });
+  expect(pill).toMatch(/\.lg-card-title\{[^}]*display:block;[^}]*overflow:hidden;[^}]*text-overflow:ellipsis/);
+});

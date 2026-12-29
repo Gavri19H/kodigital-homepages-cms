@@ -80,3 +80,19 @@ it.each(["step_words", "number"] as const)("declares one theme-only %s counter t
     expect(preview.querySelector("[data-lg-progress-track]") !== null).toBe(section !== "c");
   }
 });
+
+it("the registered header counter finds Step 2 of 7 in the frame", () => {
+  const elements = roleRegistry([role], [role.id]).declareElements("frame");
+  const counters = elements.filter(element => element.role === role.id);
+  expect(counters).toHaveLength(1);
+  const frame = effectiveFrame("minimal", { progress: { style: "dyn_counter", show_label: false } }).frame;
+  const html = renderQuoteFrame({
+    root: { funnelId: "f", funnelVariantId: "v", quoteId: "q", contentVersion: 1 },
+    frame, effectiveTokens: resolveTokens(defaultFunnelDesign),
+    progressCounter: { place: "header", format: "step_words", total: 7, hide_on: [], bar_hide_on: [] },
+    headerScreen: { section: "b", step: 2 }, sectionCount: 7,
+    sectionsHtml: "<section data-lg-section></section>", bannersMountHtml: LG_BANNERS_MOUNT_HTML,
+  });
+  const matches = miniDocument(html).root.querySelectorAll(counters[0]!.selector);
+  expect(matches.map(el => el.textContent)).toEqual(["Step 2 of 7"]);
+});

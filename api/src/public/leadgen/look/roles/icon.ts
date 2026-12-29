@@ -7,7 +7,7 @@ export const role: RoleDef = {
     { part: "part-email", selector: ".lg-field-icon" },
     { part: "part-phone", selector: ".lg-field-icon" },
     { part: "part-free-text", selector: ".lg-field-icon" },
-    { part: "part-text", selector: ".lg-badge-icon" },
-    { part: "part-text", selector: ".lg-secure-badge-icon" },
+    { part: "part-trust", selector: ".lg-badge-icon" },
+    { part: "part-trust", selector: ".lg-secure-badge-icon" },
   ],
 };

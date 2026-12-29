@@ -1,5 +1,5 @@
 import { majorAmount, payAmounts } from "./money";
-import { appendSpinner, stylePaymentButton } from "./ui";
+import { appendSpinner, paymentLabel, stylePaymentButton } from "./ui";
 import {
   cleanPayProReturnUrl, currentAccount, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime, saveAttempt,
   type Checkout, type CheckoutError, type PayProAttempt, type PayProReturn, type ProviderMount,
@@ -238,7 +238,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     ui.pay.hidden = !label;
     ui.pay.setAttribute("data-lg-pay-confirm", String(confirmsPayment));
     ui.busy(!onClick);
-    if (label) ui.pay.textContent = label;
+    if (label) paymentLabel(ui.pay, label);
     if ("showCharge" in ui) ui.showCharge(confirmsPayment ? payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).beside : "");
   }
 

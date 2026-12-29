@@ -384,8 +384,7 @@ interface LgAttempt {
   cps?: string[];
   // Round-4 P4a-adj (P5a runtime seam #1): the SERVER-evaluated conditional-CTA
   // verdict (attempt.ts FunnelAttempt.cc) — the ids of frame cta_slots[] whose
-  // `condition` currently matches. The engine never evaluates a condition
-  // itself; it only applies this id list (applyCtaVerdict).
+  // `condition` currently matches on older mounts. Current frames carry the rule for live updates.
   cc?: string[];
 }
 
@@ -566,6 +565,8 @@ const SEL_DIAL = ".lg-range-radial-outer";
 // dialDrag: one engine per page, and it is set and cleared around a single
 // synchronous handleInputEvent call.
 let typing = false;
+
+const fieldOf = (el: Element) => el.closest("[data-lg-field]")?.getAttribute("data-lg-field");
 
 // CLAMP RULE (from_to + dual_range): the MOVED control yields to its
 // neighbour, which NEVER moves — so min <= max always holds (no crossing) and
@@ -921,7 +922,7 @@ export class LgEngine {
           const all = [...picks] as HTMLInputElement[];
           for (const pick of all) {
             const { questionEl, component } = this.questionAt(pick);
-            const field = pick.closest("[data-lg-field]")?.getAttribute("data-lg-field") || component?.internal_field || "";
+            const field = fieldOf(pick) || component?.internal_field || "";
             // A Make also saved the list it was picked from (vAns).
             for (const name of config.vehicle ? [field, field + "_snapshot"] : [field]) {
               const entry = answers[name];
@@ -1592,7 +1593,7 @@ export class LgEngine {
     const { questionEl, questionId, section, component } = this.questionAt(choiceEl);
     const internalField =
       component?.internal_field ??
-      choiceEl.closest("[data-lg-field]")?.getAttribute("data-lg-field") ??
+      fieldOf(choiceEl) ??
       "";
     if (internalField === "") return;
 
@@ -1815,22 +1816,20 @@ export class LgEngine {
     this.pageIds = ids;
   }
 
-  // Round-4 P4a-adj (P5a runtime seam #1, CTA visibility): trivial APPLIER —
-  // the server already evaluated every conditional CTA's condition (attempt.ts
-  // computeCtaVerdict); this never parses/evaluates a condition itself. Reuses
-  // applyComponentVisibility UNCHANGED (its own `sectionEl.querySelector` works
-  // over ANY Element, not just a section) against every [data-lg-cta-condition]
-  // element found anywhere in the frame — display-only, never touches section
-  // visibility/progress. Re-hides an id NOT in `cc` too (a prior verdict's
-  // match can be superseded by a later one — see the checkpoint call site).
-  private applyCtaVerdict(cc: string[]): void {
-    render.applyComponentVisibility(
-      this.root,
-      Array.from(this.root.querySelectorAll("[data-lg-cta-condition]"), (el) => {
-        const id = el.getAttribute("data-lg-node") || "";
-        return { question_id: id, visible: cc.includes(id) };
-      }),
-    );
+  // A frame carries the saved conditions. Re-evaluate on every edit and page
+  // change, including Back. Older mounts without a rule use server verdicts.
+  private applyCtaVerdict(cc?: string[], page?: number): void {
+    this.root.querySelectorAll("[data-lg-cta-condition]").forEach(el => {
+      const rule = el.getAttribute("data-lg-cta-condition");
+      if (cc) {
+        if (!rule) render.toggleHidden(el, cc.includes(el.getAttribute("data-lg-node")!));
+      } else if (rule) {
+        const now = new Date();
+        render.toggleHidden(el, conditionMet(JSON.parse(rule), {
+          ...this.evalAnswers(), __page: page, __hour: now.getUTCHours(), __weekday: now.getUTCDay(),
+        }));
+      }
+    });
   }
 
   // Round-4 P4a (D-2): on a page-complete crossing a routing CHECKPOINT (and
@@ -1903,11 +1902,9 @@ export class LgEngine {
       }
       /*LG_DYN*/ if (paid) paid.checking = false; /*END_LG_DYN*/
     }
-    // P4a-adj: a CTA verdict rides EVERY /lg/ck response (switch or not) —
-    // a checkpoint page transition is the moment an answer-conditioned CTA
-    // becomes evaluable at all (v1 semantics, see runtime-routes.ts).
-    if (out !== null && out.cc !== undefined) this.applyCtaVerdict(out.cc);
-    if (out === null || out.sw !== true) {
+    // A checkpoint omits an empty verdict. Clear any prior matches on older mounts.
+    if (out) this.applyCtaVerdict(out.cc || []);
+    if (!out || out.sw !== true) {
       /*LG_DYN*/ if (paid && paid !== this.paidNext) return; /*END_LG_DYN*/
       this.advance();
       return;
@@ -1997,10 +1994,9 @@ export class LgEngine {
   // `early` = entered before the script ran: true when that is the stored answer already.
   private handleInputEvent(target: Element, early?: boolean): boolean | void {
     const input = target.closest(INPUT_SEL) || target;
-    const fieldEl = input.closest("[data-lg-field]");
     const { questionEl, questionId, section, component } = this.questionAt(input);
     let internalField =
-      fieldEl?.getAttribute("data-lg-field") ?? component?.internal_field ?? "";
+      fieldOf(input) ?? component?.internal_field ?? "";
     // PC-A2 (P4b): NameFieldsGroup carries no single internal_field, so its two
     // sub-inputs (data-name-field="first"/"last") were captured NOWHERE — the
     // group's answers were silently lost and its `required` never enforceable.
@@ -2105,18 +2101,19 @@ export class LgEngine {
     this.afterAnswerMutation();
 
     // A native change after input can arrive after the debounce already fired.
-    if (write.transition === "unchanged") return;
-    // Debounced answer_change (§3.5.3).
-    clearTimeout(this.debounceTimers[internalField]);
-    this.debounceTimers[internalField] = setTimeout(() => {
-      this.enqueue("answer_change", section, {
-        question_id: questionId,
-        question_key: component?.question_key ?? "",
-        internal_field: internalField,
-        answer_value_normalized: String(this.store.getAnswer(internalField)?.value ?? ""),
-        answer_source: write.entry.answer_source,
-      });
-    }, ANSWER_CHANGE_DEBOUNCE_MS);
+    if (write.transition !== "unchanged") {
+      // Debounced answer_change (§3.5.3).
+      clearTimeout(this.debounceTimers[internalField]);
+      this.debounceTimers[internalField] = setTimeout(() => {
+        this.enqueue("answer_change", section, {
+          question_id: questionId,
+          question_key: component?.question_key ?? "",
+          internal_field: internalField,
+          answer_value_normalized: String(this.store.getAnswer(internalField)?.value ?? ""),
+          answer_source: write.entry.answer_source,
+        });
+      }, ANSWER_CHANGE_DEBOUNCE_MS);
+    }
 
     // F18: a pick from an "Other" list advances a "Go to next" Section exactly
     // like a card tap — on the select's `change` only (a <select> also fires
@@ -2445,6 +2442,7 @@ export class LgEngine {
     const meta = this.planMeta && section && this.planMeta.get(section.section_public_id);
     const total = meta ? this.pageIds.length : visible.length;
     const current = meta ? meta[0] + 1 : pos + 1 || 1;
+    this.applyCtaVerdict(undefined, current - 1);
     render.updateProgress(this.root, current, total);
     // 11 §11.3 footer show_on: first = the first VISIBLE section/page (pos -1
     // normalizes to step 1, matching updateProgress); final = the last one

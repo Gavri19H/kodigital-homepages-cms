@@ -390,7 +390,10 @@ async function saveLook(h: Harness, role: string, look: Obj): Promise<Obj | stri
   return record && isDeepStrictEqual(stored, look) ? record : `theme save kept ${JSON.stringify(stored ?? null)} for ${JSON.stringify(look)}`;
 }
 
-afterAll(() => {
+// Keep elapsed-time budgets on the live monotonic clock.
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+afterAll(() => { vi.useRealTimers();
   vi.unstubAllGlobals();
   void harness?.then(h => h.db.close(), () => undefined);
 });
@@ -545,4 +548,9 @@ describe("planted", () => {
     expect(found.length).toBeGreaterThan(0);
     expect(found.every(p => p.includes(DESKTOP_BLOCK) && p.includes("preview draws nothing"))).toBe(true);
   });
+});
+
+it("reads the 24px headline with the draw clock pinned", () => {
+  expect([...lookDeclarations("<style>#lg-funnel-root .lg-headline{font-size:24px}</style>", "headline", [".lg-headline"]).values()]).toEqual(["font-size:24px"]);
+  expect(new Date().toISOString()).toBe("2026-12-01T12:00:00.000Z");
 });

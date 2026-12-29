@@ -296,3 +296,50 @@ it("keeps plain DOM and legacy slide timing, attributes and classes without stor
   }
   expect(page.entries).toEqual([[], [120, 640]]);
 });
+
+it("plays a saved 60% Pop with a 15% overshoot and then a glow", () => {
+  const page = visit([{ look: { "motion.in.type": "pop", "motion.in.scale_from": 0.6, "motion.in.bounce": 0.15,
+    "motion.in.duration_ms": 300, "motion.loop.effect": "glow" } }]);
+  const button = page.hosts[0]!;
+  vi.advanceTimersByTime(10);
+  expect(button.style[from]).toBe("scale(0.6)");
+  expect(button.style["--lg-pop-peak"]).toBe("scale(1.15)");
+  vi.advanceTimersByTime(300);
+  expect(loop(button)).toBe("glow");
+  page.leave();
+  expect(button.style["--lg-pop-peak"]).toBeUndefined();
+});
+
+it("plays one 200ms pulse on each of three answers in turn", () => {
+  const page = visit([{ list: "answer_list", look: { "motion.in.type": "none", "motion.loop.effect": "pulse",
+    "motion.loop.duration_ms": 200, "motion.loop.repeat": "once", "motion.loop.in_turn": true } }]);
+  const rows = page.hosts[0]!.children;
+  for (const i of [0, 1, 2, 3]) {
+    vi.advanceTimersByTime(i ? 200 : 1);
+    expect(rows.map(loop)).toEqual(rows.map((_, j) => j === i ? "pulse" : null));
+  }
+});
+
+it("starts the saved fade on a value change and stays visible before it", () => {
+  const page = visit([{ look: { "motion.in.type": "fade", "motion.in.start": "change" } }]);
+  vi.advanceTimersByTime(500);
+  expect(page.entries[0]).toEqual([]);
+  const el = page.hosts[0]!;
+  expect(state(el)).not.toBe("pending");
+  el.fire("change");
+  vi.advanceTimersByTime(1);
+  expect(page.entries[0]).toHaveLength(1);
+});
+
+it("after the entrance a saved exit pops to 125% and ends at 40%", () => {
+  const page = visit([{ look: { "motion.in.type": "fade", "motion.in.duration_ms": 200,
+    "motion.out.type": "pop", "motion.out.start": "after", "motion.out.scale_from": 0.4, "motion.out.bounce": 0.25 } }]);
+  const animate = vi.fn(() => ({ cancel() {} }));
+  Object.assign(page.hosts[0]!, { animate });
+  vi.advanceTimersByTime(199);
+  expect(animate).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(animate).toHaveBeenCalledWith([
+    { opacity: 1, transform: "none" }, { transform: "scale(1.25)" }, { opacity: 0, transform: "scale(0.4)" },
+  ], expect.objectContaining({ fill: "both" }));
+});

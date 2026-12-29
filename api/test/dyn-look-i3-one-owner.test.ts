@@ -715,7 +715,10 @@ async function typeEveryValue(h: Harness, l: Loaded, one: Walk): Promise<string[
   return [];
 }
 
-afterAll(() => { vi.unstubAllGlobals(); });
+// Keep elapsed-time budgets on the live monotonic clock.
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+afterAll(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("parts (S0 2026-12-19)", () => {
   it("every role runs in one part: parts 2 to I3_SHARDS each have their file, and no other part file exists", () => {
@@ -1081,4 +1084,9 @@ describe("planted", () => {
       `theme ${role} ${key} after reset: 1 stored locations, want 0 [new theme.${role}.${key}]`,
     ]);
   });
+});
+
+it("reads the 24px headline with the save clock pinned", () => {
+  expect(effectiveLook("headline", { rows: [], node: { headline: { "text.size": 24 } } })).toEqual({ "text.size": 24 });
+  expect(new Date().toISOString()).toBe("2026-12-01T12:00:00.000Z");
 });

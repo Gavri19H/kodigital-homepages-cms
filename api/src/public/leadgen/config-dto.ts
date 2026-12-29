@@ -1195,14 +1195,15 @@ export function buildPublicConfig(
     const prefill = flow.prefill.map(row => personal.includes(row.param.toLowerCase()) ? row : { ...row, personal: false });
     config.dyn = { ...config.dyn, quote: { ...config.dyn.quote, flow: { ...flow, prefill } } };
   }
+  const themeDynamic = dynamic || decideEngine({ config, themeDyn: page?.themeDyn, marker }) === "dyn";
   const applyRules = (target: PublicSectionConfig[]) => {
-    if (dynamic) {
+    if (themeDynamic) {
       applyDynamicSectionRules(target, config.dyn);
     } else {
       for (const section of target) {
         section.components = section.components.filter(c => {
           if (!isLayoutContainerType(c.type) || c.dyn !== undefined) return true;
-          // The page may still be on the newer engine by its theme or progress style: a layout keeps its movement then, not its rule.
+          // The page may still be on the newer engine by its progress style: a layout keeps its movement then, not its rule.
           if (!hasPartMotion(c.look) || decideEngine({ config, themeDyn: page?.themeDyn, framePacks: page?.framePacks, marker }) !== "dyn") return false;
           delete c.conditional;
           c.moves_only = true;

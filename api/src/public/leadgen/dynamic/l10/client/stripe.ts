@@ -4,7 +4,7 @@ import type { PaymentHost } from "../../client/hooks";
 import type { GuardEngine } from "../../l9/client/guards";
 import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
-import type { PaymentLook } from "./ui";
+import { paymentLabel, type PaymentLook } from "./ui";
 import {
   PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, purchased, reportOnce, runtime, sharedAttempts, STRIPE_JS_URL,
   type Checkout, type Prepared, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
@@ -316,7 +316,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const message = text("revised_total", { total: total.charged });
     ui.showTotal(message);
     stateCharge();
-    ui.pay.textContent = text(amountCents === 0 ? "start_trial" : "pay_amount", { amount: total.pay });
+    paymentLabel(ui.pay, text(amountCents === 0 ? "start_trial" : "pay_amount", { amount: total.pay }));
     ui.showCharge(total.beside);
     return message;
   }
@@ -767,8 +767,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const total = payAmounts(req.shownAmount, amountCents, currency);
     const label = amountCents === 0 ? "start_trial" : req.texts?.pay === undefined ? "pay_amount" : "pay";
     const revised = req.amountCents !== undefined && (req.amountCents !== amountCents || req.currency?.toLowerCase() !== currency);
-    ui.pay.textContent = text(label, { amount: total.pay }) +
-      (revised && label === "pay_amount" && req.texts?.pay_amount && !req.texts.pay_amount.includes("{amount}") ? " " + total.pay : "");
+    paymentLabel(ui.pay, text(label, { amount: total.pay }) +
+      (revised && label === "pay_amount" && req.texts?.pay_amount && !req.texts.pay_amount.includes("{amount}") ? " " + total.pay : ""));
     ui.showCharge(total.beside);
     stateCharge();
     return install();

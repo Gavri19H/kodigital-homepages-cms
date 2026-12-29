@@ -330,15 +330,22 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
         // Never an empty progress box: unsaved styles draw their defaults, whoever loaded this pack.
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;
         host.textContent = "";
+        // One eligible step list for both drawings. Keep the missing-assignment
+        // placeholder when no saved step belongs to this path.
+        let steps = settings?.sections;
+        if (bySteps && steps) {
+          const segments = steps.segments.filter(segment => screenPositions(screens, segment.screens).length);
+          if (segments.length) steps = { ...steps, segments };
+        }
         if (named) {
           // No named steps saved yet: draw the editor's default (one "Progress" step over every screen).
-          const sections = settings?.sections ?? {
+          const sections = steps ?? {
             segments: [{ label: "Progress", screens: screens.map(screen => screen.section_public_id) }],
             hide_on: [], hide_unmapped: false,
           };
           updates.push(sectionsProgress(host, region, screens, sections, engine.config, bySteps));
         } else {
-          const stepSettings = bySteps ? settings?.sections : undefined;
+          const stepSettings = bySteps ? steps : undefined;
           updates.push(counterProgress(host, region, screens, settings, stepSettings, numbering));
         }
         // Auto side margins in the reordered mobile frame would otherwise shrink the bars to their labels.

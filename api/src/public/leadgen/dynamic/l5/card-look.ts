@@ -62,17 +62,16 @@ const roundPopCss = `${card}{display:grid;grid-template-columns:minmax(0,1fr);al
 ${card}::before{content:"";grid-area:1 / 1;align-self:end;width:100%;aspect-ratio:1;border-radius:50%;background:var(--lg-dyn-role-surface_wash, #eef1f5);pointer-events:none}
 ${picture}{grid-area:1 / 1;align-self:end;aspect-ratio:1 / 1.1;object-fit:contain!important;object-position:center bottom}`;
 
-// Let the text use the full card. The two 1em ends share spare space and
-// shrink to zero before a label that fits on one line has to wrap.
+// Ellipsis works on a line of text in a block, not on an anonymous grid item.
+// Leave wrapping enabled between words.
 const pillCss = `${card}{row-gap:0;padding-inline:0}
 ${label}{
   position:relative;align-self:center;justify-self:center;box-sizing:border-box;
-  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
-  width:fit-content;max-width:100%;min-width:0;white-space:normal;overflow-wrap:normal;word-break:normal;overflow:hidden;
-  padding:.4em 0;border-radius:999px;font-weight:700;text-align:center;
+  display:block;
+  width:fit-content;max-width:100%;min-width:0;white-space:normal;overflow-wrap:normal;word-break:normal;overflow:hidden;text-overflow:ellipsis;
+  padding:.4em min(1em,10%);border-radius:999px;font-weight:700;text-align:center;
   background:var(--lg-dyn-role-brand_primary, #1b3a5c);color:var(--lg-dyn-role-button_primary_text, #fff)
-}
-${label}::before,${label}::after{content:"";width:1em;max-width:100%}`;
+}`;
 
 // Band: a full-width strip with square edges under the photo, as on the live age cards
 // (py-2 px-3, flex centred, gap-2, bold). The card drops its side and bottom padding and
@@ -102,10 +101,10 @@ function selectedCss(value: Record<string, unknown>): string {
   if (value.selected_tick !== true) return css;
   // Band: the tick sits after the label inside the full-width strip, so the strip keeps its width.
   if (strip) return css + `${selectedLabel}::after{content:"\\2713";flex:none}`;
-  // Pill: the tick fills the right end, both ends widen so the label stays centred.
+  // Pill: the tick sits in the end padding without shifting the words.
   // Plain: the tick follows the label after a no-break space.
   if (!pill) return css + `${selectedLabel}::after{content:"\\a0\\2713"}`;
-  return css + `${selectedLabel}::before,${selectedLabel}::after{width:1.75em}` +
+  return css + `${selectedLabel}::before,${selectedLabel}::after{position:absolute;inset-inline-end:0;width:1em}` +
     `${selectedLabel}::after{content:"\\2713";text-align:center}`;
 }
 

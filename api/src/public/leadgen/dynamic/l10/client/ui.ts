@@ -89,10 +89,16 @@ export function appendSpinner(parent: HTMLElement) {
   }
 }
 
+export function paymentLabel(node: HTMLButtonElement, text: string) {
+  const label = node.querySelector(".lg-btn-label") ?? node.appendChild(document.createElement("span"));
+  label.className = "lg-btn-label";
+  label.textContent = text;
+}
+
 function button(parent: HTMLElement, name: string, label: string): HTMLButtonElement {
   const node = append(parent, "button", name);
   node.type = "button";
-  node.textContent = label;
+  paymentLabel(node, label);
   stylePaymentButton(node);
   return node;
 }

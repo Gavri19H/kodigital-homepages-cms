@@ -837,3 +837,59 @@ describe("quote input while /lg/attempt is in flight", () => {
     expect(choice.classList.contains("lg-selected")).toBe(false);
   });
 });
+
+it("Other selection advances once and sends one edit after input then change", async () => {
+  const car = { type: "ButtonAnswerGroup", question_id: "car", internal_field: "car", props: {} };
+  const h = setup([{ ...section(0, [car]), continue_mode: "auto_advance" }, section(1), section(2)]);
+  h.root.querySelector('[data-lg-question="car"]')!.innerHTML = '<div data-lg-other-panel><select data-lg-input><option value="saab">Saab</option></select></div>';
+  h.attempt.resolve(Response.json(identity));
+  await boot();
+  const select = h.type("saab", "car");
+  select.fire("change");
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(h.api().getAnswers()).toMatchObject({ car: "saab" });
+  expect(h.api().getState().section_index).toBe(1);
+  expect(h.events.filter(e => e.event_type === "answer_change")).toMatchObject([{ answer_value_normalized: "saab" }]);
+});
+
+it.each([375, 1280])("Call shows and hides between ordinary screens and on edits at %i", async width => {
+  const h = setup([section(0, [zip]), section(1), section(2)]);
+  Object.assign(h.win, { innerWidth: width });
+  const call = h.root.querySelector("[data-lg-cta-condition]")!;
+  call.textContent = "Call";
+  call.setAttribute("data-lg-cta-condition", JSON.stringify({ match: "any", conditions: [
+    { when: "__page", op: "eq", value: 1 }, { when: "zip", op: "eq", value: "90210" },
+  ] }));
+  h.attempt.resolve(Response.json(identity));
+  await boot();
+  expect(call.hidden).toBe(true);
+  h.type("90210");
+  expect(call.hidden).toBe(false);
+  h.type("10001");
+  expect(call.hidden).toBe(true);
+  h.next();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(call.hidden).toBe(false);
+  h.next(1);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(call.hidden).toBe(true);
+  expect(h.checkpoints).toEqual([]);
+});
+
+for (const width of [375, 1280]) it.each([
+  ["__state", "NY", "CA"], ["__device", "mobile", "desktop"], ["__hour", 12, 23], ["__weekday", 2, 3],
+] as const)("Call at " + width + " follows the %s condition on the visit", async (when, yes, no) => {
+  vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+  for (const value of [yes, no]) {
+    const h = setup([section(0), section(1)]);
+    Object.assign(h.win, { innerWidth: width });
+    const call = h.root.querySelector("[data-lg-cta-condition]")!;
+    call.textContent = "Call";
+    call.setAttribute("data-lg-cta-condition", JSON.stringify({ when, op: "eq", value }));
+    h.attempt.resolve(Response.json({ ...identity, ctx: { device: "mobile", state: "NY" } }));
+    await boot();
+    h.next();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(call.hidden).toBe(value !== yes);
+  }
+});

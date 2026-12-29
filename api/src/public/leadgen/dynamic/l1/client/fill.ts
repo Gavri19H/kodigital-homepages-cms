@@ -4,6 +4,7 @@ import type { VarScope } from "../../client/hooks";
 import { SPAN_TOKEN_RE } from "../../shared/variables";
 import { findUnknownCodes } from "../codes";
 import { formatLetters, formatValue, isLettersFormat, ownValue, type ValueSpan } from "../formats";
+import { UNIT_EXACT_PREFIX } from "../../l2/shared/units-math";
 import { questionsFor } from "./resolve";
 import { usesVariableSettings } from "./rules";
 import { quoteVariables } from "./timers";
@@ -70,7 +71,11 @@ export function formatForRef(
   const chosen = units && resolver("ready:unit_" + source!.field) === "alt" ? "alt" : "base";
   const currency = resolver("ready:currency");
   const feetAndInches = valueFormat === "unit_visitor" && chosen === "alt" && units!.pair === "cm_ftin";
-  return display(formatValue(value, feetAndInches ? "cm_ftin" : valueFormat, {
+  // Only the original answer owns the unrounded edit. A calculation may
+  // borrow its units, but must keep its own result.
+  const exact = units && answer && (valueFormat === "unit_visitor" || valueFormat === units.pair)
+    ? resolver(UNIT_EXACT_PREFIX + answer.field) : undefined;
+  return display(formatValue(typeof exact === "number" && Number.isFinite(exact) ? exact : value, feetAndInches ? "cm_ftin" : valueFormat, {
     locale,
     round,
     currency: typeof currency === "string" ? currency : undefined,

@@ -278,3 +278,21 @@ describe("the walk-fit counter and bar", () => {
     check(ids[8]!);
   });
 });
+
+it.each(["dyn_sections", "dyn_counter"] as const)("finishes %s at 2 of 2 when the middle step is skipped", style => {
+  const ids = ["start", "optional", "end"];
+  let eligible = [0, 2];
+  const p = visitor(style, ids.map(screen), { fill: { fills: "steps_passed" },
+    sections: { segments: ids.map(id => ({ label: id, screens: [id] })), count_current: true, hide_on: [], hide_unmapped: false },
+  }, "start", { visible: () => eligible });
+  expectAria(p.region, 1, 2);
+  p.enter("end");
+  expectAria(p.region, 2, 2);
+  if (style === "dyn_counter") {
+    expect(p.mount.querySelector("[data-lg-dyn-counter]")!.textContent).toBe("2 / 2");
+    expectWidth(fillOf(p.mount, "6px"), 2, 2);
+  } else expect(p.mount.textContent).not.toContain("optional");
+  eligible = [0, 1, 2];
+  p.enter("optional");
+  expectAria(p.region, 2, 3);
+});

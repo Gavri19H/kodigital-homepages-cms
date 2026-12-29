@@ -19,7 +19,7 @@
 //      composition the render does.
 // Plus the three editor wirings element J needs to be authorable at all.
 import { runInNewContext } from "node:vm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { effectiveFrame, FRAME_TEMPLATES, type EffectiveFrameConfig } from "../src/public/leadgen/designs/frames";
 import { resolveEffectiveFrameOnly, type ResolvedFunnelSection } from "../src/public/leadgen/resolver";
 import { resolveFrameComposition, renderVariantSectionsHtml } from "../src/public/leadgen/serve";
@@ -380,4 +380,24 @@ describe("R2 P3 blocker — the three editor wirings element J needs (SOURCE-OF-
     expect(QUOTE_EDITOR_SCRIPT).not.toMatch(/\b(const|let)\s/);
     expect(QUOTE_EDITOR_SCRIPT).not.toContain("`");
   });
+});
+
+import { buildPublicConfig } from "../src/public/leadgen/config-dto";
+import { makeResolved } from "./helpers/leadgen-analytics-harness";
+it("theme-only motion keeps the rule on the group and its visual until the engine decides", () => {
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  onTestFinished(() => vi.unstubAllGlobals());
+  const resolved = makeResolved([{ public_id: "lgs_p3fix", content_version: 1 }]);
+  resolved.quote.public_id = "lgq_01JF100000000000000000000Q";
+  resolved.funnel.public_id = "lgf_01JF100000000000000000000F";
+  resolved.variant.public_id = "lgn_01JF100000000000000000000V";
+  const conditional = { when: "plan", op: "eq", value: "annual" };
+  resolved.sections[0]!.section.content_json = JSON.stringify({ components: [
+    { type: "Stack", question_id: "offers", props: {}, conditional, children: [
+      { type: "ImageBlock", question_id: "photo", props: { src: "/annual.jpg" } },
+    ] },
+  ] });
+  const page = { headerEnabled: false, themeDyn: { motion: { enter: "fade" } } };
+  const parts = buildPublicConfig(resolved, DESIGN, undefined, null, page).sections[0]!.components;
+  expect(parts).toMatchObject([{ question_id: "offers", conditional }, { question_id: "photo", conditional }]);
 });

@@ -612,7 +612,7 @@ const stateForms = (scope: string, el: El, part: string, partScope: string | und
   part.includes("&") ? forms(scope, el, partScope, s => part.replaceAll("&", s))
     : endsWithSelector(part, el.sel) ? forms(scope, { sel: part, pseudo: el.pseudo }, partScope) : [];
 
-// `display` is the one declaration without !important, on elements that are not [hidden]: the hidden
+// Layout display stays non-important. Hide must also beat inline layouts on styled elements. The hidden
 // attribute and a script's inline display:none must keep hiding a laid-out element (~72 such places in public/leadgen).
 // :not([hidden]) goes before a trailing pseudo-element (nothing is ever written after one). Repeated selectors once.
 const PSEUDO_END = /(::before|::after)?$/;
@@ -622,6 +622,7 @@ const rule = (list: readonly string[], decls: readonly Decl[]) => {
   // Visibility can hide a laid-out element. Otherwise keep layout ahead of the inline-block fallback.
   const display = decls.find(([p, v]) => p === "display" && v === "none") ?? decls.find(([p]) => p === "display");
   return (rest.length ? `${selectors.join(",")}{${rest.map(([p, v]) => `${p}:${v}!important`).join(";")}}` : "") +
+    (display?.[1] === "none" ? `${selectors.map(sel => sel.replace(PSEUDO_END, ":where([style]):not([hidden])$1")).join(",")}{display:none!important}` : "") +
     (display ? `${selectors.map(sel => sel.replace(PSEUDO_END, ":not([hidden])$1")).join(",")}{display:${display[1]}}` : "");
 };
 
@@ -1075,7 +1076,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       for (const [ratio, tracks] of Object.entries(COLUMN_TRACKS)) {
         out.push(rule(forms(scope, el, partScope, s => `${s}[data-ratio="${ratio}"]`), [["--lg-columns-ratio", tracks]]));
       }
-      decls = [...decls.filter(([p]) => p !== "display" && p !== "flex-direction"),
+      decls = [...decls.filter(([p, v]) => (p !== "display" || v === "none") && p !== "flex-direction"),
         ["display", "grid"], ["grid-template-columns", "var(--lg-columns-ratio,1fr 1fr)"]];
     }
     if (el.sel.startsWith(".lg-stack") && c.phone && c.has("place.columns")) {

@@ -109,11 +109,18 @@ export const questionCanvasScript = `
         units.custom ? [units.custom.a,units.custom.b] : [];
       var buttons = element('span','Unit'); buttons.setAttribute('role','group'); buttons.setAttribute('data-l2-units',units.switch_look || 'segmented');
       names.forEach(function (name,index) {
-        var button=element('button');button.textContent=name;button.setAttribute('aria-pressed',String(index===(units.start==='b'?1:0)));
+        var button=element('button');button.textContent=name;button.setAttribute('data-l2-unit',index?'b':'a');button.setAttribute('aria-pressed',String(index===(units.start==='b'?1:0)));
         if (units.switch_look === 'text_links') { button.style.cssText='border:0;background:none;text-decoration:underline'; }
         buttons.appendChild(button);
       });
-      if (names.length) marked(buttons);
+      if (names.length) {
+        var number = element('span'), mark = input.getAttribute('data-lg-look');
+        number.className = 'l2-number';
+        if (mark) number.setAttribute('data-lg-look', mark);
+        number.appendChild(buttons);
+        input.parentNode.insertBefore(number,input.nextSibling);
+        extras.push(number);
+      }
     }
     var line = dyn.live_line && dyn.live_line.live_line_under;
     if (line && (line.title || line.line) && !region.querySelector('[data-l1-live-line]')) {

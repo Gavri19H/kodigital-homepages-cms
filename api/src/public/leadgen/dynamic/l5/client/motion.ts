@@ -38,8 +38,13 @@ type EntryLook = {
   loop?: "none" | (typeof LOOPS)[number];
   loopMs?: number;
   untilTouch?: boolean;
+  inTurn?: boolean;
+  once?: boolean;
+  onChange?: boolean;
+  scaleFrom?: string;
+  bounce?: number;
 };
-const LOOPS = ["pulse", "shine", "float", "zoom", "wiggle", "marquee"] as const;
+const LOOPS = ["pulse", "shine", "float", "zoom", "wiggle", "marquee", "glow"] as const;
 
 // Part Fade changes only opacity. Follow theme inherits the theme's transform.
 const enterFrom = {
@@ -94,15 +99,18 @@ function entryLook(el: HTMLElement, part: Part): EntryLook | undefined {
   const effect = style.getPropertyValue("--lg-look-motion-loop-effect").trim();
   const loop = effect === "none" ? effect : LOOPS.find(name => name === effect);
   const loopMs = milliseconds(style.getPropertyValue("--lg-look-motion-loop-duration_ms").trim());
-  const untilTouch = style.getPropertyValue("--lg-look-motion-loop-repeat").trim() === "until_touch";
+  const repeat = style.getPropertyValue("--lg-look-motion-loop-repeat").trim();
+  const untilTouch = repeat === "until_touch";
+  const inTurn = style.getPropertyValue("--lg-look-motion-loop-in_turn").trim() === "true";
   // A v1 slide has a signed vertical distance. The older part Slide is horizontal.
   const enter = type === "slide" ? "fade_up" : type === "scale" ? "pop" :
     type === "fade" || type === "fade_up" || type === "fade_down" || type === "pop" || type === "grow" || type === "none" ? type : undefined;
-  if (!enter && !start && !distance && durationMs === undefined && delayMs === undefined &&
+  if (!enter && !start && trigger !== "change" && !distance && durationMs === undefined && delayMs === undefined &&
       staggerMs === undefined && !curve && (!loop || loop === "none") &&
       // "None", or a loop's time or end alone, is no movement: it goes with the loop the part has already.
-      !((loop || loopMs !== undefined || untilTouch) && (part.dyn?.motion?.loop ?? "none") !== "none")) return;
-  return { enter, start, distance, direction: read("direction"), curve, durationMs, delayMs, staggerMs, loop, loopMs, untilTouch };
+      !((loop || loopMs !== undefined || untilTouch || inTurn) && (part.dyn?.motion?.loop ?? "none") !== "none")) return;
+  return { enter, start, distance, direction: read("direction"), curve, durationMs, delayMs, staggerMs, loop, loopMs, untilTouch,
+    once: repeat === "once", inTurn, onChange: trigger === "change", scaleFrom: read("scale_from"), bounce: Number(read("bounce")) };
 }
 
 // Feed the existing lg-dyn-enter keyframes for this visit only. A later visit can
@@ -114,6 +122,7 @@ function translation(direction: string | undefined, distance: string | undefined
   const y = direction ? sign * (direction.includes("up") ? -1 : direction.includes("down") ? 1 : 0) : Math.sign(fallback) * +from.startsWith("translateY");
   const size = (axis: number, unit: string) => distance === "own" ? axis * 100 + "%"
     : distance === "screen" ? axis * 100 + unit : axis * (distance ? parseFloat(distance) : Math.abs(fallback)) + "px";
+  if (!direction && from.startsWith("translateY")) return "translateY(" + size(y, "vh") + ")";
   return "translate(" + size(x, "vw") + "," + size(y, "vh") + ")";
 }
 
@@ -130,13 +139,18 @@ function applyEntryLook(el: HTMLElement, look: EntryLook, theme: CSSStyleDeclara
     const axis = /^translate([XY])\(/.exec(from);
     if (axis && (look.distance || look.direction)) {
       set(fromProperty, translation(look.direction, look.distance, from, false));
-    } else if (effect) set(fromProperty, from);
+    } else if (effect) set(fromProperty, effect === "pop" && look.scaleFrom ? "scale(" + look.scaleFrom + ")" : from);
+    if (effect === "pop" && look.bounce) {
+      set("--lg-pop-peak", "scale(" + (1 + look.bounce) + ")");
+      el.setAttribute("data-lg-pop", "");
+    }
   }
   if (effect) set(opacityProperty, effect === "none" ? "1" : "0");
   if (look.durationMs !== undefined) set(durationProperty, look.durationMs + "ms");
   if (look.curve) set(easeProperty, look.curve);
   if (look.staggerMs !== undefined && el.hasAttribute("data-l2-motion")) set(ANSWER_GAP, look.staggerMs + "ms");
   return () => {
+    if (effect === "pop" && look.bounce) el.removeAttribute("data-lg-pop");
     for (const [key, value] of prior) {
       if (value) el.style.setProperty(key, value);
       else el.style.removeProperty(key);
@@ -247,6 +261,8 @@ function installLoopStyle(): void {
   style.setAttribute("id", "lg-dyn-look-loops");
   const on = `[${loopAttribute}`, timed = `[${loopTimeAttribute}]`, there = ":where(:not([data-lg-stick-arriving]))";
   style.textContent = `@keyframes lg-dyn-zoom{50%{scale:1.08}}
+@keyframes lg-look-glow{50%{box-shadow:0 0 16px 3px var(--lg-dyn-role-brand_primary,currentColor)}}
+${on}=glow]${there}{animation:lg-look-glow 2s ease-in-out infinite}
 @keyframes lg-dyn-wiggle{0%,60%,100%{rotate:0deg}10%,30%,50%{rotate:-3deg}20%,40%{rotate:3deg}}
 @keyframes lg-dyn-marquee{from{transform:translateX(100%);clip-path:inset(0 100% 0 0)}50%{transform:none;clip-path:inset(0)}to{transform:translateX(-100%);clip-path:inset(0 0 0 100%)}}
 ${on}=zoom]${there}{animation:lg-dyn-zoom 4s ease-in-out infinite}
@@ -275,6 +291,35 @@ function startLoop(el: HTMLElement, look: EntryLook): () => void {
   };
   if (look.untilTouch) for (const type of ["pointerdown", "keydown"]) el.addEventListener(type, touched);
   return release;
+}
+
+function loopItems(el: HTMLElement, effect: string, look: EntryLook): () => void {
+  const items = Array.from(el.children).filter(item => passesLimit(item) &&
+    !item.hasAttribute("data-lg-dyn-over") && !item.hasAttribute(loopAttribute)) as HTMLElement[];
+  let index = 0, timer: ReturnType<typeof setTimeout>;
+  let release: (() => void) | undefined;
+  const stop = () => {
+    clearTimeout(timer);
+    release?.();
+    for (const type of ["pointerdown", "keydown"]) el.removeEventListener(type, stop);
+  };
+  const next = () => {
+    release?.();
+    if (!items.length || (look.once && index === items.length)) return stop();
+    const item = items[index++ % items.length]!;
+    item.setAttribute(loopAttribute, effect);
+    const loopMs = look.loopMs || 2000;
+    const clear = startLoop(item, { loopMs });
+    release = () => {
+      item.removeAttribute(loopAttribute);
+      clear();
+      release = undefined;
+    };
+    timer = setTimeout(next, loopMs);
+  };
+  if (look.untilTouch) for (const type of ["pointerdown", "keydown"]) el.addEventListener(type, stop);
+  next();
+  return stop;
 }
 
 function installTurnStyle(): void {
@@ -433,6 +478,7 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
   const gap = reveal?.reveal === "one_by_one" ? reveal.gap_s ?? 0.4 : undefined;
   const parts = gap === undefined ? sectionParts(section) : armSectionParts(section, root);
   exiting.get(root)?.();
+  const afterEntry = new Map<Part, () => Animation[]>();
   const outgoing: Array<() => Animation[]> = [];
   let active = true;
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -442,22 +488,27 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
   for (const part of parts) {
     const el = partHost(part, root);
     if (!el) continue;
-    const readOut = (key: string) => getComputedStyle(el).getPropertyValue("--lg-look-play-out-" + key).trim();
+    const readOut = (key: string) => getComputedStyle(el).getPropertyValue("--lg-look-motion-out-" + key).trim()
+      || getComputedStyle(el).getPropertyValue("--lg-look-play-out-" + key).trim();
     const exitType = readOut("type");
     if (exitType && exitType !== "none" && !el.hasAttribute("data-lg-stick-motion")) {
-      outgoing.push(() => {
+      const playExit = () => {
         const gap = parseFloat(readOut("stagger_ms")) || 0;
         const children = gap ? Array.from(el.children).filter(passesLimit) : [];
         const from = enterFrom[exitType === "scale" ? "pop" : exitType === "slide" ? "fade_up" : exitType as keyof typeof enterFrom] || "none";
-        const transform = from.startsWith("translate") ? translation(readOut("direction"), readOut("distance"), from, true) : from;
+        const transform = from.startsWith("translate") ? translation(readOut("direction"), readOut("distance"), from, true)
+          : from.startsWith("scale") && readOut("scale_from") ? "scale(" + readOut("scale_from") + ")" : from;
+        const bounce = from.startsWith("scale") && Number(readOut("bounce"));
         const duration = readOut("duration_ms");
         return (children.length ? children : [el]).map((item, i) => item.animate(
-          [{ opacity: 1, transform: "none" }, { opacity: 0, transform }],
+          [{ opacity: 1, transform: "none" }, ...(bounce ? [{ transform: "scale(" + (1 + bounce) + ")" }] : []), { opacity: 0, transform }],
           { duration: duration ? parseFloat(duration) : enterMs, delay: (parseFloat(readOut("delay_ms")) || 0) + i * gap,
             easing: readOut("curve") || "ease", fill: "both" }));
-      });
+      };
+      if (readOut("start") === "after") afterEntry.set(part, playExit);
+      else outgoing.push(playExit);
     }
-    const look = entryLook(el, part);
+    const look = entryLook(el, part) ?? (afterEntry.has(part) ? { enter: "none" as const } : undefined);
     if (!look) continue;
     looks.set(part, look);
     if (gap === undefined && !entryMotion(part)) {
@@ -636,27 +687,41 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
       }
 
       let releaseItems: (() => void) | undefined;
+      let running = false;
+      const replayCleanup: Array<() => void> = [];
+      const reset = () => {
+        while (replayCleanup.length) replayCleanup.pop()!();
+      };
+      cleanup.push(reset);
       const finish = () => {
+        running = false;
         releaseItems?.();
         el.setAttribute(stateAttribute, "done");
         const loop = reduceLooks && look?.loop ? undefined : look?.loop ?? motion?.loop;
-        if (loop && loop !== "none") {
-          el.setAttribute(loopAttribute, loop);
-          if (look) cleanup.push(startLoop(el, look));
+        const exit = afterEntry.get(part);
+        if (exit && !reduceLooks) {
+          for (const animation of exit()) replayCleanup.push(() => animation.cancel());
+        } else if (loop && loop !== "none") {
+          if (look?.inTurn) replayCleanup.push(loopItems(el, loop, look));
+          else {
+            el.setAttribute(loopAttribute, loop);
+            if (look) replayCleanup.push(startLoop(el, look));
+          }
         }
         if (loop === "pulse" && motion?.pulse_s) {
           const prior = el.style.animationDuration;
           el.style.animationDuration = motion.pulse_s + "s";
-          cleanup.push(() => { el.style.animationDuration = prior; });
+          replayCleanup.push(() => { el.style.animationDuration = prior; });
         }
         afterDone[index]?.();
       };
       const start = () => {
+        running = true;
         releaseOpacity?.();
         const releaseTheme = input.enter === "theme" && el.parentElement?.closest("[data-lg-motion-armed]")
           ? applyRootEnter(el) : undefined;
-        if (look && !reduceLooks) cleanup.push(applyEntryLook(el, look, style));
-        if (releaseTheme) cleanup.push(releaseTheme);
+        if (look && !reduceLooks) replayCleanup.push(applyEntryLook(el, look, style));
+        if (releaseTheme) replayCleanup.push(releaseTheme);
         const stagger = look?.staggerMs;
         if (stagger && input.durationMs && input.items && input.items.length > 1) {
           // Without a reveal queue, play the same entrance on the items instead of the whole box.
@@ -677,12 +742,12 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
             for (const reset of restore) reset();
             releaseItems = undefined;
           };
-          cleanup.push(() => releaseItems?.());
+          replayCleanup.push(() => releaseItems?.());
         }
         el.setAttribute(stateAttribute, "in");
         if (motion?.line_draws === "left" || motion?.line_draws === "centre") {
           const cancel = drawDivider(el, motion.line_draws, look?.durationMs ?? enterMs, look ? getComputedStyle(el) : style);
-          if (cancel) cleanup.push(cancel);
+          if (cancel) replayCleanup.push(cancel);
         }
         const instant = input.enter === "none" || look?.durationMs === 0;
         if (!instant) later(stagger && input.reveal ? Math.round(input.reveal * 1000) : input.durationMs, finish);
@@ -698,7 +763,24 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
         });
       };
 
-      if (row.after !== undefined) {
+      if (look?.onChange && !reduceLooks) {
+        releaseOpacity?.();
+        el.setAttribute(stateAttribute, "done");
+        const change = () => {
+          if (running) return;
+          running = true;
+          reset();
+          el.removeAttribute(loopAttribute);
+          scheduleEntry(look.delayMs ?? 0);
+        };
+        el.addEventListener("change", change);
+        const observer = typeof MutationObserver === "function" ? new MutationObserver(change) : undefined;
+        observer?.observe(el, { childList: true, characterData: true, subtree: true });
+        cleanup.push(() => {
+          el.removeEventListener("change", change);
+          observer?.disconnect?.();
+        });
+      } else if (row.after !== undefined) {
         if (!previous) return;
         // Anchor the predecessor at its actual enter event. The scheduler includes
         // its count-up and reveal when calculating the dependent part's start.

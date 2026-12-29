@@ -60,11 +60,13 @@ export function exclusivePartners(key: LookKey): readonly LookKey[] {
   return partners.get(key) ?? [];
 }
 
-// A theme step and its numbers can coexist in one record. A nearer number replaces
-// the inherited step without erasing the other numbers or changing same-level saves.
+// A saved shadow can retain its numbers alongside a step for later editing.
+// Between levels the nearer choice wins, independently at each breakpoint.
 export function inheritedPartners(key: LookKey): readonly LookKey[] {
   const [name] = key.split("@");
-  return SHADOW_NUMBERS.includes(name!) ? ["box.shadow.step" + key.slice(name!.length)] : exclusivePartners(key);
+  const end = key.slice(name!.length);
+  if (name === "box.shadow.step") return SHADOW_NUMBERS.map(number => number + end);
+  return SHADOW_NUMBERS.includes(name!) ? ["box.shadow.step" + end] : exclusivePartners(key);
 }
 
 /** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
