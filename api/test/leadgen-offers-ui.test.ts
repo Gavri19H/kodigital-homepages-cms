@@ -461,7 +461,7 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
     expect(newOffer.getElementById("lg-offers-root")?.getAttribute("data-autopen-create")).toBe("1");
   });
 
-  it("filters by vertical and activity using chips from the shared §8.2 cross-table union", async () => {
+  it("filters by vertical and activity using lists from the shared §8.2 cross-table union", async () => {
     const { sdb, env } = newHarness();
     // offers leg contributes life/quote_funnel...
     await createOffer(env, "static_no_request", {
@@ -479,11 +479,12 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
     // contract scr-offers-list#A1, L9b-18
     const doc = miniDocument(await getHtml(env, "/admin/leadgen/offers"));
     const filters = doc.querySelector("details.lg-offer-filters")!;
-    for (const [group, key, choices] of [
-      ["Vertical", "vertical", ["home", "life"]], ["Activity", "activity", ["banner", "quote_funnel"]],
+    for (const [group, key, all, choices] of [
+      ["Vertical", "vertical", "All verticals", ["home", "life"]],
+      ["Activity", "activity", "All activities", ["banner", "quote_funnel"]],
     ] as const) {
       const links = filters.querySelector(`[aria-label="${group}"]`)!.querySelectorAll("a");
-      expect(links.map(link => link.textContent)).toEqual(["Any", ...choices]);
+      expect(links.map(link => link.textContent)).toEqual([all, ...choices]);
       for (const link of links.slice(1)) {
         const value = link.textContent;
         const href = link.getAttribute("href")!;
@@ -1225,12 +1226,12 @@ describeDb("X11 — banner, Offers list and Test tab agree on where a failure ca
     expect(html).toContain("Open Test tab");
   });
 
-  it("a failed Test with no stored time stays plain 'Last provider test failed'", async () => {
+  it("a failed Test with no stored time stays plain 'Test failed'", async () => {
     const { sdb, env } = newHarness();
     const offer = await seedEligibleDynamicOffer(env, sdb);
     setVerdict(sdb, offer.public_id, "failed", null, "test");
     const html = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit`);
-    expect(html).toContain('<li data-eligibility-reason="test_failed">Last provider test failed</li>');
+    expect(html).toContain('<li data-eligibility-reason="test_failed">Test failed</li>');
     expect(html).not.toContain("from the Test tab at");
   });
 
@@ -1315,12 +1316,12 @@ describeDb("X11 — banner, Offers list and Test tab agree on where a failure ca
     expect(row).toContain('data-offer-test-status="failed"');
   });
 
-  it("a never-tested Offer is still blocked everywhere ('Provider test has not been run yet')", async () => {
+  it("a never-tested Offer is still blocked everywhere ('Not tested')", async () => {
     const { sdb, env } = newHarness();
     const offer = await seedEligibleDynamicOffer(env, sdb);
     setVerdict(sdb, offer.public_id, null, null, null);
     const editor = await getHtml(env, `/admin/leadgen/offers/${offer.public_id}/edit`);
-    expect(editor).toContain('<li data-eligibility-reason="test_untested">Provider test has not been run yet</li>');
+    expect(editor).toContain('<li data-eligibility-reason="test_untested">Not tested</li>');
     const row = listRow(await getHtml(env, "/admin/leadgen/offers"), offer.public_id);
     expect(row).toContain('data-offer-eligibility="blocked"');
     expect(row).toContain('data-offer-test-status="untested"');

@@ -6,7 +6,7 @@ import { world as rulesWorld } from "./dyn-t249";
 import { open } from "./dyn-t290";
 import { reached } from "./dyn-t343b";
 import { answers, check, line, lineCount, notWhole, openAt, openTab, pressAndHear, settle, stands, toTop, withoutMessages } from "./dyn-t308-pieces";
-import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./cms-design";
+import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./cms-design";
 
 const N = JSON.stringify;
 // The list helper assigns HAND_PICTURES even when it is unset. Node then
@@ -69,8 +69,11 @@ export async function survey(p: Page, screen: string, region: Region, message?: 
   await picture(p, "t456-" + screen);
   if (message) await toTop(root);
   const findings = message ? await withoutMessages(p, () => judge(p, region)) : await judge(p, region);
+  if (region.tables && screen.startsWith("funnel-offer-rules"))
+    findings.push(...await ruleNames(root, screen.endsWith("-longest"), findings));
   if (message) {
     const messages = await judge(p, { root: region.root });
+    if (screen === "site-saved") await savedLine(message, messages);
     for (const f of messages) if (["Look", "Words", "Controls"].includes(f.rule)) findings.push(f);
   }
   findings.push(...twice(await labels(p, region.root)));
@@ -126,17 +129,38 @@ export async function cards(p: Page) {
   for (const style of styles) {
     if (N(style) !== N(["11.5px", "600", "5px 12px", "7px"])) bad.push("action " + N(style));
   }
-  // A metric is a generated flex item. Ranges on the cell see only the value.
-  const metrics = await visible(p, "[data-builder-rows] [data-metric][data-column]").evaluateAll((es: any[]) => es.map(e => {
-    const s = e.ownerDocument.defaultView!.getComputedStyle(e, "::before");
-    return { name: e.getAttribute("data-column"), content: s.content, height: parseFloat(s.height),
-      line: parseFloat(s.lineHeight), overflow: e.scrollWidth - e.clientWidth };
-  }));
+  const metrics = await metricLines(p);
   if (metrics.filter(m => m.name === "Validation-error rate").length !== q.cards.length || !q.cards.length)
     bad.push("expected one Validation-error rate per card " + N(metrics));
-  for (const m of metrics) if (!(m.height > 0 && m.height <= m.line + 1) || m.overflow > 1 || m.content === "none")
-    bad.push("metric must fit on one line " + N(m));
+  for (const m of metrics) if (!m.fits) bad.push("metric must fit on one line " + N(m));
   return [...new Set(bad)];
+}
+
+async function metricLines(p: Page) {
+  const metrics = await visible(p, "[data-builder-rows] [data-metric][data-column]").evaluateAll((es: any[]) => es.map(e => {
+    const doc = e.ownerDocument, name = e.getAttribute("data-column"), win = doc.defaultView;
+    const s = win.getComputedStyle(e, "::before");
+    const overflow = e.scrollWidth - e.clientWidth;
+    // A generated flex item has no Range. Read its own used size, even if
+    // the cell still has room for the value alongside it.
+    if (s.content !== "none" && s.content !== "normal" && s.content !== '""') {
+      const ctx = doc.createElement("canvas").getContext("2d");
+      ctx.font = s.font || [s.fontWeight, s.fontSize, s.fontFamily].join(" ");
+      if (s.letterSpacing !== "normal") ctx.letterSpacing = s.letterSpacing;
+      return { name, content: s.content, height: parseFloat(s.height), line: parseFloat(s.lineHeight),
+        width: parseFloat(s.width), needed: ctx.measureText(name).width, overflow };
+    }
+    const walker = doc.createTreeWalker(e, 4), range = doc.createRange();
+    for (let n; (n = walker.nextNode());) if (n.data.trim() === name) {
+      range.selectNodeContents(n);
+      const b = range.getBoundingClientRect(), label = n.parentElement;
+      return { name, content: n.data, height: b.height, line: parseFloat(win.getComputedStyle(label).lineHeight),
+        width: label.clientWidth || b.width, needed: b.width, overflow };
+    }
+    return { name, content: "", height: 0, line: 0, width: 0, needed: 0, overflow };
+  }));
+  return metrics.map(m => ({ ...m, fits: m.height > 0 && m.height <= m.line + 1 &&
+    m.overflow <= 1 && (!Number.isFinite(m.width) || m.needed <= m.width + 1) }));
 }
 
 export async function cardFaults(p: Page) {
@@ -144,8 +168,42 @@ export async function cardFaults(p: Page) {
   const read = () => cards(p);
   await prove(p, first, "Look", "square card", { "border-radius": "0" }, read);
   await prove(p, first.getByRole("link", { name: "Edit", exact: true }), "Look", "tight Edit", { padding: "1px" }, read);
-  await prove(p, first.locator("[data-metric=validation_error_rate]"), "Phone and computer", "no room for rate",
-    { "max-width": "20px", "flex-basis": "20px" }, read);
+  const rate = (await first.locator("[data-metric=validation_error_rate]").elementHandle())!;
+  const before = await metricLines(p);
+  const undo = await rate.evaluateHandle((e: any) => {
+    const doc = e.ownerDocument, content = doc.defaultView.getComputedStyle(e, "::before").content;
+    const css = "display:inline-block!important;transition:none!important;flex:0 0 20px!important;" +
+      "width:20px!important;min-width:0!important;max-width:20px!important;white-space:normal!important;word-break:break-all!important";
+    if (content !== "none" && content !== "normal" && content !== '""') {
+      // Only a stylesheet can target the generated label.
+      const style = doc.createElement("style");
+      e.setAttribute("data-t456-rate", "");
+      style.textContent = "[data-builder-rows] [data-metric][data-column][data-t456-rate]::before{" + css + "}";
+      doc.head.append(style);
+      return () => { style.remove(); e.removeAttribute("data-t456-rate"); };
+    }
+    const walker = doc.createTreeWalker(e, 4);
+    for (let n; (n = walker.nextNode());) if (n.data.trim() === e.getAttribute("data-column")) {
+      const text = n;
+      const label = doc.createElement("span");
+      label.style.cssText = css;
+      text.replaceWith(label);
+      label.append(text);
+      return () => label.replaceWith(text);
+    }
+    throw new Error("missing rate label");
+  });
+  try {
+    await settle(p);
+    const after = await metricLines(p);
+    const red = after.find((m, i) => m.name === "Validation-error rate" && m.width === 20 && !m.fits && before[i]?.width !== 20);
+    check(red, "undetected no room for rate", { before, after });
+    noteBreak("Phone and computer", "no room for rate at " + p.viewportSize()!.width, "metric must fit on one line " + N(red));
+  } finally {
+    await undo.evaluate(restore => restore());
+    await undo.dispose();
+    await settle(p);
+  }
 }
 
 export async function editorPlaces(p: Page) {
@@ -190,6 +248,49 @@ export async function titleBar(p: Page) {
 export const siteName = (p: Page) => visible(p, "#setting-site_name");
 const tabNames = ["General", "Logo", "SEO", "Ads", "Social", "Newsletter", "Advanced"];
 const siteRegion: Region = { root: "main", tabs: tabNames, tabsAt: ".settings-tablist [role=tab]", panelSpacing: true };
+async function savedLine(message: Locator, findings: Finding[]) {
+  const offset = findings.find(f => f.rule === "Look" && /^"Saved\b.*" starts -?\d+ px beside its box$/.test(f.says));
+  if (!offset) return;
+  const seen = await message.evaluate((status: any) => {
+    const e = status.closest("[role=alert], [role=status], .alert, .form-error") || status;
+    const doc = e.ownerDocument, win = doc.defaultView;
+    const visible = (el: any) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+      el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1;
+    let up = e.previousElementSibling;
+    while (up && !visible(up)) up = up.previousElementSibling;
+    const boxes = "input:not([type=hidden], [type=checkbox], [type=radio], [type=button]), select, textarea";
+    const field = up && (up.matches(boxes) ? up : [...up.querySelectorAll(boxes)].find(visible));
+    if (!field) return;
+    const range = doc.createRange(), walker = doc.createTreeWalker(e, 4);
+    range.selectNodeContents(e);
+    const raw = range.getBoundingClientRect().left;
+    for (let n; (n = walker.nextNode());) {
+      const i = n.data.indexOf("Saved");
+      if (i < 0) continue;
+      range.setStart(n, i);
+      range.setEnd(n, i + 5);
+      const words = range.getBoundingClientRect().left, box = field.getBoundingClientRect().left;
+      const marks = [...e.querySelectorAll("*")].filter(el => visible(el) && !el.contains(n) && !el.closest("svg *"))
+        .map(el => el.getBoundingClientRect().left).filter(x => x < words);
+      const before = win.getComputedStyle(e, "::before"), style = win.getComputedStyle(e);
+      if (!["none", "normal"].includes(before.content) && before.display !== "none" && before.visibility === "visible") {
+        const start = e.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        marks.push(start + parseFloat(before.marginLeft));
+      }
+      const left = Math.min(words, ...marks);
+      return { box, raw, words, mark: left < words ? left : null, before: before.content,
+        rangeOffset: Math.round(raw - box), textOffset: Math.round(words - box), offset: Math.round(left - box) };
+    }
+  });
+  if (!seen) return;
+  if (seen.offset === 0) {
+    findings.splice(findings.indexOf(offset), 1);
+    return;
+  }
+  const part = seen.mark === null ? "Saved text" : "mark before Saved";
+  offset.says = part + " starts " + seen.offset + " px from the box's left edge (" +
+    seen.offset + " = round(" + (seen.mark ?? seen.words) + " - " + seen.box + ")), text offset " + seen.textOffset + " px " + N(seen);
+}
 async function tabLine(p: Page) {
   const tabs = visible(p, "main [role=tab]");
   const places = await tabs.evaluateAll((es: any[]) => es.map(e => {
@@ -207,6 +308,16 @@ export async function siteTabs(p: Page, state: string) {
   for (const tab of state ? ["General"] : tabNames) {
     await openTab(p, "main [role=tab]", tab);
     bad.push(...await survey(p, "site-" + tab + state, siteRegion));
+    if (tab === "Logo") {
+      const names = await visible(p, "main :is(button, [role=button], label, input[type=button]):not([role=tab], [data-action=save-settings])")
+        .evaluateAll((es: any[]) => {
+          const files = es.filter(e => e.control?.type === "file");
+          const buttons = files.length === 2 ? files : es.filter(e => !e.matches("label") || e.control?.type === "file" || e.matches("[role=button]"));
+          return buttons.map(e => (e.innerText || e.value || "").trim().replace(/\s+/g, " "));
+        });
+      if (names.length < 2 || names.some(n => !n) || twice(names).length)
+        bad.push("Logo image buttons need distinct names " + N(names));
+    }
   }
   if (!state) {
     await openTab(p, "main [role=tab]", "General");
@@ -275,16 +386,20 @@ export async function lateSave({ p, a }: Site) {
   await siteName(p).fill("January");
   a.way = "late";
   const first = p.waitForRequest(r => siteWrite(r.method(), new URL(r.url()).pathname));
-  await save.click();
+  let answered = false;
+  const answer = first.then(r => r.response()).then(reply => { answered = true; return reply; });
   let design: string[];
   try {
+    // Both attempts run in one browser task. A disabled button ignores the second.
+    await save.evaluate((e: any) => { e.click(); e.click(); });
     await reached(p, a);
-    if (await save.isEnabled()) await save.click();
     await siteName(p).fill("February");
     await settle(p);
     design = await survey(p, "site-pending", siteRegion);
+    check(a.asked.length === 1 && a.asked[0]?.way === "late" && a.asked[0].status === 200 && !answered && !await success.count(),
+      "first Save stored with its response still held", { answered, writes: a.asked, success: await success.allInnerTexts() });
   } finally { a.release(); }
-  const reply = await (await first).response();
+  const reply = await answer;
   check(reply?.ok(), "first site save", reply?.status());
   const said = await stands(success);
   const kept = await siteName(p).inputValue();
@@ -293,6 +408,106 @@ export async function lateSave({ p, a }: Site) {
   check(!said && kept === "February" && stored === "January" && a.asked.length === 1,
     "one write, later typing stays in the box", { said, kept, stored, writes: a.asked.map(w => [w.way, w.status]) });
   check(!design.length, "Site settings while saving", design);
+}
+
+async function ruleNames(root: Locator, longest: boolean, findings: Finding[] = []) {
+  const wanted = longest ? [longName] : ["Winter", "No renters"];
+  const rows = await root.evaluate((el: any, names) => {
+    const doc = el.ownerDocument, win = doc.defaultView, range = doc.createRange();
+    const seen = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+      e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1;
+    const cells = (row: any) => [...row.cells].filter(seen);
+    // Use the same text edges as the table judge. A wrapper's border can
+    // start several pixels before the first letter in the Type column.
+    const words = (cell: any) => {
+      const walker = doc.createTreeWalker(cell, 4), nodes = [];
+      for (let n; (n = walker.nextNode());) {
+        if (!n.data.trim() || n.parentElement.closest("select,textarea,button,option,[data-studio-colour],[data-look-control=colour]")) continue;
+        let owner = n.parentElement;
+        while (owner && win.getComputedStyle(owner).display === "contents") owner = owner.parentElement;
+        if (!owner || !seen(owner)) continue;
+        range.selectNodeContents(n);
+        nodes.push({ n, owner, rects: [...range.getClientRects()].filter(r => r.width && r.height) });
+      }
+      return nodes;
+    };
+    const result = [];
+    for (const table of [...el.querySelectorAll("table")].filter(seen)) {
+      const head = [...table.rows].find(r => seen(r) && r.querySelector("th"));
+      const columns = head ? cells(head) : [];
+      const type = columns.findIndex(c => c.innerText.trim().toLowerCase() === "type");
+      for (const row of [...table.rows].filter(seen)) {
+        if (row === head) continue;
+        const fields = cells(row);
+        const cell = fields.find(c => names.includes(c.innerText.trim())) ?? fields[type - 1];
+        if (!cell) continue;
+        const name = cell.innerText.trim();
+        let raw = -Infinity, drawn = -Infinity, letters = 0;
+        for (const { n, owner, rects } of words(cell)) {
+          let left = -Infinity, right = Infinity, top = -Infinity, bottom = Infinity, end = Infinity;
+          for (let up = owner; up && cell.contains(up); up = up.parentElement) {
+            const s = win.getComputedStyle(up), b = up.getBoundingClientRect();
+            if (s.display === "contents" || s.display === "inline") continue;
+            if (s.overflowX !== "visible") {
+              left = Math.max(left, b.left + parseFloat(s.borderLeftWidth));
+              let edge = b.right - parseFloat(s.borderRightWidth);
+              if (s.textOverflow === "ellipsis" && up.scrollWidth > up.clientWidth) {
+                edge -= parseFloat(s.paddingRight);
+                const ctx = doc.createElement("canvas").getContext("2d");
+                ctx.font = s.font || [s.fontWeight, s.fontSize, s.fontFamily].join(" ");
+                end = Math.min(end, edge - ctx.measureText("…").width);
+              }
+              right = Math.min(right, edge);
+            }
+            if (s.overflowY !== "visible") {
+              top = Math.max(top, b.top + parseFloat(s.borderTopWidth));
+              bottom = Math.min(bottom, b.bottom - parseFloat(s.borderBottomWidth));
+            }
+          }
+          for (const r of rects) {
+            raw = Math.max(raw, r.right);
+            if (r.bottom > top && r.top < bottom && r.left < right && r.right > left)
+              drawn = Math.max(drawn, Math.min(r.right, right));
+          }
+          // Ranges include the hidden suffix. Count complete letters on each
+          // drawn line, reserving the ellipsis itself only on a cut line.
+          if (names.includes(name)) for (const m of n.data.matchAll(/\p{L}/gu)) {
+            range.setStart(n, m.index);
+            range.setEnd(n, m.index + m[0].length);
+            const b = range.getBoundingClientRect();
+            const cut = rects.some(r => r.right > right && r.top < b.bottom && r.bottom > b.top);
+            if (b.width && b.height && b.left >= Math.max(0, left) - 1 && b.right <= Math.min(cut ? end : Infinity, right, win.innerWidth) + 1 &&
+                b.top >= top - 1 && b.bottom <= bottom + 1) letters++;
+          }
+        }
+        let gap;
+        if (fields.length === columns.length && fields[type - 1] === cell && raw > drawn && Number.isFinite(drawn)) {
+          const start = Math.min(...words(fields[type]).flatMap(w => w.rects.map(r => r.left)));
+          const framed = (c: any) => parseFloat(win.getComputedStyle(c).borderLeftWidth) > 0 ||
+            [...c.querySelectorAll("input,select,textarea,button,[role=switch],[data-studio-colour],[data-look-control=colour]")].some(seen);
+          if (Number.isFinite(start))
+            gap = { head: columns[type].innerText, raw: start - raw, drawn: start - drawn, both: framed(cell) && framed(fields[type]) };
+        }
+        result.push({ name, letters, gap });
+      }
+    }
+    return result;
+  }, wanted);
+  const bad: Finding[] = [];
+  for (const { gap } of rows) if (gap) {
+    // Replace only the shared reader's exact gap for this clipped name.
+    const says = (px: number) => `gap before ${gap.head} is ${px}px, need 3–16px`;
+    const i = findings.findIndex(f => f.rule === "Phone and computer" && f.says === says(gap.raw));
+    if (i >= 0) findings.splice(i, 1);
+    if (gap.drawn < 3 || gap.drawn > 16 && gap.both) bad.push({ rule: "Phone and computer", says: says(gap.drawn) });
+  }
+  if (root.page().viewportSize()!.width === 390) for (const name of wanted) {
+    const need = longest ? 20 : name.match(/\p{L}/gu)!.length;
+    const matches = rows.filter(r => r.name === name);
+    if (!matches.length || matches.some(r => r.letters < need))
+      bad.push({ rule: "Phone and computer", says: `need ${need} letters of "${name}", saw ` + N(rows) });
+  }
+  return bad;
 }
 
 export async function standalone(p: Page, screen: typeof screens[number], state: string) {
@@ -309,6 +524,11 @@ export async function standalone(p: Page, screen: typeof screens[number], state:
     const row = visible(p, root + " tbody tr").filter({ has: line(p, state ? longName : "Winter") });
     const edit = row.locator("a,button").filter({ visible: true, hasText: /^\s*Edit\s*$/ });
     if (await edit.count() !== 1) bad.unshift("missing Edit in the rule " + await p.locator(root).innerText());
+    else if (p.viewportSize()!.width === 390)
+      await prove(p, line(row, state ? longName : "Winter"), "Phone and computer", "rule name cut",
+        { display: "inline-block", "min-width": "0", "max-width": "8px", padding: "0", overflow: "hidden",
+          "white-space": "nowrap", "text-overflow": "ellipsis" },
+        async () => (await ruleNames(visible(p, root), !!state)).filter(f => f.says.startsWith("need ")).map(f => f.says));
     else if (!state && p.viewportSize()!.width === 1280)
       await prove(p, edit, "Phone and computer", "Edit broken between letters",
         { display: "inline-block", width: "5px", "min-width": "0", "white-space": "normal", "word-break": "break-all" }, () => buttonWords(p, root));

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openPlace } from "../test/helpers/quote-tabs";
 import type { StructureBody } from "../src/admin/leadgen/quotes-tabs/shared";
 import { seedPopupQuote, settingsUrl, type PopupRule } from "./dyn-l7-seed";
 import { createSection, json, LG_API } from "./leadgen-rework-acceptance-helpers";
@@ -32,8 +33,13 @@ for (const width of [1280, 390]) {
       }
     });
     await page.goto(`/admin/leadgen/sections/${current.public_id}/edit?inspector=2&quote_id=${fixture.quoteId}`);
-    const add = page.getByRole("region", { name: "+ Add part", exact: true });
-    const libraryTab = add.getByRole("tab", { name: "From the library" });
+    const layers = page.locator('[data-rail-tab="layers"]');
+    const addTab = page.locator('[data-rail-tab="add"]');
+    const outline = page.locator("[data-outline-qid]");
+    await expect(outline).toHaveCount(2);
+    await addTab.click();
+    const add = page.locator("[data-part-palette] .studio-parts");
+    const libraryTab = add.getByRole("tab", { name: "Library", exact: true });
     await libraryTab.click();
     const library = add.locator("[data-library-box]");
     const search = library.getByLabel("Search sections");
@@ -51,22 +57,34 @@ for (const width of [1280, 390]) {
     await expect(library.getByRole("heading", { name: "Pop-up sections (their own group)" })).toBeVisible();
     const link = library.locator(`[data-library-popup="${popup.public_id}"]`);
     await expect(link).toHaveAttribute("draggable", "false");
-    await page.getByRole("button", { name: "Edit on canvas", exact: true }).click();
-    const outline = page.locator("[data-outline-qid]");
-    await expect(outline).toHaveCount(2);
-    await link.dragTo(outline.first());
+    await expect(page.locator("#lg-studio-canvas-frame")).toBeVisible();
     await link.dragTo(page.locator("#lg-studio-canvas"));
     await expect(outline).toHaveCount(2);
     await expect(library.locator("[data-library-gaps]")).toBeHidden();
     if (width === 1280) await test.info().attach("Add part pop-up group", { body: await add.screenshot(), contentType: "image/png" });
 
+    // Add and Layers share the rail. Reveal the destination while the pointer is held.
+    await link.hover();
+    await page.mouse.down();
+    try {
+      await layers.focus();
+      await layers.press("Enter");
+      await outline.first().hover();
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(outline).toHaveCount(2);
+    await addTab.click();
+    await libraryTab.click();
+    await expect(library.locator("[data-library-gaps]")).toBeHidden();
     const [tools] = await Promise.all([context.waitForEvent("page"), link.click()]);
-    const rule = tools.locator("[data-l7-rule]");
+    await expect(tools).toHaveURL(/#tab=dyn-popups$/);
+    const rule = tools.locator('[data-panel="dyn-popups"]:visible [data-l7-rule]:visible');
     await expect(rule.locator('[name="popup"]')).toHaveValue(popup.public_id);
     await rule.locator('[name="kind"]').selectOption("leave");
     await rule.locator(`[name="where"][value="${current.public_id}"]`).check();
-    await tools.locator("[data-l7-save]").click();
-    await expect(tools.locator("[data-l7-status]")).toHaveText("Saved");
+    await tools.locator("[data-l7-save]:visible").click();
+    await expect(tools.locator("[data-l7-status]:visible")).toHaveText("Saved");
     const { rules } = await json<{ rules: PopupRule[] }>(await request.get(settingsUrl(fixture.quoteId)), "read the saved pop-up rule");
     expect(rules).toEqual([expect.objectContaining({ popup: popup.public_id, trigger: { kind: "leave" }, where: [current.public_id] })]);
     await tools.close();
@@ -81,6 +99,8 @@ for (const width of [1280, 390]) {
     await expect(add.locator('[data-part-results] [data-part-id="part-popup"]')).toBeFocused();
     await parts.fill("Divider");
     await parts.press("Enter");
+    await expect(outline).toHaveCount(3);
+    await addTab.click();
     await add.getByRole("tab", { name: "Recent", exact: true }).click();
     await expect(add.locator("#lg-add-recent-panel [data-part-id]")).toHaveCount(1);
     await expect(add.locator("#lg-add-recent-panel [data-part-id]")).toHaveAttribute("data-part-id", "part-divider");
@@ -90,14 +110,25 @@ for (const width of [1280, 390]) {
     await search.fill(fixture.slug + " paywall");
     await expect(pageChoice(changing.public_id)).toBeEnabled();
     await json(await request.patch(`${LG_API}/sections/${changing.public_id}`, { data: { display_mode: "popup" } }), "save the new section kind");
+    const documentBeforeSave = await page.evaluate(() => performance.timeOrigin);
     await page.locator("#lg-section-save").click();
-    await expect(page.locator("[data-studio-save-problems]")).toContainText("Continue button");
+    const [saved] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === LG_API + "/sections/" + current.public_id),
+      page.getByRole("button", { name: "Save for all", exact: true }).click(),
+    ]);
+    expect(saved.ok()).toBe(true);
+    expect((await saved.json()).problems).toContainEqual(expect.objectContaining({ message: expect.stringContaining("Continue button") }));
     await expect(library.locator("[data-library-status]")).toHaveText("No sections found.");
     await expect(library.locator("[data-library-sections] li")).toHaveCount(0);
     await library.getByRole("button", { name: "Pop-up sections", exact: true }).click();
     await expect(library.locator(`[data-library-popup="${changing.public_id}"]`)).toBeVisible();
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentBeforeSave);
+    const warning = page.locator("[data-studio-save-problems]");
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText("Continue button");
 
     await page.goto(`/admin/leadgen/quotes/${fixture.quoteId}/edit#tab=builder`);
+    await openPlace(page, "builder");
     for (const selector of ["[data-page-card] [data-add-section]", "[data-shared-col] [data-add-shared-section]"]) {
       await page.locator(selector).first().click();
       const menu = page.locator("[data-template-menu]");

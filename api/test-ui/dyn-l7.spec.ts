@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { LgDynRuntime } from "../src/public/leadgen/dynamic/client/hooks";
 import { ACTION_CLOSE_POPUP, ACTION_OPEN_POPUP } from "../src/public/leadgen/dynamic/shared/actions";
 import { DYN_MOMENTS, type DynMoment } from "../src/public/leadgen/dynamic/shared/moments";
@@ -8,7 +8,7 @@ import {
 } from "./dyn-l7-seed";
 import { activateQuoteOnSite, fetchSectionDetail } from "./leadgen-e-seed";
 import { json, LG_API, ready, shellUrl } from "./leadgen-rework-acceptance-helpers";
-import { openStudioEdit, saveStudioAwaitOk } from "./leadgen-rework-acceptance-helpers-b";
+import { openPlace } from "../test/helpers/quote-tabs";
 
 type PopupMoment = Extract<DynMoment, `popup_${string}`>;
 interface Moment { name: PopupMoment; popup: string }
@@ -155,21 +155,28 @@ async function pageIdsFor(request: APIRequestContext, id: string) {
   };
 }
 
-// Allow both native choice controls supported by the theme manager's named-field form.
-async function selectSetting(form: Locator, name: string, value: string) {
-  const select = form.locator(`select[name="${name}"]`);
-  if (await select.count()) await select.selectOption(value);
-  else await form.locator(`input[type="radio"][name="${name}"][value="${value}"]`).check();
+async function openStudio(page: Page, id: string) {
+  await page.goto(`/admin/leadgen/sections/${id}/edit`);
+  await expect(page.locator("#lg-section-name")).toBeVisible();
+  await expect(page.frameLocator("#lg-studio-canvas-frame").locator("[data-question-id]").first()).toBeVisible();
+  await expect(page.locator("[data-outline-current-section]")).toBeVisible();
 }
 
 async function saveTheme(admin: Page, themeId: string, next: PopupTheme) {
   await admin.goto(`/admin/leadgen/themes?theme=${themeId}`);
-  await admin.getByRole("tab", { name: "Pop-ups", exact: true }).click();
-  const form = admin.locator('form[data-tm-dyn="popups"]');
-  await selectSetting(form, "shape", next.shape);
-  await selectSetting(form, "corner", next.corner);
-  await selectSetting(form, "shadow", next.shadow);
-  const backdrop = form.locator('[name="backdrop"]');
+  await admin.locator('[data-insp-screen="theme-popups"]').click();
+  const form = admin.locator('[data-insp-entry="theme-popups"]:visible');
+  const control = (key: string) => form.locator(`[data-insp-control="theme-popups/pop-up-frame/${key}"]`);
+  for (const [key, choice] of [
+    ["shape", next.shape === "sheet" ? "Sheet from bottom" : "Card over dimmed page"],
+    ["corners", next.corner === "none" ? "Square" : "Large"],
+    ["shadow", next.shadow === "none" ? "None" : "Strong"],
+  ] as const) {
+    const button = control(key).locator(`[data-insp-option="${choice}"]:visible`);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
+  const backdrop = control("backdrop-darkness").locator("input:visible");
   if (await backdrop.getAttribute("type") === "range") {
     const { value, step } = await backdrop.evaluate((el: HTMLInputElement) => ({ value: el.valueAsNumber, step: Number(el.step || 1) }));
     const steps = (next.backdrop - value) / step;
@@ -181,7 +188,7 @@ async function saveTheme(admin: Page, themeId: string, next: PopupTheme) {
   await expect(backdrop).toHaveValue(String(next.backdrop));
   const [saved] = await Promise.all([
     admin.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === `${LG_API}/themes/${themeId}`),
-    form.getByRole("button", { name: "Save", exact: true }).click(),
+    admin.locator("[data-insp-host-save]").click(),
   ]);
   expect(saved.ok(), `theme Save returned ${saved.status()}`).toBe(true);
   const { item } = await json<{ item: { dyn: { popups: PopupTheme } } }>(
@@ -273,18 +280,27 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       const last = quote.section("finish").public_id;
       // Give the operator a screen to change. Only the Studio Save restores its pop-up mode.
       await json(await request.patch(`${LG_API}/sections/${popup}`, { data: { display_mode: "screen" } }), "start in screen mode");
-      await openStudioEdit(page, popup);
-      const showAs = page.locator('[data-dyn-target="section"]:visible').filter({ hasText: /show as/i });
+      await openStudio(page, popup);
+      await page.locator("[data-outline-current-section]").click();
+      const showAs = page.locator('[data-insp-entry="section-settings"]:visible [data-insp-control="screen-settings/look/show-as"]');
       await expect(showAs).toBeVisible();
-      const picker = showAs.locator('select:has(option[value="popup"])');
-      if (await picker.count()) {
-        await expect(picker.locator("option:checked")).toHaveText(/^screen$/i);
-        await picker.selectOption("popup");
-      } else {
-        await expect(showAs.getByRole("radio", { name: "Screen", exact: true })).toBeChecked();
-        await showAs.getByRole("radio", { name: "Pop-up", exact: true }).check();
-      }
-      await saveStudioAwaitOk(page, popup);
+      await expect(showAs.locator('[data-insp-option="A screen"]:visible')).toHaveAttribute("aria-pressed", "true");
+      const asPopup = showAs.locator('[data-insp-option="A pop-up"]:visible');
+      await asPopup.click();
+      await expect(asPopup).toHaveAttribute("aria-pressed", "true");
+      // A rule can refer to a pop-up without giving it a page placement. Confirm if the usage guard asks.
+      let sent = false;
+      const [saved] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === LG_API + "/sections/" + popup)
+          .then(reply => { sent = true; return reply; }),
+        page.waitForEvent("load"),
+        page.locator("#lg-section-save").click().then(async () => {
+          const confirm = page.getByRole("button", { name: "Save for all", exact: true });
+          await expect.poll(async () => sent || await confirm.isVisible()).toBe(true);
+          if (!sent) await confirm.click();
+        }),
+      ]);
+      expect(saved.ok(), `section Save returned ${saved.status()}`).toBe(true);
       expect((await fetchSectionDetail(request, popup)).display_mode).toBe("popup");
 
       await visit(page, quote);
@@ -456,39 +472,36 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
     test(`PU-03 a condition built with question and answer pickers opens when it becomes true ${size}`, async ({ page, request }) => {
       const quote = await seedPopupQuote(request, { rules: [] });
       await page.goto(`/admin/leadgen/quotes/${quote.quoteId}/edit`);
-      await page.getByRole("button", { name: "Pop-ups", exact: true }).click();
-      const panel = page.locator('[data-panel="dyn-popups"]');
+      await openPlace(page, "dyn-popups");
+      const panel = page.locator('[data-panel="dyn-popups"]:visible [data-l7-quote]:visible');
       await expect(panel).toBeVisible();
-      await panel.getByRole("button", { name: /^(?:\+\s*)?(?:add|new)\b/i }).click();
+      await panel.locator("[data-l7-add]").click();
       const popup = quote.section("notice").public_id;
       const start = quote.section("start").public_id;
-      await panel.locator(`select:visible:has(option[value="${popup}"])`).selectOption(popup);
-      await panel.locator('select:visible:has(option[value="condition"])').selectOption("condition");
-      const where = panel.locator(`select:visible:has(option[value="${start}"])`);
-      if (await where.count()) {
-        await where.selectOption(start);
-      } else {
-        for (const key of ["start", "paywall", "finish"] as const) {
-          const id = quote.section(key).public_id;
-          await panel.locator(`input[type="checkbox"][value="${id}"]`).setChecked(id === start);
-        }
+      const row = panel.locator("[data-l7-rule]:visible");
+      await row.locator('select[name="popup"]').selectOption(popup);
+      await row.locator('select[name="kind"]').selectOption("condition");
+      for (const key of ["start", "paywall", "finish"] as const) {
+        const id = quote.section(key).public_id;
+        await row.locator(`input[name="where"][value="${id}"]`).setChecked(id === start);
       }
-      const field = panel.locator(`select:visible:has(option[value="${question.field}"])`);
-      const addCondition = panel.getByRole("button", { name: /add condition/i });
+      const conditions = panel.getByRole("group", { name: "Pop-up condition", exact: true });
+      await expect(conditions).toBeVisible();
+      const field = conditions.locator("select.lg-rb-field:visible");
+      const addCondition = conditions.getByRole("button", { name: "+ Add condition", exact: true });
       await expect(field.or(addCondition).first()).toBeVisible();
       if (!await field.isVisible()) await addCondition.click();
       await field.selectOption(question.field);
-      await panel.locator('select:visible:has(option[value="eq"])').selectOption("eq");
-      const answer = panel.locator("select:visible").filter({
-        has: page.getByRole("option", { name: question.match.label, exact: true, includeHidden: true }),
-      });
-      await answer.selectOption({ label: question.match.label });
+      await conditions.locator("select.lg-rb-op:visible").selectOption("eq");
+      await conditions.locator("select.lg-rb-value:visible").selectOption({ label: question.match.label });
+      await conditions.locator("[data-l7-cond-done]").click();
+      await expect(conditions).toBeHidden();
       const [save] = await Promise.all([
         page.waitForResponse(r => {
           const url = new URL(r.url());
           return r.request().method() === "PUT" && url.pathname === `${LG_API}/dyn/l7/settings` && url.searchParams.get("quote") === quote.quoteId;
         }),
-        panel.getByRole("button", { name: /save/i }).click(),
+        panel.locator("[data-l7-save]").click(),
       ]);
       expect(save.ok(), `condition Save returned ${save.status()}`).toBe(true);
       const rules = await rulesFor(request, quote.quoteId);
@@ -513,10 +526,13 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       const quote = await seedPopupQuote(request);
       const popup = quote.section("notice").public_id;
       expect((await fetchSectionDetail(request, popup)).display_mode).toBe("popup");
-      await openStudioEdit(page, popup);
-      const library = page.locator("[data-studio-library]");
+      await openStudio(page, popup);
+      await page.locator('[data-rail-tab="add"]').click();
+      const library = page.locator("[data-part-palette] .studio-parts");
       await expect(library).toBeVisible();
-      await expect(library.getByRole("button", { name: "Add Buttons", exact: true }).first()).toBeVisible();
+      const choice = library.locator('details[data-part-group]').filter({ has: page.locator('[data-part-id="part-choice"]') });
+      if (await choice.getAttribute("open") === null) await choice.locator(":scope > summary").click();
+      await expect(choice.locator('button[data-part-id="part-choice"][title="Add Buttons"]')).toBeVisible();
 
       // Use lane ownership and registered types so the same spec runs with all lanes at integration.
       const { ensureDynamicRegistered } = await import("../src/public/leadgen/dynamic");
@@ -527,9 +543,15 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       expect(parts.filter(part => part.lane === "l7").map(part => part.type)).toEqual([]);
       const otherTypes = new Set(parts.filter(part => part.lane !== "l7").map(part => part.type));
       const allowed = dynLibraryTiles().filter(tile => tile.lane !== "l7" && otherTypes.has(tile.defaultType));
-      const offered = await library.locator('[data-library-group="dynamic"] [data-add-component]').evaluateAll(tiles =>
-        tiles.map(tile => tile.getAttribute("data-add-component")).sort());
-      expect(offered).toEqual(allowed.map(tile => tile.defaultType).sort());
+      // The palette mixes native and dynamic parts. Read every group, including collapsed ones.
+      const seeds = await library.locator("[data-part-group] [data-part-seed]").evaluateAll(tiles =>
+        tiles.map(tile => JSON.parse(tile.getAttribute("data-part-seed")!).type as string));
+      await expect(library.locator('[data-part-group] [data-part-id="part-popup"]')).toHaveCount(1);
+      await expect(library.locator('[data-part-group] :is([data-part-id="part-popup"],[data-part-id="part-exit-offer"])[data-part-seed]')).toHaveCount(0);
+      // Four other Visual presets and two other Checkout modes share those registered types.
+      // Table is a registered component offered directly by Add without a legacy library tile.
+      const offered = seeds.filter(type => otherTypes.has(type)).sort();
+      expect(offered).toEqual([...allowed.map(tile => tile.defaultType), "Table", "Visual", "Visual", "Visual", "Visual", "Checkout", "Checkout"].sort());
       await evidence(page, "section-studio-library");
     });
 
@@ -550,7 +572,8 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       });
       const [duplicate] = await Promise.all([
         page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `${LG_API}/quotes/${quote.quoteId}/duplicate`),
-        page.getByRole("menuitem", { name: "Duplicate with its own screens", exact: true }).click(),
+        page.waitForEvent("load"),
+        page.getByRole("menuitem", { name: "Duplicate including screens", exact: true }).click(),
       ]);
       expect(duplicate.ok()).toBe(true);
       expect(duplicate.request().postDataJSON().copy_sections).toBe(true);

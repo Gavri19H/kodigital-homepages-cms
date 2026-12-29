@@ -784,8 +784,8 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     const words = row.querySelector("[data-check-said]")!.textContent;
     expect(words).toContain("Participating offer is not eligible for live auction");
     // §5.1 reason codes mapped to operator labels in the card text
-    expect(words).toContain("No active payload schema");
-    expect(words).toContain("Provider test has not been run yet");
+    expect(words).toContain("Missing fields");
+    expect(words).toContain("Not tested");
     // the raw codes never appear as visible card text (only labels)
     expect(words).not.toContain("no_active_schema,");
     expect(words).not.toContain("Offer: Unready Dyn · offer_ineligible");
@@ -826,14 +826,14 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     }
     // ALL 8 §5.1 eligibility reason labels ship for offer_ineligible fields
     for (const pair of [
-      '"no_active_schema":"No active payload schema"',
-      '"schema_validation_errors":"Active payload schema has validation errors"',
-      '"test_untested":"Provider test has not been run yet"',
-      '"test_failed":"Last provider test failed"',
-      '"endpoint_missing":"No endpoint configured for the live (production) environment"',
-      '"invalid_headers":"A request header cannot resolve (empty name or missing macro/secret reference)"',
-      '"carrier_parse_missing":"Response parsing (carrier parse) is not configured"',
-      '"carrier_parse_invalid":"Response parsing (carrier parse) configuration is invalid"',
+      '"no_active_schema":"Missing fields"',
+      '"schema_validation_errors":"Check fields"',
+      '"test_untested":"Not tested"',
+      '"test_failed":"Test failed"',
+      '"endpoint_missing":"Missing live address"',
+      '"invalid_headers":"Check request headers"',
+      '"carrier_parse_missing":"Missing response rules"',
+      '"carrier_parse_invalid":"Check response rules"',
     ]) {
       expect(html, `embedded eligibility label ${pair}`).toContain(pair);
     }

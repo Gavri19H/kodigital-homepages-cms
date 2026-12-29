@@ -89,7 +89,7 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
   sql.prepare("INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json) VALUES (?, 'Other quote', 'quote_funnel', '[]')").run(otherId);
   const doc = miniDocument(await page(sql, "/admin/leadgen/quotes"));
   const menuItems = doc.querySelectorAll(`tr[data-entity-id="${quoteId}"] [role="menu"] [role="menuitem"]`);
-  expect(menuItems.slice(0, 3).map(item => item.textContent)).toEqual(["Duplicate", "Duplicate with its own screens", "Usage"]);
+  expect(menuItems.slice(0, 3).map(item => item.textContent)).toEqual(["Duplicate", "Duplicate including screens", "Usage"]);
   const withScreens = menuItems[1]!;
   // contract C28, L10-02
   expect(withScreens.getAttribute("title")).toBe("Independent screens");
@@ -111,10 +111,18 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
   ]);
   await vi.waitFor(() => expect(window.location.reload).toHaveBeenCalledTimes(2));
 
-  // contract C28, L10-02
+  // A successful copy keeps its row busy until the list reloads.
+  const reloaded = miniDocument(await page(sql, "/admin/leadgen/quotes"));
+  runInNewContext(reloaded.querySelector("script")!.textContent, { document: reloaded, window, fetch });
+  const row = reloaded.querySelector(`tr[data-entity-id="${quoteId}"]`)!;
+  fetch.mockClear();
   fetch.mockResolvedValueOnce(Response.json({ error: "Funnel not found" }, { status: 404 }));
-  withScreens.click();
-  // contract C28, L10-02
-  await vi.waitFor(() => expect(window.alert).toHaveBeenCalledWith("Funnel not found"));
+  row.querySelector("[data-quote-duplicate-screens]")!.click();
+  await vi.waitFor(() => expect(row.querySelector('[data-quote-action-error][role="alert"]')!.textContent).toBe("Not duplicated. Try again."));
+  expect(fetch.mock.calls).toEqual([
+    [`/api/admin/leadgen/quotes/${quoteId}/duplicate`, { ...request, body: '{"copy_sections":true}' }],
+  ]);
+  expect(window.alert).not.toHaveBeenCalled();
+  expect(reloaded.body!.textContent).not.toContain("Funnel not found");
   expect(window.location.reload).toHaveBeenCalledTimes(2);
 });

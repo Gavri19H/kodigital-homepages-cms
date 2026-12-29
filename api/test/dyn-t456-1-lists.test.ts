@@ -3,7 +3,8 @@ import { judge, picture } from "./helpers/cms-design";
 import { settle } from "./helpers/dyn-t308-pieces";
 import {
   list, type Trial, auctionWords, checklists, usage, empty, calendar, actions, refuse,
-  createOffer, filters, design, screens, visit, plant, compare
+  createOffer, filters, design, screens, visit, plant, compare, designRules,
+  pendingArchive, removeFilter, showAll
 } from "./helpers/dyn-t456-a";
 
 const short = (words:string[]) => words.length > 0 && words.every(x=>x.trim() && x.trim().split(/\s+/).length <= 3);
@@ -99,7 +100,17 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     }
   });
 
-  for(const screen of screens) it(`Design Layout One place Minimal Words Controls Look Phone and computer ${screen} ${width}px`,async()=>{
+  for (const [what,key,run] of [
+    ["4 Archive twice while pending, recover without an answer","funnels",pendingArchive],
+    ["6 remove one filter and keep the other and the search","offers",removeFilter],
+    ["6 return from Archived status to All offers","offers",showAll],
+  ] as const) it(`T456.1-${what} ${width}px`,async()=>{
+    const bad:string[]=[];
+    await list(width,key,true,async(w,db)=>run({w,p:w.p,db,width,longest:true,bad}));
+    expect(bad,N(bad)).toEqual([]);
+  },timeout);
+
+  for(const screen of screens) it(`Design ${designRules(screen)} ${screen} ${width}px`,async()=>{
     const bad:string[]=[];
     await list(width,visit(screen),true,async(w,db)=>{
       const t={w,p:w.p,db,width,longest:true,bad};

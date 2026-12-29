@@ -112,7 +112,7 @@ describe("X06 Settings → General → Site Information (HTML)", () => {
     const aud = doc.getElementById("setting-audience") as MiniNode;
     expect(aud.getAttribute("name")).toBe("audience");
     expect(aud.getAttribute("placeholder")).toBe("people who want to make smarter everyday money decisions");
-    expect(html).toContain("Who this site writes for. Every AI text for this site uses it.");
+    expect(html).toContain("AI writes for these readers.");
     // The hint key itself is never a form field.
     expect(html).not.toContain(`name="${AUDIENCE_DEFAULT_HINT_KEY}"`);
   });
@@ -135,13 +135,14 @@ describe("X06 Settings → General → Site Information (HTML)", () => {
     const dc = doc.getElementById("setting-counter-site_description") as MiniNode;
     expect(dc.textContent).toBe(`${desc.length} / 160`);
     expect(dc.className).not.toContain("is-over");
-    expect(html).toContain("Used for SEO and social sharing. Best length: 120–160 characters.");
+    expect(html).toContain("Aim for 120–160 characters for search and sharing.");
     const long = settingsPage(SITES, { site_description: "x".repeat(161) }, "st_money");
     const over = miniDocument(long).getElementById("setting-counter-site_description") as MiniNode;
     expect(over.textContent).toBe("161 / 160");
     expect(over.className).toContain("is-over");
-    expect(html).toMatch(/\.char-counter \{[^}]*font-size: 12px;[^}]*color: #6b7280;[^}]*text-align: right/);
-    expect(html).toMatch(/\.char-counter\.is-over \{ color: #b45309; font-weight: 600; \}/);
+    expect(html).toContain(":is(.field-detail,.form-help,.form-hint,.char-counter){font:400 10.5px/1.45 var(--a-font);color:var(--a-faint)}");
+    expect(html).toContain(".char-counter{text-align:right}");
+    expect(html).toContain(".char-counter.is-over{color:#8A5A00;font-weight:600}");
   });
 
   it("has a .form-error line under each of the 4 checked fields, and the label row wraps on a phone", () => {
