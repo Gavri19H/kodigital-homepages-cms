@@ -4893,6 +4893,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           canvasFrameKey = JSON.stringify(frame);
           if (frame) {
             previewBody.frame_context = frame;
+            if (typeof canvasScreen === 'function') { previewBody.canvas_screen = canvasScreen(state.public_id); }
             // match_live draws the frame's progress as visitors see it and leaves out frame parts kept in the section;
             // a section still holding one keeps it on the canvas, where it can be moved to the frame.
             var parts = JSON.parse(previewBody.content_json).components || [];
@@ -4906,7 +4907,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
   }`;
 }
 
-function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = sharedStudioModules }:
+function studioInspectorClient({ live, quoteId, themeId, lazyWidgetsUrl, modules = sharedStudioModules }:
   InspectorContext & { lazyWidgetsUrl?: string; modules?: typeof studioModules }): string {
   return `
   var studioListeners = Object.create(null);
@@ -6634,6 +6635,20 @@ ${ENGINE_WAY_SCRIPT}
     try { return inspectorApi.studio.draftSection(); }
     finally { drawingCanvasDraft = false; }
   }
+  // A screen's own look (Header, Logo, Back button, Background) belongs to the funnel. While Flow has an unsaved edit the
+  // drawings get that screen's row with it; without one they draw the saved row.
+  function canvasScreen(id) {
+    var screen = { quote_id: ${quoteId ?? 0} }, flow, outer = drawingCanvasDraft;
+    drawingCanvasDraft = true;
+    try {
+      flow = inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'quote-area:flow'; });
+    } finally { drawingCanvasDraft = outer; }
+    if (flow && flow.paths.some(function (path) { return path.split('.')[0] === 'screens'; })) {
+      screen.row = (flow.record.screens || []).find(function (row) { return row.section === id; }) || {};
+    }
+    return screen;
+  }
+  inspectorApi.studio.canvasScreen = canvasScreen;
   function canvasThemeId() {
     var sel = document.getElementById('lg-preview-theme');
     if (!sel) { return canvasStartTheme; }

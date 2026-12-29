@@ -21,7 +21,7 @@ import { funnelColourCss } from "../../public/leadgen/designs/colour";
 import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
 import { sheetFontCss } from "../../public/leadgen/dynamic/l7/sheet";
 import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
-import { screenBackgroundCss } from "./studio/screen-background";
+import { screenBackgroundCss, screenHiddenCss, withScreenLook } from "./studio/screen-background";
 import {
   collectAnswerKeyClaims,
   foreignAnswerKeysIn,
@@ -2368,6 +2368,7 @@ interface SectionPreviewFrame {
   variantPublicId: string | null;
   variantContentVersion: number | null;
   quotePublicId: string;
+  quoteId?: number;
   branding: SiteBranding | null;
   progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
   // R6-INT3: the funnel's own theme record and the live page's public config (null: no served version or an
@@ -2712,6 +2713,7 @@ async function resolveSectionPreviewFrame(
       variantPublicId: variant?.public_id ?? null,
       variantContentVersion: variant?.content_version ?? null,
       quotePublicId: quote.public_id,
+      quoteId: quote.id,
       branding,
       progressCounter,
       themeRecord: naturalThemeRecord,
@@ -3093,6 +3095,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let frame: SectionPreviewFrame | null = null;
   let header: ResolvedFunnelSection[] | undefined;
   let editingHeader = false;
+  // Only the Studio's two canvases send this (ui-section-studio.ts canvasScreen): the edit canvas and the visitor drawing.
+  const canvasScreen = isRecord(body.canvas_screen) ? body.canvas_screen : undefined;
   if (body["frame_context"] !== undefined && body["frame_context"] !== null) {
     const resolvedFrame = await resolveSectionPreviewFrame(
       c.env.DB,
@@ -3105,6 +3109,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // The screen's own look as the editor holds it, for this drawing only. Another funnel picked in the canvas keeps its saved one.
+    if (canvasScreen && isRecord(canvasScreen.row) && canvasScreen.quote_id === frame.quoteId && frame.liveConfig &&
+        typeof body.section_public_id === "string") {
+      frame.liveConfig = withScreenLook(frame.liveConfig, body.section_public_id, canvasScreen.row);
+    }
     // The canvas can echo the assigned theme as an explicit pick. Keep its funnel values in that case.
     if (body.picture_editor === true && pickedThemeRecord && frame.themeRecord?.id === pickedThemeRecord.id && frame.composition) {
       pickedThemeRecord = frame.themeRecord;
@@ -3505,6 +3514,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
+        (canvasScreen ? screenHiddenCss(headerScreen) : "") +
         (inspector && frame.composition !== null ? logoHintCss : "") + (at.place === "canvas" ? "" : tabletColumnsCss(drawn)),
       desktop: drawn,
       mobile: drawn,
