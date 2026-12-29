@@ -21086,7 +21086,11 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
     if (k !== 'z') { return; }
     var t = ev.target;
     var tag = t && t.tagName ? String(t.tagName).toLowerCase() : '';
-    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) { return; }
+${inspector ? `    // Tab can leave focus in the next box of the same setting. Native Undo
+    // would edit the previous input without putting its draft on Studio's Redo stack.
+    var setting = tag === 'input' && t.closest('[data-insp-control]');
+    var siblingEdit = setting && lastPushFocus && lastPushFocus !== t && setting.contains(lastPushFocus);
+` : ""}    if (tag === 'input'${inspector ? " && !siblingEdit" : ""} || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) { return; }
     ev.preventDefault();
     if (ev.shiftKey) { historyRedo(); } else { historyUndo(); }
   });
