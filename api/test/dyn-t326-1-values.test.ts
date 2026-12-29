@@ -17,7 +17,9 @@ function piece(id: number, width: number, rows: (row: Row) => void) {
     afterAll(async () => { await s?.close(); });
     rows((n, step, box, alone, body) => {
       it(title(n, width, step), () => run(step, async () => {
-        const at = await place(s, alone), p = await start(s, width, at, box);
+        const at = await place(s, alone);
+        if (step === "Add → popup → insert Today") await s.send("PATCH", "/sections/" + at.section, { display_mode: "popup" });
+        const p = await start(s, width, at, box);
         try { await body(p, at, s); } finally { await p.context().close(); }
       }), 60_000);
     });
@@ -78,6 +80,10 @@ for (const [i,width] of widths.entries()) {
         await tile.click();
         const panel = p.locator("[data-insp-entry=part-" + id + "]:visible").first();
         await panel.locator("[data-insp-tab-btn=Content]:visible").first().click();
+        if (id === "number") {
+          await panel.locator("details:not([open]) > summary:visible").evaluateAll(es => es.forEach((e: any) => e.click()));
+          await settle(p);
+        }
         const button = panel.locator("button:visible").filter({hasText:/^\s*\{\+\}\s*$/}).first();
         await button.click();
         await p.locator("[data-dyn-var-list] button:visible").filter({hasText:/Today/}).first().click();

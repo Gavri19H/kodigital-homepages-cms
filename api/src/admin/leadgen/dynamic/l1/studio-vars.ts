@@ -797,7 +797,7 @@ ${v2 ? `      (anchor.l1Format || anchor).insertAdjacentElement('afterend', line
     line.hidden = false;
     line.textContent = 'Shows as: ';
     appendTokens(document, line, raw);
-${v2 && key === "vars_section" ? `    // Words of their own can give way, so the value stays whole on the line (section-view.ts).
+${v2 ? `    // Words of their own can give way, so the value stays whole on the line (section-view.ts).
     Array.from(line.childNodes || []).forEach(function (node) {
       if (node.nodeType !== 3) return;
       var words = document.createElement('span');
@@ -821,7 +821,13 @@ ${v2 && key === "vars_section" ? "    paintBoxes();\n" : ""}    if (section) doc
     });
   }
 
-  ${key === "vars_section" ? CANVAS_CHIPS + (v2 ? CANVAS_TITLE + PREVIEW_CHIPS : "") : ""}
+  ${key === "vars_section" ? (v2 ? CANVAS_CHIPS.replace("var ref = qid && findRef(qid);", `var ref = null;
+    // The inspector temporarily projects the draft onto its part. Read the
+    // same record as Layers even when the canvas response arrives later.
+    var engine = window.__LG_INSPECTOR__;
+    if (qid && engine && engine.draftInPlace) {
+      engine.draftInPlace(function () { ref = findRef(qid); }, true, true);
+    } else if (qid) ref = findRef(qid);`) : CANVAS_CHIPS) + (v2 ? CANVAS_TITLE + PREVIEW_CHIPS : "") : ""}
 
   // The unit names a visitor can choose come from the quote's Variables catalogue.
   var unitCatalogues = new Map();

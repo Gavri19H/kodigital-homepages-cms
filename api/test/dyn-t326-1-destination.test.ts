@@ -126,7 +126,7 @@ for (const [i, width] of widths.entries()) suite(3 + i, true, kit => {
           equal("Receiver rows", rows.length, 4);
           for (const r of rows) {
             equal("Receiver unlinked", r.count, 1);
-            if (width === 1280) equal("Add another field lines", r.lines, 1);
+            equal("No second picker before linking", r.lines, 0);
           }
           equal("Open full mapping remains", await after(p).getByText(/Open full mapping/).first().isVisible(), true);
         });
@@ -192,11 +192,22 @@ for (const [i, t] of [address, names, address].entries()) suite(6 + i, true, kit
       const p = await openEditor(kit(), await fresh(kit(), t.part), width);
       try {
         await pick(p, t);
-        if (i === 0) await expand(p);
-        if (widths.some(w => w === width)) equal(screen, await inspect(p, screen, t.layer), []);
+        if (i === 0) {
+          if (widths.some(w => w === width)) equal("before expanding After", await inspect(p, screen + "-initial", t.layer), []);
+          await expand(p);
+        }
+        if (widths.some(w => w === width)) equal(screen, await inspect(p, screen, t.layer, false, i === 0), []);
         const keys = t.initial.map((_, j) => longKey + j);
         await rename(p, t, keys);
         await link(p, t);
+        if (width === 1280) {
+          const buttons = after(p).getByRole("button", { name: "+ Add another field", exact: true });
+          equal("One single-line Add per linked box", await buttons.evaluateAll(es => es.map(e => {
+            const range = e.ownerDocument.createRange();
+            range.selectNodeContents(e);
+            return new Set(Array.from(range.getClientRects(), r => Math.round(r.top))).size;
+          })), t.names.map(() => 1));
+        }
         equal("long names", await keysNow(p), keys);
         equal("After", await typography(p, t, keys), "");
         equal(step, await inspect(p, screen + "-long", t.layer, false, true), []);

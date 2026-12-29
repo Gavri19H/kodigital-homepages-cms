@@ -107,7 +107,7 @@ export async function surfaces(p: Tab, box: Box, name: string, when: string) {
     (e.firstChild?.textContent || "").trim())), [name]);
   await layer(p, box).click();
   await settle(p);
-  const head = await p.locator(".studio-cell-inspector :is(header,h2,h3,[class*=title],[class*=heading],[data-insp-head]):visible").allInnerTexts();
+  const head = await p.locator("[data-insp-entry^=part-]:visible > .builder-group:visible").allInnerTexts();
   equal(tag + " panel head " + JSON.stringify(head), head.some(h => h.includes(name) && !h.includes("Device (mobile or desktop)")), true);
 }
 export function stored(stage: Stage, at: At, box: Box) {

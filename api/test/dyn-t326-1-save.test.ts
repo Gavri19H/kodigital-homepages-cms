@@ -70,6 +70,7 @@ async function trial(s: Stage, i: number, width: number, action: Action) {
     }
     if (action === "leave") {
       let warning = "";
+      p.removeAllListeners("dialog");
       p.once("dialog", async d => { warning = d.type(); await d.dismiss(); });
       await p.reload({timeout:5000}).catch(() => {});
       equal("cancel leaving unsaved", warning, "beforeunload");
@@ -112,12 +113,15 @@ async function trial(s: Stage, i: number, width: number, action: Action) {
       await saveValue(p);
     } else if (action === "lost") {
       wire.way = "lost";
+      const originalPage = await p.locator("html").elementHandle();
       await button.click();
       const all = p.getByRole("button",{name:"Save for all",exact:true});
       await settle(p);
       if (await all.isVisible()) await all.click();
       await p.waitForTimeout(1200);
-      if (await button.isEnabled()) await button.click();
+      // A successful read reloads the editor. Its Save button starts a new edit.
+      if (await line(p,"Save not confirmed. Try again.").isVisible() &&
+          await originalPage.evaluate(e => e.isConnected).catch(() => false)) await button.click();
       await p.waitForTimeout(1200);
       equal("lost confirmation clears",await line(p,"Save not confirmed. Try again.").count(),0);
     } else {
@@ -172,13 +176,17 @@ async function copy(s: Stage,p: Tab,at: At,i: number,box: Box) {
     await saveValue(p);
     const both = parts().filter((n:Obj) => n.type === type);
     equal("Duplicate part",both.length,2);
-    if (both[1]) equal("duplicate stored field",data(both[1]),data(original));
+    equal("original stored field", data(both[0]!), data(original));
+    if (i === 0 || i === 2) {
+      const copied = String(data(both[1]!));
+      equal("duplicate has its own address key", copied.startsWith(String(data(original)) + "_c") && copied.length > String(data(original)).length + 2, true);
+    } else equal("duplicate stored field",data(both[1]!),data(original));
   }
   const quote = await s.send("GET","/quotes/" + at.quote);
-  const funnel = quote.funnels[0].public_id;
-  const variant = await s.send("POST","/funnels/" + funnel + "/variants",{});
+  const source = quote.funnels[0].active_variant_public_id;
+  const variant = await s.send("POST","/variants/" + source + "/fork",{ arm: { share_bp: 5000, start: true } });
   const id = variant.public_id ?? variant.variant?.public_id;
-  await s.pages(id,[at.section]);
+  equal("new arm", !!id && id !== source, true);
   const read = await s.send("GET","/variants/" + id);
   equal("A/B section",JSON.stringify(read).includes(at.section),true);
   if (i >= 3) equal("A/B value",stored(s,at,box),["ready:device_type"]);

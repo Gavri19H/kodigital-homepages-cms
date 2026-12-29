@@ -346,9 +346,12 @@ ${studioPanel} table[data-m06-table]{table-layout:fixed;width:100%}
 ${studioPanel} table[data-m06-table] td{padding-block:4px;font-size:11.5px;overflow-wrap:anywhere}
 ${studioPanel} table[data-m06-table] :is(td,th):first-child{width:33%}
 ${studioPanel} table[data-m06-table] select{width:100%;margin:0}
-${studioPanel} .studio-map-row{grid-template-columns:38% minmax(0,1fr)}
+${studioPanel} .studio-map-row{grid-template-columns:minmax(0,1fr) minmax(min(150px,65%),1.8fr)}
+${studioPanel} .studio-map-status[data-map-state=complete]{color:#1A1F36;background:transparent}
 ${studioPanel} .studio-map-row>span:first-child{padding-top:7px;font:400 11.5px/1.45 var(--insp-font);overflow-wrap:anywhere}
-${studioPanel} .studio-map-add{white-space:nowrap;padding-inline:6px!important}
+${studioPanel} [data-l1-preview-for]:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;min-width:0;overflow-wrap:anywhere}
+${studioPanel} [data-l1-preview-for] [data-l1-chip]{max-width:100%;box-sizing:border-box}
+${studioPanel} .studio-map-add{white-space:nowrap;padding-inline:12px!important}
 ${studioPanel} .studio-map-status{font:600 11px/1.45 var(--insp-font);overflow-wrap:anywhere}
 ${studioPanel} .studio-map-status[data-map-state=missing_required]{color:#C0392B}
 ${studioPanel} .studio-map-status[data-map-state=type_mismatch]{color:#8A5A00}

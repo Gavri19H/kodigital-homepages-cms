@@ -433,7 +433,8 @@ export const module: StudioModule = {
       label.setAttribute('title', box.textContent || label.textContent);
     }
     function spansOf(node) {
-      var vars = dynOf(node).vars;
+      var section = node.bind && studio.state();
+      var vars = section ? section.dyn && section.dyn.vars_section : dynOf(node).vars;
       return vars && vars.spans && typeof vars.spans === 'object' ? vars.spans : {};
     }
     function valueRefs() {

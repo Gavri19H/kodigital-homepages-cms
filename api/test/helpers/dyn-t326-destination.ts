@@ -132,7 +132,7 @@ export async function checkLinks(p: Page, t: Trial, keys: string[]) {
     tops.map(y => boxes.filter(bottom => bottom <= y + 1).length), t.names.map((_, i) => i + 1));
   const selected = await lists(p).evaluateAll(es => es.map((e: any) => e.selectedOptions?.[0]?.text.trim() ??
     e.querySelector('button[aria-pressed=true]')?.innerText.trim()));
-  equal("Receiver in box order", selected.map(s => s?.match(/\b(One|Two)\b/)?.[0] ?? ""), t.names.map((_, i) => t.picks[i] ?? ""));
+  equal("Receiver in box order", selected.map(s => s?.match(/\b(One|Two|Three|Four)\b/)?.[0] ?? ""), t.names.map((_, i) => t.picks[i] ?? ""));
   equal("No lost link", (await after(p).innerText()).match(/Not sent/gi) ?? [], []);
 }
 
