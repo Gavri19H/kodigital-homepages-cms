@@ -274,7 +274,7 @@ const columnRead: Readonly<Record<string, { look: readonly LookKey[]; options?: 
 };
 
 export function columnReadRow(row: MapRow): MapRow | undefined {
-  if (row.kind !== "" || row.binding?.owner !== "funnel-theme") return;
+  if (row.role !== "question_card" || row.binding?.owner !== "funnel-theme") return;
   const read = columnRead[row.binding.path];
   if (read) return { ...row, kind: "look", role: "column", look_kind: read.options ? "preset" : "value",
     look: read.look, options: read.options ?? row.options,

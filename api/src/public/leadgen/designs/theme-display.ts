@@ -91,7 +91,7 @@ function inlineTheme(raw: unknown, draw: boolean): ThemeValidation {
   if (isRecord(base.typography)) {
     const type = base.typography;
     group("typography", key => TYPOGRAPHY_KEYS.has(key), {
-      ...validateThemeTypographyExtras(type).value, ...readRecordHeadlineType(type).value, base_px: recordBasePx(type.base_px),
+      ...validateThemeTypographyExtras(type, true).value, ...readRecordHeadlineType(type).value, base_px: recordBasePx(type.base_px),
     });
   }
   if (draw) {

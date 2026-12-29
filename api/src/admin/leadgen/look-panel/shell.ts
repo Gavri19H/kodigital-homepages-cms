@@ -256,6 +256,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step), style: "min-width:11ch" });
       var n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
       field.value = isFinite(n) ? String(n) : "";
+      if (studioPart && greyValue === undefined) field.placeholder = "Not set";
       if (greyValue !== undefined) field.setAttribute("placeholder", studioPart ? String(greyValue) : show(greyValue, control));
       field.addEventListener("change", function () {
         var text = String(field.value).trim();
@@ -295,6 +296,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         clear(slot);
         if (c && c.word === undefined) slot.appendChild(input(c.alt, v, undefined, done));
       };
+      // Keep the empty pixels field available on older numeric controls.
+      if (!picked && choices.some(c => c.label === "rem") && choices.some(c => c.label === "em"))
+        picked = choices.find(c => c.label === "px");
       unitPick.value = picked ? picked.id : "";
       drawAlt(picked, value);
       unitPick.addEventListener("change", function () {

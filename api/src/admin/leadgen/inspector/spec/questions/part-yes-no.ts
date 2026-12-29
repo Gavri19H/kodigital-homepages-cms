@@ -19,7 +19,7 @@ function choices(options: Record<string, string>) {
 }
 
 function existing(path: string, source: string, options: Partial<Pick<ScalarBinding,
-  "owner" | "valueMap" | "absentOption" | "number" | "lock" | "colour" | "clears">> = {}): ScalarBinding {
+  "owner" | "valueMap" | "absentOption" | "number" | "lock" | "colour" | "clears" | "pruneEmpty">> = {}): ScalarBinding {
   return { kind: "scalar", owner: "part", path, key: `existing:${path} (${source})`, ...options };
 }
 
@@ -58,8 +58,8 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: choices({ "Side by side": "side_by_side", Stacked: "stacked", "Big cards": "big_cards", Pills: "pills" }),
   },
   // Studio's setYesNoStyle writes these bags independently (ui-section-studio.ts:13605).
-  [control("yes-button/size")]: existing("props.yesStyle.size", "components/content-schema.ts:823", { valueMap: sizes }),
-  [control("no-button/size")]: existing("props.noStyle.size", "components/content-schema.ts:823", { valueMap: sizes }),
+  [control("yes-button/size")]: existing("props.yesStyle.size", "components/content-schema.ts:823", { absentOption: "Not set", pruneEmpty: true, valueMap: sizes }),
+  [control("no-button/size")]: existing("props.noStyle.size", "components/content-schema.ts:823", { absentOption: "Not set", pruneEmpty: true, valueMap: sizes }),
   // WC-3. One of the 14 theme roles (content-schema.ts:805-814). Picking one supersedes the same axis's off-theme hex,
   // which content-schema rejects next to a role; Studio's buildStyleColorAxis deletes it the same way (ui-section-studio.ts:15418).
   [control("yes-button/colour")]: existing("props.yesStyle.color_role", "components/content-schema.ts:810", {

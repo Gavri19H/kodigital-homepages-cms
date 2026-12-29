@@ -759,6 +759,14 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
             out.push(rule(els.flatMap(el => forms(scope, el, opts.partScope)), [reset]));
           }
         }
+        if (!layers.length && !overlays.length && (c.has("box.overlay.colour") || c.has("box.overlay.direction"))) {
+          const fill = c.get("box.overlay.colour");
+          const direction = c.get("box.overlay.direction") ?? "bottom";
+          if (fill !== undefined && direction !== "none") {
+            const selectors = els.flatMap(el => forms(scope, el, opts.partScope));
+            out.push(rule(selectors, [["background-image", `linear-gradient(to ${direction},transparent,${colour(fill)})`]]));
+          }
+        }
         if (layers.length) {
           const decls: Decl[] = [];
           if (c.has("box.overlay.height")) decls.push(["height", px(c.get("box.overlay.height"))]);

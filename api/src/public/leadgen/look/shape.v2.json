@@ -60,7 +60,7 @@
     "box.fit": {
       "enum": ["cover", "contain"],
       "not_on": [
-        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "page", "column", "question_card", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
         "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
         "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
         "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_tick", "chip",
@@ -74,7 +74,7 @@
     "box.backdrop_blur": {
       "px": [0, 200],
       "not_on": [
-        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "page", "column", "question_card", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
         "pinned_bar", "footer_row", "frame_background", "back_button", "headline", "sub_line", "body_text",
         "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text", "chart_label",
         "chart_drawing", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
@@ -227,11 +227,11 @@
     },
     "text.font": "font",
     "text.size": {
-      "px": [
-        6,
-        200
-      ],
-      "step": 0.5
+      "oneOf": [
+        { "px": [6, 200], "step": 0.5 },
+        { "oneOf": [{ "num": [0.01, 200], "step": 0.01, "unit": "rem" }], "stored": "<n>rem" },
+        { "oneOf": [{ "num": [0.01, 200], "step": 0.01, "unit": "em" }], "stored": "<n>em" }
+      ]
     },
     "text.weight": {
       "int": [
@@ -430,7 +430,7 @@
         20
       ],
       "not_on": [
-        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "page", "column", "question_card", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
         "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
         "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
         "chart_label", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
@@ -633,7 +633,7 @@
     "size.row_height": {
       "px": [32, 2000],
       "not_on": [
-        "page", "column", "progress_row", "progress_track", "progress_fill", "progress_label", "pinned_bar", "popup",
+        "page", "column", "question_card", "progress_row", "progress_track", "progress_fill", "progress_label", "pinned_bar", "popup",
         "footer_row", "frame_background", "back_button", "headline", "sub_line", "body_text", "helper_text",
         "legal_text", "highlight", "big_number", "field_label", "error_text", "chart_label", "chart_drawing",
         "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button",
@@ -661,7 +661,7 @@
     "box.bar_colour": {
       "oneOf": ["colour"],
       "not_on": [
-        "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
+        "page", "column", "question_card", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
         "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
         "body_text", "helper_text", "legal_text", "highlight", "big_number", "field_label", "error_text",
         "chart_label", "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip",
@@ -744,7 +744,7 @@
         "step": 100,
         "only_on": ["picked", "upcoming"],
         "not_on": [
-          "page", "column", "header_row", "progress_row", "progress_track",
+          "page", "column", "question_card", "header_row", "progress_row", "progress_track",
           "progress_fill", "pinned_bar", "popup", "footer_row", "frame_background",
           "back_button", "headline", "sub_line", "body_text", "helper_text",
           "legal_text", "highlight", "big_number", "field_label", "error_text",
@@ -1049,6 +1049,10 @@
   "roles": [
     {
       "id": "page",
+      "owner": "S2"
+    },
+    {
+      "id": "question_card",
       "owner": "S2"
     },
     {
