@@ -45,6 +45,12 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
   await p.waitForFunction(`window.__LG_INSPECTOR__.studio.selected()?.question_id===${N(q)}`);
   const report = (found: Finding[]) => errors.push(...found.map(f => `Design ${f.rule} ${screen} ${width} → ${f.says}`));
   report([...await layout(p), ...await canvasCheck(p, picked), ...await once(p), ...await judge(p as never, {...at,fits:false})]);
+  // Measure Content before expanding any folds, including those on inactive tabs.
+  await p.locator(panel+' [data-insp-tab-btn="Content"]').filter({visible:true}).click();
+  await toPanel(p);
+  report(await content(p,at));
+  await p.locator(panel+' [data-insp-tab-btn="Style"]').filter({visible:true}).click();
+  await toPanel(p);
   await js(p, `(()=>{${PAGE}for(const e of root.querySelectorAll("details"))e.open=true})()`);
   await frames(p);
   report(await judge(p as never, { ...at, fits: false }));
@@ -55,7 +61,6 @@ async function design(p: Ed, errors: string[], screen: string, prove: boolean, q
     const control=p.locator(panel+' [data-insp-tab-btn="'+tab+'"]').filter({visible:true});
     await control.click();
     await toPanel(p);
-    if(tab==="Content") report(await content(p,at));
     const ids=await js<string[]>(p,`(()=>{${PAGE}
       for(const fold of root.querySelectorAll("details"))fold.open=true;
       return [...root.querySelectorAll("[data-insp-control],[data-look-key],[data-look-preset]")].filter(e=>all("input,select,button,textarea,[role=switch]",e).length)

@@ -8,7 +8,7 @@ import { phone, world, type Obj } from "./dyn-t226-page";
 import { setup } from "./dyn-t309-table";
 
 const at={part:"columns",name:"Split",control:"part-columns/style/split",kind:"words"} as const;
-const sizeOf=(c:Obj,_at:unknown)=>String(c.props.ratio).replace("/"," / ");
+const sizeOf=(c:Obj,_at:unknown)=>String(c.props.ratio === undefined ? "50/50" : c.props.ratio).replace("/"," / ");
 class Split extends SaveRow {
   override async stored(){return sizeOf(bodyOf(await this.f.read()),at);}
 }

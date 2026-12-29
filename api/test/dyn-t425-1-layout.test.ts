@@ -99,25 +99,30 @@ for (const [index,width] of widths.entries()) describe("piece "+(4+index),()=>{
 
   const group={type:"Stack",props:{direction:"horizontal",mobile:"keep",gap:"s"}};
   const anchor=corner("Group",{type:"Stack",props:{}});
-  page(anchor.start,anchor.words,async(p,slug,id,log)=>{
+  // Each choice saves, reloads and measures both drawings. Keep every transition,
+  // including Bottom left to Bottom right, in independently reproducible runs.
+  for(const picks of [["Top right","Bottom left"],["Bottom left","Bottom right","Top left","No"]])
+    page(anchor.start,anchor.words,async(p,slug,id,log)=>{
     await open(p,"Style");
     const old=await visit(s,slug,anchor,width);
-    for (const name of ["Top right","Bottom left","Bottom right","Top left","No"]) {
+    for (const name of picks) {
       await settings(p,id,anchor.setting,name);
       for (const drawing of [await snapCanvas(p,anchor,at(width)),await visit(s,slug,anchor,width)]) {
         const error=anchor.page(old,drawing,width,name);
         if (error) record(log,3,name,error,"chosen corner after reload");
       }
     }
-  },undefined,anchor.above)(3,"T425.1-3 P03:ST-154 Overlap corner");
+  },undefined,anchor.above)(3,"T425.1-3 P03:ST-154 Overlap corner "+picks.join(" to "));
 
   const sentence=["72%","This sentence starts after the first column."];
-  page(group,sentence,async(p,slug,id,log)=>{
+  // At this fixture's 21px inset the reference x=146 requires a 25px gap.
+  // Exercise the existing exact gap independently of the new column width.
+  page({...group,props:{...group.props,gap_px:25}},sentence,async(p,slug,id,log)=>{
     await open(p,"Style");
     await settings(p,id,"First column","100");
     await compare(p,slug,async(view,where)=>{
       const a=await rect(view,"p_in1"),b=await rect(view,"p_in2");
-      if(Math.abs(a.w-100)>1 || a.x+a.w>b.x+1 || a.y+a.h<=b.y || (width===390 && Math.abs(b.x-146)>1))
+      if(Math.abs(a.w-100)>1 || Math.abs(b.x-a.x-a.w-25)>1 || a.y+a.h<=b.y || (width===390 && Math.abs(b.x-146)>1))
         record(log,5,where+" First column 100px",{a,b},"100px first cell, sentence beside it at x 146 on phone");
     });
   })(5,"T425.1-5 P08:R7-162 First column");

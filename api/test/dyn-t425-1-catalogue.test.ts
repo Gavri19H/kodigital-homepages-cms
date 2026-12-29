@@ -1,6 +1,7 @@
 // Same catalogue, adapter, panel model and drawer used by Check 7. No DOM or browser.
 import { describe, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { renderStudioInspector } from "../src/admin/leadgen/ui-section-studio";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { ROLES } from "../src/public/leadgen/look/roles";
 import { LOOK_SHAPE, validateLook } from "../src/public/leadgen/look/shape";
@@ -31,9 +32,12 @@ describe("piece 3",()=>{
       "desktop values for each width-sensitive control",base.length && !missing.length);
   });
   it("T425.1-8 S0:OLD-EDITOR-TABLET older Grid choices",()=>{
-    const studio=readFileSync(new URL("../src/admin/leadgen/ui-section-studio.ts",import.meta.url),"utf8");
-    const bad=studio.match(/\bkey\s*:\s*["']columnsTablet["']|Columns \(tablet\)/g);
-    demand("Open old Grid controls",bad,"no inert tablet selector",!bad);
+    const studio=renderStudioInspector(defaultFunnelDesign as never,null,true);
+    const bad=studio.match(/data-container-prop="columnsTablet"|Columns \(tablet\)/g);
+    const active=MAP_ROWS.some(row=>row.control==="part-grid/style/columns-on-tablets" &&
+      row.binding.path==="props.dyn.tablet_columns");
+    demand("Open old Grid controls",{bad,active},"only the working tablet control",!bad && active &&
+      ["columnsDesktop","columnsMobile"].every(key=>studio.includes('data-container-prop="'+key+'"')));
   });
   it("T425.1-9 P03:TR-137 percentage cap keys",()=>{
     for (const [role,key] of [["progress_row","size.max_width"],["answer_list","size.max_height"]] as const) {

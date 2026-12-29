@@ -68,7 +68,7 @@ for (const [index,width] of widths.entries()) describe("piece " + (index + 1), (
     const p = r.p;
     const labels = async (part:string) => {
       const out: string[] = [];
-      for (const key of ["message-look","corners"]) {
+      for (const key of [part===toast ? "style/look" : "message-look","corners"]) {
         const control = p.locator(`[data-insp-entry="part-${part}"] [data-insp-control$="/${key}"]`).first();
         if (!await control.count()) { out.push(""); continue; }
         await expose(p, control);
