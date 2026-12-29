@@ -128,7 +128,6 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
     async function ask() {
       try {
         const { returned, ...receipt } = await finalizeAway(quote, away, dyn?.quote?.flow?.test_all === true);
-        document.getElementById("lg-bank-wait")?.remove();
         const { offerId, planId, fallback } = returned;
         const sold = soldBy(engine, away.section, offerId);
         const saved = loadAttempt(quote);
@@ -145,7 +144,6 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
           paymentMethod: receipt.cardFunding ? "card" : "digital_wallet", ...(fallback && { useFallback: true, fallback }),
         } });
       } catch (error) {
-        document.getElementById("lg-bank-wait")?.remove();
         const code = error instanceof CheckoutError ? error.code : undefined;
         const refused = code === "BANK_DECLINED";
         if (!refused && code !== "FINALIZE_NOT_OWNER" && code !== "FINALIZE_GONE") return say("finalize_failed", ask);
@@ -334,7 +332,6 @@ runtime.register("l10", { boot(engine) {
       clearBankToken(quote, attemptId);
     });
   }
-  if (!away && byAddress) document.getElementById("lg-bank-wait")?.remove();
   if (returned) resume(returned);
   for (const { attempt, token } of confirmations) {
     if (attempt.attemptId === returned?.attempt.attemptId || attempt.attemptId === away?.attemptId) continue;

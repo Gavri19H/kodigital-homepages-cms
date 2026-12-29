@@ -247,7 +247,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   function readReceipt({ attempt, token }: Proof) {
     const receipt = bootReceipt;
     bootReceipt = undefined;
-    return receipt ?? services.finalizeReceipt(quote, attempt, token, authenticated, returned?.failed === false);
+    return receipt ?? services.finalizeReceipt(quote, attempt, token, authenticated);
   }
 
   async function bankRefused(): Promise<boolean> {
@@ -270,7 +270,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       catch (error) {
         if (!(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
         if (!delay && await bankRefused()) throw new CheckoutError("BANK_DECLINED", "");
-        if (returned?.failed === false || delay === 1500) throw error;
+        if (delay === 1500) throw error;
       }
     }
   }

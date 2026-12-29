@@ -267,22 +267,21 @@ export interface BankReturn {
   away?: { stands?: () => void };
 }
 export type StripeBankReturn = Omit<BankReturn, "bankSearch" | "away"> & { failed?: boolean; refusedSecret?: string };
-// A bank return can race activation and the finishing job. Allow 61.5 seconds between checks in total.
-const RETURN_PAUSES = [500, 1000, 2000, 4000, 6000, 8000, 10000, 10000, 10000, 10000];
-async function whileFinishing<T>(ask: () => Promise<T>, returning = false): Promise<T> {
-  for (const delay of returning ? RETURN_PAUSES : [500, 1000, 2000, 2000, 2000]) {
+/** The server or another tab is finishing this purchase: its receipt follows within seconds. At most six requests. */
+async function whileFinishing<T>(ask: () => Promise<T>): Promise<T> {
+  for (const delay of [500, 1000, 2000, 2000, 2000]) {
     try { return await ask(); }
     catch (error) {
-      if (!(error instanceof CheckoutError) || (error.code !== "PURCHASE_IN_PROGRESS" && !(returning && error.code === "FINALIZE_NOT_ACTIVE"))) throw error;
+      if (!(error instanceof CheckoutError) || error.code !== "PURCHASE_IN_PROGRESS") throw error;
       await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
   return ask();
 }
-export async function finalizeReceipt(quote: string, attempt: SavedAttempt, token: string | null, auth: boolean, returning = false): Promise<StripeReceipt> {
+export async function finalizeReceipt(quote: string, attempt: SavedAttempt, token: string | null, auth: boolean): Promise<StripeReceipt> {
   const receipt = await whileFinishing(() => postJson<StripeReceipt>("stripe/finalize", {
     quote_id: quote, attempt_id: attempt.attemptId, subscription_id: attempt.subscriptionId, finalize_token: token ?? undefined,
-  }, { auth }), returning);
+  }, { auth }));
   checkReceipt(receipt, attempt.subscriptionId);
   return receipt;
 }
@@ -297,23 +296,32 @@ export type AwayReceipt = StripeReceipt & {
 };
 const AWAY_LIMIT_MS = 10_000;
 export async function finalizeAway(quote: string, away: AwayReturn, testAll: boolean): Promise<AwayReceipt> {
-  const receipt = await whileFinishing(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), AWAY_LIMIT_MS);
-    return postJson<AwayReceipt>("stripe/finalize", {
-      quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
-    }, { signal: controller.signal }).finally(() => clearTimeout(timer));
-  }, true);
-  checkReceipt(receipt, receipt.transactionId);
-  // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
-  const test = receipt.returned.testToken;
-  browser[GLOBAL_TEST_TOKEN] = test;
-  try { // L12 reads the tab's mark again after a reload (l12/client/attribution.ts).
-    if (test) window.sessionStorage.setItem("lgd:test", test);
-    else window.sessionStorage.removeItem("lgd:test");
-  } catch { /* This page still knows it. */ }
-  Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": testAll || !!test });
-  return receipt;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AWAY_LIMIT_MS);
+  try {
+    // Activation can lag behind the bank's yes, as in the open checkout.
+    for (const delay of [500, 1500, 0]) {
+      try {
+        const receipt = await whileFinishing(() => postJson<AwayReceipt>("stripe/finalize", {
+          quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
+        }, { signal: controller.signal }));
+        checkReceipt(receipt, receipt.transactionId);
+        // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
+        const test = receipt.returned.testToken;
+        browser[GLOBAL_TEST_TOKEN] = test;
+        try { // L12 reads the tab's mark again after a reload (l12/client/attribution.ts).
+          if (test) window.sessionStorage.setItem("lgd:test", test);
+          else window.sessionStorage.removeItem("lgd:test");
+        } catch { /* This page still knows it. */ }
+        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": testAll || !!test });
+        return receipt;
+      } catch (error) {
+        if (!delay || !(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+    throw new Error();
+  } finally { clearTimeout(timer); }
 }
 /** The purchase is known in this browser, from this tab or another one (l9/client/guards.ts). */
 export const purchased = (): boolean => runtime.c?.("ruleValue", "dyn:l9:has_purchased") === "yes";

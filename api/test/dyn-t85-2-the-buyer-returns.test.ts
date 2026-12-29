@@ -15,8 +15,8 @@ let club: Club;
 afterEach(async () => { const last = club as Club | undefined; club = undefined!; await last?.close(); }, 30_000);
 afterAll(closeBrowser, 30_000);
 
-async function paid(width = 390) {
-  club = await openClub({ width });
+async function paid() {
+  club = await openClub();
   const buyer = await club.toBank();
   await club.quiet();
   return { address: club.decide(buyer.payment), async window(where: Where) { if (where === "the bank's tab") return buyer; return club.open(); } };
@@ -77,21 +77,6 @@ async function ends(returns: Return[], wrong: string[]) {
   await club.runTo(144, { each: 30, step: 61 });
   expect([...wrong, ...done(club)], told(club).join("\n")).toEqual([]);
 }
-
-describe.skipIf(!hasBrowser).each([390, 1280])("T85.2 private return at %i px", width => {
-  it.each([3, 20])("shows Processing from first paint, then END by itself after a %i s hold, one charge", async seconds => {
-    const sale = await paid(width), window = await sale.window("a private window");
-    const { hold, ended } = await heldBy("the job", sale.address);
-    const one = await back(window, sale.address, "a private window");
-    await wait(seconds * SECONDS);
-    const wrong = whileHeld(one);
-    const frames = seen(one).filter(frame => frame.text || frame.buttons.length);
-    if (frames[0]?.text !== "Processing") wrong.push(`first paint: "${frames[0]?.text}"`);
-    if (frames.some(frame => !frame.text.includes("Processing") || /\bEmail\b/i.test(frame.text))) wrong.push("left Processing during the hold");
-    hold.release(); await ended;
-    await ends([one], wrong);
-  }, 120_000);
-});
 
 describe.skipIf(!hasBrowser).each(["the job", "another returning browser"] as const)("T85.2 the buyer returns; the other side is %s", other => {
   it.each(WHERE)("row 1: the other side first, then the return in %s: it waits without Try again, then END", async where => {
