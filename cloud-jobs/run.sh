@@ -16,4 +16,4 @@ one(){ f=${1%%|*}; w=${1#*|}; [ "$w" = "$1" ] && w=; s=$(date +%s)
   n=$f-$(echo "$w" | cksum | cut -d' ' -f1); if [ -n "$w" ]; then set -- -t "$w"; else set --; fi
   npx vitest run test/$f.test.ts "$@" --reporter=verbose --maxWorkers=1 2>&1 </dev/null | sed 's/\x1b\[[0-9;]*m//g' > $J/$n.log
   { echo "${f#dyn-} $(grep -cE '^ +✓' $J/$n.log) ok $(grep -cE '^ +×' $J/$n.log) red $(( $(date +%s)-s ))s"; grep -A1 -E '^ +×' $J/$n.log | grep '→' | sed 's/^ *//' | cut -c1-70 | sort | uniq -c | head -2; [ -n "$(grep -E '^ +Tests ' $J/$n.log)" ] || grep -E 'Error|error' $J/$n.log | head -2 | cut -c1-120; } > $J/$n.sum; cat $J/$n.sum; }
-export -f one; export J; xargs -P ${P2:-3} -d '\n' -I{} bash -c 'one "$1"' _ {} < $J/todo.txt; echo "JOB $1 FINISHED"
+export -f one; export J; xargs -P 2 -d '\n' -I{} bash -c 'one "$1"' _ {} < $J/todo.txt; echo "JOB $1 FINISHED"

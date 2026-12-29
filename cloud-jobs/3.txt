@@ -1,8 +1,6 @@
-looks/s0/release-7
-dyn-t41-1-back-to-the-theme|1280
-dyn-look-b2-number-drawn|content-area
-dyn-t118-lake|section-layers
-dyn-r7-live-render|
-dyn-t325-3-words|1280px > 2b Colours
-dyn-t355-4-way-out|F1
-dyn-t127-3-progress|case 11
+looks/s0/diag-5
+dyn-t234-4-lost|390px T234 lost S6 lost, refused, then the Turn off gets 500|390px T234 lost S6 lost, refused, then the Turn off gets lost|390px T234 lost R1 the Turn off never arrives, then Deactivate again|390px T234 lost R1 the repeat of the stored Save is refused by the check, then Deactivate|390px T234 lost S3 lost, refused, Deactivate, then reload|390px T234 lost S3 lost, refused, Deactivate, then Back|1280px T234 lost S3 lost, refused, Deactivate, then reload|1280px T234 lost S3 lost, refused, Deactivate, then Back|1280px T234 lost S6 lost, refused, then the Turn off gets 500|1280px T234 lost S6 lost, refused, then the Turn off gets lost|1280px T234 lost R1 the Turn off never arrives, then Deactivate again|1280px T234 lost R1 the repeat of the stored Save is refused by the check, then Deactivate
+dyn-t355-3-wrong|390px T355-save-tpl-1 390: refused: its line, nothing lost, nothing stored; the next press stores all six|390px T355-save-tpl-3 390: another window saved in between: neither change is lost without a word|390px T355-save-tpl-2 390: only the answer of the second request lost: the next press sends nothing twice|390px T355-save-tpl-2 390: the answer lost and the reading after it fails too: line and dot stay, nothing is sent, the next press finishes|390px T355-save-tpl-3 390: the answer lost, then another window changes another setting: never overwritten without a word
+dyn-t133-3-refused|T133 refused 1280px T133 R1 1280 an upload that is refused says the CMS's own line, once, and stores nothing|T133 refused 1280px T133 pairs 2 1280 Settings: every answer that isn't good keeps the panel and what was typed, with the CMS's own line
+dyn-t355-1-6-phone-colour|390px T355\.1-6 390 a colour saved before keeps bytes and store through a Save of Footer; a new pick is drawn; the theme's leaves nothing|1280px T355\.1-6 1280 a colour saved before keeps bytes and store through a Save of Footer; a new pick is drawn; the theme's leaves nothing
+dyn-t255-2-close|390px T255\.1 V2 390 name and activity saved, the answer held, East tried, then Enter|390px T255\.1 V2b 390 West renamed first, a fresh board while the answer is held|1280px T255\.1 V2b 1280 West renamed first, a fresh board while the answer is held
