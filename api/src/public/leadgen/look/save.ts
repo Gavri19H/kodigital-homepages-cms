@@ -454,6 +454,9 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
   const typed = (row: MapRow) => (row.draws ?? row.look).some(key => touched({ role: row.role, key }));
   const sizeReplaced = (row: MapRow) => rows.some(other => sameSize(row, other) && typed(other)
     || sameSize(other, row) && (other === edited || typed(row)));
+  // A number for every screen replaces the whole older name, also where a value of the part's own lies over one of the name's.
+  const numbered = (row: MapRow) => scope === "part" && rows.some(other => sameSize(row, other)
+    && (other.draws ?? other.look).some(key => changed[other.role]?.[key] != null));
   for (const row of rows) {
     if (row.kind !== "look" && scope === "part" && row.draws && sizeReplaced(row)) {
       const path = row.binding.path;
@@ -475,7 +478,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     const others = alsoDraws(row, record).some(({ role, keys }) => keys.flatMap(coveredBy).some(key => touched({ role, key })));
     if (!oneWidth && !others && !destinations.some(touched)) continue;
     if (row !== edited && !row.look.some(key => reset(row.role, key)) && stays(row)) continue;
-    if (row !== edited && stillSupplies(row, rows, scope, records, changed, key => reset(row.role, key))) continue;
+    if (row !== edited && !numbered(row) && stillSupplies(row, rows, scope, records, changed, key => reset(row.role, key))) continue;
     let leaves: string[] | undefined;
     if (row.binding.fields && !isRowMembership(row.binding)) {
       const constant = fieldConstants(row, scope).some(touched);

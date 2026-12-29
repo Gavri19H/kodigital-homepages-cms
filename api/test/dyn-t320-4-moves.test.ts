@@ -1,6 +1,7 @@
 // T320 list 4 and 5, the save planner alone: what a typed size takes along, and what it leaves.
 import { expect, it } from "vitest";
 import { lookSaveRequests, PART_ENTRIES, planLookSave } from "../src/public/leadgen/look/save";
+import { partWithoutEchoes } from "../src/public/leadgen/look/write-through";
 import { rowsFor } from "../src/public/leadgen/look/map/index";
 
 const typeOf = (entry: string) => Object.entries(PART_ENTRIES).find(([, e]) => e === entry)![0];
@@ -36,13 +37,18 @@ for (const entry of ["part-choice", "part-picture-answers", "part-multi-select"]
   });
 }
 for (const entry of ["part-email", "part-free-text"]) it(`${entry}: an exact height takes only the name's own values`, () => {
-  // The least height an older name leaves drawn is stored as 0 when the name itself stays in the record.
-  const type = (input: object, size?: string) => { const { "size.min_height": least, ...rest } = save(entry, { look: { input }, ...(size && { design_overrides: { size: { height: size } } }) }, "input", { "size.height": "90px" }).look.input;
-    expect(least ?? 0).toBe(0); return rest; };
+  const type = (input: object, size?: string) => { const part = save(entry, { look: { input }, ...(size && { design_overrides: { size: { height: size } } }) }, "input", { "size.height": "90px" });
+    expect(part.design_overrides?.size?.height).toBeUndefined(); return part.look.input; };
   const named = { "size.min_height": 60, "box.pad.top": 19, "box.pad.bottom": 19 };
   expect(type({ "box.pad.top": 7 }, "small")).toEqual({ "size.height": "90px", "box.pad.top": 7 });
   expect(type({ "box.pad.top": 7, "box.pad.bottom": 7, "box.pad.left": 9 }, "small")).toEqual({ "size.height": "90px", "box.pad.top": 7, "box.pad.bottom": 7, "box.pad.left": 9 });
   expect(type({ "box.pad.top": 11, "box.pad.bottom": 7 }, "small")).toEqual({ "size.height": "90px", "box.pad.bottom": 7 });
   expect(type(named)).toEqual({ "size.height": "90px" });
   expect(type(named, "small")).toEqual({ "size.height": "90px" });
+});
+it("a save of the page does not put an older name back beside a new exact height", () => {
+  const look = { input: { "box.pad.top": 7, "box.pad.bottom": 7 } }, was = { type: typeOf("part-email"), question_id: "q1", props: {}, design_overrides: { size: { height: "large" } }, look };
+  const after = (input: object) => (partWithoutEchoes({ components: [was] }, { components: [{ ...was, design_overrides: { size: {} }, look: { input }, unmatched_presets: ["part-email/style/box-height"] }] }) as any).components[0].design_overrides?.size?.height;
+  expect(after({ ...look.input, "size.height": "90px" })).toBeUndefined();
+  expect(after({ ...look.input, "box.pad.left": 9 })).toBe("large");
 });
