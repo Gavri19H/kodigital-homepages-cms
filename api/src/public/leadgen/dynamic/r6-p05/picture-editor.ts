@@ -153,23 +153,25 @@ export const pictureWidget: InspectorWidgetDef = {
   function mountSource(slot, ctx) {
     var source, edited = false, followed = false;
     var kinds = { 'Picture': 'picture', 'Site logo': 'picture', 'Video': 'video', 'Moving picture': 'moving' };
-    var options = ['Picture', 'Site logo', 'Video', 'Moving picture'];
+    var art = { 'Success tick': 'success_tick', 'Gift cards': 'gift_cards', 'Reward steps': 'reward_steps' };
+    var options = Object.keys(kinds).concat(Object.keys(art));
     var paint = photoChoices(slot, options, function (value) {
       source = value; edited = true;
-      followed = followShow(slot, kinds[value]);
+      followed = followShow(slot, kinds[value] || 'picture');
       photoEditor.onInput(ctx.controlId);
     });
     slot.readPhoto = function (rec) {
       var media = readPath(rec, mediaPath) || {}; edited = false; followed = false;
       source = readPath(rec, 'props.source') === 'auto_logo' ? 'Site logo' : media.kind === 'video' ? 'Video' : media.kind === 'moving' ? 'Moving picture' : 'Picture';
+      source = Object.keys(art).find(function (label) { return art[label] === readPath(rec, 'props.source'); }) || source;
       paint(source);
       hideMediaKinds(slot);
     };
     slot.savePhoto = function (scratch) {
       if (!edited) return;
       var old = readPath(scratch, mediaPath), props = scratch.props || {};
-      if (source === 'Site logo') { writePath(scratch, 'props.source', 'auto_logo'); writePath(scratch, mediaPath, undefined); return; }
-      if (props.source === 'auto_logo') writePath(scratch, 'props.source', 'media');
+      if (source === 'Site logo' || art[source]) { writePath(scratch, 'props.source', art[source] || 'auto_logo'); writePath(scratch, mediaPath, undefined); return; }
+      if (props.source && props.source !== 'media') writePath(scratch, 'props.source', 'media');
       // The media widget (now on the same kind) writes props.dyn.media with its own Video file and loop.
       if (followed) return;
       if (source === 'Picture') { writePath(scratch, mediaPath, undefined); return; }

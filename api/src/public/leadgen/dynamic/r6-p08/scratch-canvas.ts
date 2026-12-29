@@ -1,3 +1,4 @@
+import { ticket } from "../l3/ticket";
 import { L3_CONTAINER_TYPES } from "../l3/options";
 
 // The editable canvas and the Preview tab render script-free frames. Use the part ids
@@ -133,6 +134,22 @@ export const scratchCanvasScript = `
       image.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
       cover.appendChild(image);
     }
+    if (scratch.cover_pattern === 'ticket') {
+      var canvas = doc.createElement('canvas');
+      canvas.setAttribute('data-lg-scratch-cover', '');
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+      cover.style.background = 'none';
+      cover.appendChild(canvas);
+      var paintTicket = function () {
+        var width = canvas.width = host.clientWidth, height = canvas.height = host.clientHeight;
+        var pen = canvas.getContext('2d');
+        pen.fillStyle = /^own_[a-f0-9]{6}$/i.test(role) ? '#' + role.slice(4) : role.charAt(0) === '#' ? role : computed.getPropertyValue('--lg-dyn-role-' + role).trim() || computed.getPropertyValue('--lg-brand').trim();
+        pen.fillRect(0, 0, width, height);
+        if (src && image.naturalWidth) pen.drawImage(image, 0, 0, width, height);
+        (${ticket.toString()})(pen, width, height);
+      };
+      if (src) { image.hidden = true; image.onload = paintTicket; }
+    }
     if (scratch.text) {
       var text = doc.createElement('span');
       text.style.position = 'relative'; text.textContent = scratch.text; cover.appendChild(text);
@@ -167,6 +184,10 @@ export const scratchCanvasScript = `
       }
     });
     host.appendChild(cover);
+    if (canvas) {
+      paintTicket();
+      if (text) text.style.transform = 'translateY(-' + host.clientHeight / 8 + 'px)';
+    }
     drawnCovers.set(host, { key: key, cover: cover, position: position });
   }
 

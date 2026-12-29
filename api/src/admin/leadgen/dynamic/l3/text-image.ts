@@ -187,7 +187,11 @@ const mediaScript = (v2: boolean) => `
         if (radio.checked) { kind = radio.value; }
       }
       root.querySelector('[data-video-settings]').hidden = kind !== 'video' || !!root.mediaRows;
-      if (root.mediaRows) {
+      if (root.mediaRows) {${v2 ? `
+        if (kind === 'video' && !root.hidden) {
+          var fold = root.mediaRows.file.closest('details');
+          if (fold) fold.open = true;
+        }` : ""}
         root.mediaRows.file.hidden = root.mediaRows.loop.hidden = root.hidden || kind !== 'video';
       }
       return kind;

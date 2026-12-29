@@ -33,7 +33,7 @@
  * output, asserted below), pinned esbuild (0.28.1 devDependency) — the same
  * sources always produce byte-identical output, so the verify diff is exact.
  */
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -159,8 +159,11 @@ async function buildDynamicAsset(name: string, entry: string): Promise<DynamicAs
   });
   const [output] = result.outputFiles;
   if (!output) throw new Error(`esbuild produced no output for ${entry}`);
-  const js = output.text;
-  const bytes = output.contents.byteLength;
+  // A second pass can fold expressions exposed by bundling. Keep the same browser target.
+  const js = name === "engine"
+    ? (await transform(output.text, { target: "es2019", minify: true, charset: "ascii", legalComments: "none" })).code
+    : output.text;
+  const bytes = Buffer.byteLength(js);
   if (bytes !== js.length) throw new Error(`${entry} produced non-ASCII JavaScript`);
   const hash = createHash("sha256").update(js).digest("hex").slice(0, 8);
   return { file: `${name}.${hash}.js`, js, bytes };

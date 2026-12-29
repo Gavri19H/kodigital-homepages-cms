@@ -1220,10 +1220,11 @@ function tplBoxCard(c: { key: string; letter: string; label: string }): string {
 
 // The same eleven as one list, a small picture before each name (funnel editor).
 const TPLBOX_ICONS: Readonly<Record<string, string>> = {
-  background: "▨", logo: "◈", cta: "☏", disclosure: "§", free_text: "¶", brand_logos: "⧉", images: "▣", back: "‹", progress: "▭", footer: "▂", redirect: "↗",
+  background: "▨", logo: "◈", cta: "☏", disclosure: "§", free_text: "¶", brand_logos: "⧉", images: "▣", back: "‹", progress: "▭", footer: "▂", redirect: "↗", help: "?",
 };
+const BUILDER_CARDS = [...TPLBOX_CARDS, { key: "help", label: "Help" }];
 function renderBuilderElements(): string {
-  return `<div class="lg-tplbox-grid" id="lg-tplbox-grid" role="group" aria-label="Page elements">${TPLBOX_CARDS.map(c => `<button type="button" class="lg-tplbox-card${c.key === "progress" ? " selected" : ""}" data-tplbox-pick="${c.key}"><span class="lg-tpl-icon" aria-hidden="true">${TPLBOX_ICONS[c.key]}</span><span>${escapeHtml(c.label)}</span></button>`).join("")}</div>`;
+  return `<div class="lg-tplbox-grid" id="lg-tplbox-grid" role="group" aria-label="Page elements">${BUILDER_CARDS.map(c => `<button type="button" class="lg-tplbox-card${c.key === "progress" ? " selected" : ""}" data-tplbox-pick="${c.key}"><span class="lg-tpl-icon" aria-hidden="true">${TPLBOX_ICONS[c.key]}</span><span>${escapeHtml(c.label)}</span></button>`).join("")}</div>`;
 }
 
 function renderElementsList(): string {
@@ -1252,7 +1253,7 @@ function renderElementsList(): string {
 
 function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[], styles: readonly DynFrameProgressStyle[], builder: boolean): string {
   if (builder) {
-    return builderElementPanels(TPLBOX_ICONS, Object.fromEntries(TPLBOX_CARDS.map(card => [card.key, card.label])),
+    return builderElementPanels(TPLBOX_ICONS, Object.fromEntries(BUILDER_CARDS.map(card => [card.key, card.label])),
       conditionRow(ctaConditionFieldOptions(answerFields, "__state"), ctaConditionOpOptions("eq")),
       `<div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress"><h3>I &middot; Progress</h3><div data-progress-place></div></div>`);
   }

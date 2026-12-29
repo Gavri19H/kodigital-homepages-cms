@@ -1,3 +1,4 @@
+import { ticket } from "../ticket";
 import { ownColourHex, ownColourInk } from "../../../designs/colour";
 import { isDarkPage } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
@@ -7,7 +8,7 @@ import { ACTION_APPLY_PRICE_LIST, ACTION_OPEN_POPUP, EVENT_VISUAL_FINISHED } fro
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // Same shape as ScratchOptions in ../options.ts (kept local: browser code only).
 type ScratchOptions = {
-  cover: string; cover_pattern?: "stripes" | "plain" | "sparkles";
+  cover: string; cover_pattern?: "stripes" | "plain" | "sparkles" | "ticket";
   text?: string; popup?: string; hint?: true; confetti?: true;
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
   on_reveal?: RevealAction[];
@@ -233,6 +234,7 @@ function paint(card: Card): void {
     const shade = `color-mix(in srgb, ${coverColour} 68%, ${ink})`;
     paintPattern(ctx, options.cover_pattern, shade, width, height);
   }
+  if (options.cover_pattern === "ticket") ticket(ctx, width, height);
   if (options.text) {
     const style = getComputedStyle(host);
     const size = Math.round((parseFloat(style.fontSize) || 16) * 1.25);
@@ -241,7 +243,7 @@ function paint(card: Card): void {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const rows = lines(ctx, options.text, width * 0.8);
-    rows.forEach((row, i) => ctx.fillText(row, width / 2, height / 2 + (i - (rows.length - 1) / 2) * size * 1.25));
+    rows.forEach((row, i) => ctx.fillText(row, width / 2, height * (options.cover_pattern === "ticket" ? .375 : .5) + (i - (rows.length - 1) / 2) * size * 1.25));
   }
 }
 
@@ -390,6 +392,12 @@ function open(card: Card): void {
   else reveal(card);
 }
 
+function onCover(card: Card, event: MouseEvent) {
+  if (card.options.cover_pattern !== "ticket") return true;
+  const box = card.canvas.getBoundingClientRect();
+  return ticket(context(card)!, box.width, box.height, event.clientX - box.left, event.clientY - box.top);
+}
+
 function point(card: Card, event: PointerEvent): void {
   const box = card.canvas.getBoundingClientRect();
   scratch(card, event.clientX - box.left, event.clientY - box.top);
@@ -448,9 +456,10 @@ export const scratchHooks: Partial<LgDynHooks> = {
     canvas.tabIndex = 0;
     canvas.style.cssText = "position:absolute;inset:0;z-index:2;width:100%;height:100%;touch-action:"
       + (tap ? "manipulation" : "none") + ";cursor:pointer;border-radius:inherit";
-    if (tap) canvas.addEventListener("click", () => open(card));
+    if (tap) canvas.addEventListener("click", e => { if (!e.detail || onCover(card, e)) open(card); });
     let active = false;
     if (!tap) canvas.addEventListener("pointerdown", event => {
+      if (!onCover(card, event)) return;
       active = true;
       card.last = undefined;
       dropHint(card);
@@ -458,7 +467,8 @@ export const scratchHooks: Partial<LgDynHooks> = {
       point(card, event);
     });
     if (!tap) canvas.addEventListener("pointermove", event => {
-      if (active) point(card, event);
+      if (active && onCover(card, event)) point(card, event);
+      else card.last = undefined;
     });
     if (!tap) for (const type of ["pointerup", "pointercancel"]) {
       canvas.addEventListener(type, () => {

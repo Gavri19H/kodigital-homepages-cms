@@ -564,7 +564,7 @@ const TEXT_BLOCK_ROLE_SET: ReadonlySet<string> = new Set(LEADGEN_TEXT_BLOCK_ROLE
 // §5.3 — the ImageBlock `source` enum (ImageBlock only): "media" is an
 // explicitly-authored image (a logoMediaId prop, the HeaderBar/LogoStrip
 // convention); "auto_logo" is the §5.3 "Auto-fill: site logo" toggle target.
-export const LEADGEN_IMAGE_BLOCK_SOURCES = ["media", "auto_logo"] as const;
+export const LEADGEN_IMAGE_BLOCK_SOURCES = ["media", "auto_logo", "success_tick", "gift_cards", "reward_steps"] as const;
 export type LeadgenImageBlockSource = (typeof LEADGEN_IMAGE_BLOCK_SOURCES)[number];
 const IMAGE_BLOCK_SOURCE_SET: ReadonlySet<string> = new Set(LEADGEN_IMAGE_BLOCK_SOURCES);
 
@@ -1556,6 +1556,7 @@ function sliderTypeLabel(key: string): string {
 const OPERATOR_IMAGE_BLOCK_SOURCE_LABELS: Readonly<Record<string, string>> = {
   media: "Image from library",
   auto_logo: "Site logo",
+  success_tick: "Success tick", gift_cards: "Gift cards", reward_steps: "Reward steps",
 };
 
 function imageBlockSourceLabel(key: string): string {

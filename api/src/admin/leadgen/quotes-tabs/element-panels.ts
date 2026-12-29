@@ -254,7 +254,8 @@ export const elementHead = (icon: string, name: string): string => `<h3><span cl
 /** `icons` and `names` by element, `progress` as its own file draws it. */
 export function builderElementPanels(icons: Words, names: Words, conditionRow: string, progress: string): string {
   const drawn: Record<string, string> = { background: background(), logo: logo(), cta: buttons(conditionRow), disclosure: disclosure(), free_text: freeText(),
-    brand_logos: brandLogos(), images: images(), back: back(), footer: footer(), redirect: redirect() };
+    brand_logos: brandLogos(), images: images(), back: back(), footer: footer(), redirect: redirect(),
+    help: under("Show Help", key("help.enabled"), input("Help link", key("help.url"), 'type="url" placeholder="https://"')) };
   return `<div class="lg-tplbox-editor" id="lg-tplbox-editor">${Object.keys(names).map(name => name === "progress"
     ? progress.replace(/<h3>[^<]*<\/h3>/, elementHead(icons[name]!, names[name]!))
     : `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="${name}">${elementHead(icons[name]!, names[name]!)}${drawn[name]}</div>`).join("")}</div>`;

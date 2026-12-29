@@ -25,6 +25,8 @@ type Range = readonly [number, number];
 /** v2: "space_step" / "radius_step" = a step name of the theme's spacing / corner scale (drawn by lookCss only). */
 export type LookSpec = "colour" | "font" | "bool" | "curve" | "space_step" | "radius_step" | {
   enum?: readonly string[];
+  maxChars?: number;
+  only_role?: string;
   /** One more value beside `enum`, never offered or named: this level draws its own numbers, not a step. */
   mark?: string;
   px?: Range;
@@ -251,6 +253,7 @@ export function lookValidator(shape: LookShape): {
       if (spec === "radius_step") return typeof v === "string" && RADIUS_STEPS.includes(v);
       return false;
     }
+    if (spec.maxChars) return typeof v === "string" && !!v.trim() && [...v].length <= spec.maxChars;
     if (spec.enum) return typeof v === "string" && (spec.enum.includes(v) || v === spec.mark);
     const ranged = (range: Range, unit: string, whole: boolean) => {
       const n = numberIn(v, stored, unit);
@@ -289,6 +292,7 @@ export function lookValidator(shape: LookShape): {
       return inOneOf || spec.enum.length <= 2 ? names : `one of ${names}`;
     }
     if (spec.px) return `a ${spec.step === undefined ? "whole " : ""}number${stored ? " of pixels" : ""} from ${spec.px[0]} to ${spec.px[1]}${steps}${stored ? ' ending in "px"' : ""}`;
+    if (spec.maxChars) return `up to ${spec.maxChars} characters`;
     if (spec.int) return `a whole number from ${spec.int[0]} to ${spec.int[1]}${steps}`;
     if (spec.num) {
       const unit = stored ? ` ending in "${spec.unit ?? ""}"` : spec.unit === "px" ? " (in pixels)" : "";
@@ -409,6 +413,7 @@ export function lookValidator(shape: LookShape): {
 /** The rule of `spec` on `role`: null when it is not offered there (`not_on`; v2 `enum_per_role` without the role). */
 export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {
   if (typeof spec !== "object") return spec;
+  if (spec.only_role && spec.only_role !== role) return null;
   if (spec.not_on?.includes(role)) return null;
   if (spec.enum_per_role === undefined) return spec;
   const values = Object.hasOwn(spec.enum_per_role, role) ? spec.enum_per_role[role] : undefined;

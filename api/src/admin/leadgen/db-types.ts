@@ -850,7 +850,9 @@ export interface LeadgenAuctionRow {
   created_by: string | null;
   created_at: number;
   updated_at: number;
+  // Unused legacy field from 0084. Winner selection uses winner_logic.
   dyn_winner_logic?: string | null;
+  // Active dynamic card settings. Preserve other keys when updating cards.
   dyn_settings_json?: string | null;
 }
 
