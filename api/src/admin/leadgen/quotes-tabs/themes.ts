@@ -1655,6 +1655,14 @@ ${v2 ? `      // At most twelve words: as many names as fit, short ones first; a
   var applyTimer = null;
   var pendingEdits = {};
 ${v2 ? `  var editNo = 0, lastEdit = {}; // which edit of a setting is its latest
+  themeSaves.takePending = function (target) {
+    if (pendingFunnel === target && applyTimer) {
+      window.clearTimeout(applyTimer);
+      applyTimer = null;
+      pendingEdits = {};
+      pendingFunnel = '';
+    }
+  };
   themeSaves.drop = function () {
     if (applyTimer) { window.clearTimeout(applyTimer); applyTimer = null; }
     pendingEdits = {};
@@ -1843,6 +1851,10 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
         queueThemeEdit(key, n);
         return;
       }
+      ${v2 ? `if (el.hasAttribute('data-theme-step')) {
+        if (el.value === 'exact') return;
+        queueThemeEdit(key + '_px', null);
+      }` : ""}
       ${v2 ? "queueThemeEdit(key, el.value === '' ? null : el.value);" : "if (el.value !== '') { queueThemeEdit(key, el.value); }"}
     });
   }
@@ -2055,6 +2067,12 @@ function renderThemeSettings(isControl: boolean): string {
     const { min, max } = THEME_PX_RANGES[rangeKey];
     return `<label class="lg-set lg-set-px"><span class="form-label">${escapeHtml(label)}</span><input class="form-input" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" placeholder="Base" data-theme-key="${escapeHtml(key)}" aria-label="${escapeHtml(label)} in pixels" /></label>`;
   };
+  const stepped = (label: string, key: string, options: string, range: ThemePxKey): string => {
+    const { min, max } = THEME_PX_RANGES[range];
+    return `<div class="lg-set"><label class="form-label" for="step-${key}">${label}</label><div>
+      <select class="form-select" id="step-${key}" data-theme-key="${key}" data-theme-step><option value="">Inherit from base</option>${options}<option value="exact">Exact…</option></select>
+      <input hidden class="form-input" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" data-theme-key="${key}_px" aria-label="${label} in pixels" /></div></div>`;
+  };
   const role = (label: string, key: string): string =>
     `<div class="lg-set"><span class="form-label">${escapeHtml(label)}</span>${renderRoleStrip(key)}</div>`;
   const colour = (r: (typeof ROLE_META)[number]): string => `<div class="lg-set" data-theme-role="${escapeHtml(r.role)}">
@@ -2078,6 +2096,7 @@ function renderThemeSettings(isControl: boolean): string {
   </div>
   ${renderOverrideSwitch("theme", isControl)
     .replace(" Same as funnel (default)", "Same as funnel").replace(" Override for this variant", "Override")}
+  <p class="form-help" data-version-colours hidden>Only colours change here.</p>
   <div id="lg-theme-palette">${common.map(colour).join("")}</div>
   ${list("Display font", "typography.display", themeFontOptions())}
   ${list("Body font", "typography.body", themeFontOptions())}
@@ -2090,20 +2109,20 @@ function renderThemeSettings(isControl: boolean): string {
     + list("Corners", "scales.radius", enumOptions(THEME_RADIUS_SCALES, { sharp: "Sharp", soft: "Soft", round: "Round" }))
     + list("Shadows", "scales.shadow", enumOptions(THEME_SHADOW_SCALES, { none: "None", low: "Low", mid: "Mid", high: "High" })))}
   ${fold("Buttons", role("Button background", "theme:button_defaults.background_role") + role("Text colour", "theme:button_defaults.text_role")
-    + list("Button corners", "button_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
-    + list("Button height", "button_defaults.min_height", enumOptions(THEME_BUTTON_MIN_HEIGHTS, BUTTON_HEIGHT_LABELS))
+    + stepped("Button corners", "button_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS), "radius_px")
+    + stepped("Button height", "button_defaults.min_height", enumOptions(THEME_BUTTON_MIN_HEIGHTS, BUTTON_HEIGHT_LABELS), "min_height_px")
     + list("Button casing", "button_defaults.casing", enumOptions(["none", "upper"], { none: "As written", upper: "UPPERCASE" }))
-    + pixels + size("Height", "button_defaults.min_height_px", "min_height_px") + size("Padding", "button_defaults.padding_px", "padding_px")
+    + pixels + size("Padding", "button_defaults.padding_px", "padding_px")
     + size("Space between", "button_defaults.gap_px", "gap_px") + size("Border thickness", "button_defaults.border_width_px", "border_width_px")
-    + size("Corner radius", "button_defaults.radius_px", "radius_px"))}
+   )}
   ${fold("Fields", list("Field height", "field_defaults.min_height", enumOptions(THEME_FIELD_MIN_HEIGHTS, FIELD_HEIGHT_LABELS)))}
   ${fold("Button style", list("Answer layout", "button_defaults.layout", enumOptions(THEME_BUTTON_LAYOUTS, { grid: "Grid (default)", list: "Single-column list", card: "Full-width cards" }))
     + list("Selected style", "button_defaults.selected", enumOptions(THEME_BUTTON_SELECTED_STYLES, { wash: "Soft wash (default)", mark: "Bigger + check badge" })))}
   ${fold("Cards", role("Card background", "theme:card_defaults.background_role") + role("Card border", "theme:card_defaults.border_role")
-    + list("Card corners", "card_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
+    + stepped("Card corners", "card_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS), "radius_px")
     + list("Card shadow", "card_defaults.shadow", enumOptions(THEME_SHADOW_STEPS, THEME_SHADOW_STEP_LABELS))
     + pixels + size("Padding", "card_defaults.padding_px", "padding_px") + size("Margin", "card_defaults.margin_px", "margin_px")
-    + size("Border thickness", "card_defaults.border_width_px", "border_width_px") + size("Corner radius", "card_defaults.radius_px", "radius_px"))}
+    + size("Border thickness", "card_defaults.border_width_px", "border_width_px"))}
   ${fold("Theme presets", `<label class="lg-set"><span class="form-label">Preset</span><select class="form-select" id="lg-theme-preset-select"><option value="" data-lg-preset-ssr="1">Loading presets&#8230;</option></select></label>
     <p class="form-help" id="lg-theme-preset-help"></p>
     <div class="lg-acts"><button type="button" class="btn" id="lg-theme-preset-apply" disabled>Apply</button><button type="button" class="btn" id="lg-theme-ab-this" disabled>Test</button><button type="button" class="btn" id="lg-theme-save-new">Save as new</button></div>

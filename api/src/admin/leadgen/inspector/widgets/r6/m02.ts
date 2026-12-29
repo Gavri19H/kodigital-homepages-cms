@@ -218,12 +218,15 @@ registerInspectorWidget({
     }
     var kind = view.name.toLowerCase();
     var entry = view.entry;
+    var local = entry === 'part-foldout' || entry === 'part-story' ? 'Letter case' :
+      entry === 'part-scratch' || entry === 'part-group' ? 'Height' : '';
+    var stays = local ? local + ' stays on this part.' : '';
     function update(saved) {
       target.looks = saved.looks;
       target.own = saved.own;
       target.revision = saved.revision;
       target.pending = null;
-      m02Show(slot, 'Saved for the whole funnel: ' + target.name + '.');
+      m02Show(slot, stays ? 'Saved. ' + stays : 'Saved for the whole funnel: ' + target.name + '.');
     }
     function check() {
       return m02Request(target.query).then(function (saved) {
@@ -237,7 +240,7 @@ registerInspectorWidget({
       }, function () { throw 0; }); // A failed read says nothing about the preceding PUT.
     }
     window.__studio.messages.confirmStep({ title: 'Use this look for every ' + kind + ' in ' + target.name + '?',
-      body: 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
+      body: stays || 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
       if (!yes || target !== m02Target(view) || target.saving) return;
       target.saving = true;
       m02Note(view, 'Saving…');

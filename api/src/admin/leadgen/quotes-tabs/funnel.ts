@@ -2120,7 +2120,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
   var saveBtn = byId('lg-variant-save');
   if (saveBtn) {
     saveBtn.addEventListener('click', function () {
-      hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
+      ${inspectorHost ? "if (saveRunning) return;" : ""}hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
@@ -2128,6 +2128,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
       allStored = false; saveRunning = true; sentFrame = {}; sentTheme = {}; pressedTheme = dirtyTheme(); hostLineGone();
+      if (themeSaves.takePending && Object.keys(pressedTheme).length) themeSaves.takePending(saveTargetFunnelPublicId());
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
       pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
       sentVariant = deepClone(collectPayload());
@@ -3068,7 +3069,29 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
     if (String(v).charAt(0) === '#') { return String(v); }
     return tok[v] || tok[role] || '';
   }`}
-  function paintSwatches() {
+  ${inspectorHost ? `function themeControlValue(theme, el) {
+    var key = el.getAttribute('data-theme-key'), current = getPath(theme, key);
+    if (el.hasAttribute('data-theme-step')) {
+      var exact = getPath(theme, key + '_px') != null;
+      el.nextElementSibling.hidden = !exact;
+      if (exact) return 'exact';
+      if (key === 'button_defaults.min_height' && current == null) return getPath(theme, 'controls.button_size');
+    }
+    return current;
+  }
+  function syncThemeScope() {
+    var on = themeOverrideActive();
+    var hint = root.querySelector('[data-version-colours]');
+    if (hint) hint.hidden = !on;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-theme-key], [data-role-pick-for^="theme:"]'), function (field) {
+      var row = field.closest('.lg-set');
+      if (!row) return;
+      row.style.opacity = on ? '0.55' : '';
+      Array.prototype.forEach.call(row.querySelectorAll('input,select,button'), function (item) { item.disabled = on; });
+      row.inert = on;
+    });
+  }
+  ` : ""}function paintSwatches() {
     var shown = shownTheme();
     var swatches = root.querySelectorAll('.lg-role-swatch');
     var i;
@@ -3093,6 +3116,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
           shownOverridePalette()[role] !== undefined;
         clearChildren(src);
         ${inspectorHost ? `var entry = paletteEntry(role, shown);
+        if (shownOverridePalette()[role] !== undefined) src.appendChild(document.createTextNode('Own '));
         src.appendChild(document.createTextNode(!owned || !entry ? 'Base design' : String(entry).charAt(0) === '#' ? entry : 'follows ' + (ROLE_LABELS[entry] || entry)));
         var reset = themeSw[i].querySelector('[data-role-reset]');
         if (reset) { reset.disabled = resetIsOff(role); }`
@@ -3130,7 +3154,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
     }
   }
   function writeThemeValue(path, value) {
-    if (value === null || value === '') {
+    ${inspectorHost ? "if (themeOverrideActive()) return;" : ""}if (value === null || value === '') {
       // delete the key — absent inherits from the base design (09 §9.2)
       clearPath(workingTheme, path);
     } else {
@@ -3220,7 +3244,15 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
     if (!el || !el.getAttribute) { return; }
     var key = el.getAttribute('data-theme-key');
     if (key === null) { return; }
-    writeThemeValue(key, el.value === '' ? null : ${inspectorHost ? "el.type === 'number' ? Number(el.value) : " : ""}el.value);
+    ${inspectorHost ? `if (themeOverrideActive()) return;
+    if (el.hasAttribute('data-theme-step')) {
+      var pixels = el.nextElementSibling;
+      pixels.hidden = el.value !== 'exact';
+      if (!pixels.hidden) return;
+      pixels.value = '';
+      writeThemeValue(key + '_px', null);
+    }
+    ` : ""}writeThemeValue(key, el.value === '' ? null : ${inspectorHost ? "el.type === 'number' ? Number(el.value) : " : ""}el.value);
   });
   // The 09 §9.3 Advanced custom-color path — the ONLY hex entry point. The
   // harmony DERIVED steps below route through this same function (populated
@@ -3428,9 +3460,9 @@ ${inspectorHost ? "    panelLists = {};\n" : ""}    // The rail's theme controls
     // "Inherit from base design" — MEASURED on 2026-08-03 against P8-Charlie,
     // whose stored theme_json carries typography.display_size = "xl".
     var themeShown = shownTheme();
-    var themeControls = root.querySelectorAll('[data-theme-key]');
+    ${inspectorHost ? "syncOverrideSwitches(); syncThemeScope();" : ""}var themeControls = root.querySelectorAll('[data-theme-key]');
     for (i = 0; i < themeControls.length; i++) {
-      var tval = getPath(themeShown, themeControls[i].getAttribute('data-theme-key'));
+      var tval = ${inspectorHost ? "themeControlValue(themeShown, themeControls[i])" : "getPath(themeShown, themeControls[i].getAttribute('data-theme-key'))"};
       themeControls[i].value = tval === null || tval === undefined ? '' : String(tval);
     }
     syncAllMediaFields();
@@ -3547,7 +3579,7 @@ ${inspectorHost ? `  // Every answer to a stored theme says what the funnel hold
     });
     held = shownTheme();
     Array.prototype.forEach.call(root.querySelectorAll('[data-theme-key]'), function (el) {
-      var value = getPath(held, el.getAttribute('data-theme-key'));
+      var value = themeControlValue(held, el);
       if (el !== document.activeElement || el.type !== 'number') { el.value = value === null || value === undefined ? '' : String(value); }
     });
     paintSwatches();
@@ -5096,7 +5128,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         // — the owner's R6-1 sentence verbatim, one path over, and destructive
         // (it REPLACES the whole theme_json of a funnel nobody is looking at).
         // Both legs now resolve the same target the rest of the chain does.
-        var useOverride = themeOverrideActive();
+        var useOverride = themeOverrideActive()${inspectorHost ? " || (!isControl && editorArmOwnsTarget() && !!storedOverrides.theme_id)" : ""};
         var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
           ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId${inspectorHost ? ", storedOverrides.theme_id || '')" : `).then(function (save) {

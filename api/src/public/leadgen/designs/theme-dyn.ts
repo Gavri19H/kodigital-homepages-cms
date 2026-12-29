@@ -139,7 +139,7 @@ function cssVarBlock(names: readonly string[], values: Record<string, string>, p
   const declarations: string[] = [];
   for (const name of names) {
     const value = values[name]!;
-    if (/[;{}<\r\n\f\u2028\u2029]/.test(value)) {
+    if (value.includes("/*") || /[;{}<\r\n\f\u2028\u2029]/.test(value)) {
       if (!warnedInvalidCssValue) {
         warnedInvalidCssValue = true;
         console.warn("Dropped an invalid dynamic theme CSS value for", prefix + name);
@@ -361,7 +361,7 @@ export function dynThemeCss(
   }
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, styles)) ?? "").join("");
-  return declarations + rules + dynRoleVarsCss(roles) + inkBlock +
+  return declarations + (rules.includes("/*") ? "" : rules) + dynRoleVarsCss(roles) + inkBlock +
     partShapeCss(vars, styles) + pageLinkCss(styles);
 }
 

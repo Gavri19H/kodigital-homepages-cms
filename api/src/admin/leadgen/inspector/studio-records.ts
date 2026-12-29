@@ -851,6 +851,17 @@ export function studioRecordsScript(): string {
               if (tries < 5) return checkedTheme(tries + 1);
               throw new Error(changedElsewhere);
             });
+            // Inline dyn groups are replaced whole. Compare the entire group before taking a fresh ETag.
+            if (owner === 'theme' && !themeId(body.theme)) {
+              var original = JSON.parse(snapshot), fresh = def.read(body);
+              var conflicts = Object.keys(Object.assign({}, original.dyn, next.dyn)).filter(function (key) {
+                var group = ['dyn', key];
+                var was = JSON.stringify(pathValue(original, group)), now = JSON.stringify(pathValue(fresh, group));
+                var wanted = JSON.stringify(pathValue(next, group));
+                return wanted !== was && now !== was && now !== wanted;
+              }).map(function (key) { return 'dyn.' + key; });
+              if (conflicts.length) { showStored(fresh, conflicts); throw new Error(changedElsewhere); }
+            }
             // The version guards the moment between this check and the save.
             etag = reply.etag;
             return send(quoteEditor || owner === 'funnel-theme' ? body : undefined);
@@ -1620,7 +1631,8 @@ export function studioRecordsScript(): string {
     function putDefaults(record, look, values) {
       var paths = [];
       look.targets.forEach(function (target) {
-        if (copyPath(record, values, target.path.split('.'), 0)) paths.push(target.path);
+        var keys = target.path.split('.');
+        if (pathValue(values, keys) !== undefined && copyPath(record, values, keys, 0)) paths.push(target.path);
       });
       // An exact corner size wins over the named one, so the card would keep its old corners.
       if (own(values.card_defaults, 'radius') && values.card_defaults.radius !== undefined &&
