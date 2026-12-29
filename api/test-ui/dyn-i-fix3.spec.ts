@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { openPlace } from "../test/helpers/quote-tabs";
 import { MOCK_TEST_EVENT_CODE, MOCK_URL, startPartnerMock, type MockRequest } from "./dyn-l11-mock";
 import { area, cell, connector, connectorsPath, PIXEL_IDS, saveKey, seedConnectors, seedQuote, vaultPath, type ConnectorsArea } from "./dyn-l11-seed";
 import { json, LG_API, ready, shellUrl } from "./leadgen-rework-acceptance-helpers";
@@ -22,8 +23,8 @@ test.beforeEach(async ({ context, request }) => {
 
 async function openConnectors(page: Page, quoteId: string) {
   await page.goto("/admin/leadgen/quotes/" + quoteId + "/edit");
-  await page.locator('.lg-qgroup[data-qgroup="Data"]').click();
-  const panel = page.locator("[data-l11-connectors]");
+  await openPlace(page, "dyn-connectors");
+  const panel = page.locator('[data-panel="dyn-connectors"]');
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -44,11 +45,16 @@ test("an ordinary link to a test-marked quote sends test CAPI and Amplitude even
   await saveKey(request, amp.id, "api_key", "fixture-only-amplitude");
 
   await page.goto("/admin/leadgen/quotes/" + quote.quotePublicId + "/edit");
-  await page.locator('[data-tab="dyn-flow"]').click();
-  const flow = page.locator("[data-l12-flow]");
-  await flow.getByLabel("Treat every visit as a test").check();
-  await flow.getByRole("button", { name: "Save flow settings", exact: true }).click();
-  await expect(flow.locator("[data-l12-status]")).toHaveText("Saved");
+  await openPlace(page, "dyn-flow");
+  const flow = page.locator('[data-panel="dyn-flow"]:visible');
+  await flow.locator('[data-insp-screen="scr-test-links"]').click();
+  const allVisits = flow.locator('[data-insp-control="scr-test-links/content/treat-every-visit-as-a-test"]');
+  await flow.locator('[data-insp-entry="scr-test-links"]:visible').waitFor();
+  const fold = flow.locator('details:not([open]):has([data-insp-control$="/treat-every-visit-as-a-test"]) > summary:visible');
+  if (await fold.count()) await fold.click();
+  await allVisits.getByRole("switch").check();
+  await flow.locator("[data-l12-save]:visible").click();
+  await expect(flow.locator("[data-l12-status]:visible")).toHaveText("Saved");
 
   await page.addInitScript(() => {
     const calls: unknown[][] = [];

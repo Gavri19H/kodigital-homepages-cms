@@ -4,6 +4,8 @@ import { EDITOR, openStage, type Stage, type Tab } from "./helpers/t39-stage";
 import { openPlace } from "./helpers/quote-tabs";
 import type { Locator, Page } from "playwright";
 import { judge } from "./helpers/dyn-data-design";
+import { edgeFaults, snap } from "./helpers/dyn-t227-page";
+import { toTop } from "./helpers/dyn-t308-pieces";
 import { breakIt, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
 const widths = [390, 1280] as const;
@@ -233,6 +235,11 @@ for (const width of widths) describe(width + "px", () => {
     const region=await markRegion(p,"data-grid");
     await picture(p,"data-grid-long");
     const issues=await design(p,region,"data-grid","-long");
+    await prove(p,"Look","thick line between moments",async()=>{
+      const faults=await gridLines(p);
+      check(!faults.length,"Moment table lines",faults);
+    },shown(shown(momentTable(p),"tbody tr[data-l11-moment]").nth(1),"td").first(),
+      {"box-shadow":"inset 0 3px #EEF1F6"});
     const head=await longHeader(p,baseline);
     if((await head.textContent())?.trim()===longConnection)
       await prove(p,"Phone and computer","column without ellipsis",()=>longHeader(p,baseline),head,{"text-overflow":"clip"});
@@ -376,6 +383,7 @@ for (const width of widths) describe(width + "px", () => {
           catch (error) { findings.push({rule:"Look", says:key + " " + String(error)}); }
           const measure = () => design(s.p, region, screen, suffix);
           const base = await measure();
+          if(screen==="data-grid") base.push(...await gridLines(s.p));
           for (const f of base) findings.push({...f, says:key + " " + f.says});
           for (const rule of rules) {
             if (!await plant(s.p, region, screen, rule, key + " " + width, measure, base))
@@ -730,6 +738,61 @@ async function momentNames(p:Page) {
   });
 }
 
+// T227's pixel reader works on a viewport. Read every divider, including the
+// group row, with enough overlap to clear the sticky headings on each scroll.
+async function gridLines(p:Page):Promise<Finding[]> {
+  const table=momentTable(p);
+  await once(table,"Moment table");
+  await toTop(table);
+  const scroll=async (x:number,y:number)=>table.evaluate((t:any,[left,top])=>{
+    t.parentElement.scrollTo({left,top,behavior:"instant"});
+  },[x,y]);
+  const faults:string[]=[];
+  try {
+    const {wide,high,step}=await table.evaluate((t:any)=>{
+      const b=t.parentElement, top=b.getBoundingClientRect().top+b.clientTop;
+      const height=Math.min(b.clientHeight,t.ownerDocument.defaultView.innerHeight-top);
+      return {wide:b.scrollWidth-b.clientWidth,high:b.scrollHeight-b.clientHeight,
+        step:height-t.tHead.getBoundingClientRect().height-12};
+    });
+    if(step<1) return [{rule:"Look",says:"No room for moment rows "+JSON.stringify({wide,high,step})}];
+    for(const x of wide>0?[0,wide]:[0]) {
+      const read=new Set<number>();
+      for(let y=0;;y=Math.min(high,y+step)) {
+        await scroll(x,y);
+        const img=await snap(p);
+        const g=await table.evaluate((t:any)=>{
+          const b=t.parentElement, r=b.getBoundingClientRect(), box=t.getBoundingClientRect();
+          const rows=Array.from(t.querySelectorAll("tbody tr")).filter((e:any)=>e.checkVisibility())
+            .map((e:any)=>({bottom:e.getBoundingClientRect().bottom,name:e.cells[0].innerText.trim()}));
+          return {left:Math.max(box.left,r.left+b.clientLeft,0),right:Math.min(box.right,r.left+b.clientLeft+b.clientWidth),
+            bottom:r.top+b.clientTop+b.clientHeight,under:t.tHead.rows[0].cells[0].getBoundingClientRect().bottom,
+            at:[b.scrollLeft,b.scrollTop],rows};
+        });
+        const right=Math.min(g.right,img.w), bottom=Math.min(g.bottom,img.h);
+        if(y===0) {
+          // The headline rule has its own ink. A second, body-coloured line
+          // immediately below it is a fault too.
+          const heading=[228,232,239], label="under headings at "+g.at;
+          const ink=edgeFaults(img,label,g.under,g.left,right,[heading]);
+          faults.push(...(ink.length?ink:edgeFaults(img,label,g.under,g.left,right,[heading,[238,241,246]])));
+        }
+        for(const [i,row] of g.rows.entries()) {
+          if(row.bottom<g.under+4 || row.bottom>bottom-1) continue;
+          read.add(i);
+          faults.push(...edgeFaults(img,row.name+" at "+g.at,row.bottom,g.left,right));
+        }
+        if(y===high) {
+          const missed=g.rows.filter((_,i)=>!read.has(i));
+          if(!read.size || missed.length) faults.push("Unread lines at "+g.at+" "+JSON.stringify(missed));
+          break;
+        }
+      }
+    }
+  } finally { await scroll(0,0); await frame(p); }
+  return faults.map(says=>({rule:"Look",says}));
+}
+
 // These checks are specific to the two Event plan surfaces. The shared judge
 // also measures the tabs, controls, table alignment, type, overflow and overlap.
 async function design(p: Page, region: Region, screen: Screen, suffix: string) {
@@ -828,14 +891,12 @@ async function design(p: Page, region: Region, screen: Screen, suffix: string) {
           style(card).borderTopLeftRadius==='9px' && style(card).padding==='10px 12px')) card=card.parentElement;
         if(!card) say('Look','missing white table card',tables[0].className);
         for(const e of [...heads,...rows.flatMap(r=>all(r,':scope > td,:scope > th,:scope > [role=cell]'))]) {
-          // T227.2 draws the header's lower edge and each body's upper edge with shadows.
-          // Over the first row stands the header's line alone: a second one beside it was a fault.
           const h=heads.includes(e), s=style(e);
           if(h ? (s.fontSize!=='9.5px'||s.fontWeight!=='700'||s.textTransform!=='uppercase'||Math.abs(parseFloat(s.letterSpacing)-.665)>.05||
-            s.color!=='rgb(138, 147, 163)'||s.padding!=='5px 6px'||s.boxShadow!=='rgb(228, 232, 239) 0px 1px 0px 0px') :
+            s.color!=='rgb(138, 147, 163)'||s.padding!=='5px 6px') :
             (s.fontSize!=='11.5px'||!['400','600'].includes(s.fontWeight)||s.padding!=='6px'||
-             s.color!=='rgb(26, 31, 54)'|| s.boxShadow!==(rows[0]?.contains(e) ? 'none' : 'rgb(238, 241, 246) 0px 1px 0px 0px inset'))) {
-            say('Look','table '+(h?'head':'cell'),[text(e),s.fontSize,s.fontWeight,s.color,s.padding,s.boxShadow,s.letterSpacing]);break;
+             s.color!=='rgb(26, 31, 54)')) {
+            say('Look','table '+(h?'head':'cell'),[text(e),s.fontSize,s.fontWeight,s.color,s.padding,s.letterSpacing]);break;
           }
         }
       }

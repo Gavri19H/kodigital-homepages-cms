@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { openPlace } from "../test/helpers/quote-tabs";
 import { expect, test, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
   attachCheckout, createAuction, createProductOffer, L8_API, PAYPRO_EXCLUDED_US_STATES, putMembers, seedL8Quote,
@@ -462,18 +463,20 @@ test("PAY-01 forcing link reaches the PayPro offer while the split stays Stripe 
   const members = [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }];
   await putMembers(request, auction.public_id, members);
   await page.goto(`/admin/leadgen/quotes/${quote.quotePublicId}/edit`);
-  await button(page, "Flow").click();
-  const flow = page.locator('[data-panel="dyn-flow"]');
-  await pickRecord(field(flow, "Force a product offer"), paypro.name);
-  const mark = field(flow, "Mark as a test visit");
+  await openPlace(page, "dyn-flow");
+  await page.locator('[data-panel="dyn-flow"] [data-insp-screen="scr-test-links"]').click();
+  const flow = page.locator('[data-insp-entry="scr-test-links"]:visible');
+  await pickRecord(flow.locator('[data-insp-control$="/force-a-product-offer"] select:visible'), paypro.name);
+  const mark = flow.locator('[data-insp-control$="/mark-as-a-test-visit"]').getByRole("switch");
   await expect(mark).toBeChecked();
-  const link = field(flow, "Test link");
-  await expect(link).toHaveJSProperty("readOnly", true);
+  const link = flow.locator('[data-insp-control$="/test-link"] [data-insp-input]:visible');
   const source = { auction: auction.public_id };
 
   for (const [param, otherParam, requestField] of [["lg_test", "lg_offer", "test"], ["lg_offer", "lg_test", "force"]] as const) {
     if (requestField === "force") await mark.uncheck();
-    const response = await submit(page, button(flow, "Make a test link"), "POST", `${L8_API}/test-link`, 200);
+    const make = flow.locator('[data-insp-action="test-link"]:visible').filter({ hasText: /^Make test link$/ });
+    const response = await submit(page, make, "POST", `${L8_API}/test-link`, 200);
+    await expect(link).toHaveJSProperty("readOnly", true);
     expect(response.request().postDataJSON()).toEqual({ quote: quote.quotePublicId, mark: requestField === "test", force: paypro.id });
     await expect.poll(async () => {
       const value = await link.inputValue();
@@ -710,13 +713,17 @@ test("EX-08 product offers are offers, never lead-gen offer rows", async ({ page
 test("DR-02 L8 adds no new part", async ({ page, request }, testInfo) => {
   const section = await createSection(request, `L8 library ${randomUUID()}`, CONTINUE_ONLY);
   await page.goto(`/admin/leadgen/sections/${section.public_id}/edit`);
-  const library = field(page, "Component library");
-  await expect(library.getByRole("searchbox", { name: "Search components" })).toBeVisible();
-  await expect(library.getByRole("button", { name: /^Add / }).first()).toBeVisible();
-  // Include collapsed groups in the absence check. Studio tile accessible names start with "Add".
+  await page.locator('[data-rail-tab="add"]').click();
+  const library = page.locator("[data-part-palette] .studio-parts");
+  await expect(library.getByRole("searchbox", { name: "Search parts", exact: true })).toBeVisible();
+  const group = library.locator("details[data-part-group]").filter({ has: page.locator('[data-part-id="part-checkout"]') });
+  if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
+  await expect(group.locator('button[data-part-id="part-checkout"]')).toBeVisible();
+  // Include collapsed groups. The Add label now appears in the tile title.
   for (const name of ["Product offer", "Plan picker"]) {
     await expect(library.getByText(name, { exact: true })).toHaveCount(0);
     await expect(library.getByRole("button", { name: `Add ${name}`, exact: true, includeHidden: true })).toHaveCount(0);
+    await expect(library.locator(`button[title="Add ${name}"]`)).toHaveCount(0);
   }
   await adminScreenshots(page, testInfo);
 });

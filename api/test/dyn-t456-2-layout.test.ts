@@ -1,0 +1,76 @@
+import { describe, it } from "vitest";
+import { next } from "./helpers/t39-stage";
+import { check, dot, settle } from "./helpers/dyn-t308-pieces";
+import { see, until } from "./helpers/dyn-t233-page";
+import { create, inspectors, list, name, sections, settings, stage, survey, cards, titleBar, siteTabs,
+  siteSaves, standalone, longName, siteName, cardFaults, editorFaults, editorPlaces, lateSave } from "./helpers/dyn-t456-b";
+
+function cases(width: number, long: boolean) {
+  const row = (n: number, what: string) => `T456.2-${n}${long ? "-longest" : ""} ${what} ${width}px`;
+  const state = long ? "-longest" : "";
+  it(row(7, "Section cards and metric lines"), async () => {
+    const w = await list(width);
+    try {
+      const { p } = w;
+      if (long) {
+        await w.stage.section(longName, [next()]);
+        await p.reload();
+        await until(p, sections, "the longest section", x => x.names.includes(longName));
+      }
+      await see(p, sections);
+      // Only tbody paints cards. The clipped one-pixel table head is for screen readers.
+      const bad = await survey(p, "sections" + state, { root: "[data-builder-rows] tbody", content: "[data-row-name]" });
+      bad.unshift(...await cards(p));
+      if (!long) await cardFaults(p);
+      check(!bad.length, "Section cards", bad);
+    } finally { await w.close(); }
+  }, 90000);
+  it(row(8, "Section name in the top bar"), async () => {
+    const s = await stage();
+    try {
+      const p = await create(s, width);
+      if (long) {
+        await name(p).fill(longName);
+        check(await name(p).inputValue() === longName, "section name", await name(p).inputValue());
+        check(!await dot(p, true), "unsaved section", await name(p).inputValue());
+      }
+      const bad = await survey(p, "new-section" + state, { root: "[data-studio-topbar]", fits: true });
+      bad.unshift(...await titleBar(p), ...await editorPlaces(p));
+      if (!long) await editorFaults(p);
+      check(!bad.length, "New section", bad);
+    } finally { await s.close(); }
+  }, 90000);
+  it(row(9, "Site settings"), async () => {
+    const s = await stage();
+    try {
+      const site = await settings(s, width), { p } = site;
+      if (long) {
+        await siteName(p).fill(longName);
+        await settle(p);
+        check(await siteName(p).inputValue() === longName, "site name", await siteName(p).inputValue());
+      }
+      const bad = await siteTabs(p, state);
+      if (!long) bad.push(...await siteSaves(site));
+      check(!bad.length, "Site settings", bad);
+    } finally { await s.close(); }
+  }, 90000);
+  it(row(10, "Funnel rules, Answer mapping and Connections"), async () => {
+    const bad: string[] = [], summary: string[] = [];
+    await inspectors(width, long, async (p, screen) => {
+      const findings = await standalone(p, screen, state);
+      if (findings.length) {
+        summary.push(screen + " " + findings[0]);
+        bad.push(...findings.map(f => screen + " " + f));
+      }
+    });
+    check(!bad.length, "Standalone pages", { summary, bad });
+  }, 90000);
+}
+
+for (const width of [390, 1280]) describe(width + "px", () => {
+  for (const long of [false, true]) cases(width, long);
+  it(`T456.2-9 Save and reload, second press while saving ${width}px`, async () => {
+    const s = await stage();
+    try { await lateSave(await settings(s, width)); } finally { await s.close(); }
+  }, 90000);
+});

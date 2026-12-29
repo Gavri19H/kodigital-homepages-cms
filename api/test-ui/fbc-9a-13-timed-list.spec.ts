@@ -1,3 +1,4 @@
+import { openPlace } from "../test/helpers/quote-tabs";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { createProductOffer } from "./dyn-l8-seed";
@@ -67,17 +68,22 @@ test("Checkout keeps a timer discount through both Studio saves and uses regular
   });
   const listKey = offer.price_lists[0]!.key;
   await page.goto(studioUrl(journey));
-  const library = page.locator('[data-library-group="dynamic"]');
-  const toggle = library.locator("[data-library-group-toggle]");
-  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
-  await library.getByRole("button", { name: "Add Checkout", exact: true }).click();
-  const checkout = page.locator('[data-dyn-group="checkout"]');
-  await checkout.getByRole("combobox", { name: "Offer from", exact: true }).selectOption("offer:" + offer.id);
-  await checkout.getByRole("checkbox", { name: "Payment", exact: true }).uncheck();
-  const fields = checkout.getByRole("group", { name: "Discount while a timer runs", exact: true });
+  await page.locator('[data-rail-tab="add"]').click();
+  const group = page.locator("details[data-part-group]:visible").filter({ has: page.locator('[data-part-id="part-checkout"]') });
+  if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
+  await group.locator('[data-part-id="part-checkout"]:visible').click();
+  const checkout = page.locator('[data-insp-entry="part-checkout"]:visible');
+  await checkout.locator("#l9-source:visible").selectOption("offer:" + offer.id);
+  const selected = page.locator("[data-outline-qid][data-outline-selected]:visible");
+  const id = await selected.getAttribute("data-outline-qid");
+  await checkout.getByRole("switch", { name: "Payment", exact: true }).uncheck();
+  // Reopen the same part. With Payment off the inspector draws Plan cards.
+  await page.locator("[data-outline-current-section]").click();
+  await page.locator(`[data-outline-qid="${id}"] [data-outline-row="part"]`).click();
+  const fields = page.locator('[data-insp-control="part-plan-cards/action/discount-while-a-timer-runs"]:visible');
   const list = fields.getByLabel("Price list", { exact: true });
   const timer = fields.getByLabel("Timer", { exact: true });
-  const warning = fields.getByText("Pick a timer", { exact: true });
+  const warning = fields.locator('[role="status"]').filter({ hasText: /^Pick a timer\b/ });
   const [variables] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === LG_API + "/dyn/variables"),
     list.selectOption({ label: listName }),
@@ -97,16 +103,16 @@ test("Checkout keeps a timer discount through both Studio saves and uses regular
   await expect(warning).toBeVisible();
   await visitPrices(browser, journey, false);
 
-  // The current quote editor registers the Values tools under the Variables tab.
   await page.goto("/admin/leadgen/quotes/" + journey.quoteId + "/edit");
-  await page.getByRole("button", { name: "Variables", exact: true }).click();
-  const values = page.locator("[data-l1-vars]");
-  await values.getByRole("button", { name: "New timer", exact: true }).click();
+  await openPlace(page, "dyn-variables");
+  await page.locator('[data-insp-entry="fn-values"] [data-insp-tab-btn="Timer"]').click();
+  const values = page.locator("[data-l1-vars]:visible");
+  await values.getByRole("button", { name: "+ New timer", exact: true }).click();
   await values.getByLabel("Timer name", { exact: true }).fill(timerName);
   await values.getByLabel("Starts when", { exact: true }).selectOption(journey.checkout.public_id);
   await values.getByLabel("Minutes", { exact: true }).fill("10");
   await values.getByRole("button", { name: "Save timer", exact: true }).click();
-  await values.getByRole("button", { name: "Save variables", exact: true }).click();
+  await values.getByRole("button", { name: "Save values", exact: true }).click();
   await expect(values.locator("[data-l1-status]")).toHaveText("Saved");
 
   await page.goto(reopen);
