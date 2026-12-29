@@ -1083,7 +1083,8 @@ const SETTINGS_STYLES = `
   & .toolbar select{max-width:100%}
   & .toolbar .form-group{max-width:160px}
   & .toolbar button{white-space:nowrap}
-  & .settings-tablist{display:flex;flex-wrap:wrap;gap:4px;background:white;border-bottom:1px solid var(--a-line);padding:8px 12px}
+  & .settings-tablist{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:4px;background:white;border-bottom:1px solid var(--a-line);padding:8px 12px}
+  & .settings-tablist::-webkit-scrollbar{display:none}
   & .settings-tab{flex:none;white-space:nowrap}
   @media(max-width:640px){& .settings-tablist{padding-inline:8px;column-gap:1px}}
   & .settings-tab:not(.active){color:var(--a-muted)}
@@ -1155,6 +1156,15 @@ export const SETTINGS_SCRIPT = `
   // ---- Tabbed layout (settings-tabs / tab-*) ----
   var tabs = document.querySelectorAll('.settings-tab');
   var panels = document.querySelectorAll('.settings-tabpanel');
+  var tablist = tabs.length && tabs[0].parentElement;
+  function revealTab(tab) {
+    // Scroll only the row, even when the page is partway down.
+    if (!tab || !tablist || tablist.scrollWidth <= tablist.clientWidth) return;
+    var row = tablist.getBoundingClientRect();
+    var box = tab.getBoundingClientRect();
+    if (box.left < row.left) tablist.scrollLeft += Math.floor(box.left - row.left);
+    else if (box.right > row.right) tablist.scrollLeft += Math.ceil(box.right - row.right);
+  }
   function activateTab(target) {
     var i;
     for (i = 0; i < tabs.length; i = i + 1) {
@@ -1167,9 +1177,19 @@ export const SETTINGS_SCRIPT = `
     }
   }
   for (var t = 0; t < tabs.length; t = t + 1) {
+    tabs[t].addEventListener('focus', function () { revealTab(this); });
     tabs[t].addEventListener('click', function () {
       activateTab(this.getAttribute('data-tab'));
+      revealTab(this);
     });
+    if (tabs[t].getAttribute('aria-selected') === 'true') revealTab(tabs[t]);
+  }
+  if (tablist && window.ResizeObserver) {
+    var tabSizes = new window.ResizeObserver(function () {
+      revealTab(tablist.querySelector(':focus') || tablist.querySelector('.active'));
+    });
+    tabSizes.observe(tablist);
+    for (var b = 0; b < tabs.length; b = b + 1) tabSizes.observe(tabs[b]);
   }
 
   // ---- T26: reveal only the selected newsletter provider's fields ----
