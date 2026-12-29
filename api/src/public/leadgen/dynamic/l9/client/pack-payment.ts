@@ -65,6 +65,12 @@ function paid(): boolean {
   return !!paymentState.purchase || window[DYN_READY_GLOBAL]?.["ready:has_purchased"] === true;
 }
 
+function successLine(line: HTMLElement, text: string) {
+  line.dir = "auto";
+  if (line.style) line.style.overflowWrap = "anywhere";
+  if (line.textContent !== text) line.textContent = text;
+}
+
 function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): void }, paidPage: () => boolean): void {
   if (typeof MutationObserver === "undefined") return;
   const root = document.querySelector<HTMLElement>("#lg-funnel-root");
@@ -74,8 +80,16 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
   if (!root || !title || !subtitle || document.querySelector('[data-lg-preview="1"]')) return;
   const { quote_id, funnel_variant_id, content_version } = engine.config;
   const mark = JSON.stringify([quote_id, funnel_variant_id, content_version]);
+  const waiting = root.querySelector<HTMLElement>(".lg-buffering-text");
+  const original = waiting?.textContent;
+  paymentState.subscribers.add(() => {
+    if (waiting && paymentState.purchase && paidPage()) waiting.textContent = "Confirming your payment…";
+  });
+  const configured = engine.config.sections.flatMap(section => section.components)
+    .find(part => part.type === "Checkout" && (part.props as { texts?: { payment_success?: string } }).texts?.payment_success);
+  const label = (configured?.props as { texts?: { payment_success?: string } } | undefined)?.texts?.payment_success || SUCCESS;
   const thankBuyer = () => {
-    title.textContent = SUCCESS;
+    successLine(title as HTMLElement, label);
     subtitle.hidden = true;
     message.setAttribute("data-l9-paid-end", "");
     try {
@@ -91,8 +105,25 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
       const status = i + 1 < records.length ? records[i + 1]!.oldValue : root.dataset.lgAuction;
       if (pending && change.oldValue === "pending" && status === "unfilled") thankBuyer();
       pending = status === "pending" && paid() && paidPage();
+      if (waiting && status === "pending") waiting.textContent = pending ? "Confirming your payment…" : original ?? "";
     }
   }).observe(root, { attributes: true, attributeFilter: ["data-lg-auction"], attributeOldValue: true });
+
+  // The paid end lives outside the active dialog's accessibility tree.
+  const home = message;
+  const placeTitle = () => {
+    if (!message.hasAttribute?.("data-l9-paid-end")) return;
+    const dialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'))
+      .find(node => !node.closest("[hidden],[inert]") && node.getClientRects().length);
+    const parent = dialog && root.dataset.lgAuction === "unfilled" ? dialog : home;
+    if (title.parentElement !== parent) {
+      if (dialog && parent === dialog) title.setAttribute("role", "status");
+      else title.removeAttribute("role");
+      parent.prepend(title);
+    }
+  };
+  new MutationObserver(placeTitle).observe(document, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ["hidden", "inert", "role", "data-lg-auction", "data-l9-paid-end"] });
 
   if (paid() && typeof history !== "undefined" && history.state?.lgPaidEnd === mark &&
       (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload") {
@@ -107,7 +138,7 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
 
 function paymentServices(engine: LgDynEngineApi) {
   const resolvedAddons = new WeakSet<HTMLElement>();
-  type OfferView = { host: HTMLElement; index: number; pays: boolean; source?: OfferState };
+  type OfferView = { host: HTMLElement; index: number; pays: boolean; source?: OfferState; successText?: string };
   const offers: OfferView[] = [];
   let lastOffer: OfferView | undefined;
   let status: "available" | "none" | undefined;
@@ -122,13 +153,18 @@ function paymentServices(engine: LgDynEngineApi) {
 
   let success: HTMLElement | undefined;
   function showSuccess(entered: Set<number>): void {
-    const first = offers.find(({ host, index }) => host.dataset.l9Mode === "buy" &&
+    const current = offers.filter(({ host, index }) => host.dataset.l9Mode === "buy" &&
       entered.has(index) && visible(host, engine.sectionEl(index)));
+    const first = current.find(view => view.host.closest?.('[role="dialog"]')) ?? current.find(view => view.pays) ?? current[0];
     if (!first) return;
     if (!success) {
       success = document.createElement("div");
-      success.textContent = SUCCESS;
+      success.className = "lg-no-match-text";
+      success.setAttribute("role", "status");
+      success.setAttribute("aria-live", "polite");
+      success.style.fontSize = "1.125rem";
     }
+    successLine(success, first.successText || SUCCESS);
     if (success.parentNode !== first.host) {
       if (first.host.insertBefore) first.host.insertBefore(success, first.host.firstChild);
       else first.host.appendChild(success);
@@ -181,7 +217,7 @@ function paymentServices(engine: LgDynEngineApi) {
       watchCompletion(engine, () => offers.some(({ host, index, pays }) =>
         pays && entered.has(index) && !host.closest("[hidden]")));
     },
-    observeOffer(host: HTMLElement, index: number, pays: boolean, source?: OfferState) { offers.push({ host, index, pays, source }); },
+    observeOffer(host: HTMLElement, index: number, pays: boolean, source?: OfferState, successText?: string) { offers.push({ host, index, pays, source, successText }); },
     offerRule(id: string) {
       if (id === OFFER_AVAILABLE && status) return status === "available" ? "yes" : "no";
     },
@@ -222,12 +258,24 @@ export type PaymentEngine = LgDynEngineApi & { l9Payment: ReturnType<typeof paym
 window.__LG_DYN__.register("l9-payment", {
   boot(api: PaymentEngine) {
     api.l9Payment = paymentServices(api);
+    const root = document.querySelector?.<HTMLElement>("#lg-funnel-root");
+    if (root && typeof MutationObserver !== "undefined") {
+      const sync = () => {
+        const blocked = Array.from(root.querySelectorAll("[data-l9-gate]")).some(el => !el.closest("[hidden]"));
+        if (blocked) root.setAttribute("data-l9-blocked", "");
+        else root.removeAttribute("data-l9-blocked");
+      };
+      new MutationObserver(sync).observe(root, { subtree: true, childList: true, attributes: true,
+        attributeFilter: ["hidden", GATE] });
+      sync();
+    }
     // The frame re-applies hidden after our hooks. Its visible Continue may
     // belong to a sibling of the Checkout on the same page.
     appendElement(document.head, "style").textContent =
       // Keep the button as the tap target while its price labels are redrawn.
       "[data-l9-mode=buy] button[data-l9-plan] *{pointer-events:none}" +
       "#lg-funnel-root:has([data-l9-gate]:not([hidden],[hidden] *)) [data-lg-continue]{display:none!important}" +
+      "#lg-funnel-root[data-l9-blocked] [data-lg-continue]{display:none!important}" +
       // Back from the paid end: the Checkout says it on its own screen.
       "#lg-funnel-root:has([data-lg-section]:not([hidden])) [data-l9-paid-end]{display:none!important}";
   },

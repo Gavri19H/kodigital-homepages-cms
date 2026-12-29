@@ -100,7 +100,7 @@ function button(parent: HTMLElement, name: string, label: string): HTMLButtonEle
 
 export function feedback(parent: HTMLElement, retryLabel: string, dimmed = false) {
   const group = append(parent, "div", "feedback");
-  group.style.cssText = "min-width:0;padding-block-start:var(--lg-space-md);overflow-wrap:anywhere";
+  group.style.cssText = "min-width:0;padding-block:var(--lg-space-md) 8px;overflow-wrap:anywhere";
   const alert = append(group, "div", "error");
   alert.setAttribute("role", "alert");
   alert.style.color = "var(--lg-dyn-checkout-error,var(--lg-role-error,currentColor))";
@@ -121,7 +121,10 @@ export function feedback(parent: HTMLElement, retryLabel: string, dimmed = false
   clearError();
   return {
     clearError,
-    showError(message: string, action?: () => void) {
+    showError(message: string, action?: () => void, positive = false) {
+      alert.dir = "auto";
+      alert.setAttribute("role", positive ? "status" : "alert");
+      alert.style.color = positive ? "inherit" : "var(--lg-dyn-checkout-error,var(--lg-role-error,#C0392B))";
       retry = action;
       group.hidden = alert.hidden = false;
       alert.textContent = message;
@@ -188,6 +191,8 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
     },
     busy(on: boolean) {
       pay.disabled = on;
+      pay.style.opacity = on ? "0.65" : "";
+      pay.style.cursor = on ? "progress" : "";
       pay.setAttribute("aria-busy", String(on));
       if (look?.while_paying) whilePaying(look.while_paying, form, pay, on);
     },

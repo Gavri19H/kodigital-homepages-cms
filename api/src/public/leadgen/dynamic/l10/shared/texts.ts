@@ -11,7 +11,7 @@ export const hostTextDefaults = {
 export const returnTextDefaults = {
   bank_declined: "Your bank did not approve this payment. Please try again.",
   finalize_gone: "This subscription can no longer be finalized.",
-  finalize_failed: "We couldn't confirm this membership checkout.",
+  finalize_failed: "Your card may have been charged. Retry to confirm your payment.",
   paypro_already_active: "You already have an active membership.",
 };
 
@@ -21,6 +21,13 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   pay_amount: "Pay {amount}",
   start_trial: "Start free trial · {amount} today",
   processing: "Processing",
+  continue: "Continue",
+  checkout_progress: "Checkout progress",
+  create_account: "Create account",
+  add_offer: "Add offer",
+  get_the_app: "Get the app",
+  payment_success: "Payment successful!",
+
   wallet_unavailable: "Wallet unavailable. You can pay by card.",
   choice_wallet: "One-click payment",
   choice_card: "Credit card",

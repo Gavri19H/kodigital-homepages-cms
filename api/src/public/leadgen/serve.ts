@@ -1332,10 +1332,12 @@ function dynamicRuntimeTags(
     .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
-  const scripts = [engine, ...packUrls(first), ...packUrls(later)];
+  const deferred = later.includes("l9") ? later.filter(name => name.startsWith("l9-") || name === "l10") : [];
+  const scripts = [engine, ...packUrls(first), ...packUrls(later.filter(name => !deferred.includes(name)))];
+  const checkout = deferred.length ? packUrls(["l9"])[0] : undefined;
   const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design, looks, markup, marker);
   return `<link rel="preload" as="script" href="${engine}">` +
-    scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
+    scripts.map(url => `<script src="${escapeHtml(url)}"${url === checkout ? ' data-checkout-packs="' + escapeHtml(packUrls(deferred).join(" ")) + '"' : ""} defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
 }
 

@@ -106,7 +106,7 @@ export function chargedPrice(answer: OfferAnswer, typed: TodayPrice, charge: Cha
   if (!charge) return typed;
   const { cents } = charge;
   if (charge.currency !== answer.currency.code) return { cents, savingPct: 0 };
-  const crossed = typed.crossed && (charge.regular ?? typed.crossed);
+  const crossed = typed.crossed && (charge.regular ?? (typed.list ? typed.crossed : undefined));
   if (cents === typed.cents && crossed === typed.crossed) return typed;
   const price: TodayPrice = { cents, savingPct: 0, ...(typed.list && { list: typed.list }) };
   const saved = Math.max(0, (crossed ?? cents) - cents);

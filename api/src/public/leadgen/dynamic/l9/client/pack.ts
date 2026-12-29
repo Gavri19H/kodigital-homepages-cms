@@ -1,4 +1,5 @@
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
+import { planTypeOf } from "../../shared/product-offer";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { DynMoment } from "../../shared/moments";
 import type { GuardEngine } from "./guards";
@@ -47,7 +48,6 @@ type CheckoutTotal = {
   product: OfferProduct; timed?: CheckoutProps["timed_list"]; current: () => boolean;
   price: ReturnType<typeof productPrice>;
   /** Later prices requested when Stripe prepared this form. */
-  asked?: LaterPrice[];
   /** The charge named by the payment step. */
   charged?: Charge; amount: string;
 };
@@ -220,6 +220,54 @@ function recheck(event: Event): void {
 }
 window.addEventListener(EVENT_TIMER_END, recheck);
 window.addEventListener(EVENT_DYN_VARS, recheck);
+const deferred = typeof document !== "undefined" && document.currentScript?.getAttribute("data-checkout-packs");
+if (!deferred) registerCheckout();
+else {
+  let loading = false;
+  let ready = false;
+  let api: CheckoutEngine;
+  const urls = deferred.split(" ");
+  const loaded = new Set<string>();
+  async function start() {
+    if (loading) return;
+    loading = true;
+    try {
+      for (const url of urls) {
+        if (loaded.has(url)) continue;
+        if (!ready && /\/(l9-onetap|l10)\./.test(url)) {
+          registerCheckout();
+          ready = true;
+        }
+        await runtime.loadPack(url);
+        loaded.add(url);
+      }
+    } catch {
+      loading = false;
+    }
+  }
+  const checkout = (index: number) => api.config.sections[index]?.components.some(part => part.type === "Checkout");
+  runtime.register("l9-base", {
+    boot(engine) {
+      api = engine;
+      if (/payment_intent|setup_intent|pay_return|paypro|lg_pay/.test(location.search)) void start();
+      try {
+        if (sessionStorage.getItem("lg_dyn_l9_purchase:" + engine.config.quote_id) || sessionStorage.getItem("lg_dyn_l9_pending")) void start();
+      } catch { /* Restricted storage. */ }
+    },
+    screenEnter(index) {
+      const order = api.order?.();
+      if (checkout(index) || checkout(order?.[order.indexOf(index) + 1] ?? index + 1)) void start();
+    },
+    beforeNext(index) {
+      if (!ready && checkout(index)) {
+        void start();
+        return false;
+      }
+    },
+  });
+}
+
+function registerCheckout() {
 runtime.register("l9", {
   boot(api: CheckoutEngine) {
     engine = api;
@@ -240,7 +288,7 @@ runtime.register("l9", {
     guards = api.l9Guards;
     payment = api.l9Payment;
     payment.bindOffers({ loadOffer, setPaymentInFlight });
-    guards?.boot({ ...api, next: payment.nextAfterReturn }, { state: payment.state, apply: applyExtraList, price: productPrice, once: emitOnce, paymentInFlight,
+    guards?.boot({ ...api, get bankReturning() { return api.bankReturning; }, next: payment.nextAfterReturn }, { state: payment.state, apply: applyExtraList, price: productPrice, once: emitOnce, paymentInFlight,
       mount: payment.mount, record: payment.record, props: payment.props,
       pageEnd: index => entered.has(index) ? Math.max(index, ...entered) : undefined });
     payment.watchCompletion(entered);
@@ -296,10 +344,11 @@ runtime.register("l9", {
     return true;
   },
 });
+}
 
 function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTapPack): void {
   const props = comp.props as CheckoutProps & SummarySettings & AddonSettings & {
-    texts?: { retry?: string; no_offer?: string }; pay_look?: { secure_line?: string };
+    texts?: { retry?: string; no_offer?: string; payment_success?: string }; pay_look?: { secure_line?: string };
   };
   const source = props.source;
   // The engine visits every Checkout host at boot, including hidden screens.
@@ -342,7 +391,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   if (props.summary_look?.summary_look || secureLine) installSummaryLook(host, props.summary_look?.summary_look);
   const variantLabel = engine.config.variant_label;
   const tapOpensCheckout = !addon && props.plan_cards_look?.tap_action === "picks_opens_checkout";
-  payment.observeOffer(host, index, props.mode === "buy" && show.payment, state);
+  payment.observeOffer(host, index, props.mode === "buy" && show.payment, state, props.texts?.payment_success);
   const active = () => entered.has(index);
   const current = () => active() && payment.visible(host, section);
   const redrawOnReady = () => { if (active()) render(); };
@@ -499,7 +548,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const extra = checkoutExtra(props, answer, timed);
     const price = product && productPrice(answer!, product, extra);
     // The plan's type as the payment step names it ("4_week"); every answer is fetched fresh from L8.
-    const planType = product && product.plan_type;
+    const planType = product && (product.plan_type || planTypeOf(product));
     if (oldNew) {
       const name = product ? keyedValues(props.items)[product.key]?.name : undefined;
       exitShown = answer && product && price ? {
@@ -536,14 +585,13 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     ]) : undefined;
     const priceChanged = requestedPrice !== requestKey;
     // A rule can reveal a renewal line or crossed price after Stripe prepared the form.
-    const asked = previous?.asked;
-    const prepare = priceChanged || (asked && product && current() && laterNames(product).some(name => !asked.includes(name)));
+    const prepare = priceChanged;
     const purchased = props.mode === "buy" && payment.paid();
     const retainedSlot = submitted || (!purchased && !prepare && mountedSlot?.firstChild) ? mountedSlot : undefined;
     // Authorization pins the payable amount. Publish the live discount even
     // when the form itself has no cards or summary to redraw.
     if (submitted) {
-      redrawAfterFailure = priceChanged;
+      redrawAfterFailure ||= priceChanged || checking;
       if (!checking || !answer) return;
     }
     if (retainedSlot && previous && price) {
@@ -646,7 +694,12 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
     data.l9State = answer ? "ready" : "error";
     if (!answer) {
-      host.textContent = offerUnavailable(state)
+      host.textContent = "";
+      const notice = appendElement(host, "div");
+      notice.setAttribute("role", "alert");
+      notice.dir = "auto";
+      notice.style.cssText = "color:#C0392B;margin-block:8px;overflow-wrap:anywhere";
+      notice.textContent = offerUnavailable(state)
         ? formatLabel(props.texts?.no_offer, "This offer isn't available right now.")
         : formatLabel(props.texts?.load_error, "Prices could not load. Please try again.");
       const eligible = () => props.mode === "buy"
@@ -656,6 +709,9 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const request = state.request;
         const retry = appendElement(host, "button");
         retry.type = "button";
+        retry.className = "lg-btn lg-continue";
+        retry.style.cssText = "min-height:40px;white-space:normal;overflow-wrap:anywhere";
+        retry.dir = "auto";
         retry.textContent = formatLabel(props.texts?.retry, "Retry");
         retry.onclick = () => {
           if (state.request !== request || !eligible()) return;
@@ -725,8 +781,10 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         totals.set(host, form);
         req.names = pressed => {
           if (pressed) return laterNames(product, true);
-          // Preparation needs the regular price to decide whether to cross it out.
-          return form.asked = Array.from(new Set<LaterPrice>(["regular", ...laterNames(product)]));
+          // Prepare both prices so revealing a renewal line keeps the mounted form.
+          const names = new Set<LaterPrice>(["regular", ...laterNames(product)]);
+          if (product.renews_into) names.add("renewal");
+          return Array.from(names);
         };
         const showTotal = (amount?: string, charge?: Charge) => {
           // A payment status can replace the correction prompt during authorization.

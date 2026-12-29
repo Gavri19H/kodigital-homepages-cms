@@ -117,7 +117,7 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
       // A question that stays open stands above every screen. A final answer belongs to this one.
       if (retry) screen?.before(note);
       else screen?.prepend(note);
-      feedback(note, hostText(texts, "retry")).showError(hostText(texts, key), retry && (() => { note.remove(); retry(); }));
+      feedback(note, hostText(texts, "retry")).showError(hostText(texts, key), retry && (() => { note.remove(); retry(); }), key === "paypro_already_active");
     }
     // No Checkout here to remember it: a later visit on another version must not sell again (l9/client/pack-memory.ts).
     function stands() {
@@ -281,6 +281,7 @@ runtime.register("l10", { boot(engine) {
   let away = handedAway ?? readAwayReturn(quote, arrival);
   // What this browser remembers goes first. On a page without a Checkout nothing could use it: there l12 took the address.
   const byAddress = arrival.searchParams.has(PAY_RETURN);
+  if (byAddress || bank || away) (engine as typeof engine & { bankReturning?: boolean }).bankReturning = true;
   if (away && (byAddress || soldBy(engine, away.section)) && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;
   if (away) {
     keepAwayReturn(quote, away);

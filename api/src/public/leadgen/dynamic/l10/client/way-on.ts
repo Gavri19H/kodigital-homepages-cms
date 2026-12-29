@@ -1,6 +1,6 @@
 import type { LgDynEngineApi } from "../../client/hooks";
 
-type Messages = { showError(message: string, action?: () => void): void; busy(on: boolean): void };
+type Messages = { showError(message: string, action?: () => void, positive?: boolean): void; busy(on: boolean): void };
 const SECOND_TAP_MS = 400;
 
 /** The later screens to try: those with a GetApp part first, then the rest from the last one back. Pop-ups and this page's own parts are none. */
@@ -16,10 +16,10 @@ function laterScreens(engine: LgDynEngineApi): number[] {
 }
 
 /** The buyer already has the membership: the sentence, and a button to the app. Nothing here counts them as paid. */
-export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineApi, message: string): void {
+export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineApi, message: string, label = "Continue"): void {
   // No payment runs any more. A busy form would dim the button and hold the plan choice.
   ui.busy(false);
-  if (!laterScreens(engine).length) return ui.showError(message);
+  if (!laterScreens(engine).length) return ui.showError(message, undefined, true);
   ui.showError(message, () => {
     const from = engine.current();
     for (const to of laterScreens(engine)) {
@@ -32,8 +32,8 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
       setTimeout(() => window.removeEventListener("click", swallow, true), SECOND_TAP_MS);
       return;
     }
-    ui.showError(message);
-  });
+    ui.showError(message, undefined, true);
+  }, true);
   const button = host.querySelector(".lg-dyn-pay-retry");
-  if (button) button.textContent = "Continue";
+  if (button) { button.setAttribute("dir", "auto"); button.textContent = label; }
 }

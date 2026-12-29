@@ -24,6 +24,7 @@ export interface LgDynHooks {
   screenEnter(index: number, section: LgSectionConfig, el: HTMLElement): void;
   screenLeave(index: number, section: LgSectionConfig): void;
   beforeNext(index: number): boolean | void;
+  acceptedNext(index: number): void;
   back(): boolean | void;
   progress(index: number, total: number, el: HTMLElement): boolean | void;
   ruleValue(fieldId: string): unknown;

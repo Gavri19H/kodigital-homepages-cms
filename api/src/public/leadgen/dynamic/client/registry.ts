@@ -57,6 +57,7 @@ const runtime: LgDynRuntime = {
       if (format) args[0] = value as string;
       else if (first === undefined) first = value;
     });
+    if (name === "beforeNext" && first !== false) runtime.c("acceptedNext", args[0] as number);
     return (format ? args[0] : first) as ReturnType<LgDynHooks[K]> | undefined;
   },
   actions: Object.create(null),

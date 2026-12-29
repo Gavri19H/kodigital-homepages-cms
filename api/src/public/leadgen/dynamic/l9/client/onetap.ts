@@ -13,7 +13,7 @@ export type AddonSettings = {
     steps_shown?: "hidden" | "shown"; under_button?: string; lines_look?: "boxed" | "plain";
     after_buy?: string; after_skip?: string;
   };
-  texts?: { button?: string; skip?: string; load_error?: string };
+  texts?: { button?: string; skip?: string; load_error?: string; checkout_progress?: string; create_account?: string; add_offer?: string; get_the_app?: string };
 };
 type Price = ReturnType<typeof productPrice>;
 type Facts = Record<string, unknown>;
@@ -58,19 +58,19 @@ export function addonMoments(product: OfferProduct, result: PaymentSuccess, purc
 }
 
 // Walk reference 41-coaching_upsell (cmp-walk/FORCED-41-00.png), with Add offer current.
-function renderAddonSteps(host: HTMLElement): void {
+function renderAddonSteps(host: HTMLElement, texts?: { checkout_progress?: string; create_account?: string; add_offer?: string; get_the_app?: string }): void {
   const role = (name: string) => `var(--lg-role-${name},var(--lg-dyn-role-${name}))`;
   const brand = role("brand_primary");
   const track = role("border");
   const list = appendElement(host, "ol");
   list.setAttribute("data-l9-steps", "");
   list.setAttribute("role", "list");
-  list.setAttribute("aria-label", "Checkout progress");
+  list.setAttribute("aria-label", texts?.checkout_progress || "Checkout progress");
   Object.assign(list.style, {
     display: "flex", listStyle: "none", margin: "0 0 var(--lg-space-md)", padding: "var(--lg-space-sm) 0",
     backgroundColor: role("surface_wash"), color: role("text_muted"), fontSize: ".75em",
   });
-  const labels = ["Create account", "Add offer", "Get the app"];
+  const labels = [texts?.create_account || "Create account", texts?.add_offer || "Add offer", texts?.get_the_app || "Get the app"];
   const current = 1;
   labels.forEach((label, index) => {
     const step = appendElement(list, "li");
@@ -79,6 +79,7 @@ function renderAddonSteps(host: HTMLElement): void {
       alignItems: "center", justifyContent: "flex-end", gap: "var(--lg-space-xs)", textAlign: "center", overflowWrap: "anywhere",
     });
     const name = appendElement(step, "span");
+    name.dir = "auto";
     name.textContent = label;
     if (index === current) {
       step.setAttribute("aria-current", "step");
@@ -111,7 +112,7 @@ export function renderOneTap(
   shared: { renderPlans: typeof renderPlans; mountPayment: typeof mountPayment; allowNext: () => void; decline?: () => void },
 ): void {
   const answer = state.answer!;
-  if (props.addon_look?.steps_shown === "shown") renderAddonSteps(host);
+  if (props.addon_look?.steps_shown === "shown") renderAddonSteps(host, props.texts);
   // The plan renderer takes a plan-only offer. Project just its card inputs:
   // the signed offer, charge product and original buy selection stay separate.
   picker.answer = { ...answer, products: products.map(addon => ({ ...addon, addon: false })) };
