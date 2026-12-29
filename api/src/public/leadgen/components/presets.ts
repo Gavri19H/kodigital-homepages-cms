@@ -1901,6 +1901,7 @@ export function renderButtonAnswerGroup(
   const btn = (c: LeadgenChoice, index: number): string => {
     const tp = choiceTextPlan(node, c.style, design, ctx);
     return (
+      answerGroupHeading(c) +
       `<button type="button" class="lg-btn lg-btn-answer${isCard ? " lg-tscard" : ""}" role="radio" aria-checked="false"${choiceItemStyle(node, design, ctx, c.style, gridItemColumnEntries(index, choices.length, gridCols.cols), choiceTextItemEntries(tp, textFamily, design))}` +
       attr("data-value", c.value) +
       // 03 §3.3: data-lg-choice mirrors the choice's REAL stored value.
@@ -1936,7 +1937,9 @@ export function renderButtonAnswerGroup(
         ` aria-expanded="false" aria-haspopup="listbox">${isCard ? `<span class="lg-tscard-title"${choiceTextLabelStyle(otherText, textFamily, design)}>${esc(other.label)}</span>` : esc(other.label)}${otherChevronSvg(design)}</button>` +
         otherSelectMarkup(other) +
         (vh?.search ?? "");
-  const body = choices.map(btn).join("") + otherHtml + (vh === undefined ? "" : vh.tail);
+  const grouped = choices.some(c => typeof c.group_title === "string" && c.group_title.trim());
+  const groupStyle = grouped ? "<style>.lg-answer-group:has(>.lg-answer-heading)>.lg-btn-answer{font-weight:700}.lg-answer-group:has(>.lg-answer-heading)>.lg-btn-answer:not([aria-checked=true])>.lg-l2-sub{color:#666}</style>" : "";
+  const body = groupStyle + choices.map(btn).join("") + otherHtml + (vh === undefined ? "" : vh.tail);
   return (
     labelLine(node) +
     // Rework §6.6: data-card-select is "mark" whenever ANY button resolves to
@@ -2182,6 +2185,7 @@ function renderCardGrid(
     // aligns as one; color/weight/size reach the title span. Unset ⇒ "".
     const tp = choiceTextPlan(node, c.style, design, ctx);
     return (
+      answerGroupHeading(c) +
       `<button type="button" class="lg-card" role="radio" aria-checked="false"${choiceItemStyle(node, design, ctx, c.style, gridItemColumnEntries(index, choices.length, gridCols.cols), choiceTextItemEntries(tp, "card", design))}` +
       (c.disabled === true ? ` disabled aria-disabled="true"` : "") +
       attr("data-value", c.value) +
@@ -2347,6 +2351,7 @@ export function renderMultiChoiceCardGroup(
     // Base border/background live in the scoped chrome CSS (.lg-card) — not
     // inline — so the §14.4 selected/hover/focus state rules apply.
     return (
+      answerGroupHeading(c) +
       `<button type="button" class="lg-card lg-card-multi" role="checkbox" aria-checked="false"${choiceItemStyle(node, design, ctx, c.style, gridItemColumnEntries(index, choices.length, gridCols.cols), choiceTextItemEntries(tp, textFamily, design))}` +
       attr("data-value", c.value) +
       // 03 §3.3: data-lg-choice mirrors the choice's REAL stored value.
@@ -5196,6 +5201,12 @@ export function renderValidationError(node: LeadgenComponentNode, design: Defaul
     style({ color: design.validation.errorTextColor }) +
     `>${esc(text)}</p>`
   );
+}
+
+function answerGroupHeading(choice: LeadgenChoice): string {
+  const title = choice.group_title;
+  if (typeof title !== "string" || !title.trim()) return "";
+  return `<div role="heading" aria-level="3" class="lg-answer-heading" style="grid-column:1/-1;font-weight:700;overflow-wrap:anywhere">${esc(title)}</div>`;
 }
 
 export function renderLegalNote(

@@ -11,6 +11,7 @@ type GetAppProps = {
   app_store_rating?: string;
   google_play_rating?: string;
   badge_look?: BadgeLook;
+  icon_position?: "left" | "right";
   buttons_shown?: "both" | "visitor_store";
   // KR6-P09-01 / -02 (full-editor P09). Absent = no open-the-app link / store buttons side by side, as before.
   open_link_text?: string;
@@ -30,7 +31,10 @@ function readProps(raw: unknown, issues?: DynIssue[]): GetAppProps {
   }
   for (const [key, value] of Object.entries(raw)) {
     if (key === "dyn") continue; // The section validator checks each registered option group.
-    if (key === "badge_look") {
+    if (key === "icon_position") {
+      if (value === "left" || value === "right") props.icon_position = value;
+      else issues?.push({ path: "props.icon_position", code: "invalid_get_app", message: "Choose Left or Right." });
+    } else if (key === "badge_look") {
       if (value === "store_badge" || value === "rating" || value === "button_look") props.badge_look = value;
       else issues?.push({ path: "props.badge_look", code: "invalid_get_app", message: "Choose Store badge, With rating or Button look." });
     } else if (key === "buttons_shown") {
@@ -119,7 +123,7 @@ const ratingPlayIcon = '<svg width="22" height="24" viewBox="0 0 24 24">' +
   `<path fill="${role("success")}" d="M3.61 1.81L13.42 12L17.07 8.35L5.4 1.2C4.81 0.85 4.15 0.92 3.61 1.81Z"/>` +
   `<path fill="${role("error")}" d="M13.42 12L3.61 22.19C4.15 23.08 4.81 23.15 5.4 22.8L17.07 15.65L13.42 12Z"/></svg>`;
 
-function storeBadge(store: "ios" | "android", rating: string | undefined, look: BadgeLook | undefined, action?: ButtonAction): string {
+function storeBadge(store: "ios" | "android", rating: string | undefined, look: BadgeLook | undefined, action?: ButtonAction, outline = false): string {
   const ios = store === "ios";
   const icon = !ios && look === "rating" ? ratingPlayIcon : L4_EXTRA_ICONS[ios ? "apple" : "google-play"];
   const name = ios ? "App Store" : "Google Play";
@@ -131,7 +135,7 @@ function storeBadge(store: "ios" | "android", rating: string | undefined, look: 
     `<span class="lg-get-app-copy"><span class="lg-get-app-name">${name}</span>${score}</span>`;
   const content = `<span class="lg-get-app-icon" aria-hidden="true">${icon}</span>${label}`;
   const classes = button ? "lg-btn lg-continue lg-get-app-button" : "lg-get-app-badge";
-  const attrs = `class="${classes}" data-lg-get-app-store="${store}"`;
+  const attrs = `class="${classes}" data-lg-get-app-store="${store}"` + (outline && button ? ' data-btn-fill="outline"' : "");
   if (!action?.links) return `<span ${attrs}>${content}</span>`;
   const href = escapeHtml(pickLink(action.links, store));
   const target = action.new_tab ? ' target="_blank" rel="noopener noreferrer"' : "";
@@ -146,6 +150,22 @@ function openLink(label: string, action?: ButtonAction): string {
   return `<a class="lg-get-app-open" data-lg-get-app-open href="${escapeHtml(pickLink(action.links, "other"))}"${target}>${text}</a>`;
 }
 
+// Only newly positioned badges opt into the download sequence.
+const downloadCss = `
+[data-store-icon=right] .lg-get-app-icon{order:1}
+[data-store-icon] > .lg-get-app-button{display:flex;align-items:center;justify-content:center;gap:.4rem;padding:.65rem;min-width:0}
+[data-store-icon] > .lg-get-app-button > span{color:inherit}
+[data-store-icon] > .lg-get-app-button[data-btn-fill=outline]{background:transparent;color:${role("brand_primary")};border:2px solid currentColor}
+.lg-store-steps,.lg-store-email{grid-column:1/-1}
+.lg-store-email{background:#d5f7e8;color:#164f40;padding:.75rem;text-align:center;border-radius:8px}
+.lg-store-steps{display:flex;gap:6px}
+.lg-store-steps i{flex:1;border-radius:4px;height:5px;background:#d5f7e8;animation:lg-store-fill .2s forwards}
+@keyframes lg-store-fill{to{background:#16835f}}
+@media(prefers-reduced-motion:reduce){.lg-store-steps i{animation:none;background:#16835f}}
+`;
+const steps = '<div class="lg-store-steps" aria-hidden="true">' +
+  [140, 400, 700].map(ms => `<i style="animation-delay:${ms}ms"></i>`).join("") + '</div>';
+
 export function renderGetApp(node: Record<string, unknown>): string {
   const props = readProps(node.props);
   const dyn = isRecord(node.props) ? node.props.dyn : undefined;
@@ -159,7 +179,12 @@ export function renderGetApp(node: Record<string, unknown>): string {
   // New settings add bytes only when stored: an untouched part renders exactly as before.
   const extraCss = (props.arrange ? arrangeCss : "") + (props.open_link_text ? openLinkCss : "");
   const arrangeAttr = props.arrange ? ` data-lg-get-app-arrange="${props.arrange}"` : "";
-  return `<style>${look ? lookCss : legacyCss}${filterCss}${extraCss}</style><div class="lg-get-app"${lookAttr}${arrangeAttr}>` +
-    storeBadge("ios", props.app_store_rating, look, action) + storeBadge("android", props.google_play_rating, look, action) +
+  const position = props.icon_position;
+  const sequence = position && look === "button_look";
+  const iconAttr = position ? ` data-store-icon="${position}"` : "";
+  return `<style>${look ? lookCss : legacyCss}${filterCss}${extraCss}${position ? downloadCss : ""}</style><div class="lg-get-app"${lookAttr}${arrangeAttr}${iconAttr}>` +
+    (sequence ? steps : "") +
+    storeBadge("ios", props.app_store_rating, look, action, !!sequence) + storeBadge("android", props.google_play_rating, look, action, !!sequence) +
+    (sequence ? '<div class="lg-store-email">Use your email to sign in.</div>' : "") +
     (props.open_link_text ? openLink(props.open_link_text, action) : "") + hint + "</div>";
 }

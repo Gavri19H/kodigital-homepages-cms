@@ -9,6 +9,7 @@ export type LegalLink = { label: string } & (
 );
 
 export interface LegalSettings {
+  lock?: boolean;
   links?: LegalLink[];
   link_colour?: FunnelColour;
   decoration?: "none";
@@ -109,13 +110,17 @@ export function readLegal(
   value: unknown, node: Record<string, unknown>, pageTypes: ReadonlySet<string>, safeHref: RegExp,
 ): LegalSettings | ReturnType<typeof invalid> {
   if (!isRecord(value)) return invalid("", "Choose settings for the legal links.");
-  const unknownKey = Object.keys(value).find(key => key !== "links" && key !== "link_colour" && key !== "decoration");
+  const unknownKey = Object.keys(value).find(key => key !== "lock" && key !== "links" && key !== "link_colour" && key !== "decoration");
   if (unknownKey !== undefined) return invalid(unknownKey, "Unknown legal link setting.");
 
   if (node.type === "TextBlock" && (!isRecord(node.props) || node.props.role !== "legal")) {
     return invalid("", "Legal links belong to text with the Legal role.");
   }
   const settings: LegalSettings = {};
+  if ("lock" in value) {
+    if (typeof value.lock !== "boolean") return invalid("lock", "Choose whether to show the lock.");
+    settings.lock = value.lock;
+  }
   if ("decoration" in value) {
     if (value.decoration !== "none") return invalid("decoration", "Choose Underlined or None for link decoration.");
     settings.decoration = "none";

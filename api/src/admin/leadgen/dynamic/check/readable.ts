@@ -1,5 +1,5 @@
 import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
-import { contrastRatioAA, editorThemeJson, resolveTokens, validateTheme, WCAG_AA_MIN_CONTRAST } from "../../../../public/leadgen/designs/theme";
+import { readButtonStyle, contrastRatioAA, editorThemeJson, resolveTokens, validateTheme, WCAG_AA_MIN_CONTRAST } from "../../../../public/leadgen/designs/theme";
 import { parseJsonColumn } from "../../offers-handlers";
 import { fixUrl } from "./fix-links";
 import { savedThemeOf } from "./saved-theme";
@@ -93,13 +93,15 @@ export async function textReadable(model: CheckModel, { db, cache }: CheckContex
     const theme = { rule: "text_readable", key: `text_readable.${row.variant}`, level: "warning", message: "" } as const;
     const base = { ...theme, theme_context: `${row.funnel_name} · ${row.variant_label}`,
       fix_url: fixUrl(theme, model) + "?variant=" + encodeURIComponent(row.variant) + "#tab=themes&funnel=" + encodeURIComponent(row.funnel) };
+    const outline = readButtonStyle(tokens.design)?.fill === "outline";
+    const ink = outline && !("buttonTextChosen" in tokens.design) ? tokens.design.color.primary : tokens.button_defaults.color;
     const pairs = [
-      ["button_primary_text", "button_primary_bg", "Button text on the button background"],
-      ["text_primary", "page_background", "Text on the page background"],
+      [ink, outline ? tokens.roles.card_background : tokens.button_defaults.background, "Button text on the button background", "button_primary_bg"],
+      [tokens.roles.text_primary, tokens.roles.page_background, "Text on the page background", "page_background"],
     ] as const;
     let allPass = true;
-    for (const [fg, bg, label] of pairs) {
-      const verdict = contrastRatioAA(tokens.roles[fg], tokens.roles[bg]);
+    for (const [fg, ground, label, bg] of pairs) {
+      const verdict = contrastRatioAA(fg, ground);
       if (verdict?.passes) continue;
       allPass = false;
       if (verdict) findings.push({ ...base, key: `${base.key}.${bg}`,

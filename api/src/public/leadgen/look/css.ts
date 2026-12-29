@@ -30,7 +30,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  readButtonStyle, scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
+  compositeHexOver, contrastRatioAA, readButtonStyle, scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { L3_CONTAINER_TYPES } from "../dynamic/l3/options";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
@@ -102,6 +102,7 @@ const AFTER = "place.above_after.";
 const AFTER_KEY = "place.above_after.<role>";
 
 // The shape admits numbers in px and complete lengths (em/rem or a resolved theme step).
+const CASING = { none: "none", upper: "uppercase", lower: "lowercase", title: "capitalize" };
 const px = (v: LookValue | undefined) => typeof v === "string" ? v : `${Number(v ?? 0)}px`;
 const sideMargin = (v: LookValue) => v === "auto" ? v : px(v);
 // The fixed caps in presets.ts WIDTH_PRESET_CSS. Full leaves the original part root alone.
@@ -231,7 +232,7 @@ export const LOOK_CSS_TABLE: {
     one("text.letter_spacing", "letter-spacing", px),
     // "<n>px" as given, "<n>x" (times the text size) → unitless <n>
     one("text.line_height", "line-height", v => String(v).replace(/^(-?[\d.]+)x$/, "$1")),
-    one("text.case", "text-transform", pick({ none: "none", upper: "uppercase", lower: "lowercase", title: "capitalize" })),
+    one("text.case", "text-transform", pick(CASING)),
     one("text.italic", "font-style", v => v === true ? "italic" : "normal"),
     one("text.decoration", "text-decoration-line", pick({ none: "none", underline: "underline", strike: "line-through" })),
     {
@@ -894,6 +895,19 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const chosen = decls.find(([p]) => p === "color");
     if (chosen && def.id !== "button_text") decls.push(["--lg-filled-ink", chosen[1]]);
     if (!decls.some(([p]) => p === "background-color" || p === "background-image")) return;
+    const fill = decls.find(([p]) => p === "background-color")?.[1];
+    if (fill && def.id === "button_text" && c.get("box.fill.type") !== "gradient") {
+      const ground = compositeHexOver(fill, c.design.questionCard.background);
+      if (ground) {
+        const frame = c.design.color.primary;
+        const filled = c.design.primaryButton.color;
+        const ink = [frame, filled, "#000000", "#ffffff"].find(v => contrastRatioAA(v, ground)?.passes);
+        if (ink) {
+          decls.push(["--lg-outline-ink", ink]);
+          return;
+        }
+      }
+    }
     const visible = (v: LookValue | undefined) => v !== undefined &&
       !(typeof v === "string" && /^(?:transparent|#[0-9a-f]{6}00)$/i.test(v));
     // A part's state can clear background-color while the theme's background-image
@@ -963,9 +977,22 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       ...[2, 3, 4, 5, 6].map(n => plan(`:nth-of-type(${n})`, [["animation-delay", `${(n - 1) * stagger}ms`]])),
       `@media (prefers-reduced-motion: reduce){${plan("", [["animation", "none"]])}}`);
   }
-  if (baseDecls.length || scaled) for (const el of els) {
+  // Button defaults share the ordinary units and transforms, but never target grid cards.
+  const buttonDecls: Decl[] = [];
+  if (def.id === "answer_card" || def.id === "answer_text") {
+    for (const side of ["top", "right", "bottom", "left"]) {
+      const key = "box.pad." + side + ".button";
+      if (c.has(key)) buttonDecls.push(["padding-" + side, px(c.get(key))]);
+    }
+    if (c.has("size.min_height.button")) buttonDecls.push(["min-height", px(c.get("size.min_height.button"))]);
+    if (c.has("text.case.button")) buttonDecls.push(["text-transform", pick(CASING)(c.get("text.case.button")!)]);
+  }
+  if (baseDecls.length || scaled || buttonDecls.length) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
+    if (buttonDecls.length && (el.sel.includes(".lg-btn-answer") || el.sel === ".lg-tscard-title")) {
+      decls = [...decls, ...buttonDecls];
+    }
     // The header caps its logo's height (default-funnel styles.ts): a typed height lifts the cap, as for answer pictures.
     if (el.sel === ".lg-frame-header img.lg-logo-img" && c.has("size.height") && c.get("size.height") !== "auto") decls = [...decls, ["max-height", "none"]];
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
@@ -1024,7 +1051,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = decls.filter(d => !isColour(d));
     }
     // The "Other" answer is no [data-lg-choice], and has the card colour of the answers beside it.
-    if (partScope && def.id === "answer_card" && el.sel.endsWith("[data-lg-choice]") && c.has("box.fill.colour")) {
+    if (partScope && def.id === "answer_card" && (el.listItem ?? el.sel).endsWith("[data-lg-choice]") && c.has("box.fill.colour")) {
       out.push(rule(forms(scope, { sel: el.sel.replace("[data-lg-choice]", "[data-lg-other-trigger]"), pseudo: "" }, partScope),
         decls.filter(([p]) => p.startsWith("background"))));
     }

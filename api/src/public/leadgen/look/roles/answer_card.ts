@@ -23,16 +23,25 @@ const PLAN_LIST = ".l9-plans";
 // (dynamic/l5/card-look.ts selectedCss), on the picture-answer grid only.
 const PICTURE_LABEL = ':where([data-component-type="ImageCardAnswerGrid"] > *) > .lg-card-img + .lg-card-title';
 
+// A right-hand image and a picture tile place their own label and media.
+const fixed = ':is([data-l2-look="picture_right"] > *,[data-r6-answer-look]:not([data-r6-answer-look="tall_cards"]) > *)';
+function cards(part: string, selector: string, list: string, tick?: string) {
+  return [
+    { part, selector: selector + ":where(" + fixed + ")", list, tick, ownLayout: true },
+    { part, selector: selector + ":not(:where(" + fixed + "))", list, tick },
+  ];
+}
+
 export const role: RoleDef = {
   id: "answer_card", label: "Answer card", owner: "S2",
   elements: [
-    { part: "part-choice", selector: CARD, list: CARD_LIST },
-    { part: "part-choice", selector: BUTTON, list: BUTTON_LIST },
-    { part: "part-picture-answers", selector: CARD, tick: PICTURE_LABEL, list: CARD_LIST },
-    { part: "part-multi-select", selector: CARD, list: CARD_LIST },
-    { part: "part-yes-no", selector: BUTTON, list: BUTTON_LIST },
-    { part: "part-car", selector: BUTTON, list: BUTTON_LIST },
-    { part: "part-car", selector: CARD, list: CARD_LIST },
+    ...cards("part-choice", CARD, CARD_LIST),
+    ...cards("part-choice", BUTTON, BUTTON_LIST),
+    ...cards("part-picture-answers", CARD, CARD_LIST, PICTURE_LABEL),
+    ...cards("part-multi-select", CARD, CARD_LIST),
+    ...cards("part-yes-no", BUTTON, BUTTON_LIST),
+    ...cards("part-car", BUTTON, BUTTON_LIST),
+    ...cards("part-car", CARD, CARD_LIST),
     { part: "part-plan-cards", selector: PLAN, list: PLAN_LIST },
     { part: "part-checkout", selector: PLAN, list: PLAN_LIST },
   ],

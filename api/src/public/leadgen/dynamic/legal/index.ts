@@ -98,6 +98,14 @@ export function register(): void {
         html += "<style>.lg-legal[data-legal-link-colour]" + links + "{color:var(--lg-legal-link-colour)}" +
           plain + "{text-decoration:none}" + plain + ":focus-visible{outline:2px solid currentColor;outline-offset:2px}</style>";
       }
+      if (result.lock) {
+        const inner = noteInner(html);
+        const lock = '<svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-.1em;margin-inline-end:.35em"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2M8 10v2"/></svg>';
+        if (inner) {
+          const body = node.type === "LegalNote" && hasLegalMarkup(raw) ? sanitizeFrameInlineHtml(raw) : html.slice(inner.start, inner.end);
+          return html.slice(0, inner.start) + lock + body + html.slice(inner.end);
+        }
+      }
       if (node.type !== "LegalNote" || !hasLegalMarkup(raw)) return html;
       const inner = noteInner(html);
       if (!inner || html.slice(inner.start, inner.end) !== escapeHtml(raw)) return html;

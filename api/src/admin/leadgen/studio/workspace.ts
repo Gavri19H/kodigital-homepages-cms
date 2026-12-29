@@ -177,6 +177,12 @@ function compactAnswerRow(row, part, choice) {
     var field = child.getAttribute('data-choice-cell');
     if (field !== 'label' && field !== 'emoji' && !child.classList.contains('studio-choice-reorder')) more.appendChild(child);
   });
+  if (part && /^(ButtonAnswerGroup|IconCardAnswerGrid|ImageCardAnswerGrid|MultiChoiceCardGroup)$/.test(part.type)) {
+    var groupCell = choiceCellWrap('group_title');
+    groupCell.style.gridColumn = '1 / -1';
+    groupCell.appendChild(buildChoiceTextInput('group_title', choice));
+    row.appendChild(groupCell);
+  }
   row.appendChild(more);
   var emoji = row.querySelector('[data-choice-cell="emoji"]');
   if (!emoji) return;

@@ -981,7 +981,7 @@ function toggleControl(
 export function phoneProgressPositionControl(): string {
   return `<div data-phone-progress>
     <input type="hidden" data-frame-key="mobile.progress_position" />
-    ${segmentedControl("Position on phones", "mobile.progress_position", [["", "Same"], ["top", "Top of page"], ["under_header", "Under the header"]], undefined, "data-phone-choice")}
+    ${segmentedControl("Position on phones", "mobile.progress_position", [["", "Same"], ["top", "Top of page"], ["under_header", "Under the header"], ["above_unit", "Above question"], ["in_card", "In card"]], undefined, "data-phone-choice")}
     <span class="form-help" data-phone-progress-kept hidden></span>
   </div>`;
 }
