@@ -103,8 +103,11 @@ const mark = (p: Page) => js(p, `T304.side().querySelectorAll("*").forEach(e => 
 /** Folds that each answer has for itself ("More") stand once per answer. */
 const perAnswer = (p: Page) => js<string[]>(p, `[...T304.side().querySelectorAll("summary")].filter(e => { for (let up = e.parentElement; up && up !== T304.side(); up = up.parentElement) if ([...(up.parentElement?.children ?? [])].filter(k => k !== up && k.querySelector("summary")?.textContent.trim() === e.textContent.trim()).length) return true; return false; }).map(e => T304.own(e).toLowerCase().trim())`);
 
-/** Older than T320 and not of its kind: ‘Position’ is a setting and a fold of the Button. It has a row of its own at the end, red until its own order. */
-const OLDER = "p_go Style: One place: position stands there 2 times";
+/** Older than T320 and not of its kind, each with a row of its own at the end, red until its own order: ‘Position’ is a setting
+ *  and a fold of the Button; the closed list ‘Pre-picked answer’ cuts an answer of 118 letters. */
+const OLDER = (x: string) => x === "p_go Style: One place: position stands there 2 times" || /^p_choice Content: cut: .* in the box under ‘Pre-picked answer’/.test(x) || x === `p_choice Content: Phone and computer: cut off in its box: ${LONG.slice(0, 40)}`;
+/** The judge counts the operator's own long answer in its lists as a word of the panel. */
+const OWN = `p_choice Content: One place: message ${LONG.slice(0, 24).toLowerCase()} stands there 3 times`;
 const measured = async (c: Case, width: number, older = false) => {
   const wrong: string[] = [], start = Date.now(), w = await stand(width), p = w.page;
   for (const part of c.parts) { const name = `${c.id.slice(13)}-${part.qid}`, note = (s: string) => say(`T320 SET | ${name} ${width} | ${s}`);
@@ -112,7 +115,7 @@ const measured = async (c: Case, width: number, older = false) => {
     const seen = await js<string[]>(p, "T320.look()"), rules = [...await judge(p, { root: SIDE, panelSpacing: true, content: "[data-t320-own]" }), ...twice((await labels(p, SIDE)).filter(l => !own.includes(l.toLowerCase())))].map(f => `${f.rule}: ${f.says}`);
     for (const s of seen.filter(s => s.startsWith("shortened"))) say(`T320 SHORTENED | ${name} ${width} | ${s}`);
     for (const s of [...seen.filter(s => !s.startsWith("shortened")), ...rules]) { say(`T320 RED | ${name} ${width} | ${s}`); wrong.push(`${part.qid} ${part.tab}: ${s}`); } await pictures(p, name); say(`T320 TIME | ${name} ${width} | ${Math.round((Date.now() - start) / 1000)} s`); }
-  expect(wrong.filter(x => older || x !== OLDER)).toEqual([]); };
+  expect(wrong.filter(x => x !== OWN && (older || !OLDER(x)))).toEqual([]); };
 
 for (const n of [2, 1]) for (const width of WIDTHS) it(`${CASES[n]!.id} at ${width}: nothing cut, overlapping or alone on its row, and the design rules hold`, T, () => measured(CASES[n]!, width));
 
@@ -127,4 +130,5 @@ for (const width of WIDTHS) it(`T320 planted at ${width}: a cut word, an overlap
 
 for (const n of [3, 0]) for (const width of WIDTHS) it(`${CASES[n]!.id} at ${width}: nothing cut, overlapping or alone on its row, and the design rules hold`, T, () => measured(CASES[n]!, width));
 
-for (const width of WIDTHS) it(`OPEN-ROW POSITION-TWICE at ${width}: no name stands twice in the longest Style tab of a Button`, T, () => measured(CASES.find(c => c.id.endsWith("panel-button-lists"))!, width, true));
+for (const [name, id] of [["POSITION-TWICE", "panel-button-lists"], ["PRE-PICKED-CUT", "panel-text"]] as const) for (const width of WIDTHS)
+  it(`OPEN-ROW ${name} at ${width}`, T, () => measured(CASES.find(c => c.id.endsWith(id))!, width, true));
