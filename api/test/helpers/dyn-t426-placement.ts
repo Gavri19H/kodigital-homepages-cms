@@ -192,6 +192,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
     const r=await open(), {p,replies}=r;
     const faults:unknown[]=[];
     async function state(name:string,focus=control,region:Region=place) {
+      if (!await r.control.count()) await r.open();
       await mark(r);
       await paint(p,"panel-beside-"+name,focus);
       await toTop(r.control);

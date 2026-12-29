@@ -118,3 +118,12 @@ export const addonRadioCss = `
 [data-l9-mode=one_tap] label[data-l9-plan]{flex:auto;padding:0;text-align:start;overflow:visible}
 [data-l9-mode=one_tap] input.l9-dot{appearance:none;margin:0;font:inherit;cursor:pointer}
 `;
+
+export function summaryLookCss(): string {
+  return `
+[data-l9-summary-look=boxed] [data-l9-summary]{padding:var(--lg-space-md);border:1px solid ${role("border")};border-radius:var(--lg-radius-md);background:${role("card_background")};color:var(--lg-dyn-ink-on-card_background,inherit)}
+[data-l9-summary-look=lines] [data-l9-summary] > :not(:last-child){padding-block-end:var(--lg-space-sm);border-bottom:thin solid ${role("border")}}
+[data-l9-secure]{overflow-wrap:anywhere;text-align:center;font-size:.875em;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
+[data-l9-secure]::before{content:"\\1F512\\FE0E";margin-inline-end:var(--lg-space-xs)}
+`;
+}

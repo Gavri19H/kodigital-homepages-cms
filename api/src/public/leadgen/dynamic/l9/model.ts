@@ -9,7 +9,7 @@ import { addonLookPreviewCss, addonStepsPreview } from "./addon-steps-preview";
 import { addonActionStyles, addonRadioCss, checkoutLayoutCss, oneTapCss, role, type AddonActionLook } from "./plan-css";
 import { CHECKOUT_THEME_FIELDS, checkoutThemeValue } from "./theme";
 import { badgeColours } from "./badge";
-import { summaryLookCss } from "./client/style";
+import { summaryLookCss } from "./plan-css";
 import { canvasPlans, canvasPlansAttrs, canvasPlansCss } from "./canvas-plans";
 import type { AddonValueSettings } from "./addon-value";
 

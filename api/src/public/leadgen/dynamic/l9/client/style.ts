@@ -1,7 +1,7 @@
 import { funnelColourCss, type FunnelColour } from "../../../designs/colour";
 import { badgeColours } from "../badge";
 import type { SummaryAmount } from "./summary";
-import { addonRadioCss, checkoutLayoutCss, oneTapCss, role } from "../plan-css";
+import { summaryLookCss, addonRadioCss, checkoutLayoutCss, oneTapCss, role } from "../plan-css";
 export { role } from "../plan-css";
 
 export function installStyle(): string {
@@ -38,15 +38,6 @@ export function installSummaryLook(host: HTMLElement, look: string | undefined):
   sheet.setAttribute("id", "lg-l9-summary-look");
   // The lock and the muted line follow walk controller.ts:2298-2300 (#paymentSecurity), in theme roles.
   sheet.textContent = summaryLookCss();
-}
-
-export function summaryLookCss(): string {
-  return `
-[data-l9-summary-look=boxed] [data-l9-summary]{padding:var(--lg-space-md);border:1px solid ${role("border")};border-radius:var(--lg-radius-md);background:${role("card_background")};color:var(--lg-dyn-ink-on-card_background,inherit)}
-[data-l9-summary-look=lines] [data-l9-summary] > :not(:last-child){padding-block-end:var(--lg-space-sm);border-bottom:thin solid ${role("border")}}
-[data-l9-secure]{overflow-wrap:anywhere;text-align:center;font-size:.875em;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
-[data-l9-secure]::before{content:"\\1F512\\FE0E";margin-inline-end:var(--lg-space-xs)}
-`;
 }
 
 export function installPlanBadgeStyle(): void {

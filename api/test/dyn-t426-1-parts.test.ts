@@ -58,7 +58,7 @@ function match(n:number,width:Width,action:string,run:()=>Promise<Pair>,keys:str
     const pair=await run(), pick=(s:Shot)=>Object.fromEntries(keys.map(k=>[k,s[k]]));
     const a=pick(pair.canvas), b=pick(pair.visitor);
     if(!valid(pair.visitor))throw Error("visitor "+N(b)+" expected "+action);
-    if(!valid(pair.canvas)||N(a)!==N(b))throw Error("canvas "+N(a)+" expected visitor "+N(b));
+    if(!valid(pair.canvas)||N(a)!==N(b))throw Error("canvas "+N(a)+" expected visitor "+N(b)+(pair.canvas.parents?" layout "+N(pair):""));
   });
 }
 describe("piece 3",()=>{
@@ -178,6 +178,19 @@ describe("piece 6",()=>{
     await input.fill("reader@example.com");
     await input.blur();
     await frames(p);
+    await input.evaluate((el:any)=>{
+      const w=el.ownerDocument.defaultView;
+      if(el.matches(':focus,[aria-invalid=true]') || !el.validity.valid)
+        throw Error("Expected resting Email field: "+el.outerHTML);
+      const ink=w.getComputedStyle(el).borderTopColor;
+      if(!/rgba| \/ /.test(ink)){
+        const rules=Array.from(el.ownerDocument.styleSheets).flatMap((sheet:any)=>{
+          try{return Array.from(sheet.cssRules).filter((r:any)=>r.selectorText&&el.matches(r.selectorText)&&r.style.borderColor).map((r:any)=>r.cssText)}
+          catch{return []}
+        });
+        throw Error("Resting Email border "+ink+" on "+el.outerHTML+" rules "+JSON.stringify(rules));
+      }
+    });
   },read:`
     const input=first(field);const label=first("label")||part.closest(".lg-el")?.querySelector("label");
     return {label:label&&css(label).fontSize,border:input&&css(input).borderTopColor,width:input&&css(input).borderTopWidth}`},width);
@@ -295,7 +308,11 @@ describe("piece 8",()=>{
 describe("piece 9",()=>{
  for(const width of widths){
   const password=compare({part:"free-text",edit:p=>{p.dyn={hidden_typing:{min_length:8},secret:true};p.label="Password";},
-    read:'return {password:all("input[type=password]").map(box)}'},width);
+    read:`const input=first("input[type=password]");
+      const parents=[];
+      for(let el=input;el&&parents.length<6;el=el.parentElement)
+        parents.push([el.className,box(el),css(el).maxWidth,el.getAttribute("style")]);
+      return {password:all("input[type=password]").map(box),parents}`},width);
   match(20,width,"Password field",password,["password"],s=>s.password.length===1);
   const timer=compare({part:"timer",edit:p=>{delete p.dyn.pull_up;},read:`
     const h=first("[data-question-id]",d.body);
@@ -323,8 +340,7 @@ describe("piece 9",()=>{
     if(!b.size.length||!b.source?.includes("right.webp")||N(a)!==N(b))throw Error("canvas "+N(a)+" expected visible visitor logo "+N(b));
   }));
   const ring=compare({part:"ring-loader",after:async(p,inside)=>{
-    // The counter is driven by animation frames. Compare the settled value
-    // on both surfaces, even when they started at different times.
+    // Stop at 100 of 101. A completely filled ring replaces the number with a tick.
     await p.waitForFunction(`(()=>{
       const d=${inside?'document.querySelector("'+phone+'").contentDocument':'document'};
       const root=d.querySelector("[data-lg-ring-grid]");
@@ -332,7 +348,7 @@ describe("piece 9",()=>{
       if(root.lastWords!==root.textContent){root.lastWords=root.textContent;root.lastChange=performance.now()}
       return performance.now()-root.lastChange>350
     })()`,undefined,{timeout:4000});
-  },edit:p=>{p.dyn.chart.ring_repeat="once";p.dyn.chart.ring_caption="Your progress";},read:'return {caption:words(first("[data-lg-ring-caption]")),value:words(part)}'},width);
+  },edit:p=>{p.max={num:101};p.dyn.chart.ring_repeat="once";p.dyn.chart.ring_caption="Your progress";},read:'return {caption:words(first("[data-lg-ring-caption]")),value:words(first("[data-lg-dyn-count]"))}'},width);
   match(21,width,"Ring words and value",ring,["caption","value"],s=>s.caption==="Your progress"&&s.value.includes("100"));
   const reviews=compare({part:"reviews",edit:p=>{p.layout="carousel";p.dyn.show_as={mode:"slides",scroll_s:20};},read:`
     const reel=first("[data-lg-marquee]");return {reviews:reel?[...new Set(all("figure",reel).map(words))]:[]}`},width);
