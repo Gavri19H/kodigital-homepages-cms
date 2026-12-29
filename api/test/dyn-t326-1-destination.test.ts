@@ -193,7 +193,7 @@ for (const [i, width] of widths.entries()) suite(3 + i, true, kit => {
 
 suite(5, false, kit => {
   for (const width of widths) it(title(3, width), () => run("Single Slider → After → rename → Save", async () => {
-    const one = { ...slider, part: { ...slider.part, answer_type: "number", props: { min: 0, max: 100, step: 1 } } };
+    const one = { ...slider, part: { ...slider.part, answer_type: "number", props: { min: 0, max: 100, step: 1 } } } as unknown as typeof slider;
     const p = await openEditor(kit(), await fresh(kit(), one.part), width);
     try {
       await pick(p, one); await expand(p);
@@ -226,7 +226,7 @@ for (const [i, t] of [address, names, address].entries()) suite(6 + i, true, kit
           equal("One single-line Add per linked box", await buttons.evaluateAll(es => es.map(e => {
             const range = e.ownerDocument.createRange();
             range.selectNodeContents(e);
-            return new Set(Array.from(range.getClientRects(), r => Math.round(r.top))).size;
+            return new Set(Array.from(range.getClientRects() as Iterable<{ top: number }>, r => Math.round(r.top))).size;
           })), t.names.map(() => 1));
         }
         equal("long names", await keysNow(p), keys);

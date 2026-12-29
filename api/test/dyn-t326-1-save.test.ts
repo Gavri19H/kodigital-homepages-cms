@@ -121,7 +121,7 @@ async function trial(s: Stage, i: number, width: number, action: Action) {
       await p.waitForTimeout(1200);
       // A successful read reloads the editor. Its Save button starts a new edit.
       if (await line(p,"Save not confirmed. Try again.").isVisible() &&
-          await originalPage.evaluate(e => e.isConnected).catch(() => false)) await button.click();
+          await originalPage!.evaluate(e => e.isConnected).catch(() => false)) await button.click();
       await p.waitForTimeout(1200);
       equal("lost confirmation clears",await line(p,"Save not confirmed. Try again.").count(),0);
     } else {
