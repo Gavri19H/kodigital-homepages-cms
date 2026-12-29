@@ -610,6 +610,8 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       } catch { /* Restricted history. */ }
       return true;
     }
+    // From the end the engine shows the last screen.
+    if (globalThis.document?.querySelector?.("#lg-funnel-root[data-lg-complete]") && current > floor) return;
     let path = purchase.history;
     let target = backTarget(floor, path, current);
     while (typeof target === "number") {

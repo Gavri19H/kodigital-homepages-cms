@@ -576,6 +576,7 @@ function attrNum(el: Element, name: string, fallback: number): number {
 }
 
 const ARIA_NOW = "aria-valuenow";
+const AUCTION = "data-lg-auction";
 const SEL_DIAL = ".lg-range-radial-outer";
 const SEL_OTHER = "[data-lg-other-panel]";
 
@@ -788,6 +789,10 @@ export class LgEngine {
   declare private readonly firedImpressions: Set<string>;
   declare private readonly debounceTimers: Record<string, ReturnType<typeof setTimeout> | undefined>;
   declare private finalized: boolean;
+  /*LG_DYN*/ declare private ended?: "filled" | "unfilled"; // The end the visitor went back from. /*END_LG_DYN*/
+  // The visitor's last press, and whether the page has moved on since.
+  declare private tap?: { timeStamp: number; clientX?: number; clientY?: number };
+  declare private went?: boolean;
   // Only during the one mint: hold attribution and one page action until the
   // shared await in init has installed the binding and authoritative page.
   declare private earlyEvents: Array<() => void> | null;
@@ -1011,7 +1016,7 @@ export class LgEngine {
         },
         order: () => this.order,
         goTo: i => {
-          if (this.finalized || i === this.si || !this.visibleIndexes().includes(i)) return;
+          if ((this.finalized && !this.ended) || i === this.si || !this.visibleIndexes().includes(i)) return;
           store.pushBack(this.si);
           store.setSectionIndex(i);
           this.enterPage(null);
@@ -1060,6 +1065,22 @@ export class LgEngine {
 
     // Final flush on page exit (sendBeacon path).
     try {
+      // One press moves one screen on. The second tap of a double tap (the same place, within 400 ms)
+      // would land on a screen never seen: it does nothing. On the window, because serve.ts takes a
+      // Continue press at the document. A key's or screen reader's click has no detail.
+      for (const type of ["pointerdown", "click"]) addEventListener(type, (raw) => {
+        const ev = raw as MouseEvent;
+        const { tap } = this;
+        const click = type === "click";
+        if (click && !ev.detail) return;
+        if (this.went && tap && ev.timeStamp - tap.timeStamp < 400 &&
+          // An early press has no place (NaN).
+          !(Math.hypot(ev.clientX - tap.clientX!, ev.clientY - tap.clientY!) > 40)) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+        } else if (click) this.went = false;
+        if (click) this.tap = ev;
+      }, true);
       addEventListener("pagehide", () => beacons.flush());
       addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") beacons.flush();
@@ -1183,6 +1204,7 @@ export class LgEngine {
   // Retain one navigation intent and revalidate it on its original section.
   private waitForPlan(section: LgSectionConfig | null, go: () => void): boolean {
     if (!this.earlyEvents) return false;
+    this.went = true;
     this.resume = () => { if (this.cur === section) go(); };
     return true;
   }
@@ -1597,13 +1619,15 @@ export class LgEngine {
   }
 
   private replayPrehydrateQueue(): void {
-    const queue = (window as unknown as { __LG_PREHYDRATE_QUEUE__?: Array<Element & { el?: Element }> })
+    const queue = (window as unknown as { __LG_PREHYDRATE_QUEUE__?: Array<Element & { el?: Element; t?: number }> })
       .__LG_PREHYDRATE_QUEUE__;
     if (!isArray(queue)) return;
     for (const item of queue.splice(0)) {
       // The inline stub queues `{el, t}` (serve.ts LEADGEN_PREHYDRATE_JS);
       // a bare Element stays tolerated.
       const el = item.el || item;
+      this.tap = { timeStamp: item.t! - performance.timeOrigin };
+      this.went = false;
       const choice = near(el, render.CHOICE_SEL);
       if (choice !== null) this.handleChoiceActivation(choice);
       else if (near(el, "[data-lg-continue]") !== null) this.handleContinue(el);
@@ -1988,6 +2012,7 @@ export class LgEngine {
     /*LG_DYN*/ const paid = __LG_DYN__ ? this.paidNext : undefined; /*END_LG_DYN*/
     const st = store.state;
     let out: LgCheckpointResult | null = null;
+    this.went = true;
     // `currentSection()` is always the page's ANCHOR when entered (P3a
     // same-screen-page model — store.setSectionIndex is set to the page's
     // FIRST visible section) — a direct section-id membership check, no
@@ -2026,6 +2051,8 @@ export class LgEngine {
       }
       /*LG_DYN*/ if (paid) paid.checking = false; /*END_LG_DYN*/
     }
+    // Another press has moved the page on, or back, in the meantime.
+    if (this.cur !== sec) return;
     // P4a-adj: a CTA verdict rides EVERY /lg/ck response (switch or not) —
     // a checkpoint page transition is the moment an answer-conditioned CTA
     // becomes evaluable at all (v1 semantics, see runtime-routes.ts).
@@ -2302,6 +2329,15 @@ export class LgEngine {
     if (this.waitForPlan(this.cur, () => this.handleBack())) return;
     /*LG_DYN*/ if (__LG_DYN__) {
       if (dynamic.c("back")) return;
+      const { root } = this;
+      // From the end: the last screen is still the current one.
+      if (this.finalized && attr(root, "data-lg-complete")) {
+        this.ended = attr(root, AUCTION) as "filled";
+        for (const name of ["data-lg-complete", AUCTION]) root.removeAttribute(name);
+        this.enterPage("back");
+        this.persist();
+        return;
+      }
     } /*END_LG_DYN*/
     const previous = this.store.popBack();
     if (previous === undefined) {
@@ -2436,6 +2472,7 @@ export class LgEngine {
       this.root,
       this.store.state.back_stack.length > 0 || this.historyFallbackArmed(),
     );
+    if (focus) this.went = true;
     if (focus && first && first.isConnected) render.focusSection(first);
 /*LG_DYN*/ if (__LG_DYN__) {
       if (openingScreen) window.scrollTo?.({ top: 0, behavior: "instant" });
@@ -2527,7 +2564,18 @@ export class LgEngine {
   }
 
   private async finalize(): Promise<void> {
-    if (this.finalized) return; // §3.6 the auction call happens exactly once
+    this.went = true;
+    if (this.finalized) { // §3.6 the auction call happens exactly once
+      /*LG_DYN*/ const { ended } = this;
+      if (__LG_DYN__ && ended) {
+        // Back from the end and on again: the same end, nothing is sent. The packs know the end by "pending".
+        this.ended = undefined;
+        setAttr(this.root, AUCTION, "pending");
+        render.showCompletionState(this.root, ended);
+        this.store.clearPersisted();
+      } /*END_LG_DYN*/
+      return;
+    }
     this.finalized = true;
     this.store.setAuction({ status: "pending" });
     // OWNER 2026-09-16 — the buffering screen. `pending` was a STORE-ONLY state:
@@ -2541,7 +2589,7 @@ export class LgEngine {
     // the §3.5.8 retries. Both exits below overwrite this attribute, which is
     // what takes the screen back down — on the error exit that also restores
     // the visitor's own page, with no DOM work and no re-fired section_view.
-    setAttr(this.root, "data-lg-auction", "pending");
+    setAttr(this.root, AUCTION, "pending");
 
     if (this.preview) {
       // 09 §9.1: the auction call is DISABLED in preview; the would-fire
@@ -2572,7 +2620,7 @@ export class LgEngine {
       // and puts the visitor's own page back, so the notice lands in a VISIBLE
       // section (a blank page is exactly what §3.5.8 exists to prevent).
       this.store.setAuction({ status: "error" });
-      setAttr(this.root, "data-lg-auction", "error");
+      setAttr(this.root, AUCTION, "error");
       render.showRuntimeNotice(this.currentSectionEl() || this.root, FRIENDLY_ERROR);
       this.finalized = outcome.kind === "tampered"; // network errors may retry via Continue
       return;
