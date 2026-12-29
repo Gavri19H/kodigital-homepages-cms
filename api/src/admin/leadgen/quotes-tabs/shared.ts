@@ -1,3 +1,4 @@
+import { DIALOG_SHADE } from "../studio/messages";
 // LeadGen admin UI — Quotes editor, SHARED cross-tab module (LEADGEN-REWORK-03
 // §12 P3a mechanical split of ui-quotes.ts). Holds: the structure/API-shape
 // types every tab renders (StructureBody/VariantNode/PageNode/... — the
@@ -1117,7 +1118,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
 .lg-menu-item.danger{color:#B23A2C}
 .lg-menu-sep{height:1px;background:#EEF1F6;margin:4px 6px}
 .lg-template-menu{position:fixed;z-index:70;background:#fff;border:1px solid var(--c-border);border-radius:10px;box-shadow:0 12px 30px rgba(20,32,54,.18);padding:5px;min-width:180px}
-.lg-board-guard{position:fixed;inset:0;z-index:80;background:rgba(20,28,46,.42);display:flex;align-items:center;justify-content:center;padding:24px}
+.lg-board-guard{position:fixed;inset:0;z-index:80;background:${DIALOG_SHADE};display:flex;align-items:center;justify-content:center;padding:24px}
 /* .lg-hidden is defined earlier; this display-setting overlay needs an explicit
    compound override so the SSR-hidden guard stays hidden until the island opens it. */
 .lg-board-guard.lg-hidden{display:none}

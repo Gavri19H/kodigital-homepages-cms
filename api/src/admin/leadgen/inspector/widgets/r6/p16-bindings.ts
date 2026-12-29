@@ -195,7 +195,7 @@ ${older ? OLD_WRITE(panel, returnUrl) : NEW_WRITE(panel, returnUrl)}  form.addEv
     write(id ? 'PATCH' : 'POST', id ? body : Object.assign({},saved,body));
   });
   var remove = form.querySelector('[data-delete]');
-  if (remove) remove.addEventListener('click',function () { if (window.confirm('Delete this rule?')) write('DELETE'); });
+  if (remove) remove.addEventListener('click',function () { window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) { if (yes) write('DELETE'); }); });
   identifyConditions(); refresh();
 }());`;
 }

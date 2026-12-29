@@ -584,7 +584,9 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
             try {
               // One list for every part (M01): replacing a look of the same name is confirmed first.
               const taken = ((await call("component-presets")).items as { name: string }[]).some(item => item.name === name.value.trim());
-              if (taken && !window.confirm("A saved look named “" + name.value.trim() + "” already exists. Replace it?")) {
+              if (taken && !await (window as any).__studio.messages.confirmStep({
+                title: "Replace the saved look “" + name.value.trim() + "”?", body: "The old one is gone for good.", confirm: "Replace", cancel: "Cancel"
+              })) {
                 status.textContent = "Not saved."; return;
               }
               await call("component-presets", { method: "POST",
@@ -614,7 +616,9 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           async function promoteTo(quoteId: number, label: string) {
             const own = ownLook();
             if (!Object.keys(own).length) { status.textContent = "Set a field look, labels or motion on this form first."; return; }
-            if (!window.confirm("Use this look for every create account form in " + label + "? Forms that set their own look keep it.")) return;
+            if (!await (window as any).__studio.messages.confirmStep({
+              title: "Use this look for all account forms?", body: "Custom looks stay as they are.", confirm: "Use look", cancel: "Cancel"
+            })) return;
             const look: Record<string, unknown> = {};
             for (const name of Object.keys(own)) look["dyn.create_account." + name] = own[name];
             try {
@@ -705,8 +709,8 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           preview.textContent = JSON.stringify(snapshot(), null, 2);
           preview.hidden = false; editor.hidden = apply.hidden = true;
         });
-        edit.addEventListener("click", () => {
-          if (!window.confirm("Editing raw data warns first and checks it before saving.")) return;
+        edit.addEventListener("click", async () => {
+          if (!await (window as any).__studio.messages.editRaw()) return;
           opened = clone(snapshot()); editor.value = JSON.stringify(opened, null, 2);
           editor.hidden = apply.hidden = false; preview.hidden = true; editor.focus();
         });

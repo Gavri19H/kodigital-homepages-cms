@@ -25,7 +25,7 @@ export const L12_READY_VARIABLES: DynReadyVariable[] = [
   ready("fbp", "Facebook browser id", adGroup),
   ready("fbc", "Facebook click cookie", adGroup),
   ready("visitor_id", "Visitor id", "Visit"),
-  ready("test_visit", "Test visit", "Visit", "bool"),
+  ready("test_visit", "Test visit (not verified)", "Visit", "bool"),
   ready("link_discount_code", "Discount code from the link", "Visit"),
   ready("link_referral_code", "Referral code from the link", "Visit"),
 ];

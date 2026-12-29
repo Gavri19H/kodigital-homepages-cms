@@ -69,10 +69,12 @@ export const trafficSplitActionsScript = String.raw`
     return tsSplit(ctx).then(function (id) {
       if (!id) { if (field) p17Status(field, TS_TEXT.none); return; }
       var archive = status === 'archived';
-      if (!window.confirm(archive ? 'Archive this Auction?' : 'Reactivate this Auction?')) return;
-      return p17Get(api + '/auctions/' + encodeURIComponent(id), 'PATCH', { status: status }).then(function () {
-        if (field) p17Status(field, archive ? TS_TEXT.archived : TS_TEXT.reactivated);
-      }, function (e) { if (field) p17Status(field, e.message); });
+      return window.__studio.messages.confirmStep({ title: archive ? 'Archive this auction?' : 'Reactivate this auction?', body: '', confirm: archive ? 'Archive' : 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        return p17Get(api + '/auctions/' + encodeURIComponent(id), 'PATCH', { status: status }).then(function () {
+          if (field) p17Status(field, archive ? TS_TEXT.archived : TS_TEXT.reactivated);
+        }, function (e) { if (field) p17Status(field, e.message); });
+      });
     });
   }
   // Delete…: the split list's Delete window (typed name, in-use and has-run reasons, Archive instead).

@@ -471,15 +471,17 @@ export function offerFieldsScript(): string {
         : 'Switch to Buy? This part then sells the plans of the offer, not its add-ons. The picked add-ons are cleared.'
           + (value ? ' The purchase value of the add-on is cleared too.' : '')
           + (paidOffer ? ' Choose an offer afterwards: “Same offer the visitor just paid with” works only for an add-on.' : '');
-      if (!window.confirm(ask)) return;
-      ['products', 'picked_first', 'most_popular', 'picked_first_by_variant'].concat(mode === 'buy' ? onlyAddon : [])
-        .forEach(function (key) { delete props[key]; });
-      if (mode === 'buy') {
-        delete props.mode;
-        if (paidOffer) delete props.source;
-      } else props.mode = mode;
-      studio.afterModelChange();
-      studio.select(node.question_id);
+      return window.__studio.messages.confirmStep({ title: mode === 'one_tap' ? 'Switch to One-tap?' : 'Switch to Buy?', body: mode === 'one_tap' ? 'The picked plans are cleared.' : 'The picked add-ons and their settings are cleared.', confirm: 'Switch', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        ['products', 'picked_first', 'most_popular', 'picked_first_by_variant'].concat(mode === 'buy' ? onlyAddon : [])
+          .forEach(function (key) { delete props[key]; });
+        if (mode === 'buy') {
+          delete props.mode;
+          if (paidOffer) delete props.source;
+        } else props.mode = mode;
+        studio.afterModelChange();
+        studio.select(node.question_id);
+      });
     }
     function modeChips(slot, record) {
       if (!api.studio || typeof api.studio.afterModelChange !== 'function') return;

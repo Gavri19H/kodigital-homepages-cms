@@ -836,7 +836,11 @@ function showToast(message, type, duration) {
   toast.className = 'toast toast-' + type;
   toast.style.cssText = 'padding:12px 20px;border-radius:8px;font-size:14px;font-weight:500;box-shadow:0 4px 12px rgba(0,0,0,0.15);animation:toastSlideIn 0.3s ease;display:flex;align-items:center;gap:8px;max-width:320px;';
   if (type === 'success') {
-    toast.style.background = '#10b981';
+    toast.style.background = '#166534';
+    toast.setAttribute('role', 'status');
+    toast.style.boxShadow = 'none';
+    toast.style.animation = 'none';
+    toast.style.overflowWrap = 'anywhere';
   } else if (type === 'error') {
     toast.style.background = '#ef4444';
   } else if (type === 'warning') {
@@ -856,7 +860,9 @@ function showToast(message, type, duration) {
   var label = document.createElement('span');
   label.textContent = message;
   toast.appendChild(label);
-  container.appendChild(toast);
+  var builder = document.querySelector('[data-builder]');
+  if (type === 'success' && builder) builder.prepend(toast);
+  else container.appendChild(toast);
   setTimeout(function () {
     toast.style.animation = 'toastSlideOut 0.3s ease';
     setTimeout(function () {

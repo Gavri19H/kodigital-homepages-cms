@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../../save-fetch";
 // The newer editor's Connections page: one line per connection, opened in its place. connectors-ui.ts puts these
 // pieces where the older editor has its cards and dialogs; the area, keys, discarding and Save around them are shared.
 
@@ -1100,7 +1101,7 @@ export const ROWS_SENDS = String.raw`
 export const ROWS_WORDS = String.raw`
   var notSaved = 'Not saved. Try again.';
   var unsure = 'Save not confirmed. Try again.';
-  var otherWindow = 'Changed in another window. Copy your change, reload, then save again.';
+  var otherWindow = ${JSON.stringify(CHANGED_ELSEWHERE)};
   var refusals = {
     invalid_url: 'Enter an address that starts with https://.', invalid_header: 'Header name: no spaces.',
     invalid_name: 'Enter 1\u201360 characters.', invalid_pattern: 'Enter endings like @test.com.', invalid_value: 'Enter text.',

@@ -34,6 +34,7 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "date_medium", label: "Mar 01, 2027", for: ["date"] },
   { id: "weekday", label: "Monday", for: ["date"] },
   { id: "month", label: "March", for: ["date"] },
+  { id: "month_year_code", label: "mar27", for: ["date"] },
   { id: "year", label: "2027", for: ["date"] },
   { id: "money", label: "$12.34", for: ["money", "number"] },
   { id: "money_whole", label: "$12", for: ["money", "number"] },
@@ -67,6 +68,7 @@ const dateOptions: Record<string, Intl.DateTimeFormatOptions> = {
   date_medium: { month: short, day: "2-digit", year: numeric },
   weekday: { weekday: long },
   month: { month: long },
+  month_year_code: { month: short },
   date_month_caps: { month: short },
   year: { year: numeric },
 };
@@ -217,6 +219,10 @@ export function formatValue(value: unknown, format: string | undefined, ctx: For
     if (options) {
       const ms = isoDateMillis(value);
       if (ms === undefined) return "";
+      if (formatId === "month_year_code") {
+        const month = new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(ms);
+        return month.toLowerCase() + new Date(ms).toISOString().slice(2, 4);
+      }
       const date = new Intl.DateTimeFormat(ctx.locale, { ...options, timeZone: "UTC" }).format(ms);
       return formatId === "date_month_caps" ? date.toLocaleUpperCase(ctx.locale) : date;
     }

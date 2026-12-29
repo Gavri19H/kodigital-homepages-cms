@@ -223,34 +223,36 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
       throw error;
     });
   }
-  function confirmStep(area, shownToken, funnelName) {
+  function confirmStep(area, shownToken) {
     var move = el('button', { type: 'button', 'data-lg-looks-move-confirm': '' }, ${JSON.stringify(LOOKS_MOVE_CONFIRM_BUTTON)});
     var result = el('p', { role: 'status', 'data-lg-looks-move-result': '' });
     moveButton = move;
     move.disabled = !picturesReady;
     move.addEventListener('click', function () {
       if (!current() || moving || !picturesReady) return;
-      if (!window.confirm('Move ' + (funnelName || 'this funnel') + ' to the new engine? Live pages will use the new engine.')) return;
-      moving = move.disabled = true;
-      result.textContent = 'Moving…';
-      request('POST', '/dyn/looks-move/' + encodeURIComponent(id), { token: shownToken }).then(function (reply) {
-        if (reply.ok) {
-          move.hidden = true;
-          var all = reply.body && reply.body.versions;
-          result.textContent = all ? "Moved. All " + all + " versions of this funnel now use the new engine." : ${JSON.stringify(LOOKS_MOVE_MOVED_TEXT)};
-          var reload = el('button', { type: 'button', 'data-lg-looks-move-reload': '' }, ${JSON.stringify(LOOKS_MOVE_RELOAD)});
-          reload.addEventListener('click', function () { window.location.reload(); });
-          area.appendChild(reload);
-          if (typeof onMoved === 'function') onMoved();
-          return;
-        }
-        result.textContent = failText(reply, 'The move failed');
-        if (reply.status === 409) move.hidden = true;
-        else { moving = false; move.disabled = !picturesReady; }
-      }).catch(function (error) {
-        result.textContent = (error && error.message) || 'The move failed.';
-        moving = false;
-        move.disabled = !picturesReady;
+      return window.__studio.messages.confirmStep({ title: 'Move to the new engine?', body: 'Live pages will use the new engine.', confirm: 'Move', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes || !current() || moving || !picturesReady) return;
+        moving = move.disabled = true;
+        result.textContent = 'Moving…';
+        return request('POST', '/dyn/looks-move/' + encodeURIComponent(id), { token: shownToken }).then(function (reply) {
+          if (reply.ok) {
+            move.hidden = true;
+            var all = reply.body && reply.body.versions;
+            result.textContent = all ? "Moved. All " + all + " versions of this funnel now use the new engine." : ${JSON.stringify(LOOKS_MOVE_MOVED_TEXT)};
+            var reload = el('button', { type: 'button', 'data-lg-looks-move-reload': '' }, ${JSON.stringify(LOOKS_MOVE_RELOAD)});
+            reload.addEventListener('click', function () { window.location.reload(); });
+            area.appendChild(reload);
+            if (typeof onMoved === 'function') onMoved();
+            return;
+          }
+          result.textContent = failText(reply, 'The move failed');
+          if (reply.status === 409) move.hidden = true;
+          else { moving = false; move.disabled = !picturesReady; }
+        }).catch(function (error) {
+          result.textContent = (error && error.message) || 'The move failed.';
+          moving = false;
+          move.disabled = !picturesReady;
+        });
       });
     });
     area.appendChild(move);
@@ -301,7 +303,7 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
       }
       status.textContent = 'Every card this funnel shows is drawn in both engines (' + cards.length +
         '). Check them, then move.';
-      confirmStep(area, body.token, body.funnel_name);
+      confirmStep(area, body.token);
       againButton(area);
     });
   }).catch(function (error) {

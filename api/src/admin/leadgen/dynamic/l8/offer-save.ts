@@ -1,6 +1,6 @@
 import { shortPlanPrice } from "./ui-offer-settings";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
-import { SAVE_FETCH } from "../../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH } from "../../save-fetch";
 
 // 'Off' closes the forecast's address but stores it: the page's own check goes on asking the closed box.
 export const CLOSED_BOX = String.raw`
@@ -65,7 +65,7 @@ export const offerSave = String.raw`
   ${PRICE_BOX}
   var unsure = 'Save not confirmed. Try again.';
   var refused = 'Not saved. Try again.';
-  var conflict = 'Changed in another window. Copy your change, reload, then save again.';
+  var conflict = ${JSON.stringify(CHANGED_ELSEWHERE)};
   // The version of the stored offer this page knows. Only a complete answer brings the next one: a repeat goes with the old.
   var offerTag = form.getAttribute('data-offer-tag') || '';
   // The page's own check replaces the browser's, for Save and for Enter.

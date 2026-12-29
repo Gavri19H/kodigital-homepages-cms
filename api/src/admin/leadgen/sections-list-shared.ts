@@ -175,40 +175,44 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
     if (deleteId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
       var deleteName = el.getAttribute('data-entity-name') || 'this section';
-      if (!window.confirm('Delete \\u201c' + deleteName + '\\u201d for good? Its answers and its look are gone and nobody can bring them back. A section that a funnel uses is not deleted.')) { return; }
-      fetch('/api/admin/leadgen/sections/' + encodeURIComponent(deleteId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(15000)
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || ('Delete failed (' + res.status + ')')); return; }
-        ${o.done}
-      }).catch(function () { window.alert('No answer from the server. Reload the list to see whether \\u201c' + deleteName + '\\u201d is still there.'); });
-      return;
+      return window.__studio.messages.confirmStep({ title: 'Delete “' + deleteName + '”?', body: 'Its answers and look are gone for good.', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        fetch('/api/admin/leadgen/sections/' + encodeURIComponent(deleteId), {
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(15000)
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+        }).then(function (res) {
+          if (!res.ok) { window.alert((res.body && res.body.error) || ('Delete failed (' + res.status + ')')); return; }
+          ${o.done}
+        }).catch(function () { window.alert('No answer from the server. Reload the list to see whether \\u201c' + deleteName + '\\u201d is still there.'); });
+        return;
+      });
     }
     var archiveId = el.getAttribute('data-section-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive this Section? It can be reactivated later from this list.')) { return; }
-      // Fix-round correction: DELETE now HARD-deletes an unreferenced section
-      // (P1c commit 3943892/4bc4600) — Archive must use the SEPARATE,
-      // unconditional PATCH {status} leg (matching Reactivate just below and
-      // the quotes/auctions kebabs) so this button's own confirm text
-      // ("can be reactivated later") stays true instead of silently
-      // performing an irreversible delete.
-      fetch('/api/admin/leadgen/sections/' + encodeURIComponent(archiveId), {
-        method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ status: 'archived' })
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-      }).then(function (res) {
-        // R4a E3-NEW-9: check response.ok — a failure shows an error, no
-        // silent redirect (previously this .then() had no ok-check at all).
-        if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
-        ${o.done}
-      }).catch(function () { window.alert('Archive request failed'); });
-      return;
+      return window.__studio.messages.confirmStep({ title: 'Archive this section?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        // Fix-round correction: DELETE now HARD-deletes an unreferenced section
+        // (P1c commit 3943892/4bc4600) — Archive must use the SEPARATE,
+        // unconditional PATCH {status} leg (matching Reactivate just below and
+        // the quotes/auctions kebabs) so this button's own confirm text
+        // ("can be reactivated later") stays true instead of silently
+        // performing an irreversible delete.
+        fetch('/api/admin/leadgen/sections/' + encodeURIComponent(archiveId), {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ status: 'archived' })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+        }).then(function (res) {
+          // R4a E3-NEW-9: check response.ok — a failure shows an error, no
+          // silent redirect (previously this .then() had no ok-check at all).
+          if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
+          ${o.done}
+        }).catch(function () { window.alert('Archive request failed'); });
+        return;
+      });
     }
     // R4a E3-NEW-9: reactivate — the server already supports flipping
     // status back to 'active' via the general PATCH (patchSectionHandler);
@@ -216,18 +220,20 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
     var reactivateId = el.getAttribute('data-section-reactivate');
     if (reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Reactivate this Section?')) { return; }
-      fetch('/api/admin/leadgen/sections/' + encodeURIComponent(reactivateId), {
-        method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ status: 'active' })
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
-        ${o.done}
-      }).catch(function () { window.alert('Reactivate request failed'); });
-      return;
+      return window.__studio.messages.confirmStep({ title: 'Reactivate this section?', body: '', confirm: 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        fetch('/api/admin/leadgen/sections/' + encodeURIComponent(reactivateId), {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ status: 'active' })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+        }).then(function (res) {
+          if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
+          ${o.done}
+        }).catch(function () { window.alert('Reactivate request failed'); });
+        return;
+      });
     }
     var usageId = el.getAttribute('data-section-usage');
     if (usageId) {
@@ -521,26 +527,23 @@ export function sectionPlacementScript(options: SectionPlacementScriptOptions = 
     setChecking(true);
     status.textContent = 'Checking the funnel…';
     liveSites(target).then(function (sites) {
-      if (sites.length && !window.confirm('This funnel is live on ' + sites.join(', ') + '. Add anyway?')) {
-        status.textContent = '';
-        setChecking(false);
-        add.focus();
-        return;
-      }
-      sent = true;
-      status.textContent = 'Adding section…';
-      return request('/funnels/' + encodeURIComponent(target.value) + '/place-section', 'Could not add the section.', {
-        section_id: sectionId, page: position, as: placementMode
-      }, placementTarget.pages_tag).then(function (body) {
-        var confirmation = body.section.name + ' added to page ' + body.page + ' of ' + target.textContent + '.';
-        completed = true;
-        choices.hidden = true;
-        add.hidden = true;
-        cancel.textContent = 'Done';
-        cancel.disabled = false;
-        checking = false;
-        status.textContent = confirmation;
-        cancel.focus();
+      return (sites.length ? window.__studio.messages.confirmStep({ title: 'Add to this live funnel?', body: 'Visitors see this section immediately.', confirm: 'Add section', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+        if (!yes) { status.textContent = ''; setChecking(false); add.focus(); return; }
+        sent = true;
+        status.textContent = 'Adding section…';
+        return request('/funnels/' + encodeURIComponent(target.value) + '/place-section', 'Could not add the section.', {
+          section_id: sectionId, page: position, as: placementMode
+        }, placementTarget.pages_tag).then(function (body) {
+          var confirmation = body.section.name + ' added to page ' + body.page + ' of ' + target.textContent + '.';
+          completed = true;
+          choices.hidden = true;
+          add.hidden = true;
+          cancel.textContent = 'Done';
+          cancel.disabled = false;
+          checking = false;
+          status.textContent = confirmation;
+          cancel.focus();
+        });
       });
     }).catch(function (failure) {
       status.textContent = '';

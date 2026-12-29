@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../save-fetch";
 import { SAVE_FETCH } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
@@ -321,7 +322,7 @@ export function savedThemeProviderScript(themeId: string): string {
     function dropEmpty(target) {
       parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
     }
-    var clash = new Error('Someone else changed this setting. Save again to use yours.');
+    var clash = new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
     return request(saveFetch).then(function (stored) {
       if (changed.filter(function (path) {
         if (same(stored.item, record, path)) return false;

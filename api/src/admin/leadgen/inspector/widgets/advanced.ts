@@ -281,15 +281,17 @@ registerInspectorWidget({
       };
       slot.querySelector('[data-raw-view]').addEventListener('click', view);
       slot.querySelector('[data-raw-edit]').addEventListener('click', function () {
-        if (!window.confirm('Editing raw data warns first and checks it before saving.')) return;
-        opened = current();
-        editor.value = JSON.stringify(opened, null, 2);
-        preview.hidden = true;
-        editor.removeAttribute('readonly');
-        editor.hidden = false;
-        apply.hidden = false;
-        status.textContent = '';
-        editor.focus();
+        return window.__studio.messages.editRaw().then(function (yes) {
+          if (!yes) { return; }
+          opened = current();
+          editor.value = JSON.stringify(opened, null, 2);
+          preview.hidden = true;
+          editor.removeAttribute('readonly');
+          editor.hidden = false;
+          apply.hidden = false;
+          status.textContent = '';
+          editor.focus();
+        });
       });
       // The engine delegates input/change. A draft only touches the binder on Apply.
       function drafting(event) { event.stopPropagation(); }

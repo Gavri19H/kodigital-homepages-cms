@@ -430,37 +430,39 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
     var name = row.getAttribute('data-l8-key');
     var input = row.querySelector('input[type="password"]');
     var message = row.querySelector('[data-l8-key-status]');
-    if (!save && !window.confirm('Remove the key \u201c' + row.querySelector('label').textContent.trim() + ${searchIds ? "(/^(test|live)_/.test(name) ? ' (' + name.slice(0, 4) + ')' : '') + " : ""}'\u201d for good? What uses it stops working until you enter it again.')) return;
-    var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
-    var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
-    if (save) {
-      options.headers = { 'Content-Type': 'application/json' };
-      options.body = JSON.stringify({ value: input.value });
-    }
-    fields.disabled = true;
-    message.setAttribute('role', 'status'); message.textContent = save ? 'Saving key...' : 'Removing key...';
-    var failure = save ? 'Could not save the key. Try again.' : 'Could not remove the key. Try again.';
-    if (window.AbortSignal) options.signal = window.AbortSignal.timeout(15000);
-    fetch(ownerUrl + '/' + encodeURIComponent(name), options).catch(function (error) {
-      // It may be stored all the same.
-      failure = 'No answer from the server. Reload the offer to see whether the key is ' + (save ? 'saved.' : 'still there.');
-      throw error;
-    }).then(function (response) {
-      if (!response.ok) throw new Error();
-      resetIdReads();
-      input.value = '';
-      failure = 'Could not refresh key status. Reload the offer to check it.';
-      return fetch(ownerUrl, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
-    }).then(function (response) {
-      if (!response.ok) throw new Error();
-      return response.json();
-    }).then(function (entries) {
-      var info = entries.filter(function (entry) { return entry.name === name; })[0];
-      message.textContent = info && info.last4 ? 'Set \u00b7 ends in ' + info.last4${searchIds ? "" : " + ' \\u00b7 updated ' + info.updated_at"} : info ? 'Set' : 'Not set';
-      fields.disabled = false;
-    }).catch(function () {
-      message.setAttribute('role', 'alert'); message.textContent = failure;
-      fields.disabled = false;
+    return (!save ? window.__studio.messages.confirmStep({ title: 'Remove this key?', body: 'You will need to enter it again.', confirm: 'Remove', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+      if (!yes) { return; }
+      var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
+      var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
+      if (save) {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify({ value: input.value });
+      }
+      fields.disabled = true;
+      message.setAttribute('role', 'status'); message.textContent = save ? 'Saving key...' : 'Removing key...';
+      var failure = save ? 'Could not save the key. Try again.' : 'Could not remove the key. Try again.';
+      if (window.AbortSignal) options.signal = window.AbortSignal.timeout(15000);
+      fetch(ownerUrl + '/' + encodeURIComponent(name), options).catch(function (error) {
+        // It may be stored all the same.
+        failure = 'No answer from the server. Reload the offer to see whether the key is ' + (save ? 'saved.' : 'still there.');
+        throw error;
+      }).then(function (response) {
+        if (!response.ok) throw new Error();
+        resetIdReads();
+        input.value = '';
+        failure = 'Could not refresh key status. Reload the offer to check it.';
+        return fetch(ownerUrl, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+      }).then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      }).then(function (entries) {
+        var info = entries.filter(function (entry) { return entry.name === name; })[0];
+        message.textContent = info && info.last4 ? 'Set \u00b7 ends in ' + info.last4${searchIds ? "" : " + ' \\u00b7 updated ' + info.updated_at"} : info ? 'Set' : 'Not set';
+        fields.disabled = false;
+      }).catch(function () {
+        message.setAttribute('role', 'alert'); message.textContent = failure;
+        fields.disabled = false;
+      });
     });
   }
 

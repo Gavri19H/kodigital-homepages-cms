@@ -1220,17 +1220,37 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
 // rule and preload, only when the funnel STORES that weight (S0: never code-default CSS, such as the card form's AMEX
 // wordmark at 800): a *weight value in the theme record (headline_weight, looks text.weight), the frame template, or
 // the resolved funnel (its looks, its parts' text_look.weight and number_weight, ...), as a number or a TEXT_WEIGHTS
-// name. A funnel that stores none of them keeps its page bytes. ponytail: one read over the stored JSON, not a walk of
-// each setting (a weight stored on a part drawn in another family still adds the face); I1 catches a wrong read.
-const STORED_WEIGHT = /weight(?:@desktop)?\\*"\s*:\s*\\*"?(\d{3}(?!\d)|light\b|extra_bold\b|black\b)/g;
+// name. Read serialized section records too, carrying the family down to their weight fields.
 const storedWeight = (w: string) => w in TEXT_WEIGHTS ? TEXT_WEIGHTS[w as keyof typeof TEXT_WEIGHTS] : Number(w);
 const ROBOTS_TAG = '<meta name="robots" content="noindex">';
 const pageFontFamilies = (design: FunnelDesign | EffectiveFunnelDesign): ReadonlySet<string> =>
   new Set([design.page.fontFamily, design.page.fontDisplay].map(stack => stack.split(",", 1)[0]!.trim()));
 // Exported so the admin previews list the same files as the page.
 export function onDemandFonts(design: FunnelDesign | EffectiveFunnelDesign, stored: unknown): string {
-  const weights = new Set(Array.from(JSON.stringify(stored).matchAll(STORED_WEIGHT), ([, weight]) => storedWeight(weight!)));
-  return Array.from(pageFontFamilies(design), family => onDemandFontFaceCss(family.replace(/^'|'$/g, ""), weights)).join("");
+  const families = new Map(Array.from(pageFontFamilies(design), stack =>
+    [stack.replace(/^['"]|['"]$/g, ""), new Set<number>()] as const));
+  function scan(value: unknown, inherited?: string): void {
+    if (typeof value === "string" && /^\s*[\[{]/.test(value)) {
+      try { scan(JSON.parse(value), inherited); } catch { /* ordinary text */ }
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    const fields = value as Record<string, unknown>;
+    const font = fields["text.font"] ?? fields.fontFamily ?? fields.font;
+    const family = typeof font === "string" ? font.split(",")[0]!.trim().replace(/^['"]|['"]$/g, "") : inherited;
+    for (const [key, item] of Object.entries(fields)) {
+      if (/weight(@desktop)?$/.test(key) && (typeof item === "number" || typeof item === "string")) {
+        const override = key.endsWith("@desktop") && fields["text.font@desktop"];
+        const selected = typeof override === "string" ? override : family;
+        for (const [name, weights] of families) {
+          if (!selected || selected === name) weights.add(storedWeight(String(item)));
+        }
+      } else scan(item, family);
+    }
+  }
+  scan(stored);
+  return Array.from(families, ([family, weights]) => onDemandFontFaceCss(family, weights)).join("");
+
 }
 function withOnDemandFonts(html: string, faces: string): string {
   return faces ? html.replace(ROBOTS_TAG, `<style>${faces}</style>${fontPreloads(faces)}${ROBOTS_TAG}`) : html;

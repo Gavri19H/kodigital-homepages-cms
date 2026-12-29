@@ -3017,15 +3017,15 @@ function renderQuoteRuleCard(rule: QuoteRulesRailRule, data: QuoteRulesRailData,
       : `<span class="lg-qr-chip">No actions yet</span>`;
 
   const a6 = unreachable
-    ? `<div class="lg-qr-callout warn" role="note" data-pin="A-6-inline"><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_UNREACHABLE_LABEL : QR_UNREACHABLE_TEXT}</span></div>`
+    ? `<div class="studio-note is-warning" role="note" data-pin="A-6-inline"><span>${builder ? QR_UNREACHABLE_LABEL : QR_UNREACHABLE_TEXT}</span></div>`
     : "";
   const needsFunnel = qrNeedsFunnelWarning(rule, cp)
-    ? `<div class="lg-qr-callout warn" role="note" data-qr-needs-funnel><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_TARGET_LABEL : escapeHtml(QR_NEEDS_FUNNEL_TEXT)}</span></div>`
+    ? `<div class="studio-note is-warning" role="note" data-qr-needs-funnel><span>${builder ? QR_TARGET_LABEL : escapeHtml(QR_NEEDS_FUNNEL_TEXT)}</span></div>`
     : "";
   const presentOnlyText = qrPresentOnlyWarning(rule, data);
   const presentOnly =
     presentOnlyText !== null
-      ? `<div class="lg-qr-callout warn" role="note" data-qr-present-only-warn><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${escapeHtml(presentOnlyText)}</span></div>`
+      ? `<div class="studio-note is-warning" role="note" data-qr-present-only-warn><span>${escapeHtml(presentOnlyText)}</span></div>`
       : "";
 
   return (
@@ -3140,7 +3140,7 @@ function renderQuoteRuleActions(data: QuoteRulesRailData): string {
     `<button type="button" class="lg-qr-swi on" role="switch" aria-checked="true" data-qr-action-toggle><span class="lg-qr-knob"></span></button>` +
     `<div class="lg-qr-amain"><div class="lg-qr-aname">Present only this offer</div><div class="lg-qr-adesc">Matching visitors stay in the funnel and see only this offer on the results page — for partner QA links. Redirect sends them away instead.</div>` +
     `<select class="form-select" data-qr-force-offer aria-label="Offer to present"><option value="">— choose an offer —</option>${presentOpts}</select>` +
-    `<div class="lg-qr-callout warn" data-qr-force-warn role="note" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span data-qr-force-warn-text></span></div>` +
+    `<div class="studio-note is-warning" data-qr-force-warn role="note" hidden><span data-qr-force-warn-text></span></div>` +
     `</div></div>` +
     `</div>`
   );
@@ -3180,8 +3180,8 @@ function renderQuoteRuleModal(data: QuoteRulesRailData, builder: boolean): strin
     `<div data-pin="4.3-3-checkpoint"><label class="lg-qr-label">Checkpoint <span class="lg-qr-opt">· read-only</span></label>` +
     `<div class="lg-qr-readonly" data-qr-modal-checkpoint>Entry</div>` +
     `<div class="lg-qr-help">Derived from the conditions — where this rule can first apply.</div>` +
-    `<div class="lg-qr-callout warn" data-qr-modal-a6 data-pin="A-6-inline" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_UNREACHABLE_LABEL : QR_UNREACHABLE_TEXT}</span></div>` +
-    `<div class="lg-qr-callout warn" data-qr-modal-needs-funnel role="note" hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span><span>${builder ? QR_TARGET_LABEL : escapeHtml(QR_NEEDS_FUNNEL_MODAL_TEXT)}</span></div></div>` +
+    `<div class="studio-note is-warning" data-qr-modal-a6 data-pin="A-6-inline" hidden><span>${builder ? QR_UNREACHABLE_LABEL : QR_UNREACHABLE_TEXT}</span></div>` +
+    `<div class="studio-note is-warning" data-qr-modal-needs-funnel role="note" hidden><span>${builder ? QR_TARGET_LABEL : escapeHtml(QR_NEEDS_FUNNEL_MODAL_TEXT)}</span></div></div>` +
     `<div data-pin="8.2-rule-priority"><label class="lg-qr-label" for="lg-qr-priority">Priority</label>` +
     `<input class="form-input" id="lg-qr-priority" type="number" min="1" max="100" step="1" value="100" data-qr-modal-priority />` +
     `<div class="lg-qr-help">1 = highest priority, 100 = lowest.</div></div>` +
@@ -3197,7 +3197,7 @@ function renderQuoteRuleModal(data: QuoteRulesRailData, builder: boolean): strin
     // actions
     renderQuoteRuleActions(data) +
     // A-11 error
-    `<div class="lg-qr-errmsg" data-pin="A-11-validation" data-qr-action-error hidden><span class="lg-qr-warnico" aria-hidden="true">⚠</span>${builder ? "At least one action required" : "Pick at least one action for this rule."}</div>` +
+    `<div class="lg-qr-errmsg" data-pin="A-11-validation" data-qr-action-error hidden>${builder ? "At least one action required" : "Pick at least one action for this rule."}</div>` +
     `<p class="alert alert-error lg-qr-error" data-qr-modal-error role="alert" hidden></p>` +
     // sentence
     `<div class="lg-qr-sentence" data-pin="8.2-rule-sentence"><span class="lg-qr-sentlab">In plain language</span> <span data-qr-sentence></span></div>` +
@@ -3648,8 +3648,8 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     card.appendChild(fieldBlock('Actions', acts.length > 0 ? acts : ['No actions yet'], '', true));
 
     if (unreachable) {
-      var call = el('div', 'lg-qr-callout warn'); call.setAttribute('data-pin', 'A-6-inline'); call.setAttribute('role', 'note');
-      var wi = el('span', 'lg-qr-warnico'); wi.setAttribute('aria-hidden', 'true'); txt(wi, '\\u26a0'); call.appendChild(wi);
+      var call = el('div', 'studio-note is-warning'); call.setAttribute('data-pin', 'A-6-inline'); call.setAttribute('role', 'note');
+
       call.appendChild(txt(el('span'), '${QR_UNREACHABLE_TEXT}'));
       card.appendChild(call);
     }
@@ -3686,8 +3686,8 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     return wrap;
   }
   function warnCallout(attr, text) {
-    var c = el('div', 'lg-qr-callout warn'); c.setAttribute('role', 'note'); c.setAttribute(attr, '');
-    var ic = el('span', 'lg-qr-warnico'); ic.setAttribute('aria-hidden', 'true'); txt(ic, '\\u26a0'); c.appendChild(ic);
+    var c = el('div', 'studio-note is-warning'); c.setAttribute('role', 'note'); c.setAttribute(attr, '');
+
     c.appendChild(txt(el('span'), text));
     return c;
   }
@@ -3921,7 +3921,11 @@ export const QUOTE_RULES_SCRIPT = `(function () {
       }, function () { showCardErr(pub, 'Network error \\u2014 could not ' + verb + ' the rule.'); });
   }
   function duplicateRule(pub) { cardAction(pub, API + '/routing-rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' }, 'duplicate'); }
-  function deleteRule(pub) { if (!window.confirm('Delete this rule?')) { return; } cardAction(pub, API + '/routing-rules/' + encodeURIComponent(pub), { method: 'DELETE' }, 'delete'); }
+  function deleteRule(pub) {
+    window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+      if (yes) cardAction(pub, API + '/routing-rules/' + encodeURIComponent(pub), { method: 'DELETE' }, 'delete');
+    });
+  }
   function toggleRule(rule) { var next = rule.status === 'disabled' ? 'active' : 'disabled'; cardAction(rule.public_id, API + '/routing-rules/' + encodeURIComponent(rule.public_id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: next }) }, next === 'active' ? 'turn on' : 'turn off'); }
 
   // ---- events ---------------------------------------------------------------
@@ -4288,7 +4292,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', PRESS_ELSEWHERE = '${CHANGED_PRESS}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
   // The rules whose Duplicate is on its way. visit: the pressed it waits for a reading in, dropped with the variant; null while it is sent and has no answer yet.
   var copying = {};
-  // What a press without an answer wanted, { pub, status } or { pub, rule, had } for a copy: asked waits for the reading, said is the one the line speaks of,
+  // What a press without an answer wanted, { pub, status } or { pub, key } for a copy: asked waits for the reading, said is the one the line speaks of,
   // copied holds each rule's Duplicate the line spoke of until that rule's next Duplicate.
   var asked = [], said = null, copied = {};
   // Every copy whose answer arrived: never taken for a lost one, also not of a rule with the same values.
@@ -4308,7 +4312,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var modal = byId('lg-frr-modal');
 
   function showTopError(msg) {
-    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; lostSave = said = null; if (!msg && unread) { msg = NOT_LOADED; }" : ""}
+    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; lostSave = said = null; if (!msg && unread && !Object.keys(rowBusy).some(function (id) { return rowBusy[id] === true; }) && !Object.keys(copying).length) { msg = NOT_LOADED; }" : ""}
     if (msg) { txt(topError, msg); topError.hidden = false; } else { topError.hidden = true; }
   }
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
@@ -4600,7 +4604,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
     return confirmStep({ title: name ? 'Delete \\u201c' + name + '\\u201d?' : 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' });
   }
   function ruleIn(items, pub) { return items.filter(function (rule) { return !!rule && rule.public_id === pub; })[0] || null; }
-  // Did a press without an answer take effect? A copy is looked for with the rule's values at the press and with those it has now.
+  // Did a press without an answer take effect? A copy has its own public id, even if two rules are identical.
   function took(want, items) {
     var rule = ruleIn(items, want.pub);
     if (want.key) { return !!ruleIn(items, want.key); }
@@ -4685,7 +4689,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
       }
     });
   }
-  // The rule a new rule's Save stored: the one its answer named, else one this page didn't know at that Save, with what was sent.
+  // The rule a new rule's Save stored: the id its answer named, or the id sent with the request.
   function storedRule(items, mine) {
     return ruleIn(items, mine.pub || mine.key);
   }
@@ -4870,10 +4874,12 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
     changeRow(rule, rule.status === 'disabled' ? 'active' : 'disabled');
   }
 ` : `  function deleteRule(pub) {
-    if (!window.confirm('Delete this rule?')) { return; }
-    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(pub), { method: 'DELETE' })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error deleting the rule.'); });
+    return window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+      if (!yes) { return; }
+      fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(pub), { method: 'DELETE' })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error deleting the rule.'); });
+    });
   }
   function toggleRule(rule) {
     var nextStatus = rule.status === 'disabled' ? 'active' : 'disabled';
@@ -5121,10 +5127,12 @@ ${allowFallback ? `    if (win) {
       askDelete((ruleByPub(mine.pub) || { rule_name: mine.name }).rule_name).then(function (yes) { if (yes && win === mine) { changeWindow(mine, null); } });
       return;
     }
-` : ""}    if (!window.confirm('Delete this rule?')) { return; }
-    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId), { method: 'DELETE' })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) { if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; } closeModal(); refetchRules(); }, function () { showModalError('Network error deleting the rule.'); });
+` : ""}    return window.__studio.messages.confirmStep({ title: 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+      if (!yes) { return; }
+      fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId), { method: 'DELETE' })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) { if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; } closeModal(); refetchRules(); }, function () { showModalError('Network error deleting the rule.'); });
+    });
   }
 
   var saveBtn = qs(modal, '[data-lg-frr-save]');

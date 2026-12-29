@@ -452,10 +452,10 @@ ${savedDestinationScript}
               if (!count) return waiting ? wait(waiting) : p13Note(slot, 'No other pop-up opens when someone leaves.');
               view.what = [rule.shape !== undefined && 'shape', rule.panel !== undefined && 'panel colour'].filter(Boolean).join(' and ');
               view.others = (count === 1 ? 'the other pop-up that opens' : 'the ' + count + ' other pop-ups that open') + ' when someone leaves';
-              if (typeof window.confirm === 'function' &&
-                !window.confirm('Use this look for ' + view.others + '? It replaces ' + (count === 1 ? 'its' : 'their') + ' own ' + view.what + '.')) {
-                if (waiting) wait(waiting);
-                return;
+              return window.__studio.messages.confirmStep({ title: 'Use this look on exit?', body: 'Other exit pop-ups lose their own look.', confirm: 'Use look', cancel: 'Cancel' }).then(function (yes) {
+                if (yes) wait(pair[1]);
+                else if (waiting) wait(waiting);
+              });
               }
             }
             wait(pair[1]);
@@ -497,9 +497,11 @@ ${savedDestinationScript}
           preview.hidden = !preview.hidden;
         });
         edit.addEventListener('click', function () {
-          if (typeof window.confirm === 'function' && !window.confirm('Editing raw data can break this pop-up. It is checked before saving. Continue?')) return;
-          editor.value = JSON.stringify(view.edited || view.rule, null, 2);
-          editor.hidden = apply.hidden = false;
+          return window.__studio.messages.editRaw().then(function (yes) {
+            if (!yes) { return; }
+            editor.value = JSON.stringify(view.edited || view.rule, null, 2);
+            editor.hidden = apply.hidden = false;
+          });
         });
         apply.addEventListener('click', function () {
           var parsed;

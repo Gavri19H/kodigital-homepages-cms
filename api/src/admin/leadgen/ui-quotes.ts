@@ -620,34 +620,38 @@ const QUOTE_LIST_SCRIPT = `
     var archiveId = el.getAttribute('data-quote-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive \\u201c' + (el.getAttribute('data-entity-name') || 'this funnel') + '\\u201d? It stays in this list and can be reactivated.')) { return; }
-      fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(archiveId), {
-        method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ status: 'archived' })
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
-        window.location.reload();
-      }).catch(function () { window.alert('Archive request failed'); });
-      return;
+      return window.__studio.messages.confirmStep({ title: 'Archive this funnel?', body: 'You can reactivate it later.', confirm: 'Archive', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(archiveId), {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ status: 'archived' })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+        }).then(function (res) {
+          if (!res.ok) { window.alert((res.body && res.body.error) || 'Archive failed'); return; }
+          window.location.reload();
+        }).catch(function () { window.alert('Archive request failed'); });
+        return;
+      });
     }
     var reactivateId = el.getAttribute('data-quote-reactivate');
     if (reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Reactivate this funnel?')) { return; }
-      fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(reactivateId), {
-        method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ status: 'active' })
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
-        window.location.reload();
-      }).catch(function () { window.alert('Reactivate request failed'); });
-      return;
+      return window.__studio.messages.confirmStep({ title: 'Reactivate this funnel?', body: '', confirm: 'Reactivate', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) { return; }
+        fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(reactivateId), {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ status: 'active' })
+        }).then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
+        }).then(function (res) {
+          if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
+          window.location.reload();
+        }).catch(function () { window.alert('Reactivate request failed'); });
+        return;
+      });
     }
     var usageId = el.getAttribute('data-quote-usage');
     if (usageId) {

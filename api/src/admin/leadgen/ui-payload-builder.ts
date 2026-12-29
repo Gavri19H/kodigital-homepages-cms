@@ -563,7 +563,7 @@ function renderEditorTemplate(builder: boolean): string {
   return `<template id="lg-pb-editor-template">
   <div class="lg-pb-editor-body" data-pb-editor-body>
     <p class="form-error" data-pb-node-error hidden></p>
-    <p class="alert alert-warning" data-pb-rename-impact hidden></p>
+    <p class="studio-note is-warning" data-pb-rename-impact hidden></p>
     <span class="badge badge-draft lg-pb-advmanaged" data-pb-advanced-managed hidden title="This field carries raw-JSON settings the visual editor preserves but cannot fully represent.">advanced-managed</span>
     <div class="lg-pb-grid">
       <div><label class="form-label">Name *</label>
@@ -634,7 +634,7 @@ function renderEditorTemplate(builder: boolean): string {
         <button data-old-label="Open value map editor" type="button" class="btn btn-secondary btn-sm" data-pb-valuemap-open>Open the value list ›</button>
         <span class="lg-pb-chip" data-pb-choice-chips hidden></span>
       </div>
-      <p class="alert alert-warning" data-pb-main-warn hidden></p>
+      <p class="studio-note is-warning" data-pb-main-warn hidden></p>
       <p class="form-help">A value the map misses is INVALID at runtime — invalid falls to the field's fallback (miss &#8658; invalid &#8658; fallback).</p>
     </div>
 
@@ -894,7 +894,7 @@ function renderValueMapModal(): string {
       <thead><tr>${headCells}<th scope="col">Actions</th></tr></thead>
       <tbody data-vm-rows></tbody>
     </table></div>
-    <p class="alert alert-warning" data-vm-unmapped-warning hidden></p>
+    <p class="studio-note is-warning" data-vm-unmapped-warning hidden></p>
     <p class="form-help">A visitor value the map misses is INVALID at runtime &#8658; the field's fallback is sent (miss &#8658; invalid &#8658; fallback).</p>
     <div class="modal-actions">
       <button type="button" class="btn btn-primary" data-vm-apply>Apply to field</button>
@@ -1194,7 +1194,7 @@ function renderSendOnlyCard(offer: LeadgenOfferApi, samplePaths: ReadonlyArray<s
           <span class="form-help">Capital letters don’t matter.</span>
           ${fieldError("send_only_accept_value")}
         </div>
-        <p class="alert alert-warning" data-lg-send-only-field-warning data-msg-missing="${escapeHtml(SEND_ONLY_WARN_MISSING)}" data-msg-no-sample="${escapeHtml(SEND_ONLY_WARN_NO_SAMPLE)}" role="status"${warning === "" ? " hidden" : ""}>${escapeHtml(warning)}</p>
+        <p class="studio-note is-warning" data-lg-send-only-field-warning data-msg-missing="${escapeHtml(SEND_ONLY_WARN_MISSING)}" data-msg-no-sample="${escapeHtml(SEND_ONLY_WARN_NO_SAMPLE)}" role="status"${warning === "" ? " hidden" : ""}>${escapeHtml(warning)}</p>
       </div>
     </fieldset>
   </div>`;
@@ -1238,7 +1238,7 @@ export function renderRequestPanel(
   <div class="card">
     <div class="card-header"><h3 data-old-label="Execution mode" class="card-title">Who calls the partner</h3></div>
     <div class="form-group">${modeInputs}${fieldError("request_execution_mode")}</div>
-    <p id="lg-client-mode-warning" class="alert alert-warning"${clientWarningHidden}>Client mode: the request runs in the browser. No secret is ever exposed — remove secret_ref headers and the API token secret; endpoints must be https and CORS-enabled (validated on save).</p>
+    <p id="lg-client-mode-warning" class="studio-note is-warning"${clientWarningHidden}>Client mode: the request runs in the browser. No secret is ever exposed — remove secret_ref headers and the API token secret; endpoints must be https and CORS-enabled (validated on save).</p>
   </div>
   <div class="card">
     <div class="card-header"><h3 class="card-title">Headers</h3></div>
@@ -2757,13 +2757,15 @@ ${builder ? "      parentBox.appendChild(el('div', 'lg-pb-path-tail', entry.path
   function deleteByPath(path) {
     var uids = subtreeUids(path);
     if (uids.length === 0) { return; }
-    if (uids.length > 1 && !window.confirm('Delete ' + path + ' and its ' + (uids.length - 1) + ' nested field(s)?')) { return; }
-    var i;
-    for (i = items.length - 1; i >= 0; i--) {
-      if (uids.indexOf(items[i].uid) !== -1) { delete advReasons[items[i].uid]; items.splice(i, 1); }
-    }
-    selectedRef = null;
-    renderAll();
+    return (uids.length > 1 ? window.__studio.messages.confirmStep({ title: 'Delete this field?', body: 'This also deletes ' + (uids.length - 1) + ' nested fields.', confirm: 'Delete', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+      if (!yes) { return; }
+      var i;
+      for (i = items.length - 1; i >= 0; i--) {
+        if (uids.indexOf(items[i].uid) !== -1) { delete advReasons[items[i].uid]; items.splice(i, 1); }
+      }
+      selectedRef = null;
+      renderAll();
+    });
   }
   // Move the node's contiguous subtree block before the previous sibling
   // block / after the next sibling block (same parent only).
@@ -5825,91 +5827,93 @@ ${builder ? `    if (input.disabled || input.readOnly) { return; }
         }
       }
       var environment = envSel ? envSel.value : 'staging';
-      if (environment === 'production' && !window.confirm('Run this test against the PRODUCTION endpoint?')) { return; }
-      // answers: the generated form is the source of truth; an OPEN Advanced
-      // drawer with JSON text wins (round-trip contract, §6.12.7).
-      var answers = collectFormAnswers();
-      var advDrawer = document.getElementById('lg-test-advanced');${builder ? "\n      if (advDrawer) { advDrawer = advDrawer.closest('details'); }" : ""}
-      if (advDrawer && advDrawer.open && advTa && trimStr(advTa.value) !== '') {
-        var parsed = null;
-        try { parsed = JSON.parse(advTa.value); } catch (e) { parsed = null; }
-        var answersErr = document.getElementById('lg-test-answers-error');
-        if (!isRecordVal(parsed)) {
-          if (answersErr) { answersErr.hidden = false; answersErr.textContent = 'Sample answers must be a JSON object.'; }
-          return;
-        }
-        if (answersErr) { answersErr.hidden = true; answersErr.textContent = ''; }
-        answers = parsed;
-      }
-      var body = { environment: environment, sample_answers: answers };
-      var overrides = collectContextOverrides();
-      if (overrides !== null) { body.overrides = overrides; }
-      var placementSel = document.getElementById('lg-test-placement');
-      var placementWrap = document.getElementById('lg-test-placement-wrap');
-      if (placementSel && placementWrap && !placementWrap.hidden && placementSel.value !== '') {
-        body.offer_placement_id = placementSel.value;
-      }
-      runBtn.disabled = true;
-      runBtn.classList.add('lg-saving');
-      saveDraft(function () {
-        getJson('POST', apiBase + '/test', body).then(function (res) {
-          runBtn.disabled = false;
-          runBtn.classList.remove('lg-saving');
-          if (!res.ok || !res.body) {
-            if (res.body && res.body.schema_errors) {
-              renderTestIssues(res.body.schema_errors);
-              serverErrors = res.body.schema_errors;
-              refreshValidation();
-              return;
-            }
-            var msg = 'Test failed (HTTP ' + res.status + ')';
-            if (res.body && res.body.fields) {
-              var k, parts = [];
-              for (k in res.body.fields) {
-                if (hasOwn(res.body.fields, k)) { parts.push(k + ': ' + res.body.fields[k]); }
-              }
-              if (parts.length > 0) { msg = parts.join(' \\u00b7 '); }
-            } else if (res.body && res.body.error) { msg = res.body.error; }
-            if (topErr) { topErr.hidden = false; topErr.textContent = msg; }
+      return (environment === 'production' ? window.__studio.messages.confirmStep({ title: 'Run a production test?', body: 'This sends data to the live provider.', confirm: 'Run test', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+        if (!yes) { return; }
+        // answers: the generated form is the source of truth; an OPEN Advanced
+        // drawer with JSON text wins (round-trip contract, §6.12.7).
+        var answers = collectFormAnswers();
+        var advDrawer = document.getElementById('lg-test-advanced');${builder ? "\n      if (advDrawer) { advDrawer = advDrawer.closest('details'); }" : ""}
+        if (advDrawer && advDrawer.open && advTa && trimStr(advTa.value) !== '') {
+          var parsed = null;
+          try { parsed = JSON.parse(advTa.value); } catch (e) { parsed = null; }
+          var answersErr = document.getElementById('lg-test-answers-error');
+          if (!isRecordVal(parsed)) {
+            if (answersErr) { answersErr.hidden = false; answersErr.textContent = 'Sample answers must be a JSON object.'; }
             return;
           }
-          var resBody = res.body;
-          if (results) { results.hidden = false; }
-          var statusLine = document.getElementById('lg-test-status-line');
-          if (statusLine) {
-            statusLine.textContent =
-              (resBody.method || '') + ' ' + (resBody.endpoint || '') +
-              ' \\u2192 status ' + (resBody.response && resBody.response.status !== null ? resBody.response.status : 'n/a') +
-              ' \\u00b7 ' + (resBody.response ? resBody.response.latency_ms : '?') + ' ms' +
-              (resBody.provider_error_reason ? ' \\u00b7 ' + resBody.provider_error_reason : '') +
-              // 0068: a send-only Offer says whether this reply counts as accepted.
-              (resBody.send_only
-                ? ' \\u00b7 ' + (resBody.send_only.accepted ? 'Accepted' : 'Not accepted: ' + (resBody.send_only.label || resBody.send_only.reason || ''))
-                : '');
-          }
-          renderNotes('lg-test-notes', resBody.notes || []);
-          renderContextUsed(resBody.context_used, resBody.environment || environment);
-          renderPre('lg-test-request-payload', resBody.request ? resBody.request.payload : null);
-          renderPre('lg-test-request-headers', resBody.request ? resBody.request.headers : null);
-          renderPre('lg-test-response-body', resBody.response ? resBody.response.body : null);
-          renderParseErrors(resBody.parse ? resBody.parse.errors : []);
-          renderCarriers(resBody.parse ? resBody.parse.carriers : []);
-          renderChips(resBody.response_field_paths || []);
-          var ok = resBody.response && resBody.response.status !== null && resBody.response.status >= 200 && resBody.response.status < 300;
-          var now = new Date();
-          function pad2(n) { return (n < 10 ? '0' : '') + n; }
-          // X11: the chip shows the Offer's SAVED Test status, so it moves only
-          // when this run saved one (a Production run that got an answer). A
-          // Staging run or a timeout leaves the chip, and the Offer, as they were;
-          // a Staging run that got an answer says so (renderTestSavedNote).
-          if (resBody.test_status_saved === true) {
-            setTestChip(ok ? 'passed' : 'failed', pad2(now.getHours()) + ':' + pad2(now.getMinutes()));
-          }
-          renderTestSavedNote(resBody, environment);
-        }).catch(function () {
-          runBtn.disabled = false;
-          runBtn.classList.remove('lg-saving');
-          if (topErr) { topErr.hidden = false; topErr.textContent = 'Network error \\u2014 the test did not run.'; }
+          if (answersErr) { answersErr.hidden = true; answersErr.textContent = ''; }
+          answers = parsed;
+        }
+        var body = { environment: environment, sample_answers: answers };
+        var overrides = collectContextOverrides();
+        if (overrides !== null) { body.overrides = overrides; }
+        var placementSel = document.getElementById('lg-test-placement');
+        var placementWrap = document.getElementById('lg-test-placement-wrap');
+        if (placementSel && placementWrap && !placementWrap.hidden && placementSel.value !== '') {
+          body.offer_placement_id = placementSel.value;
+        }
+        runBtn.disabled = true;
+        runBtn.classList.add('lg-saving');
+        saveDraft(function () {
+          getJson('POST', apiBase + '/test', body).then(function (res) {
+            runBtn.disabled = false;
+            runBtn.classList.remove('lg-saving');
+            if (!res.ok || !res.body) {
+              if (res.body && res.body.schema_errors) {
+                renderTestIssues(res.body.schema_errors);
+                serverErrors = res.body.schema_errors;
+                refreshValidation();
+                return;
+              }
+              var msg = 'Test failed (HTTP ' + res.status + ')';
+              if (res.body && res.body.fields) {
+                var k, parts = [];
+                for (k in res.body.fields) {
+                  if (hasOwn(res.body.fields, k)) { parts.push(k + ': ' + res.body.fields[k]); }
+                }
+                if (parts.length > 0) { msg = parts.join(' \\u00b7 '); }
+              } else if (res.body && res.body.error) { msg = res.body.error; }
+              if (topErr) { topErr.hidden = false; topErr.textContent = msg; }
+              return;
+            }
+            var resBody = res.body;
+            if (results) { results.hidden = false; }
+            var statusLine = document.getElementById('lg-test-status-line');
+            if (statusLine) {
+              statusLine.textContent =
+                (resBody.method || '') + ' ' + (resBody.endpoint || '') +
+                ' \\u2192 status ' + (resBody.response && resBody.response.status !== null ? resBody.response.status : 'n/a') +
+                ' \\u00b7 ' + (resBody.response ? resBody.response.latency_ms : '?') + ' ms' +
+                (resBody.provider_error_reason ? ' \\u00b7 ' + resBody.provider_error_reason : '') +
+                // 0068: a send-only Offer says whether this reply counts as accepted.
+                (resBody.send_only
+                  ? ' \\u00b7 ' + (resBody.send_only.accepted ? 'Accepted' : 'Not accepted: ' + (resBody.send_only.label || resBody.send_only.reason || ''))
+                  : '');
+            }
+            renderNotes('lg-test-notes', resBody.notes || []);
+            renderContextUsed(resBody.context_used, resBody.environment || environment);
+            renderPre('lg-test-request-payload', resBody.request ? resBody.request.payload : null);
+            renderPre('lg-test-request-headers', resBody.request ? resBody.request.headers : null);
+            renderPre('lg-test-response-body', resBody.response ? resBody.response.body : null);
+            renderParseErrors(resBody.parse ? resBody.parse.errors : []);
+            renderCarriers(resBody.parse ? resBody.parse.carriers : []);
+            renderChips(resBody.response_field_paths || []);
+            var ok = resBody.response && resBody.response.status !== null && resBody.response.status >= 200 && resBody.response.status < 300;
+            var now = new Date();
+            function pad2(n) { return (n < 10 ? '0' : '') + n; }
+            // X11: the chip shows the Offer's SAVED Test status, so it moves only
+            // when this run saved one (a Production run that got an answer). A
+            // Staging run or a timeout leaves the chip, and the Offer, as they were;
+            // a Staging run that got an answer says so (renderTestSavedNote).
+            if (resBody.test_status_saved === true) {
+              setTestChip(ok ? 'passed' : 'failed', pad2(now.getHours()) + ':' + pad2(now.getMinutes()));
+            }
+            renderTestSavedNote(resBody, environment);
+          }).catch(function () {
+            runBtn.disabled = false;
+            runBtn.classList.remove('lg-saving');
+            if (topErr) { topErr.hidden = false; topErr.textContent = 'Network error \\u2014 the test did not run.'; }
+          });
         });
       });
     });

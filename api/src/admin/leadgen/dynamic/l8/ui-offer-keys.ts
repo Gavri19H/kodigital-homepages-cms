@@ -19,7 +19,7 @@ export async function renderOfferKeys(db: D1Database, { id, provider, mode }: Of
         <input class="form-input" type="password" autocomplete="off" spellcheck="false"${own ? ` aria-describedby="l8-own-${name}"` : ""}></label>${own ? `
       <p class="form-help" id="l8-own-${name}" data-own-key>${OWN_KEY_NOTE}</p>` : ""}
       <p data-l8-key-status role="status">${escapeHtml(status)}</p>
-      <div class="l8-actions">${ui.button("Save key", "save-key")}${ui.button("Remove key", "remove-key")}</div>
+      <div class="l8-actions">${ui.button("Save key", "save-key")}${v2 ? ui.button("Remove key", "remove-key").replace("<button", "<button hidden") : ui.button("Remove key", "remove-key")}</div>
     </div>`;
   }).join("");
   return `<section class="card" data-l8-keys data-provider="${provider}" data-mode="${mode}">

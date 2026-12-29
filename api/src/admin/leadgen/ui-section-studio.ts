@@ -1,3 +1,4 @@
+import { DIALOG_SHADE } from "./studio/messages";
 // LeadGen Section STUDIO — the fix-contract v2.4 08 editor layer (Phase 4
 // Slice D1). Replaces ui-question-builder.ts as the EDITOR page's builder:
 // §8.1 studio layout (top bar · library rail · canvas · inspector · bottom
@@ -3529,7 +3530,7 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
     <p class="form-help">Uses this site&#8217;s Maps key. Per-field settings win over the funnel&#8217;s global toggle.</p>
     <div data-maps-jobs-block hidden>
       <p class="form-label">What should Maps do? <span class="studio-muted-note">&#183; pick at least one</span></p>
-      <div class="alert alert-warning studio-maps-zero-job-banner" data-maps-zero-job-banner hidden role="status" aria-live="polite">Pick at least one job for Maps, or turn it off — otherwise it does nothing at runtime.</div>
+      <div class="studio-note is-warning studio-maps-zero-job-banner" data-maps-zero-job-banner hidden role="status" aria-live="polite">Choose a Maps task or turn Maps off.</div>
       <label class="studio-maps-job-row"><input type="checkbox" data-maps-job="validate" /><span><span class="lg-check-label">Validate the answer</span><span class="form-help" data-maps-validate-copy></span></span></label>
       <label class="studio-maps-job-row"><input type="checkbox" data-maps-job="auction" /><span><span class="lg-check-label">Use in auction rules</span><span class="form-help">Turn the ZIP into a location the auction can target or exclude by state, city or ZIP. <a href="/admin/leadgen/auction" data-open-auction-rules>Open auction rules &#8594;</a></span></span></label>
       <p class="form-help studio-maps-degradation" data-maps-degradation-note hidden>State and city targeting need the server key — without it, only the ZIP itself is available to auction rules.</p>
@@ -4217,7 +4218,7 @@ export const SECTION_STUDIO_STYLES = `
    (1440x944, top:26px, centered) while staying responsive on real viewports
    the golden's fixed-size demo never had to handle. */
 .studio-themes-overlay{position:fixed;inset:0;z-index:900}
-.studio-themes-overlay-backdrop{position:absolute;inset:0;background:rgba(20,28,46,.35)}
+.studio-themes-overlay-backdrop{position:absolute;inset:0;background:${DIALOG_SHADE}}
 .studio-themes-overlay-frame{position:absolute;left:50%;top:26px;transform:translateX(-50%);width:1440px;max-width:calc(100vw - 40px);height:calc(100vh - 52px);max-height:944px;border:0;border-radius:14px;box-shadow:0 24px 60px rgba(20,28,46,.30);background:#EDF0F4}
 .studio-topbar{display:flex;align-items:flex-end;gap:12px;margin-bottom:12px;flex-wrap:wrap}
 .studio-topbar .form-group{margin:0}
@@ -6776,7 +6777,7 @@ ${ENGINE_WAY_SCRIPT}
           if (status === 412) return '${CHANGED_ELSEWHERE}';
           if (status === 404 || status === 410) return 'The setting was deleted.';
           if (status >= 400 && status < 500) return 'The server refused the change.';
-          if (message === 'Someone else changed this setting. Save again to use yours.') return message;
+          if (message === ${JSON.stringify(CHANGED_ELSEWHERE)}) return message;
           if (message === 'Not saved. The theme is unchanged.') return 'The theme is unchanged.';
           if (/Failed to fetch|Load failed|NetworkError when attempting to fetch/.test(message)) {
             return 'Could not reach the server. Try again.';
@@ -15057,9 +15058,12 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   function buildConditional(when, op, parts, refType) {
     if (!when) { return null; }
     var cond = { when: when, op: op || 'eq' };
-    if (cond.op === 'range') { cond.from = Number(parts.from); cond.to = Number(parts.to); }
+    if (cond.op === 'range') {
+      cond.from = trimStr(parts.from) ? Number(parts.from) : '';
+      cond.to = trimStr(parts.to) ? Number(parts.to) : '';
+    }
     else if (cond.op === 'in' || cond.op === 'not_in') { cond.values = splitTypedList(parts.values, refType); }
-    else { cond.value = typedScalar(parts.value, refType); }
+    else { cond.value = trimStr(parts.value) ? typedScalar(parts.value, refType) : ''; }
     ${inspector ? `cond = ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};
     // Greater and less rules compare numbers. The page and payload checks
     // never match a text bound, such as a typed year on a dropdown answer.
@@ -15757,6 +15761,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     // conditionSentence itself is UNCHANGED (this function stays self-
     // contained for its own vm-probe slice — see its header comment).
     if (showEl) {
+      var subject = node && /Button/.test(node.type) ? 'button' : node && node.type === 'TextBlock' ? 'text' : node && /Group/.test(node.type) ? 'group' : 'question';
       if (cond && cond.conditions && cond.conditions.length > 0) {
         var showClauses = [], si, sleaf, sfull;
         for (si = 0; si < cond.conditions.length; si++) {
@@ -15764,9 +15769,9 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
           sfull = conditionSentence('', sleaf, fieldLabels[sleaf.when], refFieldInfo(sleaf.when));
           showClauses.push(sfull.indexOf(' when ') === 0 ? sfull.slice(6) : sfull);
         }
-        showEl.textContent = 'Show this question when ' + showClauses.join(cond.match === 'any' ? ' OR ' : ' AND ');
+        showEl.textContent = 'Show this ' + subject + ' when ' + showClauses.join(cond.match === 'any' ? ' OR ' : ' AND ');
       } else {
-        showEl.textContent = (cond && cond.when) ? conditionSentence('Show this question', cond, fieldLabels[cond.when], refFieldInfo(cond.when)) : 'Always shown.';
+        showEl.textContent = (cond && cond.when) ? conditionSentence('Show this ' + subject, cond, fieldLabels[cond.when], refFieldInfo(cond.when)) : 'Always shown.';
       }
     }
     if (reqEl) {
@@ -18922,10 +18927,12 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   }
   function armRawEdit() {
     if (rawEditArmed) { return false; }
-    if (!window.confirm('Edit the raw component JSON? Invalid structures are rejected on Apply, but raw edits bypass the guided controls.')) { return false; }
-    rawEditArmed = true;
-    syncRawJsonMode();
-    return true;
+    return window.__studio.messages.editRaw().then(function (yes) {
+      if (!yes) { return; }
+      rawEditArmed = true;
+      syncRawJsonMode();
+      return true;
+    });
   }
 
   // --- §9.4 role-override DOM decorations ----------------------------------------
@@ -20594,7 +20601,17 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   // operator lands right on the Maps tab's own zero-job banner + job checkboxes.
 ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-job-risk-banner]'), { kind: 'warning', text: 'Maps · Choose a task', actions: [{ label: 'Fix ›', run: function () {
     var qid = mapsJobRiskBtn.parentNode.getAttribute('data-maps-job-risk-qid');
-    if (qid) { selectComponent(qid); inspectorApi.studio.openTab('Action'); }
+    if (qid) {
+      selectComponent(qid);
+      inspectorApi.studio.openTab('Action');
+      requestAnimationFrame(function () {
+        var banner = document.querySelector('[data-maps-zero-job-banner]');
+        if (!banner || banner.hidden) return;
+        var fold = banner.closest('details');
+        if (fold) fold.open = true;
+        banner.scrollIntoView({ block: 'nearest' });
+      });
+    }
   } }] }).querySelector('button');
   mapsJobRiskBtn.setAttribute('data-maps-job-risk-jump', '');
   window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-banner]'), { kind: 'warning', text: 'Maps offline · Manual entry' });` : `  var mapsJobRiskBtn = document.querySelector('[data-maps-job-risk-jump]');
@@ -23601,7 +23618,7 @@ ${inspector ? "" : `
   }
 ${inspector ? `  // The one line under the bar for a Save that was not taken. An older funnel in the way keeps its sentence with the button.
   function refusedLine(changed, refused, way, fields) {
-    if (changed) return 'Changed in another window. Copy your change, reload, then save again.';
+    if (changed) return ${JSON.stringify(CHANGED_ELSEWHERE)};
     if (!refused) return 'Save not confirmed. Try again.';
     if (way) return 'Not saved. Move this funnel to the new engine first.';
     if ('section_name' in fields) return 'Section name missing. Enter a name.';
@@ -23618,7 +23635,29 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
       // retired LogoStrip's individual logos — confirm BEFORE anything mutates
       // (collectSection runs the migration in place). Cancel = content
       // untouched, no PATCH, button re-enabled.
-      if (!confirmSaveMigrationLoss()) { return; }
+      ${inspector ? `function blank(value) {
+        return value == null || String(value).trim() === '';
+      }
+      function incomplete(rule) {
+        if (!rule) return false;
+        if (Array.isArray(rule.conditions)) return rule.conditions.some(incomplete);
+        if (!rule.when || /^(exists|not_exists|answered|unanswered|empty|not_empty)$/.test(rule.op)) return false;
+        if (rule.op === 'range') return blank(rule.from) || blank(rule.to);
+        if (rule.op === 'in' || rule.op === 'not_in') return !(rule.values || []).some(function (v) { return !blank(v); });
+        return blank(rule.value);
+      }
+      function missingValue(node) {
+        if (!node || typeof node !== 'object') return false;
+        return Object.keys(node).some(function (key) {
+          return /^(conditional|requiredWhen|continue_visible_when)$/.test(key) ? incomplete(node[key]) : missingValue(node[key]);
+        });
+      }
+      if (missingValue(state.content) || missingValue(state.settings) || missingValue(state.components)) {
+        errEl.textContent = 'Enter a value for each condition.';
+        errEl.hidden = false;
+        return;
+      }
+      ` : ""}if (!confirmSaveMigrationLoss()) { return; }
       saveBtn.disabled = true;
       // OWNER 2026-09-28: a choice added since the page opened joins every
       // Offer's value list with its own saved value (never silently dropped).

@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../save-fetch";
 import { FLOW_READ_ERROR } from "../dynamic/l12/flow-editor";
 import { SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
@@ -919,7 +920,7 @@ export function studioRecordsScript(): string {
               // editor, so a reverted draft yields to it without writing it back.
               if (unansweredFrame && current === JSON.stringify(pathValue(unansweredFrame, keys))) return true;
               if (owner === 'frame' && draft === original) return false;
-              throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+              throw new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
             });
             paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
             next = fresh;
@@ -942,7 +943,7 @@ export function studioRecordsScript(): string {
             if (!mine) return;
             Object.keys(Object.assign({}, was, mine)).forEach(function (key) {
               if (JSON.stringify(mine[key]) === JSON.stringify(shown[key])) return;
-              if (!now) throw new Error('This pop-up rule changed in another editor. Reload the page to review it.');
+              if (!now) throw new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
               if (JSON.stringify(now[key]) !== JSON.stringify(shown[key]) && JSON.stringify(now[key]) !== JSON.stringify(mine[key])) {
                 told = true;
                 copyPath(was, now, [key], 0);
@@ -1106,7 +1107,7 @@ export function studioRecordsScript(): string {
   }
   // Two windows on one theme: only a press made after a refusal stores this window's choice. A press is counted when it is
   // made: both saves of the Studio's Save carry the same one, and a double press is one, however fast the refusal came.
-  var changedElsewhere = 'Someone else changed this setting. Save again to use yours.';
+  var changedElsewhere = ${JSON.stringify(CHANGED_ELSEWHERE)};
   var presses = 0, pressedAt = 0, turn = 0, pressNumbers = new WeakMap();
   var refusedAt = Object.create(null); // record and path: the last press made before its refusal
   if (inspector.saveOwners && inspector.notePress && inspector.enqueue) {

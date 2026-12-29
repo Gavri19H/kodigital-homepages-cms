@@ -1,3 +1,4 @@
+import { CHANGED_ELSEWHERE } from "../../../save-fetch";
 // Inspector widgets of full-editor slice P09 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
 // Register only the ids listed in ./p09-ids.ts, in that order.
 //
@@ -245,14 +246,14 @@ const script = String.raw`
     return p09Request(url, { tagged: true }).then(function (stored) {
       var rules = (stored.body && stored.body.rules) || [];
       // Another window saved the same setting since: say it once, the next Save counts.
-      var clash = 'Someone else changed this setting. Save again to use yours.', told = false;
+      var clash = ${JSON.stringify(CHANGED_ELSEWHERE)}, told = false;
       if (!loaded.rule) {
         var made = rules.find(function (rule) { return rule && rule.popup === loaded.popup; });
         if (made && edited) { loaded.rule = p09Clone(made); throw new Error(clash); }
         if (edited) rules.push(edited);
       } else {
         var at = rules.findIndex(function (rule) { return rule && rule.id === loaded.rule.id && rule.popup === loaded.popup; });
-        if (at < 0) throw new Error('This pop-up rule changed in another editor. Reload the page to review it.');
+        if (at < 0) throw new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
         var current = p09Clone(rules[at]), before = loaded.rule;
         var keys = Object.keys(before).concat(Object.keys(edited || {})).filter(function (k, n, all) { return all.indexOf(k) === n; });
         keys.forEach(function (key) {
@@ -688,25 +689,27 @@ const script = String.raw`
           p09El(pane, 'pre', JSON.stringify({ display_mode: record.display_mode || 'popup', popup_part: p09Part(record) || {} }, null, 2));
         });
         editB.addEventListener('click', function () {
-          if (!window.confirm('Raw data skips the checks of each control. Edit it anyway? It is checked again before saving.')) return;
-          pane.textContent = '';
-          var area = p09El(pane, 'textarea');
-          area.setAttribute('aria-label', 'Raw pop-up settings');
-          area.value = JSON.stringify(p09Part(record) || {}, null, 2);
-          var apply = p09Button(pane, 'Apply');
-          var error = p09El(pane, 'p', '', 'alert alert-error');
-          error.hidden = true;
-          apply.addEventListener('click', function () {
-            var parsed;
-            try { parsed = JSON.parse(area.value); } catch (_) { parsed = undefined; }
-            var allowed = lookFields.concat(['go_to', 'name']);
-            var bad = !parsed || typeof parsed !== 'object' || Array.isArray(parsed) ? 'Enter one JSON object.' :
-              Object.keys(parsed).filter(function (k) { return allowed.indexOf(k) === -1; }).map(function (k) { return 'Unknown setting "' + k + '".'; })[0];
-            error.hidden = !bad;
-            error.textContent = bad || '';
-            if (bad) return;
-            view.raw = parsed;
-            changed();
+          return window.__studio.messages.editRaw().then(function (yes) {
+            if (!yes) { return; }
+            pane.textContent = '';
+            var area = p09El(pane, 'textarea');
+            area.setAttribute('aria-label', 'Raw pop-up settings');
+            area.value = JSON.stringify(p09Part(record) || {}, null, 2);
+            var apply = p09Button(pane, 'Apply');
+            var error = p09El(pane, 'p', '', 'alert alert-error');
+            error.hidden = true;
+            apply.addEventListener('click', function () {
+              var parsed;
+              try { parsed = JSON.parse(area.value); } catch (_) { parsed = undefined; }
+              var allowed = lookFields.concat(['go_to', 'name']);
+              var bad = !parsed || typeof parsed !== 'object' || Array.isArray(parsed) ? 'Enter one JSON object.' :
+                Object.keys(parsed).filter(function (k) { return allowed.indexOf(k) === -1; }).map(function (k) { return 'Unknown setting "' + k + '".'; })[0];
+              error.hidden = !bad;
+              error.textContent = bad || '';
+              if (bad) return;
+              view.raw = parsed;
+              changed();
+            });
           });
         });
       } else if (use === 'buttons') {
@@ -909,17 +912,19 @@ const script = String.raw`
           Object.keys(own).forEach(function (field) { look['dyn.popup_part.' + field] = own[field]; });
           if (!Object.keys(look).length) { note.setAttribute('role', 'alert'); note.textContent = 'Set this pop-up’s look first, then use it for the whole funnel.'; return; }
           var label = target.name || ('Funnel ' + target.quote_id);
-          if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.')) return;
-          note.setAttribute('role', 'status'); note.textContent = 'Saving…';
-          p09Request('/dyn/r6-m02/part-looks?quote=' + encodeURIComponent(target.quote_id), {
-            method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ entry: 'part-popup', look: look })
-          }).then(function (body) {
-            var saved = body && body.funnels && body.funnels[0];
-            if (saved) target.looks = saved.looks;
-            showDefault();
-            note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.';
-          }).catch(function (error) { note.setAttribute('role', 'alert'); note.textContent = 'Could not save the funnel default. ' + error.message; });
+          return window.__studio.messages.confirmStep({ title: 'Use this look for all pop-ups?', body: 'Custom looks stay as they are.', confirm: 'Use look', cancel: 'Cancel' }).then(function (yes) {
+            if (!yes) { return; }
+            note.setAttribute('role', 'status'); note.textContent = 'Saving…';
+            p09Request('/dyn/r6-m02/part-looks?quote=' + encodeURIComponent(target.quote_id), {
+              method: 'PUT', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ entry: 'part-popup', look: look })
+            }).then(function (body) {
+              var saved = body && body.funnels && body.funnels[0];
+              if (saved) target.looks = saved.looks;
+              showDefault();
+              note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.';
+            }).catch(function (error) { note.setAttribute('role', 'alert'); note.textContent = 'Could not save the funnel default. ' + error.message; });
+          });
         }
         useLook.addEventListener('click', function () {
           if (!funnels) { note.setAttribute('role', 'status'); note.textContent = 'Loading the funnel…'; return; }
@@ -990,10 +995,12 @@ const script = String.raw`
             // One list for every part (M01): replacing a look of the same name is confirmed first.
             p09Request('/component-presets').then(function (body) {
               var taken = ((body && body.items) || []).some(function (item) { return item && item.name === name; });
-              if (taken && !window.confirm('A saved look named “' + name + '” already exists. Replace it?')) throw new Error('Not saved.');
-              return p09Request('/component-presets', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: name, component_type: 'part-popup', look: look })
+              return (taken ? window.__studio.messages.confirmStep({ title: 'Replace the saved look “' + name + '”?', body: 'The old one is gone for good.', confirm: 'Replace', cancel: 'Cancel' }) : Promise.resolve(true)).then(function (yes) {
+                if (!yes) { throw new Error('Not saved.'); }
+                return p09Request('/component-presets', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ name: name, component_type: 'part-popup', look: look })
+                });
               });
             }).then(function () {
               pane.textContent = 'Saved “' + name + '”. It is listed under “Apply a saved look” on every pop-up.';

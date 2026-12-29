@@ -189,9 +189,8 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
     });
     if (!added && populated(savedArea) === populated(next)) return true;
     var publish = document.querySelector('#lg-publish-status');
-    if (!publish || publish.getAttribute('data-effective-status') !== 'active') return true;
-    return confirmStep({ title: 'Change Facebook tracking?', body: 'The funnel pixel will turn ' +
-      (populated(next) ? 'off.' : 'on.'), confirm: 'Save', cancel: 'Cancel' });
+    return !publish || publish.getAttribute('data-effective-status') !== 'active' ||
+      confirmStep({ title: 'Move Facebook tracking?', body: populated(next) ? 'The funnel pixel switches off.' : 'The funnel pixel switches on.', confirm: 'Move', cancel: 'Cancel' });
   }` : ""}
   var fieldNumber = 0;
   var applyEditor;
@@ -1014,7 +1013,7 @@ ${full ? "    newPress();\n    var held = document.activeElement === save;\n" : 
       showStatus(${full ? "plainRefusal(unsure)" : "'Could not save the connectors. Try again.'"});
     }).finally(function () {
       ${full ? "saving = undefined;\n      " : ""}save.disabled = false;
-${full ? "      // Switched off while it ran, the button lost the focus.\n      if (held && save.refusal && document.activeElement === document.body) save.focus({ preventScroll: true });\n" : ""}    });
+${full ? "      // Switched off while it ran, the button lost the focus.\n      if (held && (save.refusal || !areaMessage) && document.activeElement === document.body) save.focus({ preventScroll: true });\n" : ""}    });
   });
 })();`;
 }

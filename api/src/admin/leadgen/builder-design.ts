@@ -1,3 +1,4 @@
+import { DIALOG_SHADE } from "./studio/messages";
 import { LEADGEN_FONT_FACE_CSS } from "../../public/leadgen/designs/fonts.generated";
 import { panelPieces } from "./panel-pieces";
 
@@ -52,7 +53,7 @@ export const builderStyles = `
 }
 [data-builder] *,[data-builder] *::before,[data-builder] *::after{box-sizing:border-box}
 /* These dialogs and menus mount on the document body, outside the editor. */
-body:has([data-builder])>.lg-board-guard{background:rgba(20,28,46,.42)}
+body:has([data-builder])>.lg-board-guard{background:${DIALOG_SHADE}}
 body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:8px;padding:4px}
 body:has([data-builder])>#lg-dyn-var-picker button,
 body:has([data-builder])>.lg-tpl2-tpl-menu button{
@@ -63,7 +64,7 @@ body:has([data-builder])>.lg-board-guard .lg-board-guard-body{font-size:12.5px}
 body:has([data-builder])>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
 body:has([data-builder])>.lg-board-guard .lg-board-guard-foot,body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .lg-board-guard-foot{background:white}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:0;overflow:hidden;background:white;border:0;border-radius:9px;box-shadow:0 24px 64px rgba(20,28,46,.34);font-size:12.5px}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:rgba(20,28,46,.42)}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:${DIALOG_SHADE}}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0;padding:16px 18px;line-height:1.5}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
@@ -1568,7 +1569,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] input[type=checkbox]:checked{background:var(--a-navy)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-newbtn{margin:0;padding:3px 5px;border:0;border-radius:6px;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);cursor:pointer}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-list>.lg-qr-error{margin:0 0 6px}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:32px 10px;background:rgba(26,31,54,.42)}
+[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:32px 10px;background:${DIALOG_SHADE}}
 /* Screens slot dialogs share the New rule dimensions. Keep the actions in view. */
 ${slotWindow}{padding:10px}
 ${slotWindow} .lg-board-guard-panel{display:flex;flex-direction:column;width:560px;max-height:100%;border-radius:9px;font:400 11.5px/1.45 var(--a-font)}
@@ -1657,7 +1658,7 @@ ${slotWindow} [for=lg-ruled-default-select]{display:block;margin-bottom:3px}
 body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   box-sizing:border-box;margin:auto;width:min(360px,calc(100vw - 32px));max-width:none;padding:16px;border:1px solid #E4E8EF;border-radius:9px;
   background:#fff;color:#1A1F36;color-scheme:light;font:400 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;overflow-wrap:anywhere;
-  &::backdrop{background:rgba(26,31,54,.35)}
+  &::backdrop{background:${DIALOG_SHADE}}
   &>b{display:block;font-size:13px;font-weight:700}
   &>p{margin:4px 0 0;font:inherit;color:inherit}
   &>.studio-confirm-items{max-height:45dvh;overflow:auto;white-space:pre-line}
