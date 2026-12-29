@@ -88,20 +88,23 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
       window.T119AT = () => P.map(p => { let e = p.e; if (!e.isConnected) { e = p.d.documentElement; for (const i of p.way) e = e?.children[i]; } return [p.name, e ? Math.round(e.scrollTop) : -1]; }); return P.map(p => p.name); })()`);
     // Let the nested preview establish its scroll range before setting the baseline.
     // The preview replaces its first document. Wait for the current set of frames
-    // to finish painting together before measuring any of their scroll positions.
+    // to stand together, twice the same, before measuring any of their scroll positions.
+    // Not by their animation frames: the browser gives none to a frame that is hidden or out of sight.
     await expect.poll(async () => {
-      const frames = w.page.frames();
+      const frames = w.page.frames(), look = () => Promise.all(frames.map(frame => frame.evaluate(async () => {
+        const win = globalThis as any, d = win.document;
+        await d.fonts.ready;
+        return [d.readyState, win.performance.timeOrigin, d.documentElement.scrollHeight];
+      })));
       try {
-        await Promise.all(frames.map(frame => frame.evaluate(async () => {
-          const win = globalThis as any;
-          await win.document.fonts.ready;
-          await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
-        })));
+        const first = await look();
+        await w.page.waitForTimeout(500);
+        const now = w.page.frames();
+        return first.every(([state]) => state === "complete") && j(await look()) === j(first) && now.length === frames.length && now.every((frame, i) => frame === frames[i]);
       } catch (error) {
         if (/Execution context was destroyed|Frame was detached/i.test(String(error))) return false;
         throw error;
       }
-      return frames.length === w.page.frames().length && frames.every(frame => !frame.isDetached());
     }, { timeout: 10000 }).toBe(true);
     const places = await collect();
     console.log(`scroll places at ${width}: ${j(places)}`); expect(places.length, "set-up: places that scroll: " + j(places)).toBeGreaterThan(width < 800 ? 0 : 1); await w.page.waitForTimeout(300);

@@ -41,7 +41,8 @@ const panel = () => ui.page.locator('[data-studio-module="different-here"]');
 const entry = () => ui.page.locator('[data-insp-entry]:visible').filter({ has: panel() }).first();
 const row = (key: string) => key === DELAY ? ui.page.locator("[data-part-start]:visible [data-timing-wait]")
   : entry().locator(`[data-look-key="${key}"]`);
-const box = (key: string) => row(key).locator('input[type="number"]');
+// The part's own box for the same setting stands hidden in the row; exactly one box may be in sight.
+const box = (key: string) => row(key).locator('input[type="number"]').filter({ visible: true });
 
 /** Opens the answer part's look at one width, on a funnel whose theme gives answer cards these values. */
 async function openPanel(width: number, theme: Field[], role = "answer_card") {
@@ -72,7 +73,7 @@ async function show([group, key]: Field) {
 
 // Check before cut() widens the box over its neighbour. A visible span can still have its text clipped.
 async function expectWholeUnit(key: string, width: number) {
-  const unit = row(key).locator('input[type="number"] + span');
+  const unit = row(key).locator('input[type="number"] + span').filter({ visible: true });
   expect(await unit.innerText(), key).toBe(key === DELAY ? "s" : "px");
   const field = (await box(key).boundingBox())!, label = (await unit.boundingBox())!;
   expect(label.x, key).toBeGreaterThanOrEqual(field.x + field.width - 1);

@@ -872,6 +872,26 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     }
   },WAIT);
 
+  it("T148.1 Browse IDs shows and focuses the first plan list in More", async () => {
+    await open();
+    const row = plans(page).first();
+    const browse = row.getByRole("button", { name: "Browse IDs", exact: true });
+    check(await row.locator("details.builder-more:not([open])").count(), 1, "More starts closed");
+    check(await browse.count(), 0, "Browse IDs stays with its fields inside More");
+    await fold(row,true);
+    await browse.click();
+    const first = row.locator("select[data-l8-id-picker]").first();
+    await first.waitFor();
+    await paint(page);
+    check(await first.locator(`option[value="${OTHER}"]`).count(), 1, "another provider price is available");
+    check(await first.evaluate((el: any) => {
+      const doc = el.ownerDocument, r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      return { focused: doc.activeElement === el, inMore: !!el.closest("details[open]"),
+        inView: [r.top + 2, r.bottom - 2].every(y => doc.elementFromPoint(x,y) === el) };
+    }), { focused: true, inMore: true, inView: true }, "first list after Browse IDs without another action");
+  },WAIT);
+
   // An active saved offer always has a plan. Exercise empty inputs, then the local list
   // of provider IDs, and several products with the full 80-character name.
   it("T148.1 row 1 Design empty, lists and many plans " + width, async () => {

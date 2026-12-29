@@ -299,7 +299,8 @@ async function design(p: Page, screen: Screen, state = "") {
       for (const [rule,what] of [["Words","lose the plan name"],["Phone and computer","clip the plan name"]] as const) {
         const before = await cell.evaluate((e:any,words) => {
           const old = { text:e.textContent, css:e.style.cssText };
-          if (words) e.textContent = "Sale · Stripe price";
+          // As long as the right words: the page takes the row's fold away as soon as nothing in the row is cut.
+          if (words) e.textContent = "Sale · Stripe price · Stripe price";
           else e.style.cssText += ";transition:none!important;display:block!important;width:20px!important;white-space:nowrap!important;overflow:hidden!important";
           return old;
         },rule === "Words");

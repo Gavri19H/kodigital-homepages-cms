@@ -378,7 +378,7 @@ ${searchIds ? ID_ROWS : ""}  function showIdRow(row) {
       menu.querySelector('[data-l8-action="open-id-lists"]').hidden = true;
       menu.querySelector('[data-l8-list-tools]').hidden = false;
       message.textContent = missing.join(' ');
-      var first = card.querySelector('[data-l8-id-picker]');
+      var first = card.querySelector('[data-l8-id-picker]');${searchIds ? "\n      if (first && card.closest('[data-l8-product]')) first.scrollIntoView({ block: 'center' });" : ""}
       if (first) first.focus();
     }).catch(function () {
       if (menu.idListRequest !== request) return;

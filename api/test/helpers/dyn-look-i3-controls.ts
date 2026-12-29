@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import { measure, drawsSaved, type Place, type Level, type Width, call, editorControlBinding, editorWrite, saveControl, valuesFor,
   type EditorBinding, type Values, type Check7Harness, type Target } from "./dyn-look-editor-save";
 import type { MapRow } from "../../src/public/leadgen/look/map/index";
+import { motionThemeCssVars } from "../../src/public/leadgen/dynamic/l5/theme-motion";
 import { LOOK_VERSION } from "../../src/admin/leadgen/record-etag";
 
 import { runInNewContext } from "node:vm";
@@ -48,7 +49,14 @@ export function bindingFor(row: MapRow): EditorBinding | undefined {
   return editorControlBinding(row.control);
 }
 
-export function choices(row: MapRow, binding: EditorBinding, colours: string[]): Values | string {
+export function choices(row: MapRow, binding: EditorBinding, colours: string[], themeMotion?: Record<string, string>): Values | string {
+  // e6953c6ab: a default that only repeats the saved theme's own is no edit of the funnel (dyn-look-funnel-default-save).
+  // Pick one the saved theme does not have.
+  if (row.role === "page" && defaults(row)) {
+    const [a, b] = row.binding.valueMap.filter(v => v.stored !== themeMotion?.[row.binding.path!.split(".").pop()!]).reverse();
+    if (!a || !b) return `fewer than two values of ${row.control} differ from the saved theme's`;
+    return { a: { label: a.option, control: a.option, values: row.options[String(a.stored)]! }, b: { ...row.options[String(b.stored)]! } };
+  }
   // 11b654877: the headline options set different subsets of the union.
   if (row.control === "part-headline/style/look") {
     return { a: { label: "In a band", control: "In a band", values: row.options.band! },
@@ -143,6 +151,23 @@ export async function checkBand(page: Page, place: Place, measured: Awaited<Retu
 }
 
 type Readings = Awaited<ReturnType<typeof measure>>;
+
+// The page's movement plays from the motion group's own properties (l5/theme-motion.ts), whether the value stands in the old field
+// or in a look (theme-dyn.ts withPageMotion). A look is written in the look sheet besides.
+export async function checkPageMotion(page: Page, place: Place, measured: Readings, row: MapRow, values: Values, level: Level, width: Width) {
+  const problems = level === "none" ? [] : drawsSaved(place, measured, row, values, level, width);
+  const drawn = await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector("#lg-funnel-root"));
+    return ["ms", "from", "from-opacity"].map(n => s.getPropertyValue("--lg-dyn-motion-" + n).trim()); })()`) as string[];
+  const [key, value] = Object.entries(values.a.values)[0]!;
+  const want = motionThemeCssVars(key === "motion.in.type" ? { enter: value } : { look_ms: value });
+  const names = key === "motion.in.type" ? ["from", "from-opacity"] : ["ms"];
+  for (const name of names) {
+    const got = drawn[["ms", "from", "from-opacity"].indexOf(name)];
+    const wanted = want[`--lg-dyn-motion-${name}`];
+    if (got !== wanted) problems.push(`${place} ${width}: saved "${values.a.label}", so --lg-dyn-motion-${name} should be "${wanted}", but the page plays "${got}"`);
+  }
+  return problems;
+}
 
 // S0-0075: the two stills show the final numbers. On the page and in
 // Play the L3 player reads the component in #lg-config, never CSS.

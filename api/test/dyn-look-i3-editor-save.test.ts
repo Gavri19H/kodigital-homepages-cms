@@ -33,7 +33,7 @@ import {
   type Check7Harness, type EditorBinding, type Level, type Place, type Target, type Values,
 } from "./helpers/dyn-look-editor-save";
 
-import { bindingFor, choices, checkBand, checkAlignment, checkUpcoming, checkCount, countingTitle, defaults, saveMapped, themeRecord } from "./helpers/dyn-look-i3-controls";
+import { bindingFor, choices, checkBand, checkAlignment, checkUpcoming, checkCount, checkPageMotion, countingTitle, defaults, saveMapped, themeRecord } from "./helpers/dyn-look-i3-controls";
 
 const TIMEOUT = 600_000;
 const hasBrowser = existsSync(chromium.executablePath());
@@ -68,11 +68,18 @@ function contextOf(): Promise<Context> {
       seen.add(c);
       return true;
     });
+    // A default for the answers shows on a screen with answers; the fixture's own screen is an offer without any.
+    await pages[WIDTHS[0]].setContent(h.today.page(h.input, h.record), { waitUntil: "load" });
+    const withAnswers = await pages[WIDTHS[0]].evaluate(`Array.from(document.querySelectorAll(".lg-card-grid > .lg-card[data-lg-choice]"))
+      .map(e => e.closest("[data-lg-section-id]")?.getAttribute("data-lg-section-id"))`) as string[];
+    const answers = h.sections.find(s => withAnswers.includes(String(s.public_id)))!;
+    expect(answers, "a screen with answer cards").toBeDefined();
+    const themeMotion = (h.record as { dyn?: { motion?: Record<string, string> } } | null)?.dyn?.motion;
     // The part each row edits: the first part the control is offered on whose role elements the page draws (one load).
     const offered = ROWS.map(row => {
       const binding = bindingFor(row);
       if (defaults(row)) {
-        const target: Target = { scope: "funnel", section: h.section, path: [], type: "", qid: "" };
+        const target: Target = { scope: "funnel", section: row.role === "answer_card" ? answers : h.section, path: [], type: "", qid: "" };
         return { row, binding, list: [target] };
       }
       return { row, binding, list: binding ? candidates(h, row, binding) : [] };
@@ -88,7 +95,7 @@ function contextOf(): Promise<Context> {
       at += parts.length;
       if (!binding) { plans.set(row.control, `the editor has no scalar or widget binding for ${row.control}`); continue; }
       if (binding.owner !== "part" && binding.owner !== "frame" && !defaults(row)) { plans.set(row.control, `no editor save path in this test for owner "${binding.owner}" (${row.control})`); continue; }
-      const values = choices(row, binding, colours);
+      const values = choices(row, binding, colours, themeMotion);
       if (typeof values === "string") { plans.set(row.control, values); continue; }
       if (!drawn.length) { plans.set(row.control, `no part of the funnel offers ${row.control} and draws ${row.role} (${list.length} offered)`); continue; }
       plans.set(row.control, { row, binding, values, target: drawn[0]! });
@@ -136,6 +143,8 @@ async function drawProblems(c: Context, plan: Plan, level: Level, docs: Partial<
         ? await checkAlignment(page, place, measured, plan.row, plan.values, level, width)
         : plan.row.control === "theme-progress/look/upcoming-steps"
         ? await checkUpcoming(page, place, measured, plan.row, plan.values, level, width, progress === "steps")
+        : plan.row.role === "page" && defaults(plan.row)
+        ? await checkPageMotion(page, place, measured, plan.row, plan.values, level, width)
         : plan.row.control === "part-headline/style/look"
         ? await checkBand(c.pages[width], place, measured, plan.row, plan.values, level, width)
         : drawsSaved(place, measured, plan.row, plan.values, level, width, prior);

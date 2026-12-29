@@ -209,6 +209,19 @@ for(const width of [390,1280]) describe(width+"px",()=>{
           });
         })()`));
       }
+      // At 390 the open menu is as wide as the page and lies over the bar of the canvas. Only what lies under the menu itself is let go,
+      // and with the menu closed again everything has to be free.
+      if(region.menu && found.some(f=>f.says.startsWith("covered by "))) {
+        const over=await p.evaluate(`[...document.querySelectorAll("[data-t309-tools] :is(button,select,input), [data-t309-place] :is(button,select,input)")].filter(e=>e.checkVisibility()).map(e=>{
+          const r=e.getBoundingClientRect(), hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+          return !hit || e.contains(hit) || hit.contains(e) ? "" : hit.closest(".builder-context[open]") ? "menu" : hit.outerHTML.slice(0,120);
+        }).filter(Boolean)`) as string[];
+        console.log("Lies over the bar "+width,JSON.stringify(over));
+        if(over.length && over.every(what=>what==="menu")) found.splice(0,found.length,...found.filter(f=>!f.says.startsWith("covered by ")));
+        await p.locator(".builder-context[open] > summary").first().click();
+        await settle(p);
+        found.push(...await withoutMessages(p,async()=>[...await judge(p as never,place),...await judge(p as never,tools)]));
+      }
       if(found.length) faults.push({name,found});
     }
     try {
