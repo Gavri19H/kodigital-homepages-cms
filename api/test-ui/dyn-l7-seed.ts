@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
+import { l1SettingsUrl } from "./dyn-l1-seed";
 import { activateQuoteOnSite } from "./leadgen-e-seed";
 import { createSection, json, LG_API, type Created } from "./leadgen-rework-acceptance-helpers";
 import { seedSharedFirstPage } from "./leadgen-shared-page-seed";
@@ -101,6 +102,9 @@ export async function seedPopupQuote(rawRequest: APIRequestContext, options: See
     data: { frame_config_json: { template: "centered", back: { style: "text", position: "in_card", history_fallback: false } } },
   }), "place the frame Back button");
 
+  const layout = options.layout ?? defaultLayout;
+  const seedRules = options.rules ?? [manualRule];
+  const layoutPopups = new Map<PopupKey, Omit<SeededPage, "index">>();
   async function createFixtureSection(key: SectionKey, popup: boolean) {
     const text = pageText[key];
     const button = popup ? options.buttonOverrides : undefined;
@@ -109,6 +113,17 @@ export async function seedPopupQuote(rawRequest: APIRequestContext, options: See
       internal_field: question.field, answer_type: "enum", required: true,
       props: { label: question.label }, choices: [question.other, question.match],
     }] : [{ type: "TextBlock", question_id: `${key}_text`, props: { role: "body", text } }];
+    // A manual rule needs an actual opener on a placed screen. Linked words
+    // leave the membership question as the sole auto-advance question.
+    for (const rule of seedRules) {
+      if (popup || rule.trigger.kind !== "manual" || (rule.where[0] ?? "start") !== key) continue;
+      const words = rule.popup === "terms" ? "Offer terms" : "Exit discount";
+      const links = [{ words, popup: layoutPopups.get(rule.popup)!.public_id }];
+      components.push({
+        type: "TextBlock", question_id: `open_${rule.popup}`,
+        props: { role: "body", text: words, dyn: { linked_words: { links } } },
+      });
+    }
     const autoAdvance = key === "start" && options.autoAdvance;
     if (!autoAdvance) {
       components.push({
@@ -127,13 +142,11 @@ export async function seedPopupQuote(rawRequest: APIRequestContext, options: See
     }
     return { ...section, key, text };
   }
-  const screens = [];
-  const layoutPopups = new Map<PopupKey, Omit<SeededPage, "index">>();
-  for (const { screen, popup } of options.layout ?? defaultLayout) {
-    screens.push(await createFixtureSection(screen, false));
+  for (const { popup } of layout) {
     if (popup && !layoutPopups.has(popup)) layoutPopups.set(popup, await createFixtureSection(popup, true));
   }
-  const seedRules = options.rules ?? [manualRule];
+  const screens = [];
+  for (const { screen } of layout) screens.push(await createFixtureSection(screen, false));
   const referenced = seedRules.map(rule => layoutPopups.get(rule.popup)).filter(popup => popup !== undefined);
   const popups = new Set([...referenced, ...layoutPopups.values()]);
   const pages = [...screens, ...popups].map((section, index) => ({ ...section, index }));
@@ -157,11 +170,20 @@ export async function seedPopupQuote(rawRequest: APIRequestContext, options: See
   }), "place one section on each later page");
   await seedSharedFirstPage(request, quote.public_id, [screens[0]!.id]);
 
+  // The timer hook controls the observed countdown, but activation also
+  // checks that the named timer exists on this quote.
+  const timers = seedRules.flatMap(({ trigger, where }) => trigger.kind === "timer_end" ? [{
+    id: trigger.timer.slice("timer:".length), label: "Offer timer", start: section(where[0] ?? "start").public_id, seconds: 60,
+  }] : []);
+  if (timers.length) {
+    await json(await request.put(l1SettingsUrl(quote.public_id), {
+      data: { v: 1, calcs: [], timers, samples: {} },
+    }), "create the offer timer");
+  }
   const rules: PopupRule[] = seedRules.map(rule => ({
     ...rule, popup: section(rule.popup).public_id, where: rule.where.map(key => section(key).public_id),
   }));
-  const saved = await request.put(settingsUrl(quote.public_id), { data: { rules } });
-  if (!saved.ok()) throw new Error(`Save pop-up rules returned HTTP ${saved.status()}`);
+  await json(await request.put(settingsUrl(quote.public_id), { data: { rules } }), "save pop-up rules");
   await activateQuoteOnSite(request, quote.public_id, siteId, slug);
   return { slug, host, siteId, quoteId: quote.public_id, variantId, themeId, theme, roles, rules, pages, section };
 }

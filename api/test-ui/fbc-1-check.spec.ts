@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openPlace } from "../test/helpers/quote-tabs";
 import { createProductOffer } from "./dyn-l8-seed";
 import { CONTINUE_ONLY, createSection, type Created, json, LG_API, uniqueTag } from "./leadgen-rework-acceptance-helpers";
 import { seedActiveSite } from "./listicles-p6-seed";
@@ -14,6 +15,14 @@ const messages = {
   payment_keys: "Checkout offer has no payment keys",
 } as const;
 type Rule = keyof typeof messages;
+const fixQueries: Record<Rule, string> = {
+  dead_end: "tab=timing",
+  back_only: "tab=show%20when",
+  hidden_screen: "tab=show%20when",
+  popup_never_opens: "tab=content",
+  raw_code: "q=copy&tab=content",
+  payment_keys: "q=pay&tab=content",
+};
 type Row = { path: string; severity: string; message: string; fix_url: string };
 
 for (const rule of Object.keys(messages) as Rule[]) {
@@ -75,38 +84,65 @@ for (const rule of Object.keys(messages) as Rule[]) {
       }
 
       await page.goto(`/admin/leadgen/quotes/${quote.public_id}/edit`, { waitUntil: "domcontentloaded" });
-      await page.locator('.lg-qtab[data-tab="activation"]').click();
+      await openPlace(page, "activation");
+      const publish = page.locator('[data-insp-entry="fn-publish"]:visible');
+      await publish.locator('[data-insp-tab-btn="Status"]').click();
+      await publish.locator("[data-check-toggle]").click();
       const panel = page.locator("#lg-preflight-panel");
       await expect(panel).toBeVisible();
       await panel.scrollIntoViewIfNeeded();
       await info.attach(`activation-${rule}-${shape}`, { body: await page.screenshot(), contentType: "image/png" });
-      const blocked = rule === "payment_keys";
+      // A draft must clear all six blocks. On a live funnel only missing keys still block publishing.
+      const blocked = !live || rule === "payment_keys";
       const severity = blocked ? "error" : "warning";
       const row = panel.locator(`[data-problem-path^="activation.check.${rule}."]`);
       await expect(row).toHaveCount(1);
-      await expect(row.locator(".lg-problem-chip")).toHaveText(blocked ? "Error" : "Warning");
-      const message = row.locator(".lg-problem-msg");
+      await expect(row).toHaveAttribute("data-problem-severity", severity);
+      await expect(row.getByRole("img", { name: blocked ? "Error" : "Warning", exact: true })).toBeVisible();
+      const message = row.locator("[data-check-said]");
+      await expect(message).toBeVisible();
       await expect(message).toContainText(messages[rule]);
-      if (live && !blocked && rule !== "popup_never_opens") await expect(message).toContainText("Old finding on a live funnel: ");
-      const suffix = rule === "raw_code" ? "?q=copy&tab=content" : blocked ? "?q=pay&tab=content" : "";
-      const fix = `/admin/leadgen/sections/${target.public_id}/edit${suffix}`;
-      await expect(row.getByRole("link", { name: "Edit Section" })).toHaveAttribute("href", fix);
-      const chip = blocked ? "Blocked (1 error)" : live && rule === "popup_never_opens" ? "Ready (2 warnings)" : "Ready (1 warning)";
-      await expect(page.locator("#lg-publish-badge")).toHaveText(chip);
+      // PAGE: Launch strips this prefix from the visible finding. Still require it on the activation response.
+      const prefix = live && !blocked && rule !== "popup_never_opens" ? "Old finding on a live funnel: " : "";
+      const fix = `/admin/leadgen/sections/${target.public_id}/edit?${fixQueries[rule]}`;
+      await expect(row.getByRole("link", { name: "Fix ›", exact: true })).toHaveAttribute("href", fix);
+      const chip = blocked ? "Blocked · 1 error" : live && rule === "popup_never_opens" ? "Ready · 2 warnings" : "Ready · 1 warning";
+      await expect(publish.locator("#lg-publish-check output")).toHaveText(chip);
       const path = await row.getAttribute("data-problem-path");
-      const text = await message.innerText();
-      const siteRow = page.locator(`.lg-activation-row[data-site-id="${site}"]`);
+      const visibleText = await message.innerText();
+      const text = prefix && !visibleText.startsWith(prefix) ? prefix + visibleText : visibleText;
+      await publish.locator('[data-insp-tab-btn="Sites"]').click();
+      const siteRow = publish.locator(`.lg-site-row[data-site-id="${site}"]`);
+      if (await siteRow.getAttribute("open") === null) await siteRow.locator("summary").click();
       await siteRow.locator("[data-site-enabled]").check();
-      await siteRow.locator("[data-site-slug]").fill(tag);
-      const saved = page.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === activation);
+      // An unchanged live address is a no-op.
+      const slug = live ? tag + "-edit" : tag;
+      await siteRow.locator("[data-site-slug]").fill(slug);
+      const writes: string[] = [];
+      page.on("request", r => {
+        if (r.method() === "PUT" && new URL(r.url()).pathname === activation) writes.push(r.url());
+      });
       await siteRow.locator("[data-save-activation]").click();
-      const response = await saved;
+      // PAGE: a known block opens Check before any PUT. Exercise the same rejection at the server too.
+      if (blocked) {
+        await expect(panel).toBeVisible();
+        await expect(row).toBeVisible();
+        expect(writes).toEqual([]);
+      }
+      const response = blocked
+        ? await request.put(activation, { data: { enabled: true, slug } })
+        : (await Promise.all([
+          page.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === activation),
+          page.locator("[data-publish-anyway]").click(),
+        ]))[0];
       expect(response.status()).toBe(blocked ? 409 : 200);
+      expect(writes).toHaveLength(blocked ? 0 : 1);
       const body = await response.json();
       const problems: Row[] = blocked ? body.problems : body.activation_preflight.problems;
       expect(problems.filter(p => p.path === path)).toEqual([expect.objectContaining({ severity, message: text, fix_url: fix })]);
       expect(problems.filter(p => p.severity === "error").map(p => p.path)).toEqual(blocked ? [path] : []);
       await expect(panel).toHaveAttribute("data-preflight-state", blocked ? "blocked" : "pass");
+      if (prefix) expect(visibleText, "PAGE — live finding in Status > Check").toContain(prefix);
     });
   }
 }

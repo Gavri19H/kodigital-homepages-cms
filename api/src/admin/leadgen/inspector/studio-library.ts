@@ -117,7 +117,19 @@ const LIBRARY = String.raw`
 
   // ---- What the list shows ----
   var STATUS = { 'All': '', 'Active': 'active', 'Archived': 'archived' };
-  var USED = { 'Anywhere': '', 'In a live funnel': 'live', 'Not used': 'none' };
+  var USED = { 'Any usage': '', 'In live funnels': 'live', 'Not used': 'none' };
+  // The catalogue still supplies the old captions. Keep the choices and their actions together.
+  var usage = field('find/used');
+  if (usage) {
+    var captions = Object.keys(USED);
+    Array.prototype.forEach.call(usage.querySelectorAll('[data-insp-option]'), function (button, index) {
+      var caption = captions[index];
+      if (!caption) return;
+      button.textContent = caption;
+      button.setAttribute('data-insp-option', caption);
+      button.setAttribute('aria-label', caption);
+    });
+  }
   var filters = { search: '', activity: '', vertical: '', status: 'active', used: '' };
   var win = presetWindow(PRESETS[4]);
   var items = [], page = 1, hasNext = false, loading = 0, loaded = false, picked = null;
@@ -457,7 +469,7 @@ const LIBRARY = String.raw`
   function start() {
     if (panel.hidden) return;
     press('find/status', 'Active');
-    press('find/used', 'Anywhere');
+    press('find/used', 'Any usage');
     drawWindow();
     if (loaded || loading) return;
     pick(defaultPick());

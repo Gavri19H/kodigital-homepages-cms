@@ -554,14 +554,14 @@ describeDb("Participating-offer eligibility warnings (05 §5.1)", () => {
     expect(html).toContain("Ineligible offers · Save allowed · Activation blocked");
     // the embedded §5.1 label map carries ALL 8 operator labels
     for (const pair of [
-      '"no_active_schema":"No active payload schema"',
-      '"schema_validation_errors":"Active payload schema has validation errors"',
-      '"test_untested":"Provider test has not been run yet"',
-      '"test_failed":"Last provider test failed"',
-      '"endpoint_missing":"No endpoint configured for the live (production) environment"',
-      '"invalid_headers":"A request header cannot resolve (empty name or missing macro/secret reference)"',
-      '"carrier_parse_missing":"Response parsing (carrier parse) is not configured"',
-      '"carrier_parse_invalid":"Response parsing (carrier parse) configuration is invalid"',
+      '"no_active_schema":"No active fields"',
+      '"schema_validation_errors":"Check fields"',
+      '"test_untested":"Not tested"',
+      '"test_failed":"Test failed"',
+      '"endpoint_missing":"Missing live address"',
+      '"invalid_headers":"Check request headers"',
+      '"carrier_parse_missing":"Missing response rules"',
+      '"carrier_parse_invalid":"Check response rules"',
     ]) {
       expect(html, `embedded label ${pair}`).toContain(pair);
     }

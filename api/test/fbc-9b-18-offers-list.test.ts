@@ -113,7 +113,7 @@ it("renders one list with inline metrics, opens each real editor and create flow
   expect(href(cells[4]!.querySelector("a")!)).toBe(root + "/quotes/" + quote.public_id + "/edit?variant=" + quote.funnels[0]!.variants[0]!.public_id);
   expect(cells[6]!.getAttribute("data-check")).toBe(JSON.parse(before[5]!).items[0].check);
   expect(cells[6]!.textContent).toBe("Missing · Stripe secret key");
-  expect(lender!.querySelector('[data-offer-eligibility="blocked"]')!.textContent).toBe("No active payload schema");
+  expect(lender!.querySelector('[data-offer-eligibility="blocked"]')!.textContent).toBe("No active fields");
   expect(lender!.querySelector("[data-offer-test-status]")!.textContent).toBe("Untested");
   expect(lender!.querySelectorAll("td[data-metric]").map(n => n.getAttribute("data-metric"))).toEqual([
     "offer_impressions", "clicks", "redirect_clicks", "ctr", "conversions", "cvr", "revenue", "rpc", "rpm",

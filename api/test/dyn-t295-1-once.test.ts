@@ -74,7 +74,7 @@ const ownPage = (width: number) => trial("own-page", width, "offer-rules", async
   await middle(link); await link.click(); await p.waitForURL(u => u.pathname.includes("scr-funnel-offer-rules") && !u.pathname.includes("/auction/"), { timeout: 10_000 });
   await p.getByText("Winter", { exact: true }).filter({ visible: true }).first().waitFor(); await rest(h, 4000); await top(p); await picture(p, "funnel-rules");
   const wrong: string[] = [];
-  for (const words of ["← Back to the editor", SETTINGS, TOOLS, "Edit", "+ New rule"]) wrong.push(...await colourOf(p, words, "blue"));
+  for (const words of ["← Back to editor", SETTINGS, TOOLS, "Edit", "+ New rule"]) wrong.push(...await colourOf(p, words, "blue"));
   await p.locator("a, button").filter({ hasText: /^\s*\+ New rule\s*$/, visible: true }).first().click();
   await p.locator("a, button").filter({ hasText: /^\s*Save rule\s*$/, visible: true }).first().waitFor(); await rest(h, 3000); await p.mouse.move(2, 2); await settle(p);
   wrong.push(...await colourOf(p, "Cancel", "navy"), ...await colourOf(p, "+ Add condition", "navy"), ...await colourOf(p, "Save rule", "white"));

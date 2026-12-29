@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerDynQuoteTab, type DynQuoteTab } from "../src/admin/leadgen/dynamic/slots";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
-import { createDb, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { call, createDb, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const quoteId = "lgq_00000000000000000000000041";
 const editorPath = "/admin/leadgen/quotes/" + quoteId + "/edit";
@@ -89,7 +89,7 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
   sql.prepare("INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json) VALUES (?, 'Other quote', 'quote_funnel', '[]')").run(otherId);
   const doc = miniDocument(await page(sql, "/admin/leadgen/quotes"));
   const menuItems = doc.querySelectorAll(`tr[data-entity-id="${quoteId}"] [role="menu"] [role="menuitem"]`);
-  expect(menuItems.slice(0, 3).map(item => item.textContent)).toEqual(["Duplicate", "Duplicate with its own screens", "Usage"]);
+  expect(menuItems.slice(0, 3).map(item => item.textContent)).toEqual(["Duplicate", "Duplicate including screens", "Usage"]);
   const withScreens = menuItems[1]!;
   // contract C28, L10-02
   expect(withScreens.getAttribute("title")).toBe("Independent screens");
@@ -97,10 +97,20 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
 
   const script = doc.querySelector("script")!.textContent;
   expect(script).toContain("copy_sections: true");
+  // Capture the route's actual 201 bodies, including each new quote and its source.
+  async function copy(id: string, body: Record<string, boolean>) {
+    const result = await call(sql, "POST", `/api/admin/leadgen/quotes/${id}/duplicate`, body);
+    expect(result.status, JSON.stringify(result.json)).toBe(201);
+    expect(result.json).toMatchObject({ public_id: expect.any(String), duplicated_from: { public_id: id } });
+    expect(result.json.public_id).not.toBe(id);
+    return Response.json(result.json, { status: result.status });
+  }
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
   const window = { location: { reload: vi.fn() }, alert: vi.fn() };
   runInNewContext(script, { document: doc, window, fetch });
   fetch.mockClear(); // The list starts its analytics reads on load.
+  fetch.mockResolvedValueOnce(await copy(otherId, {}));
+  fetch.mockResolvedValueOnce(await copy(quoteId, { copy_sections: true }));
 
   doc.querySelector(`[data-quote-duplicate="${otherId}"]`)!.click();
   withScreens.click();
@@ -111,10 +121,37 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
   ]);
   await vi.waitFor(() => expect(window.location.reload).toHaveBeenCalledTimes(2));
 
-  // contract C28, L10-02
+  // A successful copy keeps its row busy until the list reloads.
+  const reloaded = miniDocument(await page(sql, "/admin/leadgen/quotes"));
+  runInNewContext(reloaded.querySelector("script")!.textContent, { document: reloaded, window, fetch });
+  const row = reloaded.querySelector(`tr[data-entity-id="${quoteId}"]`)!;
+  fetch.mockClear();
   fetch.mockResolvedValueOnce(Response.json({ error: "Funnel not found" }, { status: 404 }));
-  withScreens.click();
-  // contract C28, L10-02
-  await vi.waitFor(() => expect(window.alert).toHaveBeenCalledWith("Funnel not found"));
+  row.querySelector("[data-quote-duplicate-screens]")!.click();
+  await vi.waitFor(() => expect(row.querySelector('[data-quote-action-error][role="alert"]')!.textContent).toBe("Not duplicated. Try again."));
+  expect(fetch.mock.calls).toEqual([
+    [`/api/admin/leadgen/quotes/${quoteId}/duplicate`, { ...request, body: '{"copy_sections":true}' }],
+  ]);
+  expect(window.alert).not.toHaveBeenCalled();
+  expect(reloaded.body!.textContent).not.toContain("Funnel not found");
   expect(window.location.reload).toHaveBeenCalledTimes(2);
 });
+
+for (const body of ["{}", ""]) {
+  it(`does not reload for a Duplicate answer with ${body ? "an empty object" : "an empty body"}`, async () => {
+    const doc = miniDocument(await page(sql, "/admin/leadgen/quotes"));
+    const window = { location: { reload: vi.fn() }, alert: vi.fn() };
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
+    runInNewContext(doc.querySelector("script")!.textContent, { document: doc, window, fetch });
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(new Response(body, { status: 201, headers: { "Content-Type": "application/json" } }));
+    const row = doc.querySelector(`tr[data-entity-id="${quoteId}"]`)!;
+    row.querySelector("[data-quote-duplicate]")!.click();
+    const error = row.querySelector('[data-quote-action-error][role="alert"]')!;
+    await vi.waitFor(() => expect(error.textContent || window.location.reload.mock.calls.length).toBeTruthy());
+    expect(fetch.mock.calls).toEqual([[`/api/admin/leadgen/quotes/${quoteId}/duplicate`, expect.objectContaining({ method: "POST", body: "{}" })]]);
+    expect(window.location.reload).not.toHaveBeenCalled();
+    expect(window.alert).not.toHaveBeenCalled();
+    expect(error.textContent).toBe("Save not confirmed. Try again.");
+  });
+}

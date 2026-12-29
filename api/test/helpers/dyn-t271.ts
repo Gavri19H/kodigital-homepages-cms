@@ -91,9 +91,21 @@ export interface Said { words: string; side: string; px: number }
 export async function sentences(p: Page): Promise<{ top: Said[]; reply: Said[] }> {
   const l = await look(p), all = await p.evaluate(`(() => { const S = ${N(SENTENCE)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim(), pane = document.querySelector(${N(KEY)})?.closest("[data-insp-tab]");
     document.querySelectorAll("[data-t271]").forEach(e => e.removeAttribute("data-t271"));
-    const has = e => !e.closest("script,style,template") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && tidy(e.innerText).includes(S);
-    return [...document.querySelectorAll("body *")].filter(e => has(e) && ![...e.children].some(has)).map(e => { const place = pane && pane.contains(e) ? "reply" : "top";
-      if (tidy(e.innerText) === S && place === "top" && tidy(e.parentElement.innerText) === "Could not save: " + S) e = e.parentElement;
+    const hits = [], visible = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    // A contents wrapper has no box. Pass a match through it, so an outer
+    // box never repeats the text (even a transparent child's innerText).
+    function visit(e) {
+      if (e.matches("script,style,template")) return false;
+      let below = false;
+      for (const child of e.children) if (visit(child)) below = true;
+      if (below) return true;
+      if (!tidy(e.innerText).includes(S) || getComputedStyle(e).display === "contents") return false;
+      if (visible(e)) hits.push(e);
+      return true;
+    }
+    for (const e of document.body.children) visit(e);
+    return hits.map(e => { const place = pane && pane.contains(e) ? "reply" : "top";
+      if (tidy(e.innerText) === S && place === "top" && visible(e.parentElement) && tidy(e.parentElement.innerText) === "Could not save: " + S) e = e.parentElement;
       e.setAttribute("data-t271", place); const r = e.getBoundingClientRect(); return { place, words: tidy(e.innerText), box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }; }); })()`) as { place: "top" | "reply"; words: string; box: NonNullable<typeof l.line> }[];
   const of = (place: string) => all.filter(a => a.place === place).map(a => { const at = where({ ...l, line: a.box }, "a"); return { words: a.words, side: at.side, px: at.px }; });
   return { top: of("top"), reply: of("reply") };

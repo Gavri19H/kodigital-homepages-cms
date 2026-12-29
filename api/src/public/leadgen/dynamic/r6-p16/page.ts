@@ -68,7 +68,7 @@ export async function editorPage(c: UiContext): Promise<Response> {
     return c.json({ html, data: body.panel ?? {} }, 200, { "Cache-Control": "no-store" });
   }
   const content = '<main class="p16" data-p16-screen="' + h(screen) + '">'
-    + (back && !c.req.query("embedded") ? '<a href="' + h(back) + '">← Back to the editor</a>' : "")
+    + (back && !c.req.query("embedded") ? '<a href="' + h(back) + '">' + (builder ? "← Back to editor" : "← Back to the editor") + '</a>' : "")
     + "<h1>" + h(entry.name) + "</h1>" + navigation + body.html + "</main>";
   return c.html(leadgenStandalonePageShell({ builder, content, styles: builder ? styles + refusal : styles, scripts: selectScript + "\n" + (body.script ?? "")
     + (builder && screen === "scr-funnel-offer-rules" ? focusScript : "") }));

@@ -1441,10 +1441,10 @@ export function quoteDataBlob(
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
-// T121 — the approved box with a menu (funnel editor only). A native details; its menu stands over the page, under its box.
+// T121 — the approved box with a menu. A native details with the menu over the page.
 export const PICK_SCRIPT = `
 (function () {
-  var editor = document.getElementById('lg-quote-editor');
+  var editor = document.getElementById('lg-quote-editor') || document.getElementById('site-settings');
   if (!editor || !editor.querySelectorAll || !document.addEventListener) return;
   var exact = document.getElementById('lg-theme-advanced');
   // Every strip of colours becomes the rows of one menu under one box. The buttons stay what is pressed and what is read.
@@ -1475,7 +1475,7 @@ export const PICK_SCRIPT = `
   var NAMES = ${JSON.stringify(COLOUR_NAMES)};
   // Nothing chosen: the design draws its own colour there.
   var DRAWN = { 'theme:button_defaults.background_role': 'button_primary_bg', 'theme:button_defaults.text_role': 'button_primary_text', 'theme:card_defaults.background_role': 'card_background', 'theme:card_defaults.border_role': 'border' };
-  Array.prototype.forEach.call(editor.querySelectorAll('[data-role-strip]'), function (strip) {
+  Array.prototype.forEach.call(editor.querySelectorAll('[data-role-strip],[data-pick-colour]'), function (strip) {
     Array.prototype.forEach.call(strip.querySelectorAll('[data-role-pick]'), function (button) {
       button.title = NAMES[button.getAttribute('data-role-pick')];
       rowOf(button, button.title);
@@ -1498,14 +1498,26 @@ export const PICK_SCRIPT = `
     pick.appendChild(menu);
     strip.parentNode.insertBefore(pick, strip);
     menu.appendChild(strip);
+    function show(words, colour) {
+      dot.style.background = colour;
+      if (says.textContent !== words) says.textContent = words;
+      box.setAttribute('aria-label', label + ': ' + words);
+    }
+    // Site colours store a literal hex. Keep the original input as the only value.
+    function paintHex() { show(strip.value, strip.value); }
+    if (strip.hasAttribute('data-pick-colour')) {
+      rowOf(strip, 'Choose colour');
+      strip.addEventListener('input', paintHex);
+      strip.addEventListener('change', paintHex);
+      paintHex();
+      return;
+    }
     function paint() {
       var chosen = strip.querySelector('.lg-role-swatch.selected'), kept = strip.querySelector('[data-frame-kept]');
       var words = chosen ? 'follows ' + chosen.getAttribute('aria-label') : kept ? kept.textContent : 'Base design';
       var sample = chosen || strip.querySelector('[data-role-pick="' + DRAWN[strip.getAttribute('data-role-strip')] + '"]');
-      dot.style.background = sample ? sample.style.background : '';
       dot.hidden = !sample;
-      if (says.textContent !== words) says.textContent = words;
-      box.setAttribute('aria-label', label + ': ' + words);
+      show(words, sample ? sample.style.background : '');
     }
     paint();
     if (typeof MutationObserver === 'function') new MutationObserver(paint).observe(strip, { attributes: true, childList: true, subtree: true, attributeFilter: ['class', 'style'] });

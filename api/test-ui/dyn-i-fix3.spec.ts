@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { openPlace } from "../test/helpers/quote-tabs";
 import { MOCK_TEST_EVENT_CODE, MOCK_URL, startPartnerMock, type MockRequest } from "./dyn-l11-mock";
 import { area, cell, connector, connectorsPath, PIXEL_IDS, saveKey, seedConnectors, seedQuote, vaultPath, type ConnectorsArea } from "./dyn-l11-seed";
 import { json, LG_API, ready, shellUrl } from "./leadgen-rework-acceptance-helpers";
@@ -22,8 +23,8 @@ test.beforeEach(async ({ context, request }) => {
 
 async function openConnectors(page: Page, quoteId: string) {
   await page.goto("/admin/leadgen/quotes/" + quoteId + "/edit");
-  await page.locator('.lg-qgroup[data-qgroup="Data"]').click();
-  const panel = page.locator("[data-l11-connectors]");
+  await openPlace(page, "dyn-connectors");
+  const panel = page.locator('[data-panel="dyn-connectors"]');
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -44,11 +45,20 @@ test("an ordinary link to a test-marked quote sends test CAPI and Amplitude even
   await saveKey(request, amp.id, "api_key", "fixture-only-amplitude");
 
   await page.goto("/admin/leadgen/quotes/" + quote.quotePublicId + "/edit");
-  await page.locator('[data-tab="dyn-flow"]').click();
-  const flow = page.locator("[data-l12-flow]");
-  await flow.getByLabel("Treat every visit as a test").check();
-  await flow.getByRole("button", { name: "Save flow settings", exact: true }).click();
-  await expect(flow.locator("[data-l12-status]")).toHaveText("Saved");
+  await openPlace(page, "dyn-flow");
+  const flow = page.locator('[data-panel="dyn-flow"]:visible');
+  await flow.locator('[data-insp-screen="scr-test-links"]').click();
+  const allVisits = flow.locator('[data-insp-control="scr-test-links/content/treat-every-visit-as-a-test"]');
+  await flow.locator('[data-insp-entry="scr-test-links"]:visible').waitFor();
+  const fold = flow.locator('details:not([open]):has([data-insp-control$="/treat-every-visit-as-a-test"]) > summary:visible');
+  if (await fold.count()) await fold.click();
+  await allVisits.getByRole("switch").check();
+  const [saved] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === LG_API + "/dyn/l12/flow"),
+    flow.locator("[data-l12-save]:visible").click(),
+  ]);
+  expect(saved.ok(), `Test all visits returned HTTP ${saved.status()}`).toBe(true);
+  await expect(flow.locator("[data-l12-status]:visible")).toHaveText("Saved");
 
   await page.addInitScript(() => {
     const calls: unknown[][] = [];
@@ -89,8 +99,9 @@ test("editing a copied connector key leaves the original key's last four charact
   expect(copied.plan[0]!.cells[0]!.connector_id).toBe(copiedId);
 
   const panel = await openConnectors(page, copy.public_id);
-  await panel.locator("[data-l11-edit]").click();
-  const editor = panel.locator("[data-l11-editor]");
+  const card = panel.locator(`[data-l11-card="${copiedId}"]:visible`);
+  await card.locator("[data-l11-edit]").click();
+  const editor = card.locator("[data-l11-editor]:visible");
   await expect(editor.getByText("•••• 1111", { exact: true })).toBeVisible();
   await editor.getByRole("button", { name: "Replace", exact: true }).click();
   await editor.getByLabel("Amplitude API key").fill("fixture-copy-2222");
@@ -117,7 +128,8 @@ test("reloading with an unsaved connector prompts before leaving the quote", asy
   await panel.locator('[data-l11-choice="web"]').click();
   const editor = panel.locator("[data-l11-editor]");
   await editor.getByLabel("Name", { exact: true }).fill("Unsaved partner");
-  await editor.locator("summary", { hasText: "Request" }).click();
+  const requestFold = editor.locator("details").filter({ has: page.locator("summary", { hasText: /^Request$/ }) });
+  if (await requestFold.getAttribute("open") === null) await requestFold.locator(":scope > summary").click();
   await editor.getByLabel("Address", { exact: true }).fill(MOCK_URL + "/hook/unsaved");
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await expect(panel.locator("[data-l11-status]")).toHaveText("Unsaved changes");

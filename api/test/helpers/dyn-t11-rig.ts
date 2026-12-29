@@ -35,6 +35,12 @@ const BOX: Record<Kind, [string, string]> = { email: ["EmailInputQuestion", "str
 /** The moments a funnel of three plain questions can have at all; the others need a pop-up, a price or a payment. */
 const HERE = ["quote_started", "screen_seen", "part_seen", "answer", "button_tapped", "time_on_screen", "quote_completed"];
 
+// A request sent while the page goes away never tells that it ended, so an open one holds this up for 2.5 seconds at most.
+export async function waitForQuiet(page: Pick<Page, "waitForTimeout">, last: () => number, open: () => number) {
+  const start = Date.now(), until = start + 20_000;
+  while (Date.now() < until && Date.now() - Math.max(start, last()) < (open() > 0 ? 2500 : 1200)) await page.waitForTimeout(100);
+}
+
 export async function startRig(): Promise<Rig> {
   const all: PartnerRequest[] = [];
   let slow: Slow = "at once", last = Date.now();
@@ -184,11 +190,7 @@ export async function startRig(): Promise<Rig> {
       }).catch(() => "0");
       return Number(words);
     };
-    // A request sent while the page goes away never tells that it ended, so an open one holds this up for 2.5 seconds at most.
-    const quiet = async () => {
-      const until = Date.now() + 20_000;
-      while (Date.now() < until && Date.now() - last < (open > 0 ? 2500 : 1200)) await page.waitForTimeout(100);
-    };
+    const quiet = () => waitForQuiet(page, () => last, () => open);
     /** One real tap in the middle of a button that already stands still; the moment is taken just before the finger goes down. */
     const spot = async (words: string) => { const b = button(words); await b.scrollIntoViewIfNeeded(); const r = (await b.boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2] as const; };
     const tap = async (words: string) => { const [x, y] = await spot(words), at = Date.now(); under("tap " + words); await page.touchscreen.tap(x, y); return at; };

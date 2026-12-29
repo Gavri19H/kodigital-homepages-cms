@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext } from "@playwright/test";
-import { activateQuoteOnSite } from "./leadgen-e-seed";
+import { activateQuoteOnSite, seedTrivialSharedPage } from "./leadgen-e-seed";
 import { CONTINUE_ONLY, createSection, json, LG_API, type Created } from "./leadgen-rework-acceptance-helpers";
-import { seedSharedFirstPage } from "./leadgen-shared-page-seed";
 import { retryingRequest, seedActiveSite } from "./listicles-p6-seed";
 
 export const L8_API = `${LG_API}/dyn/l8`;
@@ -139,13 +138,12 @@ export async function seedL8Quote(rawRequest: APIRequestContext) {
     await request.post(`${LG_API}/quotes`, { data: { quote_name: name, activity: "quote_funnel", verticals: ["life"] } }),
     "create L8 quote",
   );
-  // Activation needs both placements. The CMS permits reusing the same section
-  // in the active variant and on the shared first page (quotes-handlers.ts:7215).
+  // The shared first page and the first variant page need distinct sections.
   const variant = quote.funnels[0]!.variants[0]!.public_id;
   await json(await request.put(`${LG_API}/variants/${variant}`, {
     data: { sections: [{ section_id: section.id, position: 0 }] },
   }), "place the L8 section");
-  await seedSharedFirstPage(request, quote.public_id, [section.id]);
+  await seedTrivialSharedPage(request, quote.public_id, { activity: "quote_funnel", vertical: "life", uniq: name });
   await activateQuoteOnSite(request, quote.public_id, site, slug);
   return { host, slug, quotePublicId: quote.public_id, quoteId: quote.id, quoteName: name, section };
 }
@@ -155,6 +153,7 @@ const checkoutPlacements = new Map<string, CheckoutPlacements>();
 
 export function attachCheckout(
   rawRequest: APIRequestContext, quote: { quotePublicId: string }, source: { offer: string } | { auction: string },
+  extraList?: string,
 ): Promise<void> {
   const id = quote.quotePublicId;
   const sourceId = "offer" in source ? source.offer : source.auction;
@@ -176,6 +175,11 @@ export function attachCheckout(
     }
     const section = await createSection(request, `Checkout ${sourceId}`, [
       { type: "Checkout", question_id: sourceId, props: { source } },
+      // Extra lists are available to this quote when a button can apply them.
+      ...(extraList ? [{
+        type: "ContinueButton", question_id: "claim_discount",
+        props: { label: "Claim discount", dyn: { button_action: { do: "price_list", list: extraList } } },
+      }] : []),
     ]);
     const ids = [...placements.sections.values(), section.id];
     await json(await request.put(`${LG_API}/variants/${placements.variant}`, {

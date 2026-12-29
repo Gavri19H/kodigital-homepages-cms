@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { openPlace } from "../test/helpers/quote-tabs";
 import { expect, test, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
   attachCheckout, createAuction, createProductOffer, L8_API, PAYPRO_EXCLUDED_US_STATES, putMembers, seedL8Quote,
@@ -118,13 +119,53 @@ async function submit(page: Page, control: Locator, method: string, path: string
 }
 
 async function saveExisting(page: Page, offer: SavedOffer) {
-  await submit(page, button(page, "Save offer"), "PUT", `${L8_API}/offers/${offer.id}`, 200);
-  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+  await submit(page, page.locator("#l8-offer [data-insp-host-save]:visible"), "PUT", `${L8_API}/offers/${offer.id}`, 200);
+  await expect(page.locator("#l8-offer [data-insp-host-status]:visible")).toHaveText("Saved.");
+}
+
+// Creation has one long form. On reopening, the same rows live in inspector
+// tabs and some settings have an extra More fold.
+async function reveal(control: Locator) {
+  const tab = await control.evaluate(el => el.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"));
+  if (tab) {
+    const entry = control.locator("xpath=ancestor::*[@data-insp-entry][1]");
+    const target = entry.locator(`[data-insp-tab-btn="${tab}"]`);
+    if (await target.getAttribute("aria-selected") !== "true") await target.click();
+  }
+  const folds = control.locator("xpath=ancestor::details[not(@open)]");
+  for (let left = await folds.count(); left > 0; left--) await folds.first().locator(":scope > summary").click();
+}
+
+// The editor draws buttons in place of short lists when the labels fit.
+const offerSelect = (scope: Scope, label: string) => scope.locator(`select[aria-label="${label}"]`);
+const barFor = (select: Locator) => select.locator("xpath=following-sibling::*[1][@data-choice-bar]");
+async function selected(select: Locator, label: string) {
+  await reveal(select);
+  if (await barFor(select).isVisible()) {
+    await expect(button(barFor(select), label)).toHaveAttribute("aria-pressed", "true");
+  } else {
+    await expect(select).toBeVisible();
+    await expect(select.locator("option:checked")).toHaveText(label);
+  }
+}
+async function choose(select: Locator, label: string) {
+  await reveal(select);
+  if (await barFor(select).isVisible()) {
+    const option = button(barFor(select), label);
+    if (await option.isEnabled()) await option.click();
+  } else if (await select.isEnabled()) {
+    await select.selectOption({ label });
+  }
+  // A one-time product can already have its period fixed.
+  await selected(select, label);
 }
 
 async function rowAt(scope: Scope, attribute: string, add: string, index = 0) {
   const rows = scope.locator(`[${attribute}]`);
-  if (await rows.count() <= index) await button(scope, add).click();
+  if (await rows.count() <= index) {
+    await reveal(scope.locator(`[data-l8-action="add-${attribute.slice("data-l8-".length)}"]`));
+    await button(scope, add).click();
+  }
   const row = rows.nth(index);
   await expect(row).toBeVisible();
   return row;
@@ -135,30 +176,43 @@ async function rowAt(scope: Scope, attribute: string, add: string, index = 0) {
 function trackedEdits() {
   const checks: Array<() => Promise<void>> = [];
   return {
-    async fill(scope: Scope, label: string, value: string | number) {
-      const control = field(scope, label);
+    async fill(scope: Scope, label: string, value: string | number, control = field(scope, label)) {
+      await reveal(control);
       if (await control.evaluate(el => el.tagName === "SELECT")) await control.selectOption(String(value));
       else await control.fill(String(value));
-      if (typeof value === "number") {
-        checks.push(() => expect.poll(async () => {
-          const saved = await control.inputValue();
-          return saved.trim() === "" ? null : Number(saved);
-        }, { message: label }).toBe(value));
-      } else {
-        checks.push(() => expect(control).toHaveValue(value));
-      }
+      checks.push(async () => {
+        const saved = label === "Offer name" ? scope.locator('[data-insp-control$="/plans/offer-name"] input')
+          : label === "Wait at most (ms)" ? field(scope, "Longest wait (ms)") : control;
+        await reveal(saved);
+        await expect(saved).toBeVisible();
+        if (typeof value !== "number") return expect(saved).toHaveValue(value);
+        await expect.poll(async () => {
+          const text = await saved.inputValue();
+          return text.trim() === "" ? null : Number(text);
+        }, { message: label }).toBe(value);
+      });
     },
     async select(scope: Scope, name: string, label: string) {
-      const select = field(scope, name);
-      const selected = select.getByRole("option", { name: label, exact: true, selected: true, includeHidden: true });
-      if (await select.isEnabled()) await select.selectOption({ label });
-      else await expect(selected).toHaveCount(1); // A one-time item can already have its period fixed.
-      checks.push(() => expect(selected).toHaveCount(1));
+      const select = offerSelect(scope, name);
+      await choose(select, label);
+      checks.push(() => selected(select, label));
     },
     async toggle(scope: Scope, label: string, checked: boolean) {
       const control = field(scope, label);
+      await reveal(control);
       await control.setChecked(checked);
-      checks.push(() => expect(control).toBeChecked({ checked }));
+      checks.push(async () => {
+        const setting = Object.values(providers).includes(label) ? "provider" : Object.values(modes).includes(label) ? "mode" : null;
+        if (setting) {
+          const choice = scope.locator(`[data-insp-control$="/plans/${setting}"] [data-insp-option="${label}"]`);
+          await reveal(choice);
+          await expect(choice).toBeVisible();
+          return expect(choice).toHaveAttribute("aria-pressed", String(checked));
+        }
+        const saved = label === "Use the value forecast" ? field(scope, "Use forecast") : control;
+        await reveal(saved);
+        await expect(saved).toBeChecked({ checked });
+      });
     },
     async verify() {
       for (const check of checks) await check();
@@ -216,31 +270,33 @@ async function enterOffer(page: Page, doc: OfferDoc) {
     if (list.ends_at) await edit.fill(card, "Ends", list.ends_at.slice(0, 16));
     for (const item of list.items) {
       const { name } = doc.products.find(p => p.key === item.product)!;
-      await edit.fill(card, `Price for ${name}`, item.price_cents / 100);
-      await edit.fill(card, `Coupon or price ID for ${name}`, item.provider_ref);
+      const pair = card.locator("[data-l8-price-for]").filter({ has: page.getByText(name, { exact: true }) });
+      await edit.fill(card, `Price for ${name}`, item.price_cents / 100, pair.locator('[name="price"]'));
+      await edit.fill(card, `Coupon or price ID for ${name}`, item.provider_ref, pair.locator('[name="item_ref"]'));
     }
   }
-  await edit.toggle(form, "Codes from the link", doc.codes.from_link);
+  await edit.toggle(form, "Link codes", doc.codes.from_link);
   for (const [i, code] of doc.codes.items.entries()) {
     const row = await rowAt(form, "data-l8-code", "Add code", i);
     await edit.fill(row, "Code", code.code);
     await edit.select(row, "Code kind", codeKinds[code.kind]);
     if (code.list !== undefined) await edit.select(row, "Price list", doc.price_lists.find(l => l.key === code.list)!.name);
   }
+  const settings = form.locator("[data-l8-settings]");
   const { wallets, currency, labels, ltv } = doc.settings;
-  await edit.toggle(form, "Apple Pay", wallets.apple_pay);
-  await edit.toggle(form, "Google Pay", wallets.google_pay);
-  await edit.toggle(form, currencyModes[currency.show], true);
-  await edit.fill(form, "Offer currency", currency.code);
+  await edit.toggle(settings, "Apple Pay", wallets.apple_pay);
+  await edit.toggle(settings, "Google Pay", wallets.google_pay);
+  await edit.toggle(settings, currencyModes[currency.show], true);
+  await edit.fill(settings, "Offer currency", currency.code);
   for (const [i, rate] of currency.rates.entries()) {
-    const row = await rowAt(form, "data-l8-rate", "Add rate", i);
+    const row = await rowAt(settings, "data-l8-rate", "Add rate", i);
     await edit.fill(row, "Country", rate.country);
     await edit.fill(row, "Currency", rate.currency);
     await edit.fill(row, "Rate", rate.rate);
     await edit.fill(row, "Decimals", rate.decimals);
   }
   for (const [i, label] of labels.entries()) {
-    const row = await rowAt(form, "data-l8-label", "Add label", i);
+    const row = await rowAt(settings, "data-l8-label", "Add label", i);
     await edit.fill(row, "Label name", label.name);
     if ("text" in label.source) {
       await edit.select(row, "Value from", "Fixed text");
@@ -253,10 +309,10 @@ async function enterOffer(page: Page, doc: OfferDoc) {
       await edit.toggle(row, title, label.on.includes(target));
     }
   }
-  await edit.toggle(form, "Use the value forecast", ltv.enabled);
-  if (ltv.url !== undefined) await edit.fill(form, "Forecast address", ltv.url);
-  await edit.fill(form, "Cache seconds", ltv.cache_seconds);
-  await edit.fill(form, "Wait at most (ms)", ltv.timeout_ms);
+  await edit.toggle(settings, "Use the value forecast", ltv.enabled);
+  if (ltv.url !== undefined) await edit.fill(settings, "Forecast address", ltv.url);
+  await edit.fill(settings, "Cache seconds", ltv.cache_seconds);
+  await edit.fill(settings, "Wait at most (ms)", ltv.timeout_ms);
   return edit;
 }
 
@@ -316,13 +372,15 @@ test("CO-01 product offer editor saves every field and the offer answer returns 
   } finally {
     await page.unroute(offersPath);
   }
-  const { id } = JSON.parse(createdBody) as SavedOffer;
+  const created = JSON.parse(createdBody) as SavedOffer;
+  const { id } = created;
   expect(id).toMatch(/^lgpo_/);
   await page.waitForURL(url => url.pathname === editorUrl(id));
   await page.reload();
   await edits.verify();
   await expect(page.locator("[data-l8-product]")).toHaveCount(typed.products.length);
   await expect(page.locator("[data-l8-pricelist]")).toHaveCount(typed.price_lists.length);
+  await attachCheckout(request, quote, { offer: id }, created.price_lists.find(list => list.kind === "extra")!.key);
   await visitBoth(page, quote, async visitor => {
     const source = { offer: id };
     const plain = await offerAnswer(visitor, quote, source);
@@ -340,11 +398,14 @@ async function productAuction(request: APIRequestContext) {
   return { quote, auction, stripe, paypro };
 }
 
-async function pickRecord(select: Locator, name: string) {
+async function pickRecord(select: Locator, record: Pick<SavedOffer, "id" | "name">) {
   // The name identifies the record even if the option also displays its provider.
-  const option = select.getByRole("option", { name, includeHidden: true });
+  const option = select.locator(`option[value="${record.id}"]`);
   await expect(option).toHaveCount(1);
-  await select.selectOption({ label: await option.evaluate((el: HTMLOptionElement) => el.label) });
+  const label = await option.evaluate((el: HTMLOptionElement) => el.label);
+  expect(label.split(" · ")[0]).toBe(record.name);
+  await choose(select, label);
+  await expect(select).toHaveValue(record.id);
 }
 
 function visitorKeys(count: number, start: number) {
@@ -366,41 +427,49 @@ async function setShares(page: Page, auctionId: string, members: Member[]) {
   for (const { offer, share } of members) {
     await field(page.locator(`[data-l8-member="${offer}"]`), "Share %").fill(String(share));
   }
-  await submit(page, button(page, "Save shares"), "PUT", `${L8_API}/auctions/${auctionId}/members`, 200);
+  const save = button(page.locator("#l8-members-form"), "Save shares");
+  await submit(page, save, "PUT", `${L8_API}/auctions/${auctionId}/members`, 200);
+  await expect(save).toBeEnabled();
 }
 
-async function ruleCondition(page: Page, i: number, name: string, condition: string) {
-  const fields = field(page, "Field");
-  if (await fields.count() <= i) await button(page, "+ Add condition").click();
+async function ruleCondition(form: Locator, i: number, name: string, condition: string) {
+  const fields = field(form, "Field");
+  if (await fields.count() <= i) await button(form, "+ Add condition").click();
   await fields.nth(i).selectOption({ label: name });
-  await field(page, "Condition").nth(i).selectOption({ label: condition });
+  await field(form, "Condition").nth(i).selectOption({ label: condition });
 }
 
 async function addRegionRules(page: Page, auctionId: string, offer: SavedOffer) {
+  const form = page.locator("#l8-rule-form");
   const rulesPath = `${L8_API}/auctions/${auctionId}/rules`;
   const exclude = async () => {
-    await pickRecord(field(page, "Rule offer"), offer.name);
-    await page.getByRole("group", { name: "Rule", exact: true }).getByRole("button", { name: "Never for visitors who match" }).click();
+    await reveal(page.locator("#l8-rule-offer"));
+    await pickRecord(form.locator("#l8-rule-offer"), offer);
+    await form.getByRole("group", { name: "Rule", exact: true }).getByRole("button", { name: "Never for visitors who match" }).click();
   };
   await exclude();
-  await ruleCondition(page, 0, "Country", "is (=)");
-  await field(page, "Value").fill("US");
-  await ruleCondition(page, 1, "State", "in list");
-  const entry = field(page, "New value");
+  await ruleCondition(form, 0, "Country", "is (=)");
+  await field(form, "Value").fill("US");
+  await ruleCondition(form, 1, "State", "in list");
+  const entry = field(form, "New value");
   for (const state of PAYPRO_EXCLUDED_US_STATES) {
     await entry.fill(state);
     await entry.press("Enter");
   }
-  await submit(page, button(page, "Add rule"), "POST", rulesPath, 201);
+  await submit(page, button(form, "Add rule"), "POST", rulesPath, 201);
+  await expect(form.locator("[data-l8-rule]")).toHaveCount(1);
   await page.reload();
-  await expect(page.locator("[data-l8-rule]")).toHaveCount(1);
+  await reveal(form);
+  await expect(form.locator("[data-l8-rule]:visible")).toHaveCount(1);
 
   await exclude();
-  await ruleCondition(page, 0, "Region known", "is (=)");
-  await field(page, "Answer").selectOption({ label: "No" });
-  await submit(page, button(page, "Add rule"), "POST", rulesPath, 201);
+  await ruleCondition(form, 0, "Region known", "is (=)");
+  await field(form, "Answer").selectOption({ label: "No" });
+  await submit(page, button(form, "Add rule"), "POST", rulesPath, 201);
+  await expect(form.locator("[data-l8-rule]")).toHaveCount(2);
   await page.reload();
-  await expect(page.locator("[data-l8-rule]")).toHaveCount(2);
+  await reveal(form);
+  await expect(form.locator("[data-l8-rule]:visible")).toHaveCount(2);
 }
 
 test("CO-07 split by percentage, region rules and a returning visitor keeps the same offer", async ({ page, request }, testInfo) => {
@@ -408,10 +477,14 @@ test("CO-07 split by percentage, region rules and a returning visitor keeps the 
   const { quote, auction, stripe, paypro } = await productAuction(request);
   const id = auction.public_id;
   await page.goto(`${L8_ADMIN}/auctions/${id}`);
-  await expect(page.getByRole("heading", { name: `${auction.auction_name} · Product offers`, exact: true })).toBeVisible();
+  const heading = page.locator('[data-insp-native="product-split"] .builder-head b');
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveText(auction.auction_name);
+  await reveal(page.locator("#l8-product-offer"));
+  await expect(page.locator('[data-insp-tab-btn="Offers and shares"]')).toHaveAttribute("aria-selected", "true");
   for (const member of [stripe, paypro]) {
-    await pickRecord(field(page, "Product offer"), member.name);
-    await button(page, "Add").click();
+    await pickRecord(page.locator("#l8-product-offer"), member);
+    await submit(page, page.locator("#l8-add"), "PUT", `${L8_API}/auctions/${id}/members`, 200);
     await expect(field(page.locator(`[data-l8-member="${member.id}"]`), "Share %")).toBeVisible();
   }
 
@@ -437,6 +510,8 @@ test("CO-07 split by percentage, region rules and a returning visitor keeps the 
 
   await setShares(page, id, [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }]);
   await addRegionRules(page, id, paypro);
+  const visitorForm = page.locator("#l8-try-form");
+  await reveal(visitorForm);
   const regions = [
     ...PAYPRO_EXCLUDED_US_STATES.map(state => ({ country: "US", state, excludesPaypro: true })),
     { country: "US", state: "", excludesPaypro: true },
@@ -446,10 +521,10 @@ test("CO-07 split by percentage, region rules and a returning visitor keeps the 
     { country: "JP", state: "CA", excludesPaypro: false },
   ];
   for (const { country, state, excludesPaypro } of regions) {
-    await field(page, "Country").fill(country);
-    await field(page, "State or region").fill(state);
-    await field(page, "Visitor key").fill(randomUUID());
-    const result = await submit(page, button(page, "Try"), "POST", `${L8_API}/auctions/${id}/try`, 200);
+    await field(visitorForm, "Country").fill(country);
+    await field(visitorForm, "State or region").fill(state);
+    await field(visitorForm, "Visitor key").fill(randomUUID());
+    const result = await submit(page, button(visitorForm, "Try"), "POST", `${L8_API}/auctions/${id}/try`, 200);
     const preview = await result.json();
     expect(preview.offer).toMatchObject({ id: stripe.id, provider: stripe.provider });
     expect(preview.excluded).toEqual(excludesPaypro ? [{ offer: paypro.id, reason: "rule_exclude" }] : []);
@@ -461,25 +536,32 @@ test("PAY-01 forcing link reaches the PayPro offer while the split stays Stripe 
   const { quote, auction, stripe, paypro } = await productAuction(request);
   const members = [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }];
   await putMembers(request, auction.public_id, members);
+  await attachCheckout(request, quote, { auction: auction.public_id });
   await page.goto(`/admin/leadgen/quotes/${quote.quotePublicId}/edit`);
-  await button(page, "Flow").click();
-  const flow = page.locator('[data-panel="dyn-flow"]');
-  await pickRecord(field(flow, "Force a product offer"), paypro.name);
-  const mark = field(flow, "Mark as a test visit");
+  await openPlace(page, "dyn-flow");
+  await page.locator('[data-panel="dyn-flow"] [data-insp-screen="scr-test-links"]').click();
+  const flow = page.locator('[data-insp-entry="scr-test-links"]:visible');
+  await pickRecord(flow.locator('[data-insp-control$="/force-a-product-offer"] select:visible'), paypro);
+  const mark = flow.locator('[data-insp-control$="/mark-as-a-test-visit"]').getByRole("switch");
   await expect(mark).toBeChecked();
-  const link = field(flow, "Test link");
-  await expect(link).toHaveJSProperty("readOnly", true);
+  const link = flow.locator('[data-insp-control$="/test-link"] [data-insp-input]:visible');
   const source = { auction: auction.public_id };
 
   for (const [param, otherParam, requestField] of [["lg_test", "lg_offer", "test"], ["lg_offer", "lg_test", "force"]] as const) {
     if (requestField === "force") await mark.uncheck();
-    const response = await submit(page, button(flow, "Make a test link"), "POST", `${L8_API}/test-link`, 200);
+    const make = flow.locator('[data-insp-action="test-link"]:visible').filter({ hasText: /^Make test link$/ });
+    const response = await submit(page, make, "POST", `${L8_API}/test-link`, 200);
     expect(response.request().postDataJSON()).toEqual({ quote: quote.quotePublicId, mark: requestField === "test", force: paypro.id });
-    await expect.poll(async () => {
-      const value = await link.inputValue();
-      return value !== "" && new URL(value).searchParams.has(param);
-    }).toBe(true);
+    const minted = await response.json() as { url: string };
+    await expect(link).toBeVisible();
+    await expect.poll(async () => (await link.inputValue()) === minted.url, { message: "show the newly minted link" }).toBe(true);
+    await expect(link).not.toBeEditable();
+    // The inspector disables the field. Keep the original readonly requirement
+    // separate so the visitor and split assertions still run for both links.
+    expect.soft(await link.evaluate((el: HTMLInputElement) => el.readOnly),
+      "PAGE — Test link must be readonly (inspector/render.ts:398)").toBe(true);
     const url = new URL(await link.inputValue());
+    expect(url.searchParams.has(param)).toBe(true);
     expect(url.protocol).toBe("https:");
     expect(url.host).toBe(quote.host);
     expect(url.pathname).toBe(new URL(shellUrl(quote.host, quote.slug)).pathname);
@@ -487,8 +569,11 @@ test("PAY-01 forcing link reaches the PayPro offer while the split stays Stripe 
 
     await visitBoth(page, quote, async visitorPage => {
       const visitor = randomUUID();
-      const token = new URL(visitorPage.url()).searchParams.get(param);
-      expect(Boolean(token), "token from the landing URL").toBe(true);
+      // Flow consumes lg_test on arrival. Read the visitor's copy after boot
+      // and compare it with the actual link, including when it stays in the URL.
+      const token = await visitorPage.evaluate(key => new URL(location.href).searchParams.get(key)
+        ?? (key === "lg_test" ? sessionStorage.getItem("lgd:test") : null), param);
+      expect(Boolean(token) && token === url.searchParams.get(param), "token from the landing URL").toBe(true);
       const forced = await offerAnswer(visitorPage, quote, source, { visitor, [requestField]: token! });
       expect(forced.body.offer).toMatchObject({ id: paypro.id, provider: paypro.provider });
       expect(forced.body.arm).toBe("forced");
@@ -509,9 +594,14 @@ const vaultTest = test.extend({ trace: "off", video: "off", screenshot: "off" })
 
 vaultTest("SF-06 key fields are masked and never echoed", async ({ page, request }, testInfo) => {
   const keys = page.locator("[data-l8-keys]");
+  async function showKeys(mode: OfferDoc["mode"]) {
+    await reveal(keys);
+    await expect(keys).toHaveAttribute("data-p17-key-set", mode);
+  }
   const checkMasks = async (provider: OfferDoc["provider"], mode: OfferDoc["mode"]) => {
     const offer = await createProductOffer(request, { ...walkLikeOffer(provider), mode });
     await page.goto(editorUrl(offer.id));
+    await showKeys(mode);
     const rows = keys.locator("[data-l8-key]");
     await expect(rows.first()).toBeVisible();
     const masks = await rows.evaluateAll(elements => elements.map(row =>
@@ -524,11 +614,11 @@ vaultTest("SF-06 key fields are masked and never echoed", async ({ page, request
   await checkMasks("paypro", "live");
   await checkMasks("stripe", "live");
   const stripeTest = await checkMasks("stripe", "test");
-  const keyLabel = "Stripe secret key (test)";
+  const keyLabel = "Stripe secret key";
   const input = field(keys, keyLabel);
   const row = keys.locator("[data-l8-key]").filter({ has: field(page, keyLabel) });
   const keyName = await row.getAttribute("data-l8-key");
-  expect(keyName).toBeTruthy();
+  expect(keyName).toMatch(/^test_/);
   const vault = `${LG_API}/dyn/vault/product_offer/${stripeTest.id}`;
   const keyPath = `${vault}/${keyName}`;
   const secret = randomBytes(20).toString("hex");
@@ -545,6 +635,7 @@ vaultTest("SF-06 key fields are masked and never echoed", async ({ page, request
 
   const html = await page.reload();
   expect(html?.status()).toBe(200);
+  await showKeys("test");
   await expect.poll(async () => {
     const text = await row.innerText();
     return /\bSet\b/i.test(text) && !/\bNot set\b/i.test(text) && text.includes(last4) && !text.includes(secret.slice(-5));
@@ -565,8 +656,11 @@ vaultTest("SF-06 key fields are masked and never echoed", async ({ page, request
   expect(vaultJson.some(k => k.name === keyName && k.last4 === last4), "vault reports the masked key").toBe(true);
   await adminScreenshots(page, testInfo);
 
+  page.once("dialog", dialog => dialog.accept());
   await submit(page, button(row, "Remove key"), "DELETE", keyPath, 204);
+  await expect(row.locator("[data-l8-key-status]")).toHaveText("Not set");
   await page.reload();
+  await showKeys("test");
   await expect.poll(async () => /\bnot set\b/i.test(await row.innerText())).toBe(true);
   const cleared = await request.get(vault);
   expect(cleared.status()).toBe(200);
@@ -591,9 +685,9 @@ test("CO-10 sale list shows until its end date only", async ({ page, request }, 
   });
 
   await page.goto(editorUrl(offer.id));
-  const card = page.locator("[data-l8-pricelist]").filter({
-    has: field(page, "List kind").getByRole("option", { name: listKinds.sale, selected: true, includeHidden: true }),
-  });
+  const card = page.locator(`[data-l8-pricelist][data-row-key="${key}"]`);
+  await selected(offerSelect(card, "List kind"), listKinds.sale);
+  await reveal(field(card, "Ends"));
   await field(card, "Ends").fill(tomorrow.slice(0, 16));
   await field(card, "Badge text").fill(badge);
   await saveExisting(page, offer);
@@ -614,7 +708,9 @@ test("CO-09 exit discount list is always offered and listed for buttons", async 
     const extra = doc.price_lists.find(l => l.kind === "extra")!;
     extra.starts_at = utcDay(startDay);
     extra.ends_at = utcDay(startDay + 1);
-    offers.push(await createProductOffer(request, doc));
+    const offer = await createProductOffer(request, doc);
+    await attachCheckout(request, quote, { offer: offer.id }, offer.price_lists.find(list => list.kind === "extra")!.key);
+    offers.push(offer);
   }
   const sources = await json<{
     offers: Array<{ id: string; price_lists: Array<Pick<OfferPriceList, "key" | "name" | "kind">> }>;
@@ -638,11 +734,13 @@ test("FL-03 a code in the link applies its price list", async ({ page, request }
   const offer = await createProductOffer(request, doc);
   const list = offer.price_lists.find(l => l.kind === "code")!;
   await page.goto(editorUrl(offer.id));
-  await field(page, "Codes from the link").check();
+  const fromLink = field(page, "Link codes");
+  await reveal(fromLink);
+  await fromLink.check();
   const row = await rowAt(page, "data-l8-code", "Add code");
   await field(row, "Code").fill(code.code);
-  await field(row, "Code kind").selectOption({ label: codeKinds[code.kind] });
-  await field(row, "Price list").selectOption({ label: list.name });
+  await choose(offerSelect(row, "Code kind"), codeKinds[code.kind]);
+  await choose(offerSelect(row, "Price list"), list.name);
   await saveExisting(page, offer);
 
   const couponUrl = (value: string) => `?${new URLSearchParams({ coupon: value })}`;
@@ -665,7 +763,7 @@ test("FL-03 a code in the link applies its price list", async ({ page, request }
     expectNoCode(await answerFromLink(visitor));
   }, { search });
 
-  await field(page, "Codes from the link").uncheck();
+  await fromLink.uncheck();
   await saveExisting(page, offer);
   await visitBoth(page, quote, async visitor => {
     expectNoCode(await answerFromLink(visitor));
@@ -700,7 +798,8 @@ test("EX-08 product offers are offers, never lead-gen offer rows", async ({ page
   const offer = await createProductOffer(request, walkLikeOffer("stripe"));
   expect(await leadgenTotal()).toBe(before);
   await page.goto("/admin/leadgen/offers");
-  await page.getByRole("link", { name: "Product offers", exact: true }).click();
+  await page.getByLabel("LeadGen sections", { exact: true })
+    .getByRole("link", { name: "Product offers", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === `${L8_ADMIN}/offers`);
   await expect(page.getByRole("heading", { name: "Product offers", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: offer.name, exact: true })).toBeVisible();
@@ -710,18 +809,36 @@ test("EX-08 product offers are offers, never lead-gen offer rows", async ({ page
 test("DR-02 L8 adds no new part", async ({ page, request }, testInfo) => {
   const section = await createSection(request, `L8 library ${randomUUID()}`, CONTINUE_ONLY);
   await page.goto(`/admin/leadgen/sections/${section.public_id}/edit`);
-  const library = field(page, "Component library");
-  await expect(library.getByRole("searchbox", { name: "Search components" })).toBeVisible();
-  await expect(library.getByRole("button", { name: /^Add / }).first()).toBeVisible();
-  // Include collapsed groups in the absence check. Studio tile accessible names start with "Add".
+  await page.locator('[data-rail-tab="add"]').click();
+  const library = page.locator("[data-part-palette] .studio-parts");
+  await page.locator('.studio-topbar summary[title="More actions"]').click();
+  await page.locator('[data-studio-tools] [data-insp-screen="fn-add-part"]').click();
+  const settings = page.locator('[data-insp-entry="fn-add-part"]:visible');
+  await settings.locator('[data-insp-tab-btn="Search"]').click();
+  await expect(settings.getByRole("textbox", { name: "Search parts", exact: true })).toBeVisible();
+  const group = library.locator("details[data-part-group]").filter({ has: page.locator('[data-part-id="part-checkout"]') });
+  if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
+  await expect(group.locator('button[data-part-id="part-checkout"]')).toBeVisible();
+  // Include collapsed groups. The Add label now appears in the tile title.
   for (const name of ["Product offer", "Plan picker"]) {
     await expect(library.getByText(name, { exact: true })).toHaveCount(0);
     await expect(library.getByRole("button", { name: `Add ${name}`, exact: true, includeHidden: true })).toHaveCount(0);
+    await expect(library.locator(`button[title="Add ${name}"]`)).toHaveCount(0);
   }
   await adminScreenshots(page, testInfo);
 });
 
 async function expectOptions(select: Locator, names: string[]) {
+  await reveal(select);
+  const bar = barFor(select);
+  if (await bar.isVisible()) {
+    for (const name of names) {
+      await expect(button(bar, name)).toBeVisible();
+      await expect(button(bar, name)).toBeEnabled();
+    }
+    return;
+  }
+  await expect(select).toBeVisible();
   await expect(select).toBeEnabled();
   for (const name of names) {
     await expect(select.getByRole("option", { name, exact: true, includeHidden: true })).toBeEnabled();
@@ -732,18 +849,21 @@ test("DR-03 every option offers its whole range", async ({ page }, testInfo) => 
   await page.goto(editorUrl("new"));
   const form = page.locator("#l8-offer");
   const product = await rowAt(form, "data-l8-product", "Add product");
-  await expectOptions(field(product, "Kind"), Object.values(productKinds));
-  await field(product, "Kind").selectOption({ label: productKinds.subscription });
-  const unit = field(product, "Period unit");
+  const kind = offerSelect(product, "Kind");
+  await expectOptions(kind, Object.values(productKinds));
+  await choose(kind, productKinds.subscription);
+  const unit = offerSelect(product, "Period unit");
   await expectOptions(unit, [periodUnits.week, periodUnits.month]);
-  await field(product, "Kind").selectOption({ label: productKinds.one_time });
-  if (await unit.isEnabled()) await unit.selectOption({ label: periodUnits.once });
-  await expect(unit.getByRole("option", { name: periodUnits.once, exact: true, selected: true, includeHidden: true })).toHaveCount(1);
-  const list = await rowAt(form, "data-l8-pricelist", "Add price list");
-  await expectOptions(field(list, "List kind"), Object.values(listKinds));
-  await field(form, "Codes from the link").check();
+  await choose(kind, productKinds.one_time);
+  await choose(unit, periodUnits.once);
+  const prices = await rowAt(form, "data-l8-pricelist", "Add price list");
+  await expectOptions(offerSelect(prices, "List kind"), Object.values(listKinds));
+  const fromLink = field(form, "Link codes");
+  await reveal(fromLink);
+  await fromLink.check();
   const code = await rowAt(form, "data-l8-code", "Add code");
   await expectOptions(field(code, "Code kind"), Object.values(codeKinds));
+  await reveal(field(form, currencyModes.offer));
   for (const name of [...Object.values(providers), ...Object.values(modes), ...Object.values(currencyModes)]) {
     const radio = form.getByRole("radio", { name, exact: true });
     await expect(radio).toBeVisible();
@@ -759,18 +879,34 @@ test("DR-05 lead-gen settings have only the built-in winners and product offers 
   const members = [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }];
   await putMembers(request, id, members);
   await page.goto(auctionUrl(id));
-  const logic = field(page, "Winner logic");
-  await expectOptions(logic, ["Highest bid", "Average bid", "Sum of bids"]);
-  await expect(logic.locator("option")).toHaveCount(3);
+  await page.locator('[data-insp-tab-btn="Who goes where"]:visible').click();
+  const share = page.locator("[data-open-share-rules]:visible");
+  const shareId = await share.getAttribute("data-open-share-rules");
+  expect(shareId).toBeTruthy();
+  await Promise.all([
+    page.waitForURL(url => url.pathname === auctionUrl(id) && url.searchParams.get("share") === shareId),
+    share.click(),
+  ]);
+  const logic = page.locator('[data-share-settings] [data-chips-for="lg-s-winner"]');
+  await reveal(logic);
+  await expect(logic).toHaveRole("group");
+  await expect(logic).toHaveAccessibleName("Winner");
+  const winners = ["Highest bid", "Average bid", "Sum of bids"];
+  await expect(logic.getByRole("button")).toHaveCount(winners.length);
+  for (const name of winners) {
+    await expect(logic.getByRole("button", { name, exact: true, disabled: false })).toBeVisible();
+  }
   await adminScreenshots(page, testInfo);
-  await page.getByRole("link", { name: "Product offers in this auction", exact: true }).click();
+  await page.locator('[data-insp-tab-btn="Offers"]:visible').click();
+  await page.locator('[data-insp-action="auction-offer-buttons"]:visible').filter({ hasText: "Product offers" }).click();
   await expect(page).toHaveURL(url => url.pathname === `${L8_ADMIN}/auctions/${id}`);
+  await reveal(page.locator("#l8-members-form"));
   for (const { offer, share } of members) {
     const input = field(page.locator(`[data-l8-member="${offer}"]`), "Share %");
     await expect(input).toBeEditable();
     await expect(input).toHaveValue(String(share));
   }
-  await expect(button(page, "Save shares")).toBeEnabled();
+  await expect(button(page.locator("#l8-members-form"), "Save shares")).toBeEnabled();
 });
 
 test("DR-01 L8 ships no visitor styling", async ({ page, request }, testInfo) => {
