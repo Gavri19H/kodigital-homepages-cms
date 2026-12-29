@@ -68,7 +68,16 @@ afterAll(() => {
   if (counts.__lgNeverAtRest) console.info(`never at rest: ${counts.__lgNeverAtRest}`);
 });
 
+// Throwaway: who grows in the canvas after its last measuring. Every size change of a part and every new canvas height, with the time.
+const LG_WHO = `(() => { const go = () => { const g = document.getElementById("lg-studio-canvas-render"); if (!g || window.__who || !window.ResizeObserver) return; const log = window.__who = [], h = new Map(), t0 = performance.now(), at = () => Math.round(performance.now() - t0);
+  const name = e => (e.dataset && (e.dataset.questionId || e.dataset.canvasName) || e.id || e.tagName.toLowerCase() + "." + String(e.className).split(" ").slice(0, 2).join("."));
+  const o = new ResizeObserver(es => { for (const e of es) { const n = Math.round(e.target.getBoundingClientRect().height * 10) / 10, was = h.get(e.target); h.set(e.target, n); if (was !== undefined && was !== n) log.push(at() + " " + name(e.target) + " " + was + ">" + n); } if (log.length > 60) log.splice(0, 20); });
+  const all = () => { for (const e of g.querySelectorAll("*")) if (!h.has(e)) { h.set(e, undefined); o.observe(e); } }; all(); new MutationObserver(() => { log.push(at() + " drawn"); all(); }).observe(g, { childList: true }); o.observe(g);
+  let was = 0; const f = window.frameElement; if (f) { const m = () => { if (f.offsetHeight !== was) { log.push(at() + " CANVAS " + was + ">" + f.offsetHeight); was = f.offsetHeight; } setTimeout(m, 30); }; m(); } };
+  document.addEventListener("DOMContentLoaded", go); addEventListener("load", go); setInterval(go, 300); })()`;
+
 async function prepare(context: BrowserContext) {
+  await context.addInitScript(LG_WHO);
   limits?.(context);
   const wider = simulate ? Number(process.env.LG_WIDER ?? 6) : 0;
   await context.addInitScript(installReady, wider);
