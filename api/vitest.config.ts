@@ -1,10 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
+import { githubLimits } from "./test/github-limits";
 
 /** Exactly these two; another name needs a yes in the plan's REQUESTS. */
 export const P05_PROOFS = ["test/dyn-look-p05-refile.test.ts", "test/dyn-look-p05-asold.test.ts"];
 
 export default defineConfig({
+  plugins: process.env.GITHUB_ACTIONS === "true" ? [githubLimits] : [],
   // Same JSX setting as the admin bundles (scripts/build-conversions-admin.ts), for tests that render them.
   oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
   resolve: {
