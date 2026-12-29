@@ -4835,6 +4835,14 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
   // Keep decoded images in the drawing. Even a cached replacement can have
   // zero height when the frame is measured, clamping the device's scroll.
   function paintCanvas(region, html) {
+    if (window.__lgKeep) {
+      var keepDoc = region.ownerDocument, bits = html.split('@font-face'), faces = '';
+      html = bits.shift();
+      bits.forEach(function (bit) { var end = bit.indexOf('}') + 1; faces += '@font-face' + bit.slice(0, end); html += bit.slice(end); });
+      var kept = keepDoc.getElementById('lg-kept-fonts');
+      if (!kept) { kept = keepDoc.createElement('style'); kept.id = 'lg-kept-fonts'; keepDoc.head.appendChild(kept); }
+      if (kept.textContent !== faces) { kept.textContent = faces; }
+    }
     var loaded = new Map();
     function source(img) {
       return JSON.stringify([img.src, img.srcset, img.sizes, img.crossOrigin]);

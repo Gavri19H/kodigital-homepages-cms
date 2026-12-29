@@ -501,6 +501,8 @@ const canvasScript = `
       }
     }
     function scheduleDraw() {
+      if (window.__lgLate === 'off') { draw(); if (editFrame.studioFit) editFrame.studioFit(); return; }
+      if (window.__lgLate === 'more') { if (!queued) { queued = true; window.setTimeout(draw, 500); } return; }
       if (!queued) { queued = true; window.requestAnimationFrame(draw); }
     }
     editFrame.addEventListener('load', scheduleDraw);

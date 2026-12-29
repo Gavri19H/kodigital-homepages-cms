@@ -76,7 +76,8 @@ const LG_SHAKE_JS = `(() => { let s = ${Number(process.env.LG_SHAKE) || 1} * 791
 })()`;
 
 // Throwaway: who grows in the canvas after its last measuring. Every size change of a part and every new canvas height, with the time.
-const LG_WHO = `(() => { const go = () => { const g = document.getElementById("lg-studio-canvas-render"); if (!g || window.__who || !window.ResizeObserver) return; const log = window.__who = [], h = new Map(), t0 = window.__t0 = performance.now(), at = () => Math.round(performance.now() - t0);
+const LG_WHO = `(() => { const go = () => { const g = document.getElementById("lg-studio-canvas-render"); if (!g || window.__who || !window.ResizeObserver) return; if (window.top.__lgKeep && !document.getElementById("lg-kept-fonts")) { let faces = ""; for (const st of g.querySelectorAll("style")) { const bits = st.textContent.split("@font-face"); if (bits.length < 2) continue; let rest = bits.shift(); for (const b of bits) { const end = b.indexOf("}") + 1; faces += "@font-face" + b.slice(0, end); rest += b.slice(end); } st.textContent = rest; } const k = document.createElement("style"); k.id = "lg-kept-fonts"; k.textContent = faces; document.head.appendChild(k); }
+  const log = window.__who = [], h = new Map(), t0 = window.__t0 = performance.now(), at = () => Math.round(performance.now() - t0);
   const name = e => (e.dataset && (e.dataset.questionId || e.dataset.canvasName) || e.id || e.tagName.toLowerCase() + "." + String(e.className).split(" ").slice(0, 2).join("."));
   const o = new ResizeObserver(es => { const c = []; for (const e of es) { const n = Math.round(e.target.getBoundingClientRect().height * 10) / 10, was = h.get(e.target); h.set(e.target, n); if (was !== undefined && was !== n) c.push(name(e.target) + " " + was + ">" + n); } if (c.length) log.push(at() + " SIZES " + c.length + " " + c.slice(0, 2).join(", ") + " wide " + innerWidth + " fonts " + document.fonts.status + "/" + [...document.fonts].filter(f => f.status === "loaded").length + " sheets " + document.styleSheets.length); if (log.length > 200) log.splice(0, 60); });
   try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (e.duration > 90) log.push(Math.round(e.startTime - t0) + " LONG " + Math.round(e.duration)); }).observe({ entryTypes: ["longtask"] }); } catch {}
@@ -85,6 +86,8 @@ const LG_WHO = `(() => { const go = () => { const g = document.getElementById("l
   document.addEventListener("DOMContentLoaded", go); addEventListener("load", go); setInterval(go, 300); })()`;
 
 async function prepare(context: BrowserContext) {
+  if (process.env.LG_KEEP) await context.addInitScript("window.__lgKeep = true");
+  if (process.env.LG_LATE) await context.addInitScript("window.__lgLate = " + JSON.stringify(process.env.LG_LATE));
   await context.addInitScript(LG_WHO);
   if (process.env.LG_SHAKE) await context.addInitScript(LG_SHAKE_JS);
   limits?.(context);
