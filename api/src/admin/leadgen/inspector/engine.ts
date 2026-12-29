@@ -1876,6 +1876,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
+    // T320.2: the look rows are read again when this press takes their number out; a press alone tells the Studio nothing.
+    if (session === primary && typeof emitStudioEvent === 'function' && sizeTyped(session.draft ? session.draft.record : session.owner.record, id)) {
+      setTimeout(function () { if (sessions[session.owner.name] === session) emitStudioEvent('change'); }, 0);
+    }
     session.draft = null;
     session.previewError = null;
     // T320.2: a press on a named size takes the number out, so its box is filled anew.
