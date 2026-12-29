@@ -100,7 +100,14 @@ describe("T320 list", () => {
     const x = pairOf(name), n = x.px[0], m = await screen(w, x, "clean", true);
     if ((await w.s.send("GET", `/funnels/${m.funnel}/engine`)).dyn_engine) return red("the funnel is not on the older engine");
     const p = await open(w, m); try {
-      note(`opened: ${N(await read(p, x))}`); await pick(p, x, "Large"); note(`Large: ${N(await read(p, x))}`); await type(p, x, n); const a = await read(p, x); await saveSection(p, m);
+      note(`opened: ${N(await read(p, x))}`); await pick(p, x, "Large"); note(`Large: ${N(await read(p, x))}`); await type(p, x, n); const a = await read(p, x);
+      // An exact card height needs the newer engine: Save says so, as before T320. The number stays in its box and nothing is stored.
+      if (name === "Choice card height") {
+        const before = N(await part(w, m)), told = await saveSection(p, m).then(() => "", String), r = await read(p, x), says = await p.locator("body").innerText();
+        note(`Save: ${told.slice(0, 160)} | box ‘${r.number}’`); if (!/409/.test(told)) red(`Save was not refused: ${told.slice(0, 200)}`); if (r.number !== String(n)) red(`after the refusal the box shows ‘${r.number}’`);
+        if (!says.includes("Move this funnel to the new engine first")) red("the page doesn't say what to do"); if (N(await part(w, m)) !== before) red("something was stored"); return;
+      }
+      await saveSection(p, m);
       const r = await read(p, x), c = await part(w, m), cv = await both(v => onCanvas(p, m, x, v)), v = await visitors(w, m, x);
       note(`before Save ${N([a.picked, a.number])}, after a reload ${N([r.picked, r.number])}, stored ${owners(c, x).join(" + ") || "none"}, canvas ${N(cv)}, visitor ${N(v)}`);
       for (const [when, why] of [["before Save", isNumber(a, n)], ["after a reload", isNumber(r, n)], ["stored", oneOwner(c, x)]]) if (why) red(`${when}: ${why}`);
