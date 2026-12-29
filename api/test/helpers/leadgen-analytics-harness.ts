@@ -154,8 +154,9 @@ export function makeKvStub(): { kv: KVNamespace; store: Map<string, string> } {
     async delete(key: string) {
       store.delete(key);
     },
-    async list() {
-      return { keys: [...store.keys()].map((name) => ({ name })), list_complete: true, cursor: "" };
+    async list({ prefix = "" }: { prefix?: string } = {}) {
+      const keys = [...store.keys()].filter(name => name.startsWith(prefix)).map(name => ({ name }));
+      return { keys, list_complete: true, cursor: "" };
     },
   } as unknown as KVNamespace;
   return { kv, store };

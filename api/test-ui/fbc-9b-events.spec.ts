@@ -1,3 +1,4 @@
+import { openPlace } from "../test/helpers/quote-tabs";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { installPixelStubs, MOCK_URL, startPartnerMock, type MockRequest } from "./dyn-l11-mock";
@@ -48,10 +49,11 @@ test("copies the operator's account plan and delivers each configured event once
   }
 
   await page.goto("/admin/leadgen/quotes/" + target.quotePublicId + "/edit");
-  await page.locator('[data-tab="dyn-connectors"]').click();
-  const panel = page.locator("[data-l11-connectors]");
-  await panel.getByRole("button", { name: "Copy from a saved funnel" }).click();
-  const copy = panel.getByRole("dialog", { name: "Copy from a saved funnel" });
+  await openPlace(page, "dyn-connectors");
+  const panel = page.locator('[data-panel="dyn-connectors"]:visible');
+  await panel.locator('[data-insp-screen="scr-event-plan"]').click();
+  await panel.getByRole("button", { name: "Copy plan", exact: true }).click();
+  const copy = panel.getByRole("dialog", { name: "Copy plan", exact: true });
   await copy.getByLabel("Saved funnel", { exact: true }).selectOption(source.quotePublicId);
   const rows = copy.locator("[data-l11-copy-cells] tr");
   await expect(rows).toHaveCount(7);
@@ -63,12 +65,13 @@ test("copies the operator's account plan and delivers each configured event once
   }
   const screen = copy.locator('[data-l11-source-ref="' + source.sectionB + '"]');
   await expect(screen).toHaveValue("");
-  const apply = copy.getByRole("button", { name: "Copy these 7 cells" });
+  const apply = copy.getByRole("button", { name: "Copy", exact: true });
   await expect(apply).toBeDisabled();
   await screen.selectOption(target.sectionB);
+  await expect(copy.locator("[data-l11-copy-status]")).toHaveText("7 events will be added.");
   await apply.click();
   const saved = page.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === connectorsPath(target));
-  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await panel.locator("[data-l11-save]:visible").click();
   expect((await saved).ok()).toBe(true);
 
   const journal = async (): Promise<MockRequest[]> => {
