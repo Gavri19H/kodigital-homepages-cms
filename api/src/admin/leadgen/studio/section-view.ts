@@ -386,8 +386,8 @@ ${studioPanel} :is(.lg-insp-buttons, .studio-pair) button:not([aria-pressed],[da
 ${studioPanel} [data-insp-control$="/this-answer-s-own-style/btns-7"] button{color:#2A5D93!important;border:0!important}
 ${studioPanel} [data-r6-review-photo] .studio-pair>button{width:auto;flex:none;margin:0;white-space:nowrap}
 ${studioPanel} [data-r6-review-photo] .studio-pair>button[data-r6-review-photo-remove]{flex-basis:100%}
-${studioPanel} [data-picture-row-actions].studio-pair{display:flex;flex:1 0 100%;grid-column:1/-1;width:100%;min-width:0}
-${studioPanel} [data-picture-row-actions] button[data-picture-row-action]{padding:5px 12px;flex:0 0 auto;width:auto;margin:0}
+${studioPanel} [data-picture-row-actions].studio-pair{display:flex;flex-wrap:nowrap!important;gap:4px;flex:1 0 100%;grid-column:1/-1;width:100%;min-width:0}
+${studioPanel} [data-picture-row-actions] button[data-picture-row-action]{padding:5px 4px!important;white-space:nowrap;flex:1 1 auto;width:auto;margin:0}
 ${studioPanel} [data-studio-switches] button[role=switch]::after{flex:none}
 ${studioPanel} [data-size-pixels]{margin-top:4px}
 ${studioPanel} [data-size-pixels]:not(:has([data-here-dot]))>[data-look-input]{flex:1;order:-3}

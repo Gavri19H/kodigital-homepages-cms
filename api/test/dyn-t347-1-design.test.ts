@@ -2,7 +2,7 @@
 import { piece, parts, type Visit, Checks } from "./helpers/dyn-t347-page";
 import { cases } from "./helpers/dyn-t347-cases";
 import { frames, js, N, PAGE, toPanel, panel, phone, type Ed } from "./helpers/dyn-t308-page";
-import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
+import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
 const top = "[data-studio-topbar]", layers = ".studio-cell-library", canvas = ".studio-cell-canvas";
 const PART = ["Content", "Style", "Animation", "Show when"];
@@ -25,7 +25,16 @@ const canvasCheck = (p: Ed, picked: boolean) => js<Finding[]>(p, `(()=>{
     for(let t;t=w.nextNode();){if(names.some(x=>x.contains(t))||!t.data.trim()||!t.parentElement.checkVisibility())continue;r.selectNodeContents(t);
       for(const q of r.getClientRects())if(Math.min(b.right,q.right)-Math.max(b.left,q.left)>=1&&Math.min(b.bottom,q.bottom)-Math.max(b.top,q.top)>=1)bad("the name "+n.innerText.trim()+" covers "+t.data.trim())}}
   return out})()`);
-const once = async (p: Ed): Promise<Finding[]> => [...twice(await labels(p as never, panel)), ...twice(await js<string[]>(p, `(()=>{${PAGE}return all("input,select,[data-insp-control]").map(e=>e.getAttribute("data-insp-control")||e.name||e.id).filter(Boolean)})()`))];
+const once = async (p: Ed): Promise<Finding[]> => [...twice(await js<string[]>(p, `(()=>{
+  ${PAGE}
+  // Repeated rows each own their More action. Title and Subtitle each own Show.
+  const owners=[...root.querySelectorAll(".lg-choice-row,[data-insp-control],fieldset")];
+  return all("label,legend,summary,.form-label").map(e=>{
+    const name=[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").trim();
+    const owner=name==="More"?e.closest(".lg-choice-row"):name==="Show"?e.closest("[data-insp-control],fieldset"):null;
+    return owner?owners.indexOf(owner)+" "+name:name;
+  }).filter(Boolean);
+})()`)), ...twice(await js<string[]>(p, `(()=>{${PAGE}return all("input,select,[data-insp-control]").map(e=>e.getAttribute("data-insp-control")||e.name||e.id).filter(Boolean)})()`))];
 // The inspector scrolls by design. Only discount overflow accounted for by its own scroll area.
 async function content(p: Ed, at: Region) {
   const allowed=await js<string[]>(p,`(()=>{${PAGE}
@@ -65,7 +74,11 @@ async function design(v: Visit, errors:string[], screen:string, prove:boolean) {
     await frames(p);
     report(await judge(p,{...at,fits:false}));
     await fullest(p);
-    report(await judge(p,{...at,fits:false}));
+    // The fixture's prose may be echoed in the outline and editing preview.
+    // Keep geometry checks on the entire preview and copy checks on CMS prose.
+    report((await judge(p,{...at,fits:false})).filter(f=>!(
+      f.rule==="Words" && /^a paragraph of \d+ words: (?:Title · |Subtitle · )?My longest summer offer/.test(f.says)
+    )));
     if(tab==="Content")await picture(p,screen+"-full");
   }
   report(twice(owners));
@@ -112,6 +125,11 @@ async function fullest(p:Ed){
         const opt=[...e.options].filter(o=>!o.disabled).sort((a,b)=>b.text.length-a.text.length)[0];
         if(opt)e.value=opt.value;
       } else {
+        // Hex boxes take seven characters. Exercise the widest valid code.
+        if(e.closest('[data-studio-colour],[data-look-control=colour]')){
+          e.value="#FFFFFF";
+          continue;
+        }
         const n=e.maxLength>0?e.maxLength:512;
         const words="My longest summer offer and the name of the visitor ".repeat(Math.ceil(n/40)).slice(0,n);
         if(e.isContentEditable)e.textContent=words;else e.value=words;

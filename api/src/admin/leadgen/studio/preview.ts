@@ -633,9 +633,11 @@ export const module = {
         }
         var blocked = [];
         function protect(r) {
-          if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push(r);
+          // The selection can extend past the scroll port. Protect its full
+          // perimeter, including the portion that will scroll into view.
+          if (r.width && r.height) blocked.push(r);
         }
-        var walker = doc.createTreeWalker(region, 4), range = doc.createRange(), text;
+        var walker = doc.createTreeWalker(doc.body, 4), range = doc.createRange(), text;
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
@@ -646,7 +648,7 @@ export const module = {
               top: r.top, bottom: r.bottom, height: r.height });
           });
         }
-        region.querySelectorAll('img,svg,canvas,hr,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
+        doc.body.querySelectorAll('img,svg,canvas,hr,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           if (!el.closest(names)) protect(el.getBoundingClientRect());
         });
         if (grip) protect(grip.getBoundingClientRect());
@@ -688,7 +690,14 @@ export const module = {
           var rows = [ideal, top, bottom - h];
           blocked.sort(function (a, b) { return a.left - b.left; });
           blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
-          rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
+          // Prefer the nearest clear row on either side of the picked part.
+          function distance(y) {
+            return picked ? Math.max(0, anchor.top - y - h, y - anchor.bottom) : 0;
+          }
+          rows.push(anchor.bottom + 1);
+          rows.sort(function (a, b) {
+            return distance(a) - distance(b) || Math.abs(a - ideal) - Math.abs(b - ideal);
+          });
           for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
             if (row < top || row + h > bottom) continue;

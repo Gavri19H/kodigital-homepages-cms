@@ -1,4 +1,4 @@
-import { drag, dragBox, js, measure, phone, style, N } from "./dyn-t308-page";
+import { frames, drag, dragBox, js, measure, phone, style, N } from "./dyn-t308-page";
 import { Checks, pick, saveAgain, type Visit } from "./dyn-t347-page";
 
 // Test the frame's painted strips, not its interior. Respect the holes that
@@ -6,6 +6,7 @@ import { Checks, pick, saveAgain, type Visit } from "./dyn-t347-page";
 export async function marks(v:Visit,c:Checks){
   const {p,one}=v;
   await p.mouse.move(1,1);
+  await frames(p);
   const bad=await js<string[]>(p,`(()=>{
     const d=document.querySelector("${phone}").contentDocument, q=${N(one.q)}, errors=[];
     const rect=e=>e.getBoundingClientRect(), shown=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&rect(e).width&&rect(e).height;
@@ -68,6 +69,9 @@ export async function marks(v:Visit,c:Checks){
 export async function resize(v:Visit){
   const {p,one}=v,c=new Checks();
   await style(p,one.q);
+  // Bring the iframe itself into view. Its fixed grip cannot scroll the outer document.
+  await p.locator(phone).scrollIntoViewIfNeeded();
+  await frames(p);
   const moved=await drag(p,one);
   await pick(v);
   await c.step("after drag",()=>marks(v,c));

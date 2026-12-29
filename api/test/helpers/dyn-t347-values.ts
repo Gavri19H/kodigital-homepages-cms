@@ -1,7 +1,7 @@
 import { area, Checks, design, folds, requireThat, type Visit } from "./dyn-t347-page";
 import { frames, quiet, vis, type Ed } from "./dyn-t308-page";
 import { lineCount, notWhole } from "./dyn-t308-pieces";
-import { sideways, TEN } from "./dyn-t299d";
+import { sideways } from "./dyn-t299d";
 import type { Lead } from "./dyn-t270";
 import type { Locator } from "playwright";
 
@@ -50,19 +50,21 @@ export async function openPicker(v:Visit,checks:Checks,at=0){
   const dlg=p.locator(picker).filter({visible:true});
   requireThat(await dlg.count(),"press "+label,await area(p).innerText(),"Insert a value");
   checks.test(/Insert a value/i.test(await dlg.innerText()+" "+await dlg.getAttribute("aria-label")),"press "+label,await dlg.innerText(),"Insert a value");
+  // renderList runs after the section variables request, independently of canvas updates.
+  await dlg.locator('button[data-dyn-var-id="ready:session_id"]').waitFor();
   return {dlg,before,read,box};
 }
 export async function insert(v:Visit,checks:Checks,at=0){
   const {dlg,before,read,box}=await openPicker(v,checks,at);
-  const item=dlg.locator("button:visible").filter({hasText:/^\s*UTM source\b/i}).first();
+  const item=dlg.locator("button:visible").filter({hasText:/^\s*Session ID\b/i}).first();
   const id=await item.getAttribute("data-dyn-var-id");
   await item.click({timeout:3000});
   await quiet(v.p);
   const after=await read();
   const spans=JSON.parse(await box.getAttribute("data-dyn-spans")||"{}");
   const matching=Object.keys(spans).some(k=>spans[k].var===id&&after.includes("{{v:"+k+"}}")&&!before.includes("{{v:"+k+"}}"));
-  requireThat(after!==before&&(matching||/utm[ _]source/i.test(after)),"pick UTM source in box "+at,[after,spans],id+" in that box");
-  checks.test(!await dlg.count(),"pick UTM source",await dlg.count(),"picker closed");
+  requireThat(after!==before&&matching,"pick Session ID in box "+at,[after,spans],id+" in that box");
+  checks.test(!await dlg.count(),"pick Session ID",await dlg.count(),"picker closed");
   return after;
 }
 export async function allPairs(v:Visit){
@@ -85,13 +87,14 @@ export async function list(v:Visit,full=false){
   const item=(name:string)=>dlg.locator("button:visible").filter({hasText:new RegExp("^\\s*"+name+"\\b","i")}).first();
   const rare=["Session ID","Device ID","Facebook click cookie"];
   if(!full){
-    for(const name of [TEN[0]!, "Click ID","Sub ID 1"])c.test(await item(name).count(),"everyday values",name,"visible on open");
+    for(const name of ["Session ID","Device ID","Measurement ID"])c.test(await item(name).count(),"everyday values",name,"visible on open");
     const earlier=dlg.getByText("Earlier answers",{exact:true});
     c.test(await earlier.isVisible()&&await earlier.locator("..").locator("button[data-dyn-var-id]:visible").count(),"earlier answers",await dlg.innerText(),"open, with answers");
     const rareGroups=dlg.locator("fieldset,details").filter({hasText:/App account|This moment|Timers|Calculations/i});
     const folded=await rareGroups.evaluateAll((els:any[])=>els.map(e=>[e.querySelector("legend,summary")?.innerText,[...e.querySelectorAll("[data-dyn-var-id]")].some((b:any)=>b.getClientRects().length)]));
-    c.test(folded.length>0&&folded.every(x=>!x[1]),"rare groups at open",folded,"rare groups folded");
-    const hidden=await dlg.locator("button[data-dyn-var-id]").evaluateAll((els:any[])=>els.find(e=>!e.getClientRects().length)?.textContent?.split(" · ")[0]);
+    c.test(folded.length>0&&folded.every(x=>!x[1])&&await rareGroups.locator("summary").count()===folded.length,"rare groups at open",folded,"rare groups folded");
+    const hidden=await dlg.locator("button[data-dyn-var-id]").evaluateAll((els:any[])=>els.find(e=>e.closest("details:not([open])"))?.textContent?.split(" · ")[0]);
+    requireThat(hidden,"search setup",folded,"a folded value");
     if(hidden){
       await search.fill(hidden);await frames(p);
       c.test(await dlg.locator("button[data-dyn-var-id]:visible").filter({hasText:hidden}).count(),"search folded value",hidden,"found");

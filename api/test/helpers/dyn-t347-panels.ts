@@ -36,7 +36,7 @@ export async function units(v:Visit,key:string){
   const {p}=v,c=new Checks();
   await folds(p);
   const set=vis(p,"[data-l2=units-pair]").first();
-  const radio=area(p).locator(`input[data-l2=units-pair][value="${key}"]`).first();
+  const radio=area(p).locator("label:visible").locator(`input[data-l2=units-pair][value="${key}"]`).first();
   const saved=key==="custom"?"m":key?await radio.getAttribute("data-unit-a"):"";
   const num=(name:string)=>control(p,name).locator('input[type=number]').first();
   for(const [name,value] of [["lowest","2"],["highest","190"]] as const){
@@ -76,7 +76,11 @@ export async function addon(v:Visit,name:string){
     c.test(/Visitor picks/.test(t)&&t.includes("This add-on")&&t.includes("One of several")&&!t.includes("One of several options"),"Visitor picks",t,"This add-on / One of several");
   };
   await inspect();
-  await r.getByText(new RegExp("^"+name+"(?: options)?$")).filter({visible:true}).first().click();
+  if(await selected(r)===name){
+    await choice(r,name==="This add-on"?"One of several":"This add-on").click();
+    await saveAgain(v);
+  }
+  await choice(r,name).click();
   await saveAgain(v);
   await inspect();const s=await selected(r);c.test(s===name,"reload",s,name);c.end();
 }
@@ -121,7 +125,8 @@ export async function pictures(v:Visit){
   }
   const t=await check(),before=await t.getAttribute("src");
   await t.click();
-  const media=p.locator("[data-media-pick]:visible").first();
+  await p.locator("#lg-media-picker [data-picture-library]:visible").first().click();
+  const media=p.locator('[data-media-pick="allparts/right.webp"]:visible').first();
   await media.click({timeout:3000});await quiet(p);
   const picked=await (await check()).getAttribute("src");
   requireThat(picked&&picked!==before,"choose another",picked,"new picture");
@@ -159,7 +164,8 @@ export async function plus(v:Visit){
     const style=await b.evaluate((e:any)=>{const s=e.ownerDocument.defaultView.getComputedStyle(e);return [s.backgroundColor,s.borderTopWidth,s.borderTopColor]});
     c.test(style[0]==="rgb(255, 255, 255)"&&parseFloat(style[1]!)>0&&!style[2]!.includes(", 0)"),key+" +",style,"white with border");
     await b.click();await p.locator("#lg-new-shared-value-input").fill(name);
-    await p.locator("[data-new-shared-value-create]").click();await quiet(p);
+    await p.locator("[data-new-shared-value-create]").click();
+    await p.locator("[data-no-offers-confirm]").click();await quiet(p);
     const value=await p.locator("#lg-section-"+key).inputValue();
     c.test(value===name,key+" Create",value,name);
   });
@@ -167,7 +173,7 @@ export async function plus(v:Visit){
 }
 export async function loop(v:Visit){
   const {p}=v;await pick(v,"Animation");await folds(p);
-  const find=()=>vis(p,"[data-insp-control]").filter({hasText:/Pulse/i}).first();
+  const find=()=>vis(p,"[data-insp-control]").filter({has:p.getByText("Loop",{exact:true})}).filter({hasText:/Pulse/}).last();
   const r=find();
   const select=r.locator("select:visible").first();
   const shape=await select.count()?"list":"bar";
@@ -179,7 +185,7 @@ export async function loop(v:Visit){
 }
 export async function size({p,one}:Visit){
   await style(p,one.q);
-  const names=line(area(p),"Size"),n=await names.count(),r=control(p,"size");
+  const names=line(area(p),"Size"),n=await names.count(),r=names.first().locator("xpath=ancestor::*[.//input and contains(., 'px')][1]");
   const words=await r.innerText();
   requireThat(n===1&&await r.locator("input:visible").count()&&/\bpx\b/i.test(words),"Text Style",[n,words],"one Size and box with unit");
 }

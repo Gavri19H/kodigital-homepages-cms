@@ -208,8 +208,11 @@ registerInspectorWidget({
         rows.push(r.top - 14, r.bottom + 2);
       });
     }
-    rows.sort(function (a, b) { return Math.abs(a-y) - Math.abs(b-y); });
+    // A clear patch in the middle of a tall part is not its resize edge.
     rows.push(rect.bottom + 2, rect.top - 14);
+    rows.sort(function (a, b) {
+      return Math.abs(a - y) - Math.abs(b - y);
+    });
     function fit(width) {
       var x = centre - width / 2;
       var columns = [x];

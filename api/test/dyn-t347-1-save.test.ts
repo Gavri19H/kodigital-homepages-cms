@@ -61,7 +61,11 @@ async function trial(v:Visit,kind:Kind,n:number){
   if(n===5){
     let warned=false;
     p.once("dialog",async d=>{warned=true;await d.dismiss()});
-    await p.reload({timeout:3000}).catch(()=>{});
+    // Cancel the actual leave prompt before allowing any navigation to commit.
+    const dialog=p.waitForEvent("dialog");
+    const leaving=p.close({runBeforeUnload:true});
+    await dialog;
+    await leaving;
     await frames(p);
     requireThat(warned||await p.locator('[role=alertdialog]:visible,dialog[open]').count(),"leave dirty editor",p.url(),"warn before losing edits");
     await kept(v,value);return;
@@ -82,7 +86,10 @@ async function trial(v:Visit,kind:Kind,n:number){
   if(n===3){
     const other=await openEditor(w.s,one,v.width);
     try{
-      await other.locator("#lg-section-name").fill("Another window");
+      await pick({...v,p:other});
+      const field=kind==="panel"?vis(other,"input[data-choice-field=label]").first():vis(other,"textarea").first();
+      await field.fill("Another window");
+      await field.press("Tab");await quiet(other);
       await saveSection(other);
     }finally{await other.close()}
   }else wire.way=n===1?"refused":"lost";
@@ -94,8 +101,13 @@ async function trial(v:Visit,kind:Kind,n:number){
   if(n===2){
     requireThat(await stored()&&await note.isVisible(),"lost reply",wire.asked,"stored and still unconfirmed");
     const first=wire.asked[0]!;
-    await commit(v,value);
-    requireThat(!await note.isVisible()&&wire.asked.length<=2&&wire.asked.slice(1).every(x=>x.match===first.match&&x.body===first.body),"retry lost reply",wire.asked,"same operation confirmed once");
+    // A retry reads the stored revision. There must be no second PATCH.
+    const reread=p.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).pathname===API+path(one));
+    await Promise.all([reread,save.click()]);
+    await note.waitFor({state:"hidden"});
+    await quiet(p);
+    requireThat(first.status>=200&&first.status<300&&wire.asked.length===1,"retry lost reply",wire.asked,"one stored write");
+    await reload(p);await pick(v);await kept(v,value);
   }else {
     requireThat(!await stored(),"failed Save",wire.asked,"no overwrite");
     if(n===1)await commit(v,value);
