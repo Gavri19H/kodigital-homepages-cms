@@ -91,6 +91,7 @@ const liveAssets = {
   "l3-scratch.b44edb24.js": "l3-scratch.d0b2b14c.js",
   "story.94208c92.js": "story.8935c182.js",
   "engine.921ca1d6.js": "engine.bbd5ca1c.js",
+  "engine.cc9ce010.js": "engine.bbd5ca1c.js",
   "highlight.2ae61e00.js": "highlight.c2d56779.js",
   "l1.508d2c73.js": "l1.6caa1ef8.js",
   "l1-inputs.3da4c751.js": "l1-inputs.c2cff0db.js",
