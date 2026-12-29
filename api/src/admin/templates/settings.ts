@@ -1085,7 +1085,7 @@ const SETTINGS_STYLES = `
   & .toolbar button{white-space:nowrap}
   & .settings-tablist{display:flex;flex-wrap:wrap;gap:4px;background:white;border-bottom:1px solid var(--a-line);padding:8px 12px}
   & .settings-tab{flex:none;white-space:nowrap}
-  @media(max-width:640px){& .settings-tab{padding-inline:5px}}
+  @media(max-width:640px){& .settings-tablist{padding-inline:8px;column-gap:1px}}
   & .settings-tab:not(.active){color:var(--a-muted)}
   & .settings-tabpanel,& .settings-form>.form-actions{width:min(100%,784px);margin-inline:auto;padding:10px 12px}
   & .settings-tabpanel,& .card,& .newsletter-provider-fields,& .ai-logo-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
