@@ -147,6 +147,19 @@ describe("piece 2",()=>{
   }
 });
 
+// Each part has its own inspector. Open only the selected part's folds,
+// starting with the outermost visible summary.
+async function styleField(r:Row,selector:string){
+  const entry=r.p.locator('[data-insp-entry="part-'+r.entry+'"]:visible');
+  const field=entry.locator(selector);
+  for(let i=0;i<6&&!await field.isVisible();i++){
+    const head=field.locator("xpath=ancestor::details[not(@open)]/summary").filter({visible:true}).first();
+    await head.click();
+    await settle(r.p);
+  }
+  return field;
+}
+
 describe("piece 3",()=>{
   for(const width of widths) {
     for(const part of ["button","card","picture","text"]){
@@ -159,7 +172,7 @@ describe("piece 3",()=>{
         });
         if(part==="card") await f.see(k[15],"open Alignment in a pair","effective alignment (Stretch by default)",async()=>{
           const id="part-card/style/more-placement/alignment";
-          await unfold(p,id);
+          await styleField(r,'[data-insp-control="'+id+'"]');
           const got=await p.locator('[data-insp-control="'+id+'"]:visible').evaluate((e:any)=>{
             const sel=e.querySelector("select");
             return sel?sel.selectedOptions[0]?.text:e.innerText;
@@ -167,9 +180,7 @@ describe("piece 3",()=>{
           return /stretch|fill|full width/i.test(got)&&!/not set/i.test(got)||got;
         });
         await f.see(cases[0]!,"press Leave on "+part,"active Leave, pair gone after Save",async()=>{
-          const field=p.locator(panel+' [data-insp-control]:has('+action+')').filter({has:p.locator(action)}).first();
-          if(await field.count()) await unfold(p,(await field.getAttribute("data-insp-control"))!);
-          const leave=p.locator(panel+" "+action+":visible");
+          const leave=await styleField(r,action);
           if(await leave.count()!==1||!await leave.isEnabled()||!/^Leave the row$/i.test((await leave.innerText()).trim())) return await leave.allInnerTexts();
           await leave.click();await settle(p);
           const cs=members(await saveRow(r,"Leave "+part));await r.reload();
@@ -341,7 +352,8 @@ describe("piece 26",()=>{
     rowCase(10,width,"Leave, refused Save, lost answer and retry","draft kept, one accepted write, clean reload",
       ()=>testRow(width,"button",{...choice,prepare(_,b){arrange(b,"pair");}},async r=>{
         const {p,replies}=r;
-        const button=p.getByRole("button",{name:"Leave the row",exact:true}).filter({visible:true});
+        const button=await styleField(r,action);
+        check((await button.innerText()).trim()==="Leave the row","Leave caption",await button.innerText());
         await button.click();await settle(p);
         replies.way="refused";
         await r.saveButton.click();

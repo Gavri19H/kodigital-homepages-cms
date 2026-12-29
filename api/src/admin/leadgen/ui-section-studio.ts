@@ -9514,8 +9514,8 @@ ${inspector ? `    if (ref.node.layout.mobile === 'keep') setRowPhones(ref.list,
     if (!ref) { return; }
     var oldRow = nodeRowId(node);
     if (!oldRow) { return; }
-    clearNodeRow(node);
-    dissolveIfRemainder(ref.list, oldRow);
+${inspector ? `    leaveRow(node.question_id);` : `    clearNodeRow(node);
+    dissolveIfRemainder(ref.list, oldRow);`}
     populateInspector();
     applyCanvasDecoration();
     afterModelChange();

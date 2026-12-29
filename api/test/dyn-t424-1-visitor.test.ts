@@ -167,7 +167,7 @@ describe("piece 10",()=>{
         const body=structuredClone(fixture.clean);
         const pin=body.content_json.components[1];
         ((pin.props??={}).dyn??={}).stick={to:"top",arrives:"slides"};
-        pin.look={...pin.look,pinned_bar:{"box.border.style":"solid","box.border.width":2,"state.stuck.fill.colour":"#123456"}};
+        pin.look={...pin.look,pinned_bar:{"box.border.style":"solid","box.border.width":2,"state.stuck.fill":"#123456"}};
         await r.seed(body);
         await p.addInitScript(({source,id})=>{
           const g=globalThis as any;

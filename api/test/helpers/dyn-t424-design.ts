@@ -67,6 +67,8 @@ async function sections(p:Tab) {
 }
 export async function inspect(r:Row,name:string,word:RegExp){
   const p=r.p;
+  // Opening Style scrolls the stacked phone layout past its top bar.
+  await toTop(p.locator(panel).filter({visible:true}).first());
   const issues:unknown[]=[...await layout(p),...await sections(p),...await names(p),
     ...await judge(p as never,side)];
   const shown=await labels(p as never,panel);

@@ -57,6 +57,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
 
 });
 import { keys as k,widths,Findings } from "./helpers/dyn-t424-check";
+import { settings, eyes } from "./helpers/t41-stage";
 import { recovery } from "./helpers/dyn-t424-retry";
 import { pressSave } from "./helpers/dyn-t355-3";
 import { dot } from "./helpers/dyn-t127-page";
@@ -79,10 +80,23 @@ describe("piece 7",()=>{
       await enter(w);
       const inventory=async()=>{
         const fields:string[]=[];
-        for(const place of ["Layout Logo","Layout Background"]){
-          await go(w,place);await openFolds(page);
-          fields.push(...await page.locator("[data-insp-control]").evaluateAll((es:any[])=>es
-            .filter(e=>e.getClientRects().length).map(e=>e.dataset.inspControl.split("/").pop())));
+        for(const place of ["Layout Logo","Layout Background","Layout Progress"]){
+          await go(w,place);
+          if(place==="Layout Progress") await openTab(page,"Style");
+          await openFolds(page);
+          const visible=await page.locator("[data-frame-key],[data-insp-control]").evaluateAll((es:any[])=>es
+            .filter(e=>(e.closest("[data-media-field]")||e).getClientRects().length && !e.disabled)
+            .map(e=>e.dataset.frameKey||e.dataset.inspControl.split("/").pop()));
+          fields.push(...visible);
+          if(place==="Layout Logo"){
+            const logo=page.locator('select[data-frame-key="header.logo_source"]:visible').first();
+            const original=await logo.inputValue();
+            await logo.selectOption("manual");
+            const file=page.locator('[data-media-field]:visible:has([data-frame-key="header.logo_media_id"]) button:visible').first();
+            await file.waitFor();
+            if(await file.isEnabled())fields.push("Logo file");
+            await logo.selectOption(original);
+          }
         }
         return fields;
       };
@@ -95,17 +109,21 @@ describe("piece 7",()=>{
       await enter(w);
       await f.see(k[2],"store visible header and page colour, reopen Logo and Background","all original copy, counter and picture inputs",async()=>{
         const after=await inventory();
-        const content=["logo","logo-file-cms-media-library","logo-description-for-screen-readers","brand-name",
-          "brand-name-from-site-settings-override-here","counter-total","start-offset","tagline-under-the-logo","tagline-text","own-tagline","badge-text","background-image"];
-        const gone=content.filter(x=>before.includes(x)&&!after.includes(x));
-        const offered=await (async()=>{await go(w,"Layout Logo");await openFolds(page);return (await scan(page)).map(c=>c.name);})();
-        return !gone.length&&offered.some(t=>/logo description/i.test(t))&&offered.some(t=>/counter total/i.test(t))&&
-          offered.some(t=>/tagline/i.test(t))&&after.includes("background-image")||{gone,after,offered};
+        const content=["header.logo_source","Logo file","header.logo_alt","header.brand_name_mode",
+          "header.brand_name","counter-total","start-offset","header.tagline","header.secure_badge.text","background.image_media_id"];
+        const gone=[...new Set([...content,...before.filter(x=>x.startsWith("header.")&&!x.endsWith("_role"))])]
+          .filter(x=>!after.includes(x));
+        return !gone.length||{gone,after};
       });
-      await f.see(k[1],"open Layout Logo","Counter colour palette",async()=>{
-        await go(w,"Layout Logo");await openFolds(page);
-        const controls=await scan(page);
-        return controls.some(c=>/^Counter (text )?colour$/i.test(c.name))||controls.map(c=>c.name);
+      await f.see(k[1],"open Header counter in part defaults","editable counter text colour",async()=>{
+        await settings(page,w.quote,w.funnel,"part-defaults","Answers");
+        await eyes(page,'[data-look-kind-toggle="header_counter"]').click();
+        const box=page.locator('[data-look-kind="header_counter"]');
+        const head=box.locator("[data-look-tab-toggle]").filter({hasText:/^\s*Text\s*$/}).first();
+        if(await head.getAttribute("aria-expanded")!=="true")await head.click();
+        const hex=box.locator('[data-look-key="text.colour"] input[aria-label="Hex colour"]').first();
+        await hex.waitFor();
+        return await hex.isEditable()&&(await hex.inputValue()).toLowerCase()==="#123456"||await hex.inputValue();
       });
       await seePage(w,width,async p=>{
         const data=await p.evaluate(()=>{
