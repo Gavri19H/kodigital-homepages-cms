@@ -428,6 +428,16 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
       const kept=await saved(w,one);
       await choose(p,"w","Large");
       const preview=[await canvas(p,one,"Phone"),await canvas(p,one,"Desktop")];
+      // 0e457cae7e confirms the lost write by reading its stored revision before the next PATCH.
+      const previous = lost;
+      const sequence: string[] = [];
+      p.on("response", response => {
+        const url = new URL(response.url());
+        if (url.pathname !== previous.path) return;
+        const method = response.request().method();
+        if (method === "GET" && url.search === "?look_view=1" || method === "PATCH")
+          sequence.push(method + " " + response.status());
+      });
       a.way="late";const count=a.asked.length;
       await button.click();
       try{
@@ -441,9 +451,9 @@ async function walk(w:World,one:One,row:Row,piece:number,red:string[],notes:stri
       }finally{a.release()}
       await line(p,"Saved.").waitFor();
       report("w",4,await dot(p,false));
-      const [retry,next]=a.asked.slice(count);
-      if(a.asked.length!==count+2||retry?.way!=="late"||retry.status!==200||
-        retry.body!==lost.body||retry.match!==lost.match||next?.way!=="right"||next.status!==200||next.body===lost.body)
+      const next=a.asked[count];
+      if(a.asked.length!==count+1||next?.way!=="late"||next.status!==200||
+        next.body===lost.body||!next.match||next.match===lost.match||sequence.slice(0,2).join()!=="GET 200,PATCH 200")
         report("w",4,"one press "+N(a.asked.slice(count).map(x=>[x.way,x.status])));
       const delta=changes(kept,await saved(w,one));
       if(delta.some(x=>!belongs(x,"w")))report("w",4,"other changes "+N(delta));

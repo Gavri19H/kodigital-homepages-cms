@@ -323,7 +323,7 @@ it("shows the real validator's refusal on the offending row and keeps the edit p
   const input = ui.inputs("Sign-up failed")[1]!;
   edit(input, "🌱".repeat(121));
   const reason = "Enter a message of up to 120 characters.";
-  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason }] });
+  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason, status: 400 }] });
   expect(input.closest("tr")!.textContent).toContain(reason);
   expect(input.getAttribute("aria-invalid")).toBe("true");
   expect(ui.inputs("Sign-up failed")[0]!.closest("tr")!.textContent).not.toContain(reason);
@@ -340,7 +340,7 @@ it("shows the wait validator's message on its Action input without changing eith
   const input = ui.waits()[1]!;
   edit(input, "1.5");
   const reason = "Enter a whole number of seconds from 1 to 120.";
-  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason }] });
+  expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [{ owner, message: reason, status: 400 }] });
   expect(input.parentNode!.textContent).toContain(reason);
   expect(ui.stored()).toBe(before);
   edit(input, "");

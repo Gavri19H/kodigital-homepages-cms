@@ -70,6 +70,8 @@ function openPhone(content: LeadgenSectionContent) {
     studioCode("  function ensureObj(", "  function showRenameWarning("),
     studioCode("  var PHONE_MASK_LITERALS =", "  // --- dependencies"),
     studioCode("  var phoneMaskEl =", "  var contentModeEls ="),
+    studioCode("  function nodeRowId(", "  function setRowPhones("),
+    studioCode("  function clearNodeRow(", "  function countRowMembersInList("),
     studioCode("  function collectSection()", "  // §8.2 save-time warning"),
     "var selectedQuestionId = state.content.components[0].question_id;",
     "inspectorApi.select(selectedNode());",

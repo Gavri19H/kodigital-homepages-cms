@@ -42,8 +42,10 @@ for (const width of WIDTHS) {
   }));
   // At 390 the picked text's edge can't be dragged beside the open panel, on the version before neither.
   if (width === 1280) it(`T304 leave alone at ${width}: dragging the edge of a text still sets its size`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
-    const tall = (await drawn(p)).height; await drag(w, 0, 60); expect(await dot(p, true)).toBe(""); expect(await save(w)).toBe(200); process.stdout.write(`T304 DRAGGED | ${width} | ${JSON.stringify(w.part())}\n`);
-    const kept = stored(w.part(), "Minimum height"); expect(JSON.stringify(kept.old ?? kept.look), "stored as the version before stores it").toBe('{"custom_px":120}'); expect((await drawn(p)).height).toBeGreaterThan(tall + 20);
+    const tall = (await drawn(p)).height, scale = await js<number>(p, `(() => { const f = document.querySelector("#lg-studio-canvas-frame"); return f.getBoundingClientRect().width / f.offsetWidth; })()`); await drag(w, 0, 60); expect(await dot(p, true)).toBe(""); expect(await save(w)).toBe(200); process.stdout.write(`T304 DRAGGED | ${width} | ${JSON.stringify(w.part())} | before ${tall} | scale ${scale}\n`);
+    // The drag starts at the drawn height, which follows the theme's type, and is stored in steps of 4 px as before (T304).
+    const kept = stored(w.part(), "Minimum height"), size = (kept.old ?? kept.look) as { custom_px: number }; expect(Object.keys(size), "stored as the version before stores it").toEqual(["custom_px"]); expect(size.custom_px % 4).toBe(0);
+    expect(Math.abs(size.custom_px - (tall + 60 / scale)), `stored ${size.custom_px}, drawn ${tall}, pulled 60 at scale ${scale}`).toBeLessThanOrEqual(3); expect((await drawn(p)).height).toBeGreaterThan(tall + 20);
   }));
   if (width === 1280) it(`T304 at ${width}: a dragged size shows as its number`, SLOW, () => inWorld(width, {}, [], async (w, p) => {
     await drag(w, 0, 60); await openText(w); const h = await row(p, "Minimum height"), d = await drawn(p); expect(one(h)).toBe(""); expect(h.picked).toBe("px"); expect(Math.abs(Number(h.box) - d.height), `the box says ${h.box}, drawn ${d.height}`).toBeLessThanOrEqual(1.5);

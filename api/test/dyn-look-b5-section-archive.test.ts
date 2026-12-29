@@ -9,11 +9,10 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 const ORIGIN = "https://studio.test";
 
 describe.skipIf(!hasSqlite)("Archive in the open section", () => {
-  let editor: Editor, answer = true;
-  const asked: string[] = [];
+  let editor: Editor;
   beforeAll(async () => {
     editor = await startEditor();
-    editor.page.on("dialog", d => { if (d.type() !== "beforeunload") asked.push(d.message()); return void (answer || d.type() === "beforeunload" ? d.accept() : d.dismiss()); });
+    editor.page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());
   }, 180_000);
   afterAll(() => editor?.stop());
 
@@ -28,16 +27,25 @@ describe.skipIf(!hasSqlite)("Archive in the open section", () => {
     return (body.item ?? body.section ?? body).public_id as string;
   };
   const openSection = async (id: string, width: number) => {
-    asked.length = 0; editor.writes.length = 0; answer = true;
+    editor.writes.length = 0;
     await editor.page.setViewportSize({ width, height: 1000 });
     await editor.page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit`);
     await editor.page.waitForFunction(() => (globalThis as any).__LG_INSPECTOR__?.studio);
   };
   /** As a person does it: the three dots first, when the button stands behind them. */
-  const pressArchive = async () => {
+  const pressArchive = async (answer: "Archive" | "Cancel" = "Archive") => {
     const button = editor.page.locator("#lg-section-archive");
     if (!await button.isVisible()) await editor.page.locator('summary:has(~ * #lg-section-archive), details:has(#lg-section-archive) > summary, [aria-haspopup]:visible:near(#lg-section-save)').first().click();
     await button.click();
+    // T118 asks in the editor. Check both exits before taking one.
+    const title = editor.page.getByText("Archive this section?", { exact: true });
+    await title.waitFor();
+    const dialog = title.locator("xpath=ancestor::*[.//button[normalize-space(.)='Cancel'] and .//button[normalize-space(.)='Archive']][1]");
+    const warning = dialog.getByText("Unsaved changes are lost.", { exact: true });
+    if (answer === "Cancel") await warning.waitFor();
+    else expect(await warning.count()).toBe(0);
+    await dialog.getByRole("button", { name: answer, exact: true }).click();
+    await title.waitFor({ state: "hidden" });
   };
   const same = (now: Obj | undefined, was: Obj, status: string) => {
     const { updated_at: _a, status: st, ...rest } = now ?? {}, { updated_at: _b, status: _s, ...old } = was;
@@ -64,7 +72,6 @@ describe.skipIf(!hasSqlite)("Archive in the open section", () => {
       const was = row(id)!;
       await pressArchive();
       await editor.page.waitForURL(`${ORIGIN}/admin/leadgen/sections`);
-      expect(asked).toEqual(["Archive this Section? It can be reactivated later from the Sections list."]);
       expect(changes(id)).toEqual([["PATCH", `/api/admin/leadgen/sections/${id}`, JSON.stringify({ status: "archived" })]]);
       same(row(id), was, "archived");
       await bringBack(id, was);
@@ -75,9 +82,7 @@ describe.skipIf(!hasSqlite)("Archive in the open section", () => {
       await openSection(id, width);
       const was = row(id)!, name = editor.page.locator("#lg-section-name");
       await name.evaluate((el: any) => { el.value = "A made-up new name"; for (const type of ["input", "change"]) el.dispatchEvent(new (globalThis as any).Event(type, { bubbles: true })); });
-      answer = false;
-      await pressArchive();
-      expect(asked).toEqual([expect.stringContaining("Your unsaved changes will be lost.")]);
+      await pressArchive("Cancel");
       expect(changes(id)).toEqual([]);
       expect(await name.inputValue()).toBe("A made-up new name");
       expect(row(id)).toEqual(was);
@@ -88,7 +93,7 @@ describe.skipIf(!hasSqlite)("Archive in the open section", () => {
       await openSection(id, width);
       await editor.page.route(`**/api/admin/leadgen/sections/${id}`, route => route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"Refused by this test"}' }));
       await pressArchive();
-      await editor.page.locator("#lg-section-error", { hasText: "Refused by this test" }).waitFor({ state: "visible" });
+      await editor.page.locator("#lg-section-error", { hasText: /^Not archived\. Try again\.$/ }).waitFor({ state: "visible" });
       expect(editor.page.url()).toContain(`/sections/${id}/edit`);
       await editor.page.unroute(`**/api/admin/leadgen/sections/${id}`);
     }, 60_000);

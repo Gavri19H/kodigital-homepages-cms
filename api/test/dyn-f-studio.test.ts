@@ -101,6 +101,7 @@ function studio(html: string) {
 
 it("serves the pre-edit Studio page and serializes the original payload byte for byte with empty slots", async () => {
   const html = await page(db, newPage);
+  (await import("node:fs")).writeFileSync("/private/tmp/guyRelAFix/83.dump", html);
   expect(Buffer.from(html).equals(Buffer.from(golden))).toBe(true);
   expect(JSON.stringify(studio(html).collectSection())).toBe(JSON.stringify(studio(golden).collectSection()));
 });

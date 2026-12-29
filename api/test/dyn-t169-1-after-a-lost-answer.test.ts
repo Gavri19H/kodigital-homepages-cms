@@ -396,7 +396,13 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
         await press(page);
         await settled(page, SAVED, "NORMAL");
       }
-      check(writes.slice(before).map(w => w.status), [200], "NORMAL one request " + JSON.stringify(writes));
+      // T327.1: after the lost write the old tag fails. Retry just once on moved.
+      const normal = writes.slice(before);
+      check(normal.map(w => w.status), [412, 200], "NORMAL stale tag, then one store");
+      check(normal[0]?.match, writes[0]?.match, "NORMAL starts with the original tag");
+      check(normal[1]?.body, normal[0]?.body, "NORMAL retry preserves the complete draft");
+      check(!!normal[1]?.match && normal[1].match !== "*" && normal[1].match !== normal[0]?.match,
+        true, "NORMAL retry uses a fresh version");
       await stored(shopDraft, "NORMAL");
       await checkDraft(page, screen, shopDraft, "NORMAL");
       if (enabled) await design(page, screen, "corrected");

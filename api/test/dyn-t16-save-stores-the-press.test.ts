@@ -334,7 +334,7 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     c.is("messages left", last(t).notes, []);
     const f = await openTab(t.at);
     await TEXT.show(f.page);
-    const words = await standing(f, TEXT);
+    const words = await stood(f, TEXT, c);
     await until(f.page, chosen(f.page), flowTab(f.page));
     c.is("after a reload", [words, await chosen(f.page).inputValue()], [NEW_TEXT, pick]);
     await f.page.context().close();

@@ -461,8 +461,10 @@ describe("score.ts: four counts that add up (S0 row 1400)", () => {
     const rows = rowsIn(), look = rows.filter(r => r.kind === "look");
     const refiled = [GUARDED, ...PENDING].length;
     expect(refiled).toBe(rows.filter(r => r.kind === "behaviour" && [GUARDED, ...PENDING].includes(r.control)).length);
-    // S0: the eight question-card defaults have a proven save outside the look totals, and so has each control on record in own-saves.json.
-    const cards = rows.filter(r => r.kind === "" && r.control.startsWith("part-defaults/cards/")).length, saved = Object.keys(ownSaves).length;
+    // S0: the eight question-card defaults have a proven save outside the look totals, and own-saves.json proves only the exact revision it records.
+    const cards = rows.filter(r => r.kind === "" && r.control.startsWith("part-defaults/cards/")).length;
+    const proofs: Record<string, { hash: string }> = ownSaves;
+    const saved = rows.filter(r => proofs[r.control]?.hash === rowHash(r)).length;
     expect(cards).toBe(8);
     const own = cards + saved;
     const listed = rows.filter(r => r.kind === "").length - own;

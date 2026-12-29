@@ -47,8 +47,8 @@ function studio() {
   const html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 0,
     required_mapped_total: 0, required_missing_total: 0 }, "", false, 0, false, [],
   { sectionPublicId: sectionId, quoteId: null, live: true });
-  const document = miniDocument(html + '<p id="lg-section-error" role="alert" hidden></p>' +
-    '<script type="application/json" id="lg-section-data">' + JSON.stringify(view) + '</script>');
+  const document = miniDocument("<html><body>" + html + '<p id="lg-section-error" role="alert" hidden></p>' +
+    '<script type="application/json" id="lg-section-data">' + JSON.stringify(view) + '</script></body></html>');
   // contract N3, W0F-6: use native cancellation for the Save listeners (mini-dom only bubbles).
   const saveButton = document.getElementById("lg-section-save")!;
   const clicks = new EventTarget();
@@ -68,6 +68,8 @@ function studio() {
     between(script, "  function walkTree(", "  function findRefIn("),
     between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function cleanupEmpty(", "  function showRenameWarning("),
+    between(script, "  function nodeRowId(", "  function setRowPhones("),
+    between(script, "  function clearNodeRow(", "  function countRowMembersInList("),
     between(script, "  function collectSection()", "  // §8.2 save-time warning"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "inspectorApi.select(selectedNode());",

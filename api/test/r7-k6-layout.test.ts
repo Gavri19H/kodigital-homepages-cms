@@ -115,7 +115,7 @@ it("A4 offers a visible live Card confirmation, then inserts a nested part throu
   const page = miniDocument(renderSectionStudio(view, { status: "ok", publishable: true, required_missing_total: 0,
     required_mapped_total: 0, required_fields_total: 0 }, "", false, 0, false, [], { live: true, sectionPublicId: view.public_id, quoteId: 16 }));
   const doc = miniDocument('<html><body><script type="application/json" id="lg-section-data">' + JSON.stringify(view) + '</script></body></html>');
-  for (const selector of ['[data-studio-module="add-part"]', '[data-studio-library]', '#lg-component-seeds', '#lg-studio-meta']) {
+  for (const selector of ['[data-studio-maps-job-risk-banner]', '[data-studio-maps-banner]', '[data-studio-module="add-part"]', '[data-studio-library]', '#lg-component-seeds', '#lg-studio-meta']) {
     doc.body!.appendChild(page.querySelector(selector)!);
   }
   const get = (s: string) => doc.querySelector(s)!;

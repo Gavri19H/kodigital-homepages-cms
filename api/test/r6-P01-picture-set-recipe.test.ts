@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -50,7 +51,7 @@ function open(node: LeadgenComponentNode) {
   });
   const api = runInNewContext(inspectorClientScript() + '\nwindow.__LG_INSPECTOR__', {
     document, window: {}, fetch, URLSearchParams, setTimeout, clearTimeout });
-  api.studio = { selected: () => node };
+  api.studio = { ...studioEvents, selected: () => node };
   api.select(node);
   return { api, fetch, field: (suffix: string) => document.querySelector('[data-insp-control="' + groupId + '/' + suffix + '"]')! };
 }

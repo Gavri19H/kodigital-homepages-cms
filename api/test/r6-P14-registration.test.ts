@@ -431,7 +431,7 @@ it("Side by side: on Walk the form ends the screen, so Yes is off with a note; w
   const field = last.field("style/more-placement/side-by-side-with-the-next-part");
   expect(field.querySelectorAll("[data-account-choice]").map(el => [el.textContent, el.getAttribute("aria-pressed"), !!el.disabled]))
     .toEqual([["No", "true", false], ["Yes (up to 3 in a row)", "false", true]]);
-  expect(field.querySelector("[data-account-last-part]")!.textContent).toContain("last part on this screen");
+  expect(field.querySelector("[data-account-last-part]")!.textContent).toBe("Needs a part below");
   const ui = panel();
   ui.model.content.components.push({ type: "TextBlock", question_id: "q_after_form", props: { role: "helper", text: "Already a member?" } });
   await ui.open();

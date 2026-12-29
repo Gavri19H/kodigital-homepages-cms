@@ -12,7 +12,7 @@ const TICK = "part-picture-answers/style/tick-on-the-picked-tile";
 const TAKES = "part-popup/animation/takes";
 const COULD_NOT_LOAD = "These settings could not be loaded. Reload the page to try again.";
 // The version check's sentence (record-etag.ts). It becomes "in another tab or by someone else" (REQUESTS line 2723 (3)).
-const STALE = /in another tab or by someone else|Someone else made changes, so nothing was saved\. Reload and retry|The assigned theme changed\. Reload the page to review it\./;
+const STALE = /Changed in another window\. Copy your change, reload, then save again\.|in another tab or by someone else|Someone else made changes, so nothing was saved\. Reload and retry|The assigned theme changed\. Reload the page to review it\./;
 const TIMEOUT = 400_000;
 
 describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its settings are open", () => {
@@ -69,21 +69,42 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     await editor.open(entry, 1280, `${editor.ids.quote}&funnel=${first}`);
     await editor.tab(tab);
     // T115 builds the folds when the look loads. Open the one that owns this setting.
-    if (entry === "part-picture-answers") await revealSetting(row(TICK));
+    if (entry === "part-picture-answers") {
+      // On Answer card T115 substitutes the part's exact look for the theme
+      // shortcut. Select Answer text to expose the original theme toggle.
+      const element = editor.page.locator('[data-insp-entry="part-picture-answers"] [data-here-role]');
+      await element.selectOption("answer_text");
+      await editor.page.locator('[data-insp-entry="part-picture-answers"] [data-here-role]:enabled').waitFor();
+      await revealSetting(row(TICK));
+    }
     if (entry === "part-popup") await revealSetting(row(TAKES));
   }
   /** Save in the top bar; what the editor says when it could not save everything, "" when it could. */
   async function save(): Promise<string> {
     const error = editor.page.locator("#lg-section-error:visible");
     const all = editor.page.locator("[data-insp-save-all]");
-    // The editor loads itself again after a save that took everything; otherwise it says what it could not save.
-    const saved = editor.page.waitForEvent("load", { timeout: 20_000 }).then(() => "");
-    const refused = error.waitFor({ timeout: 20_000 }).then(() => error.innerText());
-    saved.catch(() => {});
-    refused.catch(() => {});
+    // The joined editor summarizes owner failures in the bar. Check the
+    // precise conflict from the same Save too, before the bar shortens it.
+    await editor.page.evaluate(() => {
+      const api = (window as any).__LG_INSPECTOR__;
+      const saveOwners = api.saveOwners;
+      api.saveOwners = async function (...args: any[]) {
+        const result = await saveOwners.apply(this, args);
+        if (result.failed.length) api.testFailure = result.failed[0];
+        return result;
+      };
+    });
     await editor.page.locator("#lg-section-save").click();
-    all.click({ timeout: 5_000 }).catch(() => {});
-    return (await Promise.race([saved, refused])).trim();
+    const saved = editor.page.locator("[data-insp-save-status]:visible").filter({ hasText: /^Saved\.$/ });
+    await all.or(error).or(saved).first().waitFor({ timeout: 20_000 });
+    if (await all.isVisible()) await all.click();
+    await error.or(saved).first().waitFor({ timeout: 20_000 });
+    if (await saved.isVisible()) return "";
+    const failure = await editor.page.evaluate(() => (window as any).__LG_INSPECTOR__.testFailure);
+    expect(await error.innerText()).toBe(failure.status === 412
+      ? "Changed in another window. Copy your change, reload, then save again."
+      : "Section saved. Other changes not saved. Try again.");
+    return failure.message;
   }
   /** The row knows its value or its reason; "Loading…" is neither. */
   const loaded = (id: string) => expect.poll(async () => {
@@ -168,16 +189,20 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     await themesUnchanged();
   });
 
-  const useForFunnel = (entry: string) => editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first().locator("button:visible").first();
+  async function useForFunnel(entry: string) {
+    const box = row(entry + "/style/look-for-the-whole-funnel");
+    await revealSetting(box);
+    await box.locator('[data-insp-action="look-funnel-default"]:visible').click();
+    const dialog = editor.page.locator("dialog.studio-confirm:visible");
+    expect(await dialog.locator("b").innerText()).toMatch(/^Use this look for every /);
+    await dialog.getByRole("button", { name: "Use", exact: true }).click();
+  }
   it.each(["part-button", "part-answer-toast"])("%s, Use for whole funnel: A to B exactly before it is stored puts nothing back", { timeout: TIMEOUT }, async entry => {
     await studio(entry, "Style");
     // This toast has no look of its own yet, and the press asks for one.
     if (entry === "part-answer-toast") await editor.page.locator('[data-r6-toast-look="solid"]:visible').first().click();
-    await revealSetting(editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first());
-    await useForFunnel(entry).scrollIntoViewIfNeeded();
-    await editor.page.waitForTimeout(500); // the box reads its funnels once it is on screen
     at = { method: "PUT", path: /\/funnels\/[^/]+\/theme$/, run: () => assign({ theme_id: B }) };
-    await useForFunnel(entry).click();
+    await useForFunnel(entry);
     await expect.poll(() => at, { message: "the page sent its save", timeout: 8_000 }).toBeUndefined();
     await expect.poll(() => editor.page.locator("body").innerText(), { timeout: 5_000 }).toMatch(STALE);
     expect(stored()).toEqual({ theme_id: B });
@@ -198,10 +223,8 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
   it("the same, with Use for whole funnel: the look stands beside the new theme", { timeout: TIMEOUT }, async () => {
     assign({ typography: { size: "m" } });
     await studio("part-button", "Style");
-    await useForFunnel("part-button").scrollIntoViewIfNeeded();
-    await editor.page.waitForTimeout(500);
     assign({ theme_id: B });
-    await useForFunnel("part-button").click();
+    await useForFunnel("part-button");
     await expect.poll(() => editor.page.locator("body").innerText(), { timeout: 5_000 }).toContain("Saved as the funnel default");
     // The button's own look, at the places a saved theme keeps it.
     expect(stored()).toEqual({ theme_id: B, button_style: { fill: "outline" }, button_defaults: { background_role: "surface_wash" } });

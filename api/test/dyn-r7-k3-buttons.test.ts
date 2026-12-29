@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -72,7 +73,7 @@ function edit(section: Section, button?: Part) {
     setContinueMode: (mode: string) => { section.continue_mode = mode; },
     walkTree(nodes: Part[], _depth: number, visit: (node: Part) => void) { flattenComponents(nodes).forEach(visit); },
   });
-  ui.studio = { state: () => section, selected: () => button };
+  ui.studio = { ...studioEvents, state: () => section, selected: () => button };
   if (button) ui.records("section", { label: "Section", read: () => section, write: vi.fn() });
   ui.populate(entry, button ?? section, { owner: button ? "part" : "section" });
   function row(key: string) {

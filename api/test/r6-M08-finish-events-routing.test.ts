@@ -2,6 +2,7 @@
 // eligibility (16 links that follow the funnel's selected auction). Real stored shapes: prod-snapshot-3 walk / walk-fit
 // sections (bars, ring, scale, line), the walk quote's Event plan (quote 16, part_seen cell on Walk 38) and a real
 // variant → auction pair (variant 14 → auction 1). Library-tile defaults stand in for part types walk does not store.
+import { studioEvents } from "./helpers/mini-dom";
 import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -141,7 +142,7 @@ function open(node: LeadgenComponentNode, section: Section, opts: { routes?: Rec
     location: { pathname: opts.path ?? "/admin/leadgen/sections/" + section.public_id + "/edit", search: "" },
     walkTree(nodes: LeadgenComponentNode[], _d: number, visit: (part: LeadgenComponentNode) => void) { flattenComponents(nodes).forEach(visit); },
   });
-  Object.assign(inspector, { studio: { state: () => ({ content: { components: [node] } }), selected: () => node } });
+  Object.assign(inspector, { studio: { ...studioEvents, state: () => ({ content: { components: [node] } }), selected: () => node } });
   const write = vi.fn<(record: Section, paths: string[]) => void>();
   inspector.records("section", { label: "Section", read: () => section, write });
   inspector.select(node);

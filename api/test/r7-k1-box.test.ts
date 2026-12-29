@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -43,7 +44,7 @@ function editor(node: Part) {
   const html = renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: null }, { entries: ["part-text"] });
   const document = miniDocument(html);
   const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {}, Event });
-  api.studio = { selected: () => node, state: () => ({ content: { components: [node] } }) };
+  api.studio = { ...studioEvents, selected: () => node, state: () => ({ content: { components: [node] } }) };
   api.populate("part-text", node);
   expect(api.collect(node)).toEqual({ changed: false, record: node });
   const field = (id: string) => document.querySelector('[data-insp-control="part-text/' + id + '"]')!;

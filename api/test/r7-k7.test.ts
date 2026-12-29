@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
 import { createContext, runInContext, Script } from "node:vm";
@@ -170,7 +171,7 @@ it("A36 Walk 38 selects Timer bar in Screen settings, saves only Flow and reload
       const context = createContext({ document, window: { location }, fetch, location, URLSearchParams });
       const api = client.runInContext(context);
       const section = { public_id: id };
-      api.studio = { state: () => section };
+      api.studio = { ...studioEvents, state: () => section };
       runInContext(studioRecordsScript(), context);
       api.populate("screen-settings", section, { owner: "section" });
       do { await tick(); } while (requests);

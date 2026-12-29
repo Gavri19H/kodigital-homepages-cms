@@ -43,7 +43,7 @@ describe("T40.2", () => {
   it("row 1: one warning above, and the cell says goal stays empty", async () => {
     supply("answer:primary_goal"); await t.connectors(page, q); await plan(page);
     const above = await reads(page, ABOVE), says = await cellSays(); say("2.1", { above, says });
-    expect(above).toHaveLength(1); expect(says).toMatch(/goal/); expect(says).toMatch(/empty|no value/i);
+    expect(above).toHaveLength(1); expect(says).toMatch(/goal/); expect(says).toMatch(/goal: no such question here\./i);
   }, T);
 
   it("row 2: with 'Skip the event if empty' the cell says never sent, naming goal", async () => {

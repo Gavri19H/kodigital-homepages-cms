@@ -285,6 +285,8 @@ export class Row {
 }
 
 export const shard = { index: 0 };
+// Optional per-row budgets for an importing shard. Other rows keep their original limit.
+export const rowBudgets = new Map<string, number>();
 
 // Exercise the editor's shared interaction and recovery paths on a normal
 // component and a section-owned control, independent of the geometry cases.
@@ -424,6 +426,6 @@ export function table(settings: Setting[], pieces = 1) {
         if (picsDir()) await p.screenshot({path:picsDir()+"/"+setting.task+"-"+part+".png"});
         throw new Error(title + " editor " + row.size + ": " + String(e));
       } finally { await Promise.all([p,...row.visitors.values()].map(v=>v.context().close())); }
-    }, 110000);
+    }, rowBudgets.get(title) ?? 110000);
   }
 }

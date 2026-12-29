@@ -27,7 +27,9 @@ beforeEach(async () => { ui = await adminBrowser(db); });
 afterEach(() => ui.close());
 
 const panel = () => ui.page.locator('[data-studio-module="different-here"]');
-const row = (key: string) => panel().locator(`[data-look-key="${key}"]`);
+// The part panel moves the live controls into Style and Animation, then hides the source fieldset.
+const entry = () => ui.page.locator('[data-insp-entry]:visible').filter({ has: panel() }).first();
+const row = (key: string) => entry().locator(`[data-look-key="${key}"]`);
 const box = (key: string) => row(key).locator('input[type="number"]');
 
 /** Opens the answer part's look at one width, on a funnel whose theme gives answer cards these values. */
@@ -39,10 +41,16 @@ async function openPanel(width: number, theme: Field[], role = "answer_card") {
   await ui.page.locator('[data-outline-row="part"]').filter({ visible: true }).first().click({ timeout: 10000 });
   await ui.page.locator('[data-insp-tab-btn="Style"]').filter({ visible: true }).first().click({ timeout: 10000 });
   await panel().locator("[data-here-role]").selectOption(role, { timeout: 10000 });
-  await panel().locator("[data-look-tab-toggle]").first().waitFor({ state: "visible", timeout: 10000 });
+  await row(theme[0]![1]).waitFor({ state: "attached", timeout: 10000 });
 }
 async function show([group, key]: Field) {
-  if (!(await box(key).isVisible())) await panel().locator(`[data-look-tab-toggle="${group}"]`).click();
+  if (group === "motion") await entry().locator('[data-insp-tab-btn="Animation"]').click();
+  await row(key).evaluate(el => {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      if (node.tagName === "DETAILS") node.setAttribute("open", "");
+    }
+  });
+  await box(key).waitFor({ state: "visible", timeout: 10000 });
   await box(key).scrollIntoViewIfNeeded();
 }
 

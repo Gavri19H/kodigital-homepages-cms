@@ -192,10 +192,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     asked.length = sent.length = 0; yes = false;
     await open("/admin/leadgen/dyn/l8/offers/lgpo_x");
     const key = page.locator("[data-l8-key]").first();
+    // T342 identifies which set will lose the key.
+    await expect.poll(() => key.getAttribute("data-l8-key")).toMatch(/^test_/);
     const name = (await key.locator("label .form-label").textContent())!.trim();
     await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
     await page.waitForTimeout(300);
-    expect([asked, deletes()]).toEqual([[`Remove the key “${name}” for good? What uses it stops working until you enter it again.`], []]);
+    expect([asked, deletes()]).toEqual([[`Remove the key “${name} (test)” for good? What uses it stops working until you enter it again.`], []]);
     yes = true;
     await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
     await expect.poll(deletes).toHaveLength(1);

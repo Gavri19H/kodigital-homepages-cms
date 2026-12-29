@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { add, applyCell, atBox, cell, choose, done, edit, fill, list, PICKER, plan, post, reads, rose, save, say, startT40, value, type Page, type Quote } from "./helpers/dyn-t40-kit";
 
-const T = 90_000, OTHER_NAME = "Choose another pixel name.", EMPTY = /no value for pin|always empty|pin.*(empty|never leaves)/i;
+const T = 90_000, OTHER_NAME = "Choose another pixel name.", EMPTY = /pin: hidden answers are never sent/i;
 let t: Awaited<ReturnType<typeof startT40>>, page: Page;
 beforeAll(async () => { t = await startT40(); }, T);
 afterAll(async () => { await t?.close(); }, 30_000);
@@ -57,7 +57,7 @@ describe("T40.1", () => {
     const inGrid = await reads(page, EMPTY); say("1.3 cell", inGrid);
     expect(inGrid.some((s) => /pin/.test(s))).toBe(true);
     await openCell();
-    const inField = await reads(page, EMPTY, "[data-l11-cell][open]"); say("1.3 field", inField);
+    const inField = await reads(page, /Always empty\./, "[data-l11-cell][open]"); say("1.3 field", inField);
     expect(inField.length).toBeGreaterThan(0);
   }, T);
 

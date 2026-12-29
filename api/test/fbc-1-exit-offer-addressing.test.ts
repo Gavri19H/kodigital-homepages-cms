@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { createContext, Script } from "node:vm";
 import { expect, it, vi } from "vitest";
 import { entryForNode, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -56,7 +57,7 @@ function page(search = "") {
   const client = window.__LG_INSPECTOR__;
   const populated = vi.spyOn(client, "populate");
   function firstPaint() {
-    client.studio = { state: () => ({ public_id: section }), selected: () => node };
+    client.studio = { ...studioEvents, state: () => ({ public_id: section }), selected: () => node };
     client.select(node);
   }
   // The Studio's section Save listener runs after the engine's capture listeners.

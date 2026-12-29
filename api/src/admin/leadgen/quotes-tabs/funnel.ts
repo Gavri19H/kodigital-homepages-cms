@@ -7481,7 +7481,10 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
     var bc = fsById('lg-funnel-bot-check'); if (bc) { bc.checked = !!s.bot_check; }
     var sp = fsById('lg-show-prior-answers'); if (sp) { sp.checked = s.show_prior_answers === true; }
-    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };
+    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', bot: !!s.bot_check, prior: s.show_prior_answers === true, fields: collectFunnelSettings(), saved: s };${inspectorHost ? `
+    // A deleted auction has no option. Keep the empty selection for dirty checks
+    // and the actual ID for the server's concurrent edit check.
+    if (auc && !auc.value && s.auction_id) { fsettings.missingAuction = s.auction_id; }` : ""}
     var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
     if (save) { save.disabled = false; }${inspectorHost ? `
     // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
@@ -7644,11 +7647,14 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
       opened.writing = true;
       body.setAttribute('inert', '');${inspectorHost ? `
       // With each changed field goes what this window had read: the server refuses it when another window stored that field since.
-      function readOf(sent) { var read = { content_version: opened.saved.content_version }; Object.keys(sent).forEach(function (key) { read[key] = opened.fields[key]; }); return read; }` : ""}
+      function readOf(sent) { var read = { content_version: opened.saved.content_version }; Object.keys(sent).forEach(function (key) { read[key] = opened.fields[key]; });
+        if (read.auction_id === null && opened.missingAuction) { read.auction_id = opened.missingAuction; }
+        return read;
+      }` : ""}
       var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), Object.assign({ read: readOf(changes) }, changes), opened)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
         if (!res.ok) { throw new Error(firstFieldError(res.body)); }
         Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
-        opened.fields = fields;${inspectorHost ? "\n        if (res.body.content_version) { opened.saved.content_version = res.body.content_version; }" : ""}
+        opened.fields = fields;${inspectorHost ? "\n        if (changes.auction_id !== undefined) { delete opened.missingAuction; }\n        if (res.body.content_version) { opened.saved.content_version = res.body.content_version; }" : ""}
       }) : Promise.resolve();
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }

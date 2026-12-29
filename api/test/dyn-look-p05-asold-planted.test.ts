@@ -465,7 +465,7 @@ describe("W01: a map file joins the guarded list only when every row has a kind"
 describe("W01c: the editor leg", () => {
   it("a row whose control still writes the old field → flagged; one that writes its look → passes", async () => {
     // T115: the shared proof still locates an inspector row then its option.
-    // Translate just those two locators on the editor Page. Keep the proof's
+    // Select the part through its Layers row, including when Layers is folded. Keep the proof's
     // original click, Save, readback, reload and planted old-field verdict.
     await (await proof()).closeProof();
     vi.resetModules();
@@ -480,6 +480,14 @@ describe("W01c: the editor leg", () => {
           ctx.on("page", page => {
             const locate = page.locator.bind(page);
             page.locator = (selector, settings) => {
+              if (selector.startsWith('[data-outline-qid="')) {
+                const part = locate(selector, settings).locator("[data-outline-row]").first();
+                part.click = async () => {
+                  await part.evaluate(el => (el as unknown as { click(): void }).click());
+                  await locate('[data-insp-entry="part-choice"]:visible').first().waitFor();
+                };
+                return part;
+              }
               if (selector !== `[data-insp-control="${CORNERS}"]`) return locate(selector, settings);
               const preset = locate(`[data-insp-entry="part-choice"] [data-look-preset="${CORNERS}"]`);
               const first = preset.first.bind(preset);

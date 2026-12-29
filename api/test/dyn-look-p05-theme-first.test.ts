@@ -245,68 +245,75 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   const seen = (a: Seen, i: number, b: Seen) => [...between(a, i, b), ...Object.keys(a).flatMap(where => counts(a[where]![i]!, b[where]![i]!).map(c => `${c} [${where}]`))];
   const about = (list: string[], property: RegExp) => list.filter(l => property.test(l));
 
-  P01_WRITE.it(P01_WRITE.name("per value: the carried value leaves the old store, the others stay and draw as before"), async () => {
+  // X139 (T334, contract): a part's press is for "every email" of the OPEN funnel. It goes to that funnel's part_looks also while
+  // the kind of box is listed; the quote's old store is neither written nor cleared, the part keeps its value, other kinds stay.
+  // A Button keeps the way of the list. The cases below were written for the list's way and now hold the press to X139.
+  P01_WRITE.it(P01_WRITE.name("per value: the open funnel's value lies over the old store, the others stay and draw as before"), async () => {
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { input: { "box.border.colour": "brand_primary" } } }), second);
     old({ "part-email": SAMPLE });
     only("part-email", { [BORDER]: "brand_primary" });
+    const pressedPart = editor.part("part-email"), other = own(second), quoteLooks = entries();
     const plain = part("part-email", 1), before = await draw(first, [plain]);
     await press("part-email", first);
-    expect(own(first).looks?.input?.["box.border.colour"], "the funnel's own look").toBe("brand_primary");
-    expect(held(entries()["part-email"], BORDER), "both funnels hold it now, so the old value goes").toBeUndefined();
-    expect(lost(SAMPLE, entries()["part-email"], [BORDER])).toEqual([]);
-    expect(read(editor.part("part-email"), BORDER), "the part gives its value to the funnel").toBeUndefined();
+    expect(held(defaults(first)["part-email"], BORDER), "the funnel's own look").toBe("brand_primary");
+    expect(entries(), "the quote's old store").toEqual(quoteLooks);
+    expect(own(second), "the other funnel's record").toEqual(other);
+    expect(editor.part("part-email"), "the part keeps its value").toEqual(pressedPart);
     const change = between(before, 0, await draw(first, [plain]));
     expect(about(change, /^border-.*-color/), "the new border colour is drawn").not.toEqual([]);
     expect(change.filter(c => !/^border-.*-color/.test(c)), "nothing else changes").toEqual([]);
   }, TIMEOUT);
 
-  // The old colour draws, so the press wants to take it away; the route refuses that, because an undo could not put it back
-  // (dyn-look-p05-clear-old.test.ts). Planted: the press keeps what it wrote before the refusal, or writes the old store.
-  P01_WRITE.it(P01_WRITE.name("the old store refuses to give up its value: the press writes nothing at all"), async () => {
+  // The quote's store would refuse this old colour today. The press doesn't touch that store, so it is taken all the same.
+  P01_WRITE.it(P01_WRITE.name("an old value the quote's store would refuse: the press is stored on the funnel and leaves that value alone"), async () => {
     const CODE = "#ff0000";
     const route = await editor.call("PUT", `/dyn/r6-m02/part-looks?quote=${quote}`, { entry: "part-email", look: { [BORDER]: CODE } });
-    expect(route.status, "today's press refuses the old value").toBe(400);
-    editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { input: { "box.border.colour": "brand_primary" } } }), second);
+    expect(route.status, "the quote's store refuses the old value").toBe(400);
     old({ "part-email": { [BORDER]: CODE } });
+    const plain = part("part-email", 1), was = own(first), other = own(second), quoteLooks = entries(), theme = await saved();
     only("part-email", { [BORDER]: "brand_primary" });
-    const before = await everything(), sent = editor.writes.length;
+    const pressedPart = editor.part("part-email"), before = [await draw(first, [plain]), await draw(second, [plain])];
     await press("part-email", first);
-    // The server asks the old store before the question: a press it would refuse is neither offered nor begun. A write that
-    // fails half way is put back in dyn-look-p05-funnel-look-route.test.ts.
-    expect(asked, "no question for a press that can't be stored").toHaveLength(0);
-    expect(editor.writes.slice(sent).filter(w => w.path.endsWith("/r6-m02/funnel-look")).map(w => JSON.parse(w.body).save ?? false), "asked once, never told to save").toEqual([false]);
-    const reason = JSON.parse(route.text).issues?.[0]?.message ?? "";
-    expect(reason, "the old store's own reason").not.toBe("");
-    await expect.poll(() => row("part-email").innerText(), { message: "the person reads that reason beside the button" }).toContain(reason);
-    expect(await everything(), "the funnels, the saved theme, the parts and the old store").toBe(before);
+    expect(asked, "one question").toHaveLength(1);
+    const written = defaults(first)["part-email"];
+    expect(held(written, BORDER), "the funnel's own look").toBe("brand_primary");
+    expect(own(first), "nothing else on the funnel").toEqual({ ...was, part_looks: { ...was.part_looks, "part-email": written } });
+    expect([own(second), entries(), editor.part("part-email"), await saved()], "the other funnel, the old store, the part and the saved theme").toEqual([other, quoteLooks, pressedPart, theme]);
+    expect(about(between(before[0]!, 0, await draw(first, [plain])), /^border-.*-color/), "the new border colour is drawn over the old one").not.toEqual([]);
+    expect(between(before[1]!, 0, await draw(second, [plain])), "the second funnel's drawing").toEqual([]);
   }, TIMEOUT);
 
-  P01_WRITE.it(P01_WRITE.name("two funnels on one quote: the old value goes only after both have pressed, and a press never touches the other funnel"), async () => {
+  P01_WRITE.it(P01_WRITE.name("two funnels on one quote: each press stays in its own funnel, and the old value stays after both have pressed"), async () => {
     old({ "part-email": { [BORDER]: "accent" } });
     const plain = part("part-email", 1), other = own(second), before = await draw(second, [plain]);
     only("part-email", { [BORDER]: "brand_primary" });
     await press("part-email", first);
-    expect(own(first).looks?.input?.["box.border.colour"], "the first funnel's own look").toBe("brand_primary");
+    expect(held(defaults(first)["part-email"], BORDER), "the first funnel's own look").toBe("brand_primary");
     expect(held(entries()["part-email"], BORDER), "the second funnel still draws from it").toBe("accent");
     expect(own(second), "the second funnel's record").toEqual(other);
     expect(between(before, 0, await draw(second, [plain])), "the second funnel's drawing").toEqual([]);
     const mine = own(first);
     only("part-email", { [BORDER]: "error" });
     await press("part-email", second);
-    expect(own(second).looks?.input?.["box.border.colour"], "the second funnel's own look").toBe("error");
+    expect(held(defaults(second)["part-email"], BORDER), "the second funnel's own look").toBe("error");
     expect(own(first), "the first funnel's record").toEqual(mine);
-    expect(held(entries()["part-email"], BORDER), "no funnel needs it now").toBeUndefined();
+    expect(entries(), "the old store, for a funnel without a look of its own").toEqual({ "part-email": { [BORDER]: "accent" } });
   }, TIMEOUT);
 
-  P01_WRITE.it.each(GROUPS)(P01_WRITE.name("a group with several values, $entry: only the carried ones leave it"), async ({ entry, group, stored, carried, look, role }) => {
+  P01_WRITE.it.each(GROUPS)(P01_WRITE.name("a group with several values, $entry: the pressed ones lie over it, the others stay and draw"), async ({ entry, group, stored, carried }) => {
     old({ [entry]: { [group]: stored } });
-    editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { [role]: look } }), second);
+    const plain = part(entry, 1), before = await draw(first, [plain]);
     only(entry, { [group]: carried });
     await press(entry, first);
-    expect(own(first).looks?.[role], "the funnel's own look").toMatchObject(look);
-    const after = entries()[entry], paths = Object.keys(carried).map(k => `${group}.${k}`);
-    for (const p of paths) expect(held(after, p), `${p} is carried`).toBeUndefined();
-    expect(lost({ [group]: stored }, after, paths)).toEqual([]);
+    for (const [key, value] of Object.entries(carried)) expect(held(defaults(first)[entry], `${group}.${key}`), `${key} on the funnel`).toBe(value);
+    expect(entries(), "the quote's old store").toEqual({ [entry]: { [group]: stored } });
+    const now = await draw(first, [plain]);
+    expect(between(before, 0, now), "the pressed values are drawn").not.toEqual([]);
+    // The same page from one store alone: the old group with only the pressed values changed.
+    const mine = own(first), { part_looks: _looks, ...rest } = mine;
+    editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify(rest), first);
+    old({ [entry]: { [group]: { ...stored, ...carried } } });
+    expect(between(now, 0, await draw(first, [plain])), "the values beside them draw as before").toEqual([]);
   }, TIMEOUT);
 
   const PRESSES = [
@@ -334,7 +341,9 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     expect.soft(own(second), "the other funnel's record").toEqual(other);
     expect.soft(asked.join("\n"), "the question").toMatch(/Parts with their own look keep it\.$/);
     expect.soft(asked.join("\n"), "the question names no saved theme").not.toMatch(/saved theme/i);
-    expect.soft(Object.keys(own(first).looks?.[role] ?? {}), `this funnel's own ${role} look`).not.toEqual([]);
+    // X139: a field's look stands under its own kind of part; a Button's under its element.
+    if (role === "input") for (const [path, value] of Object.entries(values!)) expect.soft(held(defaults(first)[entry], path), `this funnel's own ${entry} look`).toBe(value);
+    else expect.soft(Object.keys(own(first).looks?.[role] ?? {}), `this funnel's own ${role} look`).not.toEqual([]);
     if (plain && before) {
       expect.soft(between(before[1], 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
       expect(between(before[0], 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
@@ -435,31 +444,31 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     expect(own(second), "the other funnel's record").toEqual(other);
   }, TIMEOUT);
 
-  // One screen in two funnels has one stored part. The press takes its value away only when every other funnel that places the
-  // screen holds the same value in its own looks (REQUESTS.csv line 2017); until then the part keeps it.
-  P01_WRITE.it.each([["the same value: the part gives it up", "brand_primary"], ["another value: the part keeps it", "error"], ["no value: the part keeps it", null]] as [string, string | null][])(
+  // One screen in two funnels has one stored part. The press gives its value to the open funnel and leaves the part as it is
+  // (X139), whatever the other funnel holds.
+  P01_WRITE.it.each([["the same value: the part keeps it", "brand_primary"], ["another value: the part keeps it", "error"], ["no value: the part keeps it", null]] as [string, string | null][])(
     P01_WRITE.name("a screen shared by two funnels, the other one holds %s"), async (_name, theirs) => {
       if (theirs) editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { input: { "box.border.colour": theirs } } }), second);
       only("part-email", { [BORDER]: "brand_primary" });
       const other = own(second), before = [await draw(first, [editor.part("part-email")]), await draw(second, [editor.part("part-email")])];
       await press("part-email", first);
-      expect.soft(own(first).looks?.input?.["box.border.colour"], "this funnel's own look").toBe("brand_primary");
-      expect.soft(read(editor.part("part-email"), BORDER), "the value on the shared part").toBe(theirs === "brand_primary" ? undefined : "brand_primary");
+      expect.soft(held(defaults(first)["part-email"], BORDER), "this funnel's own look").toBe("brand_primary");
+      expect.soft(read(editor.part("part-email"), BORDER), "the value on the shared part").toBe("brand_primary");
       expect.soft(own(second), "the other funnel's record").toEqual(other);
       expect.soft(between(before[1]!, 0, await draw(second, [editor.part("part-email")])), "the other funnel draws as before").toEqual([]);
       expect(between(before[0]!, 0, await draw(first, [editor.part("part-email")])), "this funnel draws as before").toEqual([]);
     }, TIMEOUT);
 
-  P01_WRITE.it(P01_WRITE.name("kind: a press on Email also restyles Phone, except a Phone part with its own value"), async () => {
-    const email = part("part-email", 1), phone = part("part-phone", 2), keeps = part("part-phone", 3);
-    put(keeps, "design_overrides.border_color", "accent");
+  P01_WRITE.it(P01_WRITE.name("kind: a press on Email restyles every Email without its own value, and no Phone"), async () => {
+    const email = part("part-email", 1), phone = part("part-phone", 2), keeps = part("part-email", 3);
+    put(keeps, BORDER, "accent");
     const before = await draw(first, [email, phone, keeps]);
     only("part-email", { [BORDER]: "brand_primary" });
     await press("part-email", first);
     const after = await draw(first, [email, phone, keeps]), colour = /^border-.*-color/;
     expect(about(between(before, 0, after), colour), "Email").not.toEqual([]);
-    expect(about(between(before, 1, after), colour), "Phone").not.toEqual([]);
-    expect(between(before, 2, after), "Phone with its own colour").toEqual([]);
+    expect(between(before, 1, after), "Phone").toEqual([]);
+    expect(between(before, 2, after), "Email with its own colour").toEqual([]);
   }, TIMEOUT);
 
   it("a kind that is not in the list: today's write, and nothing else", async () => {
@@ -575,8 +584,10 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   // is answered here: what the plan says is stored, and the reply says only that it went well. The page must load the section again
   // by itself, also from an address that already names the part, the tab and the funnel. Planted: a page that only jumps there
   // keeps the old section, and its next Save is refused (412).
-  const STAND_IN = [["part-email", "input", "box.border.colour", BORDER, "brand_primary"], ["part-button", "button", "box.fill.colour", "design_overrides.buttonBackground", "accent"]] as const;
-  const STARTS = STAND_IN.flatMap(one => ([390, 1280] as const).flatMap(width => (["the usual address", "an address with q, tab and #funnel"] as const).map(from => [one[0], width, from, one] as const)));
+  // Only a Button's press asks this route (X139); an Email's is the case after this one, on the same addresses.
+  const STAND_IN = [["part-button", "button", "box.fill.colour", "design_overrides.buttonBackground", "accent"]] as const;
+  const ADDRESSES = ["the usual address", "an address with q, tab and #funnel"] as const;
+  const STARTS = STAND_IN.flatMap(one => ([390, 1280] as const).flatMap(width => ADDRESSES.map(from => [one[0], width, from, one] as const)));
   SAVED_FIRST.it.each(STARTS)(SAVED_FIRST.name("with a STAND-IN for P01's save, %s as a listed kind at %i from %s: the press, then Save, is not refused, and the look is on the funnel and off the part"), async (entry, width, from, [, role, key, path, value]) => {
     const { page } = editor, ROUTE = "**/dyn/r6-m02/funnel-look", id = editor.ids.sections[entry]!, sent: Obj[] = [];
     // The other funnel holds the same value, so the part gives it up.
@@ -624,6 +635,28 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
       expect.soft(own(second), "the other funnel's record").toEqual(other);
       expect(await saved(), "the saved theme").toBe(theme);
     } finally { await page.unroute(ROUTE); }
+  }, TIMEOUT);
+
+  it.each(([390, 1280] as const).flatMap(width => ADDRESSES.map(from => [width, from] as const)))("part-email as a listed kind at %i from %s: the press, then Save, is not refused, and the look is on the funnel and on the part", async (width, from) => {
+    const { page } = editor, node = only("part-email", { [BORDER]: "brand_primary" }), other = own(second), theme = await saved(), quoteLooks = entries();
+    await press("part-email", first, "use", async () => {
+      editor.writes.length = 0;
+      if (from === "the usual address") return;
+      await page.goto(`https://studio.test/admin/leadgen/sections/${editor.ids.sections["part-email"]}/edit?quote_id=${editor.ids.quote}&funnel=${first}&q=${node.question_id}&tab=style#funnel=${first}`);
+      await expect.poll(() => page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry"), { timeout: 10_000 }).toBe("part-email");
+    }, width);
+    expect(asked, "one question").toHaveLength(1);
+    expect(editor.writes.map(w => `${w.method} ${w.path}`).filter(w => /r6-m02/.test(w)), "one save, in the funnel's own looks").toEqual(["PUT /api/admin/leadgen/dyn/r6-m02/part-looks"]);
+    expect(held(defaults(first)["part-email"], BORDER), "the funnel has the look").toBe("brand_primary");
+    const given = own(first), stored = JSON.stringify(editor.part("part-email"));
+    await edit("part-email");
+    await editor.save(); // throws when the save is refused
+    expect.soft(JSON.stringify(editor.part("part-email")), "the edit is stored").not.toBe(stored);
+    // On the newer engine this save writes the part's colour through its row.
+    const part = editor.part("part-email");
+    expect.soft(read(part, BORDER) ?? part.look?.input?.["box.border.colour"], "the part keeps its value").toBe("brand_primary");
+    expect.soft(own(first), "the look stays on the funnel").toEqual(given);
+    expect([own(second), await saved(), entries()], "the other funnel, the saved theme and the old store").toEqual([other, theme, quoteLooks]);
   }, TIMEOUT);
 
   // The funnel default of a Button is Filled, Outline or Soft. The reason stands on the page before anything is asked or sent.

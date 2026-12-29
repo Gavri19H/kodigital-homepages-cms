@@ -197,15 +197,24 @@ for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play
       s = await openStage({ usVisitor: true, runtimeAssets: true });
       t = target(s, await setUpWalks(s), label);
       p = await editor(s, width);
+      const { options } = await inspect(p, t, true);
+      baselineOptions = options;
+      baseline = await readings(s, p, t, width);
+      untouched = baseline.visitor!.width;
+      const other = options.filter(o => o.name && o.name !== fit && o.name !== full);
+      expect(other).toHaveLength(1);
+      original = other[0]!.name;
+      expect(original).toBe("Design default");
     }, 60_000);
     afterAll(async () => { await s?.close(); }, 20_000);
+    let baselineOptions: Awaited<ReturnType<typeof choices>>, baseline: Awaited<ReturnType<typeof readings>>;
 
     it("1. The original choice names the untouched width", async () => {
-      const { options } = await inspect(p, t, true);
+      const options = baselineOptions;
       const other = options.filter(o => o.name && o.name !== fit && o.name !== full);
       original = other.length === 1 ? other[0]!.name : undefined;
       console.log("T83.1 Width", width, label, options);
-      const first = await readings(s, p, t, width);
+      const first = baseline;
       untouched = first.visitor!.width;
       checkDrawings(first, "original");
       expect.soft(other, JSON.stringify(options)).toHaveLength(1);

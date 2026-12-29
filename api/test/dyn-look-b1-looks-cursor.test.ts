@@ -1,3 +1,4 @@
+import { revealSetting, headlineStyle } from "./helpers/dyn-look-style-fields";
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -51,11 +52,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))("from one looks field to
         await page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
         await panel.locator("[data-look-kind-toggle]").click();
       }
-      await panel.locator("[data-look-tab-toggle]").first().waitFor();
-      const box = panel.locator('[data-look-tab="box"]');
-      if (!(await box.locator("[data-look-tab-body]").isVisible())) await box.locator("[data-look-tab-toggle]").click();
+      const box = here ? headlineStyle(page) : panel.locator('[data-look-tab="box"]');
+      if (!here) {
+        await panel.locator("[data-look-tab-toggle]").first().waitFor();
+        if (!(await box.locator("[data-look-tab-body]").isVisible())) await box.locator("[data-look-tab-toggle]").click();
+      }
       const corners = ["tl", "tr", "br", "bl"];
       const field = (n: number) => box.locator(`[data-look-key="box.corners.${corners[n]}"] input[type="number"]`);
+      if (here) await revealSetting(field(0));
       const inside = (n: number) => field(n).evaluate(node => node === (node as any).ownerDocument.activeElement);
       if (how === "mouse") {
         for (const n of [0, 1, 2, 3]) {

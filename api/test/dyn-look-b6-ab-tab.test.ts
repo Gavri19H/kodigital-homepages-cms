@@ -106,7 +106,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await setShares("70", "30");
     await expect.poll(() => shares(second)).toEqual([7000, 3000]);
     await expect.poll(() => tests(second)[0]![0]).toBe("running");
-    await page.locator("#lg-quote-ok").getByText("Allocations saved.").waitFor();
+    await tab().locator("[data-ab-shares-line][data-good]").filter({ hasText: "Allocations saved." }).waitFor();
     await tab().locator("[data-stop-experiment]").click();
     await expect.poll(() => tests(second)[0]![0]).toBe("stopped");
     expect(JSON.stringify([shares(first), tests(first)])).toBe(untouched);
@@ -162,7 +162,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await board();
     await openSplit(first, "Harbour funnel");
     await setShares("70", "20");
-    await page.locator("#lg-quote-error:visible").getByText("The shares must add up to 100 %.").waitFor();
+    await tab().locator("[data-ab-shares-line]:not([data-good])").filter({ hasText: /^The shares must add up to 100 %\.$/ }).waitFor();
     expect(JSON.stringify([shares(first), tests(first)])).toBe(before);
   }, 60_000);
 
@@ -581,7 +581,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await tab().locator("[data-alloc-input]").nth(0).fill("60");
     await tab().locator("[data-alloc-input]").nth(1).fill("40");
     go();
-    await page.locator("#lg-quote-ok").getByText("Allocations saved. What you typed since then is not saved yet.").waitFor();
+    await tab().locator("[data-ab-shares-line][data-good]").filter({ hasText: /^Allocations saved\. What you typed since then is not saved yet\.$/ }).waitFor();
     expect(shares(first)).toEqual([7000, 3000]);
     expect(await leaveQuestion()).toEqual(["beforeunload"]);
   }, 60_000);
@@ -594,12 +594,16 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await tab().locator("[data-alloc-input]").nth(1).fill("30");
     await templatesOf("Harbour funnel");
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
-    // With something unsaved the open funnel stays, and the page says why (S0-0560).
-    await expect.poll(() => page.locator("#lg-tpl-bar-error").innerText()).toBe("Save first, then pick another funnel.");
-    expect(await page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
-    await page.locator("#lg-save-allocations").evaluate((el: any) => el.click()); // on the A/B tab, which would open the other funnel
+    // T325.2 offers a choice. Staying keeps this funnel and both draft shares.
+    await page.getByText("Leave without saving?", { exact: true }).waitFor();
+    await page.getByText("Your changes here are not saved.", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Stay", exact: true }).click();
+    await expect.poll(() => page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
+    await openPlace(page, "ab");
+    await expect.poll(() => tab().locator("[data-alloc-input]").evaluateAll((inputs: any[]) => inputs.map(input => Number(input.value)))).toEqual([70, 30]);
+    await page.locator("#lg-save-allocations").click();
     await expect.poll(() => shares(first)).toEqual([7000, 3000]);
-    await page.locator("#lg-quote-ok").getByText("Allocations saved.", { exact: true }).waitFor();
+    await tab().locator("[data-ab-shares-line][data-good]").filter({ hasText: /^Allocations saved\.$/ }).waitFor();
     expect(await leaveQuestion()).toEqual([]);
   }, 60_000);
 

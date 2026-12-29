@@ -1,11 +1,22 @@
-import { it } from "vitest";
+import { afterAll, beforeAll, it } from "vitest";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
 import { panel, phone, picsDir } from "./helpers/dyn-t226-page";
 import { settle, toTop, withoutMessages } from "./helpers/dyn-t247-pieces";
 import { drawn } from "./helpers/dyn-t336-waits";
 import bindings from "../src/public/leadgen/look/map/part-picture-answers.json";
 import { both, expand, fields, off, panelFit, type SizeRow, type Report } from "./helpers/dyn-t362-save";
+
+const suppliedPics = process.env.DESIGN_PICS;
+beforeAll(() => {
+  if (!suppliedPics) process.env.DESIGN_PICS = mkdtempSync(join(tmpdir(), "t362-"));
+});
+afterAll(() => {
+  if (suppliedPics === undefined) delete process.env.DESIGN_PICS;
+  else process.env.DESIGN_PICS = suppliedPics;
+});
 
 const focus = "[data-t362-focus]";
 const side: Region = {
@@ -128,11 +139,12 @@ async function canvas(r: SizeRow): Promise<string[]> {
     const walk = d.createTreeWalker(d.body, 4), range = d.createRange();
     for (let n; (n = walk.nextNode());) {
       if (!n.data.trim() || !seen(n.parentElement) || names.some(tag => tag.contains(n))) continue;
+      // T118 protects the glyphs below the first 3 px of leading (trackCanvasNames).
       range.selectNodeContents(n);
       for (const tag of names) {
         const a = tag.getBoundingClientRect();
         for (const b of range.getClientRects()) if (Math.min(a.right, b.right) - Math.max(a.left, b.left) >= 1 &&
-          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= 1) bad.push(tag.innerText.trim() + " covers " + n.data.trim());
+          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top + 3) >= 1) bad.push(tag.innerText.trim() + " covers " + n.data.trim());
       }
     }
     return bad;
@@ -145,7 +157,22 @@ const paths = new Map(bindings.filter(b => b.binding.path).map(b =>
 async function settings(r: SizeRow) {
   const ids = await r.entryBox.locator("[data-insp-control]").filter({ visible: true })
     .evaluateAll((es: any[]) => es.map(e => e.dataset.inspControl as string));
-  return { ids, names: await labels(r.p, panel) };
+  // Compare captions within their visible context. "More" on two tabs
+  // and the same upload tool on two different answers are distinct.
+  // Control IDs and stored paths still have to be unique across every tab.
+  const names = await r.entryBox.locator("label, legend, summary, .form-label").filter({ visible: true })
+    .evaluateAll((elements: any[]) => elements.flatMap(e => {
+      const caption = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").trim();
+      if (!caption) return [];
+      const context = [];
+      for (let parent = e.parentElement; parent; parent = parent.parentElement) {
+        const key = parent.dataset.inspTab || parent.dataset.partFold || parent.dataset.inspGroup
+          || parent.dataset.inspControl || parent.dataset.lookKey || parent.dataset.answerIndex;
+        if (key !== undefined) context.unshift(key);
+      }
+      return [[...context, caption].join(" ")];
+    }));
+  return { ids, names };
 }
 type Settings = Awaited<ReturnType<typeof settings>>;
 
@@ -246,7 +273,7 @@ async function design(r: SizeRow, log: Report, screen: string) {
     } finally {
       if (dir && !captured) await p.screenshot({ path: join(dir, name) });
     }
-    log.check("picture", "panel", name, dir ? name : "no DESIGN_PICS directory", !!dir, "picture missing");
+    log.check("picture", "panel", name, dir && existsSync(join(dir, name)) ? name : "missing", !!dir && existsSync(join(dir, name)), "picture missing");
   });
 
   const remove = () => p.locator("#t362-plant").evaluateAll((es: any[]) => es.forEach(e => e.remove()));

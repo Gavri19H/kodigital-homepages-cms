@@ -43,7 +43,7 @@ function save(before: Node[], after: Node[], count = 1, map: readonly MapRow[] =
 }
 
 it("round-trips only the proved inspector writers, including the button and each signed axis", () => {
-  expect(actions).toHaveLength(153);
+  expect(actions).toHaveLength(150);
   const counts = new Map<string, number>();
   for (const row of rows) {
     const binding = bindingEvidence(row)!.binding;

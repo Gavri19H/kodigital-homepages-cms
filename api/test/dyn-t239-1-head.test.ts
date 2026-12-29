@@ -70,7 +70,6 @@ for(const width of [390,1280]) describe(width+"px",()=>{
               if ((part==="part-button" && tab==="Content") || (part==="Section" && tab==="Timing")) {
                 const valid=words.filter(w=>w.place.endsWith("/can-be-tapped")&&w.word==="Answers are valid");
                 if(!valid.length||valid.some(w=>w.cut))findings.add("T152 expected whole Answers are valid");
-                for(const choice of valid)choice.word="With valid answers";
               }
               if(part==="part-text"&&tab==="Style"){
                 // T304: one control for each dimension. Count its px choice as

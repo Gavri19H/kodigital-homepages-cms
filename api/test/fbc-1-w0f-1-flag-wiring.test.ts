@@ -129,6 +129,8 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
     chunk,
     // contract ENGINE-EXT C12, L1-X12 (adapted by L1-INT2-1)
     between(script, "  var studioListeners =", "  var studioBooted ="),
+    between(script, "  function nodeRowId(", "  function setRowPhones("),
+    between(script, "  function clearNodeRow(", "  function countRowMembersInList("),
     between(script, "  function cloneJson(", "  function clearChildren("),
     between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function reopenQuery()", "  // Set at boot"),

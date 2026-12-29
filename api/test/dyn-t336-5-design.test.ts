@@ -1,10 +1,21 @@
-import { it } from "vitest";
+import { afterAll, beforeAll, it } from "vitest";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
 import { panel, phone, picsDir } from "./helpers/dyn-t226-page";
 import { settle, toTop } from "./helpers/dyn-t247-pieces";
 import { drawn } from "./helpers/dyn-t336-waits";
 import { both, screens, type ColourRow, type Report } from "./helpers/dyn-t336-save";
+
+const suppliedPics = process.env.DESIGN_PICS;
+beforeAll(() => {
+  if (!suppliedPics) process.env.DESIGN_PICS = mkdtempSync(join(tmpdir(), "t336-"));
+});
+afterAll(() => {
+  if (suppliedPics === undefined) delete process.env.DESIGN_PICS;
+  else process.env.DESIGN_PICS = suppliedPics;
+});
 
 const focus = "[data-t336-focus]";
 const side: Region = {
@@ -133,7 +144,7 @@ async function design(r: ColourRow, log: Report, screen: string) {
       if (dir) await p.screenshot({ path: join(dir, name) });
       throw error;
     }
-    log.check("picture", "panel", name, dir ? name : "no DESIGN_PICS directory", !!dir, "picture missing");
+    log.check("picture", "panel", name, dir && existsSync(join(dir, name)) ? name : "missing", !!dir && existsSync(join(dir, name)), "picture missing");
   });
 
   const remove = () => p.locator("#t336-plant").evaluateAll((es: any[]) => es.forEach(e => e.remove()));

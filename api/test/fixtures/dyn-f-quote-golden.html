@@ -5938,6 +5938,7 @@ if (!document.getElementById('toast-animations')) {
     for (var i = path.length - 1; i >= 0; i--) {
       var to = near(path[i]);
       if (to) { to.focus(); return; }
+      if (path[i].el.lgSaveRunning) { return; }
     }
   }
   function check(win, quiet) {
@@ -10302,7 +10303,7 @@ if (!document.getElementById('toast-animations')) {
     }
     recomputeAllocSum();
   }
-  function reconcileShares() {
+  function readShares() {
     return saveFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/structure', {
       credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
     }).then(function (r) {
@@ -10320,8 +10321,11 @@ if (!document.getElementById('toast-animations')) {
         stored[key] = v.traffic_allocation_bp;
       });
       var running = funnel.ab_tests.find(function (t) { return t.status === 'running'; });
-      acknowledgeShares(stored, running ? running.revision : null);
+      return { shares: stored, revision: running ? running.revision : null };
     });
+  }
+  function reconcileShares() {
+    return readShares().then(function (read) { acknowledgeShares(read.shares, read.revision); });
   }
   function saveAllocations() {
     if (saveAllocBtn.disabled) return Promise.resolve(false);

@@ -3,6 +3,7 @@
 // to put one in the right column (walk-fit 09: model picture beside the list). Real stored shapes: walk-fit 03 body
 // type, 09 picture and 09 target zones (fixtures/w3-walkfit-parts.json; node.dyn is the stored props.dyn), placed in a
 // Columns part with the settings the builder saved (40 / 60, keep side by side, align start).
+import { studioEvents } from "./helpers/mini-dom";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -175,7 +176,7 @@ it("Columns: the Left column row lists the first part, the Right column row the 
   const node = columns(["target_picture", "target_zones"]);
   const { document, inspector } = open("part-columns", node);
   const moves: [string, number][] = [];
-  inspector.studio = { state: () => ({ public_id: "lgs_01M9FE8JBFYAJVGKV975MP307B" }), selected: () => node, select() {}, move(qid: string, delta: number) { moves.push([qid, delta]); return true; } };
+  inspector.studio = { ...studioEvents, state: () => ({ public_id: "lgs_01M9FE8JBFYAJVGKV975MP307B" }), selected: () => node, select() {}, move(qid: string, delta: number) { moves.push([qid, delta]); return true; } };
   inspector.select(node);
   const text = (id: string) => document.querySelector(`[data-insp-control="part-columns/content/${id}"]`)!
     .querySelectorAll("li").map(li => li.childNodes[0]!.textContent);

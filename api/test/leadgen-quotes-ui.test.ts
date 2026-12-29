@@ -514,6 +514,7 @@ describeDb("leadgen quotes pages — ES5-only inline scripts", () => {
       for (const script of scripts) {
         expect(script, `${label} arrow`).not.toMatch(/=>/);
         expect(script, `${label} const`).not.toMatch(/\bconst\b/);
+  if (/\blet\b/.test(script)) (await import("node:fs")).writeFileSync("/private/tmp/guyRelAFix/9.dump", script);
         expect(script, `${label} let`).not.toMatch(/\blet\b/);
         expect(script, `${label} async`).not.toMatch(/\basync\b/);
         expect(script, `${label} await`).not.toMatch(/\bawait\b/);

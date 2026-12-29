@@ -63,6 +63,8 @@ function openDate(row: typeof birthDate) {
   const ui = runInNewContext([
     "(function () {",
     studioCode("  var dataEl =", "  var ROLE_VALUES ="),
+    studioCode("  function nodeRowId(", "  function setRowPhones("),
+    studioCode("  function clearNodeRow(", "  function countRowMembersInList("),
     studioCode("  function cloneJson(", "  function clearChildren("),
     studioCode("  function typeMeta(", "  function typeLabel("),
     studioCode("  function findRefIn(", "  function breadcrumbText("),

@@ -6,6 +6,7 @@ import { createUuidV7 } from "../src/admin/conversions/actor-envelope";
 import type { PixelWarning } from "../src/admin/conversions/native-routes";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import type { QuoteActivationPreflight } from "../src/admin/leadgen/quotes-handlers";
+import { withFrameDefaultOn } from "../src/admin/leadgen/quotes-tabs/templates";
 import { PUBLISH_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import admin from "../src/admin/router";
 import type { AccessAuthVariables } from "../src/auth/access-auth";
@@ -64,7 +65,7 @@ async function openEditor() {
   const html = await page(db, editorPath + "?inspector=1");
   const document = miniDocument(html);
   // contract fn-publish, L10-47: exercise the island served with this editor.
-  const script = document.getElementById("lg-publish-status") ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT;
+  const script = withFrameDefaultOn(document.getElementById("lg-publish-status") ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT);
   expect(html.includes(script)).toBe(true);
   // The board uses native menu containment and field-alert sibling insertion.
   for (const menu of document.querySelectorAll("[data-board-menu]")) {

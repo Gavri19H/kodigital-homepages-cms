@@ -83,12 +83,21 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     /** Every place that scrolls (page, Layers, canvas and its frame, settings), scrolled down a bit; one drawn anew is found again by its way from the top. */
     const collect = () => js<string[]>(w.page, `(() => { const P = window.T119P = []; const way = e => { const L = []; for (; e.parentElement; e = e.parentElement) L.unshift([...e.parentElement.children].indexOf(e)); return L; };
       const look = (d, where) => { for (const e of [d.scrollingElement, ...d.body.querySelectorAll("*")]) { if (!e || e.closest("[data-t119=menu]")) continue; if (e.tagName === "IFRAME") { try { e.contentDocument && look(e.contentDocument, "frame "); } catch {} continue; }
-        if (e !== d.scrollingElement && (e === d.body || !/auto|scroll/.test(getComputedStyle(e).overflowY) || !e.checkVisibility())) continue; if (e.scrollHeight < e.clientHeight + 12) continue; e.style.scrollBehavior = "auto"; e.scrollTop = 37; if (e.scrollTop < 5) continue;
+        if (e !== d.scrollingElement && (e === d.body || !/auto|scroll/.test(getComputedStyle(e).overflowY) || !e.checkVisibility())) continue; if (e.scrollHeight < e.clientHeight + 12) continue; e.style.scrollBehavior = "auto"; e.scrollTo({ top: 37, behavior: "instant" }); if (e.scrollTop < 5) continue;
         P.push({ e, d, way: way(e), name: where + (e === d.scrollingElement ? "page" : e.tagName.toLowerCase() + (e.id ? "#" + e.id : "." + String(e.className).split(" ")[0])) }); } }; look(document, "");
       window.T119AT = () => P.map(p => { let e = p.e; if (!e.isConnected) { e = p.d.documentElement; for (const i of p.way) e = e?.children[i]; } return [p.name, e ? Math.round(e.scrollTop) : -1]; }); return P.map(p => p.name); })()`);
+    // Let the nested preview establish its scroll range before setting the baseline.
+    await Promise.all(w.page.frames().map(frame => frame.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    })));
     const places = await collect();
     console.log(`scroll places at ${width}: ${j(places)}`); expect(places.length, "set-up: places that scroll: " + j(places)).toBeGreaterThan(width < 800 ? 0 : 1); await w.page.waitForTimeout(300);
-    const at = () => js<[string, number][]>(w.page, "window.T119AT()"); let was = await at();
+    const at = () => js<[string, number][]>(w.page, "window.T119AT()"); // A scroll requested during preview layout can still be mid-flight (16 of 37).
+    // Establish the requested, clamped position in each document before the first tap.
+    await w.page.waitForFunction(`() => window.T119P.every(({e}) =>
+      Math.round(e.scrollTop) === Math.min(37, e.scrollHeight - e.clientHeight))`, undefined, { timeout: 3000 });
+    let was = await at();
     /** Pressed where it stands; the test itself scrolls nothing. */
     const tap = async (e: string) => { const p = await js<[number, number] | null>(w.page, `(() => { const e = ${e}; if (!e) return null; const r = T119.box(e), x = r.left + r.width / 2, y = r.top + r.height / 2, t = document.elementFromPoint(x, y); if (t && (e.contains(t) || t.contains(e))) return [x, y]; e.click(); return [-1, -1]; })()`); expect.soft(p, "set-up: nothing to press at " + e).not.toBeNull(); if (p && p[0] >= 0) await w.page.mouse.click(...p); await w.page.waitForTimeout(600); };
     const moved = (free = 0) => async () => { const now = await at(); return now.filter(([, y], i) => Math.abs(y - was[i]![1]) > free + 1 || y <= 0).map(([n, y]) => `${n} moved from ${was.find(([m]) => m === n)![1]} to ${y}`); };

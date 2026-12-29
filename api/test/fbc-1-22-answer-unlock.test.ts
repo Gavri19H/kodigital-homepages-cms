@@ -179,7 +179,7 @@ async function editor({ section = fixture.placed, quoteId = fixture.quote.id, mi
   const client = window.__LG_INSPECTOR__;
   Object.assign(client, { studio: {
     state: () => ({ public_id: section.public_id, content: data.content_json, answer_maps: data.answer_maps }),
-    selected: () => node,
+    selected: () => node, on: vi.fn(),
   } });
   client.select(node);
   const dialog = async () => {
@@ -380,7 +380,7 @@ describe.skipIf(!hasSqlite)("L1-22 live answer locks", () => {
     const { client, node, lock, dialog, document } = await editor();
     const field = document.querySelector(`[data-insp-control="${report}"]`)!;
     const input = field.querySelector("input")!;
-    expect(field.textContent).toContain("🔒");
+    expect(field.querySelectorAll('[data-insp-lock-sign][role="img"][aria-label="Locked"] svg[stroke="currentColor"]')).toHaveLength(1);
     expect(input.disabled).toBe(true);
     expect(input.value).toBe(node.question_key);
     button(field, "Unlock…").click();
@@ -404,7 +404,7 @@ describe.skipIf(!hasSqlite)("L1-22 live answer locks", () => {
     const input = field.querySelector("input")!;
     expect(input.value).toBe("solo");
     expect(input.disabled).toBe(true);
-    expect(field.textContent).toContain("🔒");
+    expect(field.querySelectorAll('[data-insp-lock-sign][role="img"][aria-label="Locked"] svg[stroke="currentColor"]')).toHaveLength(1);
     button(field, "Unlock…").click();
     const panel = await dialog();
     expect(panel.textContent).toContain("data.solo_code");

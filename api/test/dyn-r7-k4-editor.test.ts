@@ -90,7 +90,7 @@ async function roundTrip(id: number, entry: string, edit: (panel: Panel) => void
       save.click();
       await new Promise(resolve => setImmediate(resolve));
       expect(writes.get()).toEqual(before);
-      return { panel: panelOf(document, entry), save, confirm: document.querySelector("[data-insp-save-all]")! };
+      return { panel: panelOf(document, entry), save, confirm: () => document.querySelector("dialog.studio-confirm[open] [data-insp-save-all]") };
     };
     const first = await open();
     const initialPart = part();
@@ -100,8 +100,8 @@ async function roundTrip(id: number, entry: string, edit: (panel: Panel) => void
       const count = patches.length;
       change(panel);
       save.click();
-      await vi.waitFor(() => expect(patches.length > count || !confirm.hidden).toBeTruthy());
-      if (patches.length === count) confirm.click();
+      await vi.waitFor(() => expect(patches.length > count || confirm()?.hidden === false).toBeTruthy());
+      if (patches.length === count) confirm()!.click();
       await vi.waitFor(() => expect(patches).toEqual(Array(count + 1).fill(200)));
     };
     await saveEdit(first, edit);

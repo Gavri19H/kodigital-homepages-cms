@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
@@ -61,7 +62,7 @@ function page(bindings: Record<string, Binding>, {
   const window = { confirm } as { confirm: typeof confirm; __LG_INSPECTOR__: Inspector };
   new Script(inspectorClientScript()).runInNewContext({ document, window, fetch, selectedNode: () => selected });
   const client = window.__LG_INSPECTOR__;
-  Object.assign(client, { studio: {
+  Object.assign(client, { studio: { ...studioEvents,
     state: () => ({ public_id: sectionId, answer_maps: maps, content: { components: [selected] } }),
     selected: () => selected,
   } });

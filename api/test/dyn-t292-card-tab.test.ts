@@ -15,7 +15,7 @@ const BOXES = [NAMES[0], NAMES[1], NAMES[2], NAMES[3], NAMES[5]] as const;
 const COMMON = [0, 1, 3, 4], HIGH = [30, 30, 30, 46, 30], BUTTONS = ["+ Value", "From last reply ›"];
 const SAID = "Fixed price (bid): enter a price like 1299.00.";
 const LINK = "https://partner.example.com/c?cid={click_id}", LONG = (LINK + "&page=" + "partner-offer-".repeat(12)).slice(0, 150);
-const LINE = "rgb(225, 230, 238)", RING = "rgb(140, 169, 206)", POINTED = "rgb(145, 164, 186)";
+const LINE = "rgb(225, 230, 238)", RING = "rgb(140, 169, 206)", FIELD_RING = "rgb(27, 58, 92)", POINTED = "rgb(145, 164, 186)";
 const nap = (ms: number) => new Promise(done => setTimeout(done, ms));
 const q = (value: unknown) => JSON.stringify(value);
 
@@ -208,7 +208,7 @@ const light = (c: number[]) => (c[0]! * 2 + c[1]! * 7 + c[2]!) / 10;
 interface Line { mine: boolean; lines: { how: string; width: number; color: string; inside: boolean }[]; box: Box; view: { w: number; h: number } }
 /** The ring (by Tab) or the inner line (pointed at) of one control: as asked, inside, painted on all four sides, the ring on no letter. */
 async function lineFaults(l: Lead, which: string, name: string, kind: "ring" | "line"): Promise<string[]> {
-  const bad: string[] = [], want = kind === "ring" ? { width: 2, color: RING } : { width: 1, color: POINTED }, what = `${name}: its ${kind === "ring" ? "ring by Tab" : "inner line when pointed at"}`;
+  const bad: string[] = [], want = kind === "ring" ? { width: 2, color: which.startsWith("box") ? FIELD_RING : RING } : { width: 1, color: POINTED }, what = `${name}: its ${kind === "ring" ? "ring by Tab" : "inner line when pointed at"}`;
   await nap(350);
   const r = await inPage<Line>(l, String.raw`const e = by('${which}'), g = css(e), b = e.getBoundingClientRect(), lines = [];
     if (g.outlineStyle !== 'none') lines.push({ how: 'outline ' + g.outlineStyle + ' offset ' + g.outlineOffset, width: parseFloat(g.outlineWidth), color: g.outlineColor, inside: g.outlineStyle === 'solid' && parseFloat(g.outlineOffset) + parseFloat(g.outlineWidth) <= .01 });

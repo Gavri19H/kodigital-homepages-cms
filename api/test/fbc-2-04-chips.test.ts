@@ -30,6 +30,10 @@ function mount(mod: StudioModule, document: MiniDocument, studio: object, fetch?
   const host = document.querySelector(`[data-studio-module="${mod.key}"]`)!;
   const register = (key: string, impl: { mount(el: MiniNode, api: object): void }) => {
     expect(key).toBe(mod.key);
+    Object.assign(document.documentElement.style, {
+      setProperty(name: string, value: string) { document.documentElement.style[name] = value; },
+      removeProperty(name: string) { delete document.documentElement.style[name]; },
+    });
     impl.mount(host, studio);
   };
   const window = { addEventListener() {}, __LG_INSPECTOR__: { module: register }, fetch, getComputedStyle: (el: MiniNode) => el.style };

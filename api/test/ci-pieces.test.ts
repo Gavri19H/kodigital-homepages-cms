@@ -189,7 +189,7 @@ describe("the packing", () => {
     const all = parts.flat();
     expect(new Set(all).size).toBe(all.length);
     for (const [name, { cuts }] of Object.entries(split)) {
-      expect(all.filter(l => l.split("#")[0] === name).sort()).toEqual([...cuts, 1].map((_, i) => `${name}#${i + 1}/${cuts.length + 1}`));
+      expect(all.filter(l => l.split("#")[0] === name).sort()).toEqual([...cuts, 1].map((_, i) => `${name}#${i + 1}/${cuts.length + 1}`).sort());
     }
     const alone = JSON.parse(readFileSync(join(API, "scripts/ci/test-alone.json"), "utf8")) as string[];
     expect([...new Set(parts.slice(MACHINES - ALONE).flat().map(l => l.split("#")[0]!))].sort()).toEqual([...alone].sort());

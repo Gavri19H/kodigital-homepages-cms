@@ -130,6 +130,7 @@ async function open(id: string, search: string) {
   const chunkUrl = /<script src="(\/api\/admin\/leadgen\/inspector-widgets\.[0-9a-f]{8}\.js)"><\/script>/.exec(html)![1]!;
   const chunk = await read(chunkUrl);
   expect(chunk.status).toBe(200);
+  for (const k of ["data-studio-maps-job-risk-banner", "data-studio-maps-banner"]) expect(document.querySelector("["+k+"]"), k).toBeTruthy();
   const { ready, frame } = runInNewContext(await chunk.text() + "\n;" + region(SECTION_STUDIO_SCRIPT, "(function () {\n  var dataEl =", "  studioBooted = true;") +
     "studioBooted = true; mountStudioModule('outline');" +
     "return { ready: loadUsage(), frame: copyProviders.frame }; }());", {
@@ -180,14 +181,18 @@ it("lists the three live funnels in Used in and asks before Save; Cancel writes 
   // Save asks first, in the catalogue's words, and nothing has been sent.
   expect(ui.el("[data-insp-save-all]").hidden).toBe(false);
   expect(ui.el("[data-insp-save-all]").textContent).toBe("Save for all");
-  const pending = ui.el("[data-insp-save-status]");
+  const pending = ui.el("dialog.studio-confirm[open]");
   expect(pending.hidden).toBe(false);
-  for (const text of ["unsaved", "Save for all", "Car", "Home", "Life"]) expect(pending.textContent).toContain(text);
+  expect(pending.getAttribute("aria-label")).toBe("Save for every funnel?");
+  expect(pending.querySelector("[data-insp-live-text]")!.textContent).toBe("Used in 3 live funnels");
+  pending.querySelector("[data-insp-live-text]")!.click();
+  for (const text of ["Save for all", "Car", "Home", "Life"]) expect(pending.textContent).toContain(text);
   expect(ui.el("[data-insp-save-cancel]").hidden).toBe(false);
   expect(ui.el("[data-insp-save-cancel]").textContent).toBe("Cancel");
   ui.el("[data-insp-save-cancel]").click();
-  expect(pending.hidden).toBe(true);
-  expect(ui.el("[data-insp-save-all]").hidden).toBe(true);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(ui.el("dialog.studio-confirm")).toBeNull();
+  expect(ui.el("[data-insp-save-all]")).toBeNull();
   expect(ui.el("[data-insp-save-cancel]").hidden).toBe(true);
   // Cancel from the copy picker closes it too.
   ui.el("[data-insp-edit-copy]").click();
@@ -212,8 +217,10 @@ it("Edit a copy saves the unsaved edits into the copy only, points only this fun
   ui.fetch.mockClear();
   ui.field("#lg-section-headline", "Only for Home");
   ui.save.click();
-  expect(ui.el("[data-insp-save-status]").hidden).toBe(false);
-  ui.el("[data-insp-edit-copy]").click();
+  expect(ui.el("dialog.studio-confirm[open]").hidden).toBe(false);
+  ui.el("dialog.studio-confirm [data-insp-edit-copy]").click();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(ui.el("dialog.studio-confirm")).toBeNull();
   expect(ui.el("[data-insp-save-status]").hidden).toBe(true);
   const pick = ui.el("[data-insp-copy-variants]").children.find(button => button.textContent.includes(" · Home · "))!;
   pick.click();

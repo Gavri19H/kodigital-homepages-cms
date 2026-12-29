@@ -32,7 +32,7 @@ function timeoutText(c: Case) {
     case "section and frame": return "Section saved. Other changes not confirmed. Try again.";
     case "theme": case "settings": return "Could not save: " + SAVE_TIMEOUT;
     case "styling": return SAVE_TIMEOUT;
-    case "board and layout": return "Unsaved changes in " + (c.write === 2 ? "" : "Name, ") + "Templates layout. Save not confirmed. Try again."; // T118
+    case "board and layout": return "Unsaved changes in " + (c.write === 2 ? "" : "Name, ") + "Templates. Save not confirmed. Try again."; // T118
   }
 }
 const noAnswer = /(?:not confirmed|server.*(?:answer|respond|reply|took too long|timed? out)|(?:answer|response|reply|hear[d]? back|timed? out).*server|no (?:answer|reply|response))/i;

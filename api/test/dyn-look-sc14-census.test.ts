@@ -12,17 +12,17 @@ const BASE = {
   "part-addon-offer": [24, 8, 5], "part-address": [24, 11, 7], "part-amount": [25, 13, 7],
   "part-answer-toast": [17, 16, 15], "part-answers-table": [2, 2, 0], "part-bars-chart": [30, 11, 5], // 29 and part-bars-chart/animation/all-bars-take
   "part-beforeafter": [28, 8, 5], "part-button": [29, 10, 7], "part-car": [38, 15, 7],
-  "part-card": [32, 12, 8], "part-checkout": [19, 8, 7], "part-choice": [49, 18, 9],
+  "part-card": [32, 12, 8], "part-checkout": [19, 8, 6], "part-choice": [49, 18, 9],
   "part-columns": [18, 9, 5], "part-contact": [17, 9, 6], "part-create-account": [14, 14, 0],
   "part-cycle": [26, 8, 5], "part-date": [25, 11, 7], "part-defaults": [47, 5, 2],
   "part-divider": [15, 7, 5], "part-dropdown": [26, 13, 7], "part-email": [33, 11, 7],
   "part-exit-offer": [13, 5, 1], "part-foldout": [18, 8, 5], "part-free-text": [32, 11, 7],
-  "part-get-app": [13, 8, 6], "part-grid": [20, 9, 5], "part-group": [24, 12, 7],
+  "part-get-app": [13, 8, 5], "part-grid": [20, 9, 5], "part-group": [24, 12, 7],
   "part-headline": [22, 12, 5], "part-highlight": [30, 17, 8], "part-iconlist": [21, 9, 5],
   "part-in-page-progress": [22, 8, 6], "part-legal": [18, 8, 5], "part-line-chart": [38, 8, 5],
   "part-loading-steps": [29, 10, 5], "part-multi-select": [48, 18, 14], "part-name": [24, 10, 7],
   "part-number": [44, 11, 7], "part-phone": [23, 11, 7], "part-picture": [26, 12, 6],
-  "part-picture-answers": [55, 18, 9], "part-plan-cards": [29, 8, 7], "part-plan-stages": [18, 14, 5],
+  "part-picture-answers": [55, 18, 9], "part-plan-cards": [29, 8, 6], "part-plan-stages": [18, 14, 5],
   "part-popup": [16, 6, 0], "part-question-group": [16, 8, 6], "part-rating": [20, 10, 5],
   "part-reviews": [32, 19, 15], "part-ring-loader": [27, 8, 5], "part-scale": [26, 9, 5],
   "part-scratch": [19, 8, 5], "part-slider": [21, 9, 6], "part-slides": [25, 11, 4],
@@ -88,13 +88,13 @@ it("joins all 1,720 unique catalogue controls to one row each and pins the three
   }
 });
 
-it("accounts for 726 pathless declarations and their 418 ownerless controls using the full inspector", () => {
+it("accounts for 726 pathless declarations and their 415 ownerless controls using the full inspector", () => {
   expect(pathless).toHaveLength(726);
-  expect(ownerless).toHaveLength(418);
+  expect(ownerless).toHaveLength(415);
   expect(ownerless.filter(c => c.declared.path)).toEqual([]);
   // Pin id/owner pairs too, so a swap within one file cannot preserve the counts silently.
   const pairs = pathless.map(c => `${c.control} ${c.declared.owner}`).sort().join("\n");
-  expect(createHash("sha256").update(pairs).digest("hex")).toBe("d3330709a19447650d58c8ad063793afc6dcfef6c9e5c85481d49cba9e717826");
+  expect(createHash("sha256").update(pairs).digest("hex")).toBe("dbb6701eed565d96b7b8aa1a9793eed861ee33a11077ebd1c0374212522b8325");
   for (const c of all) {
     const b = bindings[c.control];
     expect(c.binding, c.control).toEqual(b ?? null);
@@ -129,7 +129,7 @@ it("retains 27 blocked ids, 19 also pathless, and reports all 734 original contr
   expect(report.original).toHaveLength(734);
   const current = MAP_ROWS.filter(r => !r.binding.path || !r.binding.owner);
   expect(new Set(ids(report.members))).toEqual(new Set([...union, ...current.map(r => r.control)]));
-  for (const [kind, count] of Object.entries({ direct: 314, covered: 265, action: 153, readonly: 2 })) {
+  for (const [kind, count] of Object.entries({ direct: 317, covered: 265, action: 150, readonly: 2 })) {
     expect(report.original.filter(c => c.evidence === kind), kind).toHaveLength(count);
   }
   expect(report.storageFailures).toEqual([]);

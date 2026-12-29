@@ -29,8 +29,9 @@ for (const part of ["car", "contact"] as const) describe(part === "car" ? "Car" 
   const cases = WIDTHS.flatMap(k => [...STEPS.map((_, i) => make("start" + i, k)), make("old", k), ...direction.length ? [make("direction", k, direction)] : []]); let w: Boxes;
   beforeAll(async () => { w = await boxes(cases); }, 240_000);
   afterAll(async () => { await w?.close(); }, 60_000);
+  // Each editor opens two visitor pages together. Run one trial at a time to keep navigation within 9 s.
   for (const width of WIDTHS) {
-    for (const [i, steps] of STEPS.entries()) it.concurrent(`T318.3 line 1 ${of.part}: Starts and Wait at ${width}, unset, ${steps.map(s => s.starts).join(", ")}`, () => trial(w, `${part}-start${i}-${width}`, width, async (p, one, bad) => {
+    for (const [i, steps] of STEPS.entries()) it(`T318.3 line 1 ${of.part}: Starts and Wait at ${width}, unset, ${steps.map(s => s.starts).join(", ")}`, () => trial(w, `${part}-start${i}-${width}`, width, async (p, one, bad) => {
       const was = node(w, one), [near, far] = await Promise.all([arrive(w, one, width), arrive(w, one, width, { far: true })]);
       await animation(p, one.q); await timing(p); const row = await readRow(p), d = does(near, far), as = /After previous|At time/.test(row.picked) ? "later" : row.picked;
       if (as !== d) bad(`saved without Starts, the panel names "${row.picked || "nothing"}", the visitor's page starts it "${d}" (0.7 s: ${near.soon}, end ${near.seen}, unscrolled ${far.before})`);
@@ -50,7 +51,7 @@ for (const part of ["car", "contact"] as const) describe(part === "car" ? "Car" 
         } catch (e) { tell("stopped: " + short(e)); await reload(p).catch(() => {}); await animation(p, one.q); await timing(p); }
       }
     }), 270_000);
-    it.concurrent(`T318.3 line 1 ${of.part}: an old start at ${width} stays until a new one is chosen`, () => {
+    it(`T318.3 line 1 ${of.part}: an old start at ${width} stays until a new one is chosen`, () => {
       const key = `${part}-old-${width}`, one = w.all.get(key)!; store(w, one, x => { (x.look ??= {}).input = { ...x.look.input, ...OLD }; });
       return trial(w, key, width, async (p, _one, bad) => {
         const held = () => Object.entries(OLD).filter(([k, v]) => node(w, one).look?.input?.[k] === v).length, any = () => Object.keys(OLD).filter(k => k in (node(w, one).look?.input ?? {}));
@@ -65,6 +66,6 @@ for (const part of ["car", "contact"] as const) describe(part === "car" ? "Car" 
       });
     }, 270_000);
     // Side by side can only show at 1280: at 390 the boxes stack either way.
-    if (direction.length) it.concurrent(`T318.3 line 3 ${of.part}: Direction at ${width}`, async () => { const red = await walk(w, cases.find(c => c.key === `${part}-direction-${width}`)!, width); if (red.length) throw new Error(red.join("\n")); }, 270_000);
+    if (direction.length) it(`T318.3 line 3 ${of.part}: Direction at ${width}`, async () => { const red = await walk(w, cases.find(c => c.key === `${part}-direction-${width}`)!, width); if (red.length) throw new Error(red.join("\n")); }, 270_000);
   }
 });

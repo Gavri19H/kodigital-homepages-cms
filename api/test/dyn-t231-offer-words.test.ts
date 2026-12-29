@@ -136,7 +136,7 @@ async function stored(t: Trial) {
 const saleRow = (p: Page) => p.locator("tr:visible").filter({ has: p.locator("td:visible").filter({ hasText: /^\s*price_t29extra\s*$/ }) });
 async function runCheck(p: Page) {
   await tab(p, "Keys and test");
-  await (await byName(p, "Check every ID with Stripe, PayPro and the app")).click();
+  await (await byName(p, "Check IDs")).click();
   await saleRow(p).waitFor(); await settle(p);
 }
 async function words(p: Page) {

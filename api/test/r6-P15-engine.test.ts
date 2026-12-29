@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { existsSync, readFileSync } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -105,7 +106,7 @@ describe.skipIf(!existsSync(directory))("walk snapshot through the V2 editor", (
     const window = { location: { search: "?inspector=2" }, localStorage } as any;
     runInNewContext(inspectorClientScript(), { document, window, URLSearchParams, fetch: request });
     const inspector = window.__LG_INSPECTOR__;
-    inspector.studio = { state: () => ({ public_id: section, content }), selected: () => null };
+    inspector.studio = { ...studioEvents, state: () => ({ public_id: section, content }), selected: () => null };
     inspector.records("section", { read: () => ({ public_id: section, content }) });
     inspector.populate("existing-funnels", {}, { owner: "screen" });
     const field = (id: string) => document.querySelector('[data-insp-control="' + id + '"]')!;
@@ -183,7 +184,7 @@ describe.skipIf(!existsSync(directory))("walk snapshot through the V2 editor", (
       const document = miniDocument('<nav data-insp-screens><button data-insp-screen="existing-funnels"></button></nav>' + html);
       const window = { location: { search: "?inspector=2" + query } } as any;
       runInNewContext(inspectorClientScript(), { document, window, URLSearchParams, fetch: request });
-      window.__LG_INSPECTOR__.studio = { state: () => ({ public_id: section }) };
+      window.__LG_INSPECTOR__.studio = { ...studioEvents, state: () => ({ public_id: section }) };
       const details = document.querySelector("nav details");
       expect(details).not.toBeNull();
       Object.assign(details!, { open: true }).fire("toggle");

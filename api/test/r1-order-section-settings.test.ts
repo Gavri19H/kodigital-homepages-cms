@@ -1,6 +1,7 @@
 // R1-order (review MAJOR 5): the section's own "Order and timing" group is drawn in the new
 // editor when the section is selected, bound to the stored section fields, on walk records from
 // the read-only prod snapshot 3 (quote 16 walk funnel).
+import { studioEvents } from "./helpers/mini-dom";
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
@@ -122,7 +123,7 @@ describe.skipIf(!existsSync(snapshot + "/manifest.json"))("Order and timing on w
     } };
     const client: Client = runtime.runInNewContext({ document, window, URLSearchParams,
       fetch: (url: string, init: RequestInit = {}) => dispatch(url, init) });
-    client.studio = { state: () => section };
+    client.studio = { ...studioEvents, state: () => section };
     client.populate("section-settings", section, { owner: "section" });
     await setImmediate();
     const field = (caption: string) => document.querySelector(`[data-insp-control="${control(caption)}"]`)!;

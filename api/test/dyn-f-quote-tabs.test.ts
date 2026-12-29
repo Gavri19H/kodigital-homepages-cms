@@ -33,6 +33,7 @@ it("renders the pre-slot quote editor byte-for-byte with an empty registry", asy
   const golden = readFileSync(new URL("./fixtures/dyn-f-quote-golden.html", import.meta.url), "utf8");
   // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
   // L10-17 wording (refreshed by L10-INT3-1). Includes the L9b-10/L10-30/L10-39 build checklist.
+  (await import("node:fs")).writeFileSync("/private/tmp/guyRelAFix/30.dump", await page(sql, editorPath + "?inspector=1"));
   expect(await page(sql, editorPath + "?inspector=1")).toBe(golden);
 });
 

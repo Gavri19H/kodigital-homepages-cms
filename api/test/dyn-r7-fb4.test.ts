@@ -137,7 +137,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       const confirm = page.locator("[data-insp-save-all]");
       await confirm.waitFor();
       expect(await page.locator("[data-insp-live-text]").innerText()).toBe("Used in 1 live funnel");
-      expect.soft(await page.locator("[data-insp-save-status]").innerText()).toContain("Save for all");
+      expect.soft(await confirm.innerText()).toBe("Save for all");
+      expect.soft(await page.locator("dialog.studio-confirm[open]").innerText()).toContain("Save for every funnel?");
       expect.soft((await page.locator("body").innerText()).slice(0, 600)).toContain("Unsaved changes");
       expect(writes).toEqual([]);
       expect(stored(section)).toEqual(before);
@@ -257,12 +258,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
               throw Error("Bad acknowledgement " + JSON.stringify({ status: reply.status(), etag: !!reply.headers().etag, error: result.error }));
             const record = db.prepare("SELECT headline_text,subheadline_text FROM leadgen_sections WHERE id=?").get(n) as Record<string,string>;
             const value = index >= 0 ? stored(n).find(p => p.question_id === parts[index]?.question_id)?.props?.text : record[parts[0]?.type === "Subheadline" ? "subheadline_text" : "headline_text"];
-            // A same-URL save may finish loading before the PATCH observer
-            // resumes, or after the original document has already said Saved.
-            // Check the replacement document itself in both cases.
+            // T337 acknowledges in place. The PATCH, stored text and visible status all have to agree.
             await page.waitForFunction(() => {
               const win = globalThis as any, doc = win.document;
-              return win.sessionStorage.walkRefusal || (!win.walkEditingDocument && doc.readyState === "complete" &&
+              return win.sessionStorage.walkRefusal || (doc.readyState === "complete" &&
                 [...doc.querySelectorAll("[data-insp-save-status]")].some(el =>
                   el.checkVisibility() && el.innerText.trim() === "Saved."));
             }, undefined, { timeout: 20_000 });
@@ -271,7 +270,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             const refused = await page.evaluate(() => !!(globalThis as any).sessionStorage.walkRefusal);
             if (!visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
               throw Error(JSON.stringify({ refreshed, visible, refused, stored: value === words, expected: words }));
-            if (!refreshed) throw Error("Missing editor reload for screen " + n);
+            expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
             failures.push(...await savedPart(page, target.question_id, "Walk screen " + n, !confirmed.size));
             if (!confirmed.size) {
               failures.push(...await showWhenFits(group));
@@ -612,6 +611,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await tab("Payment");
     const saveOffer = page.locator("[data-insp-host-save]");
     expect(await saveOffer.isDisabled()).toBe(true);
+    await page.locator('[data-l8-issue-path="payment_settings"] > details:not([open]) > summary').click();
     const pick = page.locator('[data-dyn-var-target="l8-predicted_value_var"]');
     await pick.click();
     await page.getByPlaceholder("Search values").fill("final_predicted_value");

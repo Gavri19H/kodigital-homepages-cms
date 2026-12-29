@@ -1,4 +1,5 @@
 // The saved Home owner and Walk 32 reward_preference nodes from production snapshot 3.
+import { studioEvents } from "./helpers/mini-dom";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
@@ -57,7 +58,7 @@ function ui(part: Part, use: keyof typeof fields, fetch: (url: string, init?: Re
   const state = load(part, { live: false });
   const onInput = vi.fn(() => touch(state, id));
   const widget = vi.fn();
-  const api = { widget, onInput, studio: { selected: () => part, state: () => ({ public_id: "saved-section" }) } };
+  const api = { widget, onInput, studio: { ...studioEvents, selected: () => part, state: () => ({ public_id: "saved-section" }) } };
   runInNewContext(def.source.script, { document, window: { __LG_INSPECTOR__: api }, fetch, crypto, URLSearchParams });
   const client = widget.mock.calls[0]![1];
   const ctx = { owner: "part", live: false, config: { use }, controlId: id, quoteId: null, row };
@@ -185,7 +186,7 @@ it("uses the normal inspector on a whole picture part and records each switched 
   const document = miniDocument('<div data-insp-root><section data-insp-entry="' + entry + '">' +
     renderControl(control, spec.bindings[id]) + '</section></div><script id="lg-inspector-bootstrap">' + JSON.stringify(bootstrap) + '</script>');
   const api = runInNewContext(inspectorClientScript() + '\nwindow.__LG_INSPECTOR__', { document, window: {}, URLSearchParams });
-  api.studio = { selected: () => node };
+  api.studio = { ...studioEvents, selected: () => node };
   api.select(node);
   const field = document.querySelector('[data-insp-control="' + id + '"]')!;
   const choiceSelect = field.querySelector("select")!, input = field.querySelector('input[type="text"]')!;

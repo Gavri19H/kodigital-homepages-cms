@@ -3474,12 +3474,15 @@ async function savedContainer(lake:Lake,kind:"Card"|"Group"|"Question group") {
       await page.evaluate(stable);
       const name=screen+(card ? "-"+value : "");
       const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===sectionPath(id));
-      const [answer]=await Promise.all([response,page.waitForEvent("load"),page.locator(saveButton).click()]);
+      const [answer]=await Promise.all([response,page.locator(saveButton).click()]);
+      await page.locator("[data-section-feedback] [data-insp-save-status]").filter({hasText:/^Saved\.$/}).waitFor();
+      issues.push(...await savedFeedback(page,name,"picked"));
+      // T337 keeps the editor open. Exercise the cold reopen and delayed image as before.
+      await page.reload();
       await waitForUsage(page);
       await image.evaluate((img:any)=>img.decode());
       reopening=false;
       await page.evaluate(stable);
-      issues.push(...await savedFeedback(page,name,"picked"));
       const part=stored(stage,id).components.find((p:Obj)=>p.question_id==="picked");
       const padding=part?.look?.info_card?.["box.pad.top"];
       check(answer.status()===200 && answer.headers().etag && part?.type===target.type &&

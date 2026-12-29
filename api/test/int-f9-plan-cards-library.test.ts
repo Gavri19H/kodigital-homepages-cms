@@ -1,6 +1,7 @@
 // INT-F9b: L6b-31 (e23e97f6) renamed the media dialog's Library button from #lg-media-library-btn to
 // [data-picture-library]. The Plan cards picture row (dynamic/l9/inspector-plans.ts) must still open
 // the dialog's Library tab and press its Library button, like Upload does.
+import { studioEvents } from "./helpers/mini-dom";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
@@ -57,7 +58,7 @@ it("presses the dialog's Library (and Upload) from a plan's picture row", async 
   runInNewContext(dynInspectorGroups().find(group => group.key === "checkout")!.script, scope);
   runInNewContext(inspectorClientScript(), scope);
   const client = window.__LG_INSPECTOR__;
-  client.studio = { selected: () => part, state: () => state, afterModelChange: vi.fn() };
+  client.studio = { ...studioEvents, selected: () => part, state: () => state, afterModelChange: vi.fn() };
   client.select(part);
   await new Promise(resolve => setImmediate(resolve));
   client.select(part); // as fbc-9a-36: the second select draws the selected plan's detail rows

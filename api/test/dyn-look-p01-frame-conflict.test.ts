@@ -1,7 +1,7 @@
 // OL-25. Two independent editor states over one admin router and one stored funnel.
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import { QUOTE_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { LOOK_VERSION } from "../src/admin/leadgen/record-etag";
@@ -13,8 +13,20 @@ import admin from "../src/admin/router";
 import { env } from "./helpers/x06-a2-sqlite";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { useDocument } from "./helpers/dyn-look-b3";
-import { miniDocument } from "./helpers/mini-dom";
+import { MiniNode, miniDocument } from "./helpers/mini-dom";
 import type { SqliteDb } from "./helpers/x06-a2-sqlite";
+
+// The inspector checks whether the focused field belongs to the panel it is replacing.
+if (!("contains" in MiniNode.prototype)) {
+  Object.defineProperty(MiniNode.prototype, "contains", {
+    configurable: true,
+    value(this: MiniNode, node: MiniNode | null) {
+      for (let at = node; at; at = at.parentNode) if (at === this) return true;
+      return false;
+    },
+  });
+  afterAll(() => { Reflect.deleteProperty(MiniNode.prototype, "contains"); });
+}
 
 const base = "/api/admin/leadgen/funnels/" + FUNNEL;
 const frame = base + "/frame", theme = base + "/theme";
@@ -85,7 +97,7 @@ async function editor(script: string, key: string, value: string) {
   };
 }
 
-it.each([true, false])("Templates keeps the first edit and retries only the draft (heading first %s)", async first => {
+it.each([true, false])("Templates keeps the first edit and retries only the draft (automatically in V2) (heading first %s)", async first => {
   const a = await editor(QUOTE_EDITOR_SCRIPT, "header.tagline", "First edit");
   const bare = { ...initial, section_slot: { card: "bare" } };
   const b = await editor(QUOTE_EDITOR_SCRIPT_V2, "section_slot.card", "bare");
@@ -93,9 +105,18 @@ it.each([true, false])("Templates keeps the first edit and retries only the draf
   const opened = await read();
   expect(await winner.save()).toBe("Saved.");
   expect((await read()).body.frame_config).toMatchObject(first ? heading : bare);
+  const winnerTag = (await read()).tag;
   const notice = await other.save();
-  expect.soft((await read()).body.frame_config).toMatchObject(first ? heading : bare);
-  expect.soft(notice).toMatch(/someone else|another editor/i);
+  // T325.2 retries a disjoint 412 within the same press in the inspector only.
+  const afterPress = await read();
+  if (first) {
+    expect(notice).toBe("Saved.");
+    expect(afterPress.body.frame_config).toEqual({ ...heading, section_slot: bare.section_slot });
+    expect(other.puts.map(h => h.get("If-Match"))).toEqual([opened.tag, winnerTag]);
+  } else {
+    expect.soft(afterPress.body.frame_config).toMatchObject(bare);
+    expect.soft(notice).toMatch(/someone else|another editor/i);
+  }
   expect(other.input.value).toBe(first ? "bare" : "First edit");
   expect(winner.puts[0]?.get("If-Match")).toBe(opened.tag);
   expect(winner.puts[0]?.get("X-Look-Version")).toBe("1");
@@ -213,13 +234,16 @@ it("the Page frame inspector saves twice and Templates retries its stale tagline
   const other = await editor(QUOTE_EDITOR_SCRIPT_V2, "header.tagline", "First edit");
   const provider = pageFrame();
   const draft = await provider.read();
+  const draftTag = (await read()).tag;
   for (const px of [12, 17]) {
     draft.mobile.side_margin_px = px;
     await provider.write(draft, ["mobile.side_margin_px"]);
     expect((await read()).body.frame_config.mobile.side_margin_px).toBe(px);
   }
-  expect(await other.save()).toMatch(/someone else/i);
-  expect((await read()).body.frame_config).toEqual(margin);
+  const latest = await read();
+  expect(await other.save()).toBe("Saved.");
+  expect(other.puts.map(h => h.get("If-Match"))).toEqual([draftTag, latest.tag]);
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
   expect(other.input.value).toBe("First edit");
   expect(await other.save()).toBe("Saved.");
   expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
@@ -594,13 +618,15 @@ it("another tab saves a frame between our theme write and its re-read", async ()
     expect(await fresh.save()).toBe("Saved.");
   });
   await ui.colour("#324567");
+  // The theme re-read has already taken in the foreign tagline before this edit.
   await ui.margin(17);
-  expect(await ui.press()).toContain(reason);
+  expect(await ui.press()).toBe("Saved.");
   expect(ui.phone()).toBe("17");
-  expect((await read()).body.frame_config).toEqual(heading);
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
+  expect(ui.writes).toEqual([200]);
   await ui.saved();
   expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
-  expect(ui.writes).toEqual([412, 200]);
+  expect(ui.writes).toEqual([200]);
 });
 
 it("a new caller can save a frame with both drafts open, without naming either panel", async () => {
@@ -622,8 +648,9 @@ it("a foreign frame before our theme stays foreign, then the next own save follo
   expect((await save(margin, (await read()).tag)).status).toBe(200);
   await ui.pick("#314678");
   ui.title("Kept");
-  expect(await ui.press()).toMatch(/someone else/i);
-  expect((await read()).body.frame_config).toEqual(margin);
+  expect(await ui.press()).toBe("Saved.");
+  expect((await read()).body.frame_config).toEqual({ ...heading, header: { ...heading.header, tagline: "Kept" }, mobile: margin.mobile });
+  expect(ui.writes).toEqual([412, 200]);
   await ui.saved();
   await ui.look(6);
   ui.title("Next");
@@ -644,13 +671,14 @@ it("Page frame cannot advance past a foreign frame before our theme save", async
   expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
 });
 
-it("Templates cannot adopt a foreign frame after our theme save", async () => {
+it("Templates preserves a foreign margin after our theme save", async () => {
   const ui = await tab();
   await ui.colour("#315478");
   expect((await save(margin, (await read()).tag)).status).toBe(200);
   ui.title("First edit");
-  expect(await ui.press()).toContain("in another tab or by someone else");
-  expect((await read()).body.frame_config).toEqual(margin);
+  expect(await ui.press()).toBe("Saved.");
+  expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });
+  expect(ui.writes).toEqual([412, 200]);
   await ui.saved();
   expect(ui.writes).toEqual([412, 200]);
   expect((await read()).body.frame_config).toEqual({ ...heading, mobile: margin.mobile });

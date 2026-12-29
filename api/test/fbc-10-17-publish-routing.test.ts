@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
+import { withFrameDefaultOn } from "../src/admin/leadgen/quotes-tabs/templates";
 import { PUBLISH_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT_V2 } from "../src/admin/leadgen/quotes-tabs/funnel";
 import admin from "../src/admin/router";
 import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
@@ -63,7 +64,7 @@ async function openEditor(hash = "") {
     expect(html.includes(script), "script is served on the editor page").toBe(true);
     runInNewContext(script, { document, window, fetch, crypto, setTimeout, clearTimeout });
   }
-  run(PUBLISH_EDITOR_SCRIPT);
+  run(withFrameDefaultOn(PUBLISH_EDITOR_SCRIPT));
   await Promise.all(fetch.mock.results.map(result => result.value));
   function openTab(key: string) {
     document.querySelector('[data-tab="dyn-' + key + '"]')!.click();
@@ -145,8 +146,9 @@ describe.skipIf(!hasSqlite)("L10-17 funnel Publish, rules, Flow and Values", () 
   // never arms the page's "leave the page?" guard; the board's own controls still do. Flag-off pages keep their script.
   it("does not ask 'leave the page?' for an edit in the inspector settings host (?inspector=2)", async () => {
     const html = await page(db, editorPath + "?inspector=2");
-    expect(html.includes(PUBLISH_EDITOR_SCRIPT_V2)).toBe(true);
-    expect((await page(db, editorPath + "?inspector=1")).includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
+    const script = withFrameDefaultOn(PUBLISH_EDITOR_SCRIPT_V2);
+    expect(html.includes(script)).toBe(true);
+    expect((await page(db, editorPath + "?inspector=1")).includes(withFrameDefaultOn(PUBLISH_EDITOR_SCRIPT))).toBe(true);
     const document = miniDocument(html);
     for (const menu of document.querySelectorAll("[data-board-menu]")) {
       Object.assign(menu, { contains: (node: MiniNode) => menu === node || menu.all().includes(node) });
@@ -155,7 +157,7 @@ describe.skipIf(!hasSqlite)("L10-17 funnel Publish, rules, Flow and Values", () 
       location: { href: editorPath + "?inspector=2", hash: "", reload: vi.fn() }, innerHeight: 800, innerWidth: 1280,
     });
     const fetch = vi.fn(async (url: string, init?: RequestInit) => admin.request(url, init, env(db)));
-    runInNewContext(PUBLISH_EDITOR_SCRIPT_V2, { document, window, fetch, crypto, setTimeout, clearTimeout });
+    runInNewContext(script, { document, window, fetch, crypto, setTimeout, clearTimeout });
     await settleRequests();
     const unsaved = () => window.fire("beforeunload").defaultPrevented;
     expect(unsaved()).toBe(false);

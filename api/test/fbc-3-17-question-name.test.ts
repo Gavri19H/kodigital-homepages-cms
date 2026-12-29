@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -36,7 +37,7 @@ function openInspector(content: LeadgenSectionContent, live: boolean, fetch?: (p
   ));
   const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { window: {}, document, fetch });
   let selected: LeadgenComponentNode;
-  Object.assign(client, { studio: { selected: () => selected, state: () => ({ public_id: contact.public_id, content }) } });
+  Object.assign(client, { studio: { ...studioEvents, selected: () => selected, state: () => ({ public_id: contact.public_id, content }) } });
   return {
     client,
     select(node: LeadgenComponentNode) {

@@ -38,11 +38,12 @@ it("opens LeadGen on the Funnels list and keeps the four tab destinations in ord
 
 it("labels the new funnel form and the link back to its list", async () => {
   const doc = miniDocument(await page(db, listPath + "/new"));
-  expect(doc.querySelector(".lg-editor-title")?.textContent).toBe("New funnel");
-  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
-  expect(doc.querySelector('label[for="lg-q-name"]')?.textContent).toBe("Funnel name *");
+  expect(doc.querySelector("h1")?.textContent).toBe("New funnel");
+  expect(doc.querySelector(`.lg-new-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
+  expect(doc.querySelector('label[for="lg-q-name"]')?.textContent).toBe("Funnel name");
+  expect(doc.getElementById("lg-q-name")?.getAttribute("aria-required")).toBe("true");
   expect(doc.getElementById("lg-q-name")?.getAttribute("name")).toBe("quote_name");
-  expect(doc.querySelector('#lg-quote-new-form [type="submit"]')?.textContent).toBe("Create funnel");
+  expect(doc.querySelector('[form="lg-quote-new-form"][type="submit"]')?.textContent).toBe("Create funnel");
 });
 
 it.each(["Weight loss", "Existing activity"])("submits and stores the activity %s through the new form", async activity => {
@@ -56,13 +57,18 @@ it.each(["Weight loss", "Existing activity"])("submits and stores the activity %
   const doc = miniDocument(await page(db, listPath + "/new"));
   const location = { href: listPath + "/new" };
   const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, env(db)));
-  runInNewContext(doc.querySelector("script")!.textContent, { document: doc, window: { location }, fetch });
+  runInNewContext(doc.querySelector("script")!.textContent, { document: doc, window: { location, setTimeout, clearTimeout, addEventListener: vi.fn() }, fetch });
 
   const picker = doc.querySelector('select[name="activity"]')!;
   const name = doc.getElementById("lg-q-activity-new")!;
   expect(picker.querySelectorAll("option").find(option => option.value === "Existing activity")?.textContent).toBe("Existing activity");
   expect(picker.querySelector('option[value="__new__"]')?.textContent).toBe("+ Add a new activity…");
   expect(name.classList.contains("lg-hidden")).toBe(true);
+  const classes = name.classList;
+  Object.defineProperty(name, "classList", { value: { ...classes, toggle(key: string, on: boolean) {
+    if (on) classes.add(key);
+    else classes.remove(key);
+  } } });
   picker.value = "__new__";
   picker.fire("change");
   expect(name.classList.contains("lg-hidden")).toBe(false);
@@ -74,10 +80,9 @@ it.each(["Weight loss", "Existing activity"])("submits and stores the activity %
     expect(name.classList.contains("lg-hidden")).toBe(true);
   }
   doc.getElementById("lg-q-name")!.value = "Wellness";
-  const verticals = doc.querySelector('select[name="verticals"]')!;
-  // mini-dom exposes the rendered option nodes but lacks native multi-select properties.
-  Object.assign(verticals, { options: verticals.querySelectorAll("option") });
-  Object.assign(verticals.querySelector('option[value="Health"]')!, { selected: true });
+  const health = doc.querySelector('#lg-q-verticals button[value="Health"]')!;
+  health.click();
+  expect(health.getAttribute("aria-pressed")).toBe("true");
   doc.getElementById("lg-quote-new-form")!.fire("submit");
 
   expect(fetch).toHaveBeenCalledOnce();
@@ -101,7 +106,7 @@ it("uses funnel wording throughout the mounted editor, including accessible labe
   const created = await call(db, "POST", apiPath, { quote_name: "Wellness", activity: "Health", verticals: ["Health"] });
   expect(created.status).toBe(201);
   const doc = miniDocument(await page(db, listPath + "/" + created.json.public_id + "/edit"));
-  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
+  expect(doc.querySelector(`.lg-new-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
   expect(doc.querySelector(".lg-qtabs")?.getAttribute("aria-label")).toBe("Funnel editor tabs");
   const rename = doc.getElementById("lg-quote-rename"); // its words are its name for a screen reader too
   expect(rename?.getAttribute("aria-label") ?? rename?.textContent).toBe("Rename funnel");

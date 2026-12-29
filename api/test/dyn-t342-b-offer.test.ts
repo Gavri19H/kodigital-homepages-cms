@@ -85,6 +85,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
 
   it(`T342.2 line 4 new offer ${width}`, inNew("offer-new", "T342.2 line 4 new offer", width, async (w, say) => {
     const { page } = w, writes = () => [...w.sent, ...w.others], sent = writes().length;
+    await page.locator('[data-l8-issue-path="payment_settings"] > details:not([open]) > summary').click();
     if (!await showNewForecast(page)) { const names = await page.evaluate(`[...document.querySelectorAll("input, select, textarea")].filter(e => e.checkVisibility()).map(e => e.name || e.getAttribute("aria-label") || e.id)`); say("the choice Off / On of the forecast in a new offer", "there", names, false); return; }
     await pickNew(page, "On"); await forecastAddress(page).fill("nonsense"); await pickNew(page, "Off");
     await saveNew(page).first().click(); await nap(1500); const red = await redLines(page), at = await keyboardAt(page), f = await newForecast(page), now = writes().slice(sent), here = new URL(page.url()).pathname.endsWith("/new");

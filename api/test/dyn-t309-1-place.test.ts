@@ -176,7 +176,8 @@ if (comparing.length) it("T309.2 row 1 same distance line across parts "+(shard.
   const a=group(true), b=group(false);
   const distance = (s:string)=>s.split(/(?:[.,;·(]| — | - |\s+(?:on|including|also|except|but|not|for|and)\s+)(?=[^.,;·()]*\b(?:phones?|desktop|computers?)\b)/i)[0]!.trim();
   check(a.size===1 && b.size===1 && distance([...a][0]!)===distance([...b][0]!),"same words apart from phones",lines);
-},110000);
+// withRows starts a fresh editor and makes three presses for each part in series.
+},Math.max(110000, 12000 * new Set([...(ONLY.length ? ONLY : ["button","create-account"]), ...comparing]).size));
 
 if (!shard.index) it("T309.2 pinned Sticky bar and Fine print stay at the edge", async()=>{
   const problems:unknown[]=[];

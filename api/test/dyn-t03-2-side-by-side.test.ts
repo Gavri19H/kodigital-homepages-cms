@@ -140,7 +140,8 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
       const s = await walk(p, c, "Templates settings", "[data-insp-screen]", "data-insp-screen");
       c.ok("set-up: too few panels were seen", a.controls > 3 && b.panels > 6 && s.panels > 12, [a, b, s]);
       await p.context().close();
-    }), T);
+    // This case walks three panel sets, including every expanded role and tab.
+    }), 2 * T);
     it(`row 2: the same search finds it on a part at ${width}`, () => run(`T03.2 row 2 the search itself ${width}`, async c => {
       const p = await kit.open(1280, 1000); await partPanel(p, await quote());
       if (width === 390) await p.setViewportSize({ width, height: 1000 });

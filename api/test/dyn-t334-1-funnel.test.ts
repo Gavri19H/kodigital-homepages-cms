@@ -221,7 +221,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     p.on("request", q => { if (q.method() === "GET") reads.push(new URL(q.url()).pathname); });
     a.way = "lost";
     await agree(r, p);
-    expect(await stands(line(p, "Saved for the whole funnel."))).toBe("");
+    expect(await stands(line(p, "Saved for the whole funnel: East."))).toBe("");
     check(reads.some(x => x === path || /part-looks|funnels/.test(x)), "read after lost answer", reads);
     check(a.asked.length === count + 1, "one write, no replay", a.asked);
     expect(await gone(lost)).toBe("");

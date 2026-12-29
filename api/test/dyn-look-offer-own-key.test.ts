@@ -30,7 +30,8 @@ describe.skipIf(!hasSqlite)("whose key it is", () => {
       }
       for (const set of ["Test", "Live"]) {
         await page.locator(`[data-insp-control="scr-product-offer/keys-and-test/keys-for"] [data-p17-option="${set}"]`).click();
-        await expect.poll(() => rows.first().innerText(), { timeout: 15_000 }).toContain(`(${set.toLowerCase()})`);
+        await expect.poll(() => page.locator(`[data-insp-control="scr-product-offer/keys-and-test/keys-for"] [data-p17-option="${set}"]`).getAttribute("aria-pressed"), { timeout: 15_000 }).toBe("true");
+        await expect.poll(() => rows.count()).toBe(3);
         const seen = await rows.evaluateAll((all: any[]) => all.map(row => {
           const input = row.querySelector("input"), note = row.ownerDocument.getElementById(input.getAttribute("aria-describedby") ?? "");
           return { key: row.getAttribute("data-l8-key"), label: row.querySelector(".form-label").innerText, text: row.innerText, note: note?.getClientRects().length ? note.innerText : "" };

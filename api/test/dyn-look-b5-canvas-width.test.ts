@@ -65,6 +65,7 @@ describe("the canvas lays the page out at its real width", () => {
     await ready(preview);
     const [shown, real] = [await frame.evaluate(read), await preview.evaluate(read)] as any[];
     expect(shown.width).toBe(width);
+    expect(real.width).toBe(width);
     expect(Object.keys(shown.parts).length).toBeGreaterThan(3);
     for (const [id, box] of Object.entries(shown.parts) as [string, number[]][]) if (real.parts[id])
       box.forEach((value, i) => expect.soft(Math.abs(value - real.parts[id][i]), `${id} ${["left", "width", "height"][i]}: editor ${value}, preview ${real.parts[id][i]}`).toBeLessThanOrEqual(2));
@@ -97,7 +98,15 @@ describe("the canvas lays the page out at its real width", () => {
   it.each(all.flatMap(row => (["inside", "outside"] as const).map(where => [...row, where] as const)))("%s (%i), window %i: a field resized by its left handle, let go %s the canvas, gets the width that was drawn", async (device, _width, window, where) => {
     const frame = await open(device, window);
     const field = await at(frame, `[data-question-id="${mail}"]`);
-    const handle = await at(frame, `[data-field-resize-handle="${mail}"][data-fr-wside="left"][data-fr-hside=""]`);
+    // As in T118, select on the canvas and grab the visible side grip.
+    await editor.page.mouse.click(field.left + 12 * field.scale, field.top + field.height / 2);
+    const grip = `[data-field-resize-handle="${mail}"][data-fr-wside="left"][data-fr-hside=""]:visible`;
+    await frame.locator(grip).first().waitFor();
+    const handle = await at(frame, grip);
+    expect(await frame.locator(grip).first().evaluate((el: any) => {
+      const r = el.getBoundingClientRect();
+      return el.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+    }), "the left handle can be grabbed").toBe(true);
     const startX = handle.left + handle.width / 2, startY = handle.top + handle.height / 2;
     // To the right makes it narrower; outside = above the canvas, at the same x.
     const dx = 40 * field.scale, y = where === "inside" ? startY : field.canvas.top - 12;
@@ -151,6 +160,9 @@ describe("the canvas lays the page out at its real width", () => {
     await frame.waitForSelector('[contenteditable="true"]');
     await editor.page.keyboard.press("ControlOrMeta+a");
     await editor.page.keyboard.type("Typed here");
+    // A scripted outline click does not blur the frame's inline editor.
+    await editor.page.keyboard.press("Enter");
+    await frame.locator('[contenteditable="true"]').waitFor({ state: "hidden" });
     await editor.page.locator('[data-outline-qid] [data-outline-row]').first().evaluate((el: any) => el.click());
     await editor.page.waitForTimeout(800);
     await editor.save();

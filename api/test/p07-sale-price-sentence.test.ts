@@ -4,6 +4,7 @@
 // timer are both still picked in this row. Author: w1-tests-3 (never the builder).
 // S0's answer on file line 2311: a stored timer that has no name to show reads "Sale price until a timer ends" and stays in
 // the list as "Custom (kept)"; the Checkout that has only Payment on uses the same sentence as its heading.
+import { studioEvents } from "./helpers/mini-dom";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
@@ -74,7 +75,7 @@ async function open(node: Part) {
   runInNewContext(dynInspectorGroups().find(group => group.key === "checkout")!.script, scope);
   runInNewContext(inspectorClientScript(), scope);
   const client = window.__LG_INSPECTOR__;
-  client.studio = { selected: () => node, state: () => state, afterModelChange() {} };
+  client.studio = { ...studioEvents, selected: () => node, state: () => state, afterModelChange() {} };
   client.select(node);
   await settle();
   const row = () => document.querySelector(payOnly ? '[data-insp-entry="part-checkout"] [data-l9-timed]' : '[data-insp-control="part-plan-cards/action/discount-while-a-timer-runs"]')!;

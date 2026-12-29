@@ -1,3 +1,4 @@
+import { judgeStudioMenu } from "./helpers/dyn-t115-136-menu";
 import { describe, expect, it } from "vitest";
 import { API, button, editSection, go, openStage, seen, type Obj, type Page, type Stage, type Locator } from "./helpers/t39-stage";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
@@ -413,7 +414,7 @@ async function design(p: Page, screen: string, prove = false, extra?: Region) {
   if (extra) regions.push(extra);
   for (const r of regions) {
     if (r.fits || r.root === panel) await js(p, `document.querySelector(${N(r.root)}).scrollIntoView({block:"start"})`);
-    found.push(...await judge(p, r), ...await places(p, r.root));
+    found.push(...await (menu ? judgeStudioMenu : judge)(p, r), ...await places(p, r.root));
     if ((r.root === panel && !r.fits) || menu) found.push(...await reachable(p, r.root));
   }
   if (screen === "section-content") await duplicateTitle(p, title);
@@ -1047,14 +1048,14 @@ async function timingSetup(l: Lake, inspect = false) {
   await line(p, SAVED);
   await timing(p);
   same("One after another saved", await button(entry(p), "One after another").getAttribute("aria-pressed"), "true");
-  same("initial Starts", await starts(p).locator('button[aria-pressed="true"]:visible').innerText(), "With screen");
+  same("initial Starts", await starts(p).locator('button[aria-pressed="true"]:visible, option:checked').innerText(), "With screen");
   same("initial Wait", Number(await waitBox(p).inputValue()), 0);
   if (inspect) await design(p, "timing-empty");
   w.plans.length = 0;
 }
 const titleTiming = (p: Page) => at(p, panel + ' [data-part-start="title"]');
 const waitBox = (p: Page) => at(titleTiming(p), "[data-timing-wait] input");
-const starts = (p: Page) => at(titleTiming(p), "[data-timing-starts] + [data-choice-bar]");
+const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts], [data-timing-starts] + [data-choice-bar]");
 async function timing(p: Page) {
   await part(p, "title");
   await tab(p, "Animation");
@@ -1064,7 +1065,10 @@ async function timing(p: Page) {
   await waitBox(p).waitFor();
   await frames(p);
 }
-async function scrollStart(p: Page) { await starts(p).getByRole("button", { name: "On scroll", exact: true }).click() }
+async function scrollStart(p: Page) {
+  if (p.viewportSize()?.width === 1280) await starts(p).selectOption({ label: "On scroll" });
+  else await starts(p).getByRole("button", { name: "On scroll", exact: true }).click();
+}
 async function waitValue(p: Page, value: string) {
   await waitBox(p).fill(value);
   await p.keyboard.press("Tab")

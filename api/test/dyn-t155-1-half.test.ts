@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 // T155.1 Half a Save: West's Settings after a Save that was refused halfway. Rows 1 and 2 of the task's page, then the design of Settings
 // in five states: folds open and folds closed again, each as it opens and with the refusal of row 1; folds open with the refusal of row 2.
 // Not looked at (the page doesn't ask): a refused first write, a lost answer, two windows.
@@ -26,7 +27,14 @@ const HELLO = { at: /\/variants\//, key: "lander_headline", is: ["Hello"] as unk
 function sent(writes: Write[], want: (typeof HELLO)[]): string[] {
   const out: string[] = []; if (writes.length !== want.length) out.push(`${writes.length} writes instead of ${want.length}`);
   want.forEach((x, i) => { const r = writes[i]; if (!r) return; if (!x.at.test(r.path)) out.push(`write ${i + 1} goes to ${r.path}`); if (!x.is.includes(r.body[x.key])) out.push(`write ${i + 1} has ${x.key} ${say(r.body[x.key])}`);
-    const more = Object.keys(r.body).filter(k => k !== x.key && !/updated_at|revision|expected/.test(k)); if (more.length) out.push(`write ${i + 1} also holds ${more.join(", ")}`); });
+    // T327 sends the previous values for conflict detection, separately from the patch.
+    const read = r.body.read;
+    const prior = x.key === "lander_headline"
+      ? { content_version: read?.content_version, lander_headline: "Good morning" }
+      : { meta_pixel_id: "123456789012345", bot_check: true, show_prior_answers: false, updated_at: read?.updated_at };
+    if (!Number.isInteger(read?.content_version ?? read?.updated_at) || !isDeepStrictEqual(read, prior))
+      out.push(`write ${i + 1} wrong previous values: ${say(read)}`);
+    const more = Object.keys(r.body).filter(k => k !== x.key && k !== "read"); if (more.length) out.push(`write ${i + 1} also holds ${more.join(", ")}`); });
   return out.length ? [...out, "sent: " + say(writes)] : out;
 }
 /** What differs in a stored record, times aside. */

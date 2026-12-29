@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { Hono } from "hono";
@@ -79,7 +80,7 @@ async function mount(mode?: "play" | "layout") {
   // Bind the layout widget's child-list observer before editing the draft.
   const section = { public_id: "section", content: { components: [part] } };
   if (mode === "layout") {
-    inspector.studio = { state: () => section, draftSection: () => section };
+    inspector.studio = { ...studioEvents, state: () => section, draftSection: () => section };
     for (const draw of frames.splice(0)) draw();
   }
   // All responses resolve in microtasks. Drain the turn before changing the canvas.

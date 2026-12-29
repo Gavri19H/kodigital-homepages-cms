@@ -475,7 +475,8 @@ for (const width of [390, 1280]) {
       beforeAll(async () => {
         await configurePay(width, below, true);
         choice = await configurePay(width, above, true);
-      }, 60_000);
+      // Two complete editor sessions, each saving if needed and reopening the panel.
+      }, 2 * 60_000);
       it("T45.2.1 choose the box", () => expect(choice).toMatchObject({ previous: below, selected: above }));
       it("T45.2.2 reopen the saved box", () => expect(choice.reopened).toBe(above));
       it("T45.2.3 decline before the form without charge", () => visit(width, v => refuse(v, 3)), timeout);

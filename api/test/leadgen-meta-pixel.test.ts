@@ -591,7 +591,7 @@ describeDb("1. funnel shell — the Facebook pixel loads only when configured", 
     const html = await res.text();
     const dialog = html.slice(html.indexOf("data-funnel-settings role=\"dialog\""));
     expect(dialog).toContain('<label class="form-label" for="lg-funnel-meta-pixel">Facebook pixel ID</label>');
-    expect(dialog).toContain(`id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" placeholder="Leave empty for no pixel" value="${FUNNEL_PIXEL}"`);
+    expect(dialog).toContain(`id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" value="${FUNNEL_PIXEL}"`);
     expect(html).toContain(`"meta_pixel_id":"${FUNNEL_PIXEL}"`); // the board blob, per funnel
     // The island's trim regex is a real \s (template-literal double escape).
     expect(html).toContain("px.value.replace(/^\\s+|\\s+$/g, '')");

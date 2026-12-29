@@ -140,7 +140,7 @@ const layouts = [
   ["Columns", "align-parts", "align", "Stretch", "stretch", "Centre", "center"],
   ["Columns", "space-between-parts", "gap", "Medium", "m", "Extra small", "xs"],
   ["GridContainer", "columns-on-phones", "columnsMobile", "1", 1, "3", 3],
-  ["GridContainer", "columns-on-tablets", "columnsTablet", "2", 2, "4", 4],
+  ["GridContainer", "columns-on-tablets", "columnsTablet", "3", 3, "4", 4],
   ["GridContainer", "columns-on-desktop", "columnsDesktop", "3", 3, "5", 5],
   ["GridContainer", "space-between-tiles", "gap", "Medium", "m", "Extra large", "xl"],
   ["GridContainer", "tile-sizes", "sizing", "All the same", "equal", "Fit their content", "auto"],

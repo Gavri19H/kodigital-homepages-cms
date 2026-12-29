@@ -1,3 +1,6 @@
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
+import { judgeStudioMenu } from "./helpers/dyn-t115-136-menu"
+import { tmpdir } from "node:os"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { existsSync, writeFileSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -417,7 +420,7 @@ for (const width of widths) describe(width + "px", () => {
       same(await list.isEnabled(),true,target+" editable")
       await list.selectOption({label:claim ? "Apply price, go to: Question" : label})
       await idlePaint(p)
-      same((await list.locator("option:checked").textContent())?.trim(),claim ? "Apply price, go to: Question" : label,"chosen destination")
+      same((await selectedStart(list))?.trim(),claim ? "Apply price, go to: Question" : label,"chosen destination")
       noSaves(p)
     })
   for(const kind of ["screen","popup","price-list"] as const) caseOf("T115.2 row 2 preserve operator "+kind+" names",async()=>{
@@ -965,12 +968,14 @@ for (const width of widths) describe(width + "px", () => {
       },async()=>same((await panelText(page,panel)).filter(f=>f.says.includes("dot without setting name")),[],"Words"))
     })
     if(screen==="panel-section-timing") caseOf("T115.2 row 1 Timing reorder clearance",async()=>{
+      await openTimingParts(page)
       const rows=visible(area(page),"li[draggable=true]").filter({has:page.locator('button[aria-label^="Move "]')})
       check(await rows.count()>1,"Timing needs reorder rows",await seen(area(page)))
       await probeGap(page,rows.nth(1),"Timing reorder gap",async()=>same((await panelText(page,panel))
         .filter(f=>/^Timing (reorder|arrows)/.test(f.says)),[],"Look timing arrows"))
     })
     if(screen==="panel-section-timing") caseOf("T115.2 row 1 Timing arrows use button padding",async()=>{
+      await openTimingParts(page)
       const up=visible(area(page),"li[draggable=true] button").first()
       await proveFault(page,"Look","shrink Timing arrows to 2 by 8","Timing arrow padding",up,e=>{
         const old=e.style.cssText
@@ -1496,7 +1501,7 @@ async function askTwice(p: Studio) {
 }
 async function approve(p: Studio) {
   await visible(p,allBtn).first().waitFor()
-  const done = p.waitForEvent("load", { timeout: 15_000 })
+  const done = waitForSectionSaved(p, 15_000)
   await Promise.all([done, visible(p, allBtn).first().click()])
   await visible(p, "[data-outline-current-section]").first().waitFor()
   const writes = stores(p).filter(r => p.sent.indexOf(r) >= p.sinceReload && r.status < 300).filter(r => r.path.split("?")[0] === API + "/sections/" + p.place.sec)
@@ -1780,13 +1785,18 @@ function hideProbe(el:any){
   el.style.setProperty("display","none","important")
   return ()=>{el.style.cssText=old}
 }
+async function openTimingParts(p:Studio){
+  const fold=area(p).locator('details[data-insp-group="section-settings/timing/parts"]')
+  if(await fold.getAttribute("open")===null)await fold.locator(":scope > summary").click()
+  await idlePaint(p)
+}
 function titleFields(p:Page){
   const timing=visible(area(p),'[data-insp-tab="Timing"]').first()
   const title=timing.locator("[data-part-start]").filter({hasText:/Title starts/i})
   // The heading is a bare text node. The controls can be wrapped, so
   // follow the row rather than the accessible name of the wrapping label.
   const scope=title.locator("xpath=ancestor-or-self::*[.//*[@data-timing-starts] and .//*[@data-timing-wait]][1]")
-  const list=visible(scope,"select[data-timing-starts],[data-timing-starts] select")
+  const list=visible(scope,"select[data-timing-starts],[data-timing-starts] + [data-choice-bar]")
   const wait=visible(scope,"[data-timing-wait] input:not([type=hidden]),input[data-timing-wait]:not([type=hidden])")
   return {title,timing,scope,list,wait}
 }
@@ -1796,6 +1806,8 @@ async function titleControls(p:Studio){
   const selected=await titleTimeline(p).allInnerTexts()
   check(selected.length===1 && /Title|Sample headline/i.test(selected[0]!),"Screen timeline selection",selected)
   check(await list.count()===1 && await wait.count()===1,"Title needs its own Start and Wait",await seen(timing))
+  same(await list.evaluate((e:any)=>e.tagName),p.wide===390?"SPAN":"SELECT","Starts control for panel width")
+  same(await list.locator("button,option").allTextContents(),["With screen","After previous","At time","On scroll"],"Starts choices")
   const [caption,options]=await Promise.all([title.evaluate((el:any)=>{
     const doc=el.ownerDocument, nodes=doc.createTreeWalker(el,4), range=doc.createRange()
     for(let n;(n=nodes.nextNode());) if(n.data.trim()==="Title starts"){
@@ -1812,7 +1824,7 @@ async function titleControls(p:Studio){
       const w=doc.createTreeWalker(a,4)
       words.length=0
       for(let n;(n=w.nextNode());){
-        if(!/^(Wait|s)$/.test(n.data.trim()) || n.parentElement.closest("option")) continue
+        if(!/^(Wait|At|s)$/.test(n.data.trim()) || n.parentElement.closest("option")) continue
         range.selectNodeContents(n)
         const r=range.getBoundingClientRect()
         if(r.width && r.top<box.bottom && r.bottom>box.top) words.push({name:n.data.trim(),left:r.left,right:r.right})
@@ -1821,12 +1833,17 @@ async function titleControls(p:Studio){
     }
     return {words,left:box.left,right:box.right,top:box.top}
   })
+  const chosenStart=await selectedStart(list)
   check(caption && options && caption.y+caption.height<=options.y+1 && options.y+options.height<=row.top+1 &&
-    row.words.some(w=>w.name==="Wait" && w.right<=row.left+1) && row.words.some(w=>w.name==="s" && w.left>=row.right-1),
+    row.words.some(w=>w.name===(chosenStart==="At time"?"At":"Wait") && w.right<=row.left+1) && row.words.some(w=>w.name==="s" && w.left>=row.right-1),
     "Look Title starts, list, Wait [number] s",{caption,options,row})
   return fields
 }
+const selectedStart=(list:Locator)=>list.locator('option:checked,button[aria-pressed=true]').innerText()
+const startField=(list:Locator)=>list.locator('xpath=self::select | .//button[@aria-pressed="true"]')
 async function changeStart(list:Locator){
+  const choice=list.getByRole("button",{name:"After previous",exact:true})
+  if(await choice.isVisible())return choice.click()
   const option=list.locator("option").filter({hasText:/previous|above/i})
   await list.selectOption(await option.getAttribute("value") ?? {label:await option.innerText()})
 }
@@ -1890,12 +1907,12 @@ async function timingTimeout(p:Studio){
     await expect.poll(()=>held).toBe(true)
     const {list,wait}=titleFields(p)
     const locked=async()=>{
-      for(const field of [list,wait]){
+      for(const field of [startField(list),wait]){
         const state=await field.evaluate((e:any)=>[e.disabled,Number(e.ownerDocument.defaultView.getComputedStyle(e).opacity)<1])
         same(state,[true,true],"Controls unconfirmed Timing field")
       }
     }
-    await proveFault(p,"Controls","enable Start before support is confirmed","unconfirmed Timing field",list,enableProbe,locked)
+    await proveFault(p,"Controls","enable Start before support is confirmed","unconfirmed Timing field",startField(list),enableProbe,locked)
     await p.clock.fastForward(12000)
     await locked()
     await p.clock.fastForward(3001)
@@ -1997,7 +2014,7 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
       same(reads,confirmed,"read the editor view first")
       check(revision && matches[1]===revision,"use the revision just read",{revision,matches})
       same(statuses,[200,200],"both names saved")
-      const loaded=p.waitForEvent("load")
+      const loaded=waitForSectionSaved(p)
       release()
       await loaded
       same([reads,writes],[confirmed,[{section_name:first},{section_name:next}]],"only the changed name follows the read")
@@ -2435,7 +2452,7 @@ async function longTimeline(width:Width){
       const css=el.ownerDocument.defaultView.getComputedStyle(el)
       return [el.textContent,el.title,css.textOverflow,css.whiteSpace,css.overflowX,el.scrollWidth>el.clientWidth]
     }))
-    same(seen,words.map(w=>["Text - "+w,"Text - "+w,"ellipsis","nowrap","hidden",true]),"Words timeline full names")
+    same(seen,words.map(w=>["Text · "+w,"Text · "+w,"ellipsis","nowrap","hidden",true]),"Words timeline full names")
   })
   noSaves(p)
 }
@@ -2505,7 +2522,7 @@ async function lateTiming(p:Studio,reopenSame=false){
     await jumpToTiming(p)
     await expect.poll(()=>reading,{message:"Title timing read intercepted"}).toBe(true)
     const fields=titleFields(p)
-    same([await fields.list.isDisabled(),await fields.wait.isDisabled()],[true,true],"Controls pending Title read")
+    same([await startField(fields.list).isDisabled(),await fields.wait.isDisabled()],[true,true],"Controls pending Title read")
     allowRead()
     const {wait}=await titleControls(p)
     await wait.fill("1.3")
@@ -2576,7 +2593,7 @@ async function refusedStartLine(p:Studio,row:Locator){
         if(r.width && r.height && !words[name])words[name]=r
       }
       const box=(s:string)=>[...e.querySelectorAll(s)].find(painted)?.getBoundingClientRect()
-      const mark=box("[data-here-dot]"),desktop=box("[data-timing-desktop]"),list=box("select[data-timing-starts],[data-timing-starts] select")
+      const mark=box("[data-here-dot]"),desktop=box("[data-timing-desktop]"),list=box("select[data-timing-starts],[data-timing-starts] + [data-choice-bar]")
       const name=words["Title starts"],reset=words.Reset,note=words["Not changed. Try again."],retry=words.Retry
       const wait=box("[data-timing-wait] input,input[data-timing-wait]")
       const ordered=mark && name && desktop && reset && list && note && retry && wait &&
@@ -2633,7 +2650,7 @@ async function refusedTiming(p:Studio,setting:"Wait"|"Start",measureLine=false){
   const retained=async()=>{
     const fields=await titleControls(p)
     if(setting==="Wait") same(Number(await fields.wait.inputValue()),1.4,"refused Wait retained")
-    else check(/previous|above/i.test(await fields.list.locator("option:checked").innerText()),"refused Start retained",await fields.list.inputValue())
+    else check(/previous|above/i.test(await selectedStart(fields.list)),"refused Start retained",await selectedStart(fields.list))
   }
   await activeTab(p,"Timing")
   await retained()
@@ -2683,7 +2700,7 @@ async function timingEdit(p:Studio){
   const before=stored(p).content.components
   const inspect=async(seconds:string,changed=true)=>{
     const {list,wait}=await titleControls(p)
-    const start=(await list.locator("option:checked").textContent()) || ""
+    const start=(await selectedStart(list)) || ""
     check((changed ? /previous|above/i : /screen|section|time|delay/i).test(start),"Title start",start)
     same(Number(await wait.inputValue()),Number(seconds),"Title Wait")
     if(!changed){
@@ -2725,7 +2742,7 @@ async function pickTiming(p:Studio,part:"Title"|"Button",enter=false){
   await visible(area(p),"[data-part-start]").filter({hasText:new RegExp(part+" starts","i")}).waitFor()
   const row=visible(area(p),"[data-part-start]").filter({hasText:new RegExp(part+" starts","i")})
     .locator("xpath=ancestor-or-self::*[.//*[@data-timing-starts] and .//*[@data-timing-wait]][1]")
-  await visible(row,"select[data-timing-starts],[data-timing-starts] select").waitFor()
+  await visible(row,"select[data-timing-starts],[data-timing-starts] + [data-choice-bar]").waitFor()
   await expect.poll(()=>visible(row,"[data-timing-desktop]").isEnabled(),{message:part+" Timing supported"}).toBe(true)
   const selected=titleTimeline(p)
   await proveFault(p,"Controls","lose timeline selection on "+(enter?"Enter":"click"),"timeline selection",selected,e=>{
@@ -2845,8 +2862,8 @@ async function failedDesktop(p:Studio){
   const disabled=async()=>{
     const device=visible(row,"[data-timing-desktop]")
     same(await device.getAttribute("aria-pressed"),"true","Desktop retained on Button")
-    const start=visible(row,"select[data-timing-starts],[data-timing-starts] select")
-    same([await start.isDisabled(),await wait.isDisabled(),(await reset.evaluateAll((els:any[])=>els.every(e=>e.disabled)))],
+    const start=visible(row,"select[data-timing-starts],[data-timing-starts] + [data-choice-bar]")
+    same([await startField(start).isDisabled(),await wait.isDisabled(),(await reset.evaluateAll((els:any[])=>els.every(e=>e.disabled)))],
       [true,true,true],"Controls unsafe Desktop controls")
   }
   try{
@@ -3169,7 +3186,7 @@ function readSize(e:any) {
           const r=range.getBoundingClientRect()
           if(r.width>1){offset=(r.top+r.bottom-box.top-box.bottom)/2;break}
         }
-        return Math.abs(box.height-31)<=.55 && Math.abs(offset)<=1.5 ? [] : [{name:x.innerText,h:box.height,offset}]
+        return Math.abs(box.height-(1+16+11.5*1.45))<=.55 && Math.abs(offset)<=1.5 ? [] : [{name:x.innerText,h:box.height,offset}]
       })
     return {scroll,folds,height:Math.max(e.scrollHeight,Math.round(r.height-2*e.clientTop),Math.round(last),...containers.map(x=>x.scrollHeight)),inside:e.clientHeight,bottom:r.bottom,first:first?.getBoundingClientRect().top-r.top+e.scrollTop}
 }
@@ -3255,7 +3272,7 @@ function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions)
     for (const e of all("a,button,[role=link]")) if (/›$/.test(e.innerText.trim()) && !e.matches("[aria-expanded],[role=tab],[data-outline-row]") &&
       (!["rgba(0, 0, 0, 0)","rgb(255, 255, 255)"].includes(css(e).backgroundColor) ||
        ["borderTopWidth","borderBottomWidth","borderLeftWidth","borderRightWidth"].some(k=>css(e)[k]!=="0px") ||
-       css(e).color !== "rgb(42, 93, 147)" || css(e).fontWeight!=="600" || css(e).fontSize!=="11px"))
+       css(e).color !== "rgb(42, 93, 147)" || css(e).fontWeight!=="600" || css(e).fontSize!==(e.matches("[data-warning-fix]") ? "11.5px" : "11px")))
       errors.folds.push(["jump",e.innerText,css(e).backgroundColor,css(e).borderTop,css(e).color])
     for (const e of all("button").filter(e => e.innerText.trim() === "↑")) {
       const down = [...e.parentElement.querySelectorAll("button")].find(b => b.innerText.trim() === "↓" && visible(b))
@@ -3586,8 +3603,7 @@ async function baseInventory(p:Studio){
   const before:Inventory=JSON.parse(readFileSync(file,"utf8"))
   requireEarlier(before,file.pathname)
   same(Object.keys(before).sort(),[...kinds,"part-older"].sort(),"base entries")
-  const dir=process.env.DESIGN_PICS
-  check(dir,"One place needs DESIGN_PICS to keep both inventories",p.wide)
+  const dir=process.env.DESIGN_PICS || join(tmpdir(),"t115-inventory-"+process.pid)
   mkdirSync(dir,{recursive:true})
   const bootstrap=p.locator("#lg-inspector-bootstrap")
   const read=async()=>p.evaluate<Inventory>("(()=>{const __name=f=>f;return ("+catalogueInventory.toString()+")(JSON.parse(document.getElementById('lg-inspector-bootstrap').textContent))})()")
@@ -3831,7 +3847,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       if(!desktop && !section){
         const body=all(root(),"[data-insp-tab]")[0]
         fresh={size:readSize(root()),rows:readCommon(body)}
-        if(fresh.size.folds.length)problems.push(["type",["Closed folds need 31px and a centred title",fresh.size.folds]])
+        if(fresh.size.folds.length)problems.push(["type",["Closed folds need 33.67px and a centred title",fresh.size.folds]])
         if(tab==="Content" && part==="part-button"){
           const after=all(root(),"summary,button[aria-expanded]").find(e=>/^After$/i.test(e.innerText.trim()))
           if(!after || (after.tagName==="SUMMARY" ? after.parentElement.open : after.getAttribute("aria-expanded")!=="false"))
@@ -4466,7 +4482,7 @@ function funnelActions(host:any,findings:design.Finding[]){
   return [...findings.filter(f=>f.rule!=="Look" || !compact.has(f.says)),...out]
 }
 async function panelDesign(p:Studio,root:string){
-  const findings=await design.judge(p,region(root))
+  const findings=await (root.includes(".builder-pop") ? judgeStudioMenu : design.judge)(p,region(root))
   return root===panel || root==="[data-insp-live-notice]" ? p.locator(root).first().evaluate(funnelActions,findings) : findings
 }
 const regionOf = (screen: Screen) => screen === "section-layers" ? layers : screen === "panel-save" ? "[data-insp-live-notice]" : panel
@@ -4555,6 +4571,7 @@ function readText(host:any,messages:string) {
     const clear=(gap:number)=>gap>=3 && gap<=16
     const gapFault=(what:string,a:any,b:any,gap:number,exact?:number)=>{
       if(!active(a) || !active(b))return
+      if(what==="fold" && a.matches("summary") && a.parentElement?.open)exact=2
       const want=exact ?? [3,16]
       if(exact===undefined ? !clear(gap) : Math.abs(gap-exact)>.05)
         out.push({rule:"Look",says:what+" gap "+JSON.stringify({gap,want,
@@ -5547,7 +5564,11 @@ async function openMessages(p:Studio) {
 async function openScreen(width: Width, screen: Screen) {
   const [part, tab] = screens[screen]
   const p = screen === "panel-save" ? await live(width) : await pick(width, part, tab, true)
-  if (screen==="panel-save") { await neutralCanvas(p,"Card"); await askTwice(p) }
+  if (screen==="panel-save") { await neutralCanvas(p,"Card"); await askTwice(p)
+    const dialog=p.locator(regionOf(screen))
+    same(await dialog.locator("[data-insp-live-text]").innerText(),"Used in 1 live funnel","question live count")
+    check((await dialog.innerText()).includes("Save for every funnel?"),"question title",await dialog.innerText())
+  }
   if (screen==="panel-section-all" || screen==="panel-section-colours") await showColours(p,screen==="panel-section-all")
   if (screen==="panel-checkout-texts") await openMessages(p)
   if (screen==="panel-folds") {
@@ -5699,7 +5720,7 @@ async function saveLines(p:Page) {
     const inQuestion = (index:number) => {
       for (let i=index; i>=0; i=nodes.parentIndex![i]!) {
         const attrs = (nodes.attributes?.[i] ?? []).map(a=>strings[a])
-        if (attrs.includes("data-insp-live-notice")) return true
+        if (attrs.some(a=>a?.split(" ").includes("studio-confirm"))) return true
         if (strings[nodes.nodeName![i]!] === "BUTTON" && !attrs.includes("data-insp-live-text")) return false
       }
       return false

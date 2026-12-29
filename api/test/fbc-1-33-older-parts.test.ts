@@ -202,6 +202,8 @@ function openStudio(older: Part) {
   const api = runInNewContext([
     "(function () {",
     block(script, "  var dataEl =", "  function segStyle("),
+    block(script, "  function nodeRowId(", "  function setRowPhones("),
+    block(script, "  function clearNodeRow(", "  function countRowMembersInList("),
     block(script, "  function cloneJson(", "  // --- FIX 4b:"),
     block(script, "  function bindForType(", "  function internalFieldsOf("),
     block(script, "  function slugify(", "  function moveNodeTo("),

@@ -1,3 +1,4 @@
+import { chooseElement, studioControl } from "./helpers/part-style";
 // S0 row 3995 (P10 row 3992): what is typed in "Different here" is part of the open section. One Save, one unsaved mark, one
 // question when leaving; Undo takes it back, the canvas draws it before saving. Pressed in the real editor in Chromium.
 import { headlineStyle, revealSetting, sizeRefusal, colourRefusal, stoppedAt } from "./helpers/dyn-look-style-fields";
@@ -23,19 +24,20 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   const box = (key = KEY) => panel().locator(`[data-look-key="${key}"] [data-look-input] input[type="number"]`).first();
   const ready = async () => { await revealSetting(box()); await expect.poll(() => panel().locator("[data-look-status]").textContent()).toBe(""); };
   const open = async () => {
-    asked.length = 0;
     await editor.open(PART, width);
     const part = editor.part(PART); delete part.look; editor.setPart(PART, part);
     await editor.open(PART, width);
     await editor.tab("Style");
     await ready();
     expect(await panel().locator("[data-here-role]").inputValue()).toBe(ROLE);
+    asked.length = 0; // Opening the fixture may dismiss the previous draft.
     editor.writes.length = 0;
   };
   /** Typed as a person does; the tab that holds the row is opened first. */
   const type = async (value: string, leave = true, key = KEY) => {
     const field = box(key);
     await revealSetting(field);
+    await field.click(); // A real gesture also arms Chromium’s beforeunload prompt.
     await field.fill(value);
     if (leave) await field.blur();
   };
@@ -71,6 +73,12 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await type("12", false);
     const save = editor.page.locator("#lg-section-save");
     await save.scrollIntoViewIfNeeded(); // on a phone the top bar has scrolled away
+    // The responsive panel fits lists and bars after the scroll. Take the
+    // baseline after layout, before the press, keeping the full DOM comparison.
+    await save.evaluate((el: any) => new Promise<void>(resolve => {
+      const win = el.ownerDocument.defaultView;
+      win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve()));
+    }));
     const at = (await save.boundingBox())!;
     const under = () => editor.page.evaluate(([x, y]) => (globalThis as any).document.elementFromPoint(x, y)?.closest("button")?.id, [at.x + at.width / 2, at.y + at.height / 2] as const);
     const plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
@@ -244,9 +252,9 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await open();
     await type("37");
     const roles = await panel().locator("[data-here-role] option").evaluateAll((els: any[]) => els.map(el => el.value as string));
-    await panel().locator("[data-here-role]").selectOption(roles.find(role => role !== ROLE)!);
+    await chooseElement(panel(), roles.find(role => role !== ROLE)!);
     await expect.poll(() => panel().locator("[data-look-key]").count()).toBeGreaterThan(0);
-    await panel().locator("[data-here-role]").selectOption(ROLE);
+    await chooseElement(panel(), ROLE);
     await ready();
     expect(await box().inputValue()).toBe("37");
     const other = await editor.page.locator("[data-outline-qid] [data-outline-row]").count();
@@ -380,7 +388,8 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await open();
     const hex = panel().locator('[data-look-key="text.colour"] input[aria-label="Hex colour"]').first();
     const half = async () => {
-      await revealSetting(hex);
+      await revealSetting(panel().locator('[data-look-key="text.colour"]').first());
+      await hex.click();
       await hex.fill("#12");
     };
     await half();
@@ -502,7 +511,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
 
     // S0 4246: the Save is written and only its answer is late. A question asked then is worked out on the row that already
     // holds the Save, so a setting just stored looks like no change there and its value would go with the answer.
-    const bold = () => panel().locator('[data-look-preset="part-headline/style/weight"] [data-look-chip="Bold"]:visible').click();
+    const bold = () => studioControl(panel().locator('[data-look-preset="part-headline/style/weight"] [data-look-control="chips"]')).pick("Bold");
     const weight = () => editor.part(PART).look?.[ROLE]?.["text.weight"];
     const plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
     // T115 routes Bold through the same look planner. Check its plan separately

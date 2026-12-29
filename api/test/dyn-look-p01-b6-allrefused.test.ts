@@ -68,14 +68,14 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
   }
 
   // Include transient success notices and the canvas refresh suffix, even on the retry.
-  const history = await status.evaluateHandle(node => {
+  const history = await panel.evaluateHandle(node => {
     const messages: string[] = [];
     type Change = { addedNodes: ArrayLike<{ textContent: string | null }> };
     const observer = new node.ownerDocument.defaultView!.MutationObserver((records: Change[]) => {
       for (const record of records) {
         for (const child of Array.from(record.addedNodes)) messages.push(child.textContent ?? "");
       }
-      messages.push(node.textContent ?? "");
+      for (const note of node.querySelectorAll("[data-look-status]")) messages.push(note.textContent ?? "");
     });
     observer.observe(node, { childList: true, characterData: true, subtree: true });
     return () => { observer.disconnect(); return messages; };
@@ -86,7 +86,8 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
   for (const attempt of [1, 2]) {
     await save.click();
     await expect.poll(() => plans.length).toBe(2 + attempt);
-    await said.filter({ hasText: /^Different here: / }).waitFor({ state: "visible" });
+    await page.locator("[data-insp-save-status]").filter({ hasText: /^Waiting for Different here:/ }).waitFor({ state: "hidden" });
+    await expect.poll(() => panel.locator('[data-look-status][role="alert"]:visible').count()).toBe(2);
     expect(plans).toHaveLength(2 + attempt);
     const plan = plans[1 + attempt]!;
     expect(plan.sent).toMatchObject({
@@ -96,15 +97,17 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
     expect(plan.status).toBe(400);
     expect(plan.reply.error).toMatch(/\S/);
     expect(plan.reply.refused.map(r => r.key).sort()).toEqual(Object.keys(bad).sort());
-    const reasons = plan.reply.refused.map(({ key, reason }) => {
+    // T115 puts each message at its own field and removes the duplicate banner.
+    expect(await status.count()).toBe(2);
+    for (const { key, reason } of plan.reply.refused) {
       const name = names.get(key)!;
       expect(name, key).toMatch(/\S/);
       expect(reason, key).toMatch(/\S/);
-      return reason.toLowerCase().includes(name.toLowerCase()) ? reason : name + ": " + reason;
-    });
-    expect.soft(await status.innerText()).toBe(reasons.join(" "));
-    expect.soft(await said.innerText()).toMatch(/^Different here: [^:]+: /);
-    expect.soft((await said.innerText()).endsWith(": " + reasons.join(" "))).toBe(true);
+      const alert = row(key).locator('[data-look-status][role="alert"]');
+      expect(await alert.isVisible(), key).toBe(true);
+      expect.soft(await alert.innerText()).toBe(name + " needs a valid value.");
+    }
+    expect(await said.isVisible()).toBe(false);
     expect(writes).toEqual([]);
     expect(stored()).toEqual(before);
     for (const [key, value] of Object.entries(bad)) {

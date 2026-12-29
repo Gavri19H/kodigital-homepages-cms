@@ -1,3 +1,4 @@
+import { studioEvents } from "./helpers/mini-dom";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, expect, it, vi } from "vitest";
@@ -58,7 +59,7 @@ function open(node: Node, entry: string) {
     runInNewContext("(function () {" + background.script + "})();", scope);
   }
   const api = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", scope);
-  api.studio = { selected: () => node, state: () => ({ content: { components: siblings } }), remove, afterModelChange: changed };
+  api.studio = { ...studioEvents, selected: () => node, state: () => ({ content: { components: siblings } }), remove, afterModelChange: changed };
   if (throughTrust) {
     const textPanel = document.querySelector('[data-insp-entry="part-text"]')!;
     Object.assign(textPanel, { insertBefore(child: MiniNode, before: MiniNode | null) {
