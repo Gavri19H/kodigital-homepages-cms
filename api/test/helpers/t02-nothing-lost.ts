@@ -83,7 +83,8 @@ export async function openKit({ seedOffers = true, usVisitor = false, hasTouch =
         }
         return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
       }
-      if (url.origin === VISITOR && url.pathname.startsWith("/lg")) {
+      if ((url.origin === VISITOR && url.pathname.startsWith("/lg")) ||
+          (url.origin === editor && url.pathname.startsWith("/lg/runtime/"))) {
         const { ctx, promises } = ctxCapture();
         Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
         const request = new Request(url.href, { method, headers: { ...await r.allHeaders(), "cf-connecting-ip": "192.0.2.1" },

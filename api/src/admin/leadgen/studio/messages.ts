@@ -63,7 +63,7 @@ export function panelNote(el: any, note: PanelNote): any {
 }
 
 /** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false. */
-export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string; items?: string[] }): Promise<boolean> {
+export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string; items?: string[]; beforeConfirm?: () => Promise<string | void> }): Promise<boolean> {
   return new Promise(function (resolve) {
     if (document.querySelector && document.querySelector("dialog.studio-confirm[open]")) { resolve(false); return; }
     const dialog = document.createElement("dialog");
@@ -88,7 +88,22 @@ export function confirmStep(step: { title: string; body: string; confirm: string
       if (yes && /^(Delete|Remove)/.test(step.confirm)) button.className += " is-danger";
       button.textContent = yes ? step.confirm : step.cancel;
       // The second half of a double click on the button that asked is not an answer.
-      button.addEventListener("click", function (event: any) { if (!yes || !(event.detail > 1)) dialog.close(yes ? "yes" : ""); });
+      button.addEventListener("click", function (event: any) {
+        if (!yes) { dialog.close(""); return; }
+        if (event.detail > 1 || button.disabled) return;
+        if (!step.beforeConfirm) { dialog.close("yes"); return; }
+        button.disabled = true;
+        step.beforeConfirm().then(function (warning) {
+          if (!dialog.hasAttribute("open")) return;
+          if (!warning) { dialog.close("yes"); return; }
+          body.setAttribute("role", "alert");
+          body.textContent = warning;
+        }, function () {
+          body.setAttribute("role", "alert");
+          body.textContent = "Could not check. Try again.";
+          button.disabled = false;
+        });
+      });
       dialog.appendChild(button);
     });
     dialog.addEventListener("close", function () { dialog.remove(); resolve(dialog.returnValue === "yes"); });

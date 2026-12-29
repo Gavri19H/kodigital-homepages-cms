@@ -679,7 +679,8 @@ export const module = {
             pane.scrollTop += scale * (box.top - freeTop - Math.max(0, (room - box.height) / 2));
             if (pane.scrollTop !== before) { schedule(); return; }
           }
-          if (phone) {
+          // Scrolling the page back to the canvas would hide the focused answer and its buttons.
+          if (phone && !focus?.closest('[data-choice-row],#lg-choice-add')) {
             var upper = Math.max(y, frame.top + box.top * scale);
             var lower = Math.min(y + pane.clientHeight, frame.top + box.bottom * scale);
             // The window need not own the scroll. Reveal the target through

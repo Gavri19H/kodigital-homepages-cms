@@ -7,7 +7,7 @@ import { decideEngine, type EngineInput } from "../src/public/leadgen/look/engin
 import type { MapRow } from "../src/public/leadgen/look/map/index";
 import { declareElements } from "../src/public/leadgen/look/roles";
 import { lookKeyOffered, validateLook, type Looks } from "../src/public/leadgen/look/shape";
-import { partReadBack, partWithoutEchoes, shownField, writePartEdits } from "../src/public/leadgen/look/write-through";
+import { partLookEdits, partReadBack, partWithoutEchoes, shownField, writePartEdits } from "../src/public/leadgen/look/write-through";
 
 const order = { left: "before", right: "after", top: "above", background: "behind" };
 const items = {
@@ -66,6 +66,19 @@ function check(node: ReturnType<typeof part>, mappings: MapRow[], expected: { pl
   expect(raw.items).toBe(savedItems);
   expect(engine(node)).toBe(decision);
 }
+
+it("validates the answer picture placement written by the current mappings", () => {
+  const group = answerMediaGroup();
+  for (const type of ["ButtonAnswerGroup", "MultiChoiceCardGroup", "ImageCardAnswerGrid"]) {
+    const draft = { components: [part({ place: "left", size: "m", items }, {}, type)] };
+    const saved = writePartEdits(draft, partLookEdits({}, draft)) as typeof draft;
+    const node = saved.components[0]!, media = node.props.dyn.answer_media;
+    expect(node.look.answer_picture).toMatchObject({ "place.order": "before" });
+    expect(media).not.toHaveProperty("place");
+    expect(group.validate(media, node)).toEqual([]);
+    expect(group.project(media, node)).toMatchObject({ place: "left", size: "m" });
+  }
+});
 
 it("recovers the inspector's three leaves on ordinary questions across placements and media sizes", () => {
   for (const [type, entry, role] of [["ButtonAnswerGroup", "part-choice", "answer_picture"],

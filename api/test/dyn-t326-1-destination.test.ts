@@ -34,7 +34,7 @@ for (const [i, width] of widths.entries()) suite(i + 1, true, (kit, placement) =
     try {
       await pick(p, address);
       await expand(p);
-      await p.locator("[data-address-add]:visible").click();
+      await panel(p).getByRole("button", { name: "+ Add a box", exact: true }).click();
       await p.locator("[data-address-add-kind=street2]:visible").click();
       await settle(p);
       equal("Street 2 destination", await p.locator("[data-quickmap-part=address_street2]:visible").count(), 1);

@@ -98,8 +98,10 @@ function readMedia(
   const media = { ...raw };
   if (isRecord(node.look)) {
     for (const row of partLookRows(node, rows)) {
-      // Only the pathless media widget owns these leaves. Primary paths keep their engine-gated reader.
-      if (row.binding.kind !== "widget" || row.binding.path !== "" || !Object.hasOwn(node.look, row.role)) continue;
+      // Place is now a scalar preset. A save moves it to the look even when size and items stay here.
+      const placement = row.binding.kind === "scalar" && row.binding.path === "props.dyn.answer_media.place";
+      if (!placement && !(row.binding.kind === "widget" && row.binding.path === "")) continue;
+      if (!Object.hasOwn(node.look, row.role)) continue;
       const field = shownField(row, node, node.look);
       if (!field) continue;
       const key = (["place", "size", "bleed"] as const).find(k => field.path === `props.dyn.answer_media.${k}`);

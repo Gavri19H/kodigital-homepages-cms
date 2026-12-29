@@ -381,15 +381,19 @@ window.__studio.more = { add: function (entry) {
       if (!quote) quotes.push(quote = byQuote[row.quote_public_id] = { name: row.quote_name, funnels: [] });
       var live = row.funnel_public_id ? liveIds.indexOf(row.funnel_public_id) !== -1
         : liveIds.quotes.indexOf(row.quote_public_id) !== -1;
-      quote.funnels.push((row.funnel_name || row.quote_name + ' (shared screen)') + ' · ' +
-        (row.funnel_public_id && row.funnel_public_id === edited ? 'this funnel' : live ? 'live' : 'not live'));
+      quote.funnels.push({ name: row.funnel_name || row.quote_name + ' (shared screen)',
+        status: row.funnel_public_id && row.funnel_public_id === edited ? 'this funnel' : live ? 'live' : 'not live' });
     });
     list.textContent = '';
     if (!quotes.length) add(list, 'p', 'Not used in a funnel yet');
     quotes.forEach(function (quote) {
       add(list, 'b', quote.name);
       var funnels = add(list, 'ul');
-      quote.funnels.forEach(function (text) { add(funnels, 'li', text); });
+      quote.funnels.forEach(function (funnel) {
+        var item = add(funnels, 'li');
+        add(item, 'b', funnel.name);
+        add(item, 'span', ' · ' + funnel.status);
+      });
     });
     add(list, 'b', liveIds.length ? 'Live funnel locks' : 'No locks');
     if (liveIds.length) {

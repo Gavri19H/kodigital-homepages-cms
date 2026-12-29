@@ -1,6 +1,5 @@
 import { describe, expect, it, afterEach, beforeEach, afterAll, beforeAll, vi } from "vitest";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { generateCatalogue } from "../scripts/inspector/spec-gen";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { olderMissingIds } from "../src/leadgen/older-missing-ids";
@@ -25,14 +24,12 @@ describe("piece 1", () => {
   });
 
   it("T452.4-22 S0:CATALOGUE-SPEC-WORDS", () => {
-    const dir = [process.env.CATALOGUE_SPECS, "../catalogue/specs", "../../funnel-cms-plan-s0/catalogue/specs",
-      "../../../../funnel-cms-plan-s0/catalogue/specs"].find(d => d && existsSync(resolve(d)));
-    if (!dir) throw Error("Generate catalogue → missing external catalogue/specs, expected CATALOGUE_SPECS directory");
-    const {entries} = generateCatalogue(resolve(dir));
-    const count = (value: unknown) => (JSON.stringify(value).match(/name connectors use/gi) || []).length;
-    const stale = entries.filter((entry,i) => JSON.stringify(entry) !== JSON.stringify(CATALOGUE[i]));
-    expect([count(entries), count(CATALOGUE), stale.length, entries.length - CATALOGUE.length],
-      'Regenerate → old wording in specs '+count(entries)+', checked in '+count(CATALOGUE)+', divergent entries '+stale.length+', expected identical clean catalogue').toEqual([0,0,0,0]);
+    const dir = fileURLToPath(new URL("./fixtures/", import.meta.url));
+    const {entries} = generateCatalogue(dir, ["catalogue-answer-names.js"]);
+    const checked = CATALOGUE.flatMap(entry => entry.controls.filter(c => c.id.endsWith("/save-the-answer-as")));
+    expect(checked).toHaveLength(19);
+    expect(entries.flatMap(entry => entry.controls)).toEqual(checked);
+    expect(JSON.stringify([entries, CATALOGUE])).not.toMatch(/name connectors use/i);
   });
 });
 import { createContext, Script } from "node:vm";
@@ -80,7 +77,7 @@ beforeAll(() => {
 
 function open(node: Part) {
   const document = miniDocument(html);
-  const window = {} as { __LG_INSPECTOR__: Inspector; __LG_STUDIO_DYN__: { _groups: { l6_rating: ClassicGroup } } };
+  const window = { addEventListener() {} } as { addEventListener(): void; __LG_INSPECTOR__: Inspector; __LG_STUDIO_DYN__: { _groups: { l6_rating: ClassicGroup } } };
   scripts.runInNewContext({ document, window, Event });
   const client = window.__LG_INSPECTOR__;
   Object.assign(client, { studio: { selected: () => node, state: () => ({ content: { components: [node] } }), on() {} } });

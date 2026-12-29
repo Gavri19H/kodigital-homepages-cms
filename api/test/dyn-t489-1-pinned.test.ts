@@ -200,7 +200,8 @@ for (const width of [390, 1280]) describe(String(width), () => {
             layer: Number(win.getComputedStyle(tag.closest("[data-selection-wrap]")).zIndex),
             fadeLayer: Number(fade.zIndex) };
         });
-      expect(result.name).toContain("Button");
+      // The canvas names the action. “Next” is the label on the button itself.
+      expect(result.name).toBe("Continue");
       expect(result.height).toBeGreaterThan(0);
       expect(result.top).toBeGreaterThanOrEqual(0);
       expect(result.bottom).toBeLessThanOrEqual(result.screen);

@@ -344,7 +344,8 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{display:none}
 [data-builder-studio] [data-studio-dirty-indicator]{display:inline-flex;align-items:center;gap:4px;flex:none;padding:2px 4px 2px 0;border-radius:4px;background:white;color:#8A5A00;font:600 11.5px/1.4 var(--a-font);white-space:nowrap}
-[data-builder-studio] button.studio-usage-link{color:var(--a-blue,#2563eb);background:none;border:0;padding:0;cursor:pointer}
+[data-builder-studio] .studio-topbar .studio-usage-list button.studio-usage-link{color:#2A5D93;background:none;border:0;cursor:pointer}
+[data-builder-studio] .studio-topbar .builder-context .builder-pop .studio-usage-list button.studio-usage-link{font-weight:600}
 [data-builder-studio] button.studio-usage-link:hover{text-decoration:underline}
 [data-builder-studio] [data-studio-module-region=top]{display:contents}
 [data-builder] .studio-preview-in{
@@ -1684,6 +1685,8 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   &>p{margin:4px 0 0;font:inherit;color:inherit}
   &>.studio-confirm-items{max-height:45dvh;overflow:auto;white-space:pre-line}
   &>p:empty{display:none}
+  &>select.form-input{display:block;box-sizing:border-box;width:100%;min-width:0;margin:12px 0 0;padding:6px 8px;
+    font:inherit;color:inherit;background:#fff;border:1px solid #E1E6EE;border-radius:7px;text-overflow:ellipsis}
   /* A warning of its own stands on one line where the screen has the room. */
   &:has([data-insp-save-findings]:not([hidden])){width:fit-content;min-width:min(360px,calc(100vw - 32px));max-width:min(600px,calc(100vw - 32px))}
   &[data-warns]>p{color:#8A5A00}

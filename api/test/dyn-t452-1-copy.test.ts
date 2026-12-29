@@ -28,6 +28,8 @@ for(const [index,width] of [390,1280].entries()) {
     afterAll(async()=>{await w?.stop();});
     it("T452.3-19 S0:USAGE-LINK-LOOK "+width+"px",async()=>{
       const use=p.locator("[data-studio-usage]");
+      const more=p.locator(".studio-topbar .builder-context > summary");
+      if(width===390) await more.click();
       await use.click();
       try {
         const link=p.locator("#lg-usage-list").getByText(/Usage & locks/);
@@ -38,7 +40,10 @@ for(const [index,width] of [390,1280].entries()) {
           return [e.matches("a[href],[role=link]"),rgb[2]>rgb[0] && rgb[2]>rgb[1],parseFloat(s.borderTopWidth)===0];
         }),[true,true,true]);
         await design(p,"usage","[data-studio-usage-list]");
-      } finally {if(await use.getAttribute("aria-expanded")==="true") await use.click();}
+      } finally {
+        if(await use.getAttribute("aria-expanded")==="true") await use.click();
+        if(width===390) await more.click();
+      }
     },60000);
     it("T452.3-17 S0:COPY-ASKS-IN-OLD-BOX "+width+"px",async()=>{
       await trigger(p).click();
@@ -82,7 +87,9 @@ for(const [index,width] of [390,1280].entries()) {
       const w=await startEditor();
       try {
         const r=await w.open(width), p=r.page;
-        const screens=p.locator('[data-outline-row="screen"]:visible');
+        await p.locator(".studio-topbar .builder-context > summary").click();
+        await press(p,"Funnel screens").click();
+        const screens=p.locator('[data-outline-funnel="'+r.funnel+'"] [data-outline-row="screen"]:visible');
         await screens.nth(1).click();
         await p.locator('[data-outline-screen-act="delete"]').click();
         await measureQuestion(p,"delete-screen");

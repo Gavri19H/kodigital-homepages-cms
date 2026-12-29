@@ -42,6 +42,7 @@ const places = (p: Page, picked: string) => look<Finding[]>(p, `const out=[], sa
 
 export async function inspect(p: Page, name: string, picked: string, section = false, stress = false) {
   const s = { name, picked, region: {
+    authoredText: "[data-l1-box-chips], [data-outline-words]:has([data-outline-value]), [data-l1-preview-for] > span:not(:first-child,[data-l1-chip])",
     tabs: section ? ["Content", "Timing", "Show when"] : ["Content", "Style", "Animation", "Show when"],
     fits: !stress, panelSpacing: !section
   }, skip: "[data-insp-toggle], label:has([data-bound-toggle])" };
@@ -51,10 +52,7 @@ export async function inspect(p: Page, name: string, picked: string, section = f
     const names = await look<string[]>(p, `return all("${ROOT} :is(label,legend,summary,.form-label)").filter(e=>!e.closest(${JSON.stringify(s.skip ?? "[data-none]")})).map(e=>e.closest('[data-insp-control$="/save-the-answer-as"]') && /^(First|Last) name$/.test(own(e)) ? own(e)+" answer key" : own(e)).filter(Boolean)`);
     // The row of tabs begins at the edge of the settings column, 10 px left of the marked root: past the edge is only what leaves the window or reaches the phone.
     const inside = await look<string[]>(p, `const f=${FRAME}, left=innerWidth>=1024&&f?box(f).right:0; return all("[role=tab]",panel).filter(e=>box(e).left>=left&&box(e).right<=innerWidth).map(e=>"stands past the edge: "+own(e))`);
-    // Check geometry even for operator text. Only editor copy has a word limit.
-    const copies = await look<string[]>(p, `return all("input,textarea", panel).map(e=>e.value).filter(t=>t && t.includes("{{v:")).map(t=>t.split("{{v:")[0].trim()).filter(t=>t.length>=60)`);
-    return [...(await judge(p, { root: ROOT, ...s.region })).filter(f => !inside.includes(f.says) &&
-      !(f.rule === "Words" && f.says.startsWith("a paragraph of ") && copies.some(t => [t,"Shows as: "+t].some(copy => f.says.endsWith(copy.slice(0,60)))))), ...twice(names), ...await places(p, s.picked)];
+    return [...(await judge(p, { root: ROOT, ...s.region })).filter(f => !inside.includes(f.says)), ...twice(names), ...await places(p, s.picked)];
   };
 
   await toTop(p);

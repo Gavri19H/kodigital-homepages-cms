@@ -50,7 +50,7 @@ it("exchanges bank proof before the lock, binding the opaque reference to quote 
         report: { browserDue: true, sent: { shop: true } } }), attempt_id);
     expect((await ask({ return_ref, verify_return: true })).status).toBe(200);
     const reads = await Promise.all([0, 1].map(async () => (await ask({ return_ref })).json()));
-    expect(reads.filter(row => row.replay === true)).toHaveLength(1);
+    expect((reads as { replay?: boolean }[]).filter(row => row.replay === true)).toHaveLength(1);
     expect(JSON.stringify(reads)).not.toMatch(/browserDue|report|paymentId/);
     expect(db.prepare("SELECT result_json FROM leadgen_dyn_pay_attempts WHERE attempt_id=?").get(attempt_id))
       .toMatchObject({ result_json: expect.stringContaining('"shop":true') });

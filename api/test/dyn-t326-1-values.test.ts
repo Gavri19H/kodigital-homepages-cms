@@ -232,7 +232,8 @@ for (const [i,width] of widths.entries()) {
           const words = await area.innerText();
           const reports = words.split("\n").filter(t => /not loaded|could not|can't load|cannot load|couldn't|reopen|failed to load/i.test(t));
           equal("one message under " + box, reports.map(t => t.trim()), [note]);
-          const msg = await area.getByText(note,{exact:true}).first().boundingBox({timeout:500}).catch(() => null);
+          // The closed picker keeps its own hidden sample message beside the field.
+          const msg = await area.getByText(note,{exact:true}).filter({visible:true}).boundingBox({timeout:500}).catch(() => null);
           const b = await field(p,box).boundingBox();
           equal("below " + box, !!msg && !!b && msg.y >= b.y + b.height - 1, true);
         };

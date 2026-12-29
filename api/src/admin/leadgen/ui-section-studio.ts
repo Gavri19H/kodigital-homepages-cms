@@ -3312,11 +3312,11 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
             <p class="form-help">1&#8211;50 values, same fields as the choices above. They join the answer&#8217;s valid values, the field universe, rules pickers and offer mapping exactly like base choices.</p>
           </div>
         </div>
-        <div class="form-group lg-inspector-field" data-choice-bulk-wrap>
-          <label class="form-label" for="lg-choice-bulk">Bulk paste (one per line: label = value)</label>
+        ${v2 ? '<details data-choice-bulk-wrap><summary>Paste answers</summary>' : '<div class="form-group lg-inspector-field" data-choice-bulk-wrap>'}
+          <label class="form-label" for="lg-choice-bulk">${v2 ? "Label = value" : "Bulk paste (one per line: label = value)"}</label>
           <textarea id="lg-choice-bulk" class="form-input" rows="3" data-choice-bulk placeholder="Toyota = toyota&#10;Honda = honda"></textarea>
-          <button type="button" class="btn btn-sm btn-secondary" id="lg-choice-bulk-apply">Apply bulk paste</button>
-        </div>
+          <button type="button" class="btn btn-sm btn-secondary" id="lg-choice-bulk-apply">${v2 ? "Replace answers" : "Apply bulk paste"}</button>
+        ${v2 ? "</details>" : "</div>"}
         <p class="form-help" data-choices-c1-note>Each choice&#8217;s <strong>Provider values</strong> button sets what every Offer this answer goes to receives &#8212; an empty box sends the saved value.</p>
         </div>
         ${vehicleChoicesNoticeHtml()}
@@ -5439,8 +5439,11 @@ ${ENGINE_WAY_SCRIPT}
       var list = document.createElement('select');
       list.className = 'form-input';
       list.setAttribute('aria-label', 'Funnel');
-      list.style.cssText = 'display:block;width:100%;min-width:0;max-width:100%;margin:12px 0';
+      list.setAttribute('data-personal-list', '');
       Array.from(choices.children).forEach(function (option) { list.appendChild(option.cloneNode(true)); });
+      function showFunnelName() { list.title = list.options[list.selectedIndex].text; }
+      list.addEventListener('change', showFunnelName);
+      showFunnelName();
       var answer = window.__studio.messages.confirmStep({ title: 'Edit a copy', body: '', cancel: 'Cancel', confirm: 'Copy' });
       var question = document.querySelector('body>dialog.studio-confirm[open]');
       question.insertBefore(list, question.querySelector('.studio-message-button'));
@@ -7636,12 +7639,14 @@ ${inspector ? `    if (typeof snap.sectionName === 'string') {
     afterModelChange();
     return c;
   }
-  function removeChoiceFromNode(node, value) {
 ${inspector ? PRUNE_DELETED_ANSWER + `
-    // The open panel hands over what still waits in it first and reads the part again after: collected later, its older
-    // copy of the settings would bring the removed answer's back.
-    function reread() { if (typeof inspectorApi !== 'undefined' && inspectorApi.reread) { inspectorApi.reread(node); } }
-    if (choiceIndexOf(node, value) !== -1) { reread(); }
+  // Commit pending panel edits and refresh the rules so a later collection
+  // cannot bring a removed answer's settings back.
+  function rereadAnswers(node) {
+    if (typeof inspectorApi !== 'undefined' && inspectorApi.reread) inspectorApi.reread(node);
+  }
+` : ""}  function removeChoiceFromNode(node, value) {
+${inspector ? `    if (choiceIndexOf(node, value) !== -1) { rereadAnswers(node); }
 ` : ""}    var idx = choiceIndexOf(node, value);
     if (idx === -1) { return false; }
     var sel = typeof selectedChoiceObject !== 'undefined' ? selectedChoiceObject(node) : null;
@@ -7649,7 +7654,7 @@ ${inspector ? PRUNE_DELETED_ANSWER + `
     node.choices.splice(idx, 1);
 ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
     else if (String(selectedChoiceValue) === String(value && typeof value === 'object' ? value.value : value)) { selectedChoiceValue = null; }
-    afterModelChange();${inspector ? "\n    reread();" : ""}
+    afterModelChange();${inspector ? "\n    rereadAnswers(node);" : ""}
     return true;
   }
   function moveChoice(node, value, delta) {
@@ -18622,7 +18627,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     rm.className = 'btn btn-sm btn-danger';
     rm.setAttribute('data-other-remove', '');
     rm.appendChild(document.createTextNode('Remove'));
-    rm.addEventListener('click', function () { var p = wrap.parentNode; if (p) { p.removeChild(wrap); } collectOther(); });
+    rm.addEventListener('click', function () { var p = wrap.parentNode; if (p) { p.removeChild(wrap); } collectOther();${inspector ? " rereadAnswers(selectedNode());" : ""} });
     wrap.appendChild(rm);
     // OWNER 2026-09-28: an "Other" value gets its own per-Offer values too.
     // typeof-guard: buildOtherValueRow is vm-probe-sliced standalone.
@@ -19269,12 +19274,21 @@ ${inspector ? `  function pruneRemovedChoices(node, previous) {
     var req = typeMeta(node.type).required || {};
     var parsed = parseBulkChoices(ta.value, req);
     if (parsed.length === 0) { return; }
-    ${inspector ? `var previous = node.choices || [];
-    node.choices = parsed;
+    ${inspector ? `rereadAnswers(node);
+    var previous = node.choices || [];
+    // A pasted label can change without replacing that answer's saved
+    // value, analytics ID, or other settings (including locked fields).
+    var byValue = new Map(previous.map(function (row) { return [String(row.value), row]; }));
+    node.choices = parsed.map(function (row) {
+      var kept = byValue.get(row.value);
+      if (!kept) return row;
+      byValue.delete(row.value);
+      return Object.assign({}, kept, { label: row.label });
+    });
     pruneRemovedChoices(node, previous);` : "node.choices = parsed;"}
     renderChoiceEditor(node);
     populateOtherEditor(node);
-    afterModelChange();
+    afterModelChange();${inspector ? "\n    rereadAnswers(node);" : ""}
   }
 
   // --- raw node JSON (Advanced — the ONLY raw JSON surface) ---------------------

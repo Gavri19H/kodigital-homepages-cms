@@ -58,13 +58,9 @@ export const on = (p: Page) => toggle(p).evaluate((e: any) => e.matches("input")
 // T347 (89a610901) names the insertion button beside Format.
 export const valueButton = /^\s*\+ Value\s*$/;
 export async function pair(p: Tab, box: Box, format = false) {
-  const buttons = scope(p, box).locator("button:visible").filter({hasText: format ? /^\s*Format\s*$/ : valueButton});
-  if (box === "Text") return buttons.first();
-  const bottom = (await field(p, box).boundingBox())!;
-  const index = await buttons.evaluateAll((es, y) => es.map((e, i) => ({ i, top: e.getBoundingClientRect().top }))
-    .filter(b => b.top >= y - 1).sort((a,b) => a.top - b.top)[0]?.i ?? -1, bottom.y + bottom.height);
-  if (index < 0) throw Error("No " + (format ? "Format" : "+ Value") + " below " + box);
-  return buttons.nth(index);
+  const area = scope(p, box);
+  const group = box === "Text" ? area : area.locator(".form-group:has(" + selector(box) + ")");
+  return group.locator("button:visible").filter({hasText: format ? /^\s*Format\s*$/ : valueButton}).first();
 }
 export async function windowOf(p: Tab, box: Box) {
   await (await pair(p, box)).click();

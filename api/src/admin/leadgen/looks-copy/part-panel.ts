@@ -1011,7 +1011,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (key.startsWith("place.above_after.")) {
         const spacing = fold(style, "Spacing");
         const gaps = fold(spacing, "Gap after");
-        const more = fold(gaps, "More");
+        const more = fold(gaps, "Other parts");
         if (previousRoles.has(key.slice("place.above_after.".length))) gaps.insertBefore(row, more);
         else more.appendChild(row);
       } else if (entry === "part-button" && key.startsWith("box.corners.")) {

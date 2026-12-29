@@ -97,8 +97,8 @@ async function mount(f: Fixture) {
     const buttons = dialog.querySelectorAll("button");
     expect(buttons.map(b => b.textContent)).toEqual(["Cancel", "Delete"]);
     buttons.find(b => b.textContent === choice)!.click();
-    await Promise.resolve();
-    expect(document.querySelector("dialog")).toBeNull();
+    // T452.3 checks for changed screens before closing the question.
+    await vi.waitFor(() => expect(document.querySelector("dialog") === null).toBe(true));
   }
 
   const reads: Tree[] = [], copies: Copy[] = [];

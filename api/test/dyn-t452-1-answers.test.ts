@@ -23,21 +23,31 @@ for(const [i,width] of [390,1280].entries()){
         q.choices=["small","big","medium"].map(answer);
         q.props={label:"Select the level of cover for this policy",auto_advance:false,
           other:{enabled:true,label:"Other",choices:["extra","retained"].map(answer)},
-          dyn:{after_answer:{then:"go_to",go_to:{small:target,big:target,extra:target}}}};
+          dyn:{after_answer:{then:"go_to",go_to:{small:target,big:target}}}};
         await r.start(false);
         await p.locator('[data-outline-qid="'+f.q+'"] [data-outline-row]').first().click();
         await p.locator('[data-insp-entry=part-choice] [data-insp-tab-btn="Content"]:visible').first().click();
+        // New sections cannot save destinations on Other rows. Exercise an
+        // older dangling destination in the draft without sending an invalid seed.
+        const links=()=>p.evaluate(()=>(globalThis as any).__LG_INSPECTOR__.studio.selected().props.dyn.after_answer.go_to);
+        await p.evaluate(destination=>{
+          (globalThis as any).__LG_INSPECTOR__.studio.selected().props.dyn.after_answer.go_to.extra=destination;
+        },target);
+        check("Before Remove",await links(),{small:target,big:target,extra:target});
         const other=p.locator("[data-other-remove]").first(),bulk=p.locator("[data-choice-bulk]").first();
         await reveal(other);
         await other.click();
+        check("Remove Other → only ordinary links",await links(),{small:target,big:target});
         await reveal(bulk);
         await bulk.fill("Big = big\nMedium = medium\nNew = new");
         await p.locator("#lg-choice-bulk-apply").click();
         await settle(p);
+        check("Paste → only the retained link",await links(),{big:target});
         const err=await pressAndHear(p,r.saveButton,r.mine,line(p,"Saved."));
         check("Remove Other, paste list, Save → Saved.",err,"");
         const part=(await f.read()).content_json.components[1];
         check("Remove extra + paste without small → only big link",part.props.dyn?.after_answer?.go_to,{big:target});
+        check("Keep answer identity",part.choices[0].analytics_id,"size_big");
         check("Keep other answer",part.props.other.choices.map((a:any)=>a.value),["retained"]);
         check("Paste list → new answers",part.choices.map((a:any)=>a.value),["big","medium","new"]);
         await design(p,"other-paste",panel);

@@ -1375,15 +1375,18 @@ export const module: StudioModule = {
         return copy;
       });
     }
-    function restorablePage(funnel, page, sectionRef) {
+    function currentVersion(tree, funnel) {
+      var fresh = tree.funnels.find(function (f) { return f.active_variant_public_id === funnel.active_variant_public_id; });
+      return fresh && pageVersion(fresh.active_variant_pages) === pageVersion(funnel.active_variant_pages) ? fresh : null;
+    }
+    var changedScreens = 'The screens changed. Select the screen and try again.';
+    function restorablePage(funnel, page, sectionRef, checked) {
       // A placed section may have been archived or recategorised since placement.
       // Removing it could succeed while preparePages rejects the inverse (quotes-handlers.ts:4106–4118).
       // Section eligibility can change independently of the pages ETag.
-      return readStructure().then(function (tree) {
-        var fresh = tree.funnels.find(function (f) { return f.active_variant_public_id === funnel.active_variant_public_id; });
-        if (!fresh || pageVersion(fresh.active_variant_pages) !== pageVersion(funnel.active_variant_pages)) {
-          throw new Error('The pages changed. Select the screen and try again.');
-        }
+      return (checked ? Promise.resolve(checked) : readStructure()).then(function (tree) {
+        var fresh = currentVersion(tree, funnel);
+        if (!fresh) throw new Error(changedScreens);
         var variant = fresh.variants.find(function (v) { return v.public_id === fresh.active_variant_public_id; });
         var ids = new Set();
         page.slots.forEach(function (slot) {
@@ -1472,7 +1475,7 @@ export const module: StudioModule = {
       var steps = screenHistory[funnel.active_variant_public_id][action], last = steps[steps.length - 1];
       saveScreenStep(funnel, last, action, write);
     }
-    function saveScreenStep(funnel, step, action, write) {
+    function saveScreenStep(funnel, step, action, write, checked) {
       if (screenWrite) return;
       var variant = funnel.active_variant_public_id;
       var stored = funnel.active_variant_pages, plan;
@@ -1490,7 +1493,7 @@ export const module: StudioModule = {
       var sectionRef = sectionRefs(funnel);
       Promise.resolve().then(function () {
         if (step.kind === 'delete' && action !== 'undo') {
-          return restorablePage(funnel, stored[step.index], sectionRef).then(function (page) { step.page = page; });
+          return restorablePage(funnel, stored[step.index], sectionRef, checked).then(function (page) { step.page = page; });
         }
         if (step.kind === 'duplicate' && action === 'edit') {
           return duplicatePage(stored[step.index]).then(function (copy) { step.page = copy; });
@@ -1547,12 +1550,22 @@ export const module: StudioModule = {
         if (step.to < 0 || step.to >= pages.length) return;
       } else if (action === 'delete') {
         if (pages.length === 1) return;
+        var owner = screenContext, checked;
         window.__studio.messages.confirmStep({ title: 'Delete “' + heading.textContent + '”?', body: 'Only from this version of the funnel.',
-          confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+          confirm: 'Delete', cancel: 'Cancel', beforeConfirm: function () {
+            // The question owns this read. Reuse it for undo eligibility and keep If-Match on the write.
+            return readStructure().then(function (tree) {
+              if (owner !== screenContext || !currentVersion(tree, owner)) {
+                loadStructure();
+                return changedScreens;
+              }
+              checked = tree;
+            });
+          } }).then(function (yes) {
           // The screens may have been read again while the question stood.
           if (!yes || screenWrite || selectedPageId !== pages[index].page_id || selectedPageIndex() !== index || screenContext.active_variant_pages.length === 1) return;
           selectedScreen().querySelector('[data-outline-row="screen"]').focus();
-          saveScreenStep(screenContext, step, 'edit');
+          saveScreenStep(screenContext, step, 'edit', null, checked);
         });
         return;
       } else if (action !== 'duplicate') return;

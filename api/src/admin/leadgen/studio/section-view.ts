@@ -269,6 +269,7 @@ ${studioPanel}>.builder-group:has(>b){min-width:0;max-width:100%;flex-wrap:nowra
 ${studioPanel}>.builder-group>b{font-weight:700;display:block;flex:1 1 0;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
 ${studioPanel}>.builder-group>b:has([data-outline-words]){display:flex;gap:3px;align-items:baseline}
 ${studioPanel}>.builder-group>b [data-outline-words]{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important}
+${studioPanel}>.builder-group>b [data-outline-words]:has([data-outline-value]){white-space:normal!important;overflow-wrap:anywhere}
 ${studioPanel} select:not([multiple]){text-overflow:ellipsis;white-space:nowrap}
 ${studioPanel} [data-insp-control$="/per-a-b-version/versions"] :is(table,thead,tbody){display:block;width:100%}
 ${studioPanel} [data-insp-control$="/per-a-b-version/versions"] tr{display:grid;grid-template-columns:36% minmax(0,1fr);gap:4px 8px}
@@ -701,7 +702,7 @@ ${studioPanel} [data-insp-lock]:not([hidden]){display:block;margin-top:4px!impor
 ${studioPartRoot} [data-insp-entry=part-checkout] [data-insp-lock]>span+button{margin-left:6px!important}
 ${studioPanel} [data-insp-tab] input[type=number]{width:55px!important;min-width:0!important;min-height:0!important;max-width:100%;padding:2px 4px!important;border-radius:5px!important;font-weight:700!important}
 ${studioPanel} :is([data-l1-box-chips],[data-l1-box-chips] *,[data-l1-chip]){font-size:11.5px!important}
-${studioPanel} label>[data-l1-box-chips]{padding:6px 8px;font:400 11.5px/1.45 var(--insp-font);color:#1A1F36}
+${studioPanel} :is(label,[data-section-reference])>[data-l1-box-chips]{padding:6px 8px;font:400 11.5px/1.45 var(--insp-font);color:#1A1F36;overflow-wrap:anywhere}
 ${studioPanel} [data-l1-box-chips]>span{background:#EFEAFF!important;color:#5B3FD6!important}
 ${studioPanel} [aria-label="Inserted variables"]:has(~[data-l1-box-chips]){display:none}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own]){align-items:center}
@@ -1133,7 +1134,10 @@ export const sectionViewScript = String.raw`
       if (!field) return;
       var line = document.createElement('div');
       var label = { headline:'Title', subheadline:'Subtitle', activity:'Activity', vertical:'Vertical' }[name];
-      line.textContent = label + ' · ' + (field.value === 'quote_funnel' ? 'Quote funnel' : field.value || '—');
+      line.textContent = label + ' · ';
+      if (!field.paintValueReference || !field.paintValueReference(line)) {
+        line.textContent += field.value === 'quote_funnel' ? 'Quote funnel' : field.value || '—';
+      }
       box.insertBefore(line, box.lastChild);
     });
   }

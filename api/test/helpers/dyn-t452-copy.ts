@@ -5,7 +5,7 @@ type Kit = Awaited<ReturnType<typeof openKit>>;
 const text = (id: string, words: string): Obj => ({ type: "TextBlock", question_id: id, props: { role: "body", text: words } });
 const go = (id: string): Obj => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
 export async function startEditor() {
-  const kit: Kit = await openKit();
+  const kit: Kit = await openKit({seedOffers:false});
   const db = kit.database;
   const all = (sql: string, ...values: unknown[]) => db.prepare(sql).all(...values) as Obj[];
   const tables = all("SELECT name FROM sqlite_master WHERE type='table'").map(t => String(t.name));
@@ -82,7 +82,7 @@ export async function startEditor() {
     const variant = funnels[0]!.variants[0].public_id;
     const change = () => kit.send("PUT", "/variants/"+variant, {pages:[ends[0], original, starts[0]].map((section_id,n) =>
       ({name:"Changed page "+(n+1),slots:[{kind:"fixed",section_id}]}))});
-    return {page, names, copies, stored, change, variant};
+    return {page, names, copies, stored, change, variant, funnel:funnels[0]!.public_id};
   }
   return { open, stop: () => kit.close() };
 }

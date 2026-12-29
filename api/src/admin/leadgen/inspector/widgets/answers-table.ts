@@ -17,7 +17,7 @@ registerInspectorWidget({
     populate: answers.populate,
     collect: answers.collect,
     uses: {
-      answers,
+      answers: { ...answers, roots: [...answers.roots, "[data-choice-bulk-wrap]"] },
       // Dropdown row inputs already commit via Studio. Fill appends to that same model
       // without asking text inputs to serialize the previously saved answers again.
       range: { roots: answers.roots, populate: "populateRangeAnswers", fill: ["record", "slot"], collect: "", direct: true },

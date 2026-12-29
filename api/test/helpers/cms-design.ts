@@ -12,6 +12,8 @@ export type Region = {
   root: string;
   /** Where the content of the operator stands (names, texts, pictures, swatches): not judged for words and colours. */
   content?: string;
+  /** Operator text to omit from word counts only, including inside a label. */
+  authoredText?: string;
   /** Explicit markers on lists of operator-supplied names. Fixed choices never inherit this exception. */
   ownList?: string;
   /** This region is itself an action menu, including menus without an ARIA role. */
@@ -56,7 +58,8 @@ function measure(o: Region): Finding[] {
     [...e.childNodes].filter(n => n.nodeType === 3).map(n => (n as Text).data).join(" ").replace(/\s+/g, " ").trim();
   const menuEntry = (e: Element) => e.matches("[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]") ||
     e.matches("input[type=button], input[type=submit], button, a, [role=button]") && (o.menu || !!e.closest("[role=menu], .builder-pop, .menu"));
-  const whole = (e: Element, plain = false): string => [...e.childNodes].map(n => n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as Element).matches("select, textarea, button, svg, .inp, .segA") && seen(n as Element) && !(plain && hex(getComputedStyle(n as Element).color) === "#8a93a3") ? whole(n as Element, plain) : "").join(" ").replace(/\s+/g, " ").trim();
+  const authored = (e: Element) => o.authoredText && e.matches(o.authoredText);
+  const whole = (e: Element, plain = false): string => authored(e) ? "" : [...e.childNodes].map(n => n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as Element).matches("select, textarea, button, svg, .inp, .segA") && seen(n as Element) && !(plain && hex(getComputedStyle(n as Element).color) === "#8a93a3") ? whole(n as Element, plain) : "").join(" ").replace(/\s+/g, " ").trim();
   const words = (t: string) => t.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
   const name = (e: Element) => (own(e) || e.getAttribute("aria-label") || e.getAttribute("placeholder") || (e as HTMLInputElement).value || e.tagName.toLowerCase()).slice(0, 40);
   const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
@@ -92,7 +95,7 @@ function measure(o: Region): Finding[] {
     if (ink !== "#5b3fd6" || ground !== "#efeaff") say("Look", `"when" in ${ink} on ${ground || "nothing"} instead of #5b3fd6 on #efeaff`);
   }
   for (const e of all) {
-    if (mine(e) || e.matches("input:not([type=button]), select, textarea")) continue;
+    if (mine(e) || authored(e) || e.matches("input:not([type=button]), select, textarea")) continue;
     const t = (isLabel(e) ? whole(e, true) : own(e)).replace(/"[^"]*"|“[^”]*”/g, "…"); // words in quotation marks are the person's own
     if (menuEntry(e) && words(t) > 3) say("Words", `menu entry of ${words(t)} words: ${t}`);
     if (!t) continue;

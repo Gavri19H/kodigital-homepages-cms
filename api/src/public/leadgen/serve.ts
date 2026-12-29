@@ -1464,7 +1464,7 @@ function renderFunnelShell(
   // Render input = look-inverted old field. Engine decisions = stored config + marker.
   // Keep the stored config for the registry and style sheets. Only #lg-config gets the render projection.
   let config!: LeadgenPublicConfig;
-  let dynamicPage = false;
+  let dynamicPage = false as boolean;
   let drawn = resolved;
   let themeLooks: Looks | undefined;
   let markup: PageMarkup[] | undefined;

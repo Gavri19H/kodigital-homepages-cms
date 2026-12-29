@@ -35,13 +35,13 @@ function option(item: SpecOption): CatalogueOption {
   return typeof item === "string" ? { label: item, isNew: false } : { label: item.n, isNew: !!item.new };
 }
 
-export function generateCatalogue(specsDir: string): { entries: CatalogueEntry[]; sha: string; text: string } {
+export function generateCatalogue(specsDir: string, files: readonly string[] = chapters): { entries: CatalogueEntry[]; sha: string; text: string } {
   const source: SpecEntry[] = [];
   const CAT = { items: source, add(entry: SpecEntry) { this.items.push(entry); } };
   const context = createContext({ CAT, console });
   context.window = context;
   const hash = createHash("sha256");
-  for (const chapter of chapters) {
+  for (const chapter of files) {
     const filename = join(specsDir, chapter);
     const bytes = readFileSync(filename);
     hash.update(bytes);

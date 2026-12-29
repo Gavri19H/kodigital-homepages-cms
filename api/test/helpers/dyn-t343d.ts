@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeAll } from "vitest";
 import { API, EDITOR, editSection, type Locator, type Obj, type Page, type Tab } from "./t39-stage";
 import { area, lab, next, nodeFor, panel, ready, selectPart, tabs, text, visible } from "./dyn-t239";
-import { check, openAt, settle, toTop } from "./dyn-t239-pieces";
+import { check, openAt, settle } from "./dyn-t239-pieces";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./cms-design";
 
 export { API, EDITOR, area, panel, tabs, visible, ready, selectPart };
@@ -64,7 +64,11 @@ export const nodeOf = nodeFor;
 export async function eachTab(p: Page, go: (tab: string) => Promise<unknown>, only?: string[]) {
   for (const tab of (await visible(p, tabs).allInnerTexts()).map(t => t.trim())) {
     if (only && !only.includes(tab)) continue;
-    await visible(p, tabs).filter({ hasText: new RegExp(`^\\s*${tab}\\s*$`) }).first().click(); await settle(p); await go(tab);
+    const target = visible(p, tabs).filter({ hasText: new RegExp(`^\\s*${tab}\\s*$`) }).first();
+    await target.click();
+    await settle(p);
+    check(await target.getAttribute("aria-selected") === "true", "open tab " + tab, await target.getAttribute("aria-selected"));
+    await go(tab);
   }
 }
 /** Folds opened by a press on their line, lists of answers too; small menus and emoji stay shut. */
@@ -76,7 +80,11 @@ export async function openFolds(p: Page) {
       if (!next) return false; next.dataset.t343f = "1"; next.click(); return true; });
     if (!pressed) break;
   }
-  await settle(p); await toTop(visible(p, tabs).first());
+  // On phones the inspector follows Layers and the canvas. Resetting every
+  // ancestor to zero sends the tabs below the viewport again.
+  await settle(p);
+  await visible(p, tabs).first().evaluate(e => e.scrollIntoView({ block: "center", behavior: "instant" }));
+  await settle(p);
 }
 export interface Lock { at: string; emoji: boolean; colour: string; gap: number; middle: number; spoken: string; button: string }
 /** Each ‘Unlock…’ in sight with the sign before it, and the colours of the panel's other signs. */
@@ -183,14 +191,15 @@ const FAULTS: [string, string][] = [
   ["Phone and computer", '<div style="position:absolute!important;left:2400px!important;width:90px!important">Past edge</div>']];
 /** A finding without the name of the thing it was seen on. */
 export const kindOf = (f: Finding) => `${f.rule}: ${f.says.replace(/: [^:]*$/, "")}`;
-/** Each answer owns its saved value. Two editors for the same answer are a duplicate. */
+/** Each answer owns its saved value and More menu. Duplicates within a row still count. */
 async function onePlace(p: Page, root: string) {
   const names = await labels(p, root);
   if (root === panel) {
-    const values = await area(p).evaluate((el: any) => [...el.querySelectorAll("[data-choice-row]")].flatMap((row: any, index) =>
-      [...row.querySelectorAll("label[data-value-label]")].filter((label: any) => label.checkVisibility() && row.contains(label.control) && label.control.matches("[data-choice-field=value]"))
+    const rowLabels = await area(p).evaluate((el: any) => [...el.querySelectorAll("[data-choice-row], [data-other-row]")].flatMap((row: any, index) =>
+      [...row.querySelectorAll("label[data-value-label], [data-answer-more] > summary")].filter((label: any) => label.checkVisibility() &&
+        (label.matches("summary") || row.contains(label.control) && label.control.matches("[data-choice-field=value]")))
         .map((label: any) => ({ name: label.textContent.trim() as string, index }))));
-    for (const { name, index } of values) {
+    for (const { name, index } of rowLabels) {
       const at = names.indexOf(name);
       if (at !== -1) names[at] = `Answer ${index + 1} ${name}`;
     }

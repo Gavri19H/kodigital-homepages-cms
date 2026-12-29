@@ -480,6 +480,15 @@ ${VALUE_BOX_GRID}
     }
     field.insertAdjacentElement('afterend', cover);
     field.l1Cover = cover;
+    // Layers shows the bound title as a read-only reference to this box.
+    if (section) field.paintValueReference = function (line) {
+      if (!field.value.match(tokenPattern)) return false;
+      line.setAttribute('data-l1-box-chips', '');
+      appendTokens(document, line, field.value);
+      var saved = state.dyn && state.dyn.vars_section;
+      nameChips(line, quoteFor(button), function () { return saved && saved.spans; }, true);
+      return true;
+    };
     function paint() { paintBox(field); }
     field.addEventListener('scroll', function () {
       cover.scrollLeft = field.scrollLeft;
@@ -762,7 +771,7 @@ ${VALUE_BOX_GRID}
     return def ? def.label : 'Custom (kept)';
   }
 
-  function nameChips(root, quote, spansFor) {
+  function nameChips(root, quote, spansFor${v2 ? ", namesOnly" : ""}) {
     var chips = Array.from(root.querySelectorAll('[data-l1-chip]'), function (el) {
       var spans = spansFor(el);
       var id = el.getAttribute('data-l1-chip');
@@ -784,19 +793,19 @@ ${VALUE_BOX_GRID}
           var name = item ? item.label : items ? caption : 'Variable';
           caption = name + ' \\u00b7 ' + chipFormat(span, item);
         }
-${v2 ? `        function showCaption(full) {
+${v2 ? `        function showCaption(full, valueName) {
           if (typeof canvasSpans === 'function' && spansFor === canvasSpans) {
             chip.el.title = full;
             chip.el.style.cssText = 'display:inline;font:inherit;padding:0;border:none;background:rgba(37,99,235,.08)';
-            full = full.split(' · ')[0].split(' ')[0];
-          }
+            full = valueName || full;
+          } else if (namesOnly) full = valueName || full;
           if (chip.el.textContent !== full) chip.el.textContent = full;
         }
-        showCaption(caption);` : `        if (chip.el.textContent !== caption) chip.el.textContent = caption;`}
+        showCaption(caption, name);` : `        if (chip.el.textContent !== caption) chip.el.textContent = caption;`}
 ${v2 ? `        var own = items && span && typeof span.var === 'string' && !items.get(span.var) && sectionCatalogue();
         if (own) own.ready.then(function (sectionItems) {
           var found = sectionItems.get(span.var);
-          if (found && root.l1ChipBinding === binding) showCaption(found.label + ' \\u00b7 ' + chipFormat(span, found));
+          if (found && root.l1ChipBinding === binding) showCaption(found.label + ' \\u00b7 ' + chipFormat(span, found), found.label);
         }, function () {});
 ` : ``}      }
       label(entry && entry.items);
