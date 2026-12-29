@@ -86,7 +86,7 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // from v21 (0ce719aa…); 22 is skipped (closed perf/p5-at, PR #254).
 // v24 (2026-12-24, looks release 2): shell markup and sheets change; the engine's version string is its only change from v23.
 // v25 (2026-12-25, looks T24): the engine itself changes: entries made before the page's script runs are kept.
-const RUNTIME_BUNDLE_SHA256 = "92b762e0e88947eb3dacce5fba8caa3a248eb8d2e60bd1b755db818774b327a8";
+const RUNTIME_BUNDLE_SHA256 = "a1e874c2be45f22cb4c6a602703cb5254e9ef9a17ce8f5a60d91e42bd69f525c";
 const RUNTIME_BUNDLE_VERSION = 25;
 // What the release before serves under its own number (release 3, a79bca325). Its open and stored pages still ask for it.
 const PREVIOUS_BUNDLE_SHA256 = "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f";
