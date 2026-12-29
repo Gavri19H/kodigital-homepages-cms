@@ -4700,7 +4700,7 @@ ${allowFallback ? `  // The keyboard stands at the same button's place in the ru
             if (items && adopt(items)) { return; }
             mine.lost = true; refuse(items && mine.pub ? ELSEWHERE : UNSAVED);
           });
-        }).then(null, function () { if (!mine.pub) { mine.sent = now; } refuse(UNSAVED); }); // perhaps stored: the list is read before the next Save, or once its window is gone
+        }).then(null, function () { if (!mine.pub) { mine.sent = now; } refuse(UNSURE); }); // perhaps stored: the list is read before the next Save, or once its window is gone
     }
     if (!mine.pub && !mine.sent && listed) { post(); return; }
     // Perhaps stored, or no list yet to know the older rules by: read first, and write nothing when that fails.

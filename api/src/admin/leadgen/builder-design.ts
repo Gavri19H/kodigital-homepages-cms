@@ -2078,8 +2078,9 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
     &, &:has(#lg-screen-library:not([hidden])){grid-template-columns:minmax(0,1fr)}
     .lg-board-center,.lg-board-cols{flex-direction:column}
     .lg-board,.lg-board-center,.lg-col-body{overflow:visible}
-    /* The stacked funnels share the board height with the conflict message. */
-    .lg-board>[data-page-conflict]+.lg-board-cols{min-height:0;margin-top:10px}
+    /* The stacked funnels share the board height with any alert above them. */
+    .lg-board>.lg-board-inline-err+.lg-board-cols{min-height:0}
+    .lg-board>[data-page-conflict]+.lg-board-cols{margin-top:10px}
     :is(.lg-col-shared,.lg-col-funnel,.lg-stub-col,.lg-board-right){width:100%;flex:auto;max-height:none}
     .lg-board-left{--board-limit:330px}
   }

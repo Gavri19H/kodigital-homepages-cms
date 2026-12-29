@@ -83,6 +83,20 @@ for(const width of widths) {
       }));
       check("Page 2 and page 3 kept their own sections",refs,[created[1]?.public_id,created[0]?.public_id]);
     });
+    row("T485 + Funnel keeps its gap to Routing rules",async({p})=>{
+      const button=p.locator("[data-add-funnel]:visible");
+      const gap=()=>button.evaluate((el,stacked)=>{
+        const box=el.getBoundingClientRect();
+        const rail=el.closest(".lg-board-shell")!.querySelector("[data-rules-rail]")!.getBoundingClientRect();
+        return stacked?rail.top-box.bottom:rail.left-box.right;
+      },width===390);
+      const before=await gap();
+      await cut(p,/\/funnels$/);
+      await button.click();
+      await wasStored(p,"Add funnel");
+      await p.getByText(lost,{exact:true}).waitFor();
+      check("Gap before and after the warning",[before,await gap()],[10,10]);
+    });
     for(const mode of ["lost","refused","hang","twice"] as const) row("T328.1-8 S0:FUNNEL-MENU-LOST "+mode,async b=>{
       const {p}=b,button=p.locator("[data-add-funnel]:visible"),before=b.funnels();
       if(mode==="refused") await p.route(/\/funnels$/,r=>r.request().method()==="POST"?r.fulfill({status:400,json:{error:"private328"}}):r.fallback());

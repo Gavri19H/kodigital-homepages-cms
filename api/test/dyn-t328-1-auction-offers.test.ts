@@ -79,6 +79,18 @@ for(const width of widths) {
         check(action+" then Edit and Save",[first(w)?.status,first(w)?.rule_name,(await words(p)).includes(conflict)],[status,"Winter own",false]);
       });
     }
+    row("T485 New rule distinguishes a refusal from a lost answer",async(_,p)=>{
+      await p.locator("[data-lg-frr-new]:visible").first().click();
+      await p.locator("#lg-frr-name").fill("Autumn");
+      const line=modal(p).locator("#lg-frr-error:visible");
+      await p.route(/\/rules$/,r=>r.fulfill({status:400,json:{error:"private485"}}),{times:1});
+      await saveRule(p);
+      check("New rule refused",await words(line),refused);
+      await cut(p,/\/rules$/);
+      await saveRule(p);
+      await wasStored(p,"New rule");
+      check("New rule answer lost",await words(line),lost);
+    });
     row(newKey+"Offer rules",async(w,p)=>{
       await p.locator("[data-lg-frr-new]:visible").first().click();
       await p.locator("#lg-frr-name").fill("Autumn");
