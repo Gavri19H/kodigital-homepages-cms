@@ -1145,7 +1145,10 @@ export function funnelChromeCss(
     }),
     rule(`${scope} .lg-el-row > .lg-el[data-el-basis]`, {
       "flex-grow": "0",
-      "flex-basis": "var(--lg-el-basis)",
+      "flex-basis": "min(var(--lg-el-basis), calc((100% - " + answerGrid.gap + ") / 2))",
+    }),
+    rule(`${scope} .lg-el-row:has(> .lg-el:nth-child(3)) > .lg-el[data-el-basis]`, {
+      "flex-basis": "min(var(--lg-el-basis), calc((100% - 2 * " + answerGrid.gap + ") / 3))",
     }),
     rule(`${scope} .lg-el-row > .lg-el[data-align="start"]`, { "align-items": "flex-start" }),
     rule(`${scope} .lg-el-row > .lg-el[data-align="center"]`, { "align-items": "center" }),

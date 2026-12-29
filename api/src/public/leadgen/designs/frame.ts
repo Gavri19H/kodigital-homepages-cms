@@ -478,7 +478,7 @@ function renderHeaderCounter({ frame, progressCounter, sectionCount, headerScree
   const width = frame.section_slot.max_width_px;
   const maxWidth = isFramePixelCount(width, 1) ? width + "px" : design.content.maxWidth;
   const style = `<style>${band}{display:grid;grid-template:${grid};background-color:${design.header.backgroundColor};` +
-    `max-width:${maxWidth};width:100%;margin-inline:auto;box-sizing:border-box}` +
+    `padding-inline:max(0px, (100% - ${maxWidth}) / 2);width:100%;box-sizing:border-box}` +
     `${band}>*{grid-column:1/-1}${band}>.lg-header,${band}>.lg-frame-logo-fallback{grid-area:logo;min-width:0}` +
     `${band}>${counter}{grid-area:counter;align-self:center;justify-self:${side === "left" ? "start" : "end"};margin:0;padding:0 1rem;white-space:nowrap}` +
     (numeric ? `${band}>${counter}::before{content:attr(data-lg-progress-current) " / " attr(data-lg-progress-total)}` : "") +
@@ -510,7 +510,7 @@ function headerRowStyle(
   if (isFramePixelCount(height, HEADER_ROW_MIN_PX)) {
     const width = frame.section_slot.max_width_px;
     const maxWidth = isFramePixelCount(width, 1) ? width + "px" : design.content.maxWidth;
-    css += `${band}{min-height:${height}px;max-width:${maxWidth};width:100%;margin-inline:auto;box-sizing:border-box}` +
+    css += `${band}{min-height:${height}px;max-width:${side ? "none" : maxWidth};width:100%;margin-inline:auto;box-sizing:border-box}` +
       `${band}>.lg-header{min-height:${height}px;padding-block:0;box-shadow:none;box-sizing:border-box}` +
       `${band}>.lg-header,${band}>.lg-frame-back,${band}>.lg-frame-header-counter{padding-inline:1rem}` +
       `${band} .lg-logo-img{max-width:100%}` +

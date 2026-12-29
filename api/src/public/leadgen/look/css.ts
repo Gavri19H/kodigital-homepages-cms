@@ -1496,7 +1496,10 @@ export function themeLookSheet(scope: string, looks: LookLevels | undefined,
   const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
     || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
   const theme = { ...opts, hasCardBackground };
-  return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
+  const shape = merged?.popup?.["place.variant"];
+  const popup = shape === "side_drawer"
+    ? `:root{--lg-dyn-popups-shape:${shape}!important}` : "";
+  return popup + withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
 export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };

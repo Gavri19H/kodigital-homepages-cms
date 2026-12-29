@@ -17,6 +17,7 @@ const STICKY_PROGRESS = ".lg-frame-progress.lg-frame-progress--sticky";
 export const role: RoleDef = {
   id: "pinned_bar", label: "Pinned bar", owner: "S5",
   elements: [
+    { part: "part-timer", selector: "[data-lg-stick]:has([data-lg-timer])" },
     { part: "part-sticky", selector: ".lg-stack[data-lg-stick]" },
     { part: "part-sticky", selector: ".lg-grid-container[data-lg-stick]" },
     { part: "part-sticky", selector: ".lg-columns[data-lg-stick]" },

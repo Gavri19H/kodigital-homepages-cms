@@ -664,6 +664,7 @@ export function studioRecordsScript(): string {
   // Apply just this binder path to a private copy of the last acknowledged record.
   // Deleting a leaf leaves its loaded container in place, including an empty object.
   function copyPath(target, edited, keys, index) {
+    if (!index && keys[0] === 'looks' && keys.length > 3) keys = [keys[0], keys[1], keys.slice(2).join('.')];
     var key = keys[index];
     var before = own(target, key) ? target[key] : undefined;
     var after = own(edited, key) ? edited[key] : undefined;
@@ -818,9 +819,9 @@ export function studioRecordsScript(): string {
             }
             accepted(reply);
           }, function (error) {
-            if (owner === 'frame' && (!error.status || error.status === 412)) {
+            if (owner === 'frame' && (!error.status || error.status >= 500 || error.status === 412)) {
               failedFramePaths = paths;
-              if (!error.status) unansweredFrame = next;
+              if (!error.status || error.status >= 500) unansweredFrame = next;
               renewTag = true;
             }
             if (owner !== 'frame' && etag && error.status === 412) {
@@ -1144,7 +1145,10 @@ export function studioRecordsScript(): string {
     inspector.saveOwners = function (options) {
       var retry = pageFrame.needsRetry() && (!options || !options.except || options.except.indexOf('frame') === -1);
       var saving = saveAll(options);
-      return retry ? saving.then(pageFrame.finishRetry) : saving;
+      if (!retry) return saving;
+      // A second press must wait for the fallback write as well as saveOwners.
+      function finish() { return saving.then(pageFrame.finishRetry); }
+      return inspector.enqueue ? inspector.enqueue(finish) : finish();
     };
     if (canSave) inspector.canSave = function () { return canSave() || pageFrame.needsRetry(); };
   }

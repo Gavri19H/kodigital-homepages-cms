@@ -1,7 +1,7 @@
 // S0 mechanism std() hooks first: leaf modules, evaluated before the engine/spec import cycle starts.
 import { bind as stdM01 } from "./spec/std/M01";
 import { bind as stdM02 } from "./spec/std/M02";
-import { bind as stdM03 } from "./spec/std/M03";
+import { bind as stdM03, REMOVE_FROM_ROW_ACTION, SIDE_BY_SIDE_LABEL } from "./spec/std/M03";
 import { bind as stdM04 } from "./spec/std/M04";
 import { bind as stdM05 } from "./spec/std/M05";
 import { bind as stdM06 } from "./spec/std/M06";
@@ -9,7 +9,7 @@ import { bind as stdM07 } from "./spec/std/M07";
 import { bind as stdM08 } from "./spec/std/M08";
 import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
-import { CATALOGUE } from "./catalogue.generated";
+import { CATALOGUE as catalogue } from "./catalogue.generated";
 import { ABSENT_IS_DEFAULT, SHOWN_WITH_NOTHING_STORED } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
@@ -62,6 +62,24 @@ const DRAWN_BY_DESIGN: Readonly<Record<ControlId, (design: EffectiveDesign) => s
   },
 };
 
+// Add the shared placement action to the full inspector only. Keep the
+// catalogue's original control id on parts which already offer it.
+const counterColour = "theme-header/header/counter-colour";
+const CATALOGUE = catalogue.map(entry => {
+  const hasLeave = entry.controls.some(c => c.options?.some(option => option.label === "Take out of the row"));
+  const controls = entry.controls.flatMap((c): CatalogueControl[] => {
+    if (c.id === "theme-header/header/header-background") return [c, {
+      ...c, id: counterColour, label: "Counter colour", drawn: "Theme: Text",
+    }];
+    if (entry.kind === "part" && !hasLeave && c.label === SIDE_BY_SIDE_LABEL) return [c, {
+      ...c, id: entry.id + "/style/leave-row", t: "btns", label: "Row", drawn: undefined,
+      options: [{ label: "Take out of the row", isNew: false }],
+    }];
+    return [c];
+  });
+  return { ...entry, controls };
+});
+
 // Older text shares a read-only catalogue entry. Only the full inspector adds this row.
 const olderShowWhen: CatalogueControl = {
   ...CATALOGUE.find(entry => entry.id === "part-text")!.controls.find(row => row.id === "part-text/action/show-when")!,
@@ -75,6 +93,14 @@ function mergedBindings(): Record<ControlId, DesignBinding> {
   for (const [id, fields] of Object.entries(overruledSteps())) {
     const binding = bindings[id];
     if (binding?.kind === "scalar") bindings[id] = { ...binding, overruledBy: fields };
+  }
+  bindings[counterColour] = { kind: "scalar", owner: "funnel-theme", key: "existing:looks.header_counter.text.colour",
+    path: "looks.header_counter.text.colour",
+    colour: "theme-role", absentOption: "Theme: Text", pruneEmpty: true };
+  for (const entry of CATALOGUE) for (const control of entry.controls) {
+    if (control.options?.some(option => option.label === "Take out of the row")) {
+      bindings[control.id] = { kind: "action", action: REMOVE_FROM_ROW_ACTION };
+    }
   }
   bindings[olderShowWhen.id] = {
     kind: "widget", widget: "rules", config: { use: "show-when" },
@@ -638,10 +664,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function own(record, key) {
     return record != null && Object.prototype.hasOwnProperty.call(record, key);
   }
+  function fieldKeys(path) {
+    var keys = path.split('.');
+    return keys[0] === 'looks' ? [keys[0], keys[1], keys.slice(2).join('.')] : keys;
+  }
   function readPath(record, path) {
     path = resolveRowPath(record, path, activeRow);
     if (path === undefined) return undefined;
-    return path.split('.').reduce(function (parent, key) {
+    return fieldKeys(path).reduce(function (parent, key) {
       return own(parent, key) ? parent[key] : undefined;
     }, record);
   }
@@ -668,8 +698,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function writePath(record, path, value, original, initialPath) {
     path = resolveRowPath(record, path, activeRow);
     if (path === undefined) return;
-    var keys = path.split('.');
-    var initial = initialPath ? initialPath.split('.') : keys;
+    var keys = fieldKeys(path);
+    var initial = initialPath ? fieldKeys(initialPath) : keys;
     for (var i = 0; i < keys.length - 1; i++) {
       var key = keys[i];
       if (!own(record, key) || !record[key] || typeof record[key] !== 'object') {
@@ -1054,7 +1084,19 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     Object.keys(inputSessions).forEach(function (id) {
       var session = inputSessions[id], binding = session.bindings[id], alone = data.bindings[id];
       if (!alone || alone.path !== 'layout.align' || !alone.pruneEmpty) return;
-      var absent = inRow ? undefined : alone.absentOption;
+      var absent = inRow ? 'Stretch' : alone.absentOption;
+      var field = fields[id];
+      var stretch = field.querySelector('[data-insp-stretch]');
+      if (inRow && !stretch) {
+        var first = field.querySelector('[data-insp-option]');
+        if (first) {
+          stretch = first.cloneNode(false);
+          stretch.setAttribute('data-insp-option', 'Stretch');
+          stretch.setAttribute('data-insp-stretch', '');
+          stretch.textContent = 'Stretch';
+          first.parentNode.appendChild(stretch);
+        }
+      } else if (!inRow && stretch) stretch.remove();
       if (!binding || binding.absentOption === absent) return;
       var reading = scalarValue(binding, draftRecord(session), binding.path);
       session.bindings[id] = Object.assign({}, binding, { absentOption: absent });

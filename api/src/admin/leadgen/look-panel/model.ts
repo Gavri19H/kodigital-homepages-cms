@@ -195,7 +195,12 @@ export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[
   const held = new Map<string, { role: RoleId; label: string }>();
   for (const role of new Set(kinds)) {
     const kind = offered.get(role);
-    if (kind) for (const row of lookKindRows(role, rows)) if (row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
+    if (kind) for (const row of lookKindRows(role, rows)) {
+      // Frame look bindings already read through the look. Unmapped fields
+      // (including content and behaviour) have no value there to replace them.
+      if (row.entry === "theme-header" || row.entry === "theme-frame") continue;
+      if (row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
+    }
   }
   return held;
 }

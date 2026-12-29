@@ -118,10 +118,15 @@ const script = `
       return nodeRowId(node) === info.row && node.layout.mobile === 'keep';
     });
   }
+  function customPhones(info) {
+    return info && info.together && info.ref.list.some(function (part) {
+      return nodeRowId(part) === info.row && part.layout.mobile !== undefined && part.layout.mobile !== 'keep';
+    });
+  }
   function inRow(node) {
     var ref = node && node.question_id && studioReady() ? findRef(node.question_id) : null;
     var row = ref && ref.node === node ? nodeRowId(node) : null;
-    return !!row && [ref.index - 1, ref.index + 1].some(function (at) { return nodeRowId(ref.list[at]) === row; });
+    return !!row;
   }
   var following = null;
   function followRow() {
@@ -139,15 +144,15 @@ const script = `
       Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + ACTION + '"]'), function (button) {
         var caption = button.getAttribute('data-insp-option');
         var together = !!(info && info.together);
-        button.setAttribute('aria-pressed', String(caption === (together ? (keep ? KEEP : YES) : NO)));
+        button.setAttribute('aria-pressed', String(!customPhones(info) && caption === (together ? (keep ? KEEP : YES) : NO)));
         if (caption === NO) return;
         button.disabled = !!reason;
         if (!button.rowTitle) button.rowTitle = button.title || caption;
         button.title = reason || button.rowTitle;
       });
       var help = note(field);
-      help.textContent = reason;
-      help.hidden = !reason;
+      help.textContent = reason || (customPhones(info) ? 'Custom (kept)' : '');
+      help.hidden = !help.textContent;
     });
   }
   api.action(ACTION, function (ctx) {
@@ -158,7 +163,7 @@ const script = `
     var info = placement(node);
     if (!info || (!info.together && !want)) { refresh(); return; }
     if (info.together && want) {
-      if (keptOnPhones(info) === keep) return;
+      if (!customPhones(info) && keptOnPhones(info) === keep) return;
       keepDraft(node);
       setRowPhones(info.ref.list, info.row, keep);
       api.studio.afterModelChange();

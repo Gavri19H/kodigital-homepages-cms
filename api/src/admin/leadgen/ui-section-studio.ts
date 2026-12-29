@@ -9154,7 +9154,14 @@ ${inspector ? `    if (winnerText !== null && strip) {
     var tmp = ref.list[ref.index];
     ref.list[ref.index] = ref.list[to];
     ref.list[to] = tmp;
-    afterModelChange();
+    afterModelChange();${inspector ? `
+    var split = [tmp, ref.list[ref.index]].some(function (part) {
+      var row = nodeRowId(part);
+      if (!row) return false;
+      var run = rowRunBounds(ref.list, ref.list.indexOf(part), row);
+      return run.end - run.start + 1 < countRowMembersInList(ref.list, row);
+    });
+    if (split) showRefusal('Row split. Move back or leave the row before saving.');` : ""}
   }
   // dynfunnel T8 (e): "Move into..." / "Move out of this container" on the
   // selected part. The SAME tree move a canvas drag-into uses (leaveRow +
@@ -9274,7 +9281,7 @@ ${inspector ? `    if (winnerText !== null && strip) {
     if (rowId) {
       var run = rowRunBounds(ref.list, ref.index, rowId);
 ${inspector ? `      if (run.start === run.end) clearNodeRow(clone);
-` : ""}      if (run.end - run.start + 1 >= MAX_ROW_MEMBERS) {
+` : ""}      if (${inspector ? "countRowMembersInList(ref.list, rowId)" : "run.end - run.start + 1"} >= MAX_ROW_MEMBERS) {
         clearNodeRow(clone);
         insertAt = run.end + 1;
         capBumped = true;
@@ -9312,7 +9319,11 @@ ${inspector ? `      if (run.start === run.end) clearNodeRow(clone);
     // cleanup — the SAME "a row concept never survives a scope change" rule
     // ungroupSelection/leaveRow already apply.
     var rowId = nodeRowId(ref.node);
-    if (rowId) { clearNodeRow(ref.node); }
+${inspector ? `    if (rowId && nodeRowId(ref.list[ref.index - 1]) === rowId && nodeRowId(ref.list[ref.index + 1]) === rowId) {
+      showRefusal('Leave the row before grouping its middle part.');
+      return null;
+    }
+` : ""}    if (rowId) { clearNodeRow(ref.node); }
     var wrapper = { type: containerType, question_id: newQuestionId(), children: [ref.node] };
     ref.list[ref.index] = wrapper;
     if (rowId) { dissolveIfRemainder(ref.list, rowId); }
@@ -9428,7 +9439,8 @@ ${inspector ? `  // Single marks let Show rejoin a hidden neighbour. Leave split
     if (!ref) { return; }
     var oldRow = nodeRowId(ref.node);
     if (!oldRow) { return; }
-    clearNodeRow(ref.node);
+${inspector ? `    if (ref.node.layout.mobile === 'keep') setRowPhones(ref.list, oldRow, true);
+` : ""}    clearNodeRow(ref.node);
     dissolveIfRemainder(ref.list, oldRow);
   }
   // Guideline gate for trackAt (side-effect-free): show the vertical beside
