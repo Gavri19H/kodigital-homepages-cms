@@ -2,7 +2,7 @@
 // nobody's answer is recorded; nothing jumps while the page opens; Back from the end shows the last screen with its answer.
 // Written blind, from the page's table. Real funnels, the real visitor page in Chromium, 390 by touch and 1280 by mouse.
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
-import { box, go, Lines, openGround, pick, text, title, type End, type Engine, type Ground, type Rect, type View, type Visitor, type Width } from "./helpers/dyn-t455-d";
+import { box, go, Lines, openGround, pick, text, title, type Came, type End, type Engine, type Ground, type Rect, type View, type Visitor, type Width } from "./helpers/dyn-t455-d";
 
 const LIMIT = 220_000, WIDTHS: Width[] = [390, 1280], ENGINES: Engine[] = ["older", "newer"];
 let ground: Ground;
@@ -200,6 +200,78 @@ async function backJump(engine: Engine, width: Width) {
   c.end();
 }
 
+/** The same with "Back may leave the funnel" ON, as 17 of the 25 recorded live pages have it: whoever comes from a page of this site
+ *  finds Back on the first screen too, and it leads there; everyone else finds none. */
+const jumpOn = (engine: Engine, back: string) => once(`jump on ${engine} ${back}`, () => ground.funnel({ engine, back, fallback: true, screens: [
+  [title("J1"), pick("pick_one", ["Harbor view", "Meadow view", "Hilltop view"], false), go], [title("J2"), box("FreeTextQuestion", "note"), go]] }));
+
+async function backJumpOn(engine: Engine, width: Width) {
+  const c = new Lines("T455.2-10", width);
+  const top = (what: string, place: string, back: boolean, is: View) => {
+    const want = CARD[place]![back ? 1 : 0] + (width === 1280 ? 8 : 0), saw = is.places.card?.[1];
+    c.ok(what, want + " px", saw !== undefined && Math.abs(saw - want) <= 1, saw === undefined ? "no card" : saw + " px");
+  };
+  /** Continue to the second screen and Back again; there: Back stands on the first screen of this visit. */
+  const walk = async (v: Visitor, what: string, place: string, there: boolean, first: View) => {
+    await v.press("Meadow view"); await v.press("Continue"); await v.comes("J2"); const two = await v.rests();
+    c.is(what + ": Back is there on the second screen", true, two.back);
+    top(what + ": the second screen, top of the card as today", place, true, two);
+    if (!two.back) return;
+    await v.pressBack(); await v.comes("J1"); const again = await v.rests(); await v.quiet();
+    c.is(what + ": Back leads to the first screen, its answer marked; Back there as before", ["J1", ["Meadow view"], there], [again.screen, again.shown, again.back]);
+    c.is(what + ": the first screen stands where it stood", [], moved(first, again));
+  };
+  /** Back on the first screen leads to the page the visitor came from. */
+  const leaves = async (v: Visitor, what: string) => {
+    if (!(await v.see()).back) return c.ok(what + ": Back on the first screen leads to the page before the funnel", "START PAGE", false, "no Back there");
+    await v.pressBack(); await v.until("the page before the funnel", () => v.page.url().endsWith("/before-the-funnel"), 4000).catch(() => undefined);
+    await sleep(200); const now = await v.see();
+    c.ok(what + ": Back on the first screen leads to the page before the funnel", "START PAGE", now.words.includes("START PAGE"), `${now.url} ${now.words.slice(0, 3).join(", ")}`);
+  };
+  /** A visit whose script is held, let go later: the first paint against what settles. */
+  const opened = async (slug: string, place: string, came: Came, back: boolean) => {
+    const what = `fallback on, ${place}, ${came}`, v = await ground.visit(slug, engine, width, true, came);
+    c.is(what + ": where the page says the visitor came from", came, await v.cameFrom());
+    await sleep(500);
+    const early = await v.see(); await v.picture(`10-on-held-${place}-${came.replace(" ", "-")}`);
+    await v.release();
+    const late = await v.rests(), frames = (await v.frames()).filter((f) => f.screen === "J1");
+    const span = (k: "card" | "head") => Math.round(10 * (Math.max(...frames.map((f) => f[k])) - Math.min(...frames.map((f) => f[k])))) / 10;
+    c.is(what + ": Back before the script runs", back, early.back);
+    c.is(what + ": Back after the script ran, as today", back, late.back);
+    c.is(what + ": Back in every paint from the first on", [back], [...new Set(frames.map((f) => f.back))]);
+    top(what + ": the first paint, top of the card as today AFTER the script", place, back, early);
+    top(what + ": after the script, top of the card as today", place, back, late);
+    c.is(what + ": what moved as the script ran (left/top/height)", [], moved(early, late));
+    c.ok(what + ": card and headline from the first paint on, px between their highest and lowest place", "0", span("card") <= 0.5 && span("head") <= 0.5, `${span("card")} and ${span("head")}`);
+    c.note(what + ": each change from the first paint on", frames.map((f) => `${f.at} ms card ${f.card} headline ${f.head} Back ${f.back ? "seen" : "not seen"}`).join("; ") + ` | layout shift ${(await v.shift()).toFixed(4)}`);
+    return { v, what, early, late };
+  };
+  let without: View | undefined;
+  await c.part("fallback on: a funnel without Back", async () => { const v = await ground.visit(await jump(engine, "off"), engine, width); without = await v.rests(); await v.close(); });
+  for (const place of ["in_card", "under_header_left"]) {
+    for (const came of ["typed", "other site"] as const) await c.part(`fallback on, ${place}, ${came}`, async () => {
+      const { v, what, early, late } = await opened(await jumpOn(engine, place), place, came, false);
+      if (without) c.is(what + ": first paint and settled page stand as in a funnel without Back, no gap", [[], []], [moved(without, early), moved(without, late)]);
+      if (came === "other site") await walk(v, what, place, false, late);
+      await v.close();
+    });
+    await c.part(`fallback on, ${place}, same site`, async () => {
+      const slug = await jumpOn(engine, place), o = await ground.visit(slug, engine, width, false, "same site"), usual = await o.rests(), name = `fallback on, ${place}, same site, ordinary visit`;
+      // Today Back stands there: the version before is the measure (X93 (0)).
+      c.is(name + ": Back on the settled first screen, as today", true, usual.back);
+      top(name + ": top of the card as today", place, true, usual);
+      const { v, what, early } = await opened(slug, place, "same site", usual.back);
+      c.is(what + ": the first paint is the settled page of the ordinary visit", [], moved(usual, early));
+      await walk(o, name, place, usual.back, usual); await walk(v, what, place, usual.back, usual);
+      c.is(what + ": screens, stored answers and events as in the ordinary visit", [o.path, await o.stored(), o.told()], [v.path, await v.stored(), v.told()]);
+      await leaves(o, name); await leaves(v, what);
+      await o.close(); await v.close();
+    });
+  }
+  c.end();
+}
+
 /* ---------- T455.2-12 ---------- */
 const end = (engine: Engine, kind: End) => once(`end ${engine} ${kind}`, () => ground.funnel({ engine, end: kind, moments: engine === "newer", screens: [
   [title("E1"), pick("pick_one", ["Harbor view", "Meadow view"], false), go], [title("E2"), box("NumberInputQuestion", "how_many"), go],
@@ -295,6 +367,7 @@ async function fromEnd(engine: Engine, width: Width, kind: End) {
 describe("T455 moving between visitor screens", { timeout: LIMIT }, () => {
   for (const engine of ENGINES) for (const width of WIDTHS) it(`T455.2-9 double tap ${engine} ${width}`, () => doubleTap(engine, width));
   for (const engine of ENGINES) for (const width of WIDTHS) it(`T455.2-10 back jump ${engine} ${width}`, () => backJump(engine, width));
+  for (const engine of ENGINES) for (const width of WIDTHS) it(`T455.2-10 back jump, fallback on, ${engine} ${width}`, () => backJumpOn(engine, width));
   for (const width of WIDTHS) for (const kind of ["last page", "thank you", "offers"] as const) it(`T455.2-12 back from the end, ${kind}, newer ${width}`, () => fromEnd("newer", width, kind));
   for (const width of WIDTHS) it(`T455.2-12 back from the end, older ${width}`, () => fromEnd("older", width, "thank you"));
 });

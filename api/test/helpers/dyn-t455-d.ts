@@ -55,7 +55,9 @@ export const pick = (key: string, answers: string[], movesOn: boolean): Obj => (
 export const box = (type: "NumberInputQuestion" | "FreeTextQuestion", key: string): Obj => ({
   type, question_id: "q_" + key, question_key: key, internal_field: key, answer_type: type === "NumberInputQuestion" ? "number" : "string", required: true, props: { label: "Your answer" } });
 /** back: the place of Back; "off" is a funnel that has no Back at all. */
-export interface Plan { engine: Engine; screens: Obj[][]; back?: string; end?: End; moments?: boolean }
+export interface Plan { engine: Engine; screens: Obj[][]; back?: string; fallback?: boolean; end?: End; moments?: boolean }
+/** How the visitor comes to the funnel: the address typed, or a link pressed on a page of another site or of this one. */
+export type Came = "typed" | "other site" | "same site";
 
 /* ---------- in the page ---------- */
 const EYES = `(() => {
@@ -153,7 +155,7 @@ export async function openGround() {
       await api("PATCH", "/variants/" + v, { auction_id: auction.id }).catch(() => api("PUT", "/variants/" + v, { auction_id: auction.id }));
     }
     await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "below_unit" },
-      back: { style: p.back === "off" ? "hidden" : "text", position: p.back === "off" ? "in_card" : p.back ?? "in_card", label: "Back", history_fallback: false } } });
+      back: { style: p.back === "off" ? "hidden" : "text", position: p.back === "off" ? "in_card" : p.back ?? "in_card", label: "Back", history_fallback: p.fallback ?? false } } });
     const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
     await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: ids[0] }] });
     if (p.moments) {
@@ -176,7 +178,7 @@ export async function openGround() {
     private from = log.length; private asked = 0; private lastTrack = 0; private lastPress = 0;
     private letGo: () => void = () => {};
     constructor(readonly engine: Engine, readonly width: Width) {}
-    async start(slug: string, held: boolean) {
+    async start(slug: string, held: boolean, came: Came) {
       const phone = this.width < 768, gate = new Promise<void>((r) => { this.letGo = r; });
       const ctx = await browser.newContext({ viewport: { width: this.width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, userAgent: phone ? UA : DESKTOP });
       open.add(this);
@@ -191,14 +193,16 @@ export async function openGround() {
         if (route.request().method() === "POST") log.push({ to: "moments", body: read(route.request().postData() ?? "") });
         await route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, json: {} });
       });
-      await ctx.route("**/before-the-funnel", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><p>START PAGE</p>" }));
+      await ctx.route("**/before-the-funnel", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><p>START PAGE</p>" + (came === "typed" ? "" : `<a href="${rig.origin}/lg/${slug}">To the funnel</a>`) }));
       await page.route("**/lg/runtime/**", async (route) => {
         if (MAIN[this.engine].test(new URL(route.request().url()).pathname)) { this.asked++; if (held) await gate; }
         await route.fallback();
       });
       await page.addInitScript(EYES);
-      await page.goto(rig.origin + "/before-the-funnel");
-      const answer = await page.goto(`${rig.origin}/lg/${slug}`, { waitUntil: "commit" });
+      await page.goto((came === "other site" ? "http://elsewhere.example" : rig.origin) + "/before-the-funnel");
+      const link = page.locator("a");
+      const answer = came === "typed" ? await page.goto(`${rig.origin}/lg/${slug}`, { waitUntil: "commit" })
+        : (await Promise.all([page.waitForNavigation({ waitUntil: "commit" }), phone ? link.tap() : link.click()]))[0];
       if (answer?.status() !== 200) throw new Error("visitor page: " + answer?.status());
       await this.until("screen 1", async () => /^\w+$/.test((await this.see()).screen.replace("nothing", "+")));
       this.path.push((await this.see()).screen);
@@ -211,6 +215,8 @@ export async function openGround() {
     async runs() { await this.until("the script's first word", () => this.events.some((e) => e.event_type === "section_view")); await sleep(300); }
     async release() { if (this.events.length) throw new Error("the script ran although it was held"); this.letGo(); await this.runs(); await sleep(300); }
     see = () => this.page.evaluate("window.__t455 ? window.__t455.see() : { screen: 'nothing', words: [], shown: [], places: {}, back: false, url: location.href }").catch(() => ({ screen: "nothing", words: [], shown: [], back: false, places: {}, url: this.page.url() })) as Promise<View>;
+    /** The site the page says the visitor came from. */
+    cameFrom = () => this.page.evaluate("document.referrer ? new URL(document.referrer).origin === location.origin ? 'same site' : 'other site' : 'typed'") as Promise<Came>;
     choices = () => this.page.evaluate("window.__t455.choices()") as Promise<(Rect & { text: string })[]>;
     under = (p: number[]) => this.page.evaluate(`window.__t455.under(${p[0]}, ${p[1]})`) as Promise<string>;
     clicks = () => this.page.evaluate("window.__t455.clicks") as Promise<{ at: number; on: string }[]>;
@@ -273,7 +279,7 @@ export async function openGround() {
     async close() { this.letGo(); open.delete(this); await this.page.context().close(); }
   }
   return {
-    funnel, visit: (slug: string, engine: Engine, width: Width, held = false) => new Visitor(engine, width).start(slug, held),
+    funnel, visit: (slug: string, engine: Engine, width: Width, held = false, came: Came = "typed") => new Visitor(engine, width).start(slug, held, came),
     async closeVisits() { await Promise.all([...open].map((v) => v.close().catch(() => undefined))); },
     async stop() { await browser.close(); await rig.stop(); }
   };
