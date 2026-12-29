@@ -54,7 +54,7 @@ export function levelFor(
   f: CheckFinding, live: boolean, node: CheckNode | null, screen: CheckScreen | null,
 ): { level: CheckLevel; message: string } {
   if (live && f.rule !== liveChange && !usesNewFeature(node, screen)) {
-    return { level: "warning", message: "Old finding on a live funnel: " + f.message };
+    return { level: "warning", message: f.message };
   }
   return { level: f.level, message: f.message };
 }
@@ -83,7 +83,7 @@ async function sharedSectionWarnings(db: D1Database, screens: readonly CheckScre
     )`;
 
   // sections-handlers.ts:2820-2826, the count returned by GET /sections/:id/usage.
-  const counts = await db.prepare(`SELECT section.public_id, (
+  const counts = await db.prepare(`SELECT section.public_id, section.section_name, (
     SELECT COUNT(DISTINCT f.id)
     FROM leadgen_funnel_variants v
     JOIN leadgen_funnels f ON f.id = v.funnel_id
@@ -92,10 +92,10 @@ async function sharedSectionWarnings(db: D1Database, screens: readonly CheckScre
     WHERE v.id IN (${sectionVariants})
   ) AS live_funnels
   FROM json_each(?) requested JOIN leadgen_sections section ON section.public_id = requested.value
-  ORDER BY requested.key`).bind(JSON.stringify(sections)).all<{ public_id: string; live_funnels: number }>();
+  ORDER BY requested.key`).bind(JSON.stringify(sections)).all<{ public_id: string; section_name: string; live_funnels: number }>();
   return counts.results.filter(row => row.live_funnels > 1).map(row => ({
     rule: liveChange, level: "warning", section: row.public_id, key: `live_change.section.${row.public_id}`,
-    message: `This section is used in ${row.live_funnels} live funnels`,
+    message: `${row.section_name} is used in ${row.live_funnels} live funnels`,
   }));
 }
 

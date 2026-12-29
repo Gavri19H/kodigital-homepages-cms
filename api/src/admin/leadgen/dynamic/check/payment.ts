@@ -76,7 +76,17 @@ export const providerIds: CheckRule = async (model, ctx) => {
       ids = splits.get(source.auction)!;
     }
     for (const id of ids) {
-      if (!byOffer.has(id)) byOffer.set(id, await offerIdProblems(env, id));
+      if (!byOffer.has(id)) {
+        const problems = await offerIdProblems(env, id);
+        const { loadProductOffer } = await import("../../../../public/leadgen/dynamic/l8/store");
+        const offer = await loadProductOffer(ctx.db, id);
+        const currency = offer?.settings?.currency;
+        if (currency?.show === "visitor" && !currency.rates?.length) {
+          findings.push({ rule: "provider_id", key: `provider_id.${section}.${part}.${id}.currency`,
+            level: "warning", message: "No exchange rates for the visitor’s currency.", section, qid, tab: "content" });
+        }
+        byOffer.set(id, problems);
+      }
       for (const { path, level, message } of byOffer.get(id)!) {
         findings.push({ rule: "provider_id", key: `provider_id.${section}.${part}.${id}.${path}`,
           level, message, section, qid, tab: "content" });
@@ -86,7 +96,7 @@ export const providerIds: CheckRule = async (model, ctx) => {
   return findings;
 };
 
-async function paymentKeyProblem(id: string, ctx: CheckContext): Promise<string | null> {
+async function paymentKeyProblem(id: string, ctx: CheckContext, split = false): Promise<string | null> {
   ensureDynamicRegistered();
   // The preflight can omit env. The registered L8 reader (l8/payment-offer.ts:12) reads only from db.
   const offer = await dynProductOfferReader()?.read(ctx.db, ctx.env!, id);
@@ -95,7 +105,7 @@ async function paymentKeyProblem(id: string, ctx: CheckContext): Promise<string 
   // l10/server/intent.ts:244,814 and finalize.ts:316 use both Stripe keys. paypro.ts:529 uses the signing key.
   const required = offer.provider === "stripe" ? ["stripe_secret_key", "stripe_publishable_key"] : ["paypro_signing_key"];
   const settings = offer.payment_settings;
-  if (offer.provider === "paypro" && (settings?.identity === "app_account" || settings?.plan_source === "app_account")) {
+  if (!split && offer.provider === "paypro" && (settings?.identity === "app_account" || settings?.plan_source === "app_account")) {
     // paypro.ts:753 uses this key on a halt. The go-live rule uses the offer's saved app-account settings.
     required.push("app_internal_key");
   }
@@ -149,7 +159,7 @@ export const checkoutNotConnected: CheckRule = async (model, ctx) => {
     // l8/resolve.ts chooseAuctionOffer: an active split picks among its active offers.
     const offers = split?.status === "active" ? split.members.filter(member => member.status === "active") : [];
     // An offer with no share gets nobody unless a rule sends them, so its missing keys say nothing yet.
-    const keys = await Promise.all(offers.filter(member => member.share > 0).map(member => paymentKeyProblem(member.offer, ctx)));
+    const keys = await Promise.all(offers.filter(member => member.share > 0).map(member => paymentKeyProblem(member.offer, ctx, true)));
     const messages = !offers.length
       ? [`No active offer in the split this checkout uses${split ? ` (${split.name})` : ""}, so visitors cannot buy here.`]
       : keys.flatMap(problem => problem ? [`${problem}: visitors the split sends to it cannot pay.`] : []);

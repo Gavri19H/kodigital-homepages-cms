@@ -97,7 +97,7 @@ function ruleWindow(data: QuoteRulesRailData): string {
       `<input type="text" data-qr-redirect-url aria-label="Allowed URL" placeholder="https://…">`) +
     `</details>${line("actions")}<p class="lg-qr-sentence" data-qr-sentence></p></div>` +
     `<div class="lg-qr-modal-foot">` +
-    `<button type="button" class="btn" data-qr-cancel>Cancel</button><button type="button" class="btn btn-primary" data-qr-save>Save rule</button>` +
+    `<button type="button" class="btn btn-primary" data-qr-save>Save rule</button><button type="button" class="btn" data-qr-cancel>Cancel</button><button type="button" class="btn btn-danger" data-qr-remove>Delete</button>` +
     `<p class="lg-qr-error" data-qr-modal-error role="alert" hidden></p></div>` +
     `</div></div>`;
 }
@@ -364,6 +364,7 @@ ${SHARED_WORDS}
       delete errs[rule.public_id]; drawCards();
     }
     win = { was: was, etag: was.etag, id: rule ? rule.public_id : newId(), isNew: !rule, base: null, sent: null, unsure: false, busy: false, back: rule ? rule.public_id : '' };
+    inWin('[data-qr-remove]').hidden = !rule;
     txt(inWin('#lg-qr-modal-title'), rule ? 'Edit rule' : 'New rule');
     inWin('[data-qr-modal-name]').value = was.rule_name || '';
     inWin('[data-qr-modal-priority]').value = String(was.priority);
@@ -391,7 +392,7 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
   function stored() { try { return JSON.parse(inWin('[data-qr-cond-out]').value); } catch (e) { return { groups: [] }; } }
   /** A number typed with a comma or a dot; null when it can't be read. */
   function decimal(sel) { var read = plainNumber(inWin(sel).value); return read.says ? null : num(read.text); }
-  function unreadable(key) { var box = inWin(PLACE[key]), says = isOn(key) && plainNumber(box.value).says; return says ? box.getAttribute('aria-label') + ': ' + says + '.' : ''; }
+  function unreadable(key) { if (isOn(key) && inWin(PLACE[key]).value.trim().charAt(0) === '-') { return 'Enter a positive number.'; } var box = inWin(PLACE[key]), says = isOn(key) && plainNumber(box.value).says; return says ? box.getAttribute('aria-label') + ': ' + says + '.' : ''; }
   /** The window's values as the server takes them. */
   function typed() {
     var url = barValue('[data-qr-target-mode]', 'data-qr-mode') === 'url', to = isOn('redirect_target');
@@ -532,11 +533,17 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
       return again && res.status === 400 && JSON.stringify(send) !== JSON.stringify(mine.isNew ? now : changes(mine, now)) ? write(mine, now) : res;
     });
   }
+  function windowValues() {
+    return JSON.stringify(Array.prototype.map.call(qsa(modal, 'input,textarea,select'), function (box) {
+      return [box.value, box.checked, box.validity && box.validity.badInput];
+    }));
+  }
   function save() {
     if (!win || win.busy) { return; }
     clearLines();
     var now = typed(), mine = win;
     if (sayLines(missing(now))) { return; }
+    var submitted = windowValues();
     mine.busy = true; setBusy(true);
     write(mine, now).then(function (res) {
       mine.busy = false; rail();
@@ -547,7 +554,7 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
       setBusy(false);
       if (res.saved) {
         win.unsure = false; railLine = ''; delete errs[win.id];
-        if (JSON.stringify(typed()) === JSON.stringify(now)) { win.back = win.id; closeWindow(); }
+        if (submitted === windowValues() && JSON.stringify(typed()) === JSON.stringify(now)) { win.back = win.id; closeWindow(); }
         else { win.base = now; txt(inWin('#lg-qr-modal-title'), 'Edit rule'); } // typed while it was saved
         reload();
         return;
@@ -593,6 +600,7 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
     if (!win) { return; }
     var match = hit(ev, 'data-qr-match'), mode = hit(ev, 'data-qr-mode');
     if (hit(ev, 'data-qr-cancel')) { closeWindow(); }
+    else if (hit(ev, 'data-qr-remove') && win && !win.busy && !win.isNew) { var rule = win.was; closeWindow(); deleteRule(rule); }
     else if (hit(ev, 'data-qr-save')) { save(); }
     else if (match) { setBar('[data-qr-matchmode]', 'data-qr-match', match.getAttribute('data-qr-match')); if (builder.setMatch) { builder.setMatch(matchNow()); } changed(); }
     else if (mode) { setMode(mode.getAttribute('data-qr-mode')); changed(); }

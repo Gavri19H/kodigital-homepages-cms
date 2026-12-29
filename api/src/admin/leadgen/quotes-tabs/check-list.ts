@@ -46,7 +46,7 @@ export const launchCheckScript = String.raw`
     }
     if (row.path === 'theme.palette.accent' && (m = /^(Accent .*? is too pale for the winner card):/.exec(text))) return m[1] + '.';
     if (row.path.indexOf(OVERLAP_PATH) === 0 && (m = /^.* — '(.*)' is stored twice,/.exec(text))) {
-      return m[1] + ' stands on the shared page and on page 1.';
+      return m[1] + ' stands on the shared page and on page 2.';
     }
     if ((m = /^Checkout offer has no payment keys(?: \((.*)\))?: visitors the split sends to it cannot pay\.$/.exec(text))) {
       return (m[1] || 'Checkout') + ' has no payment keys. Visitors sent by the split cannot pay.';
@@ -69,7 +69,7 @@ export const launchCheckScript = String.raw`
   function launchCheckLines(preflight) {
     var rows = (preflight.blocks || []).filter(Boolean).map(function (b) {
       return { block: b, rule: '', path: '', key: 'block ' + JSON.stringify(b), level: 'block', message: checkBlockWords(b, false), words: checkBlockWords(b, true) };
-    }).concat((preflight.problems || []).filter(Boolean).map(function (p) {
+    }).concat((preflight.problems || []).filter(function (p) { return p && p.path !== 'activation.check.live_change.engine'; }).map(function (p) {
       var path = String(p.path || ''), key = path.indexOf('activation.check.') === 0 ? path.slice('activation.check.'.length) : '';
       var rule = key.split('.')[0];
       var single = key.indexOf('unavailable.') === 0 || rule === 'destinations_unavailable' || rule === 'check_failed';

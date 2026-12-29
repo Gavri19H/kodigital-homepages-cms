@@ -3199,6 +3199,9 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
         priority: typedNumber(priority, 100),
         enabled: !!(enabled && enabled.checked)
       };
+      if (rule.priority < 0 || !Number.isInteger(rule.priority)) {
+        errors.region_rules = 'Evaluation order: a whole number from 0, lowest first.';
+      }
       if (publicId) { rule.public_id = publicId; }
       out.push(rule);
     }

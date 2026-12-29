@@ -407,7 +407,7 @@ async function decide(
   }, (composition?.effectiveTokens.design ?? design) as FunnelDesign);
   if (keep) {
     const hasLook = (value: unknown) => value != null && stripLooks(value as LeadgenPublicConfig) !== value;
-    if (hasLook(config) || (hasLook(jsonRecord(funnel.theme_json)) &&
+    if (change.sections?.length || hasLook(config) || (hasLook(jsonRecord(funnel.theme_json)) &&
       (!change.requireStoredLook || hasLook(jsonRecord(inputs.funnel.theme_json))))) {
       keep.set(funnel.public_id, inputs.funnel);
     }

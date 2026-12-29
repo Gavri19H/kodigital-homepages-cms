@@ -2432,8 +2432,11 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
   var partList = byId('lg-a-participating-list');
 
   // dirty tracking on any input/change within the editor
-  root.addEventListener('input', markDirty);
-  root.addEventListener('change', markDirty);
+  function markAuctionDirty(event) {
+    if (!event.target.closest('#lg-frr-root')) { markDirty(); }
+  }
+  root.addEventListener('input', markAuctionDirty);
+  root.addEventListener('change', markAuctionDirty);
 
   // --- Settings save (PATCH every §18.1 field) ------------------------------
   function saveSettings() {
@@ -2885,7 +2888,12 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     var el = byId('lg-a-rules-data');
     try { rulesData = JSON.parse(el ? el.textContent : '{}') || {}; } catch (e) { rulesData = {}; }
   }());
-  var editingRuleId = null;
+  var editingRuleId = null, initialRule = '';
+  function ruleFormValue() {
+    return JSON.stringify([companyTags, Array.prototype.map.call(ruleBuilderCard.querySelectorAll('input,select,textarea'), function (box) {
+      return [box.value, box.checked];
+    })]);
+  }
   var editingMissing = [];
   var ruleHeading = byId('lg-a-rule-heading');
   var ruleAddBtn = byId('lg-a-rule-add');
@@ -2997,6 +3005,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     setConditions(rule.conditions_json);
     setRuleMode(true);
     editingMissing = missing;
+    initialRule = ruleFormValue();
     if (missing.length > 0) {
       var note = byId('lg-a-rule-msg');
       if (note) {
@@ -3012,6 +3021,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
     if (first && first.focus) { first.focus({ preventScroll: true }); }
   }
   function saveRule() {
+    if (editingRuleId !== null && initialRule === ruleFormValue()) { return; }
     var lvl = val('lg-r-level');
     var conditions = parseJsonField('lg-r-conditions', { groups: [] });
     if (conditions === null) { showMsg('lg-a-rule-msg', 'Conditions must be valid JSON.', false); return; }

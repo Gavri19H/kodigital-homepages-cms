@@ -208,7 +208,7 @@ import { funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
-import { validateAbAllocations, assignVariant } from "../../public/leadgen/ab-hash";
+import { validateAbAllocations, assignVariant, singleControlAssignment } from "../../public/leadgen/ab-hash";
 import { escapeHtml } from "../templates/layout";
 import { buildWhereClause, type FilterCondition } from "../query-filters";
 import {
@@ -6008,6 +6008,22 @@ export async function listVariantRulesHandler(c: AdminContext): Promise<Response
 
 // POST /variants/:id/rules — create one rule via the SAME prepareOneRule the
 // variant-PUT replace-set uses (never a locally-diverging validator).
+// The public id is also the retry key. Its unique constraint protects concurrent
+// requests and rolls back the version bump in the losing batch.
+async function insertVariantRuleOnce(c: AdminContext, variantId: number, publicId: string, statements: D1PreparedStatement[]) {
+  try {
+    await c.env.DB.batch(statements);
+    return null;
+  } catch (error) {
+    if (c.req.header("Idempotency-Key") === publicId) {
+      const row = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_rules WHERE variant_id = ? AND public_id = ?")
+        .bind(variantId, publicId).first<LeadgenFunnelRuleRowV2>();
+      if (row) return c.json(await taggedVariantRule(row));
+    }
+    throw error;
+  }
+}
+
 export async function createVariantRuleHandler(c: AdminContext): Promise<Response> {
   const variant = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
   if (variant === null) return c.json({ error: "Not Found" }, 404);
@@ -6018,10 +6034,13 @@ export async function createVariantRuleHandler(c: AdminContext): Promise<Respons
   const fkErrors = await ruleTargetFkErrors(c.env.DB, rule);
   if (Object.keys(fkErrors).length > 0) return c.json({ error: "Validation failed", fields: fkErrors }, 400);
 
-  await c.env.DB.batch([
+  const key = c.req.header("Idempotency-Key");
+  if (key && isPublicId("funnel_rule", key)) rule.publicId = key;
+  const replay = await insertVariantRuleOnce(c, variant.id, rule.publicId, [
     insertRuleStatement(c.env.DB, "?", variant.id, rule),
     bumpVariantContentVersionStatement(c.env.DB, variant.id),
   ]);
+  if (replay) return replay;
   await leadgenPublicChange(c.env, executionContext(c), { variantIds: [variant.id], reason: "leadgen.variant-rule.create" });
   const created = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_rules WHERE public_id = ? LIMIT 1")
     .bind(rule.publicId)
@@ -6152,9 +6171,10 @@ export async function duplicateRuleHandler(c: AdminContext): Promise<Response> {
   const src = await c.env.DB.prepare(sql).bind(selector.value, variant.id).first<LeadgenFunnelRuleRowV2>();
   if (src === null) return c.json({ error: "Not Found" }, 404);
 
-  const newPublicId = mintPublicId("funnel_rule");
+  const key = c.req.header("Idempotency-Key");
+  const newPublicId = key && isPublicId("funnel_rule", key) ? key : mintPublicId("funnel_rule");
   const newName = src.rule_name !== null && src.rule_name !== "" ? `${src.rule_name} (copy)` : src.rule_name;
-  await c.env.DB.batch([
+  const replay = await insertVariantRuleOnce(c, variant.id, newPublicId, [
     insertRuleStatement(c.env.DB, "?", variant.id, {
       publicId: newPublicId,
       ruleType: src.rule_type,
@@ -6178,6 +6198,7 @@ export async function duplicateRuleHandler(c: AdminContext): Promise<Response> {
     }),
     bumpVariantContentVersionStatement(c.env.DB, variant.id),
   ]);
+  if (replay) return replay;
   await leadgenPublicChange(c.env, executionContext(c), { variantIds: [variant.id], reason: "leadgen.variant-rule.duplicate" });
 
   const dup = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_rules WHERE public_id = ? LIMIT 1")
@@ -7696,46 +7717,8 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
 
   // R5 (05 §5.2 — additive): the quote-level activation preflight verdict the
   // Phase-2 Activation-tab panel renders (PASS state = ok:true, blocks:[]).
-  //
-  // PERFORMANCE (owner-reported ~10 s per funnel-builder action): recomputing
-  // this verdict costs 23 D1 round trips - measured, the single most expensive
-  // thing the quote editor renders, and the board reloads the whole page after
-  // every add-section / add-page. Every variant save already RECOMPUTES and
-  // STORES the verdict in KV (storeVariantPreflight), and the board repaints the
-  // banner from that save's response, so the stored copy is current for every
-  // action the operator takes on this page.
-  // `?preflight=stored` therefore serves the stored verdict (one KV read) and
-  // falls back to a full compute when nothing is stored yet. It is ADVISORY
-  // only: PUT /quotes/:id/activation/:site_id recomputes from scratch, so a
-  // stale banner can never let a broken quote publish.
-  const wantStored = (c.req.query("preflight") ?? "") === "stored";
-  const variantHint = (c.req.query("variant") ?? "").trim();
-  if (wantStored && variantHint !== "") {
-    // Anything that is not a usable stored verdict falls through to the real
-    // computation: no KV binding at all (the unit harness has none - this threw
-    // "c.env.CACHE.get is not a function" and took five Activation-panel tests
-    // with it), a miss, or an unparseable value. The fast path is an
-    // optimisation, never a behaviour change.
-    try {
-      // T11: the quote-level checks (default funnel, shared first page,
-      // per-funnel sections, rule targets — every `activation.*` row) are
-      // recomputed on EVERY read, in parallel with the KV read. Only a variant
-      // save stores this verdict, so the stored copy missed every quote-level
-      // change made elsewhere — the board's shared-slot save above all: a
-      // section placed on the Shared first page still read "The shared first
-      // page needs at least one section." while the real gate said nothing.
-      // Cheap (two read waves, never throws: a check that couldn't run is a row of its own).
-      const freshQuoteChecks = computeReworkActivationProblems(c.env.DB, quote, c.env.CACHE);
-      const kv = (c.env as { CACHE?: { get?: (k: string) => Promise<string | null> } }).CACHE;
-      const raw = typeof kv?.get === "function" ? await kv.get(preflightKvKey(variantHint)) : null;
-      if (raw !== null && raw !== undefined) {
-        const stored = JSON.parse(raw) as QuoteActivationPreflight;
-        return c.json({ quote_id: quote.public_id, sites, activation_preflight: withFreshQuoteChecks(stored, await freshQuoteChecks) });
-      }
-    } catch {
-      // fall through to the real computation
-    }
-  }
+  // Variant snapshots cannot see sibling auctions or subsequent section edits.
+  // Use the publish check when opening the quote.
   const activation_preflight = await computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { cache: c.env.CACHE });
   return c.json({ quote_id: quote.public_id, sites, activation_preflight });
 }
@@ -7779,18 +7762,8 @@ export interface QuoteActivationPreflight {
   problems: Problem[];
 }
 
-// T11: swap a stored verdict's quote-level rows for freshly computed ones.
-// computeReworkActivationProblems is the ONLY producer of `activation.*` paths
-// and both verdict builders append its rows LAST (storeVariantPreflight and
-// computeQuoteActivationPreflight), so dropping the stored ones and appending
-// the fresh ones reproduces a fresh build's order exactly; a quote with no
-// quote-level change comes back byte-identical (same rows, same keys, same order).
-function withFreshQuoteChecks(stored: QuoteActivationPreflight, fresh: Problem[]): QuoteActivationPreflight {
-  const kept = (Array.isArray(stored.problems) ? stored.problems : []).filter(
-    (p) => !(p !== null && typeof p === "object" && typeof p.path === "string" && p.path.startsWith("activation.")),
-  );
-  return { ...stored, problems: [...kept, ...fresh] };
-}
+
+
 
 // KV key for the stored (advisory) per-variant verdict — the activation gate
 // always RECOMPUTES; the stored copy feeds the Phase-2 preflight panel.
@@ -9481,7 +9454,7 @@ async function computeVariantV25Problems(
         path: `section.${row.public_id}.headline`,
         scope: "section",
         severity: "warning",
-        message: `Section ${slide} shows no question headline.`,
+        message: `${row.section_name} has no heading.`,
         fix_url: fixSection,
       });
     }
@@ -9966,7 +9939,9 @@ export async function experimentAssignmentPreviewHandler(c: AdminContext): Promi
   if (arms.length === 0) {
     return c.json({ error: "Validation failed", fields: { variants: "the funnel has no active variants to bucket over" } }, 400);
   }
-  const picked = assignVariant(test.public_id, test.revision, sessionId, arms);
+  const picked = test.status === "running"
+    ? assignVariant(test.public_id, test.revision, sessionId, arms)
+    : singleControlAssignment(servedVersion(arms)!);
   return c.json({
     session_id: sessionId,
     funnel_ab_test_id: test.public_id,
