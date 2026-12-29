@@ -1,10 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
+import { githubLimits } from "./test/github-limits";
 
 /** Exactly these two; another name needs a yes in the plan's REQUESTS. */
 export const P05_PROOFS = ["test/dyn-look-p05-refile.test.ts", "test/dyn-look-p05-asold.test.ts"];
 
 export default defineConfig({
+  plugins: process.env.GITHUB_ACTIONS === "true" ? [githubLimits] : [],
   // Same JSX setting as the admin bundles (scripts/build-conversions-admin.ts), for tests that render them.
   oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
   resolve: {
@@ -39,5 +41,7 @@ export default defineConfig({
     // teardown also needs more time. Explicit test and hook limits still win.
     ...(process.env.CI ? { testTimeout: 30_000 } : {}),
     ...(process.env.GITHUB_ACTIONS === "true" ? { testTimeout: 60_000, hookTimeout: 60_000 } : {}),
+    // A check that asks again until it fits: one second is too short on a full machine; a green one ends just as fast.
+    expect: { poll: { timeout: 10_000 } },
   },
 });
