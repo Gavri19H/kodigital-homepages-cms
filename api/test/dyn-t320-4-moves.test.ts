@@ -15,14 +15,16 @@ const save = (entry: string, part: object, role: string, changes: object) => {
 const card = { "text.size": 29, "text.size@desktop": 40 }, all = { ...card, "text.size@phone": 25 };
 for (const entry of ["part-choice", "part-picture-answers", "part-multi-select"]) {
   for (const role of ["answer_card", "answer_text"]) {
+    // Only a Choice draws its card's numbers: elsewhere one that was never seen must not come out.
+    const along = (look: object) => entry === "part-choice" ? look : {};
     const type = (look: object, changes: object = { "text.size": 31 }, props = {}) => save(entry, { look, props }, role, changes).look;
     it(`${entry} ${role}: a number for every screen takes the card's other screens along`, () => {
-      expect(type({ answer_card: card })).toEqual({ answer_text: { "text.size": 31, "text.size@desktop": 40 } });
-      expect(type({ answer_card: { ...all, "text.weight": 700 } })).toEqual({ answer_card: { "text.weight": 700 }, answer_text: { ...all, "text.size": 31 } });
-      expect(type({ answer_card: card }, undefined, { choice_text: { size: "s" } })).toEqual({ answer_text: { "text.size": 31, "text.size@desktop": 40 } });
+      expect(type({ answer_card: card })).toEqual({ answer_text: { "text.size": 31, ...along({ "text.size@desktop": 40 }) } });
+      expect(type({ answer_card: { ...all, "text.weight": 700 } })).toEqual({ answer_card: { "text.weight": 700 }, answer_text: { ...along(all), "text.size": 31 } });
+      expect(type({ answer_card: card }, undefined, { choice_text: { size: "s" } })).toEqual({ answer_text: { "text.size": 31, ...along({ "text.size@desktop": 40 }) } });
     });
     it(`${entry} ${role}: the words' own stay`, () => {
-      expect(type({ answer_card: all, answer_text: { "text.size@desktop": 33 } })).toEqual({ answer_text: { "text.size": 31, "text.size@desktop": 33, "text.size@phone": 25 } });
+      expect(type({ answer_card: all, answer_text: { "text.size@desktop": 33 } })).toEqual({ answer_text: { "text.size": 31, "text.size@desktop": 33, ...along({ "text.size@phone": 25 }) } });
       expect(type({ answer_card: all, answer_text: { "text.size": 20 } })).toEqual({ answer_text: { "text.size": 31 } });
     });
     it(`${entry} ${role}: a computer number moves alone`, () => {

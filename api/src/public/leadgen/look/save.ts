@@ -672,6 +672,7 @@ export function lookSavePlanner(deps: {
     // T320.2: the words of an answer do not take their card's text size on every part, so a number given to the card is stored
     // as the words' own, alone. One the card already holds stays as it was drawn until a size is chosen. A number for every screen
     // takes the card's numbers for one screen along, unless the words had their own there: the card's are not drawn under it.
+    // Only a Choice draws its card's numbers: on the others one that was never seen goes.
     if (scope === "part") for (const name of rows) for (const exact of rows) {
       const above = sameSize(name, exact) ? sizeAbove(exact) : undefined;
       if (!above) continue;
@@ -692,7 +693,7 @@ export function lookSavePlanner(deps: {
         const value = card && Object.hasOwn(card, key) ? card[key] : cards[key] as LookValue | undefined;
         if (value == null) continue;
         (looks[above.role] ??= {})[key] = null;
-        if (!Object.hasOwn(words, key) && ![key, ...own].some(k => Object.hasOwn(held, k))) words[key] = value;
+        if (exact.entry === "part-choice" && !Object.hasOwn(words, key) && ![key, ...own].some(k => Object.hasOwn(held, k))) words[key] = value;
       }
       if (own.some(k => looks[name.role]?.[k] != null) && Object.hasOwn(cards, above.key)) (looks[above.role] ??= {})[above.key] = null;
     }
