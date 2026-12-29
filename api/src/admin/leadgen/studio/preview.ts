@@ -4,7 +4,7 @@ import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { listOpenCss } from "../../../public/leadgen/dynamic/l2/shared/choice-look-css";
 import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
 import { layoutToastRow } from "../../../public/leadgen/dynamic/r6-p11/toast-model";
-import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
+import { STUDIO_CHIP_LAYOUT, STUDIO_STEP_SHAPES } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
@@ -662,7 +662,7 @@ export const module = {
               top: r.top, bottom: r.bottom, height: r.height });
           });
         }
-        doc.body.querySelectorAll('img,svg,canvas,hr,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
+        doc.body.querySelectorAll('img,svg,canvas,hr,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle,${STUDIO_STEP_SHAPES}').forEach(function (el) {
           if (!el.closest(names)) protect(el.getBoundingClientRect());
         });
         if (grip) protect(grip.getBoundingClientRect());

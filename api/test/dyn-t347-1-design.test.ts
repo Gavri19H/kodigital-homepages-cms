@@ -1,7 +1,7 @@
 // T308 measured regions, tab traversal and planted faults, applied to T347.
 import { piece, parts, type Visit, Checks } from "./helpers/dyn-t347-page";
 import { cases } from "./helpers/dyn-t347-cases";
-import { frames, js, N, PAGE, toPanel, panel, phone, type Ed } from "./helpers/dyn-t308-page";
+import { drag, style, frames, js, N, PAGE, toPanel, panel, phone, type Ed } from "./helpers/dyn-t308-page";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
 const top = "[data-studio-topbar]", layers = ".studio-cell-library", canvas = ".studio-cell-canvas";
@@ -162,4 +162,59 @@ for(const width of [390,1280]){
       }
     });
   }
+}
+
+// T491 checks the captions people see and the full painted steps, including the space outside each digit.
+for(const width of [390,1280]){
+  piece(21,width,["number","text","picture","addon-offer","in-page-progress"],row=>{
+    for(const part of ["number","text","picture"]){
+      row(cases.length+1,part,"T491.1 one name per setting",async({p,one})=>{
+        const c=new Checks();
+        if(part!=="picture")await style(p,one.q,part==="number");
+        await toPanel(p);await frames(p);
+        if(part==="picture"){
+          const info=await js<{names:string[],overflow:number,outside:string[]}>(p,`(()=>{${PAGE}
+            const buttons=all("button").filter(e=>["Upload","Library","AI image"].includes(clean(e))),b=rect(root);
+            return {names:buttons.map(clean),overflow:root.scrollWidth-root.clientWidth,
+              outside:buttons.filter(e=>rect(e).left<b.left||rect(e).right>b.right||e.scrollWidth>e.clientWidth+1).map(clean)}
+          })()`);
+          c.test(info.names.join("|")==="Upload|Library|AI image","One place",info.names,"Upload, Library, AI image once");
+          c.test(!info.outside.length&&info.overflow<=1,"Phone and computer",info,"buttons inside, no sideways scroll");
+        }else if(part==="number"){
+          const labels=await js<string[]>(p,`(()=>{${PAGE}
+            return all(".form-label,label,button",root.querySelector('[data-insp-entry="part-number"] [data-insp-control$="/question-label-on-the-page"]')).filter(e=>["Question label","Show","Hide"].includes(own(e))).map(own)
+          })()`);
+          c.test(labels.join("|")==="Question label|Show|Hide","One place",labels,"Question label over Show and Hide");
+        }else{
+          const names=await js<string[]>(p,`(()=>{${PAGE}return all(".form-label,summary").map(clean)})()`);
+          c.test(names.some(x=>x.startsWith("Size"))&&names.includes("Width and typography"),"Words",names,"Size once and Width and typography");
+        }
+        c.end();
+      });
+    }
+    for(const part of ["addon-offer","in-page-progress"]){
+      row(cases.length+2,part,"T491.2 clear steps",async({p,one})=>{
+        const c=new Checks(),progress=part==="in-page-progress";
+        await p.mouse.move(1,1);await frames(p);
+        const bad=await js<string[]>(p,`(()=>{${PAGE}
+          const d=document.querySelector("${phone}").contentDocument,out=[];
+          const steps=[...d.querySelectorAll("${progress?"[data-lg-inpage-progress]":"[data-l9-steps]"} li > [aria-hidden=true]")].filter(e=>rect(e).width&&rect(e).height);
+          if(steps.length!==5)out.push("step shapes "+steps.length);
+          for(const selector of ["[data-canvas-name][data-name-visible]","[data-m04-height-handle]"]){
+            const marks=all(selector,d);
+            if(!marks.length)out.push("missing "+selector);
+            for(const mark of marks)for(const step of steps){
+              const a=rect(mark),b=rect(step);
+              if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)out.push(selector+" over "+(clean(step)||"line"));
+            }
+          }
+          return out})()`);
+        c.test(!bad.length,"Canvas",bad,"name and grip clear of circles and lines");
+        if(progress)await c.step("drag height",async()=>{
+          await style(p,one.q);await p.locator(phone).scrollIntoViewIfNeeded();await frames(p);await drag(p,one);
+        });
+        c.end();
+      });
+    }
+  });
 }

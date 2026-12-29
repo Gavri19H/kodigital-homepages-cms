@@ -8,6 +8,7 @@
 // Visitor, canvas and Play drawing: dynamic/r6-m04/height.ts (server markup).
 import { registerInspectorWidget } from "../../adapter";
 import { HEIGHT_PX_GRID, HEIGHT_PX_MAX, HEIGHT_PX_MIN } from "../../../../../public/leadgen/dynamic/r6-m04/height";
+import { STUDIO_STEP_SHAPES } from "../../../studio-tokens";
 import { IDS } from "./m04-ids";
 
 export const WIDGET_ID = IDS[0]!;
@@ -200,7 +201,7 @@ registerInspectorWidget({
       }
     }
     if (doc.createTreeWalker && doc.querySelectorAll) {
-      Array.prototype.forEach.call(doc.querySelectorAll('img,svg,canvas,hr,video,button,input,textarea,select,[role=button],[data-lg-choice]'), function (el) {
+      Array.prototype.forEach.call(doc.querySelectorAll('img,svg,canvas,hr,video,button,input,textarea,select,[role=button],[data-lg-choice],${STUDIO_STEP_SHAPES}'), function (el) {
         if (el.closest('[data-selection-wrap],[data-canvas-name],[data-container-chip]')) return;
         var r = el.getBoundingClientRect();
         if (!r.width || !r.height || r.bottom < rect.top - 16 || r.top > rect.bottom + 16) return;

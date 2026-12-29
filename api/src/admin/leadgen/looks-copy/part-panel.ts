@@ -51,7 +51,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     box.className = "lg-insp-group";
     box.setAttribute("data-part-fold", name);
     const title = doc.createElement("summary");
-    title.textContent = name;
+    title.textContent = name === "Size" && tab.closest("[data-insp-entry]")?.dataset.inspEntry === "part-text"
+      ? "Width and typography" : name;
     box.appendChild(title);
     const next = Array.from<any>(tab.children).find(child => order.indexOf(child.dataset.partFold) > order.indexOf(name));
     tab.insertBefore(box, next || null);
