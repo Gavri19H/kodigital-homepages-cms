@@ -1892,19 +1892,7 @@ export function renderStudioCanvas(
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
     ${workspace ? "" : renderFrameHintSkeleton("top")}
     <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop"${workspace ? ' style="visibility:hidden"' : ""} srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
-    ${workspace ? `<script>
-    (function (frame) {
-      // Start with the HTML. The widget script can block Preview from mounting.
-      frame.openingTimer = setTimeout(function () {
-        frame.style.visibility = '';
-        if (frame.onFrameTimeout) frame.onFrameTimeout();
-        else {
-          frame.openingTimer = 0;
-          document.querySelector('[data-preview-status]').textContent = 'Still loading the page frame…';
-        }
-      }, 3000);
-    })(document.getElementById('lg-studio-canvas-frame'));
-    </script>` : renderFrameHintSkeleton("bottom")}
+    ${workspace ? "" : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
     ${workspace ? "" : '<div class="studio-canvas-hidden" data-canvas-hidden hidden></div>'}
   </div>
@@ -6706,10 +6694,9 @@ ${ENGINE_WAY_SCRIPT}
     if (key !== canvasFrameKey) {
       canvasFrameKey = key;
       // Invalidate in-flight and press-held paints as soon as the choice changes.
-      if (!ready) { canvasModelRev += 1; return true; }
+      if (!ready) { canvasModelRev += 1; return; }
       scheduleCanvasRender();
       inspectorApi.studio.flushCanvas();
-      return true;
     } else if (ready && /"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content))) {
       redrawCanvasDraft();
     }
