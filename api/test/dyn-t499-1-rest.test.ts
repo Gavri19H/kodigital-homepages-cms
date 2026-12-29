@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "playwright";
 import { mintPublicId } from "../src/leadgen/ids";
 import { judge, noteBreak, picture } from "./helpers/cms-design";
-import { byName, check, gone, line, notWhole, openTab, otherWindow, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t308-pieces";
+import { byName, check, gone, line, lineCount, notWhole, openTab, otherWindow, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t308-pieces";
 import { inspectors, longName, plants, prove, screens, settings, siteName, siteRegion, siteWrite, stage,
   standalone, survey, tabNames, lateSave, siteRetry, siteSaves } from "./helpers/dyn-t456-b";
 import { list, longName as offerName, storedOffersDesign, visible, type Trial } from "./helpers/dyn-t456-a";
@@ -13,7 +13,7 @@ import { TOOLS } from "./helpers/dyn-t290";
 
 // T456 assigns its own fallback when the test runner supplies no picture directory.
 if (!process.env.DESIGN_PICS || ["undefined","test-results/t456-2","../.try/t6/out","../.try/a1/out"].includes(process.env.DESIGN_PICS))
-  process.env.DESIGN_PICS = existsSync("../.try/t1") ? "../.try/t1/out" : "test-results/t499-1";
+  process.env.DESIGN_PICS = existsSync("../.try/t3") ? "../.try/t3/out" : "test-results/t499-1";
 
 function proof(file:string) {
   const path = join(process.env.DESIGN_PICS!,file);
@@ -53,12 +53,28 @@ async function saveName({ p, a }: Site) {
   check(await siteName(p).inputValue() === longName, "stored site name", await siteName(p).inputValue());
 }
 
+async function tabRow(p: Page) {
+  const items = visible(p,tabs);
+  const places = await items.evaluateAll((es:any[])=>es.map(e=>{
+    const box = e.getBoundingClientRect(), css = e.ownerDocument.defaultView.getComputedStyle(e);
+    return {name:e.innerText,top:box.top,bottom:box.bottom,left:css.paddingLeft,right:css.paddingRight};
+  }));
+  const bad = [];
+  if (places.length!==tabNames.length || Math.min(...places.map(t=>t.bottom)) <= Math.max(...places.map(t=>t.top)))
+    bad.push("expected seven tabs in one row "+N(places));
+  for (const tab of await items.all()) if (await lineCount(tab)!==1) bad.push("wrapped tab "+await tab.innerText());
+  const padding = places.filter(t=>t.left!=="8px" || t.right!=="8px");
+  if (padding.length) bad.push("expected 8px tab padding (name, left, right) "+N(padding.map(t=>[t.name,t.left,t.right])));
+  return bad;
+}
+
 // Measurements precede any clicks or focus changes that could scroll a clipped tab into view.
 async function fit(p: Page) {
   const bar = visible(p, ".settings-tablist");
   await toTop(bar);
   const names = await visible(p,tabs).allInnerTexts();
   const bad = N(names) === N(tabNames) ? [] : ["tabs " + N(names)];
+  bad.push(...await tabRow(p));
   const bounds = await bar.evaluate((e: any) => {
     const d = e.ownerDocument, w = d.defaultView, box = e.getBoundingClientRect();
     return { left:box.left + e.clientLeft, right:box.left + e.clientLeft + e.clientWidth, scroll:e.scrollLeft,
@@ -111,6 +127,8 @@ async function walk(p: Page) {
 const colours = [
   { name:"Primary", key:"tw-brand", initial:"#1ba8c8", pick:"#176f86" },
   { name:"Accent", key:"tw-accent", initial:"#f0a830", pick:"#bc512e" },
+  { name:"Background", key:"tw-bg", initial:"#ffffff", pick:"#edf4f8" },
+  { name:"Text", key:"tw-text", initial:"#2a2f38", pick:"#19364d" },
 ] as const;
 type Colour = typeof colours[number];
 const group = (p: Page, c: Colour) => visible(p,'[data-setting-key="'+c.key+'"]');
@@ -133,17 +151,14 @@ async function colourBox(p: Page,c: Colour,value: string) {
       return r.getBoundingClientRect().width && win.getComputedStyle(l).visibility==="visible";
     }).map(l=>l.innerText.trim());
     const samples: string[] = [], values: string[] = [];
-    for (const el of e.querySelectorAll("*")) {
+    for (const el of e.querySelectorAll(".lg-pick-box .lg-pick-dot, .lg-pick-box .lg-pick-says")) {
       if (!drawn(el)) continue;
       const r = el.getBoundingClientRect();
-      if (el.matches("input[type=color]")) samples.push(el.value.toLowerCase());
+      if (el.matches(".lg-pick-says")) values.push(el.innerText.trim().toLowerCase());
       else if (r.width>=8 && r.width<=36 && r.height>=8 && r.height<=36) {
         const rgb = win.getComputedStyle(el).backgroundColor.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
         if (rgb) samples.push("#"+rgb.slice(1).map((s:string)=>Number(s).toString(16).padStart(2,"0")).join(""));
       }
-      if (el.matches("input[type=text], input:not([type])")) values.push(el.value || el.placeholder);
-      else if (el.matches("select")) values.push(el.selectedOptions[0]?.text || "");
-      else if (!el.childElementCount && !el.closest("label, .form-label, option, svg")) values.push(el.innerText);
     }
     return {labels,samples,values:values.filter(Boolean),text:e.innerText};
   }));
@@ -151,14 +166,38 @@ async function colourBox(p: Page,c: Colour,value: string) {
   const name = new RegExp("^"+c.name+"(?: colou?r)?$","i");
   const bad = [];
   if (data.length!==1 || !d?.labels.some((s:string)=>name.test(s))) bad.push("name");
-  if (!d?.samples.includes(value)) bad.push("swatch "+value);
-  const values = d?.values.map((v:string)=>v.trim().toLowerCase()) ?? [];
-  const hex = values.filter((v:string)=>/#[\da-f]{6}/.test(v));
-  if (hex.length ? !hex.every((v:string)=>v.includes(value)) :
-      !values.some((v:string)=>/^[a-z]+( [a-z]+){0,2}$/.test(v) && !name.test(v) && !/menu|pick|palette|open|choose/.test(v)))
-    bad.push("visible value "+value);
-  if (!await visible(row,opener).count()) bad.push("shared colour menu");
-  return bad.length ? [c.name+" missing "+bad.join(", ")+" "+N(data)] : [];
+  if (N(d?.samples)!==N([value])) bad.push("swatch "+value);
+  if (N(d?.values)!==N([value])) bad.push("visible value "+value);
+  if (await visible(row,"summary.lg-pick-box").count()!==1) bad.push("shared colour menu");
+  return bad.map(issue=>c.name+" missing "+issue+" "+N(data));
+}
+
+async function colourFaults(p: Page,c: Colour) {
+  const row = group(p,c), button = await menuButton(row);
+  const read = () => colourBox(p,c,c.initial);
+  const before = await read();
+  check(!before.length,c.name+" before planting",before);
+  await prove(p,row,"Side panel",c.name+" control missing",{display:"none"},read);
+  const faults = [
+    ["swatch",visible(button,".lg-pick-dot")],
+    ["visible value",visible(button,".lg-pick-says")],
+    ["shared colour menu",button],
+  ] as const;
+  for (const [issue,target] of faults) {
+    check(await target.count()===1,c.name+" one "+issue,await row.innerHTML());
+    await prove(p,target,"Controls",c.name+" "+issue+" removed",{display:"none"},
+      async ()=>(await read()).filter(f=>f.startsWith(c.name+" missing "+issue+" ")));
+  }
+  await button.click();
+  await settle(p);
+  const menu = visible(row,menus);
+  const choices = () => openChoices(menu,c);
+  const issues = await choices();
+  check(!issues.length,c.name+" open menu before planting",issues);
+  await prove(p,menu,"Controls",c.name+" open menu removed",{display:"none"},choices);
+  await button.focus();
+  await p.keyboard.press("Escape");
+  await closedColour(p,c,button);
 }
 
 async function closedColour(p: Page,c: Colour,button: Locator) {
@@ -175,6 +214,12 @@ async function cancelColour(p: Page,c: Colour,button: Locator,menu: Locator,valu
   await p.keyboard.press("Escape");
   await closedColour(p,c,button);
   return colourBox(p,c,value);
+}
+
+async function openChoices(menu: Locator,c: Colour) {
+  const contents = await menu.allInnerTexts();
+  const inputs = await visible(menu,"input[type=color]").count();
+  return contents.length===1 && inputs===1 ? [] : [c.name+" open colour choices "+N({contents,inputs})];
 }
 
 async function colourMenu(p: Page,c: Colour,width: number) {
@@ -196,12 +241,9 @@ async function colourMenu(p: Page,c: Colour,width: number) {
   }
   await button.click();
   await settle(p);
-  const menu = visible(p,menus).filter({has:visible(p,"input, button, select, [role=option], [role=menuitem]")});
-  const bad = [];
-  const contents = await menu.allInnerTexts();
-  if (contents.length!==1 || !await visible(menu,"input,button,[role=option],[role=menuitem],select").count())
-    bad.push(c.name+" open colour choices "+N({contents,row:await row.allInnerTexts()}));
-  else {
+  const menu = visible(row,menus);
+  const bad = await openChoices(menu,c);
+  if (!bad.length) {
     await picture(p,"t499-"+c.name+"-open");
     bad.push(...await words(p,"site"));
     await menu.evaluate((e:any)=>e.setAttribute("data-t499-menu",""));
@@ -478,9 +520,9 @@ for (const width of [390,1280]) describe(width+"px",()=>{
         const msg = await pressAndHear(p,save(p),siteWrite,line(p,failed));
         check(!msg && await siteName(p).inputValue()===longName,"refused with long name",{msg,writes:a.asked});
       }
-      if (!i && state==="refused") {
+      if (!i) {
         await toTop(visible(p,".settings-tablist"));
-        await picture(p,"t499-refused-longest");
+        await picture(p,"t499-"+state+"-longest");
       }
       bad.push(...await walk(p));
     }
@@ -588,16 +630,15 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     await picture(p,"t499-before-plants");
     const missed = await plants(p,siteRegion);
     const first = await byName(p,"General",tabs);
+    await prove(p,first,"Tabs","one tab below the others",{position:"relative",top:"100px"},()=>tabRow(p));
+    for (const side of ["left","right"])
+      await prove(p,first,"Tabs","too little "+side+" padding",{["padding-"+side]:"1px"},()=>tabRow(p));
     await prove(p,first,"Tabs","tab past right edge",{position:"relative",left:"110vw"},()=>fit(p));
     await prove(p,first,"Layout","overlap next tab",{position:"relative",left:"36px","z-index":"-1"},()=>fit(p));
     await prove(p,visible(p,".settings-tablist"),"Minimal","tabs a screen below the top",{position:"relative",top:"110vh"},()=>fit(p));
     await replaceWords(clear(p),"four word clear button","Clear all sites today",()=>words(p,"site"));
     await openTab(p,tabs,"Logo");
-    const c = colours[0];
-    await prove(p,group(p,c),"Side panel","Primary control missing",{display:"none"},()=>colourBox(p,c,c.initial));
-    const sample = visible(group(p,c),"input[type=color], [data-insp-swatch], [data-colour-swatch]").first();
-    if (await sample.count()) await prove(p,sample,"Controls","Primary swatch removed",
-      {display:"none"},()=>colourBox(p,c,c.initial));
+    for (const c of colours) await colourFaults(p,c);
     check(!missed.length,"planted design faults",missed);
     proof("BROKEN.md");
   }),timeout);
