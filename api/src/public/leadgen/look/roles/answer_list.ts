@@ -1,5 +1,6 @@
 // The answer containers (draw-api v2 §12, CR-S4-6). The items and their row spacing stay in answer_card.
 import type { RoleDef } from "../roles";
+import { WRONG_ANSWER } from "./answer_card";
 
 const CARD_LIST = ".lg-card-grid";
 const BUTTON_LIST = ".lg-answer-group";
@@ -18,4 +19,7 @@ export const role: RoleDef = {
     { part: "part-plan-cards", selector: PLAN_LIST },
     { part: "part-checkout", selector: PLAN_LIST },
   ],
+  states: {
+    wrong: WRONG_ANSWER,
+  },
 };

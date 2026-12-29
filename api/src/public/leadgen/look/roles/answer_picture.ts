@@ -4,6 +4,7 @@
 // (IconCardAnswerGrid → part-choice; an image card without an image falls back to it, :2098). Vehicle cards draw
 // their own logo (`.lg-card-logo` :2635), not one of these. No states.
 import type { RoleDef } from "../roles";
+import { WRONG_ANSWER } from "./answer_card";
 
 export const role: RoleDef = {
   id: "answer_picture", label: "Answer picture", owner: "S2",
@@ -13,4 +14,8 @@ export const role: RoleDef = {
     { part: "part-picture-answers", selector: ".lg-card-img-placeholder", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
     { part: "part-picture-answers", selector: ".lg-card-icon", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
   ],
+  states: {
+    pressed: "[data-lg-choice]:active &",
+    wrong: WRONG_ANSWER,
+  },
 };

@@ -365,6 +365,7 @@ export const LOOK_CSS_TABLE: {
     text_weight: v => [["font-weight", String(v)]],
     opacity: v => [["opacity", String(v)]],
     scale: v => [["transform", `scale(${Number(v)})`]],
+    filter: v => [["filter", v === "invert" ? "invert(1)" : "none"]],
     tick: v => [["--lg-look-tick", String(v)]],
     time_ms: v => [["transition-duration", `${Number(v)}ms`]],
     curve: v => [["transition-timing-function", curve(v)]],
@@ -931,6 +932,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
   }
   baseDecls.push(...writeBox(c), ...writePlacement(c));
+  // A click arrives after :active ends. Keep the tap settings on the image at rest.
+  if (def.id === "answer_picture") {
+    if (c.has("state.pressed.filter")) baseDecls.push(["--lg-look-tap-filter", String(c.get("state.pressed.filter"))]);
+    if (c.has("state.pressed.time_ms")) baseDecls.push(["--lg-look-tap-ms", String(c.get("state.pressed.time_ms"))]);
+  }
   // The space above and below a question stands around all of it, never between its label and its field.
   if (def.id === "input" && els.some(el => el.sel === FIELD)) for (const [side, edge] of Object.entries(questionEdges(partScope))) {
     const at = baseDecls.findIndex(([p]) => p === `margin-${side}`);
@@ -1156,11 +1162,18 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
+    const effect = `state.${name}.effect`;
+    if (selectors.length && c.has(effect)) {
+      const value = c.get(effect);
+      const animation = value === "none" ? "none" : `lg-look-state-${value} 360ms ease-out 1`;
+      out.push(`@media (prefers-reduced-motion:no-preference){${rule(selectors, [["animation", animation]])}}`);
+    }
     const spinner = `state.${name}.spinner`;
     if (c.has(spinner)) {
       const rings = els.flatMap(el => el.pseudo ? [] : parts.flatMap(p => stateForms(scope, el, p, partScope)));
       if (rings.length) out.push(rule(rings.map(s => s + "::after"), spinnerRing(c.get(spinner) === "show")));
     }
+    if (name !== "picked" && def.id !== "answer_card") continue;
     const tick = c.has(`state.${name}.tick`) ? TICK[String(c.get(`state.${name}.tick`))] : undefined;
     const labels = tick ? els.flatMap(el => el.tick ? parts.flatMap(p => stateForms(scope, el, p, partScope)).map(s => s + el.tick) : []) : [];
     if (tick && labels.length) out.push(rule(labels.map(s => s + "::before"), tick.before) + rule(labels.map(s => s + "::after"), tick.after));
@@ -1533,7 +1546,7 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
 // name once per sheet, outside responsive blocks. With "*" and no initial value an
 // unset property still reads as "" and var() keeps its fallback.
 function withLocalProperties(css: string): string {
-  const names = css.match(/(?<=[{;])--lg-look-(?:play-[\w-]+|effect|spinner|off)(?=:)/g);
+  const names = css.match(/(?<=[{;])--lg-look-(?:play-[\w-]+|tap-filter|tap-ms|effect|spinner|off)(?=:)/g);
   if (!names) return css;
   return [...new Set(names)].map(name => `@property ${name}{syntax:"*";inherits:false}`).join("") + css;
 }

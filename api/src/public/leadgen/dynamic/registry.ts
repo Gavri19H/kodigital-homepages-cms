@@ -406,7 +406,7 @@ const LOOK_PACKS: readonly (readonly [key: RegExp, pack: string])[] = [
   [/^motion\.loop\./, "l5-look-loop"],
   [/^motion\.out\./, "l5-look-leave"],
   [/^motion\.count\./, "l5-look-count"],
-  [/^state\.(?:\w+\.effect\b|(?:open|busy|done|ending)\.)/, "l5-look-effects"],
+  [/^state\.(?:\w+\.effect\b|pressed\.filter\b|(?:open|busy|done|ending)\.)/, "l5-look-effects"],
 ];
 
 function* lookPacks(looks: Looks | undefined): Generator<string> {

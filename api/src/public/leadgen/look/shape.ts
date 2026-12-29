@@ -445,6 +445,10 @@ export function lookKeyCount(): number {
  *  allowed. `custom_styling` (text, at most 20000 characters) is allowed for a theme or a funnel, never on a part. */
 /** Whether `key` is offered on `role` (a known key not excluded by its `not_on`); the panel and check 7 skip the rest. */
 export function lookKeyOffered(role: string, key: string): boolean {
+  // Keep legacy tick keys readable, even where the editor has no mark to offer.
+  const base = key.split("@")[0]!;
+  if (/^state\.\w+\.tick$/.test(base) &&
+      (base !== "state.picked.tick" || !["answer_card", "answer_tick", "unit_switch"].includes(role))) return false;
   const spec = SHIPPED.resolve(key)?.spec;
   return LOOK_ROLES.includes(role) && spec !== undefined && lookSpecOn(spec, role) !== null;
 }

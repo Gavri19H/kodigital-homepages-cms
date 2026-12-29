@@ -44,6 +44,7 @@ export const role: RoleDef = {
     { part: "part-picture-answers", selector: FIELD },
   ],
   states: {
+    open: "&:is(select):open",
     wrong: '&[aria-invalid="true"]',
   },
 };

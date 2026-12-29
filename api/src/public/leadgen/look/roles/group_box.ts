@@ -27,4 +27,7 @@ export const role: RoleDef = {
     { part: "part-question-group", selector: QUESTION_GRID },
     { part: "part-foldout", selector: FOLD_BODY },
   ],
+  states: {
+    open: `&:is([data-lg-fold-toggle][aria-expanded="true"] + ${FOLD_BODY})`,
+  },
 };
