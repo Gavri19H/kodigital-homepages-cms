@@ -534,7 +534,7 @@ ${studioPanel} :is(.lg-insp-buttons,.studio-pair,.studio-row-between,[data-insp-
 ${studioPanel} :is(.lg-insp-buttons,.studio-pair,[data-insp-widget-slot],li,div):has(>button+button):not(.lg-choice-emoji-palette,.studio-pair,[draggable],[hidden],[role],[data-insp-form],[data-studio-switches],[data-insp-own],[data-colour-menu],.studio-segmented,.lg-insp-chips,:has(>:not(button,output)),:has(>button:is([role=tab],[aria-pressed],[data-l1-value-button]))){
  display:flex;align-items:center;flex-wrap:wrap}
 ${studioPanel} :is([data-insp-tab],.lg-insp-group)>:is(.lg-insp-control,[data-look-key],[data-look-preset]){margin-top:var(--setting-gap)}
-${studioPanel} :is(.lg-insp-control,[data-look-key])>.form-label:first-child{margin-top:0}
+${studioPanel} :is(.lg-insp-control,[data-look-key])>.form-label:is(:first-child,[data-lg-source]:where([hidden]:first-child)+*){margin-top:0}
 ${studioPanel} :is([data-look-key],[data-look-preset]):has(>button[data-look-desktop]){row-gap:var(--label-gap)!important}
 ${studioPanel} [data-part-start] [data-look-key]{flex-direction:column;align-items:stretch;gap:var(--label-gap);margin-top:var(--setting-gap)}
 ${studioPanel} [data-part-start] [data-timing-wait]{order:1}
