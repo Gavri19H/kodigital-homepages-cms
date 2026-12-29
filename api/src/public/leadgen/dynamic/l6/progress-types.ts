@@ -1,4 +1,5 @@
 import type { VarSpan } from "../shared/variables";
+import type { L12Screen } from "../l12/area";
 
 export type ProgressSegment = { label: string; screens: string[]; spans?: Record<string, VarSpan> };
 
@@ -26,7 +27,7 @@ export type ProgressSettings = {
   };
 };
 
-export type HeaderScreen = {
+export type HeaderScreen = Pick<L12Screen, "footer" | "frame_looks"> & {
   section: string;
   logo_align?: "left" | "center" | "right";
   counter_number?: number;
@@ -45,8 +46,11 @@ export function headerScreenFor(config: {
   const section = screens[index]?.section_public_id;
   if (!section) return;
   const rows = (config?.dyn?.quote?.flow as { screens?: HeaderScreen[] } | undefined)?.screens;
+  const frameRows = rows?.filter(row => (row.footer || row.frame_looks) &&
+    (current ? row.section === current : screens.some(s => s.section_public_id === row.section)));
   const progress = config?.dyn?.quote?.progress as ProgressSettings | undefined;
   return { ...rows?.find(row => row.section === section), section, step: index + 1, staticPreview: current !== undefined,
+    ...(frameRows?.length && { frameRows }),
     // The list the editor's "Progress: Hide on this screen" writes (flow-settings.ts collectProgress).
     barHiddenOn: progress?.sections ? progress.sections.hide_on : progress?.counter?.bar_hide_on,
     hasAlignment: rows?.some(row => row.logo_align !== undefined) };

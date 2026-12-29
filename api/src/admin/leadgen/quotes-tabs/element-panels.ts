@@ -55,7 +55,8 @@ const list = (name: string, add: string, row: string): string => `<div class="lg
   <button type="button" class="lg-el-add" data-tplbox-add="${name}">${add}</button>`;
 /** One entry of a list: a line with picture and name, a press opens its settings. `act` is the mark its buttons share. */
 const entry = (mark: string, icon: string, name: string, act: string, moves: boolean, ...settings: string[]): string =>
-  `<details class="lg-tplbox-row lg-el-entry" ${mark}><summary><span class="lg-tpl-icon" aria-hidden="true">${icon}</span><span data-el-name="${name}">${name}</span></summary>
+  `<details class="lg-tplbox-row lg-el-entry" ${mark}><summary><span class="lg-tpl-icon" aria-hidden="true">${icon}</span><span data-el-name="${name}" style="flex:none">${name}</span>
+    <span data-el-detail hidden style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--a-muted);font-weight:400"></span></summary>
   <div class="lg-el-body">${settings.join("")}<div class="lg-el-acts">${moves
     ? `<button type="button" class="btn" ${act}-up aria-label="Move up">&#8593;</button><button type="button" class="btn" ${act}-down aria-label="Move down">&#8595;</button>` : ""}
     <button type="button" class="lg-el-remove" ${act}-remove>Remove</button></div></div></details>`;
@@ -337,11 +338,15 @@ export const ELEMENT_SCRIPT = String.raw`
   }
   function elPicks(button, words) { var line = q(button.parentNode, '[data-el-picks]'); if (line) { line.textContent = words; } }
   function elPlain(value) { return String(value || '').replace(/<[^>]*>/g, '').trim(); }
-  function elName(row) {
+  function paintEntryName(row) {
+    var shown = q(row, '[data-el-name]'), detail = q(row, '[data-el-detail]'), fallback = shown.getAttribute('data-el-name');
     var kind = q(row, '[data-footer-block-type]'), own = ['[data-cta-label]', '[data-disc-link-label]', '[data-disc-text]', '[data-bl-item-alt]', '[data-img-item-alt]', '[data-footer-block-text]', '[data-ft-block-text]', '[data-ft-block-items]']
       .map(function (mark) { return elPlain(valOf(row, mark)); }).filter(Boolean)[0];
-    if (!kind) { return own; }
-    return elPicked(kind) + (own && ['about_paragraph', 'disclosure', 'address', 'heading'].indexOf(kind.value) !== -1 ? ' · ' + own : '');
+    if (kind && ['about_paragraph', 'disclosure', 'address', 'heading'].indexOf(kind.value) === -1) { own = ''; }
+    var name = kind ? elPicked(kind) || fallback : own ? fallback.replace(/^New (.)/, function (_, first) { return first.toUpperCase(); }) : fallback;
+    if (shown.textContent !== name) { shown.textContent = name; }
+    if (detail.textContent !== (own || '')) { detail.textContent = detail.title = own || ''; }
+    detail.hidden = !own;
   }
   function paintElements() {
     var panel = elPanel();
@@ -351,10 +356,7 @@ export const ELEMENT_SCRIPT = String.raw`
     // Not stored: shown as what visitors get, a name of one's own or none.
     var modes = qa(panel, '[data-frame-key="header.brand_name_mode"]'), brand = q(panel, 'input[data-frame-key="header.brand_name"]');
     if (modes.length && !modes.some(function (mode) { return mode.checked; })) { modes.forEach(function (mode) { mode.checked = mode.value === (brand && brand.value ? 'show' : 'none'); }); }
-    qa(panel, '.lg-el-entry').forEach(function (row) {
-      var shown = q(row, '[data-el-name]'), name = (elName(row) || shown.getAttribute('data-el-name')).slice(0, 200);
-      if (shown.textContent !== name) { shown.textContent = name; shown.title = name; }
-    });
+    qa(panel, '.lg-el-entry').forEach(paintEntryName);
   }
   var elWaiting = false;
   function elSoon() {
@@ -423,7 +425,7 @@ export const ELEMENT_SCRIPT = String.raw`
     if (root) { root.paintElements = elSoon; root.elementRefused = elementRefused; }
     if (typeof MutationObserver === 'function') { new MutationObserver(function (changes) {
       // What the painters and the colour tools write themselves is no reason to paint again.
-      if (changes.some(function (change) { return !change.target.closest('select,[data-insp-own],[data-el-bar],[data-el-name]'); })) { elSoon(); }
+      if (changes.some(function (change) { return !change.target.closest('select,[data-insp-own],[data-el-bar],[data-el-name],[data-el-detail]'); })) { elSoon(); }
     }).observe(panel, { childList: true, subtree: true }); }
     ['input', 'change'].forEach(function (name) {
       panel.addEventListener(name, function (ev) {

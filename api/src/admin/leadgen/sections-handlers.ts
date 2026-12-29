@@ -16,10 +16,10 @@
 import { destinationsOf, sameDestination } from "./dynamic/check/destinations";
 import { servedFirstSql } from "../../leadgen/served-version";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
-import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
+import { headerScreenFor, type HeaderScreen } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
 import type { PopupsSettings } from "../../public/leadgen/dynamic/l7/popups-model";
-import type { L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
+import { validFrameLooks, type L12PublicSettings } from "../../public/leadgen/dynamic/l12/area";
 import { screenBackgroundCss } from "./studio/screen-background";
 import {
   collectAnswerKeyClaims,
@@ -45,7 +45,7 @@ import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/design
 import type { LeadgenFrameComposition, LeadgenFrameSource } from "../../public/leadgen/serve";
 import {
   LG_BANNERS_MOUNT_HTML, renderLegacyShell,
-  renderQuoteFrame,
+  renderQuoteFrame, screenFrameStyle,
 } from "../../public/leadgen/designs/frame";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import { picturePreviewBranding } from "./picture-preview-branding";
@@ -3383,6 +3383,18 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }));
   }
 
+  // Both the composed canvas and the unit assembled into Preview get this screen's pending exceptions.
+  const pendingFrame = isRecord(body.studio_frame) && body.studio_frame.section === body.section_public_id &&
+    typeof body.section_public_id === "string" ? body.studio_frame : undefined;
+  const flow = pendingFrame?.flow;
+  const hideBar = typeof pendingFrame?.hideBar === "boolean" ? pendingFrame.hideBar : undefined;
+  const screenEdit: HeaderScreen | undefined = isRecord(flow) &&
+    (flow.frame_looks === undefined || validFrameLooks(flow.frame_looks)) ? {
+      section: String(body.section_public_id),
+      ...(flow.header === "hide" && { header: "hide" }),
+      ...(flow.footer === "hide" && { footer: "hide" }),
+      ...(flow.frame_looks && { frame_looks: flow.frame_looks }),
+    } : undefined;
   // --- v2.5 13 §13.4 frame_context render (composed early-return) -----------
   // The CURRENT unit — sim/dependency markup included — rides ONE §3.2 section
   // wrapper (byte-exactly the renderVariantSectionsHtml shape, index 0
@@ -3415,7 +3427,12 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // Use real funnel and quote IDs. Use the resolved variant's ID and content
     // version when pinned, otherwise the same preview placeholder as the events doc.
     const composition = frame.composition;
-    const headerScreen = headerScreenFor(frame.liveConfig ?? null, sectionPublicId);
+    const storedScreen = headerScreenFor(frame.liveConfig ?? null, sectionPublicId);
+    const headerScreen: Parameters<typeof renderQuoteFrame>[0]["headerScreen"] = pendingFrame ? {
+      ...(storedScreen ?? { section: sectionPublicId, step: 1, staticPreview: true }),
+      ...(screenEdit && { header: screenEdit.header, frameRows: [screenEdit] }),
+      ...(hideBar !== undefined && { barHiddenOn: hideBar ? [sectionPublicId] : [] }),
+    } : storedScreen;
     const composed = withPlainMediaUrls(() =>
       composition === null || !renderFrame
         ? renderLegacyShell({
@@ -3493,7 +3510,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker, draft) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
-      { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
+      { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number, hideBar });
     const preview: Record<string, unknown> = {
       ...(canvasParts && { drawn_parts: canvasParts }),
       ...(drawing && { chart_answers: drawing.chartAnswers }),
@@ -3670,11 +3687,13 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         drawn ? [{ nodes: renderNodes, answers: drawn.components }] : undefined, themeEngineMarker)
       : "";
     const dynSheetTag = dynSheet ? `<style id="lg-dyn-theme">${dynSheet.replace(/</g, "\\3c ")}</style>` : "";
+    const draftFrameStyle = screenEdit || hideBar
+      ? screenFrameStyle([screenEdit ?? { section: sectionPublicId }], unitDesign, { hideBar: !!hideBar }) : "";
     const shellDoc = (extraRootAttrs: string, scripts: string): string =>
       "<!doctype html>" +
       '<html lang="en"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-      `<style>${preview["css"] as string}</style>${dynSheetTag}</head><body>` +
+      `<style>${preview["css"] as string}</style>${dynSheetTag}${draftFrameStyle}</head><body>` +
       `<div id="lg-funnel-root" data-lg-preview="1"${extraRootAttrs}` +
       (themeFrameTemplate !== null ? ` data-frame-template="${escapeHtml(themeFrameTemplate)}"` : "") +
       ` ${FUNNEL_DESIGN_SCOPE_ATTR}="${escapeHtml(design.id)}"` +
@@ -3683,7 +3702,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       ` class="lg-preview lg-preview-${viewport === "mobile" ? "mobile" : "desktop"}"` +
       ` style="max-width:${viewport === "mobile" ? design.breakpoints.mobileMax : design.header.contentMaxWidth};margin:0 auto">` +
       '<main class="lg-content" data-lg-mount>' +
-      `<section data-lg-section data-lg-section-id="${escapeHtml(sectionPublicId)}" data-lg-index="0" data-screen-label="${escapeHtml(screenLabel)}">` +
+      `<section data-lg-section${screenEdit ? " data-lg-frame-draft" : ""} data-lg-section-id="${escapeHtml(sectionPublicId)}" data-lg-index="0" data-screen-label="${escapeHtml(screenLabel)}">` +
       rendered +
       "</section>" +
       '<div class="lg-banners" data-lg-banners hidden></div>' +

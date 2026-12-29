@@ -4886,6 +4886,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         }
         previewBody.picture_editor = true; previewBody.picture_quote = ${pictureQuote};
         previewBody.section_public_id = state.public_id;
+        if (inspectorApi.frameDraft) previewBody.studio_frame = inspectorApi.frameDraft();
         if (typeof canvasFrameContext === 'function') {
           var frame = canvasFrameContext();
           canvasFrameKey = JSON.stringify(frame);

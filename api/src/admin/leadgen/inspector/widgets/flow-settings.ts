@@ -356,6 +356,22 @@ const backgroundHtml = `
 // Called by the Studio flow provider after its fresh GET. The PUT replaces the area,
 // whereas a widget owns just the local before/after difference on a specific screen.
 const mergeFlowScript = `
+  // Frame edits share the screen row. Keep edits to other roles and other values from the fresh read.
+  function mergeFrameLooks(fresh, before, edited) {
+    var next = Object.assign({}, fresh);
+    ['header_row', 'progress_row', 'footer_row'].forEach(function (role) {
+      var old = before && before[role] || {}, changed = edited && edited[role] || {};
+      var values = Object.assign({}, next[role]);
+      Object.keys(Object.assign({}, old, changed)).forEach(function (key) {
+        if (old[key] === changed[key]) return;
+        if (changed[key] === undefined) delete values[key];
+        else values[key] = changed[key];
+      });
+      if (Object.keys(values).length) next[role] = values;
+      else delete next[role];
+    });
+    return Object.keys(next).length ? next : undefined;
+  }
   inspector.mergeFlowScreenEdits = function (fresh, before, edited) {
     var previous = before.screens || [];
     var next = edited.screens || [];
@@ -378,14 +394,15 @@ const mergeFlowScript = `
         }
       });
       fields.forEach(function (key) {
-        if (newRow[key] === undefined) {
+        var value = key === 'frame_looks' ? mergeFrameLooks(target && target[key], oldRow[key], newRow[key]) : newRow[key];
+        if (value === undefined) {
           if (target) delete target[key];
         } else {
           if (!target) {
             target = { section: id };
             rows.push(target);
           }
-          target[key] = newRow[key];
+          target[key] = value;
         }
       });
       if (target && Object.keys(target).length === 1) rows.splice(rows.indexOf(target), 1);
@@ -534,8 +551,17 @@ const flowScript = `
       case 'background':
         background(view, slot, row);
         break;
-      case 'header':
       case 'logo':
+      case 'header':
+        if (view.key === 'header' && inspector.frameFields && slot.closest('[data-builder-studio]')) {
+          // Keep a way back to Theme in Screen look even after the footer disappears from the canvas.
+          view.footer = { field: rendered(view.controls.header), controlId: view.controlId };
+          view.footer.field.querySelector('.form-label').textContent = 'Footer';
+          view.footer.field.querySelector('[role=group]').setAttribute('aria-label', 'Footer');
+          slot.appendChild(view.footer.field);
+          chips(view.footer, row.footer, ['', 'hide']);
+          view.frameLooks = JSON.parse(JSON.stringify(row.frame_looks || {}));
+        }
         chips(view, row[view.key], ['', 'hide']);
         break;
       case 'back_button':
@@ -562,6 +588,7 @@ const flowScript = `
         break;
     }
     view.ready = true;
+    if (view.footer) inspector.frameFields(view);
   }
   function collectFlow(record, slot) {
     var view = slot.screenView;
@@ -569,6 +596,10 @@ const flowScript = `
     var rows = record.screens || [];
     var row = screenRow(rows, view.id) || { section: view.id };
     view.note.textContent = '';
+    if (view.footer) {
+      optional(row, 'footer', view.footer.value);
+      optional(row, 'frame_looks', Object.keys(view.frameLooks).length ? view.frameLooks : undefined);
+    }
     switch (view.key) {
       case 'show_when':
         optional(row, 'show_when', view.readRule());
@@ -666,6 +697,7 @@ const progressScript = `
       chips(view, hidden.indexOf(view.id) === -1 ? '' : 'hide', ['', 'hide']);
     }
     view.ready = true;
+    if (view.key === 'progress_hidden' && inspector.frameFields) inspector.frameFields(view);
   }
   function collectProgress(record, slot) {
     var view = slot.screenView;

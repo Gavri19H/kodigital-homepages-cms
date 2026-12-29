@@ -60,6 +60,7 @@ import {
 import type { ComponentType } from "../components/presets";
 import type { LeadgenComponentNode } from "../components/content-schema";
 import { headerCount, type HeaderScreen, type ProgressSettings } from "../dynamic/l6/progress-types";
+import { lookCss } from "../look/css";
 import { isVisualColour } from "../dynamic/l6/theme-visuals";
 import type { DefaultFunnelDesign } from "./default-funnel/tokens";
 import { FUNNEL_DESIGN_SCOPE_ATTR, frameBackExtrasRules, frameProgressStickyRules } from "./default-funnel/styles";
@@ -189,7 +190,7 @@ export interface RenderQuoteFrameInput {
   // "progress counts the slides of this funnel variant").
   sectionCount: number;
   progressCounter?: ProgressSettings["counter"];
-  headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean; barHiddenOn?: string[] };
+  headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean; barHiddenOn?: string[]; frameRows?: HeaderScreen[] };
   root: FrameRootIdentity;
   // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
@@ -450,6 +451,25 @@ const shownScreens = (ids: string[]) => ids.map(id => {
   return `[data-lg-section-id="${cssId}"]:not([hidden])`;
 }).join(",");
 
+function hideProgressStyle(scope: string, besideBack: boolean): string {
+  const row = `${scope} .lg-frame-progress`;
+  return `${row}${besideBack ? `:not(:has(.lg-back:not([hidden]))),${row}>.lg-frame-progress-main` : ""}{display:none!important}`;
+}
+
+// A single frame surrounds all screens. Bind each exception to the same active screen as the progress bar.
+export function screenFrameStyle(rows: HeaderScreen[] | undefined, design: EffectiveTokens["design"], draft?: { hideBar: boolean }): string {
+  if (!rows?.length) return "";
+  let css = "";
+  for (const row of rows) {
+    const scope = `#lg-funnel-root:has(${shownScreens([row.section])}${draft ? "" : ":not([data-lg-frame-draft])"})`;
+    if (row.frame_looks) css += lookCss(scope, row.frame_looks, design.breakpoints, { design });
+    if (row.footer === "hide") css += `${scope} .lg-frame-footer{display:none!important}`;
+    if (draft && row.header === "hide") css += `${scope} .lg-frame-header{display:none!important}`;
+    if (draft?.hideBar) css += hideProgressStyle(scope, true);
+  }
+  return css ? `<style>${css}</style>` : "";
+}
+
 function renderHeaderCounter({ frame, progressCounter, sectionCount, headerScreen }: RenderQuoteFrameInput, design: DefaultFunnelDesign) {
   if (progressCounter?.place !== "header" || !progressCounter.format ||
       frame.progress.style === "numbered" || frame.progress.show_label) return;
@@ -540,7 +560,7 @@ function headerRowStyle(
     css += `${band}:is(.lg-frame-header--left,[data-lg-logo-align="left"])>.lg-frame-back:has(.lg-back[hidden]){display:none}`;
   }
   // The script-free Studio canvas never receives screenEnter or setBackVisible.
-  if (headerScreen?.staticPreview && (css || frame.back.style === "arrow_only" || frame.header.brand_name_mode)) {
+  if (headerScreen?.staticPreview && (css || frame.back.style === "arrow_only" || frame.header.brand_name_mode || headerScreen.header === "hide")) {
     if (headerScreen.header === "hide") css += `${band}{display:none}`;
     else if (headerScreen.logo === "hide") css += `${band}>:is(.lg-header,.lg-frame-logo-fallback){display:none}`;
     if (headerScreen.step === 1 || headerScreen.back_button === "hide") css += "#lg-funnel-root .lg-frame-back{display:none}";
@@ -801,8 +821,7 @@ function renderProgressRegion(
   }
   // The script-drawn styles hide themselves (l6/client/progress.ts). As there, a showing Back beside the bar stays.
   if (hiddenOn.length && !registeredFrameProgressStyle(p.style)) {
-    const row = `#lg-funnel-root:has(${shownScreens(hiddenOn)}) .lg-frame-progress`;
-    inner += `<style>${row}${leadBackHtml ? `:not(:has(.lg-back:not([hidden]))),${row}>.lg-frame-progress-main` : ""}{display:none!important}</style>`;
+    inner += `<style>${hideProgressStyle(`#lg-funnel-root:has(${shownScreens(hiddenOn)})`, !!leadBackHtml)}</style>`;
   }
   return region("progress", classes, inner, hookAttrs);
 }
@@ -1865,6 +1884,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     renderSlotPaddingStyle(frame) +
     renderSlotSizeStyle(frame, design) +
     renderImagePlaceStyle(frame, design) +
+    screenFrameStyle(input.headerScreen?.frameRows, design) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +

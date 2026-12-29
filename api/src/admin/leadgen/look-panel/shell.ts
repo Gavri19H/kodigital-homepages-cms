@@ -39,7 +39,7 @@ export interface LookTabsOptions {
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
 export function lookTabs(host: any, o: LookTabsOptions) {
   var doc = host.ownerDocument;
-  var studioPart = host.closest && host.closest("[data-builder-studio] [data-insp-entry^=part-]");
+  var studioPart = host.closest && (host.closest("[data-builder-studio] [data-insp-entry^=part-]") || host.closest("[data-frame-here]"));
   // The mark "own" says that a level draws its shadow numbers: the list of the step has no such choice.
   function shown(from: any): Record<string, unknown> {
     var out: Record<string, unknown> = {};
