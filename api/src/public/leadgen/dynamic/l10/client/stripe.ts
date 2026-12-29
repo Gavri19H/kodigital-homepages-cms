@@ -1,3 +1,4 @@
+import { chargeFacts } from "../../l9/client/price";
 import { majorAmount, payAmounts } from "./money";
 import type { PaymentHost } from "../../client/hooks";
 import type { GuardEngine } from "../../l9/client/guards";
@@ -289,7 +290,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const message = text("revised_total", { total: total.charged });
     ui.showTotal(message);
     stateCharge();
-    ui.pay.textContent = text("pay_amount", { amount: total.pay });
+    ui.pay.textContent = text(amountCents === 0 ? "start_trial" : "pay_amount", { amount: total.pay });
     ui.showCharge(total.beside);
     return message;
   }
@@ -359,7 +360,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       }
       if (!saved || saved.attemptId === confirmed.attempt.attemptId) saveAttempt(quote, { ...confirmed.attempt, succeeded: true });
       clearBankToken(quote, confirmed.attempt.attemptId);
-      ctx.success(replay ? { ...r, replay } : r, receipt.planId);
+      ctx.success(replay || receipt.replay ? { ...r, replay: true } : r, receipt.planId);
     });
   }
 
@@ -386,7 +387,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const group = method === "card" ? cardGroup : walletGroup;
     if (draft && draft.method !== method) dropDraft();
     if (emitMoments && (!draft || draft.revisedTotal)) {
+      const cents = Math.round(majorAmount(amountCents, currency) * 100);
       runtime.emit(PAYMENT_INFO_ADDED, {
+        ...chargeFacts(cents, Math.round(majorAmount(regularCents ?? amountCents, currency) * 100)),
         plan_id: prepared.appPlanId ?? req.planId, plan_type: prepared.planType ?? prepared.productKind,
         amount: majorAmount(amountCents, currency), currency: currency.toUpperCase(), payment_method: method, provider,
       });
@@ -721,7 +724,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   if (!returned) {
     // Without the operator's own words the button names the amount.
     const total = payAmounts(req.shownAmount, amountCents, currency);
-    ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: total.pay });
+    ui.pay.textContent = text(amountCents === 0 ? "start_trial" : req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: total.pay });
     ui.showCharge(total.beside);
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();

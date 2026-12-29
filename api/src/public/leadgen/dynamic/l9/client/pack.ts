@@ -15,7 +15,7 @@ import {
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { countsPriceChange, createPlanPriceCounter, pickedProduct, renderPlans, shownPlans, type CheckoutProps } from "./plans";
-import { chargedCurrency, chargedPrice, formatMoney, productPrice, type Charge, type OfferAnswer, type OfferProduct } from "./price";
+import { chargeFacts, chargedCurrency, chargedPrice, formatMoney, productPrice, type Charge, type OfferAnswer, type OfferProduct } from "./price";
 import { appendElement, checkoutPart, installDiscountColour, installStyle, installSummaryLook, role } from "./style";
 import type { SummarySettings } from "./summary";
 
@@ -361,7 +361,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       }
       if (line && (next || trial)) names.add(next ? "renewal" : "regular");
       const answer = other?.answer;
-      if (trial && answer && (show.plans || show.summary) && productPrice(answer, product, checkoutExtra(props, answer)).crossed) names.add("regular");
+      if (trial && answer && (show.plans || show.summary)) names.add("regular");
     }
     return Array.from(names);
   };
@@ -508,8 +508,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const facts = answer ? {
       offer_id: answer.offer.id, arm: answer.arm, provider: answer.offer.provider, currency: answer.currency.code,
       ...(product && price && {
-        plan_id: product.id, plan_key: product.key, plan_name: product.name, price: price.cents / 100,
-        price_cents: price.cents, regular_price: product.regular_cents / 100, discount_pct: price.savingPct,
+        plan_id: product.id, plan_key: product.key, plan_name: product.name, ...chargeFacts(product.charge?.cents ?? price.cents, product.charge?.regular ?? product.regular_cents),
         ...(price.list && { price_list: price.list.key }),
       }),
     } : {};
@@ -591,7 +590,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }) : undefined;
     let renewalAmount: string | null | undefined;
     if (answer && product && today && currency) {
-      if (cards && stripe && renewalToken.test(props.plan_cards_look?.line_under_button ?? "")) {
+      if (cards && (stripe || charged) && renewalToken.test(props.plan_cards_look?.line_under_button ?? "")) {
         const renewal = answer.products.find(p => p.key === product.renews_into) ?? product;
         const cents = form || req ? (renewal === product ? charged?.regular : charged?.renewal) : regular(renewal, product);
         renewalAmount = cents === undefined ? null : formatMoney(cents, currency);
@@ -680,7 +679,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (!purchased && show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
         renderPlans(host, props, picker, variantLabel, format, {
-          ...planOptions, renewalAmount, cards,
+          ...planOptions, renewalAmount, regularAmount: charged?.regular, cards,
           activate: tapOpensCheckout ? openCheckout : undefined,
         });
       }
@@ -713,16 +712,18 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const { currency } = answer;
         const form: CheckoutTotal = { product, timed, price, current, amount: payable };
         totals.set(host, form);
-        if (answer.offer.provider === "stripe") req.names = pressed => {
+        req.names = pressed => {
           if (pressed) return laterNames(product, true);
           // Preparation needs the regular price to decide whether to cross it out.
-          return form.asked = [...(product.trial_days ? [] : ["regular" as const]), ...laterNames(product)];
+          return form.asked = Array.from(new Set<LaterPrice>(["regular", ...laterNames(product)]));
         };
         const showTotal = (amount?: string, charge?: Charge) => {
           // A payment status can replace the correction prompt during authorization.
           if (totals.get(host) !== form || payment.paid() || (!amount && paymentInFlight(host))) return;
           form.amount = amount ?? (charge ? formatMoney(charge.cents, chargedCurrency(currency, charge)) : payable);
-          form.charged = charge;
+          form.charged = product.charge = charge;
+          Object.assign(facts, chargeFacts(charge?.cents ?? price.cents, charge?.regular ?? product.regular_cents),
+            { currency: charge?.currency ?? currency.code });
           // Another form can also show this plan as an unselected card.
           refreshPrices();
         };

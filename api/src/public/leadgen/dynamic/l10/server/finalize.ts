@@ -116,7 +116,7 @@ async function scheduleAlreadyExists(api: StripeApi, sub: Subscription): Promise
     let cursor: string | undefined;
     while (true) {
       const page = await listPage<Schedule>(api, "/v1/subscription_schedules", { customer, starting_after: cursor });
-      const match = page.data.find(s => idOf(s.subscription) === sub.id || idOf(s.released_subscription) === sub.id);
+      const match = page.data.find(s => idOf(s.subscription) === sub.id || (idOf(s.released_subscription) === sub.id && (s.phases?.length ?? 0) >= 2));
       if (match) {
         return idOf(match.subscription) === sub.id && Array.isArray(match.phases) && match.phases.length === 1
           ? { kind: "partial", schedule: match } : { kind: "already" };
@@ -152,7 +152,9 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
   if (state.kind === "already") return "already";
   const transition = deriveTransition(sub);
   if (!transition) return state.kind === "partial" ? "already" : "none-needed";
-  const price = await resolveRenewalPrice(env, offer, attempt.productId, transition);
+  const { plan } = JSON.parse(attempt.resultJson ?? "{}") as { plan?: import("./intent").PlanBinding };
+  const pinned = plan && (plan.renewalId ?? plan.id) === transition.targetPlanId && plan.renewalPriceId;
+  const price = pinned || await resolveRenewalPrice(env, offer, attempt.productId, transition);
   try {
     let schedule: Schedule;
     if (state.kind === "partial") {
@@ -377,6 +379,35 @@ export async function readActiveSubscription(env: Env, attempt: PayAttempt, offe
     throw gone(sub.status === "incomplete_expired" && typeof invoice === "object" && invoice?.status === "void");
   }
   if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
+  const saved = JSON.parse(attempt.resultJson ?? "{}") as {
+    type?: string; invoiceId?: string; amountCents?: number; currency?: string;
+  };
+  if (sub.pending_setup_intent || ((saved.type === "setup" || sub.status === "trialing") && !idOf(sub.default_payment_method))) {
+    throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
+  }
+  // The opening invoice, unlike latest_invoice, cannot turn into a renewal.
+  if (saved.type === "setup" && saved.amountCents === 0 && saved.currency) {
+    sub.latest_invoice = { id: saved.invoiceId ?? "", amount_paid: 0, currency: saved.currency, status: "paid" };
+  } else if (saved.invoiceId && sub.latest_invoice?.id !== saved.invoiceId) {
+    const first = await api.call<Invoice>({
+      method: "GET", path: "/v1/invoices/" + encodeURIComponent(saved.invoiceId), params: { expand: ["payments"] },
+    });
+    if (first?.id !== saved.invoiceId) throw new OfferError("FINALIZE_INVOICE_INVALID", 502);
+    sub.latest_invoice = first;
+  }
+  const paymentId = attemptPayment(attempt).paymentId;
+  if (paymentId) {
+    const payment = await api.call<{ id: string; status: string; latest_charge?: null | string | {
+      refunded?: boolean; amount_refunded?: number; paid?: boolean;
+    } }>({
+      method: "GET", path: "/v1/payment_intents/" + encodeURIComponent(paymentId), params: { expand: ["latest_charge"] },
+    });
+    const charge = payment?.latest_charge;
+    if (payment?.id !== paymentId || payment.status !== "succeeded" || charge === null || typeof charge === "string" ||
+        charge?.refunded || charge?.amount_refunded || charge?.paid === false) {
+      throw new OfferError("FINALIZE_INVOICE_INVALID", 502);
+    }
+  }
   return { api, sub };
 }
 
@@ -410,7 +441,7 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
   const method = sub.default_payment_method;
   const cardFunding = typeof method === "object" ? method?.card?.funding ?? null : null;
   try {
-    await stampPaymentIntent(api, sub, offer, attempt);
+    if (amounts.amountCents > 0) await stampPaymentIntent(api, sub, offer, attempt);
   } catch {
     report(c, attempt, "ANALYTICS_STAMP_FAILED");
   }
@@ -452,7 +483,7 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
 function storedReceipt(raw: string) {
   const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, report: _report, page: _page, ...receipt } =
     JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment & { report?: PurchaseReport; page?: BuyerPage };
-  return { ...receipt, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
+  return { ...receipt, replay: true as const, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
 }
 
 type AttemptPayment = { paymentId?: string; visitor?: string; fallbackSource?: { offerId: string; productId: string } };
@@ -508,7 +539,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
     const identity = offer.payment_settings?.identity ?? "email";
     if (paymentId) await checkPaymentSecret(c.env, offer, paymentId, secret, denied);
     const returned = paymentId ? await returnedPurchase(c.env, attempt) : undefined;
-    const reply = (receipt: ReturnType<typeof storedReceipt>) => c.json(returned ? { ...receipt, returned } : receipt);
+    const reply = (receipt: Awaited<ReturnType<typeof finalizePayment>> & { replay?: true }) => c.json(returned ? { ...receipt, returned } : receipt);
     const buyer = paymentId ? { userId: identity === "app_account" ? attempt.buyerKey : undefined, email: attempt.buyerKey } : await resolveBuyer({
       identity, appApiBase: offer.payment_settings?.app_api_base,
       authorization: c.req.header("Authorization"), email: typeof body.email === "string" ? body.email : attempt.buyerKey,

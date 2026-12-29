@@ -316,15 +316,13 @@ async function verifyPurchase(env: Env, quoteId: number, body: Pick<EventBody, "
   const { props } = body.envelope;
   const { transaction_id: id } = props;
   const provider = "stripe";
-  if (typeof id !== "string" || !id.trim()) return props.provider === provider ? "retry" : "untracked";
+  const external = props.provider === "paypro" || (props.kind ?? props.purchase_kind) === "addon";
+  if (typeof id !== "string" || !id.trim()) return external || props.provider === provider ? "retry" : "untracked";
   const attempt = await stripePurchaseAttempt(env.DB, quoteId, id);
   if (!attempt && id.startsWith("sub_")) return "retry";
-  if (!attempt && props.provider !== provider) return "untracked";
+  if (!attempt && !external && props.provider !== provider) return "untracked";
   if (id.length > 80) return "retry";
-  if (!attempt) {
-    const kind = props.kind ?? props.purchase_kind;
-    return kind === "addon" && (props.purchase_kind === undefined || props.purchase_kind === kind) ? "untracked" : "retry";
-  }
+  if (!attempt) return "retry";
   const { kind } = attempt;
   if ((kind !== "plan" && kind !== "addon") || (attempt.test && !test)) return "retry";
   if (attempt.status !== "succeeded" && attempt.status !== "requires_payment") return "retry";

@@ -19,6 +19,7 @@ export const returnTextDefaults = {
 export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDefaults, {
   pay: "Pay",
   pay_amount: "Pay {amount}",
+  start_trial: "Start free trial · {amount} today",
   processing: "Processing",
   wallet_unavailable: "Wallet unavailable. You can pay by card.",
   choice_wallet: "One-click payment",
@@ -38,6 +39,7 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   plan_load_failed: "We couldn't load this plan's price, so nothing was charged. Please try again.",
   offer_unavailable: "This membership offer is not available. Please choose another plan.",
   selection_unavailable: "Checkout is unavailable for this selection. Please go back and choose your plan again.",
+  origin_forbidden: "Checkout is unavailable here. Please open the original page.",
   prepare_failed: "We couldn't prepare secure payment. Please try again.",
   form_unavailable: "We couldn't load the secure payment form. Please try again.",
   already_active: "You already have an active membership. Open Account to manage your plan instead of checking out again.",
@@ -111,6 +113,7 @@ const errorKeys: Record<string, PaymentTextKey> = {
   SUBSCRIPTION_INTERNAL: "subscription_failed", SUBSCRIPTION_RETRIEVE_FAILED: "resume_failed",
   SUBSCRIPTION_AMOUNT_INVALID: "amount_invalid", SUBSCRIPTION_INVOICE_INVALID: "invoice_invalid",
   SUBSCRIPTION_SECRET_MISSING: "prepare_failed", ATTEMPT_SUPERSEDED: "attempt_replaced",
+  ORIGIN_FORBIDDEN: "origin_forbidden",
   FINALIZE_GONE: "finalize_gone", FINALIZE_NOT_ACTIVE: "finalize_pending",
   PAYPRO_PENDING: "paypro_wait", STATUS_UNAVAILABLE: "purchase_status_unavailable",
   RATE_LIMIT_EXCEEDED: "rate_limited", RATE_LIMIT_UNAVAILABLE: "try_later",

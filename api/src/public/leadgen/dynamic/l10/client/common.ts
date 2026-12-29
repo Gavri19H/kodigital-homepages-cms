@@ -256,6 +256,7 @@ export interface PayProAttempt extends AttemptLocation {
 export type PayProReturn = { attempt: PayProAttempt; outcome: string; redrawRetry?: () => void };
 type StoredAttempt = SavedAttempt | PayProAttempt;
 export interface StripeReceipt {
+  replay?: true;
   transactionId: string; amountCents: number; amount?: number; currency: string;
   firstAcquisition: "first" | "returning" | "unknown"; cardFunding?: string | null; planId: string; planType: string;
 }

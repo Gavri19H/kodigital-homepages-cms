@@ -14,6 +14,8 @@ export type OfferProduct = {
   first_cents?: number;
   interval: Interval;
   trial_days?: number;
+  /** Only on the mounted answer. Never sent as part of the offer. */
+  charge?: Charge;
   renews_into?: string;
 };
 
@@ -84,6 +86,11 @@ export function todayPrice(answer: OfferAnswer, productKey: string, appliedExtra
 }
 
 /** What the payment step charges now, and later where the page names it, in cents as the offer counts them. */
+export function chargeFacts(cents: number, regular: number) {
+  return { price: cents / 100, price_cents: cents, regular_price: regular / 100,
+    discount_pct: regular > cents ? Math.floor((regular - cents) * 100 / regular) : 0 };
+}
+
 export type Charge = { cents: number; currency: string; regular?: number; renewal?: number };
 
 /** A charge in another currency than the offer's is written in its own. */
@@ -135,6 +142,7 @@ export function productPrice(answer: OfferAnswer, product: OfferProduct, applied
       price.expired = { list: expired.id, timer: appliedExtraKey.timer };
     }
   } else apply(appliedExtraKey, "extra");
+  if (product.trial_days && product.kind === "subscription") price.cents = 0;
   const saved = Math.max(0, regular - price.cents);
   if (saved) {
     price.crossed = regular;

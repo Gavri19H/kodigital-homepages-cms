@@ -197,8 +197,8 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const code = answer.applied.code;
     const values: Facts = {
       chosen_plan: product?.name, plan_id: product?.id, plan_key: product?.key, plan_type: product?.plan_type,
-      price: price ? displayAmount(price.cents, currency) : undefined,
-      regular_price: product ? displayAmount(product.regular_cents, currency) : undefined,
+      price: price ? displayAmount(product?.charge?.cents ?? price.cents, currency) : undefined,
+      regular_price: product ? displayAmount(product.charge?.regular ?? product.regular_cents, currency) : undefined,
       plan_days: interval && interval.unit !== "once" ? interval.count * (interval.unit === "week" ? 7 : 30) : undefined,
       discount_pct: price?.savingPct, currency: currency.display, payment_provider: answer.offer.provider,
       offer_arm: answer.arm, link_code: code?.code, link_code_kind: code?.kind, checkout_coupon_id: answer.applied.coupon_id,
@@ -646,6 +646,14 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
         const part = args[0].closest<HTMLElement>("[data-lg-dyn-id]")?.dataset.lgDynId;
         if (part) pending.addonPart = engine.config.sections[sectionIndex]!.section_public_id + ":" + part;
       }
+      const revise = args[12];
+      if (revise) args[12] = (amount, charge) => {
+        revise(amount, charge);
+        if (mounted !== pending || !active()) return;
+        pending.selection = selection(state.answer, product, pricing?.extra);
+        save(PENDING, pending);
+        publish();
+      };
       args[1] = { ...hostRuntime, payment: { mount(el, request, callbacks) {
         mounted = pending;
         if (engine.sectionEl(sectionIndex)?.hidden === false) pending.pageEnd = services.pageEnd(sectionIndex);
