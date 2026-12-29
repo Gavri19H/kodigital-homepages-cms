@@ -1727,7 +1727,7 @@ async function checkNeighbours(p:Studio,names:string[]){
     for(const gap of [null,0,20]){
       await target.evaluate((e:any,n:number|null)=>{
         for(const group of e.children){
-          const normal=group.matches("details,.lg-insp-group") ? 9 : group.matches(".lg-insp-control") ? 3 : 6
+          const normal=group.matches("details") ? 2 : group.matches(".lg-insp-group") ? 9 : group.matches(".lg-insp-control") ? 3 : 6
           group.style.setProperty("gap",(n ?? normal)+"px","important")
           // Native details lays out its summary outside the content box.
           if(group.matches("details")){
@@ -1958,7 +1958,7 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
         const response=await fetch(path)
         const {content_json}=await response.json() as Obj
         if(label)content_json.components[2].choices[0].label="Other window"
-        else content_json.components[0].look={slot:{"place.above":"md","place.below":"md"}}
+        else content_json.components[0].look={body_text:{"place.above":"md","place.below":"md"}}
         return (await fetch(path,{method:"PATCH",headers:{"Content-Type":"application/json","If-Match":response.headers.get("etag")!},
           body:JSON.stringify({content_json})})).status
       },{path,label:!!lateEdit})
@@ -1970,6 +1970,11 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     await reopen(p)
     const shown=await p.evaluate(()=>(globalThis as any).__LG_INSPECTOR__.studio.state().content.components[0])
     same([stored(p).content.components[0].props.dyn?.spacing,shown.props.dyn.spacing.space_above_below],[undefined,"m"],"Medium rebuilt from the look")
+    await visible(p,`[data-outline-qid="${stored(p).content.components[0].question_id}"] [data-outline-row]`).first().click()
+    await area(p).getByRole("tab",{name:"Style",exact:true}).click(); await unfoldAll(p)
+    const space=visible(area(p),"[data-insp-control],[data-look-key],[data-look-preset]").filter({hasText:/^\W*Vertical space/})
+    const picked=await space.first().evaluate((e:any)=>[...e.querySelectorAll("option:checked,[aria-pressed=true],[aria-checked=true]")].map((x:any)=>x.textContent.trim()))
+    check(picked.includes("Medium"),"Vertical space shows Medium",picked)
   }
   const reads:Obj[]=[], writes:Obj[]=[], statuses:number[]=[]
   const confirmed=[{view:"1",afterWrites:1}]
@@ -2390,9 +2395,9 @@ async function timingChecks(p:Studio){
   await chip.click()
   const finding=visible(p,'[data-studio-check-panel] [data-check-rule=timing]')
   await finding.waitFor()
-  await proveFault(p,"Controls","hide the Timing finding in Checks","Checks Title Wait",finding,hideProbe,async()=>{
+  await proveFault(p,"Controls","hide the Timing finding in Checks","Checks Title At",finding,hideProbe,async()=>{
     const messages=await finding.allInnerTexts()
-    check(messages.length===1 && /Title.*Wait.*Not changed\. Try again\./.test(messages[0]!),"Controls Checks Title Wait",messages)
+    check(messages.length===1 && /Title · At\b.*Not changed\. Try again\./s.test(messages[0]!),"Controls Checks Title At",messages)
   })
   await finding.getByText(exact("Fix ›")).click()
   await titleFields(p).title.waitFor()
@@ -3566,7 +3571,19 @@ function addresses(items:Settings){
     return [...members,...binding]
   }))].sort()
 }
-function compareInventory(before:Inventory,now:Inventory){
+// Later orders gave these settings another store under the same name and place:
+// T317.1 (no page ever drew props.columnsTablet), T308.1 (Height is saved now), and
+// the exit offer's position, which the pop-up kind shares. Each must stand there exactly.
+const nudge="style/more-placement/fine-tune-position-up-to-48-px-each-way", tall="style/more-placement/height"
+const movedStores:Record<string,[string,string]>={
+  "part-grid":["style/columns-on-tablets part props.columnsTablet","style/columns-on-tablets part props.dyn.tablet_columns"],
+  "part-exit-offer":[nudge+" section dyn.exit_offer.nudge +"+nudge,nudge+" section dyn.exit_offer.nudge dyn.popup_part.nudge +"+nudge],
+  ...Object.fromEntries(["part-plan-cards","part-checkout","part-get-app"].map(part=>
+    [part,[tall+" part",tall+" part design_overrides.size +"+tall]])),
+}
+function compareInventory(earlier:Inventory,now:Inventory){
+  const before=Object.fromEntries(Object.entries(earlier).map(([where,keys])=>
+    [where,keys.map(key=>key===movedStores[where]?.[0] ? movedStores[where]![1] : key)]))
   const missing=Object.entries(before).flatMap(([where,keys])=>{
     if(!now[where]){
       // Earlier narrow captures used the unqualified path for a hidden
@@ -4492,7 +4509,7 @@ async function panelDesign(p:Studio,root:string){
   const findings=await (root.includes(".builder-pop") ? judgeStudioMenu : design.judge)(p,region(root))
   return root===panel || root==="[data-insp-live-notice]" ? p.locator(root).first().evaluate(funnelActions,findings) : findings
 }
-const regionOf = (screen: Screen) => screen === "section-layers" ? layers : screen === "panel-save" ? "[data-insp-live-notice]" : panel
+const regionOf = (screen: Screen) => screen === "section-layers" ? layers : screen === "panel-save" ? "body>dialog.studio-confirm[open]" : panel
 const expanded = (screen: Screen) => ["panel-folds", "panel-section-all", "panel-section-colours", "panel-checkout-texts"].includes(screen)
 const checkoutMessages = [
   "buttons-and-labels", "card-and-bank-problems", "loading-problems", "account-problems",
@@ -4864,6 +4881,13 @@ function readText(host:any,messages:string) {
     // above it. Their alignment is measured on the Desktop line above.
     const inCaption=(el:any)=>el.matches("[data-look-desktop],[data-timing-desktop],[data-look-reset]") ||
       el.matches("[data-look-key]>button,[data-look-preset]>button") && Number(css(el).order)<0
+    // T266: a box that would cut the keyboard's ring gets empty room at its foot, taken back
+    // by an equal negative margin. The name's distance counts from the setting itself.
+    const ringRoom=(row:any)=>{
+      const slot=[...row.querySelectorAll("[data-insp-widget-slot]")].find((x:any)=>painted(x) &&
+        Math.abs(x.getBoundingClientRect().bottom-row.getBoundingClientRect().bottom)<.05)
+      return slot ? Math.max(0,Math.min(parseFloat(css(slot).paddingBottom),-parseFloat(css(slot).marginBottom))) : 0
+    }
     for(const el of host.querySelectorAll([setting,item,control,"details[open]>summary"].join(","))){
       if(!active(el) || el.matches("[role=tab],[data-insp-tab-btn]"))continue
       const parent=el.parentElement
@@ -4884,10 +4908,14 @@ function readText(host:any,messages:string) {
         // controls, overlapping rows or a missing divider still fails.
         if(q.top===r.bottom && (kind==="list item" && a.kind===kind || isSwitchRow(first) && isSwitchRow(el)) &&
             (divider(first,"Bottom") || divider(el,"Top")))continue
+        // Payment methods is one list kept in two stores: the line between its rows is on the row.
+        const rows=":scope>[data-part-rows]>li"
+        if(kind==="setting" && a.kind===kind && Math.abs(q.top-r.bottom)<.05 && first.querySelector(rows) &&
+            el.querySelector(rows) && hasLine(el.querySelector(rows),"Top"))continue
         const label=el.querySelector(":scope>.form-label")
         if(kind==="setting" && label && active(label) && (a.kind==="fold" ||
            parent.matches("[data-insp-tab],.lg-insp-group") && !isSwitchRow(first) && !isSwitchRow(el)))
-          gapFault(a.kind==="fold" ? "fold" : "above label",first,label,label.getBoundingClientRect().top-r.bottom,9)
+          gapFault(a.kind==="fold" ? "fold" : "above label",first,label,label.getBoundingClientRect().top-r.bottom+ringRoom(first),9)
         else vertical(listAction ? "list action" : a.kind,first,el)
       }else if(q.top<r.bottom && q.bottom>r.top && kind==="control" && !first.matches("button") && !el.matches("[data-look-reset],[data-look-desktop]"))
         gapFault("side controls",first,el,Math.max(q.left-r.right,r.left-q.right))

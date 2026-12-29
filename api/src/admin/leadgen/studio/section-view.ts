@@ -167,7 +167,6 @@ ${studioPanel} :is([data-insp-tab],.lg-insp-group)>[data-insp-look-held]:not([hi
  display:flow-root;margin-top:var(--setting-gap)}
 ${studioPanel} [data-single-choice]>[data-look-input]{display:none}
 ${studioPanel} [data-part-fold]{min-width:0}
-${studioPanel} [data-insp-tab] [data-part-fold="More"][open]:has([data-insp-control$="/pull-up-over-the-part-above"]:not([hidden]))>summary{margin-bottom:var(--setting-gap)!important}
 ${studioPanel} [data-insp-control$="/pull-up-over-the-part-above"][hidden]{display:none!important}
 ${studioPanel} [data-insp-control$="/fine-tune-position-up-to-48-px-each-way"] :is(output,[data-fh-placement-note],[data-r6-toast-extra=nudge],[data-p13-note]){display:block;flex-basis:100%;font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
 ${studioPanel} [data-part-shortcut]{order:-1;flex:1 0 100%}
@@ -553,7 +552,7 @@ ${studioPanel} [data-timing-alert]{--refusal-gap:0px;grid-column:1/-1;display:fl
 ${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]){display:grid;grid-template-columns:auto 55px auto 1fr}
 ${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]):has(>[data-here-dot]){grid-template-columns:auto auto 55px auto 1fr}
 ${studioPanel} [data-timing-wait]>[data-timing-alert]{grid-area:2/-4/3/-1}
-${studioPanel} [data-part-start] :disabled{opacity:.55}
+${studioPanel} [data-part-start] :is(:disabled,[data-choice-bar] button[aria-pressed=true]:disabled){opacity:.55}
 ${studioPanel} [data-insp-tab] details:is(${notFolds})[open]>summary+*:not([hidden],summary){margin-top:var(--setting-gap)}
 ${studioPanel} :is([data-insp-widget-slot],.lg-insp-control,.form-group,li,td,fieldset,details,div):not([data-insp-form=joined],[role=menu],[data-look-control],[data-look-key],[data-look-preset],[data-studio-colour],.lg-l6-actions,.lg-choice-emoji-palette)
  >:is(input:not([type=hidden],[type=radio],[type=checkbox]),textarea,select,[data-insp-form],.studio-pair,ol,ul,table,[data-insp-list],.lg-choice-list,.lg-insp-buttons,[data-studio-colour],div:has(>button:last-child),div:has(>input:last-child)):not([hidden])
