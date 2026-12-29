@@ -5,6 +5,7 @@ import { REDIRECT_LOOK_DEFAULTS } from "../../../../public/leadgen/redirect/look
 import { escapeHtml } from "../../../templates/layout";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { dynFrameProgressStyles } from "../../dynamic/slots";
+import { IMAGE_PLACE_SCRIPT } from "../../quotes-tabs/element-panels";
 import {
   BENEFIT_BAR_ICONS, enumOptions, frameCheck, frameControl, frameInput, frameSelect, frameTextarea,
   mediaFieldMarkup, mediaPickerControl, roleLabel,
@@ -154,6 +155,7 @@ const script = String.raw`
   var inspector = window.__LG_INSPECTOR__;
   ${FUNNEL_LOGO_PICK_SCRIPT}
   ${FRAME_HEADER_CONTROLS_SCRIPT}
+  ${IMAGE_PLACE_SCRIPT}
 
   function each(scope, selector, visit) {
     Array.prototype.forEach.call(scope.querySelectorAll(selector), visit);
@@ -442,7 +444,8 @@ const script = String.raw`
     if (image) {
       var imgId = source.id || newId('img');
       var imgSlot = form.input(imgPrefix + 'slot', 'Where', source.slot || 'above_section', choices.slots);
-      var imgAlign = form.input(imgPrefix + 'align', 'Alignment', source.align || 'left', choices.align);
+      var shown = imageShown(source.align);
+      var imgAlign = form.input(imgPrefix + 'align', 'Alignment', shown, choices.align);
       var tooltip = form.input(imgPrefix + 'tooltip', 'Hover caption', source.tooltip);
       var imgPages = form.pages();
       if (source.id) form.details('Image ID', source.id);
@@ -454,6 +457,7 @@ const script = String.raw`
       if (image) {
         item.id = imgId; item.slot = imgSlot(); item.align = imgAlign();
         optional(item, 'tooltip', tooltip());
+        imagePlace({ elImage: { align: source.align, shown: shown, tip: source.tooltip || '', wrap: source.tooltip_wrap } }, item);
         withPages(item, imgPages);
       }
       return item;

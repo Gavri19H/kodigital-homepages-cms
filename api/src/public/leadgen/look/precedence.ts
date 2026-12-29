@@ -201,10 +201,29 @@ function withBrandLayout(frame: Obj, looks: Looks | undefined, rows: readonly Ma
   return frame;
 }
 
-/** Only the funnel's own mapped layout participates in validation, before defaults or overrides merge. */
+// Image slots, like the strip layout, are required even before the render pass.
+// Fill missing leaves only. Keep explicit values for validation, including null.
+function withImageSlots(frame: Obj, looks: Looks | undefined, rows: readonly MapRow[]): Obj {
+  if (!Array.isArray(frame.images) || !looks?.frame_image?.["place.frame_slot"]) return frame;
+  const path = "images.$row.slot";
+  const row = rows.find(r => r.kind === "look" && r.binding.owner === "frame" &&
+    r.binding.fields?.some(field => field.path === path));
+  if (!row) return frame;
+  let images: unknown[] | undefined;
+  for (const [index, item] of frame.images.entries()) {
+    if (!isObj(item) || Object.hasOwn(item, "slot")) continue;
+    const field = shownField(row, frame, looks, { path, row: index });
+    if (field) (images ??= frame.images.slice())[index] = { ...item, slot: field.stored };
+  }
+  return images ? { ...frame, images } : frame;
+}
+
+/** Only the funnel's own required fields participate before defaults or overrides merge. */
 export function frameForValidation(frame: Obj, themeJson: unknown): Obj {
-  if (!isObj(frame.brand_logos)) return frame;
-  return withBrandLayout(frame, funnelLooksOf(themeJson), rowsForRole("brand_strip"));
+  if (!isObj(frame.brand_logos) && !Array.isArray(frame.images)) return frame;
+  const looks = funnelLooksOf(themeJson);
+  const view = withBrandLayout(frame, looks, rowsForRole("brand_strip"));
+  return withImageSlots(view, looks, rowsForRole("frame_image"));
 }
 
 /** S2 item 5: the stored frame config with each frame look control's old field filled, in memory only, from the
@@ -234,6 +253,6 @@ export function frameConfigWithLooks(frameConfig: unknown, levels: { saved?: Loo
     for (const k of segs.slice(0, -1)) at = at[k] as Obj;
     at[segs.at(-1)!] = shown.stored;
   }
-  const view = withBrandLayout(out ?? frame, looks, rows);
+  const view = withImageSlots(withBrandLayout(out ?? frame, looks, rows), looks, rows);
   return view === frame ? frameConfig : typeof frameConfig === "string" ? JSON.stringify(view) : view;
 }
