@@ -1,3 +1,4 @@
+import { PRICE_BOX } from "../../box-limits";
 import { SAVE_FETCH } from "../../save-fetch";
 import { paymentTextDefaults } from "../../../../public/leadgen/dynamic/l10/shared/texts";
 import { CHECKOUT_DEFAULTS } from "../../../../public/leadgen/dynamic/l9/model";
@@ -30,6 +31,7 @@ registerInspectorWidget({
 // Keep that same adapter and its parser, and publish only the inputs edited inside its slot.
 const checkoutInputs = String.raw`(function () {
   if (typeof widgets === 'undefined' || !widgets.checkout) return;
+  ${PRICE_BOX}
   var adapter = widgets.checkout;
   var populateGroup = adapter.populate;
   var collectGroup = adapter.collect;
@@ -68,7 +70,10 @@ const checkoutInputs = String.raw`(function () {
           label.textContent = product.name;
           var input = label.appendChild(document.createElement('input'));
           input.className = 'form-input';
-          input.setAttribute('type', 'number');
+          input.setAttribute('type', 'text');
+          input.inputMode = 'decimal';
+          input.setAttribute('data-price-box', '');
+          input.setAttribute('data-price-above-zero', '');
           input.setAttribute('min', '0.01');
           input.setAttribute('max', '999999.99');
           input.setAttribute('step', '0.01');
@@ -123,7 +128,14 @@ const checkoutInputs = String.raw`(function () {
   function inputPaths(input, loaded, before, after, add) {
     if (input.hasAttribute('data-l9-compare-at')) {
       var compare = 'props.items.' + input.getAttribute('data-l9-compare-at') + '.compare_at_cents';
-      writePath(after, compare, input.value === '' ? undefined : Math.round(Number(input.value) * 100));
+      var draft = input.cloneNode();
+      readPrice(draft);
+      if (!draft.validity.valid || Number(draft.value) > 999999.99) {
+        input.setCustomValidity(draft.validationMessage || 'Enter a price up to 999999.99.');
+        return;
+      }
+      input.setCustomValidity('');
+      writePath(after, compare, draft.value === '' ? undefined : Math.round(Number(draft.value) * 100));
       add(compare);
       return;
     }

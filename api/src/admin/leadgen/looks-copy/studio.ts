@@ -842,7 +842,19 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (home) {
         // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
         const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
-        panel.arrange(home, tabs, { ...data, values, own, partType,
+        const previousRoles = new Set<string>();
+        const selected = studio.selected();
+        function preceding(nodes: any[]): boolean {
+          for (const prev of nodes) {
+            if (prev === selected || (selected?.question_id && prev.question_id === selected.question_id)) return true;
+            const priorRole = timingElement(prev);
+            if (priorRole) previousRoles.add(priorRole);
+            if (preceding(prev.children || [])) return true;
+          }
+          return false;
+        }
+        preceding(drafted().components || []);
+        panel.arrange(home, tabs, { ...data, values, own, partType, previousRoles,
           // Is it the text's own element? (timingElement leaves the Helper out on purpose.)
           kind: !!text && role === (text.kinds[props.role || "heading"] || text.role),
           // The older field has made the Undo step: what follows in the same press goes into it.

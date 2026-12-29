@@ -102,7 +102,7 @@ export interface ScalarBinding extends BindingTarget {
   storeEmpty?: true;
   number?: { min?: number; max?: number; step?: number; scale?: number };
   /** An amount above 0: drawn as a price box (box-limits.ts), not as a number box. */
-  price?: true;
+  price?: true | "number";
   colour?: "theme-role" | "theme-role-or-off-theme";
   forTypes?: readonly string[];
   /** WC-4: these part types store the same value at another path (a legal TextBlock's props.text beside LegalNote's

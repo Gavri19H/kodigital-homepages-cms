@@ -8,6 +8,11 @@ import type { RoleDef } from "../roles";
 export const role: RoleDef = {
   id: "answer_picture", label: "Answer picture", owner: "S2",
   elements: [
+    { part: "part-choice", selector: ".lg-l2-media" },
+    { part: "part-multi-select", selector: ".lg-l2-media" },
+    { part: "part-yes-no", selector: ".lg-l2-media" },
+    { part: "part-tick-box", selector: ".lg-l2-media" },
+
     { part: "part-choice", selector: ".lg-card-icon", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
     { part: "part-picture-answers", selector: ".lg-card-img", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },
     { part: "part-picture-answers", selector: ".lg-card-img-placeholder", outOfFlowBefore: ".lg-card-check,.lg-card-badge" },

@@ -79,7 +79,7 @@ function ruleWindow(data: QuoteRulesRailData): string {
     `<div class="lg-qr-modal-head"><h3 id="lg-qr-modal-title">New rule</h3><button type="button" class="lg-qr-x" data-qr-cancel aria-label="Close">×</button></div>` +
     `<div class="lg-qr-modal-body">` +
     `<div class="lg-qr-names"><div><label for="lg-qr-name">Rule name</label><input id="lg-qr-name" type="text" maxlength="80" data-qr-modal-name>${line("rule_name")}</div>` +
-    `<div><label for="lg-qr-priority">Priority</label><input id="lg-qr-priority" type="number" min="1" max="100" step="1" data-qr-modal-priority><span class="lg-qr-hint">1 is first</span></div></div>` +
+    `<div><label for="lg-qr-priority">Priority</label><input id="lg-qr-priority" type="text" inputmode="numeric" min="1" max="100" step="1" data-qr-modal-priority><span class="lg-qr-hint">1 is first</span></div></div>` +
     line("priority") +
     `<div class="lg-qr-part"><b>Conditions</b><div class="lg-qr-seg" role="group" aria-label="Match" data-qr-matchmode>${bar("data-qr-match", [["all", "Match all"], ["any", "Match any"]])}</div></div>` +
     `<div id="lg-qr-cond-mount"></div><input type="hidden" data-qr-cond-out>${line("conditions_json")}` +
@@ -536,6 +536,10 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
     if (!win || win.busy) { return; }
     clearLines();
     var now = typed(), mine = win;
+    if (!/^[0-9]+$/.test(inWin('[data-qr-modal-priority]').value.trim()) || now.priority < 1 || now.priority > 100) {
+      sayLines(refusedLines({ priority: true }, now));
+      return;
+    }
     if (sayLines(missing(now))) { return; }
     mine.busy = true; setBusy(true);
     write(mine, now).then(function (res) {

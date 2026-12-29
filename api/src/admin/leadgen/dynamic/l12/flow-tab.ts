@@ -526,7 +526,14 @@ const flowScript = (v2: boolean) => `(function () {
     if (saved) {
       fieldSelect.value = saved.when;
       if (fieldSelect.value !== saved.when) {
-        addOption(fieldSelect, saved.when, 'Custom (kept)');
+        var unavailable = ruleFields.find(function (item) { return item.internal_field === saved.when; });
+        addOption(fieldSelect, saved.when, unavailable ? unavailable.label + ' (asked later)' : 'Field no longer on this funnel');
+        var reason = document.createElement('p');
+        reason.className = 'form-help';
+        reason.style.color = '#8A5A00';
+        reason.textContent = 'Choose an answer from an earlier screen.';
+        fieldSelect.parentNode.appendChild(reason);
+        fieldSelect.addEventListener('change', function () { reason.hidden = fieldSelect.value !== saved.when; });
         fieldSelect.value = saved.when;
       }
       rule.querySelector('[name="rule_op"]').value = saved.op;

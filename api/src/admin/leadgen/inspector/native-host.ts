@@ -711,7 +711,8 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
   }
   var clickValue = leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/fixed-value-per-click', 'lg-edit-clickout-meta-value', 'lg-insp-click-value-refusal');
   var fixedBid = leadPrice('scr-lead-offer/card/fixed-price-bid', 'lg-edit-bid-value', 'lg-insp-price-refusal');
-  var leadPrices = [clickValue, fixedBid].filter(Boolean);
+  var multiplier = leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/value-multiplier', 'lg-edit-clickout-meta-multiplier', 'lg-insp-multiplier-refusal');
+  var leadPrices = [multiplier, clickValue, fixedBid].filter(Boolean);
   var logoBox = host.querySelector('#lg-edit-logo'), logoNote = null;
   if (logoBox) {
     logoNote = boxNote(logoBox, logoBox.closest('[data-insp-control]') || logoBox, logoBox.closest('[data-insp-entry]'), 'lg-insp-logo-refusal',

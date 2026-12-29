@@ -119,6 +119,7 @@ const OLD_WRITE = (panel: boolean, returnUrl: string) => `  function write(metho
   }
 `;
 
+import { PRICE_BOX } from "../../../box-limits";
 export function ruleFormScript(saved: string, fields: string, offers: string, conditions: string, returnUrl: string, panel = false, older = false) {
   return `
 (function () {
@@ -137,7 +138,16 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
       });
     });
   }
+  ${PRICE_BOX}
   var touched = new Set(), busy = false;
+  var percentage = input('redirect_pct');
+  if (percentage) {
+    percentage.type = 'text';
+    percentage.inputMode = 'decimal';
+    percentage.setAttribute('data-price-box', 'number');
+    percentage.setAttribute('data-number-min', '0');
+    percentage.setAttribute('data-number-max', '100');
+  }
   function input(key) { return form.elements.namedItem(key); }
   function after() { return input('timing').value === 'after'; }
   function candidate() {
@@ -146,7 +156,11 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
       var inputEl = input(key);
       if (key === 'timing' || !inputEl) return;
       if (key === 'redirect_url_allowlisted') next[key] = inputEl.checked;
-      else if (['priority','redirect_show_seconds','target_offer_id','redirect_pct'].includes(key)) next[key] = inputEl.value === '' ? null : Number(inputEl.value);
+      else if (key === 'redirect_pct') {
+        var amount = plainNumber(inputEl.value);
+        next[key] = !amount.text ? null : amount.says ? inputEl.value : Number(amount.text);
+      }
+      else if (['priority','redirect_show_seconds','target_offer_id'].includes(key)) next[key] = inputEl.value === '' ? null : Number(inputEl.value);
       else next[key] = inputEl.value || null;
     });
     if (touched.has('timing')) {

@@ -30,6 +30,7 @@ import {
 import { containsPlaceholder } from "../ai/site-audience";
 import { sha256Hex } from "../leadgen/meta-hash";
 import { extractPngDimensions } from "../media/dimensions";
+import { MAX_UPLOAD_BYTES } from "../media/upload";
 import { parseImageSize } from "../media/image-size";
 import {
   claimPersonaQuotaSlot,
@@ -407,6 +408,11 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       return c.json({ error: "OPENAI_API_KEY is not configured" }, 501);
     }
 
+    if (result.bytes.byteLength > MAX_UPLOAD_BYTES) {
+      const error = "Picture too large. Maximum size is 10 MB.";
+      if (picture) await finishGenerationLogFailure(c.env, { idempotency_key, error_message: error });
+      return c.json({ error }, 400);
+    }
     if (removeBackground && !extractPngDimensions(result.bytes)) {
       cutoutError = "The image service did not return the cut-out as a PNG.";
       throw new Error(cutoutError);

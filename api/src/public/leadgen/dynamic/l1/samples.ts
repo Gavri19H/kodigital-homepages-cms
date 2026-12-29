@@ -130,7 +130,7 @@ function answerDefault(
   if (valueType === "number" || valueType === "money") {
     const min = numericSample(node.props?.min);
     const max = numericSample(node.props?.max);
-    const value = numericSample(authored) ?? numericSample(placeholder) ?? min ?? 1;
+    const value = numericSample(authored) ?? numericSample(placeholder) ?? 42;
     return Math.max(min ?? -Infinity, Math.min(max ?? Infinity, value));
   }
   if (valueType === "date") return typeof authored === "string" && isoDateMillis(authored) !== undefined ? authored : today;

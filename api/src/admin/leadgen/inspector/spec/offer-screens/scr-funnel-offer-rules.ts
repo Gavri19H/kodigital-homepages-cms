@@ -17,7 +17,7 @@ const conditions = groupFields("How a condition is built");
 const table = rules("Rules");
 const type = rule("Type");
 
-function field(path: string, options: Pick<ScalarBinding, "valueMap" | "number" | "showIf"> = {}): ScalarBinding {
+function field(path: string, options: Pick<ScalarBinding, "valueMap" | "number" | "price" | "showIf"> = {}): ScalarBinding {
   return { kind: "scalar", owner: "offer", path, key: "existing:leadgen_funnel_rules." + path, ...options };
 }
 
@@ -54,7 +54,7 @@ export const funnelRuleFields: Readonly<Record<string, ScalarBinding>> = {
     { option: "The redirect banner", stored: "banner" }, { option: "Only the animation", stored: "animation" },
   ] }),
   [rule("Redirect to offer")]: field("target_offer_id", { number: { min: 1, step: 1 }, showIf: redirect }),
-  [rule("Redirect %")]: field("redirect_pct", { number: { min: 0, max: 100 }, showIf: redirect }),
+  [rule("Redirect %")]: field("redirect_pct", { price: "number", number: { min: 0, max: 100 }, showIf: redirect }),
   [advanced.find(child => child.label === "Redirect link")!.id]: field("redirect_url", { showIf: straightAway }),
   [advanced.find(child => child.label === "This link is on the approved list")!.id]: field("redirect_url_allowlisted", { showIf: straightAway }),
 };

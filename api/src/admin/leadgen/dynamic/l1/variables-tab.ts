@@ -36,6 +36,7 @@ export function registerL1VariablesTab(): void {
     }
   </style>
   <h3 class="card-title">Answers</h3>
+  <p class="form-help">Place a section to see its answers.</p>
   <ul class="table" data-l1-answers></ul>
   <h3 class="card-title">Ready-made</h3>
   <ul class="table" data-l1-ready></ul>

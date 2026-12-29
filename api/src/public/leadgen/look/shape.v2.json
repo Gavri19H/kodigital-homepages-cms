@@ -301,13 +301,12 @@
       ]
     },
     "text.balance": "bool",
+    "size.aspect_ratio": { "enum": ["1:1", "4:3", "3:4", "16:9", "9:16"], "only_on": ["picture"] },
     "size.width": {
-      "not_on": ["picture"],
       "oneOf": [
         {
           "oneOf": [{ "px": [0, 2000] }, { "pct": [0, 100] }, { "enum": ["auto", "fill"] }],
-          "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)",
-          "not_on": ["picture"]
+          "stored": "\"<n>px\", \"<n>%\", \"auto\" or \"fill\" (string)"
         },
         { "enum": ["fit"] }
       ]
@@ -452,8 +451,7 @@
         "page",
         "header_row",
         "progress_fill",
-        "frame_background",
-        "picture"
+        "frame_background"
       ]
     },
     "box.border.sides": {
@@ -590,7 +588,7 @@
     },
     "place.bleed": {
       "oneOf": ["bool"],
-      "not_on": ["frame_background", "picture"]
+      "not_on": ["frame_background"]
     },
     "place.order": {
       "enum": [

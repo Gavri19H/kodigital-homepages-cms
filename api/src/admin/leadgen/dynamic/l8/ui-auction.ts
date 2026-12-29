@@ -115,6 +115,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       <span class="form-label">Visitors who match</span><div id="l8-r-cond-mount"></div><input type="hidden" id="l8-r-conditions" value='{"groups":[]}'>
       <script type="application/json" id="l8-r-cond-fields">${jsonForScriptTag(AUCTION_RULE_FIELDS)}</script>
       <button type="submit" class="btn btn-primary" id="l8-add-rule"${names.size ? "" : " disabled"}>Add rule</button>
+      <span id="l8-rule-error" role="alert" style="color:#C0392B"></span>
     </fieldset></form>
     <form class="card" id="l8-try-form"><fieldset data-l8-controls>
       <h2>Try a visitor</h2>
@@ -322,13 +323,14 @@ ${asks ? "    savedShares = shares();\n" : ""}    message.textContent = 'Saved';
   });
   byId('l8-rule-form').addEventListener('submit', function (e) {
     e.preventDefault();
+    byId('l8-rule-error').textContent = '';
     if (!ruleOffer.value) { return; }
     var hiddenInput = byId('l8-r-conditions');
     var conditions = JSON.parse(hiddenInput.value);
     if (conditions.groups.some(function (group) {
       return (group.op === 'in' || group.op === 'not_in') && (!Array.isArray(group.values) || !group.values.length);
     })) {
-      message.textContent = ${JSON.stringify(EMPTY_RULE_LIST_MESSAGE)};
+      byId('l8-rule-error').textContent = ${JSON.stringify(EMPTY_RULE_LIST_MESSAGE)};
       return;
     }
     var name = ruleOffer.options[ruleOffer.selectedIndex].textContent;

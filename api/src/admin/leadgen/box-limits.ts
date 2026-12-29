@@ -30,6 +30,10 @@ export const PRICE_BOX = String.raw`
     var text = box.value.trim(), says = '', aboveZero = box.hasAttribute('${PRICE_ABOVE_ZERO}');
     var plain = box.getAttribute('data-price-box') === 'number' && plainNumber(text, aboveZero);
     if (plain) {
+      if (!plain.says && plain.text && box.getAttribute('data-number-min') != null) {
+        var low = box.getAttribute('data-number-min'), high = box.getAttribute('data-number-max');
+        if (Number(plain.text) < Number(low) || Number(plain.text) > Number(high)) plain.says = 'enter a number between ' + low + ' and ' + high;
+      }
       if (!plain.says && box.value !== plain.text) box.value = plain.text;
       box.setCustomValidity(plain.says);
       return;
@@ -78,6 +82,7 @@ export const REFUSED_BOX = String.raw`
       var name = (caption ? caption.textContent : box.getAttribute('aria-label') || 'This box').replace(/\s+/g, ' ').trim();
       var min = box.min, max = box.max, takes = 'check this value';
       if (state.valueMissing) takes = 'fill this in';
+      else if (state.patternMismatch && box.name === 'decimals') takes = 'enter a whole number from 0 to 4';
       else if (state.customError) takes = box.validationMessage;
       else if (box.type === 'number') {
         var range = min && max ? ' from ' + min + ' to ' + max : min ? ', ' + min + ' or more' : max ? ', ' + max + ' or less' : '';

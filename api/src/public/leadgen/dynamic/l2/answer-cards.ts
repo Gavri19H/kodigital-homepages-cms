@@ -205,6 +205,10 @@ export function answerCardCss(
       ? TILE_SIZE_PX[preset] : undefined;
     const tileWidth = whole(media.tile_width, 8, 640) ? media.tile_width : pictureWidth;
     const tileHeight = whole(media.tile_height, 8, 640) ? media.tile_height : undefined;
+    if (node.type === "ImageCardAnswerGrid" && label === "band" && !record(dyn.answer_style).look &&
+        !sizedCard && !media.tile_size && !tileWidth && !tileHeight) {
+      css += `${scope}${root} > .lg-card > .lg-card-img{align-self:center!important;justify-self:center!important}`;
+    }
     if (look.look !== "picture_right" && (tileWidth || tileHeight)) {
       const tile = (sizedCard ? scope : "") + button + ":has(> :is(.lg-card-img,[data-l2-media=picture]))";
       const image = tile + " > :is(.lg-card-img,[data-l2-media=picture])";

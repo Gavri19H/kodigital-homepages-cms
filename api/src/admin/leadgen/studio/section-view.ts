@@ -170,6 +170,8 @@ ${studioPanel} [data-part-fold]{min-width:0}
 ${studioPanel} [data-insp-tab] [data-part-fold="More"][open]:has([data-insp-control$="/pull-up-over-the-part-above"]:not([hidden]))>summary{margin-bottom:var(--setting-gap)!important}
 ${studioPanel} [data-insp-control$="/pull-up-over-the-part-above"][hidden]{display:none!important}
 ${studioPanel} [data-insp-control$="/fine-tune-position-up-to-48-px-each-way"] :is(output,[data-fh-placement-note],[data-r6-toast-extra=nudge],[data-p13-note]){display:block;flex-basis:100%;font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
+body:has([data-builder-studio]) .lg-media-picker-panel :is(.btn,.studio-tab){font:600 11.5px/1.45 var(--a-font);padding:5px 8px;min-width:0;max-width:100%;border-radius:6px}
+body:has([data-builder-studio]) .lg-media-picker-panel [data-library-drop]{display:block;margin:6px 0;color:#667085;font-size:11px}
 ${studioPanel} [data-part-shortcut]{order:-1;flex:1 0 100%}
 ${studioPanel} [data-part-shortcut]>.form-label,
 ${studioPanel} [data-part-shortcut=empty],

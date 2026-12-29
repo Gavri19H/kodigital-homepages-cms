@@ -1,3 +1,4 @@
+import { PRICE_BOX, PRICE_BOX_ATTRS } from "./box-limits";
 // LeadGen admin UI — the contract 03 §9.5 **Auction** tab (Phase 9 Stage B):
 // the LIST (Create + filters + timeframe + §18.9 analytics columns) and the
 // full-page EDITOR (Settings / Participating Offers / Rules / Banner builder /
@@ -988,7 +989,7 @@ function renderParticipatingRow(p: ParticipatingOffer): string {
   <span class="form-help" title="Schema version">${escapeHtml(schemaV)}</span>
   <span class="form-help" data-last-test title="Last test">${escapeHtml(lastTest)}</span>
   <label class="lg-static-only form-help">order <input type="number" class="form-input" data-static-order min="0" step="1" value="${p.static_order === null ? "" : escapeHtml(String(p.static_order))}" style="width:70px" /></label>
-  <label class="lg-static-only form-help">bid <input type="number" class="form-input" data-static-bid min="0" step="0.01" value="${p.static_bid_override === null ? "" : escapeHtml(String(p.static_bid_override))}" style="width:80px" /></label>
+  <label class="lg-static-only form-help">bid <input ${PRICE_BOX_ATTRS} class="form-input" data-static-bid min="0" step="0.01" value="${p.static_bid_override === null ? "" : escapeHtml(String(p.static_bid_override))}" style="width:80px" /></label>
   <label class="lg-check"><input type="checkbox" data-part-enabled${p.enabled ? " checked" : ""} /> enabled</label>
   <button type="button" class="btn btn-sm btn-danger" data-remove-participating>Remove</button>
 </div>`;
@@ -1564,7 +1565,7 @@ function renderShareSettingsCard(view: BucketsView, participating: Participating
     <div class="form-group lg-insp-control">
       <span class="form-label">Lowest accepted bid</span>
       ${chipButtons("lg-s-floor-type", "Lowest accepted bid", st.floor_type, [["percentage_of_max", "% of the top bid"], ["absolute_bid", "A fixed amount"]])}
-      <div class="lg-inline"><input id="lg-s-floor-value" type="number" class="form-input" min="0" step="0.01" value="${Number(Number(st.floor_value).toFixed(2))}" aria-label="Lowest accepted bid value" /><span class="form-help">counts</span>
+      <div class="lg-inline"><input id="lg-s-floor-value" ${PRICE_BOX_ATTRS} class="form-input" min="0" step="0.01" value="${Number(Number(st.floor_value).toFixed(2))}" aria-label="Lowest accepted bid value" /><span class="form-help">counts</span>
       ${chipButtons("lg-s-floor-counts", "Lowest accepted bid counts", st.floor_counts, [["all", "All offers"], ["bidding", "Only offers that bid"]])}</div>
     </div>
     ${switchField("lg-s-warn", "Warn when offers are paid differently", st.mixed_payout_warn === 1)}
@@ -2488,7 +2489,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
     var bidLabel = makeEl('label', 'lg-static-only form-help');
     bidLabel.appendChild(document.createTextNode('bid '));
     var bidInput = makeEl('input', 'form-input');
-    bidInput.type = 'number'; bidInput.min = '0'; bidInput.step = '0.01';
+    bidInput.type = 'text'; bidInput.inputMode = 'decimal'; bidInput.setAttribute('data-price-box', ''); bidInput.min = '0'; bidInput.step = '0.01';
     bidInput.setAttribute('data-static-bid', 'y'); bidInput.style.width = '80px';
     bidLabel.appendChild(bidInput);
 
@@ -2642,6 +2643,7 @@ ${builder ? SEND_TAGGED : ""}  function val(id) { var el = byId(id); return el ?
     return shown;
   }
 
+${PRICE_BOX}
 ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "saveParticipating"}() {
     if (!partList) { return; }
     var rows = partList.querySelectorAll('.lg-part-row');
@@ -2655,7 +2657,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
       var entry = { offer_placement_id: pid, enabled: enEl ? !!enEl.checked : true };
       var order = typedNumber(orderEl, null);
       if (order !== null) { entry.static_order = order; }
-      if (bidEl && bidEl.value !== '') { entry.static_bid_override = Number(bidEl.value); }
+      if (bidEl && bidEl.value !== '') { entry.static_bid_override = typedNumber(bidEl, null); }
       offers.push(entry);
     }
     ${builder ? `return offers;
