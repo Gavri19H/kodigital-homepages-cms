@@ -6238,7 +6238,8 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (themeDirty || groups.indexOf('theme') !== -1) named(tabName('themes'));
         if (variantDirty) named('Settings');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED && text !== UNSURE) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text === '${CHANGED_ELSEWHERE}') text += ' Unsaved changes in ' + names.join(', ') + '.';
+        else if (names.length && text !== refusedTheme && text !== refusedPlace && text !== REFUSED && text !== UNSURE) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // These stand beside their fields under Name (board-ab-editor.ts).
       ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });

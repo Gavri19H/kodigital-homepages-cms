@@ -87,7 +87,10 @@ describe("piece 2",()=>{
       }
       if(n===2){
         c.is("Cut stored East",r.stored("East").address,address);
-        if(await p.getByText(LOST,{exact:false}).isVisible())await save(r,"East",{once:true});
+        if(await p.getByText(LOST,{exact:false}).isVisible()){
+          // Confirmation reads the site without another activation write.
+          await here(r).locator("[data-save-activation]").click();await rest(p);
+        }
         c.is("Confirmed after reading",await p.getByText(LOST,{exact:false}).filter({visible:true}).count(),0);
       }
       c.is("Save East writes",r.sent.filter(s=>s.path.includes("/activation/")&&s.status>=200&&s.status<300).length,1);
@@ -116,12 +119,16 @@ async function warn(c:Checks,p:Page,both:boolean){
     if(both)c.is("Refusal first",await p.locator("body").innerText().then(t=>t.includes(REFUSED)&&t.indexOf(REFUSED)<t.search(warning)),true);
   }
 }
-async function changeTemplates(p:Page){
+async function shortMessages(p:Page){
   await openPlace(p,"templates");
   for(const sel of ["[data-template-view=settings]","[data-insp-screen=part-defaults]",'[data-insp-tab-btn="Short messages"]']){
     const at=visible(p,sel);if(await at.count())await at.first().click();
   }
   const box=visible(p,'[data-insp-control$="short-messages/stays-for"] input').first();
+  return box;
+}
+async function changeTemplates(p:Page){
+  const box=await shortMessages(p);
   await box.fill("5");await box.press("Tab");return box;
 }
 async function together(c:Checks,r:Rig,both:boolean,design=false){
@@ -184,7 +191,7 @@ describe("piece 10",()=>{
           c.is("Copy my change",await staysFor(w),"5");return;
         }
         if(n===5){
-          await openPlace(w.page,"activation");await openPlace(w.page,"templates");
+          await openPlace(w.page,"activation");await shortMessages(w.page);
           c.is("Still typed",await staysFor(w),"5");
           c.is("Unsent",await funnelOwn(kit,at),old);return;
         }

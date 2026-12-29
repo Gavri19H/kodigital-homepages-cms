@@ -123,6 +123,7 @@ async function newSection(c:Checks,w:World,width:number,placement:boolean,design
     const before=sectionCount(w),path="/quotes/"+w.q.id+"/shared-page";
     const old=await w.s.send("GET",path);
     const at=visible(p,"[data-add-shared-section]").first();
+    await shared(p).locator("[data-shared-page-card]").focus();
     await at.click();
     let refused=0;
     await p.route(u=>u.pathname.endsWith(placement?path:"/sections"),async r=>{
@@ -137,6 +138,7 @@ async function newSection(c:Checks,w:World,width:number,placement:boolean,design
     c.is("New section stored",sectionCount(w)-before,Number(placement));
     if(design)await c.design(p,"screens-first","[data-shared-col]");
     if(placement){
+      await shared(p).locator("[data-shared-page-card]").focus();
       await at.click();
       c.is("Made section still selectable",(await picker(p).getByText("New section",{exact:true}).count())>0,true);
     }
@@ -151,6 +153,7 @@ describe("piece 5",()=>{
       const w=get(),{p}=await open(w,width,w.q.edit);
       try{
         const old=JSON.stringify(w.rows("SELECT * FROM leadgen_funnel_variants ORDER BY id"));
+        await col(p).locator("[data-page-card]").first().focus();
         await visible(col(p),"[data-add-section]").first().click();
         const done=await deny(p,switchReply(w,link),409);
         try{await picker(p).getByText("Welcome",{exact:true}).first().click();await rest(p);}

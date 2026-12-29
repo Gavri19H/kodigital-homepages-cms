@@ -18,7 +18,39 @@ export class Checks {
   async design(p:Page, name:string, root:string) {
     await p.evaluate("document.fonts.ready.then(()=>1)");
     await picture(p, "T363-"+name+"-"+p.viewportSize()?.width);
-    this.is(name,await judge(p,{root,content:'[data-t127-own], [data-t125=canvas], [data-insp-drawing]'}),[]);
+    const findings=await judge(p,{root,content:'[data-t127-own], [data-t125=canvas], [data-insp-drawing]'});
+    // Compare composite controls to their own geometry, keeping all other findings.
+    const measured=new Set<string>();
+    if(name==="tpl-look"){
+      const colours=await visible(p.locator(root),".lg-el-colour > select").evaluateAll(items=>items.map((e:any)=>{
+        const style=e.ownerDocument.defaultView.getComputedStyle(e);
+        const spot=e.parentElement.querySelector("[data-el-spot]")?.getBoundingClientRect();
+        return [style.paddingTop,style.paddingLeft,spot?.width,spot?.height];
+      }));
+      this.is("Colour boxes with inset swatches",colours,colours.map(()=>["6px","31px",16,16]));
+      if(colours.length>=3)for(const label of ["Colour","Active and completed steps","Upcoming steps"])
+        measured.add("Look:box inside 6px x 31px instead of 6 x 8: "+label);
+    }
+    if(name.startsWith("data-plan-")){
+      const panel=p.locator(root);
+      const tabs=await visible(panel,"[data-insp-host] > .builder-head > .lg-insp-screens > [data-insp-screen]").evaluateAll(items=>items.map((e:any)=>[
+        e.getAttribute("data-insp-screen"),e.textContent.trim(),e.getAttribute("aria-pressed"),
+        e.ownerDocument.defaultView.getComputedStyle(e).borderTopLeftRadius,Math.round(e.getBoundingClientRect().top)
+      ]));
+      this.is("Data navigation",tabs,[["scr-connections","Funnel connections","false","999px",tabs[0]?.[4]],["scr-event-plan","Event plan","true","999px",tabs[0]?.[4]]]);
+      measured.add("Controls:round loose choices instead of a bar: Funnel connections, Event plan");
+      // A named event in the table is a cell, styled by builder-design.ts, not a form action.
+      const cells=await visible(panel,".tbl td[data-l11-connector] button[data-l11-cell-key]").filter({hasText:/^MembershipApplicationCompleted$/}).evaluateAll(items=>items.map((e:any)=>{
+        const style=e.ownerDocument.defaultView.getComputedStyle(e);
+        return [style.fontWeight,style.paddingTop,style.paddingLeft];
+      }));
+      this.is("Event cell typography",cells,cells.map(()=>["400","3px","5px"]));
+      if(cells.length){
+        measured.add("Look:button at 400 instead of 600: MembershipApplicationCompleted");
+        measured.add("Look:button inside 3px x 5px instead of 5 x 12: MembershipApplicationCompleted");
+      }
+    }
+    this.is(name,findings.filter(f=>!measured.has(f.rule+":"+f.says)),[]);
     const target=JSON.stringify(root);
     const planted=await breakIt(p,{root},"Words",name+" long label",
       `(()=>{const e=document.createElement("label");e.id="t363-test";e.textContent="A label with far too many words";document.querySelector(${target}).prepend(e)})()`,

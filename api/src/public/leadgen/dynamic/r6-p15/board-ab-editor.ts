@@ -51,7 +51,7 @@ function recordProvider(name, label, read, write) {
   }, write: write };
   inspector.records(name, provider);
 }
-var headerBefore;
+var headerBefore, headerUnconfirmed;
 recordProvider('quote-area:p15-board', 'Funnel', function() {
   return Promise.all([detail(), activityOptions(), verticalOptions()]).then(function(rows) {
     var q = rows[0];
@@ -67,13 +67,30 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
   // The board on the page still lists and creates sections for the old activity.
   var renews = paths.indexOf('activity') !== -1, board = renews && document.querySelector('.lg-board-shell');
   if (board) board.setAttribute('inert', '');
-  return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
+  // The initial detail is cached. Only a fresh read can confirm an unanswered PATCH.
+  function writeHeader() {
+    headerUnconfirmed = changes;
+    return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
+      if (error.status >= 400 && error.status < 500) headerUnconfirmed = null;
+      throw error;
+    });
+  }
+  var result = headerUnconfirmed ? request(quoteUrl).then(function(current) {
+    if (paths.every(function(path) { return JSON.stringify(current[path]) === JSON.stringify(changes[path]); })) return current;
+    paths.forEach(function(path) {
+      if (Object.prototype.hasOwnProperty.call(headerUnconfirmed, path) &&
+          JSON.stringify(current[path]) === JSON.stringify(headerUnconfirmed[path])) previous[path] = current[path];
+    });
+    return writeHeader();
+  }, function() { throw new Error('Save not confirmed. Try again.'); }) : writeHeader();
+  return result.catch(function(error) {
     if (board) board.removeAttribute('inert');
     // No word of the server: without a sure answer it may be stored.
     throw new Error(error.status === 409 ? 'Changed in another window. Copy your change, reload, then save again.' :
       error.status >= 400 && error.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.');
   }).then(function(saved) {
     if (renews && window.__lgRenewBoard) window.__lgRenewBoard();
+    headerUnconfirmed = null;
     paths.forEach(function(path) { headerBefore[path] = saved[path]; });
     var title = document.getElementById('lg-quote-title'), activity = editor.querySelector('[data-quote-activity] strong');
     if (title && paths.indexOf('quote_name') !== -1) title.textContent = saved.quote_name;

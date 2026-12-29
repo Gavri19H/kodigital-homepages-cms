@@ -953,10 +953,22 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
     ` : ""}var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = ${full ? String.raw`version.then(function (tag) {
-      var headers = { 'Content-Type': 'application/json', 'If-Match': tag };
-      unconfirmed = { body: body, tag: tag };
-      return saveFetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
-        method: 'PUT', credentials: 'same-origin', headers: headers, body: body
+      var url = '/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors';
+      function writeArea(tag) {
+        var headers = { 'Content-Type': 'application/json', 'If-Match': tag };
+        unconfirmed = { body: body, tag: tag };
+        return saveFetch(url, { method: 'PUT', credentials: 'same-origin', headers: headers, body: body });
+      }
+      if (!unconfirmed) return writeArea(tag);
+      // Read before retrying. Only advance the version for our own unanswered save.
+      return saveFetch(url, { method: 'GET', credentials: 'same-origin', cache: 'no-store' }).then(function (reply) {
+        if (!reply.ok) throw new Error();
+        return reply.json().then(function (current) {
+          if (!current || current.v !== 1 || !Array.isArray(current.connectors) || !Array.isArray(current.plan)) throw new Error();
+          if (plainArea(current) === plainArea(submitted)) return { ok: true, status: 200, json: function () { return Promise.resolve(current); } };
+          return plainArea(current) === plainArea(JSON.parse(unconfirmed.body))
+            ? matchTag(current).then(writeArea) : writeArea(tag);
+        });
       });
     })` : String.raw`fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(submitted)

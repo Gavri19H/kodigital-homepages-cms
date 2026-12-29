@@ -44,11 +44,15 @@ async function refused(c:Checks,w:World,width:number,design=false){
   try{
     for(const action of ["Disable","Enable","Duplicate","Delete"])await c.try(action,async()=>{
       const target=rules(p).first();
+      // A previous case may have successfully disabled the first rule.
+      if(action==="Disable"&&await target.getByText("Enable",{exact:true}).count()){
+        await hit(target,/^Enable$/);await rest(p);
+      }
       if(action==="Enable"&&!await target.getByText("Enable",{exact:true}).count()){
         await hit(target,/^Disable$/);await rest(p);
         c.is("Good Disable clears refusal",await p.getByText(REFUSED,{exact:true}).count(),0);
       }
-      const before=stored(w),done=await deny(p,{error:"Not Found"},404);
+      const before=stored(w),done=await deny(p,{error:"Not Found"},action==="Delete"?422:404);
       try{
         await hit(target,new RegExp("^"+action+"$"));
         if(action==="Delete")await yes(p,/^(Delete|Yes)/);
@@ -82,11 +86,15 @@ describe("piece 8",()=>{
     const w=await openWorld(width),p=w.page;
     try{
       await fresh(w);
+      const product=visible(p,"[data-l8-product]").first();
+      const more=product.locator("details").filter({has:p.locator("[name=count]")}).last();
+      if(await more.getAttribute("open")===null)await more.locator("summary").first().click();
       const count=box(p,"Billing period");
       if(once){
         const unit=box(p,"Period unit");
-        if(await unit.evaluate((e:any)=>e.tagName==="SELECT"))await unit.selectOption({label:"One time"});
-        else await p.getByText("One time",{exact:true}).first().click();
+        const onceButton=product.getByRole("button",{name:"One time",exact:true});
+        if(await onceButton.isVisible())await onceButton.click();
+        else await unit.selectOption({label:"One time"});
       }else await count.fill("2");
       const issue={path:"products[0].interval",code:"invalid_value",message:"Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks. Change the billing interval or what it renews into."};
       const done=await deny(p,{error:raw,issues:[issue]},400);
