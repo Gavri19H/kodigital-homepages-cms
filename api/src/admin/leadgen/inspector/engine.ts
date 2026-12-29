@@ -1456,6 +1456,34 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       placeScreenTimingRows(id, field, shown);
     } else if (binding.kind === 'scalar') {
       prepareScreenField(id, field, shown);
+      if (path && id === 'part-date/content/default-date-from-today') {
+        var weeks = binding.path, months = 'props.dyn.date_look.default_months';
+        var unit = field.querySelector('[data-date-unit]');
+        if (!unit) {
+          unit = document.createElement('select');
+          unit.className = 'form-input';
+          unit.setAttribute('data-date-unit', '');
+          unit.setAttribute('aria-label', 'Default date unit');
+          [weeks, months].forEach(function (key) {
+            var option = document.createElement('option');
+            option.textContent = key === weeks ? 'Weeks' : 'Months';
+            option.value = key;
+            unit.appendChild(option);
+          });
+          var hint = field.querySelector('.form-help');
+          if (hint) hint.hidden = true;
+          field.appendChild(unit);
+        }
+        unit.value = readPath(shown, months) !== undefined ? months : weeks;
+        function bindDateUnit() {
+          path = unit.value;
+          session.bindings[id] = Object.assign({}, binding, {
+            path: path, overruledBy: [path === weeks ? months : weeks]
+          });
+        }
+        bindDateUnit();
+        unit.oninput = unit.onchange = bindDateUnit;
+      }
       field.hidden = path === undefined;
       if (!field.hidden) populateScalar(id, field, binding, shown, path, session);
       else clearSource(id);

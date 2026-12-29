@@ -552,8 +552,13 @@
       "reader": "markup",
       "v2": "where in the page the element is placed"
     },
+    "place.separator": {
+      "enum_per_role": { "group_box": ["line", "none"] },
+      "reader": "markup"
+    },
     "place.variant": {
       "enum_per_role": {
+        "group_box": ["label_left_right", "label_above", "two_per_row", "labels_inside", "underline"],
         "frame_background": ["flat", "brand", "brand_gradient"],
         "back_button": ["hidden", "text", "icon_text", "arrow_only", "button", "round_icon"],
         "answer_card": [

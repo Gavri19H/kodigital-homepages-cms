@@ -694,6 +694,45 @@ ${choiceBarScript}    function shape(group) {
       });
     }
     function studioRows(entry) {
+      entry.querySelectorAll('[data-inspector-choices],[data-other-values],[data-l2=after-popup-answers]').forEach(function (list) {
+        var last = list.children[5];
+        if (!last || !list.children[6]) {
+          if (list.style.maxHeight) list.style.removeProperty('max-height');
+          return;
+        }
+        if (!list.clientWidth) return;
+        var height = Math.ceil(last.getBoundingClientRect().bottom - list.getBoundingClientRect().top + list.scrollTop);
+        if (list.style.maxHeight !== height + 'px') list.style.maxHeight = height + 'px';
+      });
+      var list = entry.querySelector('[data-inspector-choices]');
+      if (list && entry.dataset.inspEntry === 'part-answers-table') {
+        if (!entry.querySelector('[data-answer-head]')) {
+          var head = document.createElement('div');
+          head.setAttribute('data-answer-head', '');
+          head.setAttribute('role', 'row');
+          head.innerHTML = '<span role="columnheader">Answer</span><span role="columnheader">Actions</span>';
+          list.before(head);
+        }
+        Array.from(list.children).forEach(function (row) { row.setAttribute('role', 'row'); });
+      }
+      entry.querySelectorAll('[data-l2=sets-rows] legend').forEach(function (name) {
+        Array.from(name.childNodes).forEach(function (node) {
+          if (node.nodeType === 3 && node.data.trim() === '"') node.remove();
+        });
+      });
+      entry.querySelectorAll('[data-l2=sets-value][placeholder="plan key"]').forEach(function (field) {
+        field.placeholder = 'Plan name';
+      });
+      if (entry.dataset.inspEntry === 'part-answers-table') {
+        entry.querySelectorAll('.form-help,[role=status]').forEach(function (line) {
+          if (!line.textContent.includes('Undo')) return;
+          var end = line.lastChild;
+          if (end && end.nodeType === 3 && /[-–—] *$/.test(end.data)) end.data = end.data.replace(/ *[-–—] *$/, '');
+        });
+      }
+      var help = entry.querySelector('[data-l2=sets-body]>.form-help');
+      if (help && help.textContent.includes('plan key')) help.textContent = 'Leave blank to keep existing values.';
+
       // Empty target lists can be rebuilt on focus. A placeholder must never dispatch an edit.
       var unsetLists = 'select[data-l2=after-delay],select[data-l2=after-popup],' +
         '[data-insp-control="part-answer-toast/action/move-on-after"] select,' +

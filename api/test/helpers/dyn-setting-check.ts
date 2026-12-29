@@ -1,0 +1,279 @@
+// One way to prove one look setting, shared by T310 and T381 to T388.
+// Each order brings its own set-up and its own measuring of what the setting changes (a computed style, a size, drawn words or
+// their order, a played animation). This file presses, saves, reloads and compares. What it demands:
+//  - pressed: the panel names the choice, the canvas draws it, and nothing is stored yet;
+//  - saved and reloaded: panel, canvas and visitor's page say the same choice; stored once; nothing else of the section changed;
+//  - Reset, where the panel gives this row one: panel, drawing and store as before the first press. The panel gives a Reset to a row
+//    of the look and to what a card, group, columns or grid stores itself (markStored in inspector/engine.ts), and only while
+//    something is set. Any other setting goes back by its own choice, which must then draw what stood before;
+//  - an older stored form: the panel names what is drawn, and opening alone rewrites nothing.
+// Never compared: whole HTML, ids, data- marks or transforms of the editor. They differ between canvas and page by design.
+import { isDeepStrictEqual as same } from "node:util";
+import type { Locator } from "playwright";
+type Obj = Record<string, any>;
+export type Value = string | number | boolean | null;
+export interface Drawn { saw: string; /** why it is wrong or could not be measured */ no?: string }
+export interface Stand {
+  control(): Locator;
+  /** the panel's own name(s) of what stands; left out: read by `shown` */
+  names?(): Promise<string[]>;
+  /** left out: pressed by `press` */
+  press?(name: string): Promise<unknown>;
+  settle(): Promise<unknown>;
+  /** before a press, when the last measuring opened, scratched or closed the part on the canvas */
+  fresh?(): Promise<unknown>;
+  body(): Promise<Obj>;
+  saveButton(): Locator;
+  save(): Promise<unknown>;
+  /** the editor loaded again, with the setting in sight */
+  reload(): Promise<unknown>;
+  /** stored without the panel, as an older editor left it */
+  put(body: Obj): Promise<unknown>;
+  /** the editor's own Undo and Redo, where the case asks for them */
+  act?(op: "undo" | "redo"): Promise<unknown>;
+  canvas(name: string, value: Value): Promise<Drawn>;
+  visitor(name: string, value: Value): Promise<Drawn>;
+}
+export interface Check {
+  id: string; control: string; width: number; choices: Record<string, Value>;
+  /** where the setting may be stored, whole paths in the body; the first is the older form */
+  owners: string[];
+  /** a companion that goes with it by design (a pixel number beside "custom") */
+  along?: RegExp;
+  /** the stored value of a choice, when it is not the choice's value; undefined: any one value */
+  stores?: (value: Value) => unknown;
+  /** what the choice must draw; "" is right, else the words after "expected" */
+  wrong: (name: string, value: Value, saw: string, before: string, side: "canvas" | "visitor") => string;
+  alike?: (canvas: string, visitor: string) => boolean;
+  /** choices that must not draw the same as each other */
+  differ?: boolean;
+  older?: { name: string; body: (clean: Obj) => Obj };
+  /** the panel's name before the first press, when nothing is marked there */
+  before?: string;
+}
+const N = JSON.stringify, brief = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/\s+/g, " ").slice(0, 200);
+export const read = (o: any, path: string) => path.split(".").reduce((a, k) => a?.[k], o);
+export function put(o: Obj, path: string, value: unknown) {
+  const keys = path.split("."), last = keys.pop()!;
+  if (value === null || value === undefined) { const at = read(o, keys.join(".")); if (at) delete at[last]; return o; }
+  keys.reduce((a, k) => a[k] ??= {}, o)[last] = value; return o;
+}
+
+/** The names the panel gives to what stands: a visible switch, pressed button, list or number. Several pressed: joined with +. */
+export const shown = (c: Locator) => c.evaluate((root: any) => {
+  const seen = (e: any) => e.getClientRects().length && e.checkVisibility({ checkVisibilityCSS: true });
+  const all = (s: string) => [...root.querySelectorAll(s)].filter(seen), out: string[] = [];
+  const box = root.querySelector("input[type=checkbox]");
+  if (box) return [box.checked ? "On" : "Off"];
+  const said = (b: any) => [b.getAttribute("data-insp-option"), b.getAttribute("data-look-chip"), b.getAttribute("data-r6p09-option"), b.getAttribute("aria-label"),
+    (b.matches("input") ? b.closest("label") ?? b : b).innerText?.trim()].filter(Boolean);
+  const on = all("[aria-pressed=true],[aria-checked=true],[aria-selected=true],input[type=radio]:checked,button.active,button.is-active,button.btn-primary")
+    .filter(b => !b.matches("[data-look-desktop],[data-look-reset]"));
+  if (on.length === 1) out.push(...said(on[0]));
+  if (on.length > 1) out.push(on.map(b => said(b)[0]).join("+"));
+  if (!on.length) for (const s of all("select").slice(0, 1)) out.push(s.value, s.selectedOptions[0]?.textContent.trim() ?? "", s.value.replace(/^own_/, "#"));
+  if (!on.length && !out.length) for (const i of all("input:not([type=radio]):not([type=hidden])").slice(0, 1)) out.push(i.value);
+  return out;
+}) as Promise<string[]>;
+
+export async function press(c: Locator, name: string) {
+  const visible = { visible: true }, quoted = N(name);
+  if (/^(own_|#)/.test(name)) {
+    const hex = c.locator("[data-insp-hex]").first();
+    if (!await hex.isVisible()) await c.locator("[data-insp-own] > :is(button,summary)").first().click();
+    await hex.fill("#" + name.replace(/^(own_|#)/, "")); await hex.press("Tab"); return;
+  }
+  const box = c.locator("input[type=checkbox]").first();
+  if (await box.count()) { if (await box.isChecked() !== (name === "On")) await box.click(); return; }
+  const button = name === "" ? null : c.locator(["data-insp-option", "data-look-chip", "data-r6p09-option"].map(a => `[${a}=${quoted}]`).join(","))
+    .or(c.getByRole("button", { name, exact: true })).filter(visible).first();
+  if (button && await button.count()) {
+    if (await button.isDisabled()) throw Error("the panel holds " + quoted + " back (greyed)");
+    await button.click(); return;
+  }
+  const list = c.locator("select").filter(visible).first();
+  if (await list.count()) {
+    const at = await list.evaluate((e: any, n: string) => [...e.options].findIndex(o => !o.disabled && (o.value === n || o.textContent.trim() === n)), name);
+    if (at >= 0) { await list.selectOption({ index: at }); return; }
+  }
+  const field = c.locator("input:not([type=radio]):not([type=hidden])").filter(visible).first();
+  if (await field.count() && (name === "" || Number.isFinite(Number(name)))) { await field.fill(name); await field.press("Tab"); return; }
+  throw Error("the panel does not offer " + quoted + "; it offers " + N((await c.innerText()).replace(/\s+/g, " ").slice(0, 160)));
+}
+
+/** The Reset of this row, and whether the panel's rule owes one while something is set. */
+export async function resetOf(c: Locator) {
+  const button = c.locator("[data-look-reset],[data-insp-reset],[data-frame-reset],button[aria-label^='Reset'],button[title^='Reset']")
+    .or(c.getByRole("button", { name: /^(Reset\b|↺)/ })).filter({ visible: true }).first();
+  const due = await c.evaluate((e: any) => !!(e.closest("[data-look-key]") || e.querySelector("[data-look-key]")) ||
+    /^part-(card|group|columns|grid)\/style\//.test(e.getAttribute("data-insp-control") ?? ""));
+  return { button: await button.count() ? button : null, due };
+}
+
+/** Every changed leaf of the section. Emptied groups count as nothing. */
+export function delta(a: any, b: any, path = "", out: Record<string, unknown> = {}) {
+  if (same(a, b)) return out;
+  const group = (x: any) => x !== null && typeof x === "object";
+  if ((group(a) || a === undefined) && (group(b) || b === undefined)) {
+    const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+    if (!keys.size && b !== undefined) out[path] = b;
+    for (const k of keys) delta(a?.[k], b?.[k], path ? path + "." + k : k, out);
+  } else out[path] = b;
+  return out;
+}
+export function storedOnce(c: Pick<Check, "owners" | "along" | "stores">, clean: Obj, now: Obj, name: string, value: Value, stood: boolean) {
+  const changed = Object.entries(delta(clean, now)).filter(([k, v]) => !(v && typeof v === "object" && !Object.keys(v).length && !c.owners.includes(k)));
+  const old = changed.filter(([k]) => c.owners.some(o => k === o || k.startsWith(o + "."))), look = changed.filter(([k]) => /\.look\.[^.]+\./.test(k) && !old.some(([o]) => o === k));
+  const others = changed.filter(e => !old.includes(e) && !look.includes(e) && !c.along?.test(e[0]));
+  const wrong: string[] = [], tail = (k: string) => k.replace("content_json.components.1.", "");
+  if (others.length) wrong.push("nothing else changed, but " + others.slice(0, 3).map(([k, v]) => tail(k) + "=" + N(v)?.slice(0, 60)).join(", ") + " did");
+  const places = new Set(old.map(([k]) => c.owners.find(o => k === o || k.startsWith(o + "."))));
+  if (places.size + (look.length ? 1 : 0) > 1) wrong.push("stored once, not at " + [...old, ...look].map(([k]) => tail(k)).join(" and "));
+  if (!changed.length && value !== null && !stood) wrong.push(N(name) + " stored");
+  if (!look.length && old.length) {
+    const want = c.stores ? c.stores(value) : value, place = [...places][0]!, saw = read(now, place) ?? null;
+    if (want !== undefined && !same(saw, want) && !(stood && saw === null)) wrong.push(tail(place) + "=" + N(want));
+  }
+  return { saw: changed.map(([k, v]) => tail(k) + "=" + N(v)?.slice(0, 60)).join(" ") || "nothing", wrong };
+}
+
+/** SETTING_TIMES=1 prints where the time of a setting goes. */
+function timed(s: Stand) {
+  const spent: Record<string, number[]> = {};
+  const it = Object.fromEntries(Object.entries(s).map(([k, f]) => [k, k === "control" || k === "saveButton" ? f : async (...a: unknown[]) => {
+    const t = Date.now(); try { return await (f as any)(...a); } finally { (spent[k] ??= []).push(Date.now() - t); } }])) as unknown as Stand;
+  return { it, tell: (id: string) => process.stdout.write(id + " ms " + N(Object.fromEntries(Object.entries(spent).map(([k, v]) => [k, v.length + "x" + Math.round(v.reduce((a, b) => a + b) / v.length)]))) + "\n") };
+}
+export async function checkSetting(c: Check, stand: Stand): Promise<string[]> {
+  if (!process.env.SETTING_TIMES) return walk(c, stand);
+  const { it, tell } = timed(stand);
+  try { return await walk(c, it); } finally { tell(c.id + " " + c.control + " " + c.width); }
+}
+async function walk(c: Check, s: Stand): Promise<string[]> {
+  const red: string[] = [], alike = c.alike ?? ((a, b) => a === b);
+  let clean: Obj = {}, before = { names: [] as string[], canvas: "", visitor: "" };
+  const line = { step: "", panel: "?", stored: "?", canvas: "?", visitor: "?", wrong: [] as string[] };
+  const begin = (step: string) => Object.assign(line, { step, panel: "?", stored: "?", canvas: "?", visitor: "?", wrong: [] });
+  const end = () => { if (line.wrong.length) red.push(`${c.control} ${line.step} | panel ${line.panel} | stored ${line.stored} | canvas ${line.canvas} | visitor ${line.visitor} | expected ${[...new Set(line.wrong)].join("; ")}`.replace(/\s+/g, " ")); };
+  const names = async () => { const all = await (s.names?.() ?? shown(s.control())); line.panel = N(all[0] ?? ""); return all; };
+  const says = (all: string[], name: string) => all.includes(name) || !all.length && name === "" ||
+    name !== "" && all.some(a => a !== "" && Number(a) === Number(name));
+  const draw = async (side: "canvas" | "visitor", name: string, value: Value) => {
+    const d = await s[side](name, value).catch(e => ({ saw: "?", no: brief(e) } as Drawn));
+    line[side] = d.saw + (d.no ? " (" + d.no + ")" : ""); return d;
+  };
+  const judge = (side: "canvas" | "visitor", d: Drawn, name: string, value: Value, when = "") => {
+    const w = d.no ?? c.wrong(name, value, d.saw, before[side], side);
+    if (w) line.wrong.push(`${side}${when} ${w}`);
+  };
+  const both = async (name: string, value: Value) => {
+    const [a, b] = await Promise.all([draw("canvas", name, value), draw("visitor", name, value)]);
+    if (!a.no && !b.no && !alike(a.saw, b.saw)) line.wrong.push("canvas and visitor the same");
+    return [a, b] as const;
+  };
+  const save = async () => { if (await s.saveButton().isEnabled()) await s.save(); return s.body(); };
+  const drawn = new Map<string, { canvas: string; visitor: string }>();
+
+  begin("before the first press");
+  clean = await s.body();
+  try {
+    before.names = await names();
+    const stands = Object.keys(c.choices).find(n => says(before.names, n)) ?? null;
+    if (stands !== null) c.before ??= stands;
+    const [a, b] = await both(stands ?? "", stands === null ? null : c.choices[stands]!);
+    before = { ...before, canvas: a.saw, visitor: b.saw };
+    for (const [side, d] of [["canvas", a], ["visitor", b]] as const)
+      if (stands !== null) judge(side, d, stands, c.choices[stands]!); else if (d.no) line.wrong.push(side + " measured: " + d.no);
+  } catch (e) { line.wrong.push(brief(e)); end(); return red; }
+  end();
+
+  // A real change first, then what stood before, and an explicit choice last so that Reset has something to take away.
+  const all = Object.keys(c.choices), changes = all.filter(n => n !== c.before), order = [...changes];
+  if (c.before !== undefined && all.includes(c.before)) order.splice(1, 0, c.before);
+  if (order.length > 1 && (order.at(-1) === c.before || c.choices[order.at(-1)!] === null)) order.push(changes.find(n => c.choices[n] !== null) ?? changes[0]!);
+  for (const name of order) {
+    const value = c.choices[name]!, stood = name === c.before;
+    begin("pressed " + N(name));
+    try {
+      const held = await s.body();
+      await s.fresh?.();
+      await (s.press?.(name) ?? press(s.control(), name));
+      await s.settle();
+      if (!says(await names(), name)) line.wrong.push("panel " + N(name) + " at the press");
+      const first = await draw("canvas", name, value);
+      judge("canvas", first, name, value, " before Save");
+      if (!same(held, await s.body())) line.wrong.push("nothing stored before Save");
+      if (s.act && drawn.size === 0) for (const op of ["undo", "redo"] as const) {
+        await s.act(op); await s.settle();
+        const now = await names(), seen = await draw("canvas", name, value), want = op === "undo" ? before.canvas : first.saw;
+        if (op === "undo" ? !same(now, before.names) : !says(now, name)) line.wrong.push("panel after " + op + " " + N(op === "undo" ? before.names[0] ?? "" : name));
+        if (!alike(seen.saw, want)) line.wrong.push("canvas after " + op + " " + want + ", saw " + seen.saw);
+      }
+      const body = await save(), store = storedOnce(c, clean, body, name, value, stood);
+      line.stored = store.saw; line.wrong.push(...store.wrong);
+      await s.reload();
+      if (!says(await names(), name)) line.wrong.push("panel " + N(name) + " after Save and reload");
+      const [a, b] = await both(name, value);
+      judge("canvas", a, name, value); judge("visitor", b, name, value);
+      if (!first.no && !a.no && !alike(first.saw, a.saw)) line.wrong.push("canvas as before Save: " + first.saw);
+      if (c.differ && !a.no && !b.no) for (const [other, d] of drawn) if (other !== name && !same(c.choices[other], value))
+        for (const side of ["canvas", "visitor"] as const) if (d[side] === (side === "canvas" ? a : b).saw) line.wrong.push(side + " different from " + N(other));
+      drawn.set(name, { canvas: a.saw, visitor: b.saw });
+    } catch (e) { line.wrong.push(brief(e)); end(); line.wrong = []; await s.reload().catch(() => {}); }
+    end();
+  }
+
+  begin("Reset");
+  try {
+    line.stored = Object.keys(delta(clean, await s.body())).join(" ") || "nothing";
+    await s.fresh?.();
+    const reset = await resetOf(s.control());
+    if (!reset.button && reset.due && line.stored !== "nothing") line.wrong.push("Reset offered while something is set");
+    let way = "Reset";
+    if (reset.button) await reset.button.evaluate((e: any) => e.click());
+    else {
+      const back = c.before ?? [...drawn].find(([, d]) => alike(d.canvas, before.canvas) && alike(d.visitor, before.visitor))?.[0];
+      if (back === undefined) throw Error("a way back: the panel gives no Reset and no choice draws what stood before");
+      way = "back by " + N(back); line.step = way;
+      await (s.press?.(back) ?? press(s.control(), back));
+    }
+    await s.settle();
+    const body = await save();
+    const left = Object.entries(delta(clean, body)).filter(([k, v]) => reset.button ? !(v && typeof v === "object") : !c.owners.some(o => k.startsWith(o)) && !/\.look\./.test(k) && !c.along?.test(k) && !(v && typeof v === "object"));
+    line.stored = Object.keys(delta(clean, body)).join(" ") || "nothing";
+    if (left.length) line.wrong.push("stored as before the first press");
+    await s.reload();
+    const now = await names();
+    if (reset.button && c.before !== undefined ? !says(now, c.before) : reset.button && !same(now, before.names)) line.wrong.push("panel " + N(before.names[0] ?? ""));
+    const [a, b] = await both(c.before ?? "", c.before === undefined ? null : c.choices[c.before] ?? null);
+    for (const [side, d] of [["canvas", a], ["visitor", b]] as const) if (d.no && !reset.button || !alike(d.saw, before[side])) line.wrong.push(side + " " + before[side]);
+  } catch (e) { line.wrong.push(brief(e)); }
+  end();
+
+  const name = c.older?.name ?? changes.find(n => c.choices[n] !== null && c.choices[n] !== false && c.choices[n] !== "none") ?? changes[0]!, value = c.choices[name]!;
+  begin("older form " + c.owners[0]!.replace("content_json.components.1.", "") + "=" + N(value));
+  try {
+    const old = c.older?.body(structuredClone(clean)) ?? put(structuredClone(clean), c.owners[0]!, c.stores?.(value) ?? value);
+    await s.put(old); const held = await s.body();
+    await s.reload();
+    if (!says(await names(), name)) line.wrong.push("panel " + N(name));
+    const [a, b] = await both(name, value);
+    judge("canvas", a, name, value); judge("visitor", b, name, value);
+    const fresh = drawn.get(name);
+    if (fresh && !a.no && !b.no && (!alike(fresh.canvas, a.saw) || !alike(fresh.visitor, b.saw))) line.wrong.push(`drawn as when pressed: ${fresh.canvas} / ${fresh.visitor}`);
+    if (!same(held, await s.body())) line.wrong.push("opening rewrites nothing");
+    line.stored = Object.entries(delta(clean, held)).map(([k, v]) => k.replace("content_json.components.1.", "") + "=" + N(v)).join(" ").slice(0, 200);
+  } catch (e) { line.wrong.push(brief(e)); }
+  end();
+  await s.put(clean).catch(e => { red.push(c.control + " put back: " + brief(e)); });
+  return red;
+}
+
+/** The stand of a session built on Row (dyn-t309-table): one editor, one section, its own two ways of measuring. */
+export function rowStand(s: { p: any; control: Locator; saveButton: Locator; f: { read(): Promise<Obj> }; save(reopen: boolean): Promise<unknown>; reload(): Promise<unknown>; seed(b: Obj): Promise<unknown> },
+  settle: () => Promise<unknown>, canvas: Stand["canvas"], visitor: Stand["visitor"], more: Partial<Stand> = {}): Stand {
+  return { control: () => s.control.first(), settle, body: () => s.f.read(), saveButton: () => s.saveButton, save: () => s.save(false),
+    reload: () => s.reload(), put: b => s.seed(b), canvas, visitor, ...more };
+}
+/** A measurer that answers in one string and marks a failure with "!". */
+export const said = (saw: string): Drawn => saw.startsWith("!") ? { saw, no: saw.slice(1) } : { saw };

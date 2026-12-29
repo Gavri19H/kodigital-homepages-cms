@@ -2957,8 +2957,8 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
   // fields only (populateDateBound in the island). Values are the stored token
   // strings; labels are plain operator English.
   const dateBoundOptions = options(
-    ["", "today", "+7d", "+2w", "+1m", "year_end", "__custom__"],
-    ["No date limit", "Today", "In 7 days", "In 2 weeks", "In 1 month", "End of this year", "Custom date…"],
+    ["", "today", "+7d", "+2w", "+1m", "year_end", ...(v2 ? ["-216m", "-1200m", "__relative__"] : []), "__custom__"],
+    ["No date limit", "Today", "In 7 days", "In 2 weeks", "In 1 month", "End of this year", ...(v2 ? ["18 years ago", "100 years ago", "Relative to today"] : []), "Custom date…"],
   );
   // The generic per-type copy fields (CONTENT_PROP_FIELDS projection) — still
   // used by many non-field types (ContinueButton/TextBlock/containers/etc);
@@ -3287,13 +3287,13 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
              props.other. -->
         <div class="form-group lg-inspector-field studio-other-editor" data-other-editor-block hidden>
           <div class="studio-row-between">
-            <span class="lg-check-label">Enable &#8220;Other&#8221;</span>
-            <label class="lg-check"><input type="checkbox" data-other-enabled aria-label="Enable Other" /></label>
+            <span class="lg-check-label">${v2 ? "Other answers" : "Enable &#8220;Other&#8221;"}</span>
+            <label class="lg-check"><input type="checkbox" data-other-enabled aria-label="${v2 ? "Other answers" : "Enable Other"}" /></label>
           </div>
           <div data-other-fields hidden>
             <label class="form-label" for="lg-other-label">Other label</label>
             <input id="lg-other-label" class="form-input" type="text" data-other-label placeholder="Other" />
-            <label class="form-label">Other values</label>
+            <label class="form-label">${v2 ? "Other list" : "Other values"}</label>
             <div class="lg-choice-list" data-other-values></div>
             <button type="button" class="btn btn-sm btn-secondary" data-other-add>+ Add value</button>
             <p class="form-help">1&#8211;50 values, same fields as the choices above. They join the answer&#8217;s valid values, the field universe, rules pickers and offer mapping exactly like base choices.</p>
@@ -12986,7 +12986,18 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
     if (!isDate) { return; }
     var v = (node && node.props) ? node.props[key] : undefined;
     var isIso = typeof v === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v);
-    if (input) { input.type = 'date'; }
+    if (input) { input.type = 'date'; }${inspector ? `
+    if (input && sel) {
+      input.removeAttribute('placeholder');
+      if (typeof v === 'string' && v && !isIso && !Array.from(sel.options).some(function (o) { return o.value === v; })) {
+        sel.value = '__relative__';
+        input.type = 'text';
+        input.placeholder = '-37w or +4m';
+        input.hidden = false;
+        input.value = v;
+        return;
+      }
+    }` : ""}
     if (isIso) {
       if (sel) { sel.value = '__custom__'; }
       if (input) { input.hidden = false; input.value = v; }
@@ -13009,7 +13020,15 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
     if (!key) { return; }
     var props = ensureObj(node, 'props');
     var input = document.querySelector('[data-inspector-vprop="' + key + '"]');
-    if (sel.value === '__custom__') {
+    ${inspector ? `if (sel.value === '__relative__' || sel.value === '__custom__') {
+      var relative = sel.value === '__relative__';
+      input.type = relative ? 'text' : 'date';
+      input.value = relative && /^[+-]/.test(props[key]) ? props[key] : relative ? '' : props[key] || '';
+      input.placeholder = relative ? '-37w or +4m' : '';
+      input.hidden = false;
+      input.focus();
+      return;
+    } else ` : ""}if (sel.value === '__custom__') {
       if (input) { input.hidden = false; }
     } else if (sel.value === '') {
       delete props[key];
@@ -17019,14 +17038,17 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       paintNote();
       painters.push(paintNote);
       var line, lab, inp, st, typeSel, isDate;
-      if (typed) {
+      if (typed${inspector ? " || rows.length" : ""}) {
         var head = document.createElement('div');
         head.className = 'studio-provider-row studio-provider-row--typed studio-provider-head';
-        head.setAttribute('data-provider-head', '');
-        var hcol = ['Value type', 'Offer', 'Value'], hc, hs;
+        head.setAttribute('data-provider-head', '');${inspector ? `
+        rowsEl.setAttribute('role', 'table');
+        head.setAttribute('role', 'row');
+        if (!typed) head.classList.remove('studio-provider-row--typed');` : ""}
+        var hcol = ${inspector ? "typed ? ['Type', 'Offer', 'Value'] : ['Offer', 'Value']" : "['Value type', 'Offer', 'Value']"}, hc, hs;
         for (hc = 0; hc < hcol.length; hc++) {
           hs = document.createElement('span');
-          hs.appendChild(document.createTextNode(hcol[hc]));
+          ${inspector ? "hs.setAttribute('role', 'columnheader');\n          " : ""}hs.appendChild(document.createTextNode(hcol[hc]));
           head.appendChild(hs);
         }
         rowsEl.appendChild(head);
@@ -17034,7 +17056,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       for (i = 0; i < rows.length; i++) {
         line = document.createElement('div');
         line.className = typed ? 'studio-provider-row studio-provider-row--typed' : 'studio-provider-row';
-        line.setAttribute('data-provider-offer', rows[i].offer_public_id || '');
+        line.setAttribute('data-provider-offer', rows[i].offer_public_id || '');${inspector ? "\n        line.setAttribute('role', 'row');" : ""}
         isDate = typed && idInList(dateIds, rows[i].offer_id);
         typeSel = null;
         if (typed) {

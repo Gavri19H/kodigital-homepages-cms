@@ -538,11 +538,12 @@ export function resolveDateBound(raw: unknown, todayIso: string): string | null 
   return base.toISOString().slice(0, 10);
 }
 
-// The author stores a relative week count. Resolve it against the same UTC day as the two date limits.
+// The author stores a relative week or month count. Resolve it against the same UTC day as the two date limits.
 export function defaultDate(props: Record<string, unknown>, todayIso: string): string | undefined {
-  const weeks = (props.dyn as { date_look?: { default_weeks?: unknown } } | undefined)?.date_look?.default_weeks;
-  if (typeof weeks !== "number" || !Number.isInteger(weeks) || weeks < 0 || weeks > 9999) return;
-  const date = resolveDateBound("+" + weeks + "w", todayIso);
+  const look = (props.dyn as { date_look?: { default_weeks?: unknown; default_months?: unknown } } | undefined)?.date_look;
+  const offset = look?.default_months ?? look?.default_weeks;
+  if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0 || offset > 9999) return;
+  const date = resolveDateBound("+" + offset + (look?.default_months != null ? "m" : "w"), todayIso);
   const min = resolveDateBound(props.min, todayIso);
   const max = resolveDateBound(props.max, todayIso);
   if (date && (!min || date >= min) && (!max || date <= max)) return date;
