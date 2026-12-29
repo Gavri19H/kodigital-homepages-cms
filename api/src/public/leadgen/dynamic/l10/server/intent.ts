@@ -451,7 +451,7 @@ async function stripeCall<T>(api: StripeApi, request: StripeCall, failure: strin
 }
 
 type Buyer = Awaited<ReturnType<typeof resolveBuyer>>;
-const finalizeTtlSeconds = 24 * 60 * 60;
+const finalizeTtlSeconds = 90 * 24 * 60 * 60;
 export const finalizeCookieName = (attemptId: string): string => "lg_dyn_ft_" + attemptId;
 const utf8 = new TextEncoder();
 
@@ -559,7 +559,7 @@ async function pricedPlans(
   return { ...plans, plan, renewalPlan };
 }
 
-export type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number };
+export type PlanBinding = { id: string; type: string; renewalId?: string; renewalPriceId?: string; trialDays: number };
 
 function requireConfirmablePlan({ plan, renewalPlan, planType, trialDays }: CheckoutPlans) {
   // Finalize schedules one- and twelve-week purchases into a distinct four-week price.
@@ -593,8 +593,8 @@ function confirmationResult(sub: Subscription, attemptId: string, firstPurchase:
     throw new OfferError(paymentSecret ? "SUBSCRIPTION_INVOICE_INVALID" : "SUBSCRIPTION_SECRET_MISSING", 502);
   }
   const setup = sub.pending_setup_intent;
-  const result = { attemptId, subscriptionId: sub.id, amountCents, currency, firstPurchase };
-  if (freeTrial && invoice?.total !== 0) throw new OfferError("SUBSCRIPTION_INVOICE_INVALID", 502);
+  const result = { attemptId, subscriptionId: sub.id, invoiceId: invoice?.id, amountCents, currency, firstPurchase };
+  if (freeTrial && (invoice?.total !== 0 || invoice.amount_due != null && invoice.amount_due !== 0)) throw new OfferError("SUBSCRIPTION_INVOICE_INVALID", 502);
   if (!freeTrial && typeof paymentSecret === "string" && PAYMENT_SECRET.test(paymentSecret)) {
     return { ...result, clientSecret: paymentSecret, type: "payment" };
   }
@@ -1137,6 +1137,7 @@ async function lockedIntent(
   });
   requireConfirmablePlan(plans);
   const plan: PlanBinding = { id: plans.plan.planId, type: plans.planType, renewalId: plans.renewalPlan?.planId,
+    renewalPriceId: storedPlan?.renewalPriceId ?? (plans.renewalPlan ?? plans.plan).stripePriceId,
     trialDays: plans.trialDays ?? 0 };
   if (saved) {
     audit.subscriptionId = saved.subscriptionId;

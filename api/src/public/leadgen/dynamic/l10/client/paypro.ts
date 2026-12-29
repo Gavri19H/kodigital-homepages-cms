@@ -46,7 +46,8 @@ export function consumePayProReturn(quote: string): PayProReturn | "frame" | und
   }
   window.history.replaceState(window.history.state, "", cleanPayProReturnUrl(url).href);
   if (window.parent && window.parent !== window) {
-    if (pending) window.parent.postMessage({ type: "returned", outcome }, window.location.origin);
+    // The parent owns the attempt and validates the frame and origin.
+    window.parent.postMessage({ type: "returned", outcome }, window.location.origin);
     return "frame";
   }
   if (pending) return { attempt, outcome };

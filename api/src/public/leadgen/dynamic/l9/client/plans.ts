@@ -89,6 +89,7 @@ type PlanOptions = {
   activate?: () => void;
   /** Null while Stripe has yet to supply the price for this line. */
   renewalAmount?: string | null;
+  regularAmount?: number;
   cards?: { price: ReturnType<typeof productPrice>; currency: OfferCurrency }[];
   countPrice?: ReturnType<typeof createPlanPriceCounter>;
   formatLine?: (text: string) => string | undefined;
@@ -367,7 +368,13 @@ export function renderPlans(
   const tokens = /\{+[^{}]*\}+/g;
   if ((picked.interval.unit === "once" || unit === "once") && tokens.test(template)) return;
   if (options?.renewalAmount === null) return;
-  const text = template.replace(tokens, token => {
+  const regular = money(options?.regularAmount ?? picked.regular_cents);
+  const first = picked.interval;
+  const trial = picked.trial_days && template.includes("{renews_at}")
+    ? `${picked.trial_days} days free. ` + (renewal !== picked
+      ? `${regular} for ${first.count} ${first.unit}${first.count === 1 ? "" : "s"}. ` : "") : "";
+  const text = trial + template.replace(tokens, token => {
+    if (token === "{regular_price}") return regular;
     if (token === "{renews_at}") return options?.renewalAmount ?? money(renewal.regular_cents);
     if (token === "{period}") return `${count} ${unit}${count === 1 ? "" : "s"}`;
     return token;

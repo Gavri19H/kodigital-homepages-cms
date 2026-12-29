@@ -75,10 +75,6 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
     // Only the server knows the offer identity. Attach the quote answer once
     // it confirms email checkout; app-account offers never receive this body.
     selection.email = email;
-    if (!returning) {
-      prepared = await prepare();
-      if (!preparing()) return;
-    }
   }
   const { provider, addonPackUrl } = prepared;
   const planId = prepared.appPlanId ?? req.planId;
