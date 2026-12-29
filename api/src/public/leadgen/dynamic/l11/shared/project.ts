@@ -1,7 +1,7 @@
 import { DYN_MOMENTS, type DynMoment } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
 import { browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, isRegisterMessageText, isRegisterWait,
-  pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Cell, type CellField, type CellRules, type Connector,
+  pixelGlobal, pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Cell, type CellField, type CellRules, type Connector,
   type ConnectorKind, type ConnectorsArea, type FieldSource, type PixelCall, type Transform } from "./model";
 
 interface ProjectedField {
@@ -173,7 +173,7 @@ function publicPixel(connector: Connector): NonNullable<PublicConnectorsPlan["px
     const value: unknown = spec.call[key];
     if (value === undefined) continue;
     if (typeof value !== "string" || hasVaultReference(value)) return undefined;
-    call[key] = value;
+    call[key] = key === "global" ? pixelGlobal(value) : value;
   }
   if (!call.global || !call.track || !call.style) return undefined;
   return { c: connector.id, u, id: spec.pixel_id, call: call as unknown as PixelCall };

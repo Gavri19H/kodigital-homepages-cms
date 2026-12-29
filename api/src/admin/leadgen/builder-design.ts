@@ -1239,6 +1239,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   }
 }
 /* T129: Connections. One white table, a line per connection, opened in its place. */
+[data-builder] #lg-quote-editor:has(.lg-qpanel.active[data-fo-hosting=scr-event-plan]) .lg-editor-head #lg-variant-save{display:none}
 .lg-qpanel[data-fo-hosting=scr-connections] :is([data-insp-root],[data-l11-plan],[data-l11-test-link]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows>:is([data-l11-list],[data-l11-picker],[data-l11-site]),
 .lg-qpanel[data-fo-hosting=scr-event-plan] .l11-rows [data-l11-add]{display:none!important}
@@ -1364,7 +1365,12 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows .l11-cut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-unwired] ul{margin:4px 0 0;padding:0 0 0 14px;list-style:none;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows .l11-scroll{overflow-x:auto;margin:-4px;padding:4px}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-send-log] .l11-scroll{margin:0;padding:0}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-send-log] .l11-scroll{margin:0;padding:0;max-height:40vh;overflow:auto;max-width:100%}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-last]{flex-wrap:wrap}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-last] [data-l11-status]{margin:0;font-size:11.5px;color:var(--a-muted)}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-last] [data-l11-refused]{color:#C0392B}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-sends] button{padding:0;line-height:inherit;border:0;vertical-align:baseline}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-state]:not(.is-on){color:#8A93A3}
 [data-builder] #lg-quote-editor .l11-rows .l11-calls table{table-layout:fixed}
 [data-builder] #lg-quote-editor .l11-rows .l11-calls :is(th,td):first-child{width:130px}
 [data-builder] #lg-quote-editor .l11-rows .l11-calls :is(th,td):nth-child(2){width:230px}
@@ -1917,7 +1923,8 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & [data-l11-event]+[data-l11-cell-status]{margin:4px 0 0}
   & td[data-l11-connector]>div:has(.plan-when){display:inline-grid;grid-template-columns:minmax(0,auto) auto;align-items:center;gap:4px;max-width:calc(100% - 4px)}
   & .plan-when~p{grid-column:1/-1}
-  & .plan-when{color:#5B3FD6;background:#EFEAFF;border-radius:999px;padding:1px 5px;font-size:10.5px}
+  & .plan-when{color:#5B3FD6;background:#EFEAFF;border-radius:999px;padding:2px 8px;font-size:10.5px;font-weight:600}
+  & #l11-popup-moments{position:sticky;left:8px;display:inline-block}
   & .tbl th:first-child{position:sticky;left:0;z-index:2}
   & .tbl thead th:first-child{z-index:4}
   & .tbl th:has(details[open]){z-index:5}
@@ -2006,7 +2013,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   &:has(#lg-screen-library:not([hidden])){grid-template-columns:230px minmax(0,max-content) 275px}
   /* Keep the funnels on one scrolling line. Only + Funnel may move below it. */
   @media(min-width:901px){
-    .lg-board-cols{--funnels-width:calc(var(--funnel-count) * (var(--lg-col-w) + 10px) - 10px);flex-wrap:wrap;align-content:start;min-width:var(--funnels-width)}
+    .lg-board-cols{--funnels-width:calc(var(--funnel-count) * (var(--lg-col-w) + 10px) - 10px);flex-wrap:wrap;align-content:stretch;min-width:var(--funnels-width)}
     &:has(#lg-screen-library:not([hidden])) .lg-board-cols{width:max(100px,var(--funnels-width))}
   }
   .lg-board-center{order:0;flex-direction:row;padding:0;background:none}
@@ -2036,12 +2043,11 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   .lg-col-body{display:block;padding:0 8px 8px}
   .lg-page-card{display:block;padding:5px;border:1px solid #E1E6EE;border-radius:7px;margin:0 0 6px}
   .lg-page-head{height:14px;gap:4px;margin:0}
-  .lg-page-num{color:var(--a-faint);border:0;background:none;height:auto;justify-content:start}
+  .lg-page-num{color:var(--a-faint);border:0;background:none;height:auto;justify-content:start;flex:0 0 auto;width:auto;padding:0 4px}
   .lg-chip-list{flex-direction:column;flex-wrap:nowrap;gap:4px;margin-top:4px}
   .lg-sec-chip{background:var(--a-tint);padding:3px 5px;border:0;gap:4px;margin:0;height:23px;scroll-margin-bottom:24px}
   .lg-sc-name{font:600 11.5px/17px var(--a-font);color:var(--a-navy)}
-  .lg-sec-chip:is(:hover,:focus-within,:has([data-board-opener])){height:auto;min-height:23px}
-  .lg-sec-chip:is(:hover,:focus-within,:has([data-board-opener])) .lg-sc-name{white-space:normal;overflow-wrap:anywhere}
+  .lg-sec-chip .lg-sc-name,.lg-pickchip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
   .lg-chip-edit{font-weight:600;order:2;flex-basis:17px;height:17px;font-size:11.5px}
   .lg-chip-kebab{order:1}
   :is(.lg-grip,.lg-kebab-btn,.lg-lib-search-ico){color:var(--a-faint)}
@@ -2058,8 +2064,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   .lg-sec-chip:not(:hover,:focus-within,:has([data-board-opener])) :is(.lg-chip-grip,.lg-chip-kebab,.lg-map-dot){
     position:absolute;width:0;height:0;overflow:hidden;padding:0;opacity:0;pointer-events:none}
   #lg-screen-library[hidden]{display:none}
-  .lg-lib-title{font:700 9.5px/14px var(--a-font);letter-spacing:.07em;margin:0 0 6px}
-  .lg-qr-title{font:700 11.5px/17px var(--a-font);letter-spacing:0;text-transform:none;color:var(--a-ink);margin:0 0 6px}
+  .lg-lib-title,.lg-qr-title{font:700 11.5px/17px var(--a-font);letter-spacing:0;text-transform:none;color:var(--a-ink);margin:0 0 6px}
   .lg-lib-search input[type=search],.lg-lib-vertical select{width:100%;min-height:0;background-color:white;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/17px var(--a-font);padding:6px 8px}
   .lg-lib-search input[type=search]{padding-left:32px}
   .lg-lib-vertical{display:block;font:600 10.5px/15px var(--a-font)}
@@ -2094,7 +2099,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 [data-builder] #lg-quote-editor [data-board-menu=funnel]{
   min-width:150px;width:max-content;max-width:min(280px,calc(100vw - 16px));
   .lg-menu-item:has(.lg-menu-name){display:flex;gap:8px}
-  .lg-menu-name{margin-left:auto;min-width:0;color:var(--a-faint);font:400 10.5px/17px var(--a-font);overflow:hidden;text-overflow:ellipsis}
+  .lg-menu-name{white-space:nowrap;margin-left:auto;min-width:0;color:var(--a-faint);font:400 10.5px/17px var(--a-font);overflow:hidden;text-overflow:ellipsis}
 }
 [data-builder] #lg-quote-editor .lg-section-list-menu{
   width:min(230px,calc(100vw - 16px));max-height:min(360px,calc(100dvh - 16px));
@@ -2453,7 +2458,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 const builderHints: ReadonlyArray<[string, string]> = [
   ["Dates are in UTC.", "UTC"],
   ["Branding is edited in", ""], ["The same condition builder", ""],
-  ["The number in Meta Events Manager", "Meta pixel ID · PageView, Lead, AddToCart"],
+  ["The number in Meta Events Manager", "Meta pixel ID"],
   ["Back returns to", ""], ["The mark that travels", ""], ["Your own image, from", "Default · Dot"],
   ["Independent of the main", ""], ["Must include {n}", "Required · {n} seconds"],
   ["Choose a template to preview", ""], ["Forks the current variant", "New A/B variant"],

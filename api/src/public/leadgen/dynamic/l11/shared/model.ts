@@ -46,6 +46,10 @@ export interface PixelSpec {
   call: PixelCall;
 }
 
+export function pixelGlobal(name: string): string {
+  return name.replace(/^window\./, "");
+}
+
 export function pixelScriptUrl(spec: Pick<PixelSpec, "script_url" | "pixel_id">): string {
   return spec.script_url.split("{id}").join(encodeURIComponent(spec.pixel_id));
 }

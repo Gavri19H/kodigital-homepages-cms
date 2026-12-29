@@ -104,7 +104,7 @@ import {
 import { siteBadgeIconSvg, siteBrandColor, SITE_ICON_SVG_PATH } from "./site-brand";
 import serveMedia from "../media/serve";
 import { resolveSiteContextFromRequest } from "../site/site-context";
-import { ensureDynamicRegistered } from "./leadgen/dynamic";
+import { registerForPublicRead } from "./leadgen/dynamic";
 import { dynSiteRootFiles } from "./leadgen/dynamic/registry";
 
 function siteInfo(env: Env, siteContext: PublicSiteContext): FeedSiteInfo {
@@ -839,7 +839,7 @@ router.get("/health", (c) =>
 router.get("/lst-cand/:cid", (c) => serveListicleCandidate(c));
 
 export function registeredSiteRootFile(path: string) {
-  ensureDynamicRegistered();
+  registerForPublicRead();
   return dynSiteRootFiles().find(file => file.path === path);
 }
 

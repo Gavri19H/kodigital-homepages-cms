@@ -134,7 +134,7 @@ ${inline ? String.raw`${INLINE_PLAN}
     return { missing: !!missing, text: [missing, hidden].filter(Boolean).join(' ') };
   }
 
-  function cellCount(count) { return count + (count === 1 ? ' cell' : ' cells'); }
+  function cellCount(count) { return count + '${inline ? ' event' : ' cell'}' + (count === 1 ? '' : 's'); }
 
   function isPopupMoment(moment) { return moment.indexOf('popup_') === 0; }
 
@@ -302,7 +302,12 @@ ${inline ? String.raw`      var options = menu(heading, labels[moment]);
         add.setAttribute('aria-label', 'Add cell for ' + labels[moment] + ' and ' + connector.name);
       });
     });
-${inline ? String.raw`    placeEditor();
+${inline ? String.raw`    if (onlySending && !grid.querySelector('tr[data-l11-moment]:not([hidden])')) {
+      var empty = append(append(following, 'tr'), 'td', 'No events are sending.');
+      empty.colSpan = area.connectors.length + 1;
+      empty.style.color = '#8A93A3';
+    }
+    placeEditor();
     if (focused) focused.focus({ preventScroll: true });
 ` : ""}    answerWarning.textContent = !unanswered ? '' : unanswered === 1
 ${inline ? `      ? '1 event has no answer to send'
@@ -1028,6 +1033,10 @@ ${inline ? String.raw`      resetCopy();
     function preview(proposal, sourcePopups, url, current) {
       var target = proposal.target;
       var connectors = access.get().connectors;
+      ${inline ? String.raw`var stored = save.storedConnections();
+      connectors = stored.filter(function (old) {
+        return connectors.some(function (item) { return item.id === old.id && item.kind === old.kind; });
+      });` : ""}
       var controls = new Map();
       var rows = [];
       var revision = 0;
@@ -1152,7 +1161,7 @@ ${inline ? String.raw`      copyTable.hidden = !rows.length;
           apply.disabled = false;
           ${inline ? String.raw`copyMessage(rows.length + (rows.length === 1 ? ' event' : ' events') + ' will be added.');` : String.raw`copyMessage(cellCount(rows.length) + ' will be added to this funnel.');`}
         }).catch(function (error) {
-          if (current === generation && version === revision) copyMessage(error.message, true);
+          if (current === generation && version === revision) copyMessage('${inline ? 'Could not check matches. Try again.' : ''}' || error.message, true);
         });
       }
       refresh();

@@ -29,7 +29,7 @@ function request(url, method, body) {
     return response.json().then(function(data) {
       if (!response.ok) {
         var refused = new Error(Object.values(data.fields || {}).join(' ') || data.error || 'Could not load the funnel.');
-        refused.status = response.status; throw refused;
+        refused.status = response.status; refused.fields = data.fields; throw refused;
       }
       return data;
     });
@@ -61,6 +61,7 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
 }, function(record, paths) {
   if (!paths.length) return;
   var previous = {}, changes = {};
+  editor.querySelectorAll('[data-header-reason]').forEach(function(line) { line.remove(); });
   paths.forEach(function(path) {
     previous[path] = headerBefore[path]; changes[path] = record[path];
   });
@@ -69,6 +70,20 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
   if (board) board.setAttribute('inert', '');
   return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
     if (board) board.removeAttribute('inert');
+    if (error.status === 400 && error.fields) paths.forEach(function(path) {
+      if (path !== 'activity' && path !== 'verticals_json') return;
+      var key = path === 'activity' ? path : 'verticals';
+      var reason = error.fields[path] || error.fields[key];
+      var group = editor.querySelector('[data-insp-control="fn-board/name/' + key + '"]');
+      if (!group || typeof reason !== 'string') return;
+      var line = document.createElement('div');
+      line.setAttribute('data-header-reason', '');
+      line.setAttribute('role', 'alert');
+      line.style.color = '#C0392B';
+      line.textContent = reason;
+      group.appendChild(line);
+      group.addEventListener('input', function() { line.remove(); }, { once: true });
+    });
     // No word of the server: without a sure answer it may be stored.
     throw new Error(error.status === 409 ? 'Changed in another window. Copy your change, reload, then save again.' :
       error.status >= 400 && error.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.');

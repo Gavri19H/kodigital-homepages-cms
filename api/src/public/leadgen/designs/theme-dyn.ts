@@ -1,4 +1,4 @@
-import { ensureDynamicRegistered } from "../dynamic";
+import { registerForPublicRead } from "../dynamic";
 import { layoutFitCss } from "../dynamic/l3/layout-css";
 import { RATING_COLOURS } from "../dynamic/l6/rating";
 import { themedChartDefaults, VISUAL_PALETTE } from "../dynamic/l6/theme-visuals";
@@ -125,7 +125,7 @@ function groupValue(group: DynThemeGroupDef, record: ThemeRecord | null): Record
 // Only the dynamic shell asks for these variables. Unassigned themes use each
 // registered group's defaults, and saved records carry only authored settings.
 export function dynThemeCssVars(record: ThemeRecord | null = null): Record<string, string> {
-  ensureDynamicRegistered();
+  registerForPublicRead();
   const vars: Record<string, string> = {};
   for (const group of dynThemeGroups()) {
     Object.assign(vars, group.cssVars(groupValue(group, record)));

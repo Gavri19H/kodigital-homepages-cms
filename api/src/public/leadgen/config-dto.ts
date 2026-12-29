@@ -24,7 +24,7 @@
 // client posts only collected answers + the signed binding (§30.4).
 
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
-import { ensureDynamicRegistered } from "./dynamic";
+import { registerForPublicRead } from "./dynamic";
 import { projectHeaderArea, type HeaderArea } from "./dynamic/header-area/model";
 import { iconListTextUnused } from "./dynamic/l3/options";
 import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
@@ -608,7 +608,7 @@ function projectInSection(
   partId: SectionPartId,
   inheritedRequired = false,
 ): PublicSectionComponent | PublicDynamicPart {
-  ensureDynamicRegistered();
+  registerForPublicRead();
   const dynamicPart = dynComponents().find(def => def.type === storedNode.type);
   const node = dynamicPart ? withoutOutlineName(storedNode, { omitEmptyOptions: true }) : storedNode;
   const component: PublicSectionComponent | PublicDynamicPart = dynamicPart
@@ -1104,7 +1104,7 @@ export function buildPublicConfig(
   // Section order includes popups. An undefined entry keeps the stored section.
   markup?: SectionMarkup | ((stored: LeadgenPublicConfig) => SectionMarkup | undefined),
 ): LeadgenPublicConfig {
-  ensureDynamicRegistered();
+  registerForPublicRead();
   // G4: brand the two ids through prefix-validating constructors — a variant id
   // can never be placed in the funnel_id slot, and vice versa.
   const funnel_id = toFunnelId(resolved.funnel.public_id);

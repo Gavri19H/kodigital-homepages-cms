@@ -35,7 +35,7 @@
 
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
-import { ensureDynamicRegistered } from "../dynamic";
+import { registerForPublicRead } from "../dynamic";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type PublicMediaItem, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
 import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
@@ -6279,7 +6279,7 @@ function renderComponentMarkup(
   partId?: SectionPartId,
   inRow = false,
 ): string {
-  ensureDynamicRegistered();
+  registerForPublicRead();
   const dynamicPart = dynComponents().find(def => def.type === raw.type);
   if (dynamicPart) {
     const id = partId ? partId(raw) : dynPartId(raw, 0);

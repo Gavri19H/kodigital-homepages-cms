@@ -27,7 +27,7 @@ import { funnelTokenRoleLabelList, THEME_RECORD_FONT_NAMES } from "./theme";
 import type { Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
 import { dynFrameProgressStyles } from "../../../admin/leadgen/dynamic/slots";
-import { ensureDynamicRegistered } from "../dynamic";
+import { registerForPublicRead } from "../dynamic";
 
 // ---------------------------------------------------------------------------
 // §3.3 enums (closed sets).
@@ -75,7 +75,7 @@ export const FRAME_PROGRESS_STYLES = ["hidden", "bar", "dots", "numbered", "perc
 // The built-in styles keep their own renderers even if a lane reuses a key.
 export function registeredFrameProgressStyle(key: unknown) {
   if (inEnum(key, FRAME_PROGRESS_STYLES)) return undefined;
-  ensureDynamicRegistered();
+  registerForPublicRead();
   return dynFrameProgressStyles().find(style => style.key === key);
 }
 

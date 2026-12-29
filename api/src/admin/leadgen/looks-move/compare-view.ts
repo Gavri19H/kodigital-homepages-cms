@@ -78,15 +78,19 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     });
     return bySection;
   }
+  var moveButton, picturesReady = false, moving = false;
   function showPictures(bySection) {
+    picturesReady = true;
     cardsBox.querySelectorAll('[data-lg-looks-compare-card]').forEach(function (row) {
       var values = bySection[row.getAttribute('data-lg-looks-compare-card')], parts = [];
       [390, 1280].forEach(function (width) {
         if (values && values[width] !== undefined) parts.push(values[width] + ' % at ' + width);
       });
+      if (parts.length !== 2) picturesReady = false;
       row.querySelector('[data-lg-looks-compare-picture-diff]').textContent =
         parts.length ? 'Picture difference: ' + parts.join(', ') : pendingPicture;
     });
+    if (moveButton) moveButton.disabled = moving || !picturesReady;
   }
   function pictureInput() {
     var label = el('label', {}, 'Load picture differences from remaining.json ');
@@ -98,6 +102,8 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
     input.addEventListener('change', function () {
       var file = input.files[0];
       error.textContent = '';
+      picturesReady = false;
+      if (moveButton) moveButton.disabled = true;
       if (!file) { showPictures(Object.create(null)); return; }
       var reader = new FileReader();
       function failed() {
@@ -220,9 +226,12 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
   function confirmStep(area, shownToken, funnelName) {
     var move = el('button', { type: 'button', 'data-lg-looks-move-confirm': '' }, ${JSON.stringify(LOOKS_MOVE_CONFIRM_BUTTON)});
     var result = el('p', { role: 'status', 'data-lg-looks-move-result': '' });
+    moveButton = move;
+    move.disabled = !picturesReady;
     move.addEventListener('click', function () {
+      if (!current() || moving || !picturesReady) return;
       if (!window.confirm('Move ' + (funnelName || 'this funnel') + ' to the new engine? Live pages will use the new engine.')) return;
-      move.disabled = true;
+      moving = move.disabled = true;
       result.textContent = 'Moving…';
       request('POST', '/dyn/looks-move/' + encodeURIComponent(id), { token: shownToken }).then(function (reply) {
         if (reply.ok) {
@@ -236,10 +245,12 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
           return;
         }
         result.textContent = failText(reply, 'The move failed');
-        if (reply.status === 409) { move.hidden = true; againButton(area); } else move.disabled = false;
+        if (reply.status === 409) move.hidden = true;
+        else { moving = false; move.disabled = !picturesReady; }
       }).catch(function (error) {
         result.textContent = (error && error.message) || 'The move failed.';
-        move.disabled = false;
+        moving = false;
+        move.disabled = !picturesReady;
       });
     });
     area.appendChild(move);
@@ -290,6 +301,7 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
       status.textContent = 'Every card this funnel shows is drawn in both engines (' + cards.length +
         '). Check them, then move.';
       confirmStep(area, body.token, body.funnel_name);
+      againButton(area);
     });
   }).catch(function (error) {
     if (!current()) return;

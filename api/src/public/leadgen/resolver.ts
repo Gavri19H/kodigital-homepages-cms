@@ -60,7 +60,7 @@ import {
   parseSectionComponents, expandPublicComponents, parseDynamicJson, hasPublicDynamicValue,
   type LeadgenPublicConfig, type PublicSectionComponent,
 } from "./config-dto";
-import { ensureDynamicRegistered } from "./dynamic";
+import { registerForPublicRead } from "./dynamic";
 import { dynConfigProjectors, dynQuoteAreas } from "./dynamic/registry";
 import { applyQuotePartLooks, mergedLooks, PART_LOOKS_AREA } from "./dynamic/r6-m02/looks";
 import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionContent } from "./components/content-schema";
@@ -531,7 +531,7 @@ interface BundleQuoteSettings {
 }
 
 function hasRegisteredQuoteAreas(): boolean {
-  ensureDynamicRegistered();
+  registerForPublicRead();
   return dynQuoteAreas().length > 0;
 }
 
@@ -2120,7 +2120,7 @@ export async function resolveQuoteDyn(
   themeJson?: string | null,
 ): Promise<{ dyn: Record<string, unknown> | undefined; popupIds: Set<string>; headerId?: string }> {
   const ctx = { db, ...ids };
-  ensureDynamicRegistered();
+  registerForPublicRead();
   const areas = dynQuoteAreas();
   const projectors = dynConfigProjectors();
   const popupIds = new Set<string>();
