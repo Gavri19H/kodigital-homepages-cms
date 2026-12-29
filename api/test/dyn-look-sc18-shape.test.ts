@@ -13,7 +13,11 @@ import v1 from "../src/public/leadgen/look/shape.v1.json";
 const enums = {
   "size.picture_step": { brand_strip: FRAME_SIZES, frame_image: FRAME_SIZES },
   "box.corner_preset": { info_card: ["theme", "square", "rounded"] },
-  "place.frame_align": { frame_image: FRAME_ELEMENT_ALIGNS, body_text: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS },
+  "place.frame_slot": { frame_image: ["above_section", "below_section", "above_header", "below_footer"] },
+  "place.frame_align": {
+    footer_row: ["left", "center", "right"], frame_image: ["left", "center", "right"],
+    body_text: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS,
+  },
   "text.list_style": { footer_row: FRAME_FREE_TEXT_LIST_STYLES },
   "box.bar_colour_mode": { chart_drawing: ["one", "position", "per_bar"] },
   "place.brand_slot": { brand_strip: FRAME_FREE_TEXT_SLOTS },
@@ -39,25 +43,21 @@ const enums = {
 const row = ["own", "with_next", "with_next_keep"];
 const offers: Record<string, Record<string, readonly string[]>> = {
   ...enums,
-  // CR: S0 pre-decided ~08:43: footer picture alignment withdrawn
-  "place.frame_align": { body_text: FRAME_ELEMENT_ALIGNS, brand_strip: FRAME_ELEMENT_ALIGNS },
-  "place.region": {
-    legal_text: ["top_bar", "header", "footer", "modal"],
-    progress_row: enums["place.region"].progress_row,
-    compare_label: enums["place.region"].compare_label,
-    frame_image: FRAME_FREE_TEXT_SLOTS,
-  },
   "box.bar_colour": { chart_drawing: [...FUNNEL_TOKEN_ROLES, "#Ab12Cd", "#ab12cd80"] },
   "place.row": { slot: row },
 };
-const frame: Record<string, string> = {
-  frame_background: "place.variant", back_button: "place.variant", legal_text: "place.region", info_card: "box.corner_preset",
+const frame: Record<string, readonly string[]> = {
+  frame_background: ["place.variant"],
+  back_button: ["place.variant", "place.region"], legal_text: ["place.region"], info_card: ["box.corner_preset"],
 };
 const indexed = [
   { path: "footer.blocks.$row.list_style", scope: "funnel", role: "footer_row", key: "text.list_style" },
+  { path: "footer.blocks.$row.align", scope: "funnel", role: "footer_row", key: "place.frame_align" },
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour" },
   { path: "brand_logos.items.$row.size", scope: "funnel", role: "brand_strip", key: "size.picture_step" },
   { path: "images.$row.size", scope: "funnel", role: "frame_image", key: "size.picture_step" },
+  { path: "images.$row.slot", scope: "funnel", role: "frame_image", key: "place.frame_slot" },
+  { path: "images.$row.align", scope: "funnel", role: "frame_image", key: "place.frame_align" },
   { path: "free_text.$row.align", scope: "funnel", role: "body_text", key: "place.frame_align" },
 ] as const;
 
@@ -78,8 +78,8 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
       expect(ROLES[i], id).toBe(roleById(id));
     }
     expect(G1_ROLES).toEqual(v1.g1_roles);
-    expect(LOOK_SHAPE.count).toEqual({ box: 31, text: 14, size: 9, place: 21, states: 152, motion: 28, total: 255 });
-    expect(lookKeyCount()).toBe(255);
+    expect(LOOK_SHAPE.count).toEqual({ box: 32, text: 14, size: 10, place: 22, states: 152, motion: 28, total: 258 });
+    expect(lookKeyCount()).toBe(258);
     const { values, states, motion } = LOOK_SHAPE;
     const keys = Object.keys(values).flatMap(k => k.includes("<role>") ? LOOK_ROLES.map(r => k.replace("<role>", r)) : [k]);
     for (const name of states.names) for (const [key, spec] of Object.entries(states.values)) {
@@ -88,7 +88,7 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
     for (const phase of motion.phases) for (const [key, spec] of Object.entries(motion.values)) {
       if (typeof spec === "string" || spec.only_on_phase?.includes(phase) !== false) keys.push(`motion.${phase}.${key}`);
     }
-    expect(new Set(keys).size).toBe(lookKeyCount() + LOOK_ROLES.length - 1);
+    expect(new Set(keys).size).toBe(315);
     for (const base of keys) {
       const info = parseLookKey(base);
       expect(info, base).toMatchObject({ base, desktop: false });
@@ -98,6 +98,31 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
   });
 
   it("offers the approved markup choices on each role and preserves the existing variants and row choices", () => {
+    expect(LOOK_SHAPE.values["box.frame_colour"]).toEqual({
+      reader: "markup", only_roles: ["frame_background"], oneOf: ["frame_colour"],
+    });
+    expect(LOOK_SHAPE.values["size.frame_width"]).toEqual({
+      reader: "markup", only_roles: ["frame_background"], int: [1, Number.MAX_SAFE_INTEGER],
+    });
+    const frameColours = [
+      "brand_primary", "brand_secondary", "accent", "success", "error", "page_background",
+      "card_background", "surface_wash", "border", "text_primary", "text_muted",
+      "button_primary_bg", "button_primary_text", "button_secondary_bg",
+    ];
+    for (const [key, valid, invalid] of [
+      ["box.frame_colour", frameColours, ["#Ab12Cd", "#ab12cd80", "#abc", "blend"]],
+      ["size.frame_width", [1, 500, Number.MAX_SAFE_INTEGER], [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "500"]],
+    ] as const) {
+      const allowed = new Set<string | number>(valid);
+      for (const role of LOOK_ROLES) {
+        const offered = role === "frame_background";
+        expect(lookKeyOffered(role, key), `${role} ${key}`).toBe(offered);
+        for (const value of [...valid, ...invalid]) {
+          const issues = validateLook({ [role]: { [key]: value } }, "funnel");
+          expect(issues, `${role} ${key} ${value}`).toHaveLength(offered && allowed.has(value) ? 0 : 1);
+        }
+      }
+    }
     expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "box.bar_colour"))).toEqual(["chart_drawing"]);
     expect(LOOK_SHAPE.values["box.bar_colour"]).toMatchObject({ oneOf: ["colour"] });
     expect(LOOK_SHAPE.values["place.row"]).toMatchObject({ enum_per_role: { slot: row } });
@@ -113,7 +138,7 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
         const field = indexed.find(f => f.role === role && f.key === key);
         for (const value of samples) {
           const input = field ? { items: { 0: value } } : value;
-          const issues = validateLook({ [role]: { [key]: input } }, field?.scope ?? (frame[role] === key ? "funnel" : "part"));
+          const issues = validateLook({ [role]: { [key]: input } }, field?.scope ?? (frame[role]?.includes(key) ? "funnel" : "part"));
           expect(issues, `${role} ${key} ${value}`).toHaveLength(allowed.includes(value) ? 0 : 1);
           if (field) for (const scope of ["part", "funnel", "theme"] as const) {
             expect(validateLook({ [role]: { [key]: value } }, scope), `${role} ${key} scalar on ${scope}`).toHaveLength(1);
@@ -123,7 +148,7 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
     }
   });
 
-  it("accepts sparse items only for the five approved destinations and keeps bar mode scalar", () => {
+  it("accepts sparse items only for the eight approved destinations and keeps bar mode scalar", () => {
     expect(LOOK_SHAPE.field_forms?.indexed_markup).toEqual(indexed);
     for (const { path, scope, role, key } of indexed) {
       const choices = offers[key]![role]!;
