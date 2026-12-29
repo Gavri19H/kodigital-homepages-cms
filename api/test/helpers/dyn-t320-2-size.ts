@@ -3,6 +3,7 @@ import { appendFileSync } from "node:fs";
 import { noteBreak } from "./cms-design";
 import { waitForSectionSaved } from "./dyn-look-section-save";
 import { answers } from "./dyn-t308-pieces";
+import { markOlderEngine } from "./dyn-look-engine-marker";
 import { API, editSection } from "./t39-stage";
 import { canvas, expandStyle, js, N, openEditor, panel, phone, picsDir, quiet, reload, style, visit, world, type Ed, type One, type Tab, type World } from "./dyn-t308-page";
 import { go_on, text, type Obj } from "./t41-stage";
@@ -44,7 +45,7 @@ export const leaves = (o: any, path = ""): Record<string, unknown> => o && typeo
 export type Seed = "clean" | "both" | "look" | { number: number } | { look: Obj };
 export interface Mine extends One { variant: string }
 let count = 0;
-export async function screen(w: World, pair: Pair, seed: Seed): Promise<Mine> {
+export async function screen(w: World, pair: Pair, seed: Seed, older = false): Promise<Mine> {
   const s = w.s, from = w.parts.get(pair.entry); if (!from) throw Error("no fixture for " + pair.entry + " " + w.failed.get(pair.entry));
   const parts = structuredClone((await s.send("GET", "/sections/" + from.id)).content_json.components) as Obj[], c = parts.find(x => x.question_id === from.q)!;
   for (const path of [pair.older.name[0], pair.older.number, ...pair.key === "text.size" ? [] : ["design_overrides.size.height"], "props.dyn.choice_look.card_height", "props.dyn.choice_look.min_height", "props.dyn.choice_look.picture_height", "props.dyn.field_appearance.box_height"]) drop(c, path);
@@ -58,7 +59,8 @@ export async function screen(w: World, pair: Pair, seed: Seed): Promise<Mine> {
   const made = await s.send("POST", "/quotes", { quote_name: "T320 " + n, funnel_name: "T320 " + n, activity: "Sample", verticals: ["Sample"], status: "active" });
   const quote = made.public_id ?? made.quote.public_id, funnel = made.funnels[0].public_id, variant = made.funnels[0].variants[0].public_id;
   await s.pages(variant, [id, last]);
-  const t = await s.send("GET", `/dyn/looks-move/${funnel}/compare`).catch(() => null);
+  if (older) await markOlderEngine(s.db as never, funnel); // after the pages: the server refuses them on an older funnel
+  const t = older ? null : await s.send("GET", `/dyn/looks-move/${funnel}/compare`).catch(() => null);
   if (t?.token) await s.send("POST", `/dyn/looks-move/${funnel}`, { token: t.token }).catch(() => {});
   s.link("one", quote, slug);
   return { entry: pair.entry, q: from.q, id, edit: editSection(id, quote), slug, funnel, variant };
