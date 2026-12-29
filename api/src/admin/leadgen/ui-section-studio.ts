@@ -4160,21 +4160,7 @@ ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels(), canvasTheme?.roles)}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
-<style data-builder-styles>${editorFontFaces}${builderStyles}${sectionViewCss}${frameElementCss}</style></div>
-<script>
-// Carry the confirmation into the same line before the widget download can block the editor.
-(function () {
-  try {
-    var saved = window.sessionStorage.getItem('lg-section-saved');
-    window.sessionStorage.removeItem('lg-section-saved');
-  } catch (storageError) { return; }
-  if (!saved || saved !== document.getElementById('lg-section-editor').getAttribute('data-section-public-id')) return;
-  var status = document.querySelector('[data-insp-save-status]');
-  document.querySelector('[data-section-feedback]').appendChild(status);
-  status.textContent = 'Saved.';
-  status.hidden = false;
-}());
-</script>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
+<style data-builder-styles>${editorFontFaces}${builderStyles}${sectionViewCss}${frameElementCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
   const topBar = renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content));
   return `<div class="studio-root">${topBar}
@@ -5260,6 +5246,11 @@ ${ENGINE_WAY_SCRIPT}
     var usageFailure = document.querySelector('[data-usage-failure]');
     if (usageFailure) usageFailure.querySelector('button').addEventListener('click', function () { loadUsage(); });
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
+    // The page loads again after a good save: the new page says so, until the next change.
+    try {
+      if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) feedback('Saved.');
+      window.sessionStorage.removeItem('lg-section-saved');
+    } catch (storageError) { /* the word is only a courtesy */ }
     function paint(changes) {
       var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
       if (!off && status.textContent === 'Saved.') feedback('');
@@ -23688,8 +23679,7 @@ ${inspector ? `        saveRunning = false;
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
-        feedback('Saved.');
-        try { window.sessionStorage.setItem('lg-section-saved', String(state.public_id)); } catch (storageError) { /* already shown here */ }
+        try { window.sessionStorage.setItem('lg-section-saved', String(state.public_id)); } catch (storageError) { /* the word is only a courtesy */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question

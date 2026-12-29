@@ -142,7 +142,7 @@ for (const width of WIDTHS) {
       const held = new Promise<void>(resolve => { release = resolve; });
       try {
         const { url, funnel, variant } = await fixture(stage);
-        const other = fault === "held version" ? (await stage.send("POST", `/variants/${variant}/fork`, {})).public_id : undefined;
+        const other = fault === "held version" ? (await stage.send("POST", `/variants/${variant}/fork`, { arm: { start: true, share_bp: 5000 } })).public_id : undefined;
         const page = await editor(stage, width);
         // Freeze the deadline. A refusal must reveal the canvas without the clock advancing.
         await page.clock.install({ time: new Date("2026-12-29T12:00:00Z") });
