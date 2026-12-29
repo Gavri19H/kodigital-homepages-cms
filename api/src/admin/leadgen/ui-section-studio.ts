@@ -4894,6 +4894,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           if (frame) {
             previewBody.frame_context = frame;
             if (typeof canvasScreen === 'function') { previewBody.canvas_screen = canvasScreen(state.public_id); }
+            // A pop-up not saved yet: a screen's hidden header doesn't count for it.
+            if (previewBody.canvas_screen && draft && draft.display_mode === 'popup') { previewBody.canvas_screen.popup = true; }
             // match_live draws the frame's progress as visitors see it and leaves out frame parts kept in the section;
             // a section still holding one keeps it on the canvas, where it can be moved to the frame.
             var parts = JSON.parse(previewBody.content_json).components || [];
@@ -6637,19 +6639,15 @@ ${ENGINE_WAY_SCRIPT}
   }
   // A screen's own look (Header, Logo, Back button, Background) belongs to the funnel. While Flow has an unsaved edit the
   // drawings get that screen's row with it; without one they draw the saved row.
-  // Half-filled (a theme colour not picked yet) it can't be read: the drawings keep the row they had last.
-  var lastScreen = {};
+  // A half-filled field (a theme colour not picked yet) is left out of it.
   function canvasScreen(id) {
-    var screen = { quote_id: Number(inspectorApi.flowQuote) || 0 }, flow, half, outer = drawingCanvasDraft;
+    var screen = { quote_id: Number(inspectorApi.flowQuote) || 0 }, flow, outer = drawingCanvasDraft;
     drawingCanvasDraft = true;
-    try {
-      flow = inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'quote-area:flow'; });
-      half = !flow && lastScreen.row && inspectorApi.unread().some(function (edit) { return edit.owner === 'quote-area:flow'; });
-    } finally { drawingCanvasDraft = outer; }
+    try { flow = inspectorApi.drawnOwner && inspectorApi.drawnOwner('quote-area:flow'); }
+    finally { drawingCanvasDraft = outer; }
     if (flow && flow.paths.some(function (path) { return path.split('.')[0] === 'screens'; })) {
       screen.row = (flow.record.screens || []).find(function (row) { return row.section === id; }) || {};
-    } else if (half && lastScreen.id === id && lastScreen.quote_id === screen.quote_id) { screen.row = lastScreen.row; }
-    lastScreen = { id: id, quote_id: screen.quote_id, row: screen.row };
+    }
     return screen;
   }
   inspectorApi.studio.canvasScreen = canvasScreen;

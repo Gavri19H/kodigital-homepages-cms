@@ -2008,8 +2008,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var impl = widgets[data.bindings[id].widget];
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
       if (slot && impl && impl.collect) {
-        if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
-        else impl.collect(scratch, slot, widgetContext(id));
+        try {
+          if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
+          else impl.collect(scratch, slot, widgetContext(id));
+        } catch (error) { if (!drawing || !error || error.name !== 'InspectorSaveError') throw error; }
       }
     }, function (control, path, before, after) {
       if (control === swatchPath) control = 'Theme colours';
@@ -2157,6 +2159,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var record = providerDraft(owner);
     var paths = Array.from(changedPaths(owner, owner.record, record, owner.paths).keys()).sort();
     if (paths.length) return { owner: owner.name, record: cloneRecord(record), changed: true, paths: paths };
+  }
+  // One record's edits for a drawing: a half-filled field is left out and the rest is read. Nothing of this reading is
+  // kept, so Save goes on refusing that field.
+  var drawing = false;
+  function drawnOwner(name) {
+    var owner = providers[name], session = sessions[name];
+    if (!owner || !inUse(owner)) return;
+    var paths = owner.paths, draft = session && session.draft;
+    drawing = true;
+    try { return collectOwner(owner); }
+    finally {
+      drawing = false;
+      owner.paths = paths;
+      if (session) session.draft = draft;
+    }
   }
   function collectOwners() {
     var changed = [];
@@ -2740,7 +2757,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     inNestedView: function () { return views.length > 0; },
     draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
+    collectOwners: collectOwners, drawnOwner: drawnOwner, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, partRows: partRows, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn,

@@ -3514,7 +3514,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (canvasScreen && body.display_mode !== "popup" ? screenHiddenCss(headerScreen) : "") +
+        (canvasScreen && body.display_mode !== "popup" && canvasScreen.popup !== true ? screenHiddenCss(headerScreen) : "") +
         (inspector && frame.composition !== null ? logoHintCss : "") + (at.place === "canvas" ? "" : tabletColumnsCss(drawn)),
       desktop: drawn,
       mobile: drawn,
