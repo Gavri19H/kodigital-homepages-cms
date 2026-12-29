@@ -493,6 +493,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
             values["text.scale"] === undefined && values["text.size"] === undefined) {
           return preset.options[i]!.values["text.scale"] === 1;
         }
+        // T320.1: an exact number that replaces the chips' value is what is drawn, also where an older part stores both.
+        if (studioPart && preset.pair && values[preset.pair[1] + line.end] != null) return false;
         // Outline and transparent share the fill. Prefer the full match.
         return matches(i) && (!studioPart || !picks.some(function (keys, j) {
           return (keys.length > picks[i]!.length || keys.length === picks[i]!.length && j < i) && matches(j);

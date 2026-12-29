@@ -518,6 +518,9 @@ ${studioPanel} [data-look-control=chips]+[data-look-input],
 ${studioPanel} [data-look-key]:has([data-part-shortcut=choices]:not([hidden]))>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
 ${studioPanel} [data-look-control=switch]>span:has(>[data-look-control=number]),
 ${studioPanel} [data-look-input] :is([data-insp-form],select)+[data-look-control=number]{display:block;margin-top:var(--control-gap)}
+${studioPanel} [data-look-key="size.height"] [data-look-input] [data-look-control=switch]{display:flex;align-items:center}
+${studioPanel} [data-look-key="size.height"] [data-look-input] [data-look-control=switch]>select{flex:1 1 0;min-width:0;width:0}
+${studioPanel} [data-look-key="size.height"] [data-look-input] [data-look-control=switch]>span:has(>[data-look-control=number]){flex:none;margin:0 0 0 var(--label-gap)}
 ${studioPanel} [data-one-control]>:is(select,[data-choice-bar]){flex:1 0 100%;min-width:0;max-width:100%;margin:0}
 ${studioPanel} [data-one-control]>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
 ${studioPanel} [data-one-control]>[data-look-input]:not(:has(>:not([hidden]))){display:none}
