@@ -32,6 +32,24 @@ describe.skipIf(!hasSqlite)("a new save name takes the partner fields along", ()
   const rows = () => db.prepare("SELECT internal_field, offer_payload_field_path, output_value_map_json, mapping_status FROM leadgen_section_answer_maps ORDER BY id").all();
   const rename = (name: string) => call(db, "PATCH", section, { content_json: JSON.stringify({ components: [question(name)] }) });
 
+  it("links both name boxes and changes the first save name in one PATCH", async () => {
+    const content = (first: string) => JSON.stringify({ components: [
+      { type: "NameFieldsGroup", question_id: "names", props: { fields: [first, "last"] } },
+    ] });
+    db.prepare("DELETE FROM leadgen_section_answer_maps WHERE section_id = 1").run();
+    db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 1").run(content("first"));
+    const link = (internal_field: string, path: string) => ({
+      question_id: "names", internal_field, offer_id: 1, offer_payload_field_path: path, provider_expected_type: "string",
+    });
+    expect(await call(db, "PATCH", section, {
+      content_json: content("given"), answer_maps: [link("first", "count"), link("last", "garage")],
+    })).toMatchObject({ status: 200 });
+    expect(rows()).toMatchObject([
+      { internal_field: "given", offer_payload_field_path: "count", mapping_status: "complete" },
+      { internal_field: "last", offer_payload_field_path: "garage", mapping_status: "complete" },
+    ]);
+  });
+
   it("the name alone is saved: both fields read the new name, the value table stays", async () => {
     expect(await rename("cars")).toMatchObject({ status: 200 });
     expect(rows()).toEqual([

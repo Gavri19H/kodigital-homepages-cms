@@ -28,6 +28,27 @@ function suite(piece: number, offers: boolean, rows: (kit: () => Stage, placemen
 }
 
 for (const [i, width] of widths.entries()) suite(i + 1, true, (kit, placement) => {
+  for (const order of ["link first", "rename first", "rename twice"]) {
+    const step = "Name fields " + order + " → one Save → reload → Continue";
+    it(title(4, width, step), () => run(step, async () => {
+      const q = await fresh(kit(), names.part);
+      const p = await openEditor(kit(), q, width);
+      try {
+        await pick(p, names);
+        await expand(p);
+        if (order !== "rename first") await link(p, names);
+        if (order === "rename twice") await renameBox(p, 0, "forename");
+        await renameBox(p, 0, "given");
+        if (order === "rename first") await link(p, names);
+        await checkLinks(p, names, names.changed);
+        await save(p, names);
+        await checkLinks(p, names, names.changed);
+      } finally { await p.context().close(); }
+      await connect(kit(), q, placement());
+      await visit(kit(), q, width, names, true);
+    }), 60_000);
+  }
+
   // Keep the partner assertion independent of presentation findings on the same journey.
   for (const [n, t, order] of [
     [4, address, "rename first"], [4, address, "link first"], [4, names, "link first"],

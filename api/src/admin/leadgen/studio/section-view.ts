@@ -615,6 +615,9 @@ ${studioPanel} [data-insp-lock]:not([hidden]){display:block;margin-top:4px!impor
 ${studioPartRoot} [data-insp-entry=part-checkout] [data-insp-lock]>span+button{margin-left:6px!important}
 ${studioPanel} [data-insp-tab] input[type=number]{width:55px!important;min-width:0!important;min-height:0!important;max-width:100%;padding:2px 4px!important;border-radius:5px!important;font-weight:700!important}
 ${studioPanel} :is([data-l1-box-chips],[data-l1-box-chips] *,[data-l1-chip]){font-size:11.5px!important}
+${studioPanel} label>[data-l1-box-chips]{padding:6px 8px;font:400 11.5px/1.45 var(--insp-font);color:#1A1F36}
+${studioPanel} [data-l1-box-chips]>span{background:#EFEAFF!important;color:#5B3FD6!important}
+${studioPanel} [aria-label="Inserted variables"]:has(~[data-l1-box-chips]){display:none}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own]){align-items:center}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own])>*{margin-block:0!important}
 ${studioPanel} select{text-overflow:ellipsis}

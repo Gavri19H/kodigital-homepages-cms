@@ -3,8 +3,8 @@ import type { Stage, Tab } from "./helpers/t39-stage";
 import { newStage } from "./helpers/dyn-t156-title";
 import { inspect } from "./helpers/dyn-t326-design";
 import { title, run } from "./helpers/dyn-t326-rows";
-import { equal, settle } from "./helpers/dyn-t326-destination";
-import { add, boxes, chips, field, format, load, names, on, place, previews, saveValue, scope,
+import { equal, frame, settle } from "./helpers/dyn-t326-destination";
+import { add, boxes, chips, field, format, layer, load, names, on, place, previews, saveValue, scope,
   select, settings, start, stored, surfaces, toggle, windowOf, type At, type Box } from "./helpers/dyn-t326-values";
 import { close } from "./dyn-t225-page";
 
@@ -126,6 +126,46 @@ for (const [i,width] of widths.entries()) {
         equal("More formats already above", repeated, []);
       });
     }
+    row(19, "Text → Device type → before Save", "Text", false, async p => {
+      await add(p, "Text", "Device type");
+      equal("one mark", await chips(p, "Text").count(), 1);
+      equal("no second description", await scope(p, "Text").locator('[aria-label="Inserted variables"]:visible').count(), 0);
+    });
+    row(21, "Title → Today → Layers → Headline", "Title", false, async p => {
+      await add(p, "Title", "Today");
+      await layer(p, "Title").click();
+      await settle(p);
+      const color = await p.locator("[data-l1-box-chips]:visible > span").filter({ hasText: "Today" }).evaluate((el: any) => {
+        const css = el.ownerDocument.defaultView.getComputedStyle(el);
+        return [css.color, css.backgroundColor];
+      });
+      equal("Headline mark", color, ["rgb(91, 63, 214)", "rgb(239, 234, 255)"]);
+    });
+    for (const box of boxes) row(21, box + " → long copy → Device type", box, false, async p => {
+      const f = field(p, box);
+      await f.fill((await f.inputValue()) + " — Your permanent residential mailing address including street, city, state and ZIP code");
+      await add(p, box, "Device type");
+      if (box === "Text") {
+        const phone = p.frameLocator(frame);
+        const grip = await phone.locator("[data-m04-height-handle]").boundingBox();
+        const chip = await phone.locator('[data-component-type="TextBlock"] [data-l1-chip]').boundingBox();
+        if (!grip || !chip) throw Error("Missing height handle or variable");
+        equal("handle clears the whole mark", grip.x >= chip.x + chip.width || chip.x >= grip.x + grip.width ||
+          grip.y >= chip.y + chip.height || chip.y >= grip.y + grip.height, true);
+        return;
+      }
+      const inset = await chips(p, box).evaluate((el: any) => {
+        const cover = el.parentElement!;
+        const rect = cover.getBoundingClientRect();
+        const css = el.ownerDocument.defaultView.getComputedStyle(cover);
+        const range = el.ownerDocument.createRange();
+        range.selectNodeContents(cover);
+        const inside = Array.from(range.getClientRects()).every((r: any) => r.left >= rect.left && r.right <= rect.right &&
+          r.top >= rect.top && r.bottom <= rect.bottom);
+        return [css.paddingLeft, css.paddingTop, css.paddingRight, inside];
+      });
+      equal(box + " inset and all lines inside", inset, ["8px", "6px", "8px", true]);
+    });
     for (const box of boxes) row(21, box + " → Today → purple on lavender", box, false, async p => {
       await add(p, box, "Today");
       const marks = chips(p, box).or(previews(p,box).locator("[data-l1-chip]"));

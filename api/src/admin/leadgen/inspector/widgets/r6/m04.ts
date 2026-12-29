@@ -187,7 +187,8 @@ registerInspectorWidget({
       while ((text = walker.nextNode())) {
         if (!text.data.trim() || text.parentElement.closest('script,style,[data-canvas-name],[data-container-chip],[data-selection-chrome]')) continue;
         range.selectNodeContents(text);
-        Array.prototype.forEach.call(range.getClientRects(), function (r) {
+        var chip = text.parentElement.closest('[data-l1-chip]');
+        Array.prototype.forEach.call((chip || range).getClientRects(), function (r) {
           if (!r.width || !r.height || r.bottom < rect.top - 16 || r.top > rect.bottom + 16) return;
           words.push(r);
           rows.push(r.top - 14, r.bottom + 2);

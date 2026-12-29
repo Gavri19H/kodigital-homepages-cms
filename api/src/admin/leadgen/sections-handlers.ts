@@ -1032,7 +1032,8 @@ async function prepareSave(
   const warnedOffers = new Set<number>();
   for (const [index, map] of matched.maps.entries()) {
     const { input, previous } = map;
-    map.carriedKey = nameNow && previous ? nameNow(previous, input) : null;
+    // A link made before renaming in the same PATCH still has the old answer key.
+    map.carriedKey = nameNow ? nameNow(previous ?? input, input) : null;
     // The same stored row must still connect the same answer and destination.
     // Reusing its id for a different binding is a new mapping.
     if (previous && offerSchemas.get(input.offer_id)?.status === "paused" &&
@@ -1508,8 +1509,9 @@ async function patchMappingStatements(
   const finalMaps: OfferMapStatus[] = [];
   const contentChanged = value.content_json !== section.content_json;
   for (const { edge, input, previous, carriedKey: name } of maps) {
-    if (name === null || !previous) continue;
+    if (name === null) continue;
     edge.internal_field = name;
+    if (!previous) continue;
     input.internal_field = previous.internal_field; // not an edit of its own
     // Only the name: the row keeps its id, its schema and its status.
     if (name !== previous.internal_field) statements.push(db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = ? WHERE section_id = ? AND id = ?")
