@@ -12,7 +12,7 @@ import { designTrial } from "./helpers/dyn-t239-design";
 
 const FILE = new URL("./fixtures/dyn-t333-before.json", import.meta.url);
 const before: Record<string, any> = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
-const N = JSON.stringify, T = 100_000;
+const N = JSON.stringify, T = process.env.CI ? 300_000 : 100_000;
 const NEWER = ["amount","car","dropdown","email","phone","zip","multi-select","choice"];
 const last = (m: Record<string,Seen>, where: string) => m[(where.startsWith("canvas") ? "canvas 1280" : "visitor 390")] as Seen;
 
