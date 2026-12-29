@@ -5698,7 +5698,10 @@ ${ENGINE_WAY_SCRIPT}
   function copyRecord(record, stored, paths, from) {
     var to = state.public_id, counter = stored.counter || {}, steps = stored.sections || {}, old = steps.segments || [];
     record.screens = (stored.screens || []).filter(function (row) { return row.section !== to; }).concat((record.screens || [])
-      .filter(function (row) { return row.section === from; }).map(function (row) { return Object.assign(row, { section: to }); }));
+      .filter(function (row) { return row.section === from; }).map(function (row) {
+        // The quiz has one ending across all variants. It stays on the original.
+        delete row.quiz_end;
+        return Object.assign(row, { section: to }); }));
     if (!record.screens.length) { delete record.screens; }
     function names(group, key, was, path) {
       if (!group || !group[key]) { return; }

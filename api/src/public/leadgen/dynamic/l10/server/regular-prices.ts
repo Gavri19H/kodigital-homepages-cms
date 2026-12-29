@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { Env } from "../../../../../env";
-import { priceDeadline, stripePlan } from "./charged-price";
-import { checkTicket, findProduct, loadPaymentOffer, OfferError, resolveOfferPlan } from "./offer";
+import { couponTotal, priceDeadline, stripePlan } from "./charged-price";
+import { checkTicket, couponFor, findProduct, loadPaymentOffer, OfferError, resolveOfferPlan } from "./offer";
 
 export async function regularPrices(c: Context<{ Bindings: Env }>): Promise<Response> {
   const headers = { "Cache-Control": "no-store" };
@@ -26,7 +26,9 @@ export async function regularPrices(c: Context<{ Bindings: Env }>): Promise<Resp
       if (offer.payment_settings?.plan_source !== "app_account") {
         plan = await stripePlan(c.env, offer, { ...plan, firstChargePrice: undefined }, deadline);
       }
-      return [product.id, { amount: plan.price, currency: plan.currency }] as const;
+      const coupon = couponFor(offer, body.price_list_id, product.id);
+      const amount = coupon ? (await couponTotal(c.env, offer, coupon, plan, deadline)).amount : plan.price;
+      return [product.id, { amount, currency: plan.currency, ...(coupon && { regular: plan.price }) }] as const;
     }));
     return Response.json(Object.fromEntries(prices.flatMap(price => price.status === "fulfilled" ? [price.value] : [])), { headers });
   } catch (error) {

@@ -61,7 +61,7 @@ export function formatMoney(cents: number, { display, rate, decimals }: OfferCur
 // changing the price list, payment request or offer's regular price.
 export function addonComparison(compare: number | undefined, cents: number, currency: OfferCurrency) {
   if (!compare || compare <= cents) return;
-  const pct = Math.round((compare - cents) * 100 / compare);
+  const pct = Math.floor((compare - cents) * 100 / compare);
   if (!pct) return;
   return {
     crossed: formatMoney(compare, currency, true),
@@ -137,8 +137,8 @@ export function productPrice(answer: OfferAnswer, product: OfferProduct, applied
   apply(answer.applied.code?.list, "code");
   if (typeof appliedExtraKey === "object") {
     const expired = answer.price_lists.find(row => row.kind === "extra" && row.key === appliedExtraKey.expired);
-    if (!price.list && expired?.items.some(item => item.product === product.key)) {
-      price.cents = regular;
+    if (expired?.items.some(item => item.product === product.key)) {
+      if (!price.list) price.cents = regular;
       price.expired = { list: expired.id, timer: appliedExtraKey.timer };
     }
   } else apply(appliedExtraKey, "extra");

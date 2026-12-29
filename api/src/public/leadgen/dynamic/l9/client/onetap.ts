@@ -3,7 +3,7 @@ import type { DynMoment } from "../../shared/moments";
 import type { OfferState } from "./offer";
 import { buildPaymentRequest, buildPurchaseProps, PAYMENT_READY, type mountPayment, type PaymentSuccess } from "./pay";
 import { pickedProduct, type renderPlans, type CheckoutProps } from "./plans";
-import type { OfferAnswer, OfferProduct, productPrice } from "./price";
+import { chargedCurrency, chargedPrice, productPrice, type OfferAnswer, type OfferProduct } from "./price";
 import { addonActionStyles, type AddonActionLook } from "../plan-css";
 import { appendElement, checkoutPart, installAddonLookStyle, installAddonRadioStyle } from "./style";
 
@@ -167,6 +167,18 @@ export function renderOneTap(
   add.disabled = !product;
   if (!product || !price) return;
   const req = oneTapRequest(answer, product, price, engine.config);
+  function revisedAddon(cents: number, currency: string) {
+    if (!current()) return;
+    const charge = { cents, currency };
+    const cards = products.map(row => row.key === product!.key
+      ? { price: chargedPrice(answer, price!, charge), currency: chargedCurrency(answer.currency, charge) }
+      : { price: productPrice(answer, row), currency: answer.currency });
+    shared.renderPlans(host, props, picker, engine.config.variant_label, format, {
+      cards, preserveControlsBefore: before ?? add,
+    });
+    // The confirmation button now owns the next press.
+    add.style.display = "none";
+  }
   const slot = checkoutPart(host, "pay");
   function charge(): void {
     const provider = runtime.payment;
@@ -179,6 +191,7 @@ export function renderOneTap(
       ...runtime,
       payment: {
         mount(child, request, callbacks) {
+          Object.defineProperty(request, "revisedAddon", { value: revisedAddon, configurable: true });
           provider.mount(child, request, {
             success(result: PaymentSuccess) {
               receipt = { ...result, addonName: result.addonName ?? product!.name };

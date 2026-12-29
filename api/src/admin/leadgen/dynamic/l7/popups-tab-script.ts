@@ -92,6 +92,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   // Save stays off until the operator changes something: opening and saving
   // without a change never writes (a stored area turns a live funnel dynamic).
   var cleanRules;${v2 ? `
+  var pendingRules;
   ${PLAIN_JSON_SCRIPT}
   // Taken back by hand is as stored: neither the order of a rule's settings nor that of its picked screens says anything.
   function asStored() {
@@ -109,7 +110,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   var isBusy = true;
   function syncSave() {
     if (!data || isBusy) return;
-    save.disabled = ${v2 ? "asStored()" : "JSON.stringify(data.rules) === cleanRules"};
+    save.disabled = ${v2 ? "!pendingRules && asStored()" : "JSON.stringify(data.rules) === cleanRules"};
   }
   ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
 
@@ -122,7 +123,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   }
 
   function edited(row) {
-    status.textContent = '';
+    ${v2 ? 'if (!pendingRules) ' : ""}status.textContent = '';
     if (row) row.querySelector('[data-l7-issues]').textContent = '';
     syncSave();
   }
@@ -592,7 +593,60 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.setAttribute('role', 'status'); status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
-    fetch(url, {
+${v2 ? `    function refused(uncertain) {
+      status.setAttribute('role', 'alert');
+      status.style.color = uncertain ? '#8A5A00' : '#C0392B';
+      status.textContent = uncertain ? 'Save not confirmed. Try again.' : 'Not saved. Try again.';
+    }
+    function confirmed(version, rules) {
+      cleanRules = rules;
+      tag = version;
+      pendingRules = undefined;
+      if (typeof CustomEvent === 'function') root.dispatchEvent(new CustomEvent('lg:popup-rules-saved', { bubbles: true }));
+      if (asStored()) {
+        closeCondition();
+        data.rules.forEach(markRuleSaved);
+        status.textContent = 'Saved';
+      }
+    }
+    function writeRules() {
+      pendingRules = sent;
+      return fetch(url, {
+        method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
+        body: JSON.stringify({ rules: data.rules })
+      }).then(function (response) {
+        if (response.ok) return confirmed(response.headers.get('ETag'), sent);
+        if (response.status >= 500) throw new Error();
+        pendingRules = undefined;
+        refused(false);
+        return response.json().then(function (body) {
+          if (body && Array.isArray(body.issues)) showIssues({ error: status.textContent, issues: body.issues });
+        }).catch(function () {});
+      });
+    }
+    function reconcile(retry) {
+      return fetch(url, { cache: 'no-store' }).then(function (response) {
+        if (!response.ok) throw new Error();
+        var version = response.headers.get('ETag');
+        return response.json().then(function (stored) {
+          if (!Array.isArray(stored.rules) || !version) throw new Error();
+          if (plainJson(stored.rules) === plainJson(JSON.parse(pendingRules))) {
+            confirmed(version, pendingRules);
+            if (asStored()) return;
+          } else if (version !== tag) {
+            pendingRules = undefined;
+            return refused(false);
+          }
+          if (retry) return writeRules();
+          refused(true);
+        });
+      });
+    }
+    status.style.color = '';
+    (pendingRules ? reconcile(true) : writeRules().catch(function () { return reconcile(false); }))
+      .catch(function () {
+      refused(true);
+` : `    fetch(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {
@@ -606,7 +660,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       } else return response.json().then(showIssues${v2 ? ", function () { showIssues({}); }" : ""});
     }).catch(function () {
       status.setAttribute('role', 'alert'); status.textContent = 'Could not save the pop-up rules. Try again.';
-    }).then(function () { save.ariaBusy = 'false'; setBusy(false); });
+`}    }).then(function () { save.ariaBusy = 'false'; setBusy(false); });
   });
 
   // The settings panel beside this table saves the same rules: take over what it changed, and only from the version shown here.
