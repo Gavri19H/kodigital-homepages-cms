@@ -5,7 +5,9 @@ import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 // (the flow's Back choices and an open pop-up answer it first). The first
 // screen has no entry of ours under it: Back there leaves the page.
 // Each entry carries the number of entries this page added under it.
+// The end (offers, last page) has an entry too: Back there shows the last screen.
 export const HISTORY_STATE = "lgDynH";
+const END_STATE = "lgDynEnd";
 const POPUP_OPEN = "[data-lg-dyn-popup-open]";
 
 export function screenHistory(): Partial<LgDynHooks> {
@@ -20,14 +22,21 @@ export function screenHistory(): Partial<LgDynHooks> {
   let removed = false;
   // This pack is taking an entry off after the in-page Back button moved.
   let dropping = false;
+  // The end is on view, on an entry of its own.
+  let ended = false;
+  // The offers put away while the visitor is back on the screens.
+  let offers: HTMLElement | null = null;
+  // The page was loaded anew on the end's entry: that entry has no screen under it.
+  let stale = false;
   const level = (state: unknown): number => Number((state as Record<string, unknown> | null)?.[HISTORY_STATE]) || 0;
   const popupOpen = () => document.querySelector(POPUP_OPEN) !== null;
-  function push(): void {
+  function push(end?: boolean): void {
     try {
       // Entries another part added on this screen (an exit pop-up, a Stay screen)
       // are marked too, so Back from the next screen is known to be ours.
       history.replaceState({ ...history.state, [HISTORY_STATE]: depth }, "");
-      history.pushState({ [HISTORY_STATE]: depth + 1 }, "");
+      history.pushState({ [HISTORY_STATE]: depth + 1, ...(end && { [END_STATE]: 1 }) }, "");
+      stale = false;
       depth++;
     } catch {
       // A restricted history API leaves browser Back as it was.
@@ -41,6 +50,8 @@ export function screenHistory(): Partial<LgDynHooks> {
       // A page with no history API (an embedded or scripted host) keeps its own Back too.
       if (!api.back || typeof history === "undefined" || document.querySelector('[data-lg-preview="1"]')) return;
       depth = level(history.state);
+      // A paid end is shown again after a reload (l9) and answers Back itself.
+      stale = !!history.state?.[END_STATE] && !history.state.lgPaidEnd;
       // The engine picks its first screen right after the packs boot.
       queueMicrotask(() => { at = engine.current(); });
       // Capture listeners on the window run before the engine's and the other packs'.
@@ -55,6 +66,11 @@ export function screenHistory(): Partial<LgDynHooks> {
         if (to >= depth) return;
         event.stopImmediatePropagation();
         depth = to;
+        if (stale) {
+          stale = false;
+          history.back();
+          return;
+        }
         const from = engine.current();
         const popup = popupOpen();
         removed = true;
@@ -64,7 +80,7 @@ export function screenHistory(): Partial<LgDynHooks> {
           // visitor stays, so the screen gets its entry back.
           if (engine.current() === from && removed && (popup || popupOpen())) {
             removed = false;
-            push();
+            push(ended);
           }
         });
       }, true);
@@ -73,10 +89,26 @@ export function screenHistory(): Partial<LgDynHooks> {
       pressed = true;
       setTimeout(() => { pressed = false; });
     },
+    screenLeave() {
+      // The engine hides the last screen for the end with its index still current.
+      if (ended || at < 0 || engine.current() !== at ||
+        document.getElementById("lg-funnel-root")?.getAttribute("data-lg-auction") !== "pending") return;
+      ended = true;
+      if (offers) offers.hidden = false;
+      offers = null;
+      push(true);
+    },
     screenEnter() {
       const now = engine.current();
-      if (at < 0 || now === at) return;
+      // A pop-up over the end enters too: the end itself is still on view then.
+      const left = ended && !document.querySelector("#lg-funnel-root[data-lg-complete]");
+      if (at < 0 || (now === at && !left)) return;
       at = now;
+      if (left) {
+        ended = false;
+        offers = document.querySelector<HTMLElement>("[data-lg-banners]:not([hidden])");
+        if (offers) offers.hidden = true;
+      }
       if (!pressed) {
         removed = false;
         push();

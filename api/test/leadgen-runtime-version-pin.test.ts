@@ -47,6 +47,7 @@ const ENGINE_SRC = readFileSync(
 const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGINE_SRC)?.[1];
 
 // v25 again (2026-12-29): the same engine with long names said once (runtime/short.ts), to make room; it does the same. The digest was b86a685e…
+// v25 again (2026-12-29): the second tap of a double tap no longer counts on the next screen; one Continue asks a checkpoint's answer once. The digest was 82fde5af…
 // v21 (2026-12-02) serves the engine used with the shell's Continue spinner.
 // The shell defers eligible Continue taps outside Apple WebKit. Answers stay synchronous.
 // The engine differs from v20 only by the version it reports. The v20 digest was 60b56164…
@@ -84,7 +85,7 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // from v21 (0ce719aa…); 22 is skipped (closed perf/p5-at, PR #254).
 // v24 (2026-12-24, looks release 2): shell markup and sheets change; the engine's version string is its only change from v23.
 // v25 (2026-12-25, looks T24): the engine itself changes: entries made before the page's script runs are kept.
-const RUNTIME_BUNDLE_SHA256 = "82fde5affd3f79b58a8401f275f0edfe5d07b8ad4e824b349cc601f1632a8ca0";
+const RUNTIME_BUNDLE_SHA256 = "7a69378ae7a500303d19cad23141cee33ff96ca92d07f9588a251e0c6664d20d";
 const RUNTIME_BUNDLE_VERSION = 25;
 // What the release before serves under its own number (release 3, a79bca325). Its open and stored pages still ask for it.
 const PREVIOUS_BUNDLE_SHA256 = "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f";

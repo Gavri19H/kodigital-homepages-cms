@@ -64,11 +64,27 @@ function isPick(el: HTMLInputElement): boolean {
   return el.localName === "select" || el.type === "range" || !!el.closest(".lg-range");
 }
 
+// Without the live list Make, Year and Model are plain boxes. What hangs on a
+// skipped Make or Year goes, and comes back, with it, as with the list.
+function hangingOn(page: ReturnType<typeof pageSections>): HTMLInputElement[] {
+  if (engine.config.vehicle) return [];
+  const answers = engine.answers();
+  const skipped = page.flatMap(({ el }) => Array.from(el.querySelectorAll("[data-lg-vehicle]")))
+    .map(question => question.getAttribute("data-lg-field")).filter(field => field && answers[field]);
+  return Array.from(document.querySelectorAll<HTMLInputElement>("[data-lg-vehicle] [data-lg-input]")).filter(input => {
+    const question = input.closest("[data-lg-vehicle]")!;
+    return ["data-lg-vmake", "data-lg-vyear"].some(name => {
+      const on = question.getAttribute(name);
+      return on !== question.getAttribute("data-lg-field") && skipped.includes(on);
+    });
+  });
+}
+
 // Skipped values go before the tap is reported: no call may carry them.
 function clearPage(): Cleared {
   const page = pageSections();
   const picks = page.flatMap(({ el }) =>
-    Array.from(el.querySelectorAll<HTMLInputElement>("[data-lg-choice],[data-lg-input]")).filter(isPick));
+    Array.from(el.querySelectorAll<HTMLInputElement>("[data-lg-choice],[data-lg-input]")).filter(isPick)).concat(hangingOn(page));
   // Picks go first: clearing a typed value is reported to the packs.
   // They leave the store silently, as writing a value into them would send one.
   const cleared: Cleared = { typed: new Map(), picks, taken: engine.takeBack?.(picks) };

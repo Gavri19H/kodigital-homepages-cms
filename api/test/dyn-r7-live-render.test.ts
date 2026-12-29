@@ -32,6 +32,13 @@ if (probe.error) throw probe.error;
 // the changed asset filenames, in the generated modules, before rendering.
 // Script selection, order and every byte of the resulting tags remain covered.
 const liveAssets = {
+  "engine.eec11aea.js": "engine.bbd5ca1c.js",
+  "f-history.c1d084ae.js": "f-history.8c8ad29d.js",
+  "l11.b6aac82c.js": "l11.ba3beb0e.js",
+  "l12.3be3b11f.js": "l12.4c617857.js",
+  "l4.75182564.js": "l4.ac8e0270.js",
+  "l9-guards.7ff6e92c.js": "l9-guards.38ce3464.js",
+  "l9-memory.17c59524.js": "l9-memory.857d4f5c.js",
   "l2.ea6fd156.js": "l2.0022179c.js",
   "l3-place.4db467a1.js": "l3-place.7678c630.js",
   "l9.db337250.js": "l9.541baca0.js",
