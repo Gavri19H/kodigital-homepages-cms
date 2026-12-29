@@ -251,7 +251,10 @@ export function lookPanelScript(): string {
         try { m.run(m.mount === 'theme-look-top' ? top : end, { scope: ctx.scope, targetId: ctx.targetId, engine: ctx.engine }); }
         catch (error) { if (typeof console !== 'undefined') console.error('Look panel mount', m.mount, error); }
       });
-      if (reply.engine === 'classic') { say(olderEngine); return; }
+      if (reply.engine === 'classic') {
+        if (!top.querySelector('[data-lg-looks-move]')) say(olderEngine);
+        return;
+      }
       kinds.forEach(function (k) { list.appendChild(kind(k)); });
     }).catch(function (error) { say(error.message, true); });
   }

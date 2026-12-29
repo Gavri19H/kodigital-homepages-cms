@@ -5620,6 +5620,18 @@ ${ENGINE_WAY_SCRIPT}
         picker.hidden = true;
         cancel.hidden = true;
         feedback('');
+        // Flush the draft before covering the canvas with the shared-save question.
+        // A failed preview still leaves Save available.
+        if (!canvasIsCurrent() && canvasFrameKey !== undefined && canvasRegion() && !inlineEditing) {
+          if (canvasTimer) { clearTimeout(canvasTimer); canvasTimer = null; }
+          var revision = canvasModelRev;
+          asking = true;
+          renderCanvasNow().then(function () {
+            asking = false;
+            if (revision === canvasModelRev) askForAll();
+          });
+          return false;
+        }
         askForAll();
         return false;
       }
@@ -10749,7 +10761,7 @@ ${inspector ? `  function renderBindBanner() {
       sim: { state: 'selected', answers: {} }
     };
     if (state.design_overrides) { canvasBody.design_overrides = state.design_overrides; }
-    fetch('/api/admin/leadgen/sections/preview', {
+    return fetch('/api/admin/leadgen/sections/preview', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -11925,7 +11937,11 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
   // actually painted) — the island never
   // re-evaluates a dependency, so there is still exactly ONE dependency engine.
   function hiddenPickHandler(qid) {
-    return function () { selectComponent(qid); };
+    return function () {
+      selectComponent(qid);
+      if (typeof inspectorApi !== 'undefined' && inspectorApi && inspectorApi.studio) inspectorApi.studio.openTab('Show when');
+      else if (typeof setInspectorTab === 'function' && availableTabsFor(selectedNode()).indexOf('rules') !== -1) setInspectorTab('rules');
+    };
   }
   function updateCanvasHiddenList() {
     var host = document.querySelector('[data-canvas-hidden]');
@@ -24023,9 +24039,10 @@ ${inspector ? "" : `
     if (fieldProblems.length > 0 && typeof renderSaveFieldErrors !== 'undefined') { renderSaveFieldErrors(fieldProblems); }
   }
 ${inspector ? `  // The one line under the bar for a Save that was not taken. An older funnel in the way keeps its sentence with the button.
-  function refusedLine(changed, refused, way, fields) {
+  function refusedLine(changed, refused, way, fields, body) {
     if (changed) return ${JSON.stringify(CHANGED_ELSEWHERE)};
     if (!refused) return 'Save not confirmed. Try again.';
+    if (way && body && body.copy_for && body.copy_for.length && body.error) return 'Not saved. ' + body.error;
     if (way) return 'Not saved. Move this funnel to the new engine first.';
     if ('section_name' in fields) return 'Section name missing. Enter a name.';
     return Object.keys(fields).length ? 'Not saved. Check the marked part.' : 'Not saved. Try again.';
@@ -24092,7 +24109,7 @@ ${inspector ? `          var refused = res.status >= 400 && res.status < 500;
           ['headline_text', 'activity', 'vertical'].forEach(function (key) {
             if (currentSection[key] && currentSection[key] !== pressedSection[key]) delete fields[key];
           });
-` : ""}          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "refusedLine(changed, refused, way, fields)" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
+` : ""}          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "refusedLine(changed, refused, way, fields, res.body)" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
             if (way) { errEl.appendChild(way); }` : ""} }
 ${inspector ? `          Object.keys(fields).forEach(function (path) {
             var key = path.split('.').pop();

@@ -623,3 +623,24 @@ it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", 
   expect(bodies("PUT").map(body => body.samples["answer:weight"])).toEqual([81, 93]);
   expect(status.textContent).toBe("Saved");
 });
+
+it.each([["date", "answer:date"], ["value", "ready:current_year"]])("creates, reopens and clears a %s timer target", async (kind, ref) => {
+  const { root, vars } = await boot({ timers: [] });
+  const timer = root.querySelector("[data-l1-timer-editor]")!;
+  click(root, "New timer");
+  field(timer, "Timer name").value = "Deadline";
+  field(timer, "Starts when").value = "offer";
+  edit(field(timer, "Counts to"), kind);
+  const target = field(timer, "Timer target");
+  expect(target.querySelectorAll("option").some(o => o.value === ref)).toBe(true);
+  edit(target, ref);
+  click(timer, "Save timer");
+  expect(vars.settings.timers[0]?.counts_to).toEqual({ kind, value: ref });
+  expect(variablesArea.validate({ ...vars.settings, samples: {} })).toEqual([]);
+  click(row(root, "timer:t1"), "Edit");
+  expect(target.value).toBe(ref);
+  edit(field(timer, "Counts to"), "duration");
+  field(timer, "Minutes").value = "2";
+  click(timer, "Save timer");
+  expect(vars.settings.timers[0]).not.toHaveProperty("counts_to");
+});

@@ -1618,6 +1618,22 @@ async function prepareSectionPatch(c: AdminContext, checkOnly = false, copy?: Co
 
   const body = copy?.body ?? await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  // Studio may name a funnel by public ID or numeric ID. A section can also
+  // belong to its quote through a shared page or a pop-up/header setting.
+  const scopes = [body.funnel_id, body.funnel_public_id, body.funnel, c.req.query("funnel_id"), c.req.query("funnel")]
+    .filter(value => value !== undefined);
+  if (!copy && scopes.length) {
+    const db = c.env.DB;
+    const placed = await affectedFunnels(db, { sections: [existing] });
+    const settings = await hasSectionQuoteSettings(db) ? ` OR quote_id IN (${sectionSettingsQuoteIdsSql("?1")})` : "";
+    const owners = await db.prepare(`SELECT id, public_id FROM leadgen_funnels
+      WHERE id IN (SELECT value FROM json_each(?2))${settings}`)
+      .bind(existing.id, JSON.stringify(placed)).all<{ id: number; public_id: string }>();
+    if (!owners.results.some(owner => scopes.every(value =>
+      (typeof value === "string" || typeof value === "number") && (String(value) === String(owner.id) || value === owner.public_id)))) {
+      return c.json({ error: "This section does not belong to the selected funnel." }, 409);
+    }
+  }
   const provided = SECTION_PATCH_FIELDS.filter((f) => body[f] !== undefined);
   if (provided.length === 0) return c.json({ error: "No updatable fields provided" }, 400);
   // A save that names the revision it opened is refused when a column it changes was

@@ -267,17 +267,22 @@ export const partLooksPutRoute: DynAdminRoute = {
       if (body.revision !== scoped.view.revision || JSON.stringify(scoped.own[body.entry] ?? null) !== JSON.stringify(body.previous))
         return c.json({ error: CHANGED_MEANWHILE }, 412);
     }
-    const asked = await askedLooks(c, row, body);
+    // Only a scoped, revision-checked press can clear this funnel's own default.
+    const reset = scoped && body?.look === null && typeof body.entry === "string" && M02_ENTRY_SET.has(body.entry) ? body.entry : null;
+    const asked = scoped && reset
+      ? { next: { ...scoped.own }, onlyOverRead: false }
+      : await askedLooks(c, row, body);
     if (asked instanceof Response) return asked;
     const { next, onlyOverRead } = asked;
+    if (reset) delete next[reset];
     const { engineSwitchRefusal } = await import("../../look/engine-guard");
     if (scoped) {
       const { target, theme, base } = scoped;
-      const looks = mergedLooks(base.looks, next);
+      const looks = mergedLooks(base.looks, next) ?? (reset && !Object.keys(next).length ? {} : undefined);
       if (!looks || validatePartLooks(next).length || validatePartLooks(looks).length)
         return c.json({ error: "Check the funnel look." }, 400);
       if (row.json !== JSON.stringify(next)) {
-        const theme_json = JSON.stringify({ ...theme, part_looks: next });
+        const theme_json = JSON.stringify({ ...theme, part_looks: Object.keys(next).length ? next : undefined });
         const refused = await engineSwitchRefusal(c.env, { funnels: [{ ...target, theme_json }] });
         if (refused) return c.json(refused, 409);
         const written = await c.env.DB.prepare(`UPDATE leadgen_funnels SET theme_json = ?, updated_at = MAX(updated_at + 1, unixepoch())

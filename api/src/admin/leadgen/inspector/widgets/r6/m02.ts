@@ -28,7 +28,8 @@ const RESET_KEEPS = Object.fromEntries([...M02_ENTRY_SET].map(entry => [entry, {
 // The picker stands last: it appears once the funnels are read, and must not move the buttons.
 const html = () => `<div class="lg-insp-m02">`
   + `<div class="lg-insp-buttons"><button type="button" data-m02-use>${USE_CAPTION}</button>`
-  + `<button type="button" data-m02-reset>${RESET_CAPTION}</button></div>`
+  + `<button type="button" data-m02-reset>${RESET_CAPTION}</button>`
+  + `<button type="button" data-m02-clear hidden>Reset funnel default</button></div>`
   + `<p class="form-help" data-m02-note role="status">${FUNNEL_LOOK_HINT}</p>`
   + `<label class="form-help" data-m02-pick-label hidden>Which funnel? `
   + `<select class="form-select" data-m02-funnel data-entry-list aria-label="Which funnel"><option value="">Pick a funnel</option></select></label></div>`;
@@ -74,7 +75,13 @@ registerInspectorWidget({
   }
   function m02Request(query, init) {
     return saveFetch('/api/admin/leadgen/dyn/r6-m02/part-looks?' + query, init).then(function (reply) {
-      if (!reply.ok) throw reply.status;
+      if (!reply.ok) {
+        if (!(reply.status >= 400 && reply.status < 500)) throw reply.status;
+        return reply.json().catch(function () { return {}; }).then(function (body) {
+          var issue = body && body.issues && body.issues[0];
+          throw { status: reply.status, message: (issue && issue.message) || (body && body.error) };
+        });
+      }
       return reply.json().then(function (body) {
         if (!body.funnels || !body.funnels[0] || !body.funnels[0].own || !body.funnels[0].revision) throw 0;
         return body.funnels[0];
@@ -138,6 +145,8 @@ registerInspectorWidget({
     }
     view.pickLabel.hidden = !!document.querySelector('[data-insp-funnel-pick] select') || !view.funnels || view.funnels.length < 2;
     m02Enable(view.use, !!m02Target(view), view.funnels ? m02Hint(view) : 'Loading the funnel…');
+    var target = m02Target(view);
+    view.clear.hidden = !(target && target.own[view.entry]);
     m02Enable(view.reset, view.paths.length > 0, 'This part has no look settings yet.');
     m02Note(view, (typeof view.said === 'function' ? view.said() : view.said) || m02Hint(view));
     view.note.title = view.error || '';
@@ -197,7 +206,7 @@ registerInspectorWidget({
     var node = selected && selected.question_id && view.record && selected.question_id === view.record.question_id ? selected : view.record;
     return node ? inspector.collect(node).record : null;
   }
-  function m02Use(slot) {
+  function m02Use(slot, reset) {
     var view = slot.m02;
     var target = m02Target(view);
     if (!target || target.saving) return;
@@ -207,13 +216,14 @@ registerInspectorWidget({
       m02Show(slot, 'Save the section first, then use its look.');
       return;
     }
-    var part = m02CurrentPart(view);
-    var look = {};
-    view.paths.forEach(function (path) {
+    if (reset && !target.own[view.entry]) return;
+    var part = reset ? null : m02CurrentPart(view);
+    var look = reset ? null : {};
+    if (!reset) view.paths.forEach(function (path) {
       var value = m02Read(part, path);
       if (value !== undefined) look[path] = JSON.parse(JSON.stringify(value));
     });
-    if (!Object.keys(look).length) {
+    if (!reset && !Object.keys(look).length) {
       m02Note(view, 'Change the style of this part first.');
       return;
     }
@@ -227,12 +237,12 @@ registerInspectorWidget({
       target.own = saved.own;
       target.revision = saved.revision;
       target.pending = null;
-      m02Show(slot, stays ? 'Saved. ' + stays : 'Saved for the whole funnel: ' + target.name + '.');
+      m02Show(slot, reset ? 'Funnel default reset for ' + target.name + '.' : stays ? 'Saved. ' + stays : 'Saved for the whole funnel: ' + target.name + '.');
     }
     function check() {
       return m02Request(target.query).then(function (saved) {
         var pending = target.pending;
-        if (JSON.stringify(saved.own[pending.entry]) === JSON.stringify(pending.look)) {
+        if (JSON.stringify(saved.own[pending.entry] || null) === JSON.stringify(pending.look)) {
           update(saved);
           return pending.entry === entry && JSON.stringify(pending.look) === JSON.stringify(look);
         }
@@ -240,8 +250,8 @@ registerInspectorWidget({
         return false;
       }, function () { throw 0; }); // A failed read says nothing about the preceding PUT.
     }
-    window.__studio.messages.confirmStep({ title: 'Use this look for every ' + kind + ' in ' + target.name + '?',
-      body: stays || 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
+    window.__studio.messages.confirmStep({ title: reset ? 'Reset the ' + kind + ' default in ' + target.name + '?' : 'Use this look for every ' + kind + ' in ' + target.name + '?',
+      body: (!reset && stays) || 'Parts with their own look keep it.', confirm: reset ? 'Reset' : 'Use', cancel: 'Cancel' }).then(function (yes) {
       if (!yes || target !== m02Target(view) || target.saving) return;
       target.saving = true;
       m02Note(view, 'Saving…');
@@ -253,15 +263,17 @@ registerInspectorWidget({
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ entry: entry, look: look, revision: target.revision, previous: target.own[entry] || null })
         }).then(update, function (status) {
-          if (status >= 400 && status < 500) throw status;
+          if (status && status.status >= 400 && status.status < 500) throw status;
           return check().then(function (stored) { if (!stored) throw 0; });
         });
       }).then(function () {
         view.uncertain = false;
-      }, function (status) {
+      }, function (failure) {
+        var status = failure && failure.status || failure;
+        var reason = failure && typeof failure.message === 'string' ? failure.message : '';
         view.uncertain = !(status >= 400 && status < 500);
         if (!view.uncertain) target.pending = null;
-        m02Show(slot, view.uncertain ? uncertain : status === 412 ? ${jsonForScriptTag(CHANGED_ELSEWHERE)} : 'Not saved. Try again.');
+        m02Show(slot, view.uncertain ? uncertain : status === 412 ? ${jsonForScriptTag(CHANGED_ELSEWHERE)} : reason ? 'Not saved. ' + reason : 'Not saved. Try again.');
       }).finally(function () { target.saving = false; });
     });
   }
@@ -317,6 +329,7 @@ registerInspectorWidget({
         units: units, paths: m02PathsOf(units), funnels: null, record: null,
         picker: slot.querySelector('[data-m02-funnel]'),
         pickLabel: slot.querySelector('[data-m02-pick-label]'),
+        clear: slot.querySelector('[data-m02-clear]'),
         use: slot.querySelector('[data-m02-use]'), reset: slot.querySelector('[data-m02-reset]'),
         note: slot.querySelector('[data-m02-note]')
       };
@@ -328,6 +341,7 @@ registerInspectorWidget({
           event.stopPropagation();
           if (type === 'change' && target === view.picker) m02Show(slot, '');
           if (type === 'click' && target.closest('[data-m02-use]')) m02Use(slot);
+          if (type === 'click' && target.closest('[data-m02-clear]')) m02Use(slot, true);
           if (type === 'click' && target.closest('[data-m02-reset]')) m02Reset(slot);
         });
       });

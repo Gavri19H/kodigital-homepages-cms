@@ -3,6 +3,7 @@ import { baseTokenForRole, FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { PLAIN_JSON_SCRIPT } from "../slots";
 import { SAVE_FETCH } from "../../save-fetch";
+import { NEW_RULE_OPTIONS } from "./rule-defaults";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
 
 // Panel colour choices: the theme's card colour (as before), then the theme colours
@@ -40,7 +41,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     ['manual', 'Only from a button or a linked word']
   ];
   var shapes = [['', 'Theme default'], ['sheet', 'Bottom sheet'], ['card', 'Centre card'], ['toast', 'Small toast'],
-    ['sheet_card', 'Sheet on phones, centre card on wider screens']];
+    ['side_drawer', 'Side drawer'], ['full', 'Full screen'], ['sheet_card', 'Sheet on phones, centre card on wider screens']];
   var panels = ${JSON.stringify(PANEL_CHOICES)};
   // Stored as once: true / "screen_visit" / false.
   var often = [['visitor', 'Once per visitor'], ['screen_visit', 'Once per screen visit'], ['always', 'Every time']];
@@ -536,7 +537,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
 
   function addRule(popup) {
     // A library pick chooses the section only. Leave When for the operator.
-    var rule = { id: newId(), popup: popup, trigger: { kind: popup ? '' : 'after_answer' }, where: [], once: true };
+    var rule = { id: newId(), popup: popup, trigger: { kind: popup ? '' : 'after_answer' }, where: [], ${v2 ? NEW_RULE_OPTIONS : "once: true"} };
     data.rules.push(rule);
     empty.hidden = true;
     edited();
@@ -601,6 +602,7 @@ ${v2 ? `    ${SAVE_FETCH}
       status.textContent = uncertain ? 'Save not confirmed. Try again.' : 'Not saved. Try again.';
     }
     function confirmed(version, rules) {
+      if (!version) throw new Error();
       cleanRules = rules;
       tag = version;
       pendingRules = undefined;
@@ -614,7 +616,7 @@ ${v2 ? `    ${SAVE_FETCH}
     function writeRules() {
       pendingRules = sent;
       return saveFetch(url, {
-        method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
+        method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag },
         body: JSON.stringify({ rules: data.rules })
       }).then(function (response) {
         if (response.ok) return confirmed(response.headers.get('ETag'), sent);
@@ -649,12 +651,14 @@ ${v2 ? `    ${SAVE_FETCH}
       .catch(function () {
       refused(true);
 ` : `    fetch(url, {
-      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {
       if (response.ok) {
+        var version = response.headers.get('ETag');
+        if (!version) throw new Error();
         cleanRules = sent;
-        tag = response.headers.get('ETag');
+        tag = version;
         if (typeof CustomEvent === 'function') root.dispatchEvent(new CustomEvent('lg:popup-rules-saved', { bubbles: true }));
         closeCondition();
         data.rules.forEach(markRuleSaved);
@@ -669,7 +673,7 @@ ${v2 ? `    ${SAVE_FETCH}
   document.addEventListener('lg:popup-panel-saved', function (event) {
     // A server on the way may mark a version as weak (W/ in front): it is the same version.
     function strong(version) { return String(version || '').replace(/^W\//, ''); }
-    if (!data || !tag || strong(event.detail.before) !== strong(tag)) return;
+    if (!data || !tag || !event.detail.tag || strong(event.detail.before) !== strong(tag)) return;
     var clean = JSON.parse(cleanRules);
     event.detail.rules.forEach(function (now) {
       function mine(rule) { return rule.id === now.id; }
@@ -688,6 +692,7 @@ ${v2 ? `    ${SAVE_FETCH}
   fetch(url).then(function (response) {
     if (!response.ok) throw new Error();
     tag = response.headers.get('ETag');
+    if (!tag) throw new Error();
     return response.json();
   }).then(function (settings) {
     data = settings;

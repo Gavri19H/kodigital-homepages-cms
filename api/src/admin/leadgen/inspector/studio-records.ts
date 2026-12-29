@@ -15,6 +15,7 @@ import type { sectionRowToApi } from "../sections-handlers";
 import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
 import "./engine";
+import { PROGRESS_REPLACEMENT } from "./spec/parts-layout";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 
 // The frame sanitizer uses HTML 4 named references plus apos. Send its decoded
@@ -330,6 +331,7 @@ export function studioRecordsScript(): string {
   }
   function matchingNewPart(node) {
     if (!node) return null;
+    if (node.type === 'ProgressBar') return ${jsonForScriptTag(PROGRESS_REPLACEMENT)};
     if (node.type === 'LogoStrip') return { type: 'ImageBlock', props: { source: 'auto_logo' } };
     var roles = { CategoryLabel: 'category_label', HelperText: 'helper', LegalNote: 'legal',
       ReassuranceBadge: 'reassurance', SecureFormBadge: 'secure_badge' };

@@ -1367,6 +1367,7 @@ export function funnelChromeCss(
 
   // ---- headline + subheadline (§14.2 headline / subheadline) --------------
   out.push(
+    rule(`${scope} .lg-subheadline [data-lg-pending-value]:has([data-lg-var])`, { display: "contents!important" }),
     rule(`${scope} .lg-headline`, {
       "font-family": headline.fontFamily,
       "font-size": headline.fontSizeDesktop,

@@ -47,6 +47,9 @@ export function headerScreenFor(config: {
   const rows = (config?.dyn?.quote?.flow as { screens?: HeaderScreen[] } | undefined)?.screens;
   const progress = config?.dyn?.quote?.progress as ProgressSettings | undefined;
   return { ...rows?.find(row => row.section === section), section, step: index + 1, staticPreview: current !== undefined,
+    ...(current === undefined && progress?.sections && {
+      initialProgress: { settings: progress, screens: screens.map(s => s.section_public_id) },
+    }),
     // The list the editor's "Progress: Hide on this screen" writes (flow-settings.ts collectProgress).
     barHiddenOn: progress?.sections ? progress.sections.hide_on : progress?.counter?.bar_hide_on,
     hasAlignment: rows?.some(row => row.logo_align !== undefined) };

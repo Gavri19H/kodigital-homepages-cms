@@ -243,3 +243,16 @@ describe("T7 — a withheld part (not an answer question) is reachable from the 
     expect(run.host.hidden).toBe(true);
   });
 });
+
+it("opens the selected hidden part's visibility rules after the selection resets Content", () => {
+  for (const full of [true, false]) {
+    const calls: string[] = [];
+    runInNewContext(served(sliceIslandFunction("hiddenPickHandler")) + ';hiddenPickHandler("q")()', {
+      selectComponent: (id: string) => calls.push(id),
+      inspectorApi: full ? { studio: { openTab: (tab: string) => calls.push(tab) } } : undefined,
+      setInspectorTab: (tab: string) => calls.push(tab),
+      selectedNode: () => ({}), availableTabsFor: () => ["content", "rules"],
+    });
+    expect(calls).toEqual(["q", full ? "Show when" : "rules"]);
+  }
+});

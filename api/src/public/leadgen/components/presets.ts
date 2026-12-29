@@ -147,6 +147,7 @@ import {
 } from "../../../leadgen/vehicles/props";
 import { cfTransform, inPlainMediaScope, srcsetWidths } from "../../templates/responsive-img";
 import { croppedPictureAttrs } from "../dynamic/l2/media";
+import { SPAN_TOKEN_RE } from "../dynamic/shared/variables";
 import { renderAuthoredPicture } from "../dynamic/r6-p05/picture-display";
 import type { SiteBranding } from "../../../leadgen/branding";
 import { modelsForYear } from "../../../leadgen/vehicles/format";
@@ -1358,7 +1359,9 @@ export function renderSubheadline(
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) })}>` +
-    `${content}</p>`
+    // The text pack reads textContent, including hidden spans. Reveal only
+    // spans it has populated with a resolved data-lg-var child.
+    `${content.replace(SPAN_TOKEN_RE, '<span data-lg-pending-value hidden>$&</span>')}</p>`
   );
 }
 
@@ -6310,10 +6313,13 @@ export function renderComponent(
   const markup = renderComponentMarkup(raw, design, depth, state, partId, placement === "row");
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
   // cap it again with field sizes or snap a typed pixel value to the drag grid.
-  const picture = raw.type === "ImageBlock" && state?.ctx?.picture_branding !== undefined;
+  const size = node.design_overrides?.size;
+  const exactPicture = raw.type === "ImageBlock" && state?.ctx?.picture_branding === undefined &&
+    typeof size?.width === "object" && typeof size?.height === "object";
+  const picture = raw.type === "ImageBlock" && (state?.ctx?.picture_branding !== undefined || exactPicture);
   // R6 M04 (withPartHeight: Style › Height) and M05 (withOwnWidth: Style › Width); both return the markup unchanged
   // when the part stores no such size or its own renderer already draws it.
-  const html = withServerAttrs(raw, picture ? markup : withOwnWidth(raw, markup), marker, state?.ctx);
+  const html = withServerAttrs(raw, exactPicture ? renderAuthoredPicture(node, markup) : picture ? markup : withOwnWidth(raw, markup), marker, state?.ctx);
   const content = picture ? html : withPreviewAnswerMedia(raw, raw.type === "ContinueButton"
     ? withButtonHeight(node, html, design, state?.ctx)
     : withPartHeight(raw, html));

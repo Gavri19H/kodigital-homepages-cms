@@ -275,7 +275,6 @@ export const flowEditorScript = `(function () {
     if (who.hidden) return;
     var label = who.parentNode;
     label.firstChild.nodeValue = 'Audience';
-    row.querySelector('.form-help').textContent = 'Returning visitors have saved progress.';
     row.querySelector('div.form-label').textContent = 'Site links';
     who.hidden = true;
     label.after(choiceBar(who, 'Audience'));

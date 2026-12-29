@@ -59,6 +59,7 @@ import {
 } from "../components/presets";
 import type { ComponentType } from "../components/presets";
 import type { LeadgenComponentNode } from "../components/content-schema";
+import { withDynProgressPreview } from "../dynamic/l6/progress-preview";
 import { headerCount, type HeaderScreen, type ProgressSettings } from "../dynamic/l6/progress-types";
 import { isVisualColour } from "../dynamic/l6/theme-visuals";
 import type { DefaultFunnelDesign } from "./default-funnel/tokens";
@@ -189,7 +190,8 @@ export interface RenderQuoteFrameInput {
   // "progress counts the slides of this funnel variant").
   sectionCount: number;
   progressCounter?: ProgressSettings["counter"];
-  headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean; barHiddenOn?: string[] };
+  headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean; barHiddenOn?: string[];
+    initialProgress?: { settings: ProgressSettings; screens: string[] } };
   root: FrameRootIdentity;
   // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
@@ -806,7 +808,7 @@ function renderProgressRegion(
   // The script-drawn styles hide themselves (l6/client/progress.ts). As there, a showing Back beside the bar stays.
   if (hiddenOn.length && !registeredFrameProgressStyle(p.style)) {
     const row = `#lg-funnel-root:has(${shownScreens(hiddenOn)}) .lg-frame-progress`;
-    inner += `<style>${row}${leadBackHtml ? `:not(:has(.lg-back:not([hidden]))),${row}>.lg-frame-progress-main` : ""}{display:none!important}</style>`;
+    inner += `<style>${row}${leadBackHtml ? `:not(:has(.lg-back:not([hidden]):not([data-frame-region="back"]:is([hidden],[data-lg-screen-hidden]) .lg-back))),${row}>.lg-frame-progress-main` : ""}{display:none!important}</style>`;
   }
   return region("progress", classes, inner, hookAttrs);
 }
@@ -1809,6 +1811,12 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   progressAt[frame.progress.position] = renderProgressRegion(
     frame, design, sectionCount, branding, besideProgress ? backHtml : "", effectiveTokens.progressTrack, input.headerScreen?.barHiddenOn,
   );
+
+  const initial = input.headerScreen?.initialProgress;
+  if (initial && frame.progress.style === "dyn_sections" && initial.screens[0]) {
+    const position = frame.progress.position;
+    progressAt[position] = withDynProgressPreview(progressAt[position], initial.settings, initial.screens, initial.screens[0]);
+  }
 
   const trustAt: Record<EffectiveFrameConfig["trust_strip"]["placement"], string> = {
     below_unit: "",

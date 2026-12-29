@@ -348,6 +348,15 @@ describe("S6-a3 propose: theme rules first, exceptions only where a card breaks 
     desktop: { suffix: "@desktop" },
     colour_roles: [],
   } as unknown as LookShape;
+  it.each(["button", "info card"])("applies measured gaps to the %s box only", kind => {
+    const rows = [kind, kind + " text"].map(el => row({ role: "part-x › " + el + " (below headline)", prop: "space.above", orig: "12px" }));
+    const id = kind.replace(" ", "_");
+    const shape = { ...mini, values: { ...mini.values, "place.above": { px: [-400, 400] } },
+      roles: [{ id }, { id: id + "_text" }, { id: "headline" }] };
+    const { theme } = toV1(propose(rows, allVisible), rows, { funnel: "f-demo", shape });
+    expect(theme[id]).toBeDefined();
+    expect(theme[id + "_text"]).toBeUndefined();
+  });
   const cards = ["c01", "c02", "c03", "c04", "c05"];
 
   it("7. a box measured on fewer than half of a role's cards is no theme rule; those cards keep it as exceptions", () => {

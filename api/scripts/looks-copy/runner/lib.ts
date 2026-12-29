@@ -89,7 +89,7 @@ export const INVENTORY: string = String.raw`() => {
       tag, role: e.getAttribute('role') || '', cls: typeof e.className === 'string' ? e.className.split(/\s+/).filter(Boolean).slice(0, 3).join('.') : '',
       t: t.slice(0, 80), box: [r.x, r.y + scrollY, r.width, r.height].map(v => Math.round(v)), op,
     };
-    if (t || /^(button|input|select|textarea)$/.test(tag)) Object.assign(row, { ff: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(), fs: cs.fontSize, fw: cs.fontWeight, lh: cs.lineHeight, ls: cs.letterSpacing, tt: cs.textTransform === 'none' ? '' : cs.textTransform, al: cs.textAlign, c: hex(cs.color), fst: cs.fontStyle === 'normal' ? '' : cs.fontStyle, td: cs.textDecorationLine === 'none' ? '' : cs.textDecorationLine });
+    if (t || /^(button|input|select|textarea)$/.test(tag)) Object.assign(row, { ff: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(), fs: cs.fontSize, fw: cs.fontWeight, sm: cs.webkitFontSmoothing, lh: cs.lineHeight, ls: cs.letterSpacing, tt: cs.textTransform === 'none' ? '' : cs.textTransform, al: cs.textAlign, c: hex(cs.color), fst: cs.fontStyle === 'normal' ? '' : cs.fontStyle, td: cs.textDecorationLine === 'none' ? '' : cs.textDecorationLine });
     if (bg !== 'none') row.bg = bg; if (bgi) row.bgi = bgi;
     if (t) { /* words box tb: the element's own text nodes only (a read: Range rects, no layout change), so words pair with words (G2) */
       const rg = document.createRange(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;

@@ -516,3 +516,51 @@ it("T12 picks a rule's panel colour from the theme colours and saves it, and Car
   expect(saved).toEqual([exitRule]);
   expect(saved[0]).not.toHaveProperty("panel");
 });
+
+it("requires a version before confirming the rules and guarding the next save", async () => {
+  expect((await put([exitRule])).ok).toBe(true);
+  let strip = false;
+  const tab = dynQuoteTabs().find(tab => tab.key === "popups")!;
+  const document = miniDocument(await tab.render({ db: bindings.DB, quoteId }));
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    const reply = await admin.request(path, init, bindings);
+    if (!strip) return reply;
+    const copy = new Response(reply.body, reply);
+    copy.headers.delete("ETag");
+    return copy;
+  });
+  runInNewContext(tab.script!, { document, window: { crypto, __studio: { messages: { panelNote() {} } } }, crypto, fetch });
+  const ui = { rows: () => document.querySelectorAll("[data-l7-rows] tr"), fetch,
+    save: document.querySelector("[data-l7-save]")!, status: document.querySelector("[data-l7-status]")! };
+  await vi.waitFor(() => expect(ui.rows()).toHaveLength(1));
+  strip = true;
+  changeField(ui.rows()[0]!, "once", "always");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.save.ariaBusy).toBe("false"));
+  expect(ui.status.textContent).toContain("not confirmed");
+  strip = false;
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  expect(ui.fetch.mock.calls.filter(([, opts]) => opts?.method === "PUT")).toHaveLength(1);
+});
+
+it("rejects a PATCH naming another funnel before writing a popup section", async () => {
+  const path = "/api/admin/leadgen/sections/" + discount.section_public_id;
+  const reply = await call(sqlite, "PATCH", path, { funnel_id: 18, section_name: "Wrong funnel" });
+  expect(reply.status).toBe(409);
+  expect((await call(sqlite, "GET", path)).json.section_name).toBe(discount.name);
+});
+
+it("clears only the chosen funnel default with the revision it read", async () => {
+  const funnel = (await bindings.DB.prepare("SELECT public_id FROM leadgen_funnels WHERE id=17").first<{public_id:string}>())!.public_id;
+  const path = "/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17&funnel=" + funnel;
+  const entry = "part-text", previous = { "design_overrides.featureColor": "success" };
+  await bindings.DB.prepare("UPDATE leadgen_funnels SET theme_json=? WHERE id=17").bind(JSON.stringify({part_looks:{[entry]:previous}})).run();
+  const current = await call(sqlite, "GET", path);
+  const [view] = current.json.funnels as any[];
+  const body = {entry, previous, revision:view.revision, look:null};
+  const reset = await call(sqlite, "PUT", path, body);
+  expect(reset.status, JSON.stringify(reset.json)).toBe(200);
+  expect((reset.json.funnels as any[])[0].own).toEqual({});
+  expect((await call(sqlite, "PUT", path, body)).status).toBe(412);
+});

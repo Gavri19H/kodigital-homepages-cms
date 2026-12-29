@@ -12,11 +12,8 @@ function partsIn(nodes: unknown, base = "components"): { path: string; node: Row
     ? [{ path: `${base}[${i}]`, node }, ...partsIn(node.children, `${base}[${i}].children`)] : []) : [];
 }
 
-/** Which stored answer each sent one is: the same saved value. Answers that share a value (an empty one too) are told
- *  apart by their ID, then their label, then their order; each stored answer is taken once. An answer whose saved
- *  value changed is found by its label: one that had an ID comes first, so an emptied ID stays refused.
- *  When in doubt, an answer sent without an ID is the one whose ID is gone: those sent without one choose first, and
- *  the stored ones are offered in this order: its ID is gone, it never had one, its ID is still there. */
+/** Reserve surviving IDs before comparing editable fields. Among the remaining answers,
+ * exact pairs win. A retained label with a lost ID beats a borrowed value alone. */
 function storedAnswers(sent: unknown[], stored: unknown[]): Map<number, Row> {
   const rows = sent.flatMap((answer, i) => isRow(answer) ? [{ answer, i }] : []);
   const choosing = [...rows.filter(row => idOf(row.answer) === ""), ...rows.filter(row => idOf(row.answer) !== "")];
@@ -28,10 +25,10 @@ function storedAnswers(sent: unknown[], stored: unknown[]): Map<number, Row> {
   const sameValue = (a: Row, b: Row) => text(a.value) === text(b.value);
   const same: ((a: Row, b: Row) => boolean)[] = [
     (a, b) => sameValue(a, b) && sameId(a, b),
+    sameId,
     (a, b) => sameValue(a, b) && sameLabel(a, b),
+    (a, b) => sameLabel(a, b) && rank(b) === 0,
     sameValue,
-    (a, b) => sameLabel(a, b) && sameId(a, b),
-    (a, b) => sameLabel(a, b) && idOf(b) !== "",
     sameLabel,
   ];
   for (const fits of same) {

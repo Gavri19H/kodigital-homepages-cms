@@ -102,3 +102,19 @@ it('retains the complete DOM count proof for unmarked historical rows', () => {
   expect(proof(inv, { a: { components: [text, text] } }).mismatches).toEqual([]);
   expect(proof(inv).mismatches).toMatchObject([{ what: 'part count', stored: 5, located: 2, indexes: [0, 1] }]);
 });
+
+it('passes measured text smoothing from inventory to the comparison', () => {
+  function capture(webkitFontSmoothing: string) {
+    const node = { tagName: 'BUTTON', attributes: [], childNodes: [{ nodeType: 3, textContent: 'Next' }],
+      getAttribute: () => null, getBoundingClientRect: () => ({ x: 0, y: 0, width: 60, height: 30 }) };
+    return card(runInNewContext(call(INVENTORY), {
+      document: { querySelectorAll: () => [node], body: {}, documentElement: {},
+        createRange: () => ({ selectNodeContents() {}, getClientRects: () => [] }) },
+      scrollY: 0, innerWidth: 390, innerHeight: 800, location: { href: '' },
+      getComputedStyle: () => ({ webkitFontSmoothing, backgroundImage: 'none', fontFamily: 'sans', fontSize: '14px',
+        boxShadow: 'none', transitionDuration: '0s', transform: 'none', filter: 'none', animationName: 'none' }),
+    }));
+  }
+  expect(observePair(capture('antialiased'), capture('auto'), 390)).toContainEqual(
+    expect.objectContaining({ prop: 'text.smoothing', orig: 'antialiased', ours: 'auto' }));
+});

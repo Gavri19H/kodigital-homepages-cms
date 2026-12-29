@@ -63,6 +63,10 @@ export function registerL1VariablesTab(): void {
   <div class="card" data-l1-timer-editor hidden>
     <label class="form-label">Timer name <input class="form-input" type="text" aria-label="Timer name" maxlength="60"></label>
     <label class="form-label">Starts when <select class="form-select" aria-label="Starts when"></select></label>
+    <label class="form-label">Counts to <select class="form-select" aria-label="Counts to">
+      <option value="duration">Duration</option><option value="date">Date</option><option value="value">Value in seconds</option>
+    </select></label>
+    <label class="form-label" hidden>Timer target <select class="form-select" aria-label="Timer target"></select></label>
     <label class="form-label">Minutes <input class="form-input" type="number" aria-label="Minutes" min="0"></label>
     <label class="form-label">Seconds <input class="form-input" type="number" aria-label="Seconds" min="0"></label>
     <button type="button" class="btn btn-primary" data-l1-save-timer>Save timer</button>
@@ -99,7 +103,29 @@ const l1TabScript = (v2: boolean) => `
   var screen = timerEditor.querySelector('select');
   var minutes = timerEditor.querySelector('[aria-label="Minutes"]');
   var seconds = timerEditor.querySelector('[aria-label="Seconds"]');
-  var timerInputs = [timerName, screen, minutes, seconds];
+  var countsTo = timerEditor.querySelector('[aria-label="Counts to"]');
+  var timerTarget = timerEditor.querySelector('[aria-label="Timer target"]');
+  var timerInputs = [timerName, screen, minutes, seconds, countsTo, timerTarget];
+  function timerTargets(saved) {
+    var timed = countsTo.value === 'duration';
+    minutes.parentNode.hidden = seconds.parentNode.hidden = !timed;
+    timerTarget.parentNode.hidden = timed;
+    timerTarget.textContent = '';
+    option(timerTarget, 'Choose a value', '');
+    var found = false;
+    function add(id, label) {
+      option(timerTarget, label, id);
+      if (saved === id) found = true;
+    }
+    vars.data.answers.concat(vars.data.ready).forEach(function (item) {
+      if (!item.readOnly && item.valueType === (countsTo.value === 'date' ? 'date' : 'number')) add(item.id, item.label);
+    });
+    if (countsTo.value === 'value') vars.settings.calcs.forEach(function (calc) { add('calc:' + calc.id, calc.label); });
+    if (saved && !found) option(timerTarget, 'Saved value (kept)', saved);
+    timerTarget.value = saved || '';
+  }
+  countsTo.addEventListener('input', function () { timerTargets(); });
+  countsTo.addEventListener('change', function () { timerTargets(); });
   var dash = '\\u2014';
 
   // The two editor scripts register synchronously immediately after this script.
@@ -371,7 +397,8 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     });
     vars.settings.timers.forEach(function (timer) {
       var parts = row(timers, 'timer:' + timer.id, timer.label, 'Actions');
-      parts.output.textContent = String(Math.floor(timer.seconds / 60)).padStart(2, '0') + ':' +
+      parts.output.textContent = timer.counts_to ? (timer.counts_to.kind === 'date' ? 'Date' : 'Value in seconds') :
+        String(Math.floor(timer.seconds / 60)).padStart(2, '0') + ':' +
         String(timer.seconds % 60).padStart(2, '0');
       variableActions(parts.item, timer, vars.settings.timers, openTimer);
     });
@@ -567,6 +594,8 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     // A picked trigger instead of a screen: every tap of an "Apply a price list" button starts it again.
     option(screen, ${JSON.stringify(PRICE_LIST_TRIGGER_LABEL)}, ${JSON.stringify(PRICE_LIST_START)});
     screen.value = timer ? timer.start : '';
+    countsTo.value = timer && timer.counts_to ? timer.counts_to.kind : 'duration';
+    timerTargets(timer && timer.counts_to && timer.counts_to.value);
     var length = timer ? timer.seconds : 0;
     minutes.value = String(Math.floor(length / 60));
     seconds.value = String(length % 60);
@@ -591,12 +620,19 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
       status.textContent = label ? 'Choose when the timer starts.' : 'Enter a timer name.';
       return false;
     }
-    if (min < 0 || sec < 0 || !Number.isInteger(total) || total < 1 || total > 604800) {
+    var target = countsTo.value !== 'duration';
+    if (target && !timerTarget.value) { status.textContent = 'Choose a timer target.'; return false; }
+    // Target timers still require the duration field, unused while counts_to is set.
+    if (target) total = editingTimer ? editingTimer.seconds : 1;
+    if ((!target && (min < 0 || sec < 0)) || !Number.isInteger(total) || total < 1 || total > 604800) {
       status.textContent = 'Use a whole number of seconds from 1 to 604800.';
       return false;
     }
     timerEditor.hidden = true;
-    saveRow(vars.settings.timers, 't', editingTimer, { label: label, start: start, seconds: total });
+    var fields = { label: label, start: start, seconds: total };
+    if (target) fields.counts_to = { kind: countsTo.value, value: timerTarget.value };
+    else if (editingTimer) delete editingTimer.counts_to;
+    saveRow(vars.settings.timers, 't', editingTimer, fields);
     editingTimer = null;
     return true;
   }

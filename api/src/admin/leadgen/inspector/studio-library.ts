@@ -203,7 +203,7 @@ const LIBRARY = String.raw`
   function rowFor(item) {
     var row = make('tr', { 'data-entity-id': String(item.id), 'data-entity-name': item.section_name });
     var name = make('td');
-    var pick = make('button', { type: 'button', 'class': 'btn btn-sm btn-ghost', 'data-fo-library-pick': item.public_id,
+    var pick = make('button', { type: 'button', 'class': 'btn btn-sm btn-secondary', 'data-fo-library-pick': item.public_id,
       'aria-pressed': String(!!picked && picked.public_id === item.public_id) },
       item.section_name + (item.public_id === current ? ' (open)' : ''));
     name.appendChild(pick);

@@ -227,3 +227,26 @@ for (const [index, width] of widths.entries()) describe("piece " + (2 + index), 
     });
   }
 });
+
+import { it } from "vitest";
+it("shows the typed text on the canvas when Save asks about shared use", async () => {
+  const t = await setUp({ seedOffers: false, usVisitor: true, hasTouch: true });
+  try {
+    const first = await t.screen("Welcome", [text("intro", "Welcome"), go("next")]);
+    const section = await t.screen("Details", [text("body", "Original text"), go("continue")]);
+    const f = await t.funnel("Shared text", first, [section]);
+    await t.op.screen(section.public_id, f.id);
+    const page = t.page;
+    await page.locator('[data-outline-qid="body"] [data-outline-row=part]').first().click();
+    const field = page.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
+    await page.route("**/sections/preview", async route => {
+      await new Promise(done => setTimeout(done, 450));
+      await route.continue();
+    });
+    await field.fill("Edited before saving");
+    await page.locator("#lg-section-save").click();
+    await page.getByRole("button", { name:"Save for all", exact:true }).waitFor();
+    const part = page.frameLocator("#lg-studio-canvas-frame").locator('[data-question-id="body"]');
+    expect(await part.textContent()).toContain("Edited before saving");
+  } finally { await t.close(); }
+}, 60_000);

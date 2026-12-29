@@ -1,7 +1,7 @@
 // W2-I: the editor's preview pane runs no visitor script, so the frame's dyn progress host
 // (frame.ts renderProgressRegion: <div class="lg-progress" data-lg-dyn-progress>) stayed empty there and
 // only Back showed. This draws, on the server, the same bars client/progress.ts draws for one screen.
-// Only the admin previews call it; visitor pages keep the empty host the progress pack fills.
+// Named visitor bars use this drawing until the pack takes over at boot.
 import { escapeHtml } from "../../../../editor/sanitize";
 import { progressColours, stepLabelColours } from "./progress-colours";
 import { fillSpans } from "../shared/variables";

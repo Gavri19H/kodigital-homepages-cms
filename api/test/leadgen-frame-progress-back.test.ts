@@ -276,3 +276,26 @@ describe("back-behavior — one affordance per frame_config.back", () => {
   // navigation and the history_fallback runtime leg — integration slice (see
   // the header comment).
 });
+
+it("a built-in hidden bar does not reserve space for a Back inside a hidden region", () => {
+  const { frame } = effectiveFrame("centered", { progress: { style: "bar" }, back: { position: "beside_progress" } });
+  const html = renderQuoteFrame({ frame, effectiveTokens: TOKENS, siteBranding: BRANDING, sectionCount: 3, root: ROOT,
+    sectionsHtml: "", bannersMountHtml: LG_BANNERS_MOUNT_HTML, headerScreen: { step: 2, barHiddenOn: ["second"] } });
+  expect(html).toContain('.lg-frame-progress:not(:has(.lg-back:not([hidden]):not([data-frame-region="back"]:is([hidden],[data-lg-screen-hidden]) .lg-back)))');
+});
+
+it("draws the first named step before the deferred progress pack", async () => {
+  const { headerScreenFor } = await import("../src/public/leadgen/dynamic/l6/progress-types");
+  const { ensureDynamicRegistered } = await import("../src/public/leadgen/dynamic");
+  const { vi } = await import("vitest");
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  try {
+    ensureDynamicRegistered();
+    const { frame } = effectiveFrame("centered", { progress: { style: "dyn_sections" } });
+    const headerScreen = headerScreenFor({sections:[{section_public_id:"one"}], dyn:{quote:{
+      progress:{sections:{segments:[{label:"About you", screens:["one"]}],hide_on:[]}}}}});
+    const html = renderQuoteFrame({ frame, effectiveTokens: TOKENS, siteBranding: BRANDING, sectionCount: 1, root: ROOT,
+      sectionsHtml: "", bannersMountHtml: LG_BANNERS_MOUNT_HTML, headerScreen });
+    expect(html).toContain("About you");
+  } finally { vi.unstubAllGlobals(); }
+});

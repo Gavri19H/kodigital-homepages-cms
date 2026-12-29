@@ -185,7 +185,10 @@ export function olderPartSummary(node: LeadgenComponentNode): string {
   return hasStoredValue ? "Other stored settings" : "Nothing stored";
 }
 
+export const PROGRESS_REPLACEMENT = { type: "InPageProgress", props: { look: "bar", dyn: { limit: { reveal: "one_by_one" } } } };
+
 export function matchingNewPart(node: LeadgenComponentNode): { type: string; props: Record<string, unknown> } | null {
+  if (node.type === "ProgressBar") return structuredClone(PROGRESS_REPLACEMENT);
   if (!primitiveViewOfNode(node)) return null;
   const { type, props } = rewriteRetiredNodeToPrimitive(node);
   // The rewrite preserves question_id. A new sibling must get its identity from Studio insert.

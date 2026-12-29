@@ -835,11 +835,14 @@ function renderReadability(theme: ThemeRecord, funnelId: string | undefined, { r
         <button type="button" data-tm-ignore-pair="${id}">Ignore for this funnel</button></div></td></tr>` : ""}`;
   }).join("");
   return `<section id="tm-readability" role="region" aria-labelledby="tm-colours-readable-tab" data-theme-id="${escapeHtml(theme.id)}" data-scope="${escapeHtml(funnelId ?? theme.id)}" data-href="${escapeHtml(buildThemesHref(theme.id, ""))}&amp;inspector=1" hidden>
+    <label>Text size for estimate <select id="tm-read-size" class="form-select">
+      <option value="normal">Normal (4.5 : 1)</option><option value="large">Large (3 : 1)</option>
+    </select></label>
     <div id="tm-read-results"><table><caption>Readability check (every text on its background)</caption>
       <thead><tr><th scope="col">Text</th><th scope="col">On</th><th scope="col">Ratio</th><th scope="col">Result</th></tr></thead>
       <tbody>${rows}</tbody></table></div>
     <label><input type="checkbox" id="tm-warn-readability" checked> Warn me while I pick a colour (same check as the publish check)</label>
-    <p>The publish check uses the same ${WCAG_AA_MIN_CONTRAST} : 1 minimum.</p>
+    <p>The publish check always uses a ${WCAG_AA_MIN_CONTRAST} : 1 minimum.</p>
     <p id="tm-read-error" role="alert" hidden>The readability check could not be refreshed. <button type="button" id="tm-read-retry">Try again</button></p>
   </section>`;
 }
@@ -2280,6 +2283,8 @@ export const THEME_MGR_SCRIPT = `
     var panel = document.getElementById('tm-readability');
     if (!panel) return;
     var results = document.getElementById('tm-read-results');
+    var size = document.getElementById('tm-read-size');
+    size.addEventListener('change', paint);
     var warn = document.getElementById('tm-warn-readability');
     var warning = document.getElementById('tm-read-warning');
     var quickFix = document.getElementById('tm-read-quick-fix');
@@ -2303,9 +2308,15 @@ export const THEME_MGR_SCRIPT = `
     function pairRow(id) { return results.querySelector('[data-tm-read-pair="' + id + '"]'); }
     function paint() {
       var count = 0, first, affected;
+      var minimum = size.value === 'large' ? 3 : ${WCAG_AA_MIN_CONTRAST};
+      Array.prototype.forEach.call(results.querySelectorAll('[data-tm-read-pair]'), function (row) {
+        var ratio = row.getAttribute('data-ratio');
+        if (ratio) row.querySelector('[data-tm-read-result]').textContent = Number(ratio) >= minimum ? 'Readable' : 'Hard to read';
+      });
       var busy = stale || loading || fixing || isSaving();
       Array.prototype.forEach.call(results.querySelectorAll('[data-tm-suggestion-for]'), function (action) {
         var pair = action.getAttribute('data-tm-suggestion-for'), row = pairRow(pair);
+        if (Number(row.getAttribute('data-ratio')) >= minimum) { action.hidden = true; return; }
         action.hidden = preference(scope + pair) === coloursOf(row);
         Array.prototype.forEach.call(action.querySelectorAll('[data-tm-use-colour]'), function (button) { button.disabled = busy; });
         if (action.hidden) {

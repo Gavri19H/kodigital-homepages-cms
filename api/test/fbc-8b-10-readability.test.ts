@@ -524,3 +524,15 @@ it("keeps the publish contrast arithmetic out of the three lane files", () => {
   const files = ["../src/admin/leadgen/ui-theme-manager.ts", "../src/admin/leadgen/inspector/widgets/font.ts", "./fbc-8b-10-readability.test.ts"];
   for (const path of files) expect(readFileSync(new URL(path, import.meta.url), "utf8"), path).not.toMatch(coefficients);
 });
+
+it("switches the readability estimate for large text without saving", async () => {
+  const ui = await openTheme();
+  const row = ui.pair(...heading);
+  row.setAttribute("data-ratio", "3.6");
+  const size = ui.find("#tm-read-size");
+  change(size, "large");
+  expect(row.querySelector("[data-tm-read-result]")!.textContent).toBe("Readable");
+  change(size, "normal");
+  expect(row.querySelector("[data-tm-read-result]")!.textContent).toBe("Hard to read");
+  expect(ui.writes).toHaveLength(0);
+});

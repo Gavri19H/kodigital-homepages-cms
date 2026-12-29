@@ -70,6 +70,22 @@ describe.skipIf(!hasSqlite)("a picture made with AI that is too large", () => {
       expect(await panel.locator("[data-insp-media-key]").first().inputValue()).toBe(OLD);
     }, WIDE);
 
+    it("sends the selected shape and cut-out for an answer", async () => {
+      const panel = await openPart("q_cards", "part-picture-answers");
+      const open = panel.locator('[data-insp-control="part-picture-answers/content/pictures"] [data-ai-create]').first();
+      await poll(async () => { await panel.locator("[data-inspector-choices] [data-choice-row]").first().evaluate((el: any) => el.click()); return open.isEnabled(); }).toBe(true);
+      await open.evaluate((el: any) => el.click());
+      await picker().locator("[data-ai-one]").click();
+      await picker().locator("#lg-media-ai-prompt").fill("A bicycle");
+      await picker().locator("#lg-ai-size").selectOption("tall_3_4");
+      await picker().locator("#lg-ai-background").selectOption("remove");
+      const request = media.page.waitForRequest(r => r.url().endsWith("/api/admin/ai/image") && !r.postDataJSON().preview && !r.postDataJSON().estimate);
+      await picker().locator("#lg-media-ai-generate").click();
+      expect((await request).postDataJSON()).toMatchObject({shape:"tall_3_4", background:"remove"});
+      await poll(() => picker().locator("[data-ai-tile]").innerText()).toContain(sentence);
+      await nothingStored();
+    }, WIDE);
+
     it("the picture of one answer: the sentence stands on the picture, Use stays off, the answer keeps its picture", async () => {
       const panel = await openPart("q_cards", "part-picture-answers"), before = asked;
       const open = panel.locator('[data-insp-control="part-picture-answers/content/pictures"] [data-ai-create]').first();

@@ -322,3 +322,11 @@ it("sends the original content bytes when the stored section is opened and saved
   expect(ui.api.changes()).toEqual([]);
   expect(ui.changed).not.toHaveBeenCalled();
 });
+
+it("offers a new in-page bar beside an older progress bar without replacing it", () => {
+  const part = { type: "ProgressBar", question_id: "old", props: { mode: "percent", percent: 25 } } as Part;
+  const insert = vi.fn();
+  action({ record: part, studio: { insert } });
+  expect(insert).toHaveBeenCalledWith("InPageProgress", { where: "after", ref: "old" }, null, expect.objectContaining({ look: "bar" }));
+  expect(matchingNewPart(part)?.type).toBe("InPageProgress");
+});

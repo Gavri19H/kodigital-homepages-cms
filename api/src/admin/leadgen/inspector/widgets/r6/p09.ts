@@ -1,3 +1,4 @@
+import { NEW_RULE_OPTIONS } from "../../../dynamic/l7/rule-defaults";
 import { CHANGED_ELSEWHERE } from "../../../save-fetch";
 // Inspector widgets of full-editor slice P09 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
 // Register only the ids listed in ./p09-ids.ts, in that order.
@@ -348,7 +349,7 @@ const script = String.raw`
   var overlapChoices = [['Wait, then open', 'wait_then_open'], ['Skip this time', 'skip_time'],
     ['Replace it (today)', 'replace'], ['Open on top (today)', 'open_top']];
   var shapeChoices = [['Theme pop-up frame', undefined], ['Card over dimmed page', 'card'], ['Sheet from bottom', 'sheet'],
-    ['Full screen', 'full'], ['Sheet on phones, card on desktop', 'sheet_card'], ['Small toast', 'toast']];
+    ['Side drawer', 'side_drawer'], ['Full screen', 'full'], ['Sheet on phones, card on desktop', 'sheet_card'], ['Small toast', 'toast']];
   function p09RuleId() {
     return ('p' + Math.random().toString(36).slice(2, 10)).slice(0, 32);
   }
@@ -372,7 +373,7 @@ const script = String.raw`
         p09El(slot, 'small', 'No pop-up rule opens this pop-up yet.');
         var add = p09Button(slot, 'Add a pop-up rule for this pop-up');
         add.addEventListener('click', function () {
-          view.rule = { id: p09RuleId(), popup: record.popup, trigger: { kind: 'manual' }, where: [], once: true };
+          view.rule = { id: p09RuleId(), popup: record.popup, trigger: { kind: 'manual' }, where: [], ${NEW_RULE_OPTIONS} };
           changed();
           drawTrigger();
         });
@@ -655,7 +656,7 @@ const script = String.raw`
         }
         rows.forEach(function (row) {
           var tr = p09El(body, 'tr');
-          var edit = p09El(p09El(tr, 'td'), 'button', row[0], 'btn btn-sm btn-ghost');
+          var edit = p09El(p09El(tr, 'td'), 'button', row[0], 'btn btn-sm btn-secondary');
           edit.type = 'button';
           edit.setAttribute('data-r6p09-answer', row[2]);
           edit.addEventListener('click', function () { p09Select(row[2]); });

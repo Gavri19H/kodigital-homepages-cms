@@ -10,6 +10,7 @@ registerInspectorWidget({
   source: {
     kind: "script",
     html: () => `<input class="form-input" type="number" step="any" aria-label="Number">
+<input class="form-input" type="search" aria-label="Search values" placeholder="Search values">
 <select class="form-select" aria-label="Use a value" data-insp-input><option value="">Use a value</option></select>`,
     script: `
   var catalogues = new Map();
@@ -89,6 +90,7 @@ registerInspectorWidget({
         view.picker.appendChild(option);
       });
       prompt.textContent = 'Use a value';
+      view.filter();
       view.picker.disabled = false;
       view.loading = false;
       // The operator may have selected another part or typed while this was loading.
@@ -104,7 +106,18 @@ registerInspectorWidget({
     mount: function (slot, ctx) {
       var number = slot.querySelector('input');
       var picker = slot.querySelector('select');
-      var view = slot.valueRef = { number: number, picker: picker, controlId: ctx.controlId };
+      var search = slot.querySelector('input[type="search"]');
+      search.hidden = ctx.quoteId === null;
+      function filterChoices(event) {
+        if (event) event.stopPropagation();
+        var query = search.value.trim().toLowerCase();
+        Array.prototype.forEach.call(picker.querySelectorAll('option'), function (option) {
+          option.hidden = !!option.value && option.textContent.toLowerCase().indexOf(query) === -1;
+        });
+      }
+      search.addEventListener('input', filterChoices);
+      search.addEventListener('change', filterChoices);
+      var view = slot.valueRef = { number: number, picker: picker, search: search, filter: filterChoices, controlId: ctx.controlId };
       number.setAttribute('aria-label', slot.closest('[data-insp-control]').querySelector('.form-label').textContent);
       if (ctx.quoteId === null) {
         picker.hidden = true;
@@ -130,6 +143,8 @@ registerInspectorWidget({
     populate: function (record, slot, ctx) {
       var view = slot.valueRef;
       view.record = record;
+      view.search.value = '';
+      view.filter();
       view.value = readPath(record, ctx.config.path);
       view.number.value = numberRef(view.value) ? String(view.value.num) : '';
       loadChoices(slot, ctx.quoteId);

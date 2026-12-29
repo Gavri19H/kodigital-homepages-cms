@@ -339,7 +339,7 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
   const notice = `<div data-insp-live-notice class="alert alert-warning" hidden><button type="button" data-insp-live-text aria-description="Open usage and locks"></button>`
     + `<button type="button" class="btn btn-sm btn-outline" data-insp-edit-copy>Edit a copy</button> `
-    + `<button type="button" class="btn btn-sm btn-ghost" data-insp-save-cancel hidden>Cancel</button>`
+    + `<button type="button" class="btn btn-sm btn-secondary" data-insp-save-cancel hidden>Cancel</button>`
     + `<fieldset data-insp-copy-picker hidden><legend>Funnel</legend><div data-insp-copy-variants></div></fieldset></div>`
     + `<p data-insp-save-status role="status" hidden></p><div data-insp-part-findings class="alert alert-warning" hidden></div>`;
   const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes</h3>`

@@ -81,7 +81,14 @@ export function renderAiPictures(aiImageAvailable = false): string {
       <p class="form-help" id="lg-ai-match-note">Matching existing funnel pictures is unavailable.</p>
       <p class="form-help" data-ai-style-status role="status"></p>
       <label class="form-label" for="lg-ai-size">Shape and size</label>
-      <input class="form-input" id="lg-ai-size" readonly value="Square, 1024 × 1024">
+      <select class="form-select" id="lg-ai-size">
+        <option value="square">Square, 1024 × 1024</option><option value="4_3">4:3</option>
+        <option value="16_9">16:9</option><option value="tall_3_4">Tall 3:4</option>
+      </select>
+      <label class="form-label" for="lg-ai-background">Background</label>
+      <select class="form-select" id="lg-ai-background">
+        <option value="keep">Keep</option><option value="remove">Remove (cut-out)</option>
+      </select>
       <div data-ai-site-field hidden>
         <label class="form-label" for="lg-ai-site">Site for the monthly AI quota</label>
         <select class="form-input" id="lg-ai-site"><option value="">Choose a site</option></select>
@@ -1258,7 +1265,8 @@ const pictureReviewScript = String.raw`
         count: group.items.length, index: index, variant: tile.variant };
       if (tile.change) set.change = tile.change;
       paint();
-      request('/api/admin/ai/image', { site_id: group.site, presetId: group.style, set: set, alt_text: tile.label })
+      request('/api/admin/ai/image', { site_id: group.site, presetId: group.style, set: set, alt_text: tile.label,
+        shape: group.shape, background: group.background })
         .then(function (data) {
           if (review !== group) return;
           if (!data.storage_key || !data.set || data.set.id !== group.id || data.set.index !== index ||
@@ -1291,6 +1299,7 @@ const pictureReviewScript = String.raw`
       if (generate.disabled || !form || !form.estimate || form.estimate.pictures !== count()) return;
       var choices = form.many ? form.choices : [form.choices[form.row]];
       review = { id: form.id, description: prompt.value.trim(), site: form.site, style: form.style,
+        shape: field('#lg-ai-size').value, background: field('#lg-ai-background').value,
         quota: form.estimate.quota, busy: true, index: 0,
         items: choices.map(function (choice, i) {
           return { choice: choice, row: form.many ? i : form.row, label: label(choice, i), variant: variant(choice, i),
@@ -1379,6 +1388,8 @@ const pictureReviewScript = String.raw`
       slot.resetPictureCrop(node, row, target, form.site);
       slot.resetPictureLibrary(form.site);
       review = null;
+      field('#lg-ai-size').value = 'square';
+      field('#lg-ai-background').value = 'keep';
       prompt.value = file.value = change.value = '';
       tiles.textContent = presets.textContent = status.textContent = grid.textContent = '';
       siteSelect.textContent = '';

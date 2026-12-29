@@ -253,6 +253,8 @@ function convert(role: string, prop: string, value: string, shape: LookShape): {
   const el = elOf(role);
   const v1 = v1Role(el, prop);
   if (!v1) return typeof TABLE.roles[el] === "object" && !Array.isArray(TABLE.roles[el]) ? `"${el}" ${prop} has no key yet` : `no v1 role for "${el}"`;
+  if ((v1 === "button_text" || v1 === "info_card_text") && (prop === "space.above" || prop.startsWith(AFTER)))
+    return "the surrounding box owns this gap";
   if (prop === "state.hover.fill" && v1 !== "button") return "hover fill only measured for buttons";
   if (!shape.roles.some((r) => r.id === v1)) return "role not in shape";
   if (prop.startsWith(AFTER)) {

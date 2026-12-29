@@ -971,7 +971,7 @@ ${savedDestinationScript}
     slot.fill = function (record) {
       var ticket = ++revision;
       list.textContent = ''; note.textContent = 'Loading auction rules…';
-      var values = new Set((record.choices || []).map(function (choice) { return String(choice.value); }));
+      var choices = record.choices || [];
       readFunnels(slot, ctx, function (id) { return 'dyn/l8/quotes/' + id + '/answer-buckets'; }).then(function (result) {
         if (ticket !== revision) return;
         var links = new Map(), incomplete = result.incomplete;
@@ -979,17 +979,22 @@ ${savedDestinationScript}
           if (!Array.isArray(reply.fields)) throw new Error('Could not read routing rules.');
           incomplete = incomplete || !!(reply.skipped && reply.skipped.length);
           reply.fields.forEach(function (field) {
-            if (field.field !== record.internal_field || !field.values.some(function (v) { return values.has(String(v)); })) return;
-            field.buckets.forEach(function (bucket) {
-              if (typeof bucket.href === 'string' && bucket.href.indexOf('/admin/leadgen/auction/') === 0) {
-                links.set(bucket.bucket_public_id, bucket);
-              }
+            if (field.field !== record.internal_field) return;
+            var values = new Set(field.values.map(String));
+            choices.forEach(function (choice, index) {
+              if (!values.has(String(choice.value))) return;
+              field.buckets.forEach(function (bucket) {
+                if (typeof bucket.href === 'string' && bucket.href.indexOf('/admin/leadgen/auction/') === 0) {
+                  links.set(index + ':' + bucket.bucket_public_id, { choice: choice, bucket: bucket });
+                }
+              });
             });
           });
         });
-        links.forEach(function (bucket) {
+        links.forEach(function (item) {
+          var bucket = item.bucket, choice = item.choice;
           var row = element('li'), link = element('a', { href: bucket.href }, 'Open in the Auction ›');
-          row.textContent = bucket.auction_name + ' · ' + bucket.bucket_name + ' ';
+          row.textContent = (choice.label || String(choice.value)) + ' · ' + bucket.auction_name + ' · ' + bucket.bucket_name + ' ';
           row.appendChild(link); list.appendChild(row);
         });
         note.textContent = incomplete ? 'Some auction rules could not be read.' : links.size ? '' :
