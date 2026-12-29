@@ -482,8 +482,12 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
   it("leaving without saving leaves nothing behind", async () => {
     const before = await rules(), id = await made();
     editor.page.on("dialog", dialog => { void dialog.accept(); });
+    // Only a request with keepalive outlives the page it was sent from (the helper marks it).
+    const removals: (string | undefined)[] = [];
+    editor.page.on("request", req => { if (req.url().endsWith("/new-popup/remove")) removals.push(req.headers()["x-test-keepalive"]); });
     await editor.page.goto("https://studio.test/admin/leadgen/sections");
     await expect.poll(() => cards(), { timeout: 15_000 }).toEqual([{ public_id: id, status: "archived" }]);
+    expect(removals, "sent once, with keepalive").toEqual(["1"]);
     expect(await rules()).toEqual(before);
   }, 90_000);
 

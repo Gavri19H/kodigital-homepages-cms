@@ -2089,12 +2089,15 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
         if(node.scrollHeight>node.clientHeight+4 && node.scrollTop<4)node.scrollTop=4
         scroll.push({node,top:node.scrollTop})
       }
+      // Where the field stands on the screen, not how far the page is scrolled: on a slow computer the preview above says
+      // "Could not load the page frame in time." after the Save, 49 px high, and the browser scrolls by as much to hold the field.
+      const at=el.getBoundingClientRect().top
       const value=el.value,start=el.selectionStart,end=el.selectionEnd
       return ()=>({sameBox:el.isConnected && el===doc.activeElement,letters:el.value===value,
         caret:el.selectionStart===start && el.selectionEnd===end,
         folds:folds.length>0 && folds.every(e=>e.isConnected && (e.querySelector(":scope > summary") || e).checkVisibility() &&
           (e.open || e.getAttribute("aria-expanded")==="true")),
-        scroll:scroll.some(s=>s.top>2) && scroll.every(s=>s.node.isConnected && Math.abs(s.node.scrollTop-s.top)<=2)})
+        scroll:scroll.some(s=>s.top>2) && scroll.every(s=>s.node.isConnected) && Math.abs(el.getBoundingClientRect().top-at)<=2})
     })
     return async()=>same([await nested.isVisible(),await back.isVisible(),await read.evaluate(fn=>fn())],
       [true,true,{sameBox:true,letters:true,caret:true,folds:true,scroll:true}],"Controls late Save keeps "+view)
