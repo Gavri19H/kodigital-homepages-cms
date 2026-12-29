@@ -1690,12 +1690,11 @@ ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
         // including for a timer still waiting behind this read. Later picks have higher numbers.
         if (last && (now === last.sent || now !== last.before)) {
           confirm(keys, last.through);
-        } else if (last && last.through > pressed) {
-          // A later write still needs its own retry. This press predates it.
-          keys.forEach(function (key) { delete left[key]; });
         }
+        // A queued press must not send an older pick while its replacement is still pending.
+        var replaced = batch.latest[path] > pressed || batch.latest[px] > pressed || (last && last.through > pressed);
         keys.forEach(function (key) {
-          if (generations[key] <= batch.confirmed[key]) delete left[key];
+          if (replaced || generations[key] <= batch.confirmed[key]) delete left[key];
         });
       });
       return left;
@@ -1711,8 +1710,12 @@ ${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
       if (through === undefined) through = pressed;
       paths.forEach(function (path) {
         // A page Save can reach the theme after a newer automatic write or its confirming read.
-        batch.confirmed[path] = Math.max(batch.confirmed[path] || 0, through);
         var size = path.replace(/_px$/, ''), last = batch.unanswered[size];
+        // Exact sends only pixels, but also retires the step it replaced through this press.
+        var keys = sizes.indexOf(size) === -1 ? [path] : [size, size + '_px'];
+        keys.forEach(function (key) {
+          batch.confirmed[key] = Math.max(batch.confirmed[key] || 0, through);
+        });
         if (last && last.through <= through) delete batch.unanswered[size];
       });
     }
