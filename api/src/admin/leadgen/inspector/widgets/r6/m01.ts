@@ -23,7 +23,7 @@ registerInspectorWidget({
     html: () => `<div class="lg-insp-buttons" data-m01-actions>`
       + `<button type="button" class="btn btn-sm btn-outline" data-m01-apply aria-expanded="false">Apply a saved look</button>`
       + `<button type="button" class="btn btn-sm btn-outline" data-m01-save aria-expanded="false">Save this look</button></div>`
-      + `<div data-m01-apply-panel hidden><select class="form-select" aria-label="Saved look to apply" data-m01-looks>`
+      + `<div data-m01-apply-panel hidden><select class="form-select" aria-label="Saved look to apply" data-m01-looks data-entry-list>`
       + `<option value="">Pick a saved look…</option></select></div>`
       + `<div data-m01-save-panel hidden><input class="form-input" type="text" maxlength="64" aria-label="Name of this look" `
       + `placeholder="Name of this look" data-m01-name> `

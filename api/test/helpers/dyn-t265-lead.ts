@@ -66,13 +66,17 @@ let serial = 0;
 export async function fresh(w: World, full = false) {
   const { page } = w;
   await page.goto(new URL(LIST + "/new", page.url()).href);
+  w.before = await fillRequired(page, full);
+}
+export async function fillRequired(page: Page, full: boolean) {
   await win(page).waitFor().catch(() => { throw new Error("SET-UP: the window Create an Offer does not open"); });
   await create(page).waitFor();
-  w.before = await ids(page);
+  const before = await ids(page);
   await field(page, "Offer name").fill(full ? "Life insurance leads for the long autumn campaign, second partner, evening hours and weekends, all states" : "Lead " + ++serial);
   await field(page, "Activity").fill("quote_funnel");
   await field(page, "Vertical").fill("life");
-  await field(page, "How the partner reports a sale").selectOption("s2s_postback");
+  const shortNames = await win(page).locator(".lg-mode-description").count() > 0;
+  await field(page, shortNames ? "Sale report" : "How the partner reports a sale").selectOption("s2s_postback");
   await field(page, "Paid by").selectOption("cpl");
   await placement(page, 0).fill("pl-first");
   if (full) { await win(page).getByRole("button", { name: "Add placement" }).click(); await placement(page, 1).fill("pl-second"); }
@@ -80,6 +84,7 @@ export async function fresh(w: World, full = false) {
   const empty = await page.evaluate(`(() => { ${TOOLS} return [...win.querySelectorAll('input,select,textarea')].filter(e => drawn(e) &&
     (e.required || /\\*\\s*$/.test(e.labels?.[0]?.textContent||'')) && (e.type==='radio' ? !win.querySelector('input[name="'+e.name+'"]:checked') : !e.value.trim())).map(e => e.name || e.placeholder || e.id); })()`) as string[];
   if (empty.length) throw new Error("SET-UP: fields with a star are empty: " + q(empty));
+  return before;
 }
 /** A right price, typed as every version takes it, makes one offer: only then a refusal says something about the price. */
 async function prove(w: World) {

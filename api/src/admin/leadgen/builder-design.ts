@@ -107,6 +107,10 @@ body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview]{margin-top:10
 body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] :is(strong,label,div:has(>output)){margin:4px 0 0;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
 body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
 [data-builder] [hidden],[data-builder] .lg-hidden{display:none!important}
+/* The admin button transition would slide the ring through the edges of these scrollable lists and slots. */
+[data-builder] .builder-theme .btn,[data-builder-studio] [data-l12-show-add],body:has([data-builder])>#lg-dyn-var-picker .btn{
+  transition-property:background-color,border-color,color,box-shadow
+}
 /* The ring of the keyboard: the colour of the control's own words, 1px in from its edge. :focus-visible is repeated only for strength. */
 [data-builder] :is(:focus-visible:not(input,select,textarea,[role=switch]),label:has(>input[type=radio]:focus-visible:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid currentColor;outline-offset:-3px!important}
 [data-builder] .lg-kebab-btn:focus-visible:focus-visible:focus-visible{outline-color:var(--a-navy)}
@@ -120,7 +124,7 @@ body:has([data-builder])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:4
 /* Words without a margin: 1px outside them. */
 [data-builder] :is(a:not([class]),summary:not([class]):not(:is(.builder-menu,.builder-context,.studio-check,[data-l12-screens]) *),.builder-name,a.form-help,.lg-add-section,.lg-col-title,
   .lg-progress-add,[data-insp-live-text],.lg-publish-why-fix,[data-part-warnings] li>button,
-  .studio-timing-link,.studio-add-condition-btn,[data-rules-remove-condition],[data-section-links]>button,button[data-answer-status],
+  .studio-timing-link,[data-timing-rows] [role=button],.studio-add-condition-btn,[data-rules-remove-condition],[data-section-links]>button,button[data-answer-status],
   [data-studio-jump],[data-developer-link],.lg-el-add,
   [data-check-again],[data-check-fix],[data-warning-fix]):focus-visible:focus-visible:focus-visible{outline-offset:1px!important;scroll-margin:5px}
 /* Room for that ring in the side panel's boxes that would cut it; nothing moves. */
@@ -2377,12 +2381,15 @@ ${panelPieces}
   & .lg-pb-node-actions{flex:none}
   & :is(.lg-pb-node-actions button,#lg-link-reply-values .macro-chip,#lg-test-chips .macro-chip){min-width:0;min-height:0;padding:5px;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
   & :is(#lg-link-reply-values,#lg-test-chips) .macro-chip{padding-inline:12px}
+  /* The action row supplies its own gap, including inside an open fold. */
+  & #lg-pb-editor .lg-pb-editor-actions>button.btn{margin-top:0}
   @media(max-width:540px){
-    & .lg-pb-node{gap:3px;padding-inline:1px}
+    & .lg-pb-node{gap:2px;padding-inline:1px}
+    & .lg-pb-node-words{gap:3px}
     & .lg-pb-icon{min-width:0;padding-inline:1px}
     & .lg-pb-badge{padding-inline:1px}
     & :is(.lg-pb-badge-mapped,.lg-pb-badge-note){border-inline:0}
-    & .lg-pb-children{margin-left:3px;padding-left:1px}
+    & .lg-pb-children{margin-left:2px;padding-left:0}
     & .lg-pb-editor-actions,& .lg-insp-buttons:has([data-insp-action=p17-offer-schema]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
     & [data-insp-action=p17-offer-schema]:first-child{grid-column:1/-1}
   }

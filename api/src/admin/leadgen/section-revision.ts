@@ -69,7 +69,7 @@ export async function sectionPartsMatch(ifMatch: string, section: object, parts:
 // batch runs; a write that landed in between is refused, never overwritten.
 export function sectionGuardColumns(row: object): { column: string; value: unknown }[] {
   const record = row as Record<string, unknown>;
-  return [...SECTION_REVISION_PARTS.map(([, , column]) => column), "content_version"]
+  return [...SECTION_REVISION_PARTS.map(([, , column]) => column), "content_version", "updated_at"]
     .filter(column => column in record)
     .map(column => ({ column, value: record[column] ?? null }));
 }

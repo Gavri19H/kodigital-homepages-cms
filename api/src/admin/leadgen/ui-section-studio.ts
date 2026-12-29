@@ -5386,6 +5386,8 @@ ${ENGINE_WAY_SCRIPT}
         // INT-M18: the opened revision belongs to the shared original. The copy was made from it just now;
         // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
         state.revision = null;
+        state.content_version = body.content_version;
+        state.updated_at = body.updated_at;
         // Where the original is used says nothing about the copy: loadUsage reads it anew.
         usageRead++;
         liveCount = usageRequest = null; while (choices.firstChild) { choices.removeChild(choices.firstChild); }
@@ -6098,27 +6100,27 @@ ${ENGINE_WAY_SCRIPT}
       return includesPress(base == null ? undefined : base[key], sent[key], stored[key], key);
     });
   }
-  // A successful write confirms its sent columns. A read can also find a press that never
-  // arrived. For each such column start at the opening value, keeping the retry's edits local.
+  // Once the section has advanced, a read can confirm the press alongside
+  // other edits, but cannot authorize repeating any missing part of it.
   function mergeElsewhere(sent, saved, stored, same, draft, form, reading) {
     var mapsSent = 'answer_maps' in sent || 'selected_offers' in sent;
-    var retry, unconfirmed = Object.create(null);
+    var retry, clash = [];
     var there = Object.assign(storedColumns(saved), { content_json: stored });
     // A recovered creation has no opening tag. Compare every column of the original POST.
     var keys = Object.keys(same ? savedSectionBody : form).filter(function (key) {
       if (!(key in there)) return false;
       if (reading && key in sent && replayColumn(key, sent[key]) !== replayColumn(key, there[key])) {
-        if (key === 'content_json' && includesPress(JSON.parse(savedSectionBody[key]), JSON.parse(sent[key]), stored)) {
-          retry = 'retry';
-        } else {
-          unconfirmed[key] = form[key];
-          form[key] = savedSectionBody[key];
-        }
+        var included = key === 'content_json'
+          ? includesPress(JSON.parse(savedSectionBody[key]), JSON.parse(sent[key]), stored)
+          : includesPress(savedSectionBody[key], sent[key], there[key]);
+        if (!included) clash.push(key);
+        else if (key === 'content_json') retry = 'retry';
       } else if (key in sent || (!draft && mapsSent && mapPath(key))) return false;
       return (!same || same[key] === false || (draft && !same[key])) &&
         replayColumn(key, there[key]) !== replayColumn(key, form[key], sent.content_json && stored);
     });
-    var merged = {}, clash = [];
+    if (clash.length) return null;
+    var merged = {};
     if (!keys.length) return merged;
     // Half typed: nobody can say yet which setting it becomes.
     if (inspectorApi.unread().length || document.querySelector('[data-insp-entry]:not([hidden]) [data-account-pending]')) return null;
@@ -6129,20 +6131,13 @@ ${ENGINE_WAY_SCRIPT}
         base = JSON.parse(base);
         merged[key] = mergeContent(base, here.content, stored, clash, retry);
         if (draft) {
-          var pressed = JSON.parse(draft[key]), next = mergeContent(base, pressed, stored, clash, retry);
-          // Falling back to the opening version must not discard a value typed back since the lost press.
-          if (key in unconfirmed && !includesPress(JSON.parse(unconfirmed[key]), pressed, next)) clash.push(key);
-          draft[key] = JSON.stringify(next);
+          draft[key] = JSON.stringify(mergeContent(base, JSON.parse(draft[key]), stored, clash, retry));
         }
         if (waitingClashes(base.components, stored.components)) clash.push(key);
       } else {
         var join = key === 'answer_maps' ? mergeMaps : mergeSetting;
         merged[key] = join(base, here[key] === undefined ? base : here[key], there[key], clash, here.content);
-        if (draft) {
-          var value = join(base, draft[key], there[key], clash, here.content);
-          if (key in unconfirmed && !includesPress(unconfirmed[key], draft[key], value)) clash.push(key);
-          draft[key] = value;
-        }
+        if (draft) draft[key] = join(base, draft[key], there[key], clash, here.content);
       }
     });
     return clash.length ? null : merged;
@@ -6423,10 +6418,19 @@ ${ENGINE_WAY_SCRIPT}
     });
     return fields;
   }
+  function sectionVersion(row) {
+    return Number.isSafeInteger(row.content_version) && Number.isSafeInteger(row.updated_at)
+      ? row.content_version + ':' + row.updated_at : null;
+  }
+  function rememberSectionVersion(saved, tag) {
+    state.revision = tag;
+    state.content_version = saved.content_version;
+    state.updated_at = saved.updated_at;
+  }
   function openCreatedSection(saved, tag) {
     state.public_id = saved.public_id;
     state.status = saved.status;
-    state.revision = tag;
+    rememberSectionVersion(saved, tag);
     var address = '/admin/leadgen/sections/' + encodeURIComponent(saved.public_id) + '/edit';
     window.history.replaceState(window.history.state, '', address + window.location.search + window.location.hash);
     emitStudioEvent('created', saved);
@@ -6499,7 +6503,7 @@ ${ENGINE_WAY_SCRIPT}
       }
       if (pending && pending.url === url && options.method === 'PATCH') {
         // Read first: what was sent may be stored already, then it is not sent again.
-        // Else replay the original bytes and guard. Only a confirmed one of the two can start a second write.
+        // Only an unchanged opening version permits replay of the original bytes.
         return requestSection(pending, form, true).then(function (found) { return found || requestSection(pending, form); }).then(function (reply) {
           return reply.ok ? send(form, reply) : reply;
         });
@@ -6537,7 +6541,7 @@ ${ENGINE_WAY_SCRIPT}
       if (guardedSave || options.method === 'POST') cleanSubmission(body);
       if (options.method === 'POST') body.public_id = state.creation_id;
       options.body = JSON.stringify(body);
-      return requestSection({ url: url, options: options, form: form });
+      return requestSection({ url: url, options: options, form: form, version: sectionVersion(state) });
     }
     function requestSection(attempt, draft, reading) {
       var patch = attempt.options.method === 'PATCH';
@@ -6558,17 +6562,6 @@ ${ENGINE_WAY_SCRIPT}
         throw new Error('Save not confirmed. Try again.');
       }
       var viewOptions = { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } };
-      function confirms(saved, stored, tag) {
-        var base = attempt.options.headers && attempt.options.headers['If-Match'];
-        if (!base || !base.trim() || bare(tag) === bare(base)) return false;
-        var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
-        if ('content_json' in sent) sent.content_json = JSON.parse(sent.content_json);
-        return Object.keys(sent).every(function (key) {
-          // GET includes server-owned mapping metadata and may reorder rows.
-          if (key === 'answer_maps') return replayColumn(key, sent[key]) === replayColumn(key, saved.answer_maps);
-          return replayColumn(key, sent[key]) === replayColumn(key, actual[key]);
-        });
-      }
       function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
       function read(reply) {
         if (reading && reply.status !== 200) {
@@ -6578,6 +6571,7 @@ ${ENGINE_WAY_SCRIPT}
           return { ok: false, status: reply.status, reading: true, json: function () { return Promise.resolve({}); } };
         }
         if (reply.status >= 400 && reply.status < 500) {
+          if (draft && reply.status === 412) return sectionConflict();
           if (patch) uncertainSection = null;
           return { ok: false, status: reply.status, json: function () {
             if (reply.status === 412 || (draft && JSON.stringify(draft) !== JSON.stringify(attempt.form))) return Promise.resolve({});
@@ -6593,9 +6587,11 @@ ${ENGINE_WAY_SCRIPT}
           if (!stored || !Array.isArray(stored.components)) return unconfirmed();
           // Only a complete view can justify confirming or repeating a write.
           if (reading && !completeSection(saved)) return unconfirmed();
-          if (reading && !confirms(saved, stored, tag)) {
-            same = unchangedColumns(attempt, tag);
-            if (!Object.keys(JSON.parse(attempt.options.body)).some(function (key) { return same[key] === false; })) return null;
+          if (reading && attempt.version && attempt.version === sectionVersion(saved) &&
+              bare(attempt.options.headers['If-Match']) === bare(tag)) {
+            // The GET and the replay are separate requests. Check the pair again at the write.
+            attempt.options.headers = Object.assign({}, attempt.options.headers, { 'X-Lg-Section-Retry': attempt.version });
+            return null;
           }
           if (!patch) {
             if (saved.error || !saved.status) return unconfirmed();
@@ -6604,7 +6600,7 @@ ${ENGINE_WAY_SCRIPT}
             openCreatedSection(saved, tag);
             return take(stored);
           }
-          same = same || unchangedColumns(attempt, tag);
+          same = unchangedColumns(attempt, tag);
           if ('content_json' in JSON.parse(attempt.options.body)) return take(stored);
           if (same.content_json) return take(JSON.parse(attempt.form.content_json));
           if (draft || same.content_json !== false) return take(stored);
@@ -6624,7 +6620,7 @@ ${ENGINE_WAY_SCRIPT}
               // Nor write over what another window stored when the same setting was changed here meanwhile.
               merged = mergeElsewhere(JSON.parse(attempt.options.body), saved, stored, same, draft, form, reading);
               if (!merged) return sectionConflict();
-              state.revision = tag;
+              rememberSectionVersion(saved, tag);
             }
             uncertainCreation = false;
             uncertainSection = null;

@@ -1,6 +1,7 @@
 import { describe } from "vitest";
 import type { Page } from "playwright";
-import { box, create, fresh, MODES, press, win, type World } from "./helpers/dyn-t265-lead";
+import { box, create, fresh, press, win, type World } from "./helpers/dyn-t265-lead";
+import { checkPriceChoices } from "./helpers/dyn-t346";
 import { filled, nameBox, saveAt } from "./helpers/dyn-t303";
 import { boxesLikePartner, design, duplicate, exercise, fold, modal, names, panel, row, saved, settle, tab, unavailable, visible, whole, widths, type Save } from "./helpers/dyn-t356";
 
@@ -37,18 +38,17 @@ for(const width of widths)describe(width+"px",()=>{
     const widths=await visible(body,"input[type=text],input[type=url],textarea").evaluateAll((es:any[])=>es.map(e=>e.getBoundingClientRect().width));
     r.want(before&&widths.length&&widths.every(w=>Math.abs(w-before.width)<1),"equal boxes",[before,widths]);
   }));
-  row(width,"T356.2-5 after 2",r=>modal(width,async(p,w)=>{
+  row(width,"T356.2-5 after 2 — T346.2 new offer labels",r=>modal(width,async(p,w)=>{
     await fresh(w,true);const root=win(p);
     await design(root,"new",r);
     const remove=visible(root,"button").filter({hasText:/^\s*Remove\s*$/});
     r.want(await remove.count(),"Remove shown",await root.innerText());
     for(const button of await remove.all())await whole(button,r,"Remove");
-    const labels=["Offer name","Activity","Vertical","How the partner reports a sale","Paid by","Placement ids","Price currency"];
-    const text=await names(root,r,labels,[...labels,"Price","How it gets a price"]);await boxesLikePartner(root,r);
-    const priceGroups=text.filter(t=>/^(Price|How it gets a price)$/i.test(t.name));
-    r.want(priceGroups.length===1,"one price choice",priceGroups);
-    const modes=text.filter(t=>Object.values<string>(MODES).includes(t.name));
-    r.want(modes.length===3&&new Set(modes.map(t=>t.name)).size===3,"all price options",modes);
+    const labels=["Offer name","Activity","Vertical","Sale report","Paid by","Placements","Price","Price currency"];
+    const text=await names(root,r,labels,labels);await boxesLikePartner(root,r);
+    const obsolete=text.filter(t=>/^(How the partner reports a sale|Placement ids|How it gets a price)$/i.test(t.name));
+    r.want(!obsolete.length,"obsolete names",obsolete);
+    await checkPriceChoices(root);
     const placements=await visible(root,"input").evaluateAll((es:any[])=>es.map(e=>e.value).filter(v=>/^pl-/.test(v)));
     r.want(placements.join(",")==="pl-first,pl-second","placements",placements);
   }));

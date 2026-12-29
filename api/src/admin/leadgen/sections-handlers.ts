@@ -1625,6 +1625,12 @@ async function prepareSectionPatch(c: AdminContext, checkOnly = false, copy?: Co
   // saved by someone else since. Changes to other columns merge.
   const ifMatch = copy?.revision ?? c.req.header("If-Match")?.trim();
   const guardParts = ifMatch !== undefined && ifMatch !== "*" ? sectionPartsFor(provided) : null;
+  // A replay needs the whole opening version even if another save between
+  // the recovery GET and this PATCH restored the exact same column values.
+  const retry = c.req.header("X-Lg-Section-Retry");
+  if (retry !== undefined && (!guardParts || retry !== existing.content_version + ":" + existing.updated_at)) {
+    return sectionChanged(c);
+  }
   const stale = guardParts !== null && !(await sectionPartsMatch(ifMatch!, sectionRowToApi(existing), guardParts));
   if (stale && checkOnly) return sectionChanged(c);
 
@@ -1835,13 +1841,16 @@ export async function stageSectionPatch(c: AdminContext, copy?: CopyPatch): Prom
   if (changes.length) c.header("X-Frame-Change", JSON.stringify(changes.length === 1 ? changes[0] : changes));
 
   const contentChanged = value.content_json !== existing.content_json;
+  // Even two metadata saves in the same whole second need distinct opening
+  // versions. Advance the timestamp on each stored edit, including outline names.
   if (!copy && contentChanged && !mappingWrites.length &&
       sameSectionValues({ ...merged, content_json: existing.content_json }, value, existing) &&
       onlyOutlineNamesChanged(parseJsonColumn(existing.content_json), value.content, sameJsonValue)) {
     // The edit is private to Studio. Preserve the visitor's content, mapping
     // and variant versions, and refuse to overwrite a concurrent content edit.
-    const renamed = await c.env.DB.prepare(`UPDATE leadgen_sections SET content_json = ?, updated_at = unixepoch()
-      WHERE id = ? AND content_json = ? RETURNING *`).bind(value.content_json, existing.id, existing.content_json).first<LeadgenSectionRow>();
+    const renamed = await c.env.DB.prepare(`UPDATE leadgen_sections SET content_json = ?, updated_at = max(unixepoch(), updated_at + 1)
+      WHERE id = ? AND content_json = ? AND updated_at = ? AND content_version = ? RETURNING *`)
+      .bind(value.content_json, existing.id, existing.content_json, existing.updated_at, existing.content_version).first<LeadgenSectionRow>();
     if (!renamed) return c.json({ error: "The section changed. Reload it before saving the outline name.", code: "section_changed" }, 409);
     c.header("ETag", await sectionRevision(sectionRowToApi(renamed)));
     return c.json({ ...(await readLooksBack(c, renamed, await sectionDetailJson(c.env.DB, renamed))), problems: prepared.problems });
@@ -1866,7 +1875,7 @@ export async function stageSectionPatch(c: AdminContext, copy?: CopyPatch): Prom
          SET section_name = ?, activity = ?, vertical = ?, headline_text = ?, subheadline_text = ?,
              image_json = ?, content_json = ?, content_html = ?, continue_mode = ?,
              design_overrides_json = ?, address_validation_enabled = ?, status = ?,
-             content_version = ?, section_mapping_version = ?, updated_at = unixepoch()
+             content_version = ?, section_mapping_version = ?, updated_at = max(unixepoch(), updated_at + 1)
        WHERE id = ?`,
     ).bind(
       value.section_name,

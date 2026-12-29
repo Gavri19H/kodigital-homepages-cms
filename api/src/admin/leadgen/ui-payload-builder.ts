@@ -5089,7 +5089,8 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
   function unsaved() { return window.lgPayloadBuilder.dirty() || readingUnsaved(); }
 ` : ""}  function saveSchemaVersion(done${builder ? ", onTop" : ""}) {
     function finish(ok${builder ? ", words" : ""}) { if (typeof done === 'function') { done(ok${builder ? ", words" : ""}); } }
-${builder ? `    clearElsewhere();
+${builder ? `    var refusal = onTop ? REFUSED_ON_TOP : REFUSED;
+    clearElsewhere();
     // Save on top has stored the offer itself, with its price way, by now.
     if (onTop) { generation++; }
     // Another version of this page's own is on its way: its answer brings the tag this Save needs.
@@ -5105,8 +5106,8 @@ ${builder ? `    clearElsewhere();
 ` : ""}    serverErrors = [];
     var split = refreshValidation();
     if (split.blocking.length > 0) {
-      if (window.showToast) { window.showToast('Save is blocked \\u2014 fix the ' + split.blocking.length + ' schema issue' + (split.blocking.length === 1 ? '' : 's') + ' first', 'error'); }
-      finish(false);
+${builder ? "      finish(false, refusal);" : `      if (window.showToast) { window.showToast('Save is blocked \\u2014 fix the ' + split.blocking.length + ' schema issue' + (split.blocking.length === 1 ? '' : 's') + ' first', 'error'); }
+      finish(false);`}
       return;
     }
 ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixedStored) : null;
@@ -5138,18 +5139,18 @@ ${builder ? "" : "        renameLog = []; // the server moved the mapping rows w
 ${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = ${builder ? "'Version ' + res.body.version" : "'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'"}; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
-        if (window.showToast) { window.showToast('Payload schema v' + res.body.version + ' saved', 'success'); }
-        refreshPreview();
-        finish(true);
+${builder ? "" : `        if (window.showToast) { window.showToast('Payload schema v' + res.body.version + ' saved', 'success'); }
+`}        refreshPreview();
+        finish(true${builder ? ", onTop ? undefined : 'Saved.'" : ""});
         return;
       }
 ${builder ? "      if (res.lost) { finish(false, onTop && res.lost === UNSURE ? UNSURE_ON_TOP : res.lost); return; }\n      if (res.status === 412) { finish(false, ELSEWHERE); return; }\n" : ""}      renderServerOutcome(res.body);
-${builder ? "      if (serverErrors.length === 0) { finish(false, onTop ? REFUSED_ON_TOP : REFUSED); return; }\n" : ""}      if (serverErrors.length === 0 && res.body && res.body.error) {
+${builder ? "      finish(false, refusal);" : `      if (serverErrors.length === 0 && res.body && res.body.error) {
         serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
         refreshValidation();
       }
       if (window.showToast) { window.showToast('Schema not saved \\u2014 fix validation errors', 'error'); }
-      finish(false);
+      finish(false);`}
     }).catch(function () {
 ${builder ? "" : `      if (settled) { return; }
       settled = true;

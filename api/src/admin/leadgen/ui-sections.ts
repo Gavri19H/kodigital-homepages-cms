@@ -506,7 +506,7 @@ function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolea
     design_overrides: section?.design_overrides_json ?? null,
     ...(inspectorEnabled && studioSectionBootstrap(section)),
     // The Studio sends this back as If-Match, so a save over another operator's newer save is refused.
-    ...(revision && { revision }),
+    ...(revision && { revision, content_version: section?.content_version, updated_at: section?.updated_at }),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }

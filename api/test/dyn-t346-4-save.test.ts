@@ -6,7 +6,8 @@ import { atButton, atDesk, hear, own, press, said, tab, type, WIDTHS } from "./h
 import { world } from "./helpers/dyn-t249";
 import { open } from "./helpers/dyn-t290";
 import { toAuction } from "./helpers/dyn-t297";
-import { browser, offerPage } from "./helpers/dyn-t346";
+import { browser, feedbackAt, offerPage } from "./helpers/dyn-t346";
+import { fold, panel } from "./helpers/dyn-t356";
 
 const page = offerPage(), refusal = "Not saved. Try again.", unsure = "Save not confirmed. Try again.";
 const empty = "Reading the reply: map at least one field.", detail = "private refusal from storage";
@@ -36,6 +37,38 @@ it("a reading refusal stays out of the corner",()=>{
 });
 
 browser.each(WIDTHS)("Save at %i",width=>{
+  for (const button of ["Save","Save a new version"] as const) {
+    it.each(["unknown schema error","local blocker"])(button+" — T346.4 %s",reason=>atDesk(width,null,async d=>{
+      const {p,w}=d, local=reason==="local blocker", expected=button==="Save"?half:refusal;
+      await type(d,button,"newLabel");
+      const limit=panel(p).getByLabel("Free text max length");
+      if (local) {
+        await fold(p,"More");
+        await limit.fill("0");
+        await limit.blur();
+      } else {
+        w.kit.rule.refuse=({method,path})=>method==="POST"&&path.endsWith("/payload-schemas")
+          ? Response.json({schema_errors:[{code:"unrecognized",path:"zip",message:detail}]},{status:422}) : null;
+      }
+      const before=await said(d);
+      const writes=await press(d,button);
+      expect(writes.filter(s=>s.startsWith("version "))).toEqual(local?[]:["version 422"]);
+      expect(atButton(await hear(d,expected,button),expected,button,before)).toEqual([]);
+      expect(await (await own(d,button)).inputValue()).toBe("newLabel");
+      await fold(p,"Checks");
+      const checks=await panel(p).locator("#lg-pb-validation").innerText();
+      expect(checks).toContain(local?"Check the length and pattern.":"Check this field.");
+      expect(await p.locator("body").innerText()).not.toContain(detail);
+      w.kit.rule.refuse=null;
+      if (local) { await limit.fill("20"); await limit.blur(); }
+      await press(d,button);
+      expect(w.stored().zip).toBe("newLabel");
+      if (button==="Save a new version") {
+        await feedbackAt(p,"Saved.",button);
+        expect((await said(d)).filter(s=>s.startsWith("corner:"))).toEqual([]);
+      }
+    }),110000);
+  }
   for (const button of ["Save","Save a new version","Save the reading"] as const) {
     it(button+" — refusal, typed value and retry",()=>atDesk(width,null,async d=>{
       const {p,w}=d;
@@ -89,12 +122,18 @@ browser.each(WIDTHS)("Save at %i",width=>{
       const url="**/api/admin/leadgen/auctions/"+w.auction;
       await p.route(url,route=>route.fulfill({status:422,json:{error:detail}}),{times:1});
       const save=p.locator("[data-insp-host-save]"), line=p.locator("[data-insp-host-status]");
-      await save.click(); await expect.poll(()=>line.innerText()).toBe(refusal);
+      async function feedback(message: string) {
+        await save.click();
+        await expect.poll(()=>line.innerText()).toBe(message);
+        await feedbackAt(p,message,"Save");
+      }
+      await feedback(refusal);
       expect(await box.inputValue()).toBe("Summer");
       expect(await p.locator("body").innerText()).not.toContain(detail);
-      await save.click(); await expect.poll(()=>line.innerText()).toBe("Saved.");
+      await feedback("Saved.");
       expect(await line.evaluate(e=>getComputedStyle(e).fontSize)).toBe("11.5px");
-      await p.reload(); await settings.click(); await expect.poll(()=>box.inputValue()).toBe("Summer");
+      // Reload restores the Offer rules URL, so return to Auction before opening Settings.
+      await p.reload(); await toAuction(h); await settings.click(); await expect.poll(()=>box.inputValue()).toBe("Summer");
     } finally { await w.close(); }
   },110000);
 });

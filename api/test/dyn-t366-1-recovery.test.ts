@@ -15,9 +15,8 @@ function between(html: string, from: string, to: string) {
   if (start < 0 || end < 0) throw Error("Missing editor script between " + from + " and " + to);
   return html.slice(start, end);
 }
-function wire() {
+function wire(cut = true) {
   const methods: string[] = [];
-  let cut = true;
   const send = async (url: string, options: Obj) => {
     const method = options.method || "GET";
     methods.push(method);
@@ -33,7 +32,7 @@ function wire() {
 
 // Supply just the controls and the surrounding inspector. Use the emitted Save,
 // revision comparison, merge, acceptance and feedback functions unchanged.
-async function section(fresh: boolean) {
+async function section(fresh: boolean, rename = false, missed = false) {
   const parts = [words("Water"), next()];
   const id = fresh ? mintPublicId("section") : await s.section("Lake", parts);
   const path = sectionPath + "/" + id;
@@ -42,11 +41,20 @@ async function section(fresh: boolean) {
     subheadline_text: null, continue_mode: "button", address_validation_enabled: false, design_overrides: null,
     answer_maps: [], selected_offers: [], dyn: {}, display_mode: "screen", continue_timing: null,
     content_json: JSON.stringify({ components: parts }) };
-  const revision = fresh ? null : (await s.ask(path, { method: "GET" })).headers.get("ETag");
-  const state = { public_id: fresh ? null : id, creation_id: id, revision, content: { components: parts } };
-  const w = wire();
+  const opening = fresh ? null : await s.ask(path, { method: "GET" });
+  const initial = opening ? await opening.json() as Obj : null;
+  const state = { public_id: fresh ? null : id, creation_id: id, revision: opening?.headers.get("ETag"),
+    content_version: initial?.content_version, updated_at: initial?.updated_at, content: { components: parts } };
+  const w = wire(!missed);
+  let drop = missed;
+  let beforeReplay: (() => Promise<void>) | undefined;
   let fault: number | string | undefined;
-  const fetch = (url: string, options: Obj) => {
+  const fetch = async (url: string, options: Obj) => {
+    if (options.method === "PATCH" && drop) {
+      drop = false;
+      throw new TypeError("lost before storage");
+    }
+    if (options.method === "PATCH" && beforeReplay) await beforeReplay();
     if (!fault || options.method && options.method !== "GET") return w.send(url, options);
     w.methods.push("GET");
     if (fault === "offline") return Promise.reject(new TypeError("offline"));
@@ -86,11 +94,15 @@ async function section(fresh: boolean) {
     state.content = tree;
     form.content_json = JSON.stringify(tree);
   }
-  if (!fresh) edit(0, "River");
+  if (rename) form.section_name = "Pond";
+  else if (!fresh) edit(0, "River");
   expect(await press()).toBe(lost);
-  expect((await read()).content_json.components[0].props.text).toBe(fresh ? "Water" : "River");
+  if (missed) expect(await read()).toMatchObject({ section_name: "Lake", updated_at: initial!.updated_at, content_version: initial!.content_version });
+  else if (rename) expect((await read()).section_name).toBe("Pond");
+  else expect((await read()).content_json.components[0].props.text).toBe(fresh ? "Water" : "River");
   w.methods.length = 0;
-  return { press, read, other, form, edit, id, methods: w.methods, fail: (value?: typeof fault) => { fault = value; } };
+  return { press, read, other, form, edit, id, initial, methods: w.methods, fail: (value?: typeof fault) => { fault = value; },
+    missNext: () => { drop = true; }, onReplay: (fn: () => Promise<void>) => { beforeReplay = fn; } };
 }
 
 it.each([
@@ -111,6 +123,51 @@ it.each([
     expect(await t.press()).toBe(saved);
     expect(t.methods).toEqual(["GET", "GET"]);
   }
+});
+
+it.each(["text", "name"])("T366.1-3 another window restores the original %s", async kind => {
+  const second = Math.floor(Date.now() / 1000);
+  s.db.function("unixepoch", () => second);
+  const t = await section(false, kind === "name");
+  const first = await t.read(), tree = first.content_json;
+  tree.components[0].props.text = "Water";
+  await t.other(kind === "name" ? { section_name: "Lake" } : { content_json: tree });
+  const message = await t.press(), stored = await t.read();
+  expect([message, t.methods, stored.section_name, stored.content_json.components[0].props.text])
+    .toEqual([CHANGED_ELSEWHERE, ["GET"], "Lake", "Water"]);
+  expect(kind === "name" ? t.form.section_name : JSON.parse(t.form.content_json).components[0].props.text)
+    .toBe(kind === "name" ? "Pond" : "River");
+  expect([t.initial!.updated_at, first.updated_at, stored.updated_at]).toEqual([second, second + 1, second + 2]);
+  expect(stored.content_version - t.initial!.content_version).toBe(kind === "name" ? 0 : 2);
+});
+
+it.each(["unchanged", "different field", "changed during replay"])("T366.1 missed write, %s", async kind => {
+  const t = await section(false, false, true);
+  const change = async () => { await t.other({ section_name: "Pond" }); };
+  if (kind === "different field") await change();
+  if (kind === "changed during replay") t.onReplay(change);
+  const message = await t.press(), stored = await t.read();
+  const clear = kind === "unchanged";
+  expect([message, t.methods]).toEqual([clear ? saved : CHANGED_ELSEWHERE,
+    kind === "different field" ? ["GET"] : ["GET", "PATCH"]]);
+  expect([stored.section_name, stored.content_json.components[0].props.text]).toEqual(clear ? ["Lake", "River"] : ["Pond", "Water"]);
+  expect(JSON.parse(t.form.content_json).components[0].props.text).toBe("River");
+  if (!clear) {
+    t.methods.length = 0;
+    expect([await t.press(), t.methods]).toEqual([CHANGED_ELSEWHERE, []]);
+  }
+});
+
+it("T366.1 a confirmed read becomes the opening version for the next save", async () => {
+  const t = await section(false);
+  expect(await t.press()).toBe(saved);
+  t.edit(0, "Ocean");
+  t.missNext();
+  expect(await t.press()).toBe(lost);
+  expect((await t.read()).content_json.components[0].props.text).toBe("River");
+  t.methods.length = 0;
+  expect([await t.press(), t.methods]).toEqual([saved, ["GET", "PATCH"]]);
+  expect((await t.read()).content_json.components[0].props.text).toBe("Ocean");
 });
 
 it.each(["same", "other part", "other column"])("T366.1-3 %s", async kind => {

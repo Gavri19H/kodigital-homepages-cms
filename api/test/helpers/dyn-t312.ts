@@ -131,7 +131,7 @@ export async function press(d: Desk, b: Button): Promise<string[]> {
 interface R { x: number; y: number; r: number; b: number }
 export interface Told { hits: (R & { alert: boolean; colour: string; size: string; weight: string; whole: boolean; text: string })[]; said: string[]; at: R | null }
 /** Where `words` stand as drawn, every other message a person reads now, and the place of the button. */
-export const hear = (d: Desk, words: string, b: Button): Promise<Told> => again(d.p, () => d.p.evaluate(`(() => { const words = ${N(words)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim();
+export const hear = (d: Pick<Desk, "p">, words: string, b: Button): Promise<Told> => again(d.p, () => d.p.evaluate(`(() => { const words = ${N(words)}, tidy = t => (t || "").replace(/\\s+/g, " ").trim();
   const seen = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1, box = e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom }; };
   const all = [...document.querySelectorAll("body *")].filter(e => !e.closest("script,style,template,option,svg,pre,[data-insp-changes]") && seen(e)), own = e => tidy([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" "));
   const full = words ? all.filter(e => tidy(e.innerText) === words) : [], hits = full.filter(e => !full.some(o => o !== e && e.contains(o)));

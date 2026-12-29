@@ -5,11 +5,12 @@ import { newOfferStyles } from "../src/admin/leadgen/dynamic/l8/offer-look";
 import { openAt, settle } from "./helpers/dyn-t238-pieces";
 import { addExtra, more, openWorld, plans, showPayment } from "./helpers/dyn-t244-offer";
 import { enter, openMenu, startWorld } from "./helpers/dyn-t128-page";
-import { spring } from "./helpers/dyn-t142-page";
-import { open, prepare } from "./dyn-t211-page";
+import { showGrid } from "./helpers/dyn-t142-page";
+import { C } from "./helpers/dyn-t129-page";
+import { addField, open } from "./dyn-t211-page";
 import { openPlace, startWorld as section, THE_PLACES } from "./helpers/dyn-t232-page";
 import { library } from "./helpers/dyn-t367-page";
-import { EDITOR, openStage } from "./helpers/t39-stage";
+import { EDITOR, next, openStage, words } from "./helpers/t39-stage";
 
 it.each([
   ["saved offer controls", builderStyles],
@@ -55,8 +56,10 @@ async function rings(p: Page, root: string) {
         e.matches("input[type=radio]") && style(e).opacity === "0" ? e.parentElement : e;
       h.scrollIntoView({block:"center", inline:"nearest"});
       await frame();
-      const around = [h, ...h.parentElement.children];
-      const before = around.map(n => n.getBoundingClientRect());
+      const around = [...h.parentElement.children];
+      // A closed details can lay out unpainted children when its summary receives focus.
+      const bounds = (n: any) => n.checkVisibility({visibilityProperty:true}) ? n.getBoundingClientRect() : null;
+      const before = around.map(bounds);
       e.focus({preventScroll:true});
       await frame();
       if (d.activeElement !== e) continue;
@@ -97,8 +100,9 @@ async function rings(p: Page, root: string) {
         }
       }
       if (around.some((n,i) => {
-        const r = n.getBoundingClientRect();
-        return ["x","y","width","height"].some(k => Math.abs(r[k]-before[i][k]) > .5);
+        const r = bounds(n), was = before[i];
+        if (!r || !was) return r !== was;
+        return ["x","y","width","height"].some(k => Math.abs(r[k]-was[k]) > .5);
       })) fail("moved");
     }
     return {bad, seen};
@@ -130,11 +134,27 @@ describe.runIf(process.env.T348_BROWSER === "1")("T348.1 browser", () => {
     }, 90_000);
 
     it("Insert a value over Data at " + width, async () => {
-      const w = await spring(width);
+      const s = await openStage({ runtimeAssets: true, seedOffers: false, ordinaryBrowser: true, hasTouch: width === 390 });
       try {
-        await open(await prepare(w, "PLAN"));
-        await rings(w.p, "#lg-dyn-var-picker");
-      } finally { await w.close(); }
+        // Seed the saved event directly. Spring's old per-table Save is hidden in the header-save editor.
+        const { id } = await s.quote("Spring", [
+          { headline: "Welcome", parts: [words("Welcome"), next()] },
+          { headline: "Details", parts: [{ type: "FreeTextQuestion", question_id: "q_nick", question_key: "nick",
+            internal_field: "nickname", answer_type: "string", required: false, props: { label: "Nickname" } }, next()] },
+        ]);
+        const calcs = ["Months left", "Months left", "Pace", "Rest"].map((label, i) => ({
+          id: "c" + (i + 1), label, tree: { op: "div", args: [{ num: 10 }, { num: [3, 5, 1, 2][i] }] }
+        }));
+        await s.send("PUT", "/dyn/l1/variables?quote_id=" + id, { v: 1, timers: [], samples: {}, calcs });
+        const path = "/dyn/l11/quotes/" + id + "/connectors";
+        const { revision } = await s.send("GET", path);
+        await s.send("PUT", path, { revision, v: 1, connectors: [C.Pine], plan: [{ moment: "quote_started",
+          cells: [{ key: "start", connector_id: C.Pine!.id, event: "Start", op: "event", rules: {}, fields: [] }] }] });
+        const p = await openAt(s, EDITOR + "/admin/leadgen/quotes/" + id + "/edit", width, ".lg-qgroups > [role=tab]");
+        await showGrid(p);
+        await open(await addField(p));
+        await rings(p, "#lg-dyn-var-picker");
+      } finally { await s.close(); }
     }, 90_000);
 
     it("section links, conditions and Checks at " + width, async () => {

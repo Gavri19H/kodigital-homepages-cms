@@ -46,7 +46,13 @@ browser.each(WIDTHS)("What it sends at %i", width => {
     await fold(p,"Checks");
     const checks = await root.locator("#lg-pb-validation").innerText();
     expect(checks).toMatch(/question|mapping|mapped/i);
-    expect(checks).not.toMatch(/\banswer_unmapped\b|\[\w+_\w+\]/);
+    expect(checks).not.toMatch(/\banswer_(?:not_mapped|unmapped)\b|\[\w+_\w+\]/);
+    // Each path and optional label gets exactly one short hint. Include the summary
+    // so extra help outside an issue row is also detected.
+    const rows = children.map(field => [field.path, field.label, "No question chosen.", "Jump"].filter(Boolean).join(" "));
+    expect(checks.replace(/\s+/g," ").trim()).toBe(["Ready to save with " + children.length + " notes.", ...rows].join(" "));
+    expect(await visible(root,"#lg-pb-editor .form-help, #lg-pb-editor .alert-warning").allInnerTexts())
+      .toEqual(["Choose a question in Section → Offers."]);
     const test = visible(root,"button").filter({hasText:/\bTest\b/});
     expect(await test.count()).toBe(1);
     await h.type("Postal code"); await h.press(PRESS.b); await h.reload();

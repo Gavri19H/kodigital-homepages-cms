@@ -3,7 +3,7 @@ import { PAYLOAD_BUILDER_V2_SCRIPT as script } from "../src/admin/leadgen/ui-pay
 import { inWorld, WIDTHS } from "./helpers/dyn-t253";
 import { boxes, open } from "./helpers/dyn-t287";
 import { field, fold, panel, tab, visible, words } from "./helpers/dyn-t356";
-import { browser, offerPage } from "./helpers/dyn-t346";
+import { browser, feedbackAt, offerPage } from "./helpers/dyn-t346";
 
 const page = offerPage();
 it.each([
@@ -61,7 +61,12 @@ browser.each(WIDTHS)("Test at %i", width=>{
       environment:"staging",request:{headers:{},payload:{}},response:{status:200,body:{target:"ok"},latency_ms:5},response_field_paths:["target"]
     }}));
     await root.getByText("Send a test",{exact:true}).first().click();
-    await root.locator("#lg-test-chips").getByRole("button",{name:"target",exact:true}).click();
+    const target = root.locator("#lg-test-chips").getByRole("button",{name:"target",exact:true});
+    await target.waitFor();
+    expect(await visible(root,"#lg-test-results h4").allInnerTexts()).toEqual([
+      "Status","Visit values used","Data sent","Masked headers","Partner’s reply","Reading problems","Cards","Reply values"
+    ]);
+    await target.click();
     await tab(p,"Card");
     const link=field(root,"Click link"), before=await link.inputValue();
     expect(before).toContain("{response:target}");
@@ -73,6 +78,7 @@ browser.each(WIDTHS)("Test at %i", width=>{
     await h.press("#lg-parse-save");
     expect((await p.locator("#toast-container").allInnerTexts()).join(" ")).not.toMatch(/saved/i);
     expect(await visible(root,"[role=status]").filter({hasText:/^Saved\.$/}).count()).toBe(1);
+    await feedbackAt(p,"Saved.","Save the reading");
     await h.reload(); await open(p);
     expect(await boxes(p).nth(1).inputValue()).toBe("result.updated");
   }),110000);

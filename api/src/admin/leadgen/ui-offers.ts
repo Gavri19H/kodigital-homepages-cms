@@ -724,7 +724,7 @@ function renderCreateOfferModal(native = false, shortNames = native): string {
         ${fieldError("vertical")}
       </div>
       <div class="form-group">
-        <label data-old-label="Conversion tracking method *" for="lg-offer-tracking-method" class="form-label">How the partner reports a sale *</label>
+        <label data-old-label="Conversion tracking method *" for="lg-offer-tracking-method" class="form-label">${shortNames ? "Sale report" : "How the partner reports a sale"} *</label>
         <select id="lg-offer-tracking-method" name="conversion_tracking_method" class="form-select" required aria-required="true">
           ${options(LEADGEN_TRACKING_METHODS, TRACKING_METHOD_LABELS, "", "Choose a tracking method…")}
         </select>
@@ -738,7 +738,7 @@ function renderCreateOfferModal(native = false, shortNames = native): string {
         ${fieldError("offer_type")}
       </div>
       <fieldset class="form-group">
-        <legend data-old-label="Placement ids (provider placement/feed id) *" class="form-label">Placement ids *</legend>
+        <legend data-old-label="Placement ids (provider placement/feed id) *" class="form-label">${shortNames ? "Placements" : "Placement ids"} *</legend>
         <div id="lg-offer-placements">
           <div class="lg-placement-row"><input type="text" class="form-input" data-placement-input placeholder="pl-12345" required aria-required="true" aria-label="Placement id" /></div>
         </div>

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { choices, control, focus, screen, stage, type Choice } from "./helpers/dyn-t361";
 import { canvas, pick, stores, tab, title, visitor, type Frame, type Obj, type Stage, type Tab } from "./helpers/t41-stage";
-import { openEditor, quiet, reload, style, type Ed } from "./helpers/dyn-t308-page";
+import { frames, openEditor, quiet, reload, style, type Ed } from "./helpers/dyn-t308-page";
 import { answers, line, pressAndHear } from "./helpers/dyn-t308-pieces";
 import { mine } from "./helpers/dyn-t347-page";
 import { ELSEWHERE, REFUSED, UNSURE } from "./helpers/dyn-t337-save";
@@ -23,7 +23,9 @@ async function drawn(page: Tab | Frame, c: Choice) {
 }
 async function compare(s: Stage, p: Ed, one: Screen, c: Choice, width: number) {
   await style(p, one.q);
-  await expect.poll(() => studioControl(field(p, c)).selected()).toContain(c.label);
+  // Read the displayed label. The hidden sample inside “Text link” also contains the word “link”.
+  const selected = field(p, c).locator("select:visible option:checked, button[aria-pressed=true]:not([data-look-desktop]):visible");
+  await expect.poll(() => selected.allInnerTexts()).toEqual([c.label]);
   const frame = await canvas(p, width, draw(c));
   await quiet(p);
   const value = await drawn(frame, c);
@@ -157,8 +159,9 @@ for (const width of [390, 1280]) describe("T361 at " + width, () => {
           try {
             await expect.poll(() => wire.asked.length).toBe(1);
             await save.evaluate((e: any) => e.click());
-            await quiet(p);
+            await frames(p); // The held PATCH keeps the page busy until release.
           } finally { wire.release(); await saving; }
+          await quiet(p);
           expect(wire.asked).toHaveLength(1);
         } else if (i === 4) {
           let warned = false;
@@ -171,7 +174,11 @@ for (const width of [390, 1280]) describe("T361 at " + width, () => {
           return;
         } else {
           const row = p.locator(`[data-outline-qid="${one.q}"]`).first();
-          await row.locator('summary[aria-label="Part actions"]').click();
+          const menu = row.locator('summary[aria-label="Part actions"]');
+          // An outside scroll closes Part actions. Finish scrolling from the phone first.
+          await menu.scrollIntoViewIfNeeded();
+          await frames(p);
+          await menu.click();
           await row.locator('[data-outline-act="duplicate"]').click();
           await quiet(p);
           await saveSection(p);
