@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 import { looksMoveCompareScript } from "../src/admin/leadgen/looks-move/compare-view";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
@@ -15,7 +15,10 @@ class FixtureFileReader {
   }
 }
 async function loadFrames(host: MiniNode, unreadable?: string) {
-  await setImmediate();
+  // The real compare request computes a token asynchronously before it paints any rows.
+  await vi.waitFor(() => {
+    if (!host.querySelector(SLOT)) throw new Error("Comparison did not draw any cards");
+  });
   for (const frame of host.querySelectorAll("iframe")) {
     const doc = miniDocument(frame.getAttribute("srcdoc")!);
     const failed = frame.closest(`[${CARD}]`)?.getAttribute(CARD) === unreadable;
@@ -25,14 +28,25 @@ async function loadFrames(host: MiniNode, unreadable?: string) {
   }
   await setImmediate();
 }
-import { ADMIN, FUNNEL, SEC, seed, routerFetch } from "./helpers/dyn-look-s6-apply";
+import admin from "../src/admin/router";
+import { env } from "./helpers/x06-a2-sqlite";
+import { memoryKv } from "./helpers/t07-checkout";
+import { ADMIN, FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
 import { report } from "./helpers/dyn-t428-screen";
 
 describe("piece 5", () => {
   for (const width of [390, 1280]) it(`T428.2-12 P08:CP-E85 ${width}`, async () => {
     const db = seed(), faults: string[] = [];
     try {
-      const send = routerFetch(db), path = "/api/admin/leadgen/dyn/looks-move/" + FUNNEL;
+      // Keep the same JSON-capable KV across the upload and both compare requests.
+      const bindings = env(db);
+      bindings.CACHE = memoryKv() as KVNamespace;
+      const send = (url: string, init: RequestInit) => {
+        const target = new URL(url);
+        if (target.origin !== ADMIN) throw new Error("Unexpected admin origin");
+        return admin.request(target.pathname + target.search, init, bindings);
+      };
+      const path = "/api/admin/leadgen/dyn/looks-move/" + FUNNEL;
       const cards = [
         { sections: [SEC.b], width: 1280, pixelPct: 1.25 },
         { sections: [SEC.a, SEC.c], width: 390, pixelPct: 0 },

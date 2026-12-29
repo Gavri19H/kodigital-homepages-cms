@@ -138,20 +138,26 @@ describe("piece 2", () => {
         issues.push(...await design(page, region));
       };
       await check();
-      for (const [key, text] of [["mobile.progress_position", "Same"], ["progress.thickness", "Medium"], ["progress.width", "Content width"]] as const) {
-        await openFolds(page);
-        const label = page.locator(`.lg-tpl2-right label:visible:has(input[name="lg-tpl-seg-${key.replaceAll(".", "-")}"])`).filter({ hasText: text });
-        if (await label.count() !== 1) { issues.push(text + " expected one visible option, saw " + await label.count()); continue; }
-        await label.click();
-        const ink = label.locator("span");
+      await openFolds(page);
+      // Progress uses inspector buttons. Its longer phone choices have a visible list
+      // which presses the corresponding hidden button (progress-panel.ts).
+      for (const [key, text] of [["position-on-phones", "Same"], ["thickness", "Medium"], ["width", "Content width"]] as const) {
+        const row = page.locator(`[data-progress-place] [data-insp-control="theme-progress/look/${key}"]`);
+        const button = row.locator(`button[data-insp-option="${text}"]`);
+        const list = key === "position-on-phones";
+        const control = list ? row.locator("select[data-progress-list]:visible") : button.filter({ visible: true });
+        if (list) await control.selectOption({ label: text });
+        else await control.click();
         for (const state of ["rest", "hover", "focus"]) {
-          if (state === "hover") await ink.hover();
-          else { await page.mouse.move(2, 2); if (state === "focus") await label.locator("input").focus(); }
-          const seen = await ink.evaluate((e: any) => {
+          if (state === "hover") await control.hover();
+          else { await page.mouse.move(2, 2); if (state === "focus") await control.focus(); }
+          const seen = await control.evaluate((e: any) => {
             const css = (node: any) => e.ownerDocument.defaultView.getComputedStyle(node);
-            return [e.parentElement.querySelector("input").checked, css(e).color, css(e.parentElement).backgroundColor];
+            const ink = e.querySelector("span") || e;
+            return [e.selectedOptions?.[0]?.textContent ?? ink.textContent, css(ink).color, css(e).backgroundColor];
           });
-          if (seen.join("/") !== "true/rgb(255, 255, 255)/rgb(27, 58, 92)")
+          const pressed = await button.getAttribute("aria-pressed");
+          if (pressed !== "true" || seen.join("/") !== text + "/rgb(255, 255, 255)/rgb(27, 58, 92)")
             issues.push(text + " " + state + " saw " + seen.join("/") + " expected selected white on navy");
         }
       }

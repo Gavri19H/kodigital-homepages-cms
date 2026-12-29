@@ -107,7 +107,8 @@ function populate(db: DB) {
     question_id, props: { label: "Continue", dyn: { stick: { to: "bottom" } } } }));
   update.run(JSON.stringify({ components }), SEC.a);
   for (const [id] of delays) update.run(JSON.stringify({ components: [{ type: "ButtonAnswerGroup",
-    question_id: "choose", id: "choose", props: { options: ["Answer A", "Answer B", "Answer C"] } }] }), id);
+    question_id: "choose", id: "choose", internal_field: "choice_" + id.slice(-2), answer_type: "enum",
+    choices: ["A", "B", "C"].map(value => ({ label: "Answer " + value, value, analytics_id: value })) }] }), id);
 }
 
 function sheet(theme: ReturnType<typeof build>["v1"]["theme"]) {
@@ -136,7 +137,7 @@ describe("piece 6", () => {
         try {
           populate(db);
           const { v1, issues } = build(traces.filter(r => r.width === width));
-          await operator(db, v1);
+          if (!(await operator(db, v1)).ok) issues.push("Operator refused the answer proposal");
           report("Copy two answer holds and leave fades → apply", [...issues, ...timing(db, exit)]);
         } finally { db.close(); }
       });
