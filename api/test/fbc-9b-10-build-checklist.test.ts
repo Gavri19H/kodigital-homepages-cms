@@ -1,5 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Load the route first, as in the app. The publish script embeds its labels at module load.
+import admin from "../src/admin/router";
 import { CONNECTORS_SCRIPT, L11_AREA_GLOBAL } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -10,7 +12,6 @@ import { buildChecklistHost } from "../src/admin/leadgen/inspector/widgets/build
 import type { QuoteActivationPreflight } from "../src/admin/leadgen/quotes-handlers";
 import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { eligibilityReasonLabel, LEADGEN_ELIGIBILITY_REASON_LABELS } from "../src/admin/leadgen/ui-offers";
-import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
@@ -236,9 +237,11 @@ describe("Build checklist", () => {
     const detail = await json<{ eligibility: { eligible: boolean; reasons: string[] } }>("GET", api + "/offers/" + offer.public_id);
     expect(detail.eligibility).toMatchObject({ eligible: false, reasons: block.fields });
     expect(block.fields).toContain("test_untested");
+    expect(block.fields).toContain("no_active_schema");
     expect(verdict.problems.filter(p => p.severity === "error")).toEqual([]);
     const labels = buildChecklistHost(quote.public_id).script.match(/^\s*var eligibilityLabels = (\{.*\});$/m);
-    expect(JSON.parse(labels?.[1] ?? "null")).toEqual(LEADGEN_ELIGIBILITY_REASON_LABELS);
+    const checklistLabels = JSON.parse(labels?.[1] ?? "null");
+    expect(checklistLabels).toEqual(LEADGEN_ELIGIBILITY_REASON_LABELS);
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
     const before = changes();
     const ui = openChecklist("topbar", quote.public_id, html);
@@ -247,6 +250,8 @@ describe("Build checklist", () => {
     const shown = miniDocument(html).querySelector(".lg-editor-head .builder-context")!.textContent!;
     expect(shown).toContain(block.offer_name);
     expect(block.fields.some(code => shown.includes(eligibilityReasonLabel(code)))).toBe(true);
+    expect(shown, JSON.stringify(shown)).toMatch(/: No active fields, /);
+    expect(checklistLabels.no_active_schema).toBe("No active fields");
     expect(ui.state(8)).toBe("blocked by step 5");
     const fix = ui.row(5).querySelector("[data-checklist-fix]")!;
     expect(fix.hidden).toBe(false);
@@ -337,7 +342,8 @@ describe("Build checklist", () => {
     const panel = ui.get("#lg-preflight-panel");
     expect(panel.getAttribute("data-preflight-state")).toBe("pass");
     expect(panel.querySelector("[data-preflight-code]")).toBeNull();
-    expect(html).toContain("var ELIGIBILITY_REASON_LABELS = " + JSON.stringify(LEADGEN_ELIGIBILITY_REASON_LABELS));
+    const published = html.match(/var ELIGIBILITY_REASON_LABELS = ([^;]+);/)?.[1];
+    expect(published).toBe(JSON.stringify(LEADGEN_ELIGIBILITY_REASON_LABELS));
     await vi.waitFor(() => expect(ui.state(8)).toBe("Ready to publish"));
     const { offer } = await addUntestedOffer();
     const statuses: number[] = [];
@@ -372,10 +378,13 @@ describe("Build checklist", () => {
     await vi.waitFor(() => {
       const card = panel.querySelector('[data-preflight-code="offer_ineligible"]');
       expect(card?.textContent).toContain("Partner <A>");
-      for (const code of ["no_active_schema", "test_untested"]) {
-        expect(card?.textContent).toContain(eligibilityReasonLabel(code));
-        expect(ui.get("[data-publish-reason]")?.textContent).toContain(eligibilityReasonLabel(code));
+      const reason = ui.get("[data-publish-reason]").textContent;
+      for (const label of ["No active fields", "Not tested"]) {
+        expect(card?.textContent, JSON.stringify(card?.textContent)).toContain(label);
+        expect(reason, JSON.stringify(reason)).toContain(label);
       }
+      expect(card?.textContent).toContain(": No active fields, ");
+      expect(reason).toContain(": No active fields, ");
       expect(ui.get("#lg-quote-error").textContent).toContain("Cannot activate this funnel");
     });
     expect(panel.getAttribute("data-preflight-state")).toBe("blocked");

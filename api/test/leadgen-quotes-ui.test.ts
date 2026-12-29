@@ -784,7 +784,7 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     const words = row.querySelector("[data-check-said]")!.textContent;
     expect(words).toContain("Participating offer is not eligible for live auction");
     // §5.1 reason codes mapped to operator labels in the card text
-    expect(words).toContain("Missing fields");
+    expect(words.split(": ").at(-1)!.split(", "), JSON.stringify(words)).toContain("No active fields");
     expect(words).toContain("Not tested");
     // the raw codes never appear as visible card text (only labels)
     expect(words).not.toContain("no_active_schema,");
@@ -826,7 +826,7 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     }
     // ALL 8 §5.1 eligibility reason labels ship for offer_ineligible fields
     for (const pair of [
-      '"no_active_schema":"Missing fields"',
+      '"no_active_schema":"No active fields"',
       '"schema_validation_errors":"Check fields"',
       '"test_untested":"Not tested"',
       '"test_failed":"Test failed"',

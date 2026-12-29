@@ -329,7 +329,7 @@ const menuWrite=(method:string,path:string)=>/^(PATCH|POST)$/.test(method) &&
   /^\/api\/admin\/leadgen\/quotes\/[^/]+(?:\/duplicate)?$/.test(path);
 const secret="ServerOnly456";
 const unconfirmed="Save not confirmed. Try again.";
-const siteRefusal="Turn its sites off first.";
+const siteRefusal="Not archived. Turn its sites off first.";
 const confirmAction=(p:Page)=>visible(p,"dialog button,[role=dialog] button,[role=alertdialog] button")
   .filter({hasText:/^(Archive|Reactivate|Confirm|Duplicate|Copy|Yes)$/i}).first();
 async function submitMenu(t:Trial,op:Action){
@@ -387,10 +387,13 @@ export async function pendingMenu(t:Trial,op:Action){
 }
 
 export type CopyAnswer="lost"|"empty"|"broken";
-export async function copyAnswers(w:ListWorld,way:CopyAnswer){
+type CopyScenario="unchanged"|"source renamed"|"copy renamed"|"another person copied"|"nothing stored";
+export async function copyAnswers(w:ListWorld,way:CopyAnswer,storeFirst=true){
   const {stage,p}=w;
   let first=true;
   const a=await answers({...stage,ask:async(...args)=>{
+    // Deliver the same cut response, but lose the first request before storage.
+    if(first && !storeFirst){first=false;return Response.json({},{status:201});}
     const reply=await stage.ask(...args);
     if(!first || !reply.ok || way==="lost")return reply;
     first=false;
@@ -403,17 +406,37 @@ export function copiesSinceNow(db:Trial["db"]){
   const last=(db.prepare("SELECT max(id) AS id FROM leadgen_quotes").get() as {id:number}).id;
   return ()=>db.prepare("SELECT public_id,quote_name FROM leadgen_quotes WHERE id>? ORDER BY id").all(last) as {public_id:string;quote_name:string}[];
 }
-export async function duplicateRecovery(t:Trial,way:CopyAnswer){
+// A success notice may disappear when the list reloads. Watch both documents.
+async function watchClaims(p:Page){
+  const claims=new Set<string>();
+  await p.exposeFunction("reportCopyClaim",(text:string)=>{claims.add(text);});
+  const observe=`(() => {
+    const read=()=>{
+      for(const text of (document.body?.innerText || "").split("\\n")){
+        if(/\\b(?:duplicated|copied|saved|successfully|success|done|copy (?:was |is )?(?:created|made|ready|complete)|created (?:a |your )?copy)\\b/i.test(text)
+          && !/\\b(?:not|never|couldn't|wasn't|isn't)\\b/i.test(text)) window.reportCopyClaim(text);
+      }
+    };
+    new MutationObserver(read).observe(document,{subtree:true,attributes:true,childList:true,characterData:true});
+    read();
+  })()`;
+  await p.addInitScript(observe);
+  await p.evaluate(observe);
+  return claims;
+}
+export async function duplicateRecovery(t:Trial,way:CopyAnswer,scenario:CopyScenario="unchanged"){
   const {p,w,db}=t;
-  const a=await copyAnswers(w,way), copies=copiesSinceNow(db);
-  const {row,entry,toggle,sent}=await submitMenu(t,"Duplicate");
+  const storeFirst=scenario!=="another person copied" && scenario!=="nothing stored";
+  const a=await copyAnswers(w,way,storeFirst), copies=copiesSinceNow(db);
+  const {id,row,entry,toggle,sent}=await submitMenu(t,"Duplicate");
   const reply=await sent.response();
-  check(reply?.ok() && (way==="lost" || reply.status()===200),"Duplicate reached storage",{status:reply?.status(),asked:a.asked});
+  check(reply?.ok() && (way==="lost" || reply.status()===200),"Duplicate response head",{status:reply?.status(),asked:a.asked});
   const message=line(row,unconfirmed);
   const problem=await stands(message);
-  await shot(t,"duplicate-"+way);
-  const stored=copies();
-  check(stored.length===1 && a.asked.length===1,"one stored copy before retry",{stored,asked:a.asked});
+  const label=scenario==="unchanged"?way:scenario.replaceAll(" ","-");
+  await shot(t,"duplicate-"+label);
+  const initial=copies();
+  check(initial.length===Number(storeFirst) && a.asked.length===1,"storage before retry",{initial,storeFirst,asked:a.asked});
   const first={problem,dialogs:[...w.p.asked]};
   const errors=(r:typeof first)=>!r.problem && !r.dialogs.length ? [] : [way+" "+N(r)];
   compare(t,"4",errors(first),errors({...first,problem:"missing"}),way+" answer reported as success");
@@ -421,21 +444,48 @@ export async function duplicateRecovery(t:Trial,way:CopyAnswer){
   // already shows success without any warning, another click is a new action.
   const warning=visible(row,"[data-quote-action-error]:not(:empty)");
   if(problem && !await warning.count())return;
+  if(scenario==="source renamed" || scenario==="copy renamed"){
+    const changed=scenario==="source renamed"?id:initial[0]!.public_id;
+    const rename=db.prepare("UPDATE leadgen_quotes SET quote_name=? WHERE public_id=?").run("New name 456",changed);
+    check(Number(rename.changes)===1,"one renamed funnel",changed);
+  }
+  if(scenario==="another person copied"){
+    const other=await w.stage.ask(new URL(sent.url()).pathname,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    check(other.status===201 && copies().length===1,"another person copied the same source",{status:other.status,copies:copies()});
+  }
+  const stored=copies();
+  const claims=scenario==="another person copied"?await watchClaims(p):new Set<string>();
   if(!await entry.count())await press(toggle);
   check(a.asked.length===1 && await (problem?warning:message).count()===1,"opening ⋯ keeps the unconfirmed line until retry",await p.locator("body").innerText());
+  const resend=scenario==="nothing stored";
+  const reads:string[]=[];
+  if(resend)p.on("response",r=>{
+    const path=new URL(r.url()).pathname;
+    if(r.request().method()==="GET" && r.ok() && a.asked.length===1 && /\/leadgen\/quotes\/?$/.test(path))reads.push(r.url());
+  });
+  await entry.click();
+  if(resend){
+    for(const end=Date.now()+5000;Date.now()<end && !copies().length;)await p.waitForTimeout(40);
+    stored.push(...copies());
+    if(!stored.length)await shot(t,"retry-"+label);
+    check(stored.length===1 && Number(a.asked.length)===2 && a.asked[1]?.path===a.asked[0]?.path && a.asked[1]?.body===a.asked[0]?.body,
+      "one fresh Duplicate on the next press",{stored,asked:a.asked});
+    if(!reads.length)t.bad.push("no list read before the second Duplicate "+N(a.asked));
+  }
   const copy=stored[0]!;
   const card=visible(p,'[data-builder-rows] tr[data-entity-id="'+copy.public_id+'"]');
-  await entry.click();
   const shownCopy=await stands(card);
   const remaining=await gone(warning);
-  const result={stored:copies(),shownCopy,remaining,dialogs:w.p.asked,requests:a.asked.length,
+  const result={stored:copies(),shownCopy,remaining,dialogs:w.p.asked,requests:a.asked.length,claims:[...claims],
     name:await card.count()===1?await words(visible(card,"[data-row-name]")):[]};
-  await shot(t,"retry-"+way);
+  await shot(t,"retry-"+label);
   const retry=(r:typeof result)=>N(r.stored)===N(stored) && !r.shownCopy && !r.remaining && !r.dialogs.length &&
-    r.requests===1 && N(r.name)===N([clean(copy.quote_name)])
-    ? [] : [way+" retry "+N({result:r,asked:a.asked})];
+    r.requests===(resend?2:1) && !r.claims.length && N(r.name)===N([clean(copy.quote_name)])
+    ? [] : [label+" retry "+N({result:r,asked:a.asked})];
   compare(t,"4",retry(result),retry({...result,stored:[copy,copy]}),"retry stored a second copy");
   compare(t,"4",[],retry({...result,shownCopy:"missing"}),"stored copy absent from list");
+  compare(t,"4",[],retry({...result,requests:resend?1:2}),"wrong number of Duplicate requests");
+  if(scenario==="another person copied")compare(t,"4",[],retry({...result,claims:["Copy created."]}),"claim someone else's copy");
 }
 
 export async function activeSite(t:Trial){
@@ -457,12 +507,16 @@ export async function activeSite(t:Trial){
   const reply=await selected.sent.response();
   check(selected.id===id && reply?.status()===409 && sites.includes("test456.test"),
     "server refused Archive of the linked funnel",{id,sites,asked:a.asked});
+  const refusal=visible(selected.row,"[data-quote-action-error]");
   const problem=await stands(line(selected.row,siteRefusal));
   await shot(t,"site-on");
-  const result={problem,requests:a.asked,dialogs:w.p.asked,leak:/ServerOnly456|test456\.test/.test(await p.locator("body").innerText())};
-  const errors=(r:typeof result)=>!r.problem && r.requests.length===1 && !r.dialogs.length && !r.leak ? [] : [N(r)];
+  const result={problem,text:await words(refusal),lines:await refusal.count()===1?await lineCount(refusal):0,
+    requests:a.asked,dialogs:w.p.asked,leak:/ServerOnly456|test456\.test/.test(await p.locator("body").innerText())};
+  const errors=(r:typeof result)=>!r.problem && N(r.text)===N([siteRefusal]) && r.lines===1 &&
+    r.requests.length===1 && !r.dialogs.length && !r.leak ? [] : [N(r)];
   compare(t,"4",errors(result),errors({...result,leak:true}),"server text in Archive refusal");
-  compare(t,"4",[],errors({...result,problem:"generic refusal"}),"unrecognized site refusal");
+  compare(t,"4",[],errors({...result,text:["Turn its sites off first."]}),"missing first sentence");
+  compare(t,"4",[],errors({...result,lines:2}),"split site refusal");
 }
 
 // A late answer from answers() is already stored. Here the request never reaches

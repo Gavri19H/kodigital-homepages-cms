@@ -3,7 +3,7 @@ import { next } from "./helpers/t39-stage";
 import { check, dot, settle } from "./helpers/dyn-t308-pieces";
 import { see, until } from "./helpers/dyn-t233-page";
 import { create, inspectors, list, name, sections, settings, stage, survey, cards, titleBar, siteTabs,
-  siteSaves, siteRetry, standalone, connections, longName, siteName, cardFaults, editorFaults, editorPlaces, lateSave } from "./helpers/dyn-t456-b";
+  siteSaves, siteRetry, standalone, connections, longName, siteName, cardFaults, editorFaults, editorPlaces, lateSave, badConfirmation } from "./helpers/dyn-t456-b";
 
 function cases(width: number, long: boolean) {
   const row = (n: number, what: string) => `T456.2-${n}${long ? "-longest" : ""} ${what} ${width}px`;
@@ -29,12 +29,18 @@ function cases(width: number, long: boolean) {
     const s = await stage();
     try {
       const p = await create(s, width);
+      const bad: string[] = [];
       if (long) {
         await name(p).fill(longName);
         check(await name(p).inputValue() === longName, "section name", await name(p).inputValue());
         check(!await dot(p, true), "unsaved section", await name(p).inputValue());
+        bad.push(...await titleBar(p), ...await editorPlaces(p));
+        // T343 measures the bar at rest. Keep the long title in place after editing.
+        await name(p).blur();
+        await settle(p);
+        check(await name(p).inputValue() === longName, "section name at rest", await name(p).inputValue());
       }
-      const bad = await survey(p, "new-section" + state, { root: "[data-studio-topbar]", fits: true });
+      bad.push(...await survey(p, "new-section" + state, { root: "[data-studio-topbar]", fits: true }));
       bad.unshift(...await titleBar(p), ...await editorPlaces(p));
       if (!long) await editorFaults(p);
       check(!bad.length, "New section", bad);
@@ -73,6 +79,12 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     const s = await stage();
     try { await lateSave(await settings(s, width)); } finally { await s.close(); }
   }, 90000);
+  for (const fault of ["another site", "missing site name", "empty body"] as const) {
+    it(`T456.2-9 Unconfirmed Save with HTTP 200 (${fault}) reads before retry ${width}px`, async () => {
+      const s = await stage();
+      try { await badConfirmation(s, width, fault); } finally { await s.close(); }
+    }, 90000);
+  }
   for (const mode of ["lost", "offline", "correct"] as const) {
     it(`T456.2-9 Read before retry after an unconfirmed Save (${mode}) ${width}px`, async () => {
       const s = await stage();
