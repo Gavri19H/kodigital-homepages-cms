@@ -26,6 +26,10 @@ export const bindings: Record<string, Binding> = {
   [appContent + "google-play-rating"]: {
     kind: "scalar", owner: "part", path: "props.google_play_rating", key: "K9a-35", absentOption: "",
   },
+  [appStyle + "icon-position"]: {
+    kind: "scalar", owner: "part", path: "props.icon_position", key: "existing:props.icon_position",
+    absentOption: "Left", valueMap: [{ option: "Left", stored: "left" }, { option: "Right", stored: "right" }],
+  },
   [appStyle + "badge-look"]: {
     kind: "scalar", owner: "part", path: "props.badge_look", key: "K9a-36", seed: "drawn",
     valueMap: [

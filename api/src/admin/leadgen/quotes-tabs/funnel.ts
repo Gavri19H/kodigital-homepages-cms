@@ -3193,7 +3193,11 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
       applyPaletteValue(pickFor.slice(8), pick);
       return;
     }
-    if (pickFor.indexOf('theme:') === 0) { writeThemeValue(pickFor.slice(6), pick); return; }
+    if (pickFor.indexOf('theme:') === 0) {
+      writeThemeValue(pickFor.slice(6), pick);
+      ${inspectorHost ? "if (pickFor === 'theme:button_defaults.text_role') { themeStored(); }" : ""}
+      return;
+    }
     if (pickFor !== '') { writeConfigValue(pickFor, pick); markStripSelection(); }
   });
   root.addEventListener('click', function (ev) {

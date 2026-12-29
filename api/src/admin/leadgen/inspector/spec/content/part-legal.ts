@@ -9,6 +9,10 @@ export const entry = "part-legal";
 
 export const bindings: Record<ControlId, Binding> = {
   ...std(legal),
+  [entry + "/content/lock-icon"]: {
+    kind: "scalar", owner: "part", key: "existing:props.dyn.legal.lock", path: "props.dyn.legal.lock",
+    forTypes: ["LegalNote", "TextBlock"], pruneEmpty: true,
+  },
   [entry + "/style/link-decoration"]: contentField("43", {
     forTypes: ["TextBlock", "LegalNote"], absentOption: "Underlined", valueMap: [{ option: "None", stored: "none" }],
   }),

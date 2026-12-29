@@ -41,6 +41,7 @@ export type LookSpec = "colour" | "font" | "bool" | "curve" | "space_step" | "ra
   note?: string;
   /** Roles this value is not offered on (X17: place.above_after on page): validateLook rejects it there, the panel hides it. */
   not_on?: readonly string[];
+  roles?: readonly string[];
   /** v2: the allowed values per role; the value is offered only on the listed roles. */
   enum_per_role?: Readonly<Record<string, readonly string[]>>;
   /** v2: a state value offered only on these state names / a motion value only on these phases. */
@@ -409,7 +410,7 @@ export function lookValidator(shape: LookShape): {
 /** The rule of `spec` on `role`: null when it is not offered there (`not_on`; v2 `enum_per_role` without the role). */
 export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {
   if (typeof spec !== "object") return spec;
-  if (spec.not_on?.includes(role)) return null;
+  if (spec.not_on?.includes(role) || (spec.roles && !spec.roles.includes(role))) return null;
   if (spec.enum_per_role === undefined) return spec;
   const values = Object.hasOwn(spec.enum_per_role, role) ? spec.enum_per_role[role] : undefined;
   return values === undefined ? null : { enum: values };

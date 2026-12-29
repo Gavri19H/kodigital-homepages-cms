@@ -84,6 +84,7 @@ export interface LeadgenChoice {
   imageMediaId?: string;
   title?: string;
   subtitle?: string;
+  group_title?: string;
   badge?: string;
   emoji?: string;
   image_alt?: string;
@@ -4845,7 +4846,7 @@ export function validateSectionContent(
             }
           }
           // v2.5 §8.4 additive per-choice fields — typed when present.
-          for (const key of ["title", "subtitle", "badge", "emoji", "image_alt", "aria_label"] as const) {
+          for (const key of ["title", "subtitle", "group_title", "badge", "emoji", "image_alt", "aria_label"] as const) {
             if (choice[key] !== undefined && typeof choice[key] !== "string") {
               push(
                 "invalid_choice",

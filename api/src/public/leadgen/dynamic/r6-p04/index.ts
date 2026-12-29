@@ -125,7 +125,7 @@ const button: DynOptionGroupDef = {
       declarations.push("display:flex", "justify-content:center", "margin-inline-start:" + (value.align === "left" ? "0" : "auto"),
         "margin-inline-end:" + (value.align === "right" ? "0" : "auto"));
     }
-    if (value.shadow) declarations.push("box-shadow:" + (value.shadow === "soft" ? "0 3px 12px rgb(0 0 0 / 18%)" : "none") + "!important");
+    if (value.shadow && !Object.keys(record(node.look) && record(node.look.button) ? node.look.button : {}).some(k => k.startsWith("box.shadow."))) declarations.push("box-shadow:" + (value.shadow === "soft" ? "0 3px 12px rgb(0 0 0 / 18%)" : "none") + "!important");
     return declarations.length ? { style: declarations.join(";") } : {};
   },
 };

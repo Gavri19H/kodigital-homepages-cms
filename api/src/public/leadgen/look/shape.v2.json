@@ -173,6 +173,12 @@
       ]
     },
     "box.shadow.colour": "colour",
+    "size.min_height.button": { "px": [0, 2000], "roles": ["answer_card"] },
+    "text.case.button": { "enum_per_role": { "answer_text": ["none", "upper", "lower", "title"] } },
+    "box.pad.top.button": { "px": [0, 400], "roles": ["answer_card"] },
+    "box.pad.right.button": { "px": [0, 400], "roles": ["answer_card"] },
+    "box.pad.bottom.button": { "px": [0, 400], "roles": ["answer_card"] },
+    "box.pad.left.button": { "px": [0, 400], "roles": ["answer_card"] },
     "box.pad.top": {
       "oneOf": [
         {
@@ -562,7 +568,18 @@
           "cards",
           "icon_cards",
           "picture_right",
-          "pills"
+          "pills",
+          "logo_tiles",
+          "dropdown",
+          "photo_band",
+          "round_pop",
+          "label_over",
+          "label_under",
+          "small_icon",
+          "side_by_side",
+          "stacked",
+          "big_cards",
+          "list_ticks"
         ],
         "progress_label": [
           "label",

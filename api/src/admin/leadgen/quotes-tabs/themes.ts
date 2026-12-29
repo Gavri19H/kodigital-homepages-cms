@@ -1870,8 +1870,7 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
   // key, mirroring writeThemeValue's own inherit semantics.
 ${v2 ? `  document.addEventListener('lg:theme-refusal-gone', function () { setNotice(''); });
   document.addEventListener('lg:theme-stored', function (ev) {
-    // A saved theme with settings of its own over it can't be drawn as a draft: the one shown stays.
-    if (!ev.detail.draft || !ev.detail.draft.theme_id) { railDraftTheme = ev.detail.draft; }
+    railDraftTheme = ev.detail.draft;
     refreshCanvas();
   });
 ` : ""}  document.addEventListener('lg:palette-draft-change', function (ev) {

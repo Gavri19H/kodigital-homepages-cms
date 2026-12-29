@@ -1470,6 +1470,7 @@
 "part-create-account/animation/starts":{"kind":"","owner":"S4","why":"When the entrance plays (with section / after part above / on scroll): motion.in.start, read by the player (l5/client/motion.ts:89-90). Not mapped yet. Owner: P04."},
 "part-create-account/animation/extra-wait-before-it-starts":{"kind":"","owner":"S4","why":"Wait before the entrance: motion.in.delay_ms (factor 1000), read by the player. Not mapped yet. Owner: P04."},
 "part-create-account/animation/keeps-drawing-attention":{"kind":"","owner":"S4","why":"Looping attention effect (pulse/shine/float): motion.loop.effect, read by the player. Not mapped yet. Owner: P04."},
+"part-get-app/style/icon-position":{"kind":"","owner":"S4","why":"The icon is placed beside the store name in badge markup."},
 "part-get-app/style/badge-look":{"kind":"","owner":"S4","why":"Store badge / with rating / button look: presentation variant of the store links; needs markup reader. Not mapped yet. Owner: P06."},
 "part-get-app/style/arrange":{"kind":"","owner":"S4","why":"One or two columns of the get-app grid: place.columns on the existing group container (verify role element on .lg-get-app). Not mapped yet. Owner: P03."},
 "part-get-app/style/more-placement/width-in-its-row":{"kind":"","owner":"S4","why":"Width of the part in its row: slot max_width (lone part) vs flex basis (row member), conditional on row membership. Not mapped yet. Owner: P03."},

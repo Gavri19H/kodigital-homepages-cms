@@ -77,6 +77,25 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       continue;
     }
     if (!Object.hasOwn(looks, row.role)) continue;
+    // The grid planner clamps columns to the number of answers and centres a partial row.
+    // Invert local presets before it runs. A CSS repeat() would overwrite those tracks.
+    if (row.role === "answer_list" && row.binding.path === "design_overrides.columns" &&
+        ["part-choice", "part-picture-answers", "part-multi-select"].includes(row.entry) && isObj(record.look)) {
+      const list = record.look.answer_list;
+      if (isObj(list) && typeof list["place.columns"] === "number" &&
+          list["place.columns@phone"] == null && list["place.columns@desktop"] == null) {
+        const field = shownField(row, { type: record.type }, record.look as Looks);
+        if (field) {
+          copy ??= structuredClone(record);
+          setField(copy, field.path, field.stored);
+          const local = copy.look as Looks;
+          delete local.answer_list!["place.columns"];
+          if (!Object.keys(local.answer_list!).length) delete local.answer_list;
+          if (!Object.keys(local).length) delete copy.look;
+          continue;
+        }
+      }
+    }
     // A whole part spacing preset owns the visible edges, including labels and row
     // neighbours. Only invert an exact pair on this part. Independent edges and
     // responsive overrides keep their ordinary look drawing.

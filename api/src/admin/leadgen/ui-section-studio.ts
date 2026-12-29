@@ -16605,7 +16605,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   var CHOICE_FIELD_PLACEHOLDERS = { analytics_id: 'Analytics label (auto)', imageMediaId: 'Image URL', image_alt: 'Image alt text', aria_label: 'Screen-reader label' };
   // v3.1 R3 S2-4/E1-NEW-2: visible column LABELS (register: "Label / Saved value
   // / Analytics ID" for the three primary columns; the rest labeled for parity).
-  var CHOICE_FIELD_LABELS = { label: 'Label', value: 'Saved value', analytics_id: 'Analytics ID', title: 'Title', subtitle: 'Subtitle', badge: 'Badge', icon: 'Icon', emoji: 'Emoji', imageMediaId: 'Image', image_alt: 'Image alt', aria_label: 'Screen-reader label', description: 'Description' };
+  var CHOICE_FIELD_LABELS = { label: 'Label', value: 'Saved value', analytics_id: 'Analytics ID', title: 'Title', subtitle: 'Subtitle', group_title: 'Group title', badge: 'Badge', icon: 'Icon', emoji: 'Emoji', imageMediaId: 'Image', image_alt: 'Image alt', aria_label: 'Screen-reader label', description: 'Description' };
   // v3.1 R3 E1-NEW-2: the per-type VISIBLE choice fields, DERIVED from which
   // fields each renderer consumes (presets.ts) — the same discipline as the size
   // pin. A vitest set-equality pin (test/leadgen-r3a-choice-fields.test.ts)
