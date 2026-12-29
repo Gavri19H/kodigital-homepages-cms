@@ -1,2 +1,4 @@
-looks/s0/look-c
-dyn-look-p05-asold|(part-addon-offer|part-foldout|part-beforeafter)$
+looks/s0/build-2-cloud
+dyn-t366-1-recovery
+dyn-t366-2-screens
+dyn-t354-2-logic-browser
