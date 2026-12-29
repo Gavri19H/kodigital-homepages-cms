@@ -85,9 +85,10 @@ describe("T455.3-13 Play follows the answer", () => {
 
   for (const width of WIDTHS) it(`${CASE} Funnel B with an A/B version ${width}`, async () => {
     const c = checks(width), w = await twoFunnels(s, "newer");
-    const made = await s.send("POST", `/funnels/${w.B.funnel}/variants`, {}), second = String(made.public_id ?? made.variant?.public_id);
+    const made = await s.send("POST", `/variants/${w.B.variant}/fork`, { arm: { share_bp: 5000, start: true } }), second = String(made.public_id ?? made.variant?.public_id);
     await s.pages(second, [w.screens.B3!, w.screens.B2!]);
-    for (const id of [w.B.variant, second]) s.db.prepare("UPDATE leadgen_funnel_variants SET status = 'active', traffic_allocation_bp = 5000 WHERE public_id = ?").run(id);
+    const arms = s.db.prepare("SELECT status, traffic_allocation_bp AS share FROM leadgen_funnel_variants WHERE public_id IN (?, ?)").all(w.B.variant, second) as Obj[];
+    c.is("Funnel B runs two versions, half each", arms.map(r => [r.status, r.share]), [["active", 5000], ["active", 5000]]);
     const labels = s.db.prepare("SELECT public_id, variant_label FROM leadgen_funnel_variants WHERE public_id IN (?, ?)").all(w.B.variant, second) as Obj[];
     const v = await visitor(s, w.slug, width), page = await walk(v, PLAIN);
     c.is("page: a version of Funnel B", /^(B1|B3)$/.test(page[1]!.screen), true);
