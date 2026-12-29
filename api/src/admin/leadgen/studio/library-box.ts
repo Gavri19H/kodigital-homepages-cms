@@ -84,7 +84,7 @@ export const module: StudioModule = {
     [data-library-box] fieldset>div{display:flex;flex-wrap:wrap;gap:4px}
     [data-library-box] fieldset [aria-pressed="true"]{background:var(--c-primary);color:#fff}
     [data-library-box] ul{list-style:none;margin:0;padding:0}
-    [data-library-sections] button,[data-library-popup]{width:100%;font:inherit;text-align:start;overflow-wrap:anywhere;padding:6px 8px;margin-block:2px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
+    [data-library-sections] button,[data-library-popup]{width:100%;max-width:100%;box-sizing:border-box;white-space:normal;font:inherit;text-align:start;overflow-wrap:anywhere;padding:6px 8px;margin-block:2px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
     a[data-library-popup]{display:block;box-sizing:border-box}
     [data-library-sections] button[draggable="true"]{cursor:grab}
     [data-library-box] li small{display:block}
@@ -233,6 +233,8 @@ export const module: StudioModule = {
           else if (target && (pageHas(structure.shared_page, row.public_id) ||
             target.funnel.active_variant_pages.some(function (page) { return pageHas(page, row.public_id); }))) note = 'in this funnel';
         }
+        pick.title = row.section_name;
+        if (!popup) pick.setAttribute('aria-keyshortcuts', 'ArrowDown');
         pick.textContent = row.section_name;
         if (note) {
           var detail = document.createElement('small');
@@ -470,25 +472,67 @@ export const module: StudioModule = {
       var target = currentTarget();
       if (button && !button.disabled && target) addScreen(button.getAttribute('data-library-section'), target, target.after);
     });
+    box.addEventListener('keydown', function (event) {
+      if (event.altKey || event.ctrlKey || event.metaKey || busy) return;
+      if (event.key === '/' && !event.target.closest('input,textarea,select,[contenteditable]')) {
+        event.preventDefault();
+        search.focus();
+        return;
+      }
+      if (event.target === search && (event.key === 'Enter' || event.key === 'ArrowDown')) {
+        event.preventDefault();
+        var first = (kind === 'page' ? list : popupList).querySelector('button:not(:disabled),a');
+        if (first) first.focus();
+        return;
+      }
+      var pick = event.target.closest('[data-library-section]');
+      var gap = event.target.closest('[data-library-gap]');
+      if (pick && event.key === 'ArrowDown' && currentTarget()) {
+        event.preventDefault();
+        showPlaces(pick.getAttribute('data-library-section'), currentTarget(), true);
+        gaps.firstChild.focus();
+      } else if (gap) {
+        var move = event.key === 'ArrowDown' ? gap.nextElementSibling : event.key === 'ArrowUp' ? gap.previousElementSibling : null;
+        if (move) { event.preventDefault(); move.focus(); }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          var source = list.querySelector('[data-library-section="' + dragged + '"]');
+          endDrag();
+          if (source) source.focus();
+        }
+      }
+    });
+    gaps.addEventListener('click', function (event) {
+      var gap = event.target.closest('button[data-library-gap]');
+      if (!gap || !dragged) return;
+      var id = dragged;
+      endDrag();
+      addScreen(id, currentTarget(), Number(gap.getAttribute('data-library-gap')));
+    });
     list.addEventListener('dragstart', function (event) {
       var button = event.target.closest('[data-library-section]');
       var target = currentTarget();
       if (!loaded || busy || !button || button.disabled || !target || !event.dataTransfer) return;
       var id = button.getAttribute('data-library-section');
       if (!pageListed(id)) return;
-      dragged = id;
       event.dataTransfer.effectAllowed = 'copy';
-      event.dataTransfer.setData('text/plain', 'section:' + dragged);
+      event.dataTransfer.setData('text/plain', 'section:' + id);
+      showPlaces(id, target, false);
+    });
+    function showPlaces(id, target, keyboard) {
+      dragged = id;
       var pages = target.funnel.active_variant_pages;
       gaps.textContent = '';
       for (var i = 0; i <= pages.length; i++) {
-        var gap = document.createElement('div');
+        var gap = document.createElement(keyboard ? 'button' : 'div');
+        if (keyboard) { gap.type = 'button'; gap.className = 'studio-chip'; }
         gap.setAttribute('data-library-gap', String(i));
         gap.textContent = i ? 'After ' + pageLabel(pages[i - 1], i - 1) : pages.length ? 'Before ' + pageLabel(pages[0], 0) : 'First screen';
         gaps.appendChild(gap);
       }
       gaps.hidden = false;
-    });
+    }
     function endDrag() { dragged = null; gaps.hidden = true; gaps.textContent = ''; }
     list.addEventListener('dragend', endDrag);
     gaps.addEventListener('dragover', function (event) {

@@ -37,6 +37,7 @@ import { brandGlyphSvg, resolveBrandGlyphKey } from "../../public/templates/icon
 import { PLACEHOLDER_SAVE_ERROR } from "../../ai/site-audience";
 
 export interface SiteOption {
+  settings_version?: number;
   id: string;
   name?: string;
 }
@@ -1058,9 +1059,9 @@ function renderTabs(values: SettingsValueMap): string {
   </div>`;
 }
 
-function renderEditor(values: SettingsValueMap, selectedSiteId: string | null | undefined): string {
+function renderEditor(values: SettingsValueMap, selectedSiteId: string | null | undefined, version?: number): string {
   return `<form id="settings-editor-form" class="settings-form" data-action="submit-settings" data-method="PATCH">
-    <input type="hidden" id="settings-site-id" name="site_id" data-field="site_id" value="${escapeHtml(selectedSiteId ?? "")}" />
+    <input type="hidden" id="settings-site-id" data-settings-version="${version ?? ""}" name="site_id" data-field="site_id" value="${escapeHtml(selectedSiteId ?? "")}" />
     ${renderTabs(values)}
     <div class="form-actions">
       <p id="settings-form-error" class="alert alert-error" hidden role="alert"></p>
@@ -1435,13 +1436,15 @@ export const SETTINGS_SCRIPT = `
   }
 
   var saved = typeof FormData === 'function' ? readForm() : {};
+  var version = Number(hidden.getAttribute('data-settings-version')) || undefined;
+  var pendingKeys;
   var pending = null;
   var saving = false;
   function changed() { setStatus(''); }
   form.addEventListener('input', changed);
   form.addEventListener('change', changed);
 
-  // This endpoint has no conditional write. Read the site before retrying,
+  // Read the site before retrying,
   // including edits taken back since the unanswered press.
   function retryChanges(siteId, draft) {
     return saveFetch('/api/admin/settings?site_id=' + encodeURIComponent(siteId), {
@@ -1456,6 +1459,8 @@ export const SETTINGS_SCRIPT = `
         if (!row || typeof row.key !== 'string' || typeof row.value !== 'string') throw new Error();
         actual[row.key] = row.value;
       });
+      // Only adopt the next revision when the entire unanswered write is present.
+      if (version && pendingKeys.every(function (key) { return actual[key] === pending[key]; })) version++;
       var changes = {};
       Object.keys(draft).forEach(function (key) {
         if (draft[key] === saved[key] && pending[key] === saved[key]) return;
@@ -1489,16 +1494,17 @@ export const SETTINGS_SCRIPT = `
       var keys = Object.keys(updates);
       if (!keys.length) return;
       pending = draft;
+      pendingKeys = keys;
       return saveFetch('/api/admin/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ site_id: siteId, updates: updates }),
+        body: JSON.stringify({ site_id: siteId, updates: updates, settings_version: version }),
         credentials: 'same-origin',
         redirect: 'manual'
       }).then(function (reply) {
         if (reply.status >= 400 && reply.status < 500) {
           pending = null;
-          if (hidden.value === siteId) setError('Not saved. Try again.');
+          if (hidden.value === siteId) setError(reply.status === 409 ? 'Settings changed. Reload before saving.' : 'Not saved. Try again.');
           return;
         }
         if (!reply.ok) throw new Error();
@@ -1508,13 +1514,14 @@ export const SETTINGS_SCRIPT = `
               !Array.isArray(body.updated_keys) || body.updated_keys.length !== keys.length ||
               !keys.every(function (key) { return body.updated_keys.indexOf(key) !== -1; })) throw new Error();
           pending = null;
+          version = body.settings_version;
           saved = draft;
           if (hidden.value === siteId && JSON.stringify(readForm()) === JSON.stringify(draft)) setStatus('Saved.');
         });
       });
     }
     var request = pending ? retryChanges(siteId, draft).then(send) : send(draft);
-    request.catch(function () {
+    Promise.resolve(request).catch(function () {
       if (hidden.value === siteId) setError('Save not confirmed. Try again.');
     }).then(function () { saving = false; });
   });
@@ -1728,7 +1735,7 @@ export function settingsPage(
       ${email ? `<span class="user-email" title="${email}">${email}</span>` : ""}
     </header>
     ${renderSiteSelector(sites, selectedSiteId)}
-    ${renderEditor(values, selectedSiteId)}
+    ${renderEditor(values, selectedSiteId, sites.find(site => site.id === selectedSiteId)?.settings_version)}
   </div>`;
   return adminLayout({
     title: "Settings",

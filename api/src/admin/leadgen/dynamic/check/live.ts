@@ -54,7 +54,7 @@ export function levelFor(
   f: CheckFinding, live: boolean, node: CheckNode | null, screen: CheckScreen | null,
 ): { level: CheckLevel; message: string } {
   if (live && f.rule !== liveChange && !usesNewFeature(node, screen)) {
-    return { level: "warning", message: f.message };
+    return { level: "warning", message: "Old finding on a live funnel: " + f.message };
   }
   return { level: f.level, message: f.message };
 }

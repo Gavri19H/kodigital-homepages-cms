@@ -6511,6 +6511,7 @@ export interface ComposedVariantPreview {
   page?: number; // mode "all" with `page`: the clamped 1-based step `html` composes
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
+  belowUnit?: boolean;
   playFrame?: true; // Play needs the authored slot around the runtime draft.
   pageMargin?: true;
   composition?: { effectiveTokens: EffectiveTokens };
@@ -6806,7 +6807,7 @@ export function renderComposedVariantPreview(
       ...drawnPage(renderBody(LG_SLOT_PLACEHOLDER_HTML, 1)),
       section_count: input.sections.length,
       config,
-      ...(composition ? { playFrame: true } : {}),
+      ...(composition ? { playFrame: true, belowUnit: composition.frame.section_slot.continue_placement === "below_unit" } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
       ...pageMargin,
     };
@@ -7280,6 +7281,7 @@ async function composedVariantPreviewResponse(
   // label it without guessing from section_count.
   if (usingSample) payload["sample_section"] = true;
   if (preview.playFrame) payload["play_frame"] = true;
+  if (body.play_header === true && preview.belowUnit) payload["continue_placement"] = "below_unit";
   if (problems.length > 0) payload["problems"] = problems; // §3.6 additive warnings
   return c.json(payload);
 }

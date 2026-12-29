@@ -681,6 +681,7 @@ api.patch("/api/admin/settings", async (c) => {
   interface PatchSettingsBody {
     site_id?: unknown;
     updates?: unknown;
+    settings_version?: unknown;
   }
   let body: PatchSettingsBody;
   try {
@@ -733,6 +734,10 @@ api.patch("/api/admin/settings", async (c) => {
     return c.json({ error: "Site not found" }, 404);
   }
 
+  const version = body.settings_version;
+  const conflict = () => c.json({ error: "Settings changed. Reload before saving." }, 409);
+  if (version !== undefined && version !== existingSite.settings_version) return conflict();
+
   // D1 batch — atomic within one HTTP round-trip. The version bump is
   // the final statement so a partial batch failure leaves the version
   // unchanged.
@@ -753,17 +758,22 @@ api.patch("/api/admin/settings", async (c) => {
       return c.json({ error: verdict.reason }, 400);
     }
     statements.push(
-      c.env.DB.prepare(
+      version === undefined ? c.env.DB.prepare(
         "INSERT INTO site_settings (site_id, key, value) VALUES (?, ?, ?) ON CONFLICT(site_id, key) DO UPDATE SET value = excluded.value",
-      ).bind(siteId, key, raw),
+      ).bind(siteId, key, raw) : c.env.DB.prepare(
+        "INSERT INTO site_settings (site_id, key, value) SELECT id, ?, ? FROM sites WHERE id = ? AND settings_version = ? ON CONFLICT(site_id, key) DO UPDATE SET value = excluded.value",
+      ).bind(key, raw, siteId, version),
     );
   }
   statements.push(
-    c.env.DB.prepare(
+    version === undefined ? c.env.DB.prepare(
       "UPDATE sites SET settings_version = settings_version + 1, updated_at = unixepoch() WHERE id = ?",
-    ).bind(siteId),
+    ).bind(siteId) : c.env.DB.prepare(
+      "UPDATE sites SET settings_version = settings_version + 1, updated_at = unixepoch() WHERE id = ? AND settings_version = ?",
+    ).bind(siteId, version),
   );
-  await c.env.DB.batch(statements);
+  const results = await c.env.DB.batch(statements);
+  if (version !== undefined && !results.at(-1)?.meta.changes) return conflict();
 
   // LeadGen v2.5 10 §10.2 (D-settings): the save is committed above. When it
   // touched a BRANDING key (the SiteBranding projection inputs — logo /

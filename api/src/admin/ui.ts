@@ -478,7 +478,7 @@ adminUi.get('/admin/ai-generations/:id', async (c) => {
 // query param drives the initially selected site so the editor opens
 // directly against a chosen site when linked from elsewhere in admin.
 adminUi.get('/admin/settings', async (c) => {
-  const sites = await data.listAdminSites(c.env);
+  const sites = await data.listAdminSites(c.env, true);
   const first = sites[0];
   const selectedSiteId = c.req.query('site_id')
     ?? (first !== undefined ? first.id : null);

@@ -132,7 +132,7 @@ export const launchCheckScript = String.raw`
     line.appendChild(whole);
     if (row.lost) line.setAttribute('data-check-unavailable', '');
     else line.appendChild(checkMark(row.level));
-    if (row.rule === 'deleted_destination' || row.rule === 'lead_condition' || row.rule === 'checkout_not_connected') line.setAttribute('data-check-wrap', '');
+    if (/ has not been checked yet \(offer /.test(row.message) || row.rule === 'deleted_destination' || row.rule === 'lead_condition' || row.rule === 'checkout_not_connected') line.setAttribute('data-check-wrap', '');
     line.appendChild(checkWords(row.said));
     if (lander) {
       var info = checkMake('button', 'data-lander-info');

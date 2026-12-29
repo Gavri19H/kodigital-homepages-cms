@@ -40,7 +40,7 @@ export function overlayDocument(html: string, height: number): string {
     // The second press of a quick pair lands on the pop-up that the first one opened.
     "if(e.detail>1&&!q)return false;" +
     "for(var p=t;p;p=p.parentElement){var a=does[p.getAttribute('data-question-id')]||does[p.getAttribute('data-lg-dyn-id')];" +
-    "if(a==='popup_open'||a==='popup_close')return true;if(a&&a!=='continue')return false}" +
+    "if(a==='skip'){var at=t.closest('[data-lg-section]');setTimeout(function(){if(at&&!at.hidden)parent.postMessage({type:'lg-preview-end'},'*')},100);return true}if(a==='popup_open'||a==='popup_close')return true;if(a&&a!=='continue')return false}" +
     "if(t.closest('a[href],area[href],[data-lg-back]'))return false;if(t.closest('.lg-dyn-popup-host'))return true;" +
     "return !!q&&!t.closest('[data-lg-continue],[data-lg-vgo]')}" +
     "addEventListener('click',function(e){if(passes(e))return;e.preventDefault();e.stopImmediatePropagation()},true);" +
@@ -73,20 +73,20 @@ export const previewOverlayHtml = `<div class="studio-pv" data-preview-overlay r
 
 export const previewOverlayCss = `
     [data-builder-studio] .studio-pv{position:fixed;inset:12px;z-index:60;overflow:auto;background:#1a2130;color:#fff;border-radius:12px;padding:10px;font-size:12.5px;box-shadow:0 0 0 100vmax rgba(20,28,46,.42)}
-    [data-builder-studio] .studio-pv-bar{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+    [data-builder-studio] .studio-pv-bar{position:sticky;top:0;z-index:1;background:#1a2130;display:flex;align-items:center;gap:6px;margin-bottom:10px}
     [data-builder-studio] .studio-pv-bar>*{flex:none}
     [data-builder-studio] .studio-pv-bar b{font-size:13px}
     [data-builder-studio] .studio-pv-bar>.studio-pv-name{flex:0 1 auto;opacity:.7;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     [data-builder-studio] .studio-pv-bar>.studio-pv-space{flex:1 0 0}
     [data-builder-studio] .studio-pv-bar label{display:flex;align-items:center;gap:6px;min-width:0;color:#fff;font:600 10.5px/1.45 var(--a-font)}
-    [data-builder-studio] .studio-pv-bar label select:not([multiple]){border:0;border-radius:7px;background-color:#fff;color:#1a1f36;font-size:11.5px;min-height:27px;padding:3px 24px 3px 8px;min-width:0;max-width:300px}
+    [data-builder-studio] .studio-pv-bar label select:not([multiple]){border:0;border-radius:7px;background-color:#fff;color:#1a1f36;font-size:11.5px;min-height:30px;padding:6px 24px 6px 8px;min-width:0;max-width:300px}
     [data-builder-studio] .studio-pv-seg{display:flex;border:1px solid #e4e8ef;border-radius:7px;overflow:hidden;background:#fff}
     [data-builder-studio] .studio-pv-seg button.studio-chip-fit{min-height:0;padding:5px 10px;border:0;border-radius:0;background:#fff;color:#1a1f36;font:600 10.5px/15px var(--a-font);white-space:nowrap}
     [data-builder-studio] .studio-pv-seg button.studio-chip-fit+button{border-left:1px solid #e4e8ef}
     [data-builder-studio] .studio-pv-seg button.studio-chip-fit[aria-pressed=true]{background:#1b3a5c;color:#fff}
     [data-builder-studio] .studio-pv .studio-pv-bar button:is([aria-pressed=true],.studio-pv-close):focus-visible{outline-color:#fff}
     [data-builder-studio] .studio-pv-replay.studio-chip-fit{min-height:0;padding:5px 12px;border:1px solid #e4e8ef;border-radius:7px;background:#fff;color:#1a1f36;font:600 11.5px/15px var(--a-font);white-space:nowrap}
-    [data-builder-studio] .studio-pv button.studio-pv-close{width:27px;height:27px;padding:0;border:0;border-radius:7px;background:none;color:#fff;font-size:18px;line-height:1}
+    [data-builder-studio] .studio-pv button.studio-pv-close{width:30px;height:30px;padding:0;border:0;border-radius:7px;background:none;color:#fff;font-size:18px;line-height:1}
     [data-builder-studio] .studio-pv-note{--refusal-gap:0px;margin:0 0 10px;padding:5px 8px;border-radius:7px;background:#fff}
     [data-builder-studio] .studio-pv-pages{display:flex;align-items:flex-start;justify-content:center;gap:14px;padding:14px;border-radius:9px;background:#eaf0f6}
     [data-builder-studio] .studio-pv .studio-pv-pages iframe{display:block;max-width:none;border:0;background:#fff;transform-origin:0 0}
@@ -103,7 +103,7 @@ export const previewOverlayCss = `
       [data-builder-studio] .studio-pv-bar>.studio-pv-name{max-width:calc(100% - 92px)}
       [data-builder-studio] .studio-pv-bar>label{flex:0 0 100%}
       [data-builder-studio] .studio-pv-bar label select:not([multiple]){flex:1;max-width:none}
-      [data-builder-studio] .studio-pv button.studio-pv-close{position:absolute;top:6px;right:8px}
+      [data-builder-studio] .studio-pv button.studio-pv-close{position:absolute;top:6px;right:10px}
       [data-builder-studio] .studio-pv-pages{flex-direction:column;align-items:center;padding:10px;gap:12px}
       [data-builder-studio] .studio-pv-pages .studio-pv-phone{flex:none;width:262px}
       [data-builder-studio] .studio-pv-pages .studio-pv-desktop{flex:none;width:100%}
@@ -299,11 +299,12 @@ export const previewOverlayScript = `
           }
         }, true);
         // Tab out of a page that takes presses would land in the Studio behind.
-        document.addEventListener('focusin', function (event) { if (!overlay.hidden && !overlay.contains(event.target)) overlay.focus(); });
+        document.addEventListener('focusin', function (event) { if (!overlay.hidden && !overlay.contains(event.target)) list.focus(); });
         window.addEventListener('resize', fitAll);
         window.addEventListener('message', function (event) {
           var data = event.data;
           if (data && data.type === 'lg-overlay-escape' && keys.some(function (key) { return sizes[key].frame && event.source === sizes[key].frame.contentWindow; })) return closeOverlay();
+          if (data && data.type === 'lg-preview-end' && keys.some(function (key) { return sizes[key].frame && event.source === sizes[key].frame.contentWindow; })) return say('No next screen in this preview.');
           if (!data || data.type !== 'lg-overlay-height') return;
           keys.forEach(function (key) {
             if (!sizes[key].frame || event.source !== sizes[key].frame.contentWindow) return;

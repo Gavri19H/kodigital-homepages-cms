@@ -266,6 +266,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var row = control(LINK + 'test-link');
     if (!row) return;
     var first = testLink && testLink.links && testLink.links[0];
+    var url = row.querySelector('[data-insp-input]');
+    if (url) { url.readOnly = true; url.disabled = false; }
     row.toggleAttribute('data-has-link', !!(testLink && testLink.url));
     row.querySelector('.form-label').textContent = first && first.site || 'Test link';
     say(LINK + 'test-link', '');

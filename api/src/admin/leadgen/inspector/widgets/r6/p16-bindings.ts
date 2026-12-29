@@ -246,9 +246,9 @@ form.addEventListener('submit',async function (event) {
     var url=${endpoint};
     var body={}; body[${key}]=value || null;
     var reply=await fetch(url,{method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json','If-Match':tag},body:JSON.stringify(body)});
-    if (!reply.ok) throw new Error((await reply.json()).error || 'Could not save the connection.');
+    if (!reply.ok) throw new Error('Could not save the connection.');
     tag=reply.headers.get('ETag');
     saved=value; displayed=value; form.elements.setting.value=value; status.textContent='Saved.';
-  } catch (error) { status.textContent=error.message; } finally {form.inert=false;}
+  } catch (error) { status.textContent='Could not save the connection.'; } finally {form.inert=false;}
 });`;
 }

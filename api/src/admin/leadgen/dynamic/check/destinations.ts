@@ -83,11 +83,17 @@ export async function readDeleted(model: CheckModel, db: D1Database) {
   const uses = [...new Map(model.screens.map(screen => [screen.section, screen])).values()]
     .flatMap(screen => destinationsOf(screen.nodes).map(use => ({ ...use, screen })));
   if (!uses.length) return [];
-  const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
+  const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE (display_mode IS NOT 'popup' OR status = 'active') AND public_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
   const there = new Set(found.results.map(row => row.public_id));
   return uses.filter(use => !there.has(use.id)).map(({ path, says, part, answer, screen, id, linkedWords, setting }): CheckFinding => {
     const name = nameOf(part) || screen.sectionName;
+    if (setting[0] === "button_action" && setting.at(-1)?.endsWith("popup")) {
+      const short = (text: string) => text.split(/\s+/).slice(0, 4).join(" ");
+      return { rule: "deleted_destination", missingId: id, setting, level: "warning", key: `deleted_destination.${screen.section}.${path}`,
+        message: `“${short(screen.sectionName || "Screen")}” · “${short(nameOf(part) || "Continue")}” — missing pop-up.`,
+        section: screen.section, ...(typeof part.question_id === "string" && { qid: part.question_id }), tab: "action" };
+    }
     const what = answer === undefined ? says : says.replace(/^An answer/, () => answerOf(part, answer));
     return { rule: "deleted_destination", missingId: id, linkedWords, setting, level: "warning", key: `deleted_destination.${screen.section}.${path}`,
       message: (`${name ? `“${name}”: ` : ""}${what}`).split(/\s+/).length <= 12

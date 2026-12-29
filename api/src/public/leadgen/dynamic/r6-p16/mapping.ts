@@ -152,10 +152,10 @@ frame.src=${jsonForScriptTag("/admin/leadgen/offers/" + enc(offer.public_id) + "
   const script = tab === "Preview" && offer && visit ? `
   fetch(${jsonForScriptTag("/api/admin/leadgen/" + path + "/validate-payload")},{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(${jsonForScriptTag({answers,offers:[offer.public_id]})})}).then(async function (reply) {
-    var data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'Could not preview this mapping.');
+    var data = await reply.json(); if (!reply.ok) throw new Error('Could not preview this mapping.');
     var result = data.offers.find(function (r) { return r.offer_id === ${Number(offer.id)}; });
     document.querySelector('[data-payload]').textContent = result ? JSON.stringify(result.payload,null,2) : 'No saved payload for this offer.';
-  }).catch(function (error) { document.querySelector('[data-payload]').textContent = error.message; });` : "";
+  }).catch(function (error) { document.querySelector('[data-payload]').textContent = 'Could not preview this mapping.'; });` : "";
   if (builder) {
     const tabs = '<nav class="studio-tabs">' + ["Mapping","Preview"].map(name =>
       '<a class="studio-tab' + (name === (tab === "Preview" ? tab : "Mapping") ? ' active' : '') + '" href="' + h(linkHere(c,{tab:name})) + '">' + name + '</a>').join("") + '</nav>';

@@ -570,7 +570,7 @@ function finishClose(): void {
     active = below;
     close(popup.reason!);
   }
-  if (popup.held) engine?.next();
+  if (popup.held || (popup.reason === "continue" && !below)) engine?.next();
 }
 
 export function close(reason: string): void {

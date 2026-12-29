@@ -4960,6 +4960,7 @@ ${ENGINE_WAY_SCRIPT}
     status.setAttribute('role', refused ? 'alert' : 'status');
     status.textContent = message;
     status.hidden = !message;
+    if (refused && message && status.scrollIntoView) status.scrollIntoView({block:'center'});
   }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
@@ -5419,7 +5420,7 @@ ${ENGINE_WAY_SCRIPT}
           }
         }
         feedback(copyRefused || 'Could not make a copy. Try again.', true);
-        if (!copied && !copy.hidden) copy.focus();
+        if (!copied && !copy.hidden) copy.focus({ preventScroll: true });
       });
     }
     function addCopyChoice(row) {
@@ -20298,7 +20299,12 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
         if (inputEl) { startPlaceholderEdit(inputEl, qid); }
         return;
       }
-      startInlineEdit(host, function (text) { commitInlineText(qid, key, text); });
+${inspector ? `      // Undo restores the model before the debounced paint. Never commit the old paint on blur.
+      if (!inlineEditing && !canvasIsCurrent()) {
+        var source = key === 'bind' ? stripInputFor(ref.node.bind) : null;
+        host.textContent = source ? source.value : (ref.node.props && ref.node.props[key]) || '';
+      }
+` : ""}      startInlineEdit(host, function (text) { commitInlineText(qid, key, text); });
   }
   // §6.2 container resize handles snap to the width presets only. The handle
   // lives in the frame document; the release may land in EITHER document

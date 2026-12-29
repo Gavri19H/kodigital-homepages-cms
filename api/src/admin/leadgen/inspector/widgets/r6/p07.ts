@@ -456,8 +456,8 @@ const canvasScript = `
   if (editFrame && typeof window.requestAnimationFrame === 'function') {
     var drawLayout = ${embedFn(paintLayoutCanvas)};
     var barWidth = ${embedFn(rankBarWidth)};
-    function paint(doc, parts, samples) {
-      var layout = inspector.layoutPreview && inspector.layoutPreview(parts, inspector.studio.state().public_id, false);
+    function paint(doc, parts, samples, id) {
+      var layout = inspector.layoutPreview && inspector.layoutPreview(parts, id || inspector.studio.state().public_id, false);
       var release, cancelled;
       function apply(preview) {
         if (!cancelled) release = drawLayout(doc, parts, samples, barWidth, ${JSON.stringify(rankBarCss)}, preview, !!inspector.bindPreviewCharts);
@@ -497,7 +497,7 @@ const canvasScript = `
         review.addEventListener('load', scheduleDraw);
       }
       if (review && review.contentDocument && (review.mergedParts || !screen || !screen.value || screen.value === studio.state().public_id)) {
-        undo.push(paint(review.contentDocument, review.mergedParts || section.content.components || [], samples));
+        undo.push(paint(review.contentDocument, review.mergedParts || section.content.components || [], samples, screen && screen.value));
       }
     }
     function scheduleDraw() {

@@ -708,9 +708,10 @@ export const module: StudioModule = {
       body.display_mode = model.display_mode;
       return body;
     }
-    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen, chosenTheme, sibling) {
+    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen, chosenTheme, sibling, placement) {
       // frame_context returns composed markup before the handler's runtime branch.
       var body = sectionBody(id, model, device, false, chosenTheme);
+      if (placement === 'below_unit' && model.display_mode !== 'popup') body.continue_placement = placement;
       if (sibling && /"Checkout"/.test(body.content_json)) body.studio_sibling = sibling;
       body.runtime = true;
       if (/"(conditional|continue_visible_when|requiredWhen)"/.test(body.content_json)) body.play_screen = true;
@@ -1116,15 +1117,51 @@ export const module: StudioModule = {
       var draft = studio.draftSection();
       var answers = answersForPlay();
       var themeFrom = null;
-      var popupLook = {};
+      var popupLook = {}, placement;
+      var skip = options.alone && (function hasSkip(nodes) {
+        return (nodes || []).some(function (node) {
+          var dyn = node.props && node.props.dyn;
+          return dyn && dyn.button_action && dyn.button_action.do === 'skip' || hasSkip(node.children);
+        });
+      })(draft.content && draft.content.components);
+      // Follow only buttons reachable from the draft. Mark each id before reading it:
+      // two buttons can share a target, and one pop-up can open its parent.
+      async function buttonPopups(quote, settings) {
+        var seen = new Set([editedId]), units = [];
+        var active = settings && new Set(settings.popups.map(function (row) { return row.section_public_id; }));
+        async function walk(nodes) {
+          for (var node of nodes || []) {
+            var action = node && node.props && node.props.dyn && node.props.dyn.button_action;
+            if (node && node.children) await walk(node.children);
+            if (!action || action.do !== 'popup_open' || !action.popup) continue;
+            var id = action.popup;
+            if (seen.has(id) || (active && !active.has(id))) continue;
+            seen.add(id);
+            var row = await read('/sections/' + encodeURIComponent(id), signal);
+            if (row.status === 'archived' || row.display_mode !== 'popup') continue;
+            var rule = settings ? settings.rules.find(function (r) { return r.popup === id && r.trigger.kind === 'manual'; })
+              : await ownPopupRule(id, signal);
+            var list = quote.popups || (quote.popups = { rules: [] });
+            if (rule) list.rules.push(rule);
+            var look = settings ? popupLook : await funnelPopupLook(null, id, signal);
+            units.push(await savedUnit(id, row, look));
+            await walk(row.content_json && row.content_json.components);
+          }
+        }
+        if (options.alone) await walk(draft.content && draft.content.components);
+        return units;
+      }
+      function savedUnit(id, row, look) {
+        row.content = row.content_json;
+        row.design_overrides = row.design_overrides_json;
+        return screenDocument(id, withPopupLook(row, look), device, signal, answers, themeFrom, false, theme,
+          { id: editedId, content: draft.content, display_mode: draft.display_mode }, placement);
+      }
       function unit(id) {
         if (id === editedId) return screenDocument(id, withPopupLook(draft, popupLook), device, signal, answers, themeFrom,
-          !fromStart && mode === 'sample', theme);
+          !fromStart && mode === 'sample', theme, null, placement);
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
-          row.content = row.content_json;
-          row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom, false, theme,
-            { id: editedId, content: draft.content, display_mode: draft.display_mode });
+          return savedUnit(id, row, popupLook);
         });
       }
       var result;
@@ -1137,7 +1174,10 @@ export const module: StudioModule = {
             var current = loaded[0], quote = {};
             // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
             if (loaded[1]) quote.popups = { rules: [loaded[1]] };
-            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample');
+            return buttonPopups(quote).then(function (extra) {
+              if (extra.length || skip) current.doc.documentElement.setAttribute('data-preview-opens', '');
+              return assemble([current].concat(extra), quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample');
+            });
           });
       } else {
         result = (options.variant ? Promise.resolve(options.variant) : selectedVariant(funnel, editedId, signal)).then(function (variant) {
@@ -1154,6 +1194,7 @@ export const module: StudioModule = {
           }
           return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, body);
         }).then(function (reply) {
+          placement = reply.continue_placement;
           var sections = reply.config.sections;
           var ids = sections.filter(function (s) {
             return (s.section_public_id === editedId ? draft.display_mode : s.display_mode) !== 'popup';
@@ -1161,9 +1202,9 @@ export const module: StudioModule = {
           var before = [], after;
           if (!fromStart) {
             var at = ids.indexOf(editedId);
-            if (at >= 0 && options.alone) after = ids.slice(at + 1);
+            if (at >= 0 && options.alone && !skip) after = ids.slice(at + 1);
             if (at > 0) before = ids.slice(0, at);
-            ids = at < 0 || options.alone ? [editedId] : ids.slice(at);
+            ids = at < 0 || (options.alone && !skip) ? [editedId] : ids.slice(at);
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
@@ -1174,15 +1215,6 @@ export const module: StudioModule = {
             // Rules and target content come from the same quote as the preview.
             // The real l7 packs decide where, when and how often a rule fires.
             var quote = {}, vars = quoteVariables(settings[1].settings);
-            // Preview of one screen: only the pop-ups its own buttons open come along.
-            var opened = new Set();
-            if (options.alone) (function walk(nodes) {
-              (nodes || []).forEach(function (node) {
-                var action = node && node.props && node.props.dyn && node.props.dyn.button_action;
-                if (action && action.do === 'popup_open' && action.popup) opened.add(action.popup);
-                if (node && node.children) walk(node.children);
-              });
-            })(draft.content && draft.content.components);
             // The progress pack counts the omitted screens once for both the bar and counter.
             if (reply.play_header) Object.assign(quote, reply.play_header);
             if (reply.play_backgrounds) {
@@ -1197,7 +1229,7 @@ export const module: StudioModule = {
             var previewed = !fromStart && draft.display_mode === 'popup' ? editedId : null;
             var rules = settings[0].rules.filter(function (rule) {
               if (previewed && rule.popup === previewed) return false;
-              if (options.alone) return rule.trigger.kind === 'manual' && opened.has(rule.popup);
+              if (options.alone) return false;
               return !rule.where.length || rule.where.some(function (id) { return ids.indexOf(id) !== -1; });
             });
             // FULL-FD (step 16): the previewed pop-up opens with its own rule (Shape, Panel colour, …), as visitors see
@@ -1210,16 +1242,12 @@ export const module: StudioModule = {
               if (found) rules.push(found);
               if (rules.length) quote.popups = { rules: rules };
               var popups = new Set();
-              sections.forEach(function (s) { if (s.display_mode === 'popup' && (!options.alone || opened.has(s.section_public_id))) popups.add(s.section_public_id); });
+              sections.forEach(function (s) { if (s.display_mode === 'popup' && !options.alone) popups.add(s.section_public_id); });
               // Like resolver.ts:2050-2064, append only existing active pop-ups.
               // The settings route puts every rule target first in its picker.
               var active = new Set(settings[0].popups.map(function (row) { return row.section_public_id; }));
               rules.forEach(function (rule) { if (active.has(rule.popup)) popups.add(rule.popup); });
-              opened.forEach(function (id) { if (active.has(id)) popups.add(id); });
               ids.forEach(function (id) { popups.delete(id); });
-              var opens = options.alone && popups.size > 0;
-              // The pop-up pack comes along also for a pop-up without a rule of its own.
-              if (opens && !quote.popups) quote.popups = { rules: [] };
               ids = ids.concat(Array.from(popups));
               // Questions on the funnel's screens that are not played: sample answers stand in for them.
               var others = [], asked = [];
@@ -1269,10 +1297,12 @@ export const module: StudioModule = {
                   return loadNext();
                 });
               }
-              return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
+              return Promise.all([Promise.all(ids.slice(0, 4).map(loadNext)), buttonPopups(quote, settings[0])]).then(function (loaded) {
+                var opens = loaded[1].length > 0;
+                units = units.concat(loaded[1]);
                 if (signal.aborted) return;
                 // Preview lets presses through on such a page only (preview-overlay.ts).
-                if (opens) units[0].doc.documentElement.setAttribute('data-preview-opens', '');
+                if (opens || skip) units[0].doc.documentElement.setAttribute('data-preview-opens', '');
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
                   reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css, mode === 'sample' && !options.alone,
                   reply.page_margin && (!frameToggle || frameToggle.checked));

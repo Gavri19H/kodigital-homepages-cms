@@ -627,6 +627,7 @@ function renderOfferRow(entry: OffersListEntry, builder: boolean): string {
   const href = escapeHtml(entry.href);
   const id = escapeHtml(entry.id);
   const o = entry.lead;
+  const failedTest = o?.eligibility?.reasons.includes("test_failed");
   const actions = o ? `${renderKebabOpen(entry.name)}<a href="${href}" class="lg-kebab-item" role="menuitem">Edit</a>
     <button type="button" class="lg-kebab-item" role="menuitem" data-offer-duplicate="${id}" data-offer-name="${name}">Duplicate</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-offer-archive="${id}" data-offer-name="${name}">Archive</button>
@@ -642,7 +643,7 @@ function renderOfferRow(entry: OffersListEntry, builder: boolean): string {
   <td>${KIND_LABELS[entry.kind]}</td><td data-column="Provider">${escapeHtml(entry.provider || EM_DASH)}</td><td data-column="Mode">${escapeHtml(entry.mode || EM_DASH)}</td>
   <td data-offer-usage-links>${usage ? `<details><summary>Used by · ${entry.usedBy.length}</summary><div>${usage}</div></details>` : (entry.usageError ? "Usage unavailable" : "No usage")}${report}</td>
   <td data-row-status="${escapeHtml(entry.status)}">${statusBadge(entry.status)}</td>
-  <td data-eligibility-cell data-column="Check"${o ? "" : ` data-check="${escapeHtml(check)}"`}>${o ? `${eligibilityBadge(o, builder)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(compactCheck)}</td>
+  <td data-eligibility-cell data-column="Check"${o ? "" : ` data-check="${escapeHtml(check)}"`}>${o ? `${eligibilityBadge(o, builder)}${failedTest ? "" : `<div data-test-status-cell>Test ${testStatusChip(o)}</div>`}` : escapeHtml(compactCheck)}</td>
   ${o ? reportCells(OFFER_ANALYTICS_COLUMNS) : `<td colspan="${OFFER_ANALYTICS_COLUMNS.length}" aria-label="No lead report"></td>`}
 </tr>`;
   return `<tr data-offer-kind="${entry.kind}" data-entity-name="${name}"${o ? ` data-entity-id="${o.id}" data-offer-public-id="${id}"` : ""}>
@@ -1208,8 +1209,8 @@ function offerModalScript(native = false): string {
   var ERROR_ALIASES = { calls_provider_api: 'auction_mode', bid_source: 'auction_mode' };
 
   function fieldByName(name) { return form.querySelector('[name="' + name + '"]'); }
-  function setTopError(msg) { if (errEl) { errEl.hidden = !msg; errEl.textContent = msg || ''; } }
-  function setStatus(msg) { if (statusEl) { statusEl.textContent = msg || ''; } }
+  function setTopError(msg) { if (errEl) { errEl.hidden = !msg; errEl.textContent = msg || '';${native ? " if (msg && errEl.scrollIntoView) errEl.scrollIntoView({block:'center'});" : ""} } }
+  function setStatus(msg) { if (statusEl) { statusEl.textContent = ${native ? "errEl && !errEl.hidden ? '' : " : ""}msg || ''; } }
   function setFieldError(name, message) {
     var key = name;
     if (!form.querySelector('[data-error-for="' + key + '"]') && ERROR_ALIASES[key]) { key = ERROR_ALIASES[key]; }
@@ -1400,7 +1401,7 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
     setTopError(summary);
     setStatus('Validation failed');
     var firstField = fieldByName(keys[0]);
-    if (firstField && firstField.focus) { firstField.focus(); }
+    if (firstField && firstField.focus) { firstField.focus(${native ? "{preventScroll:true}" : ""}); }
     return true;
   }
 
@@ -1428,7 +1429,7 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
         setStatus('Validation failed');
         return;
       }
-      setTopError((res.body && res.body.error) || ('Error ' + res.status));
+      setTopError(${native ? "res.status >= 500 ? 'Save not confirmed. Try again.' : 'Not saved. Try again.'" : "(res.body && res.body.error) || ('Error ' + res.status)"});
       setStatus('Save failed');
     }).catch(function () {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
