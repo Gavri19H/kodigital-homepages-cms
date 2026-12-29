@@ -71,7 +71,7 @@ describe("T320 list", () => {
     if(${N(want)}){s.selectedIndex=[...s.options].findIndex(o=>o.text===${N(want)});s.dispatchEvent(new Event("change",{bubbles:true}))}return [s.selectedOptions[0]?.text??"",...[...s.options].map(o=>o.text)]})()`);
   one("T320 list 6 Car: ‘Large’, then 150 in the answer cards' own ‘Element height’ (the box seen first is another setting), at 390 and 1280", async (red, note) => {
     const key = { id: "part-car/style/answer-height", look: ["size.min_height"] }, x: Pair = { ...host("part-car"), exact: "/exact-card-height" }, m = await screen(w, x, "clean"), p = await open(w, m); try {
-      const [first, ...all] = await parts(p), cards = all.find(o => /answer|card/i.test(o)); note(`‘Different here’ stands at ‘${first}’ of ${N(all)}`); if (!cards) return red("no answer cards under ‘Different here’");
+      const [first, ...all] = await parts(p), cards = all.find(o => o === "Answer card"); note(`‘Different here’ stands at ‘${first}’ of ${N(all)}`); if (!cards) return red("no answer cards under ‘Different here’");
       await rowOf(p, m, key); await press(p, key, "Large"); const large = (await rowOf(p, m, key)).picked; if (large !== "Large") red(`Large pressed, the panel shows ‘${large}’`);
       const go = async () => { await style(p, m.q); await parts(p, cards); await p.waitForTimeout(400); }; await go(); note(`height rows at ‘${cards}’: ${N((await boxes(p)).map(s => s.slice(0, 45)))}`); await type(p, x, 150);
       const now = async () => { await go(); const box = (await read(p, x)).number; return { box, picked: (await rowOf(p, m, key)).picked }; }, a = await now(); await saveSection(p, m); const b = await now(), c = await part(w, m);

@@ -58,8 +58,8 @@ export async function screen(w: World, pair: Pair, seed: Seed, older = false): P
   const id = await s.section(`T320 ${n} ${pair.name}`, parts, more), last = await s.section("Finish " + n, [text("done", "Done"), go_on("finish")], more);
   const made = await s.send("POST", "/quotes", { quote_name: "T320 " + n, funnel_name: "T320 " + n, activity: "Sample", verticals: ["Sample"], status: "active" });
   const quote = made.public_id ?? made.quote.public_id, funnel = made.funnels[0].public_id, variant = made.funnels[0].variants[0].public_id;
-  if (older) await markOlderEngine(s.db as never, funnel); // before anything is read from the cache
   await s.pages(variant, [id, last]);
+  if (older) await markOlderEngine(s.db as never, funnel); // after the pages: the server refuses them on an older funnel
   const t = older ? null : await s.send("GET", `/dyn/looks-move/${funnel}/compare`).catch(() => null);
   if (t?.token) await s.send("POST", `/dyn/looks-move/${funnel}`, { token: t.token }).catch(() => {});
   s.link("one", quote, slug);
