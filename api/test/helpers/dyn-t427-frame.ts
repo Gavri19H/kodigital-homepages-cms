@@ -100,7 +100,7 @@ export function sectionUrl(id: string, f: { id: string; funnel: string }, chosen
 }
 
 /** Wait through the canvas debounce and any in-flight paint, including the one after Save. */
-export async function canvasReady(p: Tab, width: number) {
+export async function canvasReady(p: Tab, width: number, from = 0) {
   await p.locator("[data-outline-current-section]").first().waitFor({ state: "attached" });
   const desktop = p.locator('[data-canvas-switch="desktop"]');
   if (width === 1280 && await desktop.getAttribute("aria-pressed") !== "true") await desktop.click();
@@ -110,7 +110,7 @@ export async function canvasReady(p: Tab, width: number) {
     return win?.innerWidth && (win.innerWidth >= 900) === (w === 1280) && win.document.body?.innerText.includes("Continue") &&
       preview && preview.style.visibility !== "hidden";
   }, width, { timeout: 12000 });
-  const paints = () => p.sent.filter(r => r.path.includes("/sections/preview") && r.body.includes('"picture_editor":true'));
+  const paints = () => p.sent.slice(from).filter(r => r.path.includes("/sections/preview") && r.body.includes('"picture_editor":true'));
   for (let i = 0; i < 24; i++) {
     const last = paints().at(-1), answered = last?.status;
     await p.waitForTimeout(500);
@@ -127,6 +127,9 @@ export async function canvasReady(p: Tab, width: number) {
 /** Measure the frame inside the iframe at its own width, before the editor scales it. */
 export async function canvasDress(p: Page) {
   return p.frameLocator(canvas).locator("body").evaluate((body: any, regions) => {
+    if (body.querySelector(".studio-selected-node, [data-question-id]:hover")) {
+      throw new Error("Expected no selected or hovered part while measuring the canvas");
+    }
     const win = body.ownerDocument.defaultView!, read = (selector: string) =>
       Array.from<any>(body.querySelectorAll(selector)).filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
         && e.getBoundingClientRect().width && e.getBoundingClientRect().height).map(e => {

@@ -10,8 +10,8 @@ const top = "[data-studio-topbar]", rail = ".studio-cell-library", canvas = ".st
 const frame = "#lg-studio-canvas-frame", section = "[data-outline-current-section]", tiles = "#lg-add-parts-panel [data-part-id]";
 const tab = "[data-rail-tab]", size = "[data-canvas-switch]", tags = "[data-canvas-name],[data-container-chip],.studio-container-chip,[data-part-tag],[data-canvas-tag],[data-part-chip]";
 const mainBar: Region = { root: top, fits: true, content: "#lg-section-name,[data-full-section-name]" };
-const panelTabs = inspector + " [data-insp-tab-btn]";
-const side: Region = { root: inspector, tabsAt: panelTabs, tabs: ["Content", "Style", "Animation", "Show when"] };
+const panelTabs = inspector + " [data-frame-panel] [data-frame-tab]";
+const side: Region = { root: inspector, tabsAt: panelTabs, tabs: ["Content", "Style"] };
 const list: Region = { root: rail, content: "[data-outline-words]", tabs: ["Layers", "Add"], tabsAt: tab };
 const desk: Region = { root: canvas, content: frame };
 const T={timeout:120000};
@@ -35,19 +35,33 @@ for(const [i,width] of [390,1280].entries())describe("piece "+(13+i),()=>{
  for(const chosen of [true,false])it("T427.1-1 S0:CANVAS-OTHER-DRESS-AFTER-SAVE "+(chosen?"funnel chosen ":"quote_id only ")+width,T,()=>alone(async stage=>{
    const {id,f}=await frameScreens(stage,true),p=await stage.open(width,width===390?844:900);
    await p.goto(sectionUrl(id,f,chosen));await canvasReady(p,width);
+   const storedTitle=()=>stage.db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(id).headline_text;
    const title=p.locator(heading);
    if(!await title.isVisible())await p.locator(section).first().click();
    if(!await title.isVisible())await p.locator(sectionPanel+' [data-insp-tab-btn="Content"]').click();
+   const editing=p.sent.length;
    await title.fill(TITLE);await title.press("Tab");
-   const read=async()=>{
+   const read=async(from)=>{
      await p.frameLocator(frame).getByText(TITLE,{exact:true}).first().waitFor();
-     await canvasReady(p,width);
+     await canvasReady(p,width,from);
+     // Selecting the section clears the editor's outline and radius on the default answer.
+     await p.locator(section).first().click();
+     await p.mouse.move(2,2);
+     await settle(p);
      return canvasDress(p);
    };
-   const before=await read();
-   await Promise.all([p.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/sections/"+id+"/usage")),saveSection(p)]);
-   const after=await read();
-   await p.reload();const again=await read();
+   const before=await read(editing);
+   assertSame("Before Save, stored headline",storedTitle(),"Welcome");
+   const saving=p.sent.length;
+   const [patch]=await Promise.all([
+     p.waitForResponse(r=>r.request().method()==="PATCH"&&new URL(r.url()).pathname.endsWith("/sections/"+id)),
+     p.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/sections/"+id+"/usage")),saveSection(p)
+   ]);
+   if(!patch.ok())throw Error("Section Save failed → "+patch.status());
+   assertSame("After Save, stored headline",storedTitle(),TITLE);
+   const after=await read(saving);
+   const reloading=p.sent.length;
+   await p.reload();const again=await read(reloading);
    if(!again.address.length||!again.card.length)throw Error("Reload, expected Address and a card → "+JSON.stringify(again));
    assertSame("Save and reload",after,again);
    if(chosen||before.slot.length||before.head.length||before.progress.length){
@@ -85,7 +99,10 @@ for(const [i,width] of [390,1280].entries())describe("piece "+(15+i),()=>{
    return {p,...screens};
  };
  it("T427.2-22 P06:ST-049 canvas design "+width,T,()=>alone(async stage=>{
-   const {p}=await open(stage);assertSame("Open canvas",await design(p),[]);
+   const {p}=await open(stage);
+   await localStyle(p,"progress");
+   await p.locator('[data-frame-panel][data-frame-element="progress"] [data-frame-here]').getByText("Different here",{exact:true}).waitFor();
+   assertSame("Progress, Different here",await design(p),[]);
  }));
  for(const name of ["header","progress","footer"])it("T427.2-22 P06:ST-049 Different here "+name+" "+width,T,()=>alone(async stage=>{
    const {p,id,second,f}=await open(stage);
