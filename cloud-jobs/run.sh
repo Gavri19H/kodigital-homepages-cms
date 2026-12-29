@@ -17,6 +17,6 @@ one(){ f=${1%%|*}; w=${1#*|}; [ "$w" = "$1" ] && w=; s=$(date +%s)
   npx vitest run test/$f.test.ts "$@" --reporter=verbose --maxWorkers=1 2>&1 </dev/null | sed 's/\x1b\[[0-9;]*m//g' > $J/$n.log
   { echo "${f#dyn-} $(grep -cE '^ +✓' $J/$n.log) ok $(grep -cE '^ +×' $J/$n.log) red $(( $(date +%s)-s ))s"; grep -A1 -E '^ +×' $J/$n.log | grep '→' | sed 's/^ *//' | cut -c1-230 | sort | uniq -c | head -2; [ -n "$(grep -E '^ +Tests ' $J/$n.log)" ] || grep -E 'Error|error' $J/$n.log | head -2 | cut -c1-120; } > $J/$n.sum; cat $J/$n.sum; }
 export -f one; export J; xargs -P 2 -d '\n' -I{} bash -c 'one "$1"' _ {} < $J/todo.txt
-grep -hao 'LATER .*' /tmp/job/*.log | cut -c1-620 | sort -u | head -14
+grep -hao 'LATER .*' /tmp/job/*.log | cut -c1-1500 | sort -u | head -14
 grep -haoE '"screen":[0-9]+,"error":"[^"]{0,160}|"unconfirmed":[0-9]+' /tmp/job/*.log | sort | uniq -c | head -8
 echo "JOB $1 FINISHED"
