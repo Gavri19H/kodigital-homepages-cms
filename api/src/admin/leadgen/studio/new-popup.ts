@@ -153,7 +153,7 @@ export const newPopupScript = String.raw`
         });
       });
     }).then(function (section) {
-      return { id: section.public_id, name: section.section_name, quote: quote, shape: kinds[kind].shape };
+      return { id: section.public_id, name: section.section_name, kind: kind, quote: quote, shape: kinds[kind].shape };
     });
   }
   function hasRule(popup) {
@@ -270,7 +270,8 @@ export const newPopupScript = String.raw`
   }
   // After the pick: where to fill it in. The open section keeps its unsaved edits, so it opens beside it.
   inspectorApi.studio.newPopupMade = function (popup, host) {
-    say(host, popup.name + ' made. ' + (popup.saved ? '' : 'Save this section to keep the link. '));
+    say(host, popup.kind === 'scratch' ? 'Scratch card made. Add content under the empty cover. ' :
+      popup.name + ' made. ' + (popup.saved ? '' : 'Save this section to keep the link. '));
     host.lgLink = 'made';
     var link = add(host, 'a', 'Fill it in ›');
     // Whoever opens it may be writing in it: from here on it is taken back only when asked. The right button's menu and

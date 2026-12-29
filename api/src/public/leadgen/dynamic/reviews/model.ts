@@ -235,7 +235,7 @@ export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsPr
     else issue("props.stars_shown", "Choose Shown or Hidden for the stars.");
   }
   const rows = props.reviews;
-  if (!Array.isArray(rows) || rows.length === 0) {
+  if (!Array.isArray(rows)) {
     issue("props.reviews", "Add at least 1 review.");
     return result;
   }

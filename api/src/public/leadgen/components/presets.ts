@@ -6239,6 +6239,19 @@ export function renderComponent(
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
   const marker = state?.partMarkers?.get(raw);
   const node = raw as LeadgenComponentNode;
+  // Keep a target in the editor. An untouched part occupies no visitor slot.
+  if (!inPlainMediaScope() && state?.ctx?.studio_hidden_buttons !== true && !state?.ctx?.classic_studio) {
+    const props = raw.props;
+    if (raw.type === "ImageBlock" && props?.source !== "auto_logo" && isPendingMediaRef(propStr(node, "logoMediaId"))) return "";
+    if (raw.type === "BigNumber" && props?.number === null) return "";
+    if (raw.type === "Visual" && (props?.kind === "line" && (props.start === null || props.end === null) ||
+        props?.kind === "scale" && props.start === null)) return "";
+    if (raw.type === "Reviews" && Array.isArray(props?.reviews) && !props.reviews.length) return "";
+    if (raw.type === "TextBlock") {
+      const items = dynOption(node, "icon_list")?.items;
+      if (Array.isArray(items) && !items.length && !props?.text) return "";
+    }
+  }
   const markup = renderComponentMarkup(raw, design, depth, state, partId, placement === "row");
   // The dynamic Picture renderer sizes both the wrapper and its media. Do not
   // cap it again with field sizes or snap a typed pixel value to the drag grid.

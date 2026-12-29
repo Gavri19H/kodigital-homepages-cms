@@ -597,6 +597,17 @@ function readVisual(props: unknown, issues?: Issue[]): VisualProps {
   const kind = isRecord(props) && hasField(props, "kind") ? visualFields.kind(props.kind, "props.kind") : undefined;
   const defaults = defaultVisualProps(kind ?? "line");
   const fields = kind === "line" ? lineVisualFields : kind === "scale" ? scaleVisualFields : visualFields;
+  // Missing fields retain the historical defaults. An explicit blank is a new, unfinished chart.
+  if (isRecord(props) && (kind === "line" || kind === "scale")) {
+    const draft = { ...props };
+    for (const key of ["start", "end"] as const) {
+      if (draft[key] === null && (key === "start" || kind === "line")) {
+        delete defaults[key];
+        delete draft[key];
+      }
+    }
+    props = draft;
+  }
   return readFields<CommonVisualProps>(props, "props", issues, "Visual settings", fields, defaults) ?? defaults;
 }
 

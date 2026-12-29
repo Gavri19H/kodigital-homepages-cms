@@ -11389,7 +11389,7 @@ ${inspector ? `  function hideCanvasPreviewError() { drawingArrived('canvas'); }
     // real labels for both ("Phone"/"Address") — only these two are excluded
     // from the shared label; the other 6 (ZIP included — pinned by existing
     // specs) are unchanged.
-    tag.appendChild(document.createTextNode(${inspector ? "node && window.__studio && window.__studio.partName ? window.__studio.partName(node) : " : ""}node && acceptFormatOfNode(node) && node.type !== 'PhoneInputQuestion' && node.type !== 'AddressAutocompleteQuestion' ? 'Short text field' : typeLabel(node ? node.type : '')));
+    tag.appendChild(document.createTextNode(${inspector ? "node && window.__studio && window.__studio.partName ? window.__studio.partName(node, true) : " : ""}node && acceptFormatOfNode(node) && node.type !== 'PhoneInputQuestion' && node.type !== 'AddressAutocompleteQuestion' ? 'Short text field' : typeLabel(node ? node.type : '')));
     wrap.appendChild(tag);
     // R2 S1-4: the custom badge covers EITHER axis (width takes precedence when
     // both are custom; the inspector's two chips disambiguate). Format is the
@@ -11442,7 +11442,7 @@ ${inspector ? `  function hideCanvasPreviewError() { drawingArrived('canvas'); }
     tag.setAttribute('data-selection-chrome', '1');
     tag.style.cssText = 'position:absolute;top:-30px;left:-6px;background:#1B3A5C;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px 6px 6px 0;pointer-events:none;white-space:nowrap;display:flex;align-items:center;gap:6px';
 ${inspector ? `    var name = node && window.__studio && window.__studio.partName
-      ? window.__studio.partName(node) : kind === 'continue' ? 'Button' : 'Title';
+      ? window.__studio.partName(node, true) : kind === 'continue' ? 'Button' : 'Title';
     tag.appendChild(document.createTextNode(name));
 ` : `    if (kind === 'continue') {
       tag.appendChild(document.createTextNode('Continue button'));

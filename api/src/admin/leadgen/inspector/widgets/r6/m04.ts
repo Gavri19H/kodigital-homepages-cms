@@ -194,6 +194,12 @@ registerInspectorWidget({
         });
       }
     }
+    if (doc.querySelectorAll) doc.querySelectorAll('[data-lg-story-preview-dots]').forEach(function (dots) {
+      var bounds = dots.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      words.push(bounds);
+      rows.push(bounds.top - 15, bounds.bottom + 3);
+    });
     rows.sort(function (a, b) { return Math.abs(a-y) - Math.abs(b-y); });
     rows.push(rect.bottom + 2, rect.top - 14);
     function fit(width) {

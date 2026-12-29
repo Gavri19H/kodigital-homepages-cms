@@ -175,7 +175,7 @@ export function projectHighlightProps(node: Record<string, unknown>, issues?: Dy
   const number = readValueRef(props.number);
   const result: Partial<BigNumberProps> = {};
   if (number) result.number = number;
-  else issues?.push({
+  else if (props.number !== null) issues?.push({
     path: "number", code: "invalid_highlight_number",
     message: "Enter a number or pick a value from the list. You can also choose a format for a picked value.",
   });
