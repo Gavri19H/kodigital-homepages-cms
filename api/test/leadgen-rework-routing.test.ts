@@ -553,6 +553,24 @@ describeDb("R-05/R-06 (§4.3-5/6) — one outcome per attempt (PK guard) + stick
     return { token: body.signed_config_token, faid: body.funnel_attempt_id };
   }
 
+  it("evaluates CTA screen conditions on the posted checkpoint anchor", async () => {
+    const { sdb, env } = newHarness();
+    const { f1 } = seedCheckpointQuote(sdb);
+    const frame = { version: 1, template: "centered", cta_slots: [
+      { id: "second", slot: "header_right", label: "Call", tel: "+15550000000", condition: { when: "__page", op: "eq", value: 1 } },
+    ] };
+    sdb.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE id = ?").run(JSON.stringify(frame), f1.funnel.id);
+    const v = f1.variant.public_id, s = "sess-page";
+    const attempt = await (await httpGet(env, "/lg/attempt?vid=" + v, { Cookie: "ko_sid=" + s })).json() as {
+      signed_config_token: string; funnel_attempt_id: string; page_plan: { section_public_id: string }[];
+    };
+    const call = async (p: string) => (await httpPostJson(env, "/lg/ck", {
+      k: attempt.signed_config_token, f: attempt.funnel_attempt_id, v, s, p, a: {},
+    })).json();
+    expect(await call(attempt.page_plan[0]!.section_public_id)).toEqual({ sw: false });
+    expect(await call(attempt.page_plan[1]!.section_public_id)).toEqual({ sw: false, cc: ["second"] });
+  });
+
   it("R-05: after a checkpoint outcome exists, a SECOND /lg/ck on the same attempt does NOT re-route (PK guard)", async () => {
     const { sdb, env } = newHarness();
     const { f1, f2 } = seedCheckpointQuote(sdb);

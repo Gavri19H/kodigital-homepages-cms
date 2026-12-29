@@ -44,6 +44,8 @@ export interface LgDynEngineApi {
   /** Continue normally, optionally to the screen with this section public id. */
   next(destination?: string): void;
   current(): number;
+  visible?(): number[];
+  onRecheck?(cb: () => void): void;
   sectionEl(index: number): HTMLElement | null;
 }
 

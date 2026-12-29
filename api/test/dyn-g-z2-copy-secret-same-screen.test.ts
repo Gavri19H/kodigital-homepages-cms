@@ -143,6 +143,8 @@ describe("copy a hidden answer on the same screen as the password", () => {
     expect(ui.row().hidden).toBe(false);
     expect(ui.row().childNodes[0]!.textContent).toBe("•".repeat(14));
     expect(ui.button("copy-password").hidden).toBe(false);
+    expect(ui.button("copy-password").getAttribute("aria-disabled")).toBeNull();
+    expect(ui.button("copy-password").getAttribute("data-l2-wait")).toBeNull();
     expect(ui.button("copy-line").hidden).toBe(false);
 
     await ui.type("");

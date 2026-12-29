@@ -61,6 +61,8 @@ import { role as header_name } from "./header_name";
 import { role as header_badge } from "./header_badge";
 import { role as link } from "./link";
 import { role as list_icon } from "./list_icon";
+import { role as price } from "./price";
+import { role as icon } from "./icon";
 
 export const ROLE_FILES: readonly RoleDef[] = [
   page,
@@ -119,4 +121,6 @@ export const ROLE_FILES: readonly RoleDef[] = [
   header_badge,
   link,
   list_icon,
+  price,
+  icon,
 ];

@@ -54,7 +54,7 @@ export function onRegistrationSuccess(engine: Engine, runtime: LgDynRuntime, roo
     if (!connector) { status.textContent = "The account connection is unavailable."; return; }
     pending = true;
     button.setAttribute("aria-busy", "true");
-    status.textContent = "";
+    status.textContent = "Saving your password…";
     timer = setTimeout(() => {
       clear(); status.textContent = "This is taking longer than usual. Please try again.";
     }, (connector.wait_s ?? 15) * 1000);

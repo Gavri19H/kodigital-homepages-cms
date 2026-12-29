@@ -1,3 +1,4 @@
+import { UNIT_EXACT_PREFIX } from "../../l2/shared/units-math";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { VarScope } from "../../client/hooks";
 import { GLOBAL_TEXT } from "../../shared/actions";
@@ -25,7 +26,8 @@ function unitContext(read: VarScope, question?: Question): PickFormatContext["un
   if (!unit) return;
   const { base, alt, factor, pair } = unit;
   const field = question.internal_field ?? question.question_key;
-  return { base, alt, factor, pair, chosen: read("ready:unit_" + field) === "alt" ? "alt" : "base" };
+  const exact = read(UNIT_EXACT_PREFIX + field);
+  return { base, alt, factor, pair, ...(typeof exact === "number" ? { exact } : {}), chosen: read("ready:unit_" + field) === "alt" ? "alt" : "base" };
 }
 
 // The Worker has the saved mappings. Capture the visitor's formatting inputs
@@ -38,11 +40,7 @@ export function serverFormatContext(value: unknown, read: VarScope, question?: Q
     const selected = new Set(Array.isArray(value) ? value : [value]);
     context.choices = question.choices.filter(choice => selected.has(choice.value)).map(({ value, label }) => ({ value, label }));
   }
-  const unit = question?.dyn?.units;
-  if (unit) {
-    const { base, alt, factor, pair } = unit;
-    const field = question.internal_field ?? question.question_key;
-    context.unit = { base, alt, factor, pair, chosen: read("ready:unit_" + field) === "alt" ? "alt" : "base" };
-  }
+  const unit = unitContext(read, question);
+  if (unit) context.unit = unit;
   return context;
 }

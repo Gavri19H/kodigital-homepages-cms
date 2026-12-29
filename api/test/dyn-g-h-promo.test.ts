@@ -102,6 +102,19 @@ describe("offer setting", () => {
 });
 
 describe("link promotion code", () => {
+  it("bounds repeated and concurrent Stripe lookups per offer including misses", async () => {
+    const id = await seed(offerDoc({}, { promo_from_link: true }));
+    await Promise.all([resolve(id, "WALK40"), resolve(id, "WALK40")]);
+    expect((await resolve(id, "WALK40")).applied.coupon_id).toBe("coupon_walk40");
+    expect(stripeCalls).toHaveLength(2);
+    promotion = undefined;
+    for (let i = 0; i < 3; i++) await resolve(id, "UNKNOWN");
+    expect(stripeCalls).toHaveLength(3);
+    const other = await seed(offerDoc({ name: "Other" }, { promo_from_link: true }));
+    expect((await resolve(other, "WALK40")).applied.coupon_id).toBeUndefined();
+    expect(stripeCalls).toHaveLength(4);
+  });
+
   it("prices every plan at the Stripe percent like live and carries the coupon id", async () => {
     const id = await seed(offerDoc({}, { promo_from_link: true }));
     const body = await resolve(id, "WALK40");

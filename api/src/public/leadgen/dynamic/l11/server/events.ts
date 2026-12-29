@@ -56,7 +56,7 @@ function validFormatContexts(contexts: unknown): boolean {
     if (choices !== undefined && !(Array.isArray(choices) && choices.every(choice => record(choice)
         && typeof choice.label === "string" && ["string", "number", "boolean"].includes(typeof choice.value)))) return false;
     return unit === undefined || (record(unit) && typeof unit.base === "string" && typeof unit.alt === "string"
-      && Number.isFinite(unit.factor) && (unit.pair === undefined || typeof unit.pair === "string")
+      && Number.isFinite(unit.factor) && (unit.exact === undefined || Number.isFinite(unit.exact)) && (unit.pair === undefined || typeof unit.pair === "string")
       && (unit.chosen === "base" || unit.chosen === "alt"));
   });
 }

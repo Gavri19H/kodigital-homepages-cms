@@ -194,16 +194,17 @@ export const VALUES_WIDGET_SCRIPT = `
     }
     // Reuse the two Timer part reads. A response for a previously selected timer must
     // never overwrite the current timer or the unsaved Variables draft.
-    var usesVersion = 0, usesRows = [['Select a timer to see its uses.']];
+    var usesVersion = 0, usesLinks = [], usesRows = [['Select a timer to see its uses.']];
     function paintUses() {
       if (inspector.readonly) inspector.readonly('Timer uses in pop-ups and price lists', function () {
-        return { rows: usesRows };
+        return { rows: usesRows, links: usesLinks };
       });
     }
     paintUses();
     function showUses(timer) {
       var version = ++usesVersion;
       if (!inspector.readonly || !hostPanel) return;
+      usesLinks = [];
       usesRows = [[timer ? 'Checking timer uses…' : 'Save the new timer to use it in a pop-up or price list.']];
       paintUses();
       if (!timer) return;
@@ -224,9 +225,11 @@ export const VALUES_WIDGET_SCRIPT = `
             return rule.trigger && rule.trigger.kind === 'timer_end' && rule.trigger.timer === 'timer:' + timer.id;
           }).map(function (rule) {
             var target = (pop.popups || []).find(function (p) { return p.section_public_id === rule.popup; });
+            usesLinks.push('/admin/leadgen/quotes/' + quote + '/edit?popup=' + encodeURIComponent(rule.popup) + '#tab=dyn-popups');
             return ['Pop-up', target ? target.name : rule.popup];
           });
           (data[1].prices || []).forEach(function (price) {
+            usesLinks.push('/admin/leadgen/dyn/l8/offers/' + encodeURIComponent(price.offer) + '#l8-pricelists=' + encodeURIComponent(price.list_key));
             usesRows.push(['Price list', price.offer_name, price.list_name]);
           });
           if (!usesRows.length) usesRows.push(['No pop-up or price list uses this timer.']);

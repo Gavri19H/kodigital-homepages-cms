@@ -210,6 +210,7 @@ it("turns stored site and trust-logo keys into sized shell images with one share
 for (const ref of [key, external]) {
   it(`caps authored ImageBlock media without inventing intrinsic dimensions (${ref})`, () => {
     const img = onlyImage(preset("ImageBlock", { source: "media", logoMediaId: ref, alt }));
+    expect(img.getAttribute("style")).toContain("max-width:100%");
     expect(img.getAttribute("width")).toBeNull();
     expect(img.getAttribute("height")).toBeNull();
     expect(img.getAttribute("loading")).toBe("lazy");

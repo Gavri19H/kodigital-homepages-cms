@@ -260,6 +260,11 @@ export const hooks: Partial<LgDynHooks> = {
     if (authoredLabel === undefined) return;
     if (comp.type === "ContinueButton") {
       el.removeAttribute("data-lg-continue");
+      // Password and tick gates may have decorated the button before its action was known.
+      if (el.hasAttribute("data-l2-wait")) {
+        el.removeAttribute("data-l2-wait");
+        el.removeAttribute("aria-disabled");
+      }
       el.setAttribute("type", "button");
     } else {
       el.setAttribute("role", "button");

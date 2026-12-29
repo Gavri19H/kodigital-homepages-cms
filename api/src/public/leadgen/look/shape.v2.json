@@ -78,7 +78,7 @@
         "info_card", "info_card_text", "group_box", "review_card", "review_text", "divider", "slot",
         "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
         "brand_strip",
-        "header_logo", "header_name", "header_badge", "link", "list_icon"
+        "header_logo", "header_name", "header_badge", "link", "list_icon", "price", "icon"
       ]
     },
     "box.backdrop_blur": {
@@ -92,7 +92,7 @@
         "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider",
         "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle",
         "compare_label", "frame_image", "brand_strip",
-        "header_logo", "header_name", "header_badge", "link", "list_icon"
+        "header_logo", "header_name", "header_badge", "link", "list_icon", "price", "icon"
       ]
     },
     "box.overlay.height": { "only_role": "pinned_bar", "px": [0, 2000] },
@@ -457,7 +457,7 @@
         "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
         "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
         "frame_image", "brand_strip",
-        "header_logo", "header_name", "header_badge", "link", "list_icon"
+        "header_logo", "header_name", "header_badge", "link", "list_icon", "price", "icon"
       ],
       "reader": "markup"
     },
@@ -481,8 +481,7 @@
       "v2": "which sides box.border.* draws on; absent = all"
     },
     "box.visible": {
-      "oneOf": ["bool"],
-      "not_on": ["divider", "review_card", "body_text", "chart_label"]
+      "oneOf": ["bool"]
     },
     "text.scale": {
       "num": [
@@ -677,7 +676,7 @@
         "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
         "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
         "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "link", "list_icon"
+        "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "link", "list_icon", "price", "icon"
       ],
       "reader": "markup",
       "v2": "the header as a compact row of this height; the frame's own code draws it and keeps the logo and Back inside"
@@ -706,7 +705,7 @@
         "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
         "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
         "frame_image", "brand_strip",
-        "header_logo", "header_name", "header_badge", "link", "list_icon"
+        "header_logo", "header_name", "header_badge", "link", "list_icon", "price", "icon"
       ],
       "reader": "markup"
     }
@@ -791,7 +790,7 @@
           "info_card", "info_card_text", "group_box", "review_card", "review_text",
           "picture", "divider", "slot", "header_counter", "rating_mark",
           "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-          "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "link", "list_icon"
+          "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "link", "list_icon", "price", "icon"
         ]
       },
       "opacity": {
@@ -1381,7 +1380,9 @@
       "owner": "S3",
       "added": "v2 (C1, B265, B267)",
       "elements": []
-    }
+    },
+    { "id": "price", "owner": "S4" },
+    { "id": "icon", "owner": "S4" }
   ],
   "frame_drawn": {
     "header_row": ["box.visible", "place.content_align"],

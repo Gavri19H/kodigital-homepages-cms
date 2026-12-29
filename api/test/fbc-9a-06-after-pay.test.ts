@@ -162,6 +162,29 @@ async function visit(parts: Component[][], options: VisitOptions = {}) {
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it("keeps a confirmed payment complete when the terminal request fails", async () => {
+  const v = await visit([[checkout(0)]]);
+  v.fetch.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+  v.pay();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(v.fetch.mock.calls.some(([url]) => url === "/lg/auction")).toBe(true);
+  expect(v.root.textContent).not.toContain("having trouble");
+  expect(v.root.getAttribute("data-lg-complete")).toBe("1");
+  expect(v.state().auction.status).toBe("error");
+});
+
+it("keeps the paid receipt after delivery retries run out", async () => {
+  const v = await visit([[checkout(0)]]);
+  const original = v.fetch.getMockImplementation()!;
+  v.fetch.mockImplementation(async url => url === "/lg/auction" ? new Response(null, { status: 503 }) : original(url));
+  v.pay();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(v.fetch.mock.calls.filter(([url]) => url === "/lg/auction").length).toBeGreaterThan(1);
+  expect(v.state().auction.status).toBe("error");
+  expect(v.root.getAttribute("data-lg-complete")).toBe("1");
+  expect(v.root.textContent).not.toContain("having trouble");
+});
+
 for (const method of ["card", "return"] as const) {
   it.each([["default", undefined, 1], ["chosen", 2, 2]] as const)(
     method + " payment opens the %s screen through a single Continue", async (_name, destination, expected) => {

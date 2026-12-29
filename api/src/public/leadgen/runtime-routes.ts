@@ -461,6 +461,7 @@ interface CheckpointBody {
   f?: unknown;
   v?: unknown;
   s?: unknown;
+  p?: unknown;
   a?: unknown;
 }
 
@@ -509,7 +510,10 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // carries the refreshed CTA verdict.
   const answers = normalizeCheckpointAnswers(body.a, checkpointKnownFields(current));
   const entryCtx = requestEntryCtx(c, verified.landing_url, Date.now());
-  const ctaCtx = { ...buildFrameCtaCtx(entryCtx, 0), ...answers };
+  // Resolve the current section against the server's page order. Older clients omit the anchor.
+  const page = typeof body.p === "string" ? current.pages?.findIndex(row =>
+    row.slots.some(slot => slot.candidates.some(candidate => candidate.section.public_id === body.p))) : undefined;
+  const ctaCtx = { ...buildFrameCtaCtx(entryCtx, Math.max(0, page ?? 0)), ...answers };
   // Rework M5 (mini-round): precedence variant.frame_template_id ?? funnel.
   // frame_template_id, via the shared resolver.ts helper.
   const currentSavedTemplateDefaults = await resolveSavedFrameTemplateDefaultsFor(c.env.DB, current);

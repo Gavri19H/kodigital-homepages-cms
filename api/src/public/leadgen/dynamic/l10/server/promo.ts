@@ -52,11 +52,32 @@ type StripePromotionCode = {
 
 // Mirrors the live lookup (move-club-backend validatePromo.ts:35-75) and the live
 // rule that a code applies only with a coupon and a percentage above zero (controller.ts:1834).
-// A code limited to one customer is not applied: the buyer is unknown when prices load.
-export async function lookupLinkPromo(
+// Share brief lookup results within this worker only. Scope them to the offer and mode.
+type Lookup = { until: number; result: Promise<LinkPromo | undefined> };
+const recent = new WeakMap<Env["DB"], Map<string, Lookup>>();
+
+export function lookupLinkPromo(
   env: Env, offer: { id: string; mode: "test" | "live" }, code: string, nowSec: number,
 ): Promise<LinkPromo | undefined> {
-  if (!code.trim() || code.length > 200) return;
+  if (!code.trim() || code.length > 200) return Promise.resolve(undefined);
+  let cache = recent.get(env.DB);
+  if (!cache) recent.set(env.DB, cache = new Map());
+  const id = JSON.stringify([offer.id, offer.mode, code]);
+  const hit = cache.get(id);
+  if (hit && hit.until > nowSec) return hit.result;
+  cache.delete(id);
+  if (cache.size >= 128) cache.delete(cache.keys().next().value!);
+  const entry: Lookup = { until: nowSec + 30, result: fetchPromo(env, offer, code, nowSec, until => {
+    entry.until = Math.min(entry.until, until);
+  }) };
+  cache.set(id, entry);
+  return entry.result;
+}
+
+// A code limited to one customer is not applied: the buyer is unknown when prices load.
+async function fetchPromo(
+  env: Env, offer: { id: string; mode: "test" | "live" }, code: string, nowSec: number, expire: (until: number) => void,
+): Promise<LinkPromo | undefined> {
   try {
     // RULING C-32: the offer's key for its current mode, else the shared key.
     const key = await productOfferKeyGet(env.DB, env, offer.id, "stripe_secret_key", offer.mode);
@@ -67,7 +88,12 @@ export async function lookupLinkPromo(
     });
     const promo = found?.data?.[0];
     if (!promo || promo.active !== true || promo.customer) return;
-    if (typeof promo.expires_at === "number" && promo.expires_at < nowSec) return;
+    if (typeof promo.expires_at === "number") {
+      if (promo.expires_at < nowSec) return;
+      expire(promo.expires_at);
+    }
+    // Redemption limits must be rechecked on the next visit.
+    if (promo.max_redemptions) expire(nowSec);
     if (typeof promo.max_redemptions === "number" && promo.max_redemptions > 0 &&
         typeof promo.times_redeemed === "number" && promo.times_redeemed >= promo.max_redemptions) return;
     let coupon: StripeCoupon | undefined;

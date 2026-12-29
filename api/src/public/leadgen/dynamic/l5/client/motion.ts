@@ -87,10 +87,7 @@ function entryLook(el: HTMLElement, part: Part): EntryLook | undefined {
   const distance = read("distance");
   const durationMs = milliseconds(read("duration_ms"));
   const delayMs = milliseconds(read("delay_ms"));
-  // L3 owns its one-by-one queue and has no interval input on the enter event.
-  // Answers use the CSS interval instead. Other lists use the motion timeline.
-  const staggerMs = part.dyn?.limit?.reveal === "one_by_one" && !el.hasAttribute("data-l2-motion")
-    ? undefined : milliseconds(read("stagger_ms"));
+  const staggerMs = milliseconds(read("stagger_ms"));
   const curve = read("curve");
   const trigger = read("start");
   const start = trigger === "show" || trigger === "delay" || trigger === "after_prev" || trigger === "scroll" ? trigger : undefined;

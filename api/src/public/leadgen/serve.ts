@@ -1109,6 +1109,7 @@ export function renderVariantSectionsHtml(
   pictureBranding?: LeadgenSectionRenderCtx["picture_branding"],
   markup?: readonly PageMarkup[],
   dynamicVisitor = false,
+  awaitPlan = false,
 ): string {
   const presetDesign = design as FunnelDesign;
   return sections
@@ -1160,9 +1161,14 @@ export function renderVariantSectionsHtml(
         if (i === 0) ctx.first_page = true;
       }
       const label = `${String(i + 1).padStart(2, "0")} · ${rs.section.headline_text}`;
+      // A container can itself be conditional. Wait for the first dependency pass before exposing its descendants.
+      const ruled = (node: LeadgenComponentNode): boolean =>
+        !!node.conditional || (Array.isArray(node.children) && node.children.some(ruled));
+      const pending = i === 0 && awaitPlan;
+      const hidden = i !== 0 || pending || (dynamicVisitor && renderNodes.some(ruled));
       return (
         `<section data-lg-section data-lg-section-id="${escapeHtml(rs.section.public_id)}"` +
-        ` data-lg-index="${i}" data-screen-label="${escapeHtml(label)}"${i === 0 ? "" : " hidden"}>` +
+        ` data-lg-index="${i}" data-screen-label="${escapeHtml(label)}"${pending ? " data-lg-await-plan" : ""}${hidden ? " hidden" : ""}>` +
         renderSectionComponents(renderNodes, presetDesign, ctx) +
         `</section>`
       );
@@ -1523,6 +1529,7 @@ function renderFunnelShell(
     pictureEnabled ? resolved.site_branding ?? null : undefined,
     markup,
     dynamicPage,
+    (resolved.pages?.[0]?.slots[0]?.candidates.length ?? 0) > 1,
   );
   const header = drawn.header?.[0]?.section;
   let headerNodes: LeadgenComponentNode[] = [];

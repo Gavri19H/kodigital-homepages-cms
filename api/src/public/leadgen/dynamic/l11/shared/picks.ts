@@ -4,7 +4,7 @@ import type { FieldSource } from "./model";
 
 type L1FormatContext = Parameters<typeof formatValue>[2];
 export type PickFormatContext = L1FormatContext & {
-  unit?: NonNullable<L1FormatContext["unit"]> & { pair?: string };
+  unit?: NonNullable<L1FormatContext["unit"]> & { pair?: string; exact?: number };
 };
 
 const singleSpan = new RegExp("^" + SPAN_TOKEN_RE.source + "$");
@@ -35,5 +35,6 @@ export const UNIT_VALUE_FORMAT = "unit_value";
 export function visitorUnitValue(value: unknown, unit: PickFormatContext["unit"]): number | undefined {
   const n = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
   if (!Number.isFinite(n)) return undefined;
-  return unit?.chosen === "alt" ? Math.round(n * unit.factor * 10) / 10 : n;
+  const exact = typeof unit?.exact === "number" && Number.isFinite(unit.exact) ? unit.exact : n;
+  return unit?.chosen === "alt" ? Math.round(exact * unit.factor * 10) / 10 : exact;
 }

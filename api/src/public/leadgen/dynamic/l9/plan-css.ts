@@ -53,7 +53,7 @@ export function checkoutLayoutCss(): string {
 .l9-cards{grid-template-columns:repeat(auto-fit,minmax(min(8em,100%),1fr))}
 [data-l9-mode=buy] .l9-cards:has(> [data-l9-plan]:nth-of-type(3)){display:grid}
 .l9-cards .l9-row{display:grid;justify-items:center;justify-content:center;gap:var(--lg-space-xs)}
-.l9-cards [data-l9-popular]{overflow-wrap:normal}
+[data-l9-popular],[data-l9-badge]{overflow-wrap:normal;word-break:normal;overflow:hidden;text-overflow:ellipsis}
 .l9-plans img,.l9-panel img{max-width:100%;object-fit:contain}
 .l9-list{flex-direction:column}
 .l9-list > [data-l9-plan]{padding:0;overflow:hidden;text-align:start}

@@ -23,7 +23,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { destination, bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import {
-  LOOK_SHAPE, parseLookKey, validateLook,
+  LOOK_SHAPE, parseLookKey, SHADOW_NUMBERS, validateLook,
   type LookKey, type LookScope, type LookSpec, type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 import shape from "./shape.v2.json";
@@ -58,6 +58,13 @@ for (const group of shape.exclusive_pairs) {
 
 export function exclusivePartners(key: LookKey): readonly LookKey[] {
   return partners.get(key) ?? [];
+}
+
+// A theme step and its numbers can coexist in one record. A nearer number replaces
+// the inherited step without erasing the other numbers or changing same-level saves.
+export function inheritedPartners(key: LookKey): readonly LookKey[] {
+  const [name] = key.split("@");
+  return SHADOW_NUMBERS.includes(name!) ? ["box.shadow.step" + key.slice(name!.length)] : exclusivePartners(key);
 }
 
 /** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
@@ -366,7 +373,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     } else if (prior) return;
     if (validateLook({ [role]: { [key]: value } }, level, true).length) return;
     // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
-    for (const other of exclusivePartners(key)) if (!excluded.has(other)) excluded.set(other, level);
+    for (const other of inheritedPartners(key)) if (!excluded.has(other)) excluded.set(other, level);
     if (excluded.has(key) && excluded.get(key) !== level) return;
     out.set(key, { value: value as LookValue, source: prior?.source ?? source });
   };

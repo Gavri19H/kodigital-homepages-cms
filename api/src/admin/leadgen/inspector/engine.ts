@@ -1308,12 +1308,23 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var body = type === 'table' ? field.querySelector('tbody') : type === 'list' && field.querySelector('ul');
     if (body) {
       body.textContent = '';
-      (rows || (text ? [[text]] : [])).forEach(function (cells) {
+      (rows || (text ? [[text]] : [])).forEach(function (cells, index) {
         var row = document.createElement(body.tagName === 'UL' ? 'li' : 'tr');
-        if (body.tagName === 'UL') row.textContent = cells.join(' · ');
-        else cells.forEach(function (cell) {
+        var href = rows && value.links && value.links[index];
+        function label(parent, words) {
+          if (href && href.indexOf('/admin/leadgen/') === 0) {
+            parent = parent.appendChild(document.createElement('a'));
+            parent.setAttribute('href', href);
+            parent.setAttribute('target', '_blank');
+            parent.setAttribute('rel', 'noopener');
+          }
+          parent.textContent = words;
+        }
+        if (body.tagName === 'UL') label(row, cells.join(' · '));
+        else cells.forEach(function (cell, column) {
           var td = document.createElement('td');
-          td.textContent = cell;
+          if (column === cells.length - 1) label(td, cell);
+          else td.textContent = cell;
           row.appendChild(td);
         });
         body.appendChild(row);

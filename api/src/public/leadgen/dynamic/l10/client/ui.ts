@@ -23,10 +23,9 @@ function legalLine(form: HTMLElement, line: string) {
 const role = (name: string) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
 
 export function stylePaymentButton(node: HTMLButtonElement) {
-  node.style.cssText = `font:inherit;color:${role("button_primary_text")};background:${role("button_primary_bg")};` +
-    "border:0;border-radius:var(--lg-dyn-checkout-radius,var(--lg-radius-md));" +
-    "box-sizing:border-box;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;" +
-    "padding:var(--lg-dyn-checkout-padding,var(--lg-space-sm)) var(--lg-dyn-checkout-padding-x,var(--lg-space-md))";
+  node.className += " lg-btn lg-continue";
+  node.style.cssText = `color:${role("button_primary_text")};background:${role("button_primary_bg")};` +
+    "box-sizing:border-box;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere";
 }
 
 function append<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, name: string) {

@@ -22,7 +22,7 @@ const palette = { line: "#285d97", track: "primary-wash", labels: "#465574" };
 
 function visitor(
   style: "dyn_sections" | "dyn_counter", sections: Section[], progress: ProgressSettings, current: string,
-  options: { late?: boolean; bare?: boolean; reduced?: boolean; answers?: Record<string, string> } = {},
+  options: { visible?: () => number[]; late?: boolean; bare?: boolean; reduced?: boolean; answers?: Record<string, string> } = {},
 ) {
   ensureDynamicRegistered();
   const frame = options.bare ? `<div data-lg-dyn-progress="${style}"></div>` : renderQuoteFrame({
@@ -50,7 +50,7 @@ function visitor(
   const answers = { ...options.answers };
   const engine = {
     config: { sections: sections.map(section => ({ components: [], ...section })), dyn: { quote: { progress } } },
-    answers: () => answers, current: () => index(current), sectionEl: () => null,
+    visible: options.visible, answers: () => answers, current: () => index(current), sectionEl: () => null,
   };
   // No section hosts are replayed by the registry. The first drawing must come from boot itself.
   if (options.late) runtime.c("boot", engine);
@@ -234,6 +234,20 @@ describe("the walk header's labelled segments", () => {
 });
 
 describe("the walk-fit counter and bar", () => {
+  it.each(["dyn_sections", "dyn_counter"] as const)("recounts %s when the eligible path changes", style => {
+    let visible = [0, 2, 3];
+    const p = visitor(style, ["a", "b", "c", "d"].map(screen), {
+      counter: { hide_on: [] },
+      sections: { segments: [{ label: "All", screens: ["a", "b", "c", "d"] }], count_current: true, hide_unmapped: false, hide_on: [] },
+    }, "c", { visible: () => visible });
+    expectAria(p.region, 2, 3);
+    if (style === "dyn_counter") expect(p.mount.querySelector("[data-lg-dyn-counter]")!.textContent).toBe("2 / 3");
+    expectWidth(fillOf(p.mount, style === "dyn_counter" ? "6px" : "5px"), 2, 3);
+    visible = [0, 1, 2, 3];
+    p.enter("d");
+    expectAria(p.region, 4, 4);
+  });
+
   it("draws 7 / 52 from screen order, redraws on screenEnter and restores the bar after a hidden question", () => {
     const questions = Array.from({ length: 52 }, (_, i) => screen(`question-${i + 1}`));
     const sections = [...questions.slice(0, 3), popup, ...questions.slice(3)];

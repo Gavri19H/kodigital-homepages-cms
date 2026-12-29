@@ -158,6 +158,7 @@ export const answerStyleGroup: DynOptionGroupDef = {
     if (style.search) {
       drawn = drawn.replace(/(<div\b[^<>]* data-component-type="ImageCardAnswerGrid"[^<>]*>)/, `$1${SEARCH_BOX}`);
     }
-    return `<style data-r6-answer-style>${answerStyleCss}</style>` + drawn;
+    // Keep the grid's sibling order intact for the theme's spacing rules.
+    return drawn.replace(/(<(?:div|fieldset)\b[^>]*>)/, (_, open) => open + `<style data-r6-answer-style>${answerStyleCss}</style>`);
   },
 };

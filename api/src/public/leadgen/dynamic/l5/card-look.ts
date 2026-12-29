@@ -68,7 +68,7 @@ const pillCss = `${card}{row-gap:0;padding-inline:0}
 ${label}{
   position:relative;align-self:center;justify-self:center;box-sizing:border-box;
   display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
-  width:fit-content;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;
+  width:fit-content;max-width:100%;min-width:0;white-space:normal;overflow-wrap:normal;word-break:normal;overflow:hidden;
   padding:.4em 0;border-radius:999px;font-weight:700;text-align:center;
   background:var(--lg-dyn-role-brand_primary, #1b3a5c);color:var(--lg-dyn-role-button_primary_text, #fff)
 }

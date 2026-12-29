@@ -489,10 +489,11 @@ function createList(el: HTMLElement, options: LimitOptions) {
     next.value.setAttribute(REVEAL, "shown");
     waiting.delete(next.value);
     if (waiting.size) {
+      const stagger = getComputedStyle(el).getPropertyValue("--lg-look-motion-in-stagger_ms").trim();
       timer = setTimeout(() => {
         timer = undefined;
         refresh();
-      }, gapMilliseconds(options.gap_s));
+      }, /^\d+ms$/.test(stagger) ? parseFloat(stagger) : gapMilliseconds(options.gap_s));
     }
   }
 

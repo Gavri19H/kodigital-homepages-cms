@@ -5595,6 +5595,7 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   const fit = propStr(node, "image_fit");
   // An explicit Fit also wins inside a cropped box, whose default is cover.
   const fitStyle = style({
+    "max-width": "100%",
     "object-fit": fit === "cover" || fit === "contain" ? fit + "!important" : undefined, "border-radius": ownCorner,
   });
   return (

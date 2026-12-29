@@ -271,13 +271,13 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
       const config: ProgressConfig = engine.config;
       const settings = config.dyn?.quote?.progress;
       const bySteps = settings?.fill?.fills === "steps_passed";
-      const screens = config.sections.filter(section => section.display_mode !== "popup");
-      if (config.preview_progress_before) {
-        screens.unshift(...config.preview_progress_before.map(section_public_id => ({ section_public_id })));
-      }
-      if (config.preview_progress_after) {
-        screens.push(...config.preview_progress_after.map(section_public_id => ({ section_public_id })));
-      }
+      const before = (config.preview_progress_before ?? []).map(section_public_id => ({ section_public_id }));
+      const after = (config.preview_progress_after ?? []).map(section_public_id => ({ section_public_id }));
+      let screens: Screen[] = [];
+      const path = () => {
+        const visible = engine.visible?.().map(i => config.sections[i]!) ?? config.sections;
+        return [...before, ...visible.filter(section => section.display_mode !== "popup"), ...after];
+      };
       const updates: Draw[] = [];
       const rows = config.dyn?.quote?.flow?.screens;
       const headerRows = rows?.filter(row =>
@@ -324,7 +324,8 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
         rowStyle.textContent = HIDDEN_PROGRESS_ROW_CSS;
         (document.head ?? document.documentElement).appendChild(rowStyle);
       }
-      hosts.forEach(host => {
+      const fixed = updates.length;
+      const rebuild = () => hosts.forEach(host => {
         const named = host.getAttribute("data-lg-dyn-progress") === "dyn_sections";
         // Never an empty progress box: unsaved styles draw their defaults, whoever loaded this pack.
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;
@@ -348,13 +349,22 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
       });
       const motion = matchMedia("(prefers-reduced-motion: reduce)");
       draw = () => {
+        // Answers and the resolved slot plan can both change the eligible screens.
+        const next = path();
+        if (updates.length === fixed || next.length !== screens.length || next.some((s, i) => screens[i] !== s)) {
+          screens = next;
+          updates.length = fixed;
+          rebuild();
+        }
         // A page may enter several sections. Only the engine's current one advances progress.
         const current = config.sections[engine.current()];
         const position = current ? screens.indexOf(current) : -1;
         for (const update of updates) update(position, current?.section_public_id ?? "", motion.matches);
       };
+      engine.onRecheck?.(refresh);
       draw();
     },
+    answer: refresh,
     screenEnter: refresh,
     progress(_index, _total, el) { return stamp?.(el); },
   };

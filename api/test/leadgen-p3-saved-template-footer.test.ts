@@ -65,6 +65,17 @@ function sectionsFixture(): ResolvedFunnelSection[] {
   ];
 }
 
+it("waits for runtime visibility before showing the first conditional group or visual", () => {
+  for (const type of ["Group", "Visual"]) {
+    const sections = sectionsFixture();
+    sections[0]!.section.content_json = JSON.stringify({ components: [
+      { type, question_id: "part", props: {}, conditional: { when: "answer", op: "eq", value: "yes" } },
+    ] });
+    const html = renderVariantSectionsHtml(sections, DESIGN, null, undefined, null, undefined, undefined, true);
+    expect(html).toMatch(/^<section [^>]* hidden>/);
+  }
+});
+
 function frameHtml(frame: EffectiveFrameConfig, sectionsHtml: string, tokens: unknown): string {
   return renderQuoteFrame({
     effectiveTokens: tokens,

@@ -403,6 +403,47 @@ describe("quote input while /lg/attempt is in flight", () => {
     },
   );
 
+  it("reports a phone edit once when change arrives after the input debounce", async () => {
+    const h = setup([section(0, [{ ...zip, question_id: "phone", internal_field: "phone", type: "PhoneInputQuestion" }])]);
+    h.attempt.resolve(Response.json(identity));
+    await boot();
+    const input = h.type("4155551234", "phone");
+    await vi.advanceTimersByTimeAsync(1500);
+    const edits = () => h.events.filter(e => e.event_type === "answer_change");
+    expect(edits()).toHaveLength(1);
+    input.fire("change");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(edits()).toHaveLength(1);
+    h.type("4155551235", "phone");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(edits()).toHaveLength(2);
+  });
+
+  it("sends the current anchor after page zero at a checkpoint", async () => {
+    const h = setup([section(0), section(1), section(2)]);
+    h.attempt.resolve(Response.json({ ...identity, page_plan: [winner(0), winner(1), winner(2)], cps: ["sec1"] }));
+    await boot();
+    h.next();
+    await vi.advanceTimersByTimeAsync(0);
+    h.next(1);
+    expect(h.checkpoints[0]).toMatchObject({ p: "sec1" });
+    h.checkpoint.resolve(Response.json({ sw: false }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("does not reveal a provisional slot before the B winner arrives", async () => {
+    const h = setup([section(0), section(1)]);
+    const first = h.root.querySelector('[data-lg-index="0"]')!;
+    first.hidden = true;
+    first.setAttribute("data-lg-await-plan", "");
+    const bound = boot();
+    expect(first.hidden).toBe(true);
+    h.attempt.resolve(Response.json({ ...identity, page_plan: [winner(1, 0)] }));
+    await bound;
+    expect(first.hidden).toBe(true);
+    expect(h.root.querySelector('[data-lg-index="1"]')!.hidden).toBe(false);
+  });
+
   it("accepts typing and validates immediately, then honors a valid first Continue exactly once", async () => {
     const h = setup();
     const bound = boot();

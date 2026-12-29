@@ -655,6 +655,21 @@ describe("visitor limits and reveal", () => {
     ui.leave();
   });
 
+  it("uses a group look stagger for the one-by-one queue", () => {
+    const ui = visitor({ reveal: "one_by_one", gap_s: 0.75 }, 2);
+    const original = getComputedStyle;
+    vi.stubGlobal("getComputedStyle", (el: Element) => ({
+      ...original(el), getPropertyValue: (key: string) => key === "--lg-look-motion-in-stagger_ms" ? "120ms" : "",
+    }));
+    ui.enter();
+    ui.frame();
+    vi.advanceTimersByTime(119);
+    expect(ui.reveals()).toEqual(["shown", "wait"]);
+    vi.advanceTimersByTime(1);
+    expect(ui.reveals()).toEqual(["shown", "shown"]);
+    ui.leave();
+  });
+
   it("appends newly eligible items to a running reveal and keeps previously shown items shown", () => {
     const gap = 250;
     const ui = visitor({ reveal: "one_by_one", gap_s: gap / 1000 }, 4);

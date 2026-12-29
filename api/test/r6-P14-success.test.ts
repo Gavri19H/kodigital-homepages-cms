@@ -38,10 +38,12 @@ it.each(["button_tapped", "account_made"])("waits for validated registration onc
   valid.mockReturnValue(true); click(); expect(emit).not.toHaveBeenCalled();
   veto.mockReturnValue(true); click(); click();
   expect(emit.mock.calls).toEqual([["button_tapped", { action: "continue", part: "q_mxdxrq01_h5na", section: row.public_id, label: "CREATE MY ACCOUNT" }]]);
+  expect(status.textContent).toMatch(/creating|saving/i);
   expect(moments).toEqual({ [moment]: [cell] });
   expect(next).not.toHaveBeenCalled();
   window.dispatchEvent(new Event("account_made")); window.dispatchEvent(new Event("account_made"));
   await Promise.resolve();
+  expect(status.textContent).toBe("");
   expect(next.mock.calls).toEqual([[1]]);
   click(); cleanup(); window.dispatchEvent(new Event("account_made"));
   await Promise.resolve(); expect(next).toHaveBeenCalledTimes(1);

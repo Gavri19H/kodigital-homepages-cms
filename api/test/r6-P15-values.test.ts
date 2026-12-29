@@ -113,7 +113,7 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
         popups: [{ section_public_id: "sale", name: "Selected promotion" }],
       }));
       if (url === "/api/admin/leadgen/dyn/r6-p12/timer-prices?quote=" + quoteId + "&timer=t1") {
-        return Promise.resolve(Response.json({ prices: [{ offer_name: "Monthly", list_name: "Half price" }] }));
+        return Promise.resolve(Response.json({ prices: [{ offer: "subscription", list_key: "half", offer_name: "Monthly", list_name: "Half price" }] }));
       }
     }
     const response = Promise.resolve(admin.request(url, options, bindings));
@@ -204,6 +204,9 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
     const uses = ui.document.querySelector('[data-insp-control="fn-values/timer/at-zero-set-where-it-lives-today-read-only-here"]')!;
     await vi.waitFor(() => expect(uses.textContent).toMatch(/Selected promotion.*Monthly.*Half price/));
     expect(uses.textContent).not.toContain("other");
+    const targets = uses.querySelectorAll("a").map(a => a.getAttribute("href"));
+    expect(targets).toContain("/admin/leadgen/quotes/" + quoteId + "/edit?popup=sale#tab=dyn-popups");
+    expect(targets).toContain("/admin/leadgen/dyn/l8/offers/subscription#l8-pricelists=half");
     ui.root.querySelector("[data-l1-new-timer]")!.click();
     expect(uses.textContent).toContain("Save the new timer");
     expect(uses.textContent).not.toContain("Selected promotion");

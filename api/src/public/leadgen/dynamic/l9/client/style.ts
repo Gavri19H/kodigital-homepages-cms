@@ -69,7 +69,7 @@ export function installPlanCardStyle(host: HTMLElement): void {
 ${grid}{display:grid;grid-template-columns:minmax(0,1fr)!important}
 ${columns} .l9-tabs{overflow:visible}
 ${columns} .l9-cards .l9-row{grid-template-columns:minmax(0,1fr)}
-${columns} .l9-cards [data-l9-popular]{max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+${columns} .l9-cards [data-l9-popular]{max-width:100%;box-sizing:border-box;overflow-wrap:normal}
 @media (min-width: ${desktop}){
 ${grid}{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
 ${grid} > [data-l9-heading]{grid-row:1;grid-column:var(--l9-plan-column)}
@@ -164,7 +164,7 @@ ${shape}[data-l9-mode=buy] .l9-cards [data-l9-popular] + .l9-row{margin:var(--l9
 ${shape} .l9-panel > [data-l9-popular],${shape} .l9-panel > .l9-ribbons:has(> [data-l9-popular]){order:-1}
 ${shape} .l9-ribbons:has(> [data-l9-popular]){margin-inline:0}
 ${corner} .l9-ribbons:has(> [data-l9-popular]){flex-direction:row-reverse}
-${ribbon(shape)}{display:block;top:0;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;text-align:center;border:0;padding:var(--lg-space-xs) var(--lg-space-sm)}
+${ribbon(shape)}{display:block;top:0;box-sizing:border-box;max-width:100%;overflow-wrap:normal;text-align:center;border:0;padding:var(--lg-space-xs) var(--lg-space-sm)}
 ${ribbon(band)}{width:100%;border-radius:var(--lg-radius-md) var(--lg-radius-md) 0 0}
 ${ribbon(corner)}{width:fit-content;margin-inline-start:auto;font-size:.8em;border-radius:0;border-start-end-radius:var(--lg-radius-md);border-end-start-radius:var(--lg-radius-sm)}
 ${ribbon("[data-l9-ribbon-colour]")}{background:var(--l9-ribbon-bg);color:${role("button_primary_text")}}
@@ -178,7 +178,7 @@ ${size}[data-l9-mode=buy] .l9-cards > [data-l9-plan],${size} .l9-list .l9-row,${
 ${size} .l9-tabs [role=tab]{padding:calc(var(--l9-plan-padding) / 2)}
 ${size} .l9-cards .l9-row{grid-template-columns:minmax(0,1fr)}
 ${size} .l9-cards .l9-info,${size} .l9-cards .l9-amount{max-width:100%}
-${size} .l9-cards [data-l9-popular]{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}
+${size} .l9-cards [data-l9-popular]{box-sizing:border-box;max-width:100%;overflow-wrap:normal}
 `;
 }
 

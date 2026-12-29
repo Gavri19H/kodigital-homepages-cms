@@ -41,7 +41,7 @@ import { write as writePlacement } from "./css-v2/placement";
 import { spinnerRing, write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { rowsForKey } from "./map/index";
-import { effectiveLook, exclusivePartners } from "./project";
+import { effectiveLook, exclusivePartners, inheritedPartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook,
@@ -1640,7 +1640,7 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
       const inherited = out[role];
       if (isObj(inherited)) {
         for (const key of Object.keys(values)) {
-          const partners = exclusivePartners(key);
+          const partners = inheritedPartners(key);
           if (!partners.some(other => Object.hasOwn(inherited, other))) continue;
           if (validateLook({ [role]: { [key]: values[key] } }, "funnel").length) continue;
           for (const other of partners) delete inherited[other];

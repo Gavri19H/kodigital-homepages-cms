@@ -951,6 +951,7 @@ export class LgEngine {
           return taken;
         },
         current: () => this.si,
+        visible: () => this.visibleIndexes(),
         sectionEl: i => render.sectionElementAt(root, i),
         sectionValid: index => {
           const section = config.sections[index];
@@ -979,7 +980,7 @@ export class LgEngine {
     const normalizeSection = () => {
       const visible = this.visibleIndexes();
       const next = visible.find((i) => i >= this.si);
-      store.setSectionIndex(next === undefined ? visible[visible.length - 1] || 0 : next);
+      store.setSectionIndex(next ?? visible[visible.length - 1] ?? 0);
     };
     // A saved section may depend on context still in flight. Keep its place
     // for the first paint, with its component visibility evaluated as usual.
@@ -1004,7 +1005,8 @@ export class LgEngine {
         for (const type of ["input", "change"]) input.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: early }));
       } /*END_LG_DYN*/
     }
-    this.enterPage(null, false, true, savedPage);
+    // The server cannot select a visitor's first slot. Leave its candidates hidden until mint settles.
+    if (!root.querySelector("[data-lg-await-plan]")) this.enterPage(null, false, true, savedPage);
     root.setAttribute("data-lg-ready", "1");
     this.exposeEngine();
     this.replayPrehydrateQueue();
@@ -1204,8 +1206,7 @@ export class LgEngine {
     const id = sectionEl.getAttribute("data-lg-section-id") || "";
     const byId = this.config.sections.find((s) => s.section_public_id === id);
     if (byId !== undefined) return byId;
-    const index = Number(sectionEl.getAttribute("data-lg-index"));
-    return this.config.sections[Number.isNaN(index) ? -1 : index] || this.currentSection();
+    return this.config.sections[Number(sectionEl.getAttribute("data-lg-index"))] || this.currentSection();
   }
 
   private questionAt(target: Element) {
@@ -1391,7 +1392,7 @@ export class LgEngine {
       const ev = raw as { target?: unknown; key?: string; preventDefault?: () => void };
       if (ev.key !== "Backspace" || !(ev.target instanceof Element)) return;
       const input = ev.target.closest(INPUT_SEL);
-      if (input === null || !(input instanceof HTMLInputElement)) return;
+      if (!(input instanceof HTMLInputElement)) return;
       const mask = phoneMask(this.questionAt(input).component);
       if (mask === null) return;
       if (ev.preventDefault !== undefined) ev.preventDefault();
@@ -1497,8 +1498,8 @@ export class LgEngine {
     for (const i of pageIndices) if (visible.indexOf(i) !== -1) lastInPage = i;
     for (const i of pageIndices) {
       const section = this.config.sections[i];
-      const sectionEl = section !== undefined ? render.sectionElementAt(this.root, i) : null;
-      if (section === undefined || sectionEl === null) continue;
+      const sectionEl = render.sectionElementAt(this.root, i);
+      if (!section || !sectionEl) continue;
       render.applyComponentVisibility(sectionEl, this.dependencyState(section).components);
       this.applyContinueVisibility(section, sectionEl, i === lastInPage);
     }
@@ -1787,7 +1788,8 @@ export class LgEngine {
   }
 
   private currentPageIndices(): number[] {
-    const indices = this.pageIndicesFor(this.currentSection()?.section_public_id ?? "");
+    const section = this.currentSection();
+    const indices = this.pageIndicesFor(section && section.section_public_id || "");
     return indices.length ? indices : [this.si];
   }
 
@@ -1891,6 +1893,7 @@ export class LgEngine {
             f: st.funnel_attempt_id,
             v: ov, // always the (pre-switch) entry variant
             s: st.session_id,
+            p: this.si ? sec.section_public_id : undefined,
             a: store.auctionAnswers(this.hiddenFields()),
           }),
         });
@@ -2101,6 +2104,8 @@ export class LgEngine {
     if (sectionEl !== null) render.setFieldError(sectionEl, internalField, null);
     this.afterAnswerMutation();
 
+    // A native change after input can arrive after the debounce already fired.
+    if (write.transition === "unchanged") return;
     // Debounced answer_change (§3.5.3).
     clearTimeout(this.debounceTimers[internalField]);
     this.debounceTimers[internalField] = setTimeout(() => {
@@ -2342,7 +2347,7 @@ export class LgEngine {
       // Restore selection classes for restored/default answers.
       for (const component of section.components) {
         const field = component.internal_field;
-        if (field === undefined || field === "") continue;
+        if (!field) continue;
         const entry = this.store.getAnswer(field);
         const questionEl = sectionEl.querySelector(
           `[data-lg-question="${component.question_id.replace(/["\\\]]/g, "\\$&")}"]`,
@@ -2407,7 +2412,7 @@ export class LgEngine {
   private applySectionDefaults(section: LgSectionConfig): void {
     for (const component of section.components) {
       const field = component.internal_field;
-      if (field === undefined || field === "" || component.default_answer === undefined) continue;
+      if (!field || component.default_answer === undefined) continue;
       const write = this.store.applyDefault(field, component.default_answer.value, {
         question_id: component.question_id,
         section_public_id: section.section_public_id,
@@ -2437,20 +2442,16 @@ export class LgEngine {
     const visible = this.visibleIndexes();
     const pos = visible.indexOf(this.si);
     const section = this.currentSection();
-    // `||`/explicit checks not `?.`/`??` (this file's es2019 build target
-    // transpiles chained `?.`/`??` into far costlier ternary chains; this is
-    // a 3-link chain).
-    const meta = this.planMeta !== null && section !== null ? this.planMeta.get(section.section_public_id) : undefined;
-    const page = meta !== undefined ? meta[0] : undefined;
-    const total = page !== undefined ? this.pageIds.length : visible.length;
-    const current = page !== undefined ? page + 1 : pos === -1 ? 1 : pos + 1;
+    const meta = this.planMeta && section && this.planMeta.get(section.section_public_id);
+    const total = meta ? this.pageIds.length : visible.length;
+    const current = meta ? meta[0] + 1 : pos + 1 || 1;
     render.updateProgress(this.root, current, total);
     // 11 §11.3 footer show_on: first = the first VISIBLE section/page (pos -1
     // normalizes to step 1, matching updateProgress); final = the last one
     // (the banners-view leg rides showCompletionState). The `pos !== -1`
     // guard is load-bearing ONLY on the no-plan path (a plan-resolved
     // section is never pos-ambiguous).
-    render.updateFooterVisibility(this.root, current <= 1, page !== undefined ? current === total : pos !== -1 && current === total, current);
+    render.updateFooterVisibility(this.root, current <= 1, current === total && (!!meta || pos !== -1), current);
   }
 
   // ----- §3.6 auction -------------------------------------------------------
@@ -2508,6 +2509,13 @@ export class LgEngine {
     // A failed mint has already shown the inline notice. A later submit
     // takes the existing HTTP-error exit without posting an unbound lead.
     let outcome = request.funnel_attempt_id ? await postAuction(request) : { ok: false, kind: "http" } as const;
+    /*LG_DYN*/ // A confirmed payment stays complete while delivery retries in the background.
+    const paid = __LG_DYN__ && !outcome.ok && dynamic.c("ruleValue", "dyn:l9:has_purchased") === "yes";
+    if (paid) {
+      this.store.setAuction({ status: "error" });
+      this.root.setAttribute("data-lg-auction", "error");
+      this.root.setAttribute("data-lg-complete", "1");
+    } /*END_LG_DYN*/
     for (
       let i = 0;
       !outcome.ok && (outcome.kind === "network" || outcome.kind === "malformed") &&
@@ -2523,6 +2531,7 @@ export class LgEngine {
       // data-lg-auction flip below is also what takes the buffering screen down
       // and puts the visitor's own page back, so the notice lands in a VISIBLE
       // section (a blank page is exactly what §3.5.8 exists to prevent).
+      /*LG_DYN*/ if (paid) return; /*END_LG_DYN*/
       this.store.setAuction({ status: "error" });
       this.root.setAttribute("data-lg-auction", "error");
       render.showRuntimeNotice(this.currentSectionEl() || this.root, FRIENDLY_ERROR);
