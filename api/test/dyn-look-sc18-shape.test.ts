@@ -99,7 +99,7 @@ describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
 
   it("offers the approved markup choices on each role and preserves the existing variants and row choices", () => {
     expect(LOOK_SHAPE.values["box.frame_colour"]).toEqual({
-      reader: "markup", only_roles: ["frame_background"], oneOf: ["frame_colour"],
+      reader: "markup", only_roles: ["frame_background"], enum: FUNNEL_TOKEN_ROLES,
     });
     expect(LOOK_SHAPE.values["size.frame_width"]).toEqual({
       reader: "markup", only_roles: ["frame_background"], int: [1, Number.MAX_SAFE_INTEGER],
