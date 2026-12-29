@@ -56,8 +56,8 @@ export async function startEditor(): Promise<Editor> {
   const page = await browser.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
   page.setDefaultTimeout(30_000); // Save loads the page again; the busy complete run needed more than 10 s
   page.on("pageerror", e => errors.push(e.message));
-  // A keepalive request of a page that is left reaches a real server: 200 of 200 departures. This stand-in for the network
-  // goes with the page and handed on 4 of 200, so such a request is handed on here. One without keepalive stays lost, as in a browser.
+  // Leaving the editor sends one request with keepalive, the removal of an empty pop-up. It reaches a real server: 200 of 200
+  // departures. This stand-in for the network goes with the page and handed on 4 of 200, so that one is handed on here.
   const sent = new Set<unknown>();
   await page.addInitScript(() => {
     const { fetch } = globalThis as any;
@@ -65,7 +65,7 @@ export async function startEditor(): Promise<Editor> {
   });
   page.on("requestfailed", req => {
     const url = new URL(req.url());
-    if (sent.has(req) || url.origin !== ORIGIN || !req.headers()["x-test-keepalive"]) return;
+    if (sent.has(req) || url.origin !== ORIGIN || !url.pathname.endsWith("/dyn/l7/new-popup/remove") || !req.headers()["x-test-keepalive"]) return;
     sent.add(req);
     writes.push({ method: req.method(), path: url.pathname, body: req.postData() ?? "" });
     void request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
