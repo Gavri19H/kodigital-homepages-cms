@@ -54,7 +54,8 @@ type Seen = {
 /** What stands on the page about one box and one sentence. */
 async function look(page: Page, box: Locator, sentence: string): Promise<Seen> {
   await page.evaluate("document.querySelectorAll('[data-t220]').forEach(e=>e.removeAttribute('data-t220'))");
-  if (await box.count()) await box.evaluate(el => el.setAttribute("data-t220", ""));
+  // The page may open again between the two lines (run 52470162085): only a box that is gone is no box.
+  if (await box.count()) await box.evaluate(el => el.setAttribute("data-t220", ""), undefined, { timeout: 2000 }).catch(async error => { if (await box.count()) throw error; });
   return page.evaluate(`(() => {
     const drawn = e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height>1;
     const text = e => (e.innerText||'').replace(/\\s+/g,' ').trim();

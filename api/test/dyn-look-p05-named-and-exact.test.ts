@@ -82,7 +82,7 @@ describe.skipIf(!hasSqlite)("a named choice and an exact number that are one val
         await editor.page.waitForTimeout(20);
       }
       const shown = { box: await control(pair.exact).locator("[data-insp-input]").first().inputValue(),
-        name: await control(pair.name).locator('[data-insp-option][aria-pressed="true"]').first().getAttribute("data-insp-option", { timeout: 200 }).catch(() => null) };
+        name: await control(pair.name).locator('[data-insp-option][aria-pressed="true"]').first().getAttribute("data-insp-option", { timeout: process.env.GITHUB_ACTIONS === "true" ? 1000 : 200 }).catch(() => null) };
       if (await editor.page.locator("#lg-section-save").isEnabled()) await editor.save();
       return { want, got: stored(editor.part(entry)), shown };
     }

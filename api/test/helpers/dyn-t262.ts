@@ -70,7 +70,7 @@ export interface Opened { open: boolean; dead: number; name: string; first: stri
 /** Edit in the rule's row about every 250 ms, at most 5 s, until its window stands there. */
 export async function pressEdit(o: Open, id: string): Promise<Opened> {
   const { p, c } = o, start = Date.now(), out: Opened = { open: false, dead: 0, name: "", first: "", ms: 0, waiting: 0, between: 0, why: "" }; let presses = 0;
-  while (Date.now() - start < 5000 && !out.open) {
+  while (Date.now() - start < 5000 * (process.env.GITHUB_ACTIONS === "true" ? 3 : 1) && !out.open) {
     const at = await p.evaluate(spot(id)) as { x: number; y: number; why: string }, since = Date.now(), between = c.out.length === 1 && c.waiting > 0;
     if (at.why) out.why = at.why; else { await p.mouse.click(at.x, at.y); presses++; if (between) out.between++; }
     do { if (await nameBox(p).isVisible()) { out.open = true; break; } await p.waitForTimeout(40); } while (Date.now() - since < 250);

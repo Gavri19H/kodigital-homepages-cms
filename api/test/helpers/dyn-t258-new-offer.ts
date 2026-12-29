@@ -91,7 +91,8 @@ const TOOLS = `const drawn = e => e.checkVisibility({checkOpacity:true,checkVisi
 export async function look(at: Locator, sentence: string): Promise<Seen> {
   const page = at.page();
   await page.evaluate("document.querySelectorAll('[data-t258]').forEach(e=>e.removeAttribute('data-t258'))");
-  if (await at.count()) await at.evaluate((e: any) => e.setAttribute("data-t258", "box"));
+  // The page may open again between the two lines (run 52470162085): only a box that is gone is no box.
+  if (await at.count()) await at.evaluate((e: any) => e.setAttribute("data-t258", "box"), undefined, { timeout: 2000 }).catch(async error => { if (await at.count()) throw error; });
   return page.evaluate(`(() => { ${TOOLS}
     const box = document.querySelector('[data-t258=box]'), b = box && rect(box), said = ${JSON.stringify(sentence)};
     const rowBottom = b && Math.max(...[...form.querySelectorAll('input,select,button')].filter(e => drawn(e) &&

@@ -51,12 +51,12 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design
       ["Controls", "a slider", `<div data-t181-fault style="${big}"><input type=range style="${big}width:80px!important;height:20px!important;opacity:1!important"></div>`],
       ["Look", "words in another font", `<div data-t181-fault style="${big}font-family:serif!important">Other font</div>`],
       ["Phone and computer", "words cut off", `<div data-t181-fault style="${big}width:30px!important;overflow:hidden!important;white-space:nowrap!important">Words that are cut off</div>`]] as const) {
-      let red = false; for (let n = 0; n < 3 && !red; n++) red = await breakIt(p, region, rule, `${screen} ${width}: ${what}`, add(html), undoIt);
+      let red = false; for (let n = 0; n < 10 && !red; n++) { if (n) await p.waitForTimeout(300); red = await breakIt(p, region, rule, `${screen} ${width}: ${what}`, add(html), undoIt); } // runs 52460218946, 52466723824: a panel that drew itself again took the planted fault out three times
       if (!red) say(screen, rule, `the check didn't notice: ${what}`);
     }
     const own = async (rule: string, what: string, put: string, back: string, see: () => Promise<string[]>) => {
       const was = await see(); let red: string | undefined;
-      for (let n = 0; n < 3 && !red; n++) { await p.evaluate(put); await frame(p); red = (await see()).find(t => !was.includes(t)); await p.evaluate(back); await frame(p); }
+      for (let n = 0; n < 10 && !red; n++) { if (n) await p.waitForTimeout(300); await p.evaluate(put); await frame(p); red = (await see()).find(t => !was.includes(t)); await p.evaluate(back); await frame(p); }
       if (red) noteBreak(rule, `${screen} ${width}: ${what}`, red); else say(screen, rule, `the check didn't notice: ${what}`);
     };
     await own("One place", "a name twice", add(`<div data-t181-fault style="${big}"><label>Twin</label><label>Twin</label></div>`), undoIt, () => onePlace(p, region.root));

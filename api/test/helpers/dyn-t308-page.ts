@@ -265,6 +265,18 @@ export const picsDir = () => { const d = process.env.DESIGN_PICS; if (d) mkdirSy
 export { PAGE };
 
 export const dragBox=(b:Box)=>b.dragHeight===undefined?b:{...b,height:b.dragHeight};
+/** Run 52470162085: a slow page still moved when its edge was gripped. The place of the edge once it stands still. */
+export async function stillBox(it:any):Promise<{x:number;y:number;width:number;height:number}|null>{
+  let was="",box=await it.boundingBox();
+  for(const end=Date.now()+10_000;Date.now()<end&&N(box)!==was;){was=N(box);await new Promise(r=>setTimeout(r,100));box=await it.boundingBox();}
+  return box;
+}
+/** Measures while the mouse still holds the edge, until the part has followed or two seconds (six on GitHub) are over. */
+export async function followed<T extends {height:number}>(read:()=>Promise<T>,above:number):Promise<T>{
+  let now=await read();
+  for(const end=Date.now()+(process.env.GITHUB_ACTIONS==="true"?6000:2000);Date.now()<end&&now.height<=above;){await new Promise(r=>setTimeout(r,100));now=await read();}
+  return now;
+}
 export async function drag(p:Ed,one:One){
   const before=dragBox(await canvas(p,one,"Phone")),h=await readRow(p,"h");
   const name=h.names.find(x=>x.startsWith("Custom"));
@@ -287,7 +299,7 @@ export async function drag(p:Ed,one:One){
   }
   const edge=p.frameLocator(phone).locator(one.entry==="part-create-account"?"[data-account-height-handle]":"[data-m04-height-handle]").filter({visible:true}).first();
   await edge.scrollIntoViewIfNeeded();
-  const box=await edge.boundingBox();
+  const box=await stillBox(edge);
   if(!box)throw Error("no bottom edge");
   const x=box.x+box.width/2,y=box.y+box.height/2;
   // The edge sets an inline minimum during the drag. A preset can still hold the
@@ -302,9 +314,11 @@ export async function drag(p:Ed,one:One){
   let moved:Box;
   try{
     await p.mouse.move(x,y+55,{steps:6});await frames(p);
-    moved=dragBox(await measure(p,one,true));
-    const px=await request();
-    if(px!==initial&&px>before.height+1)moved.height=px;
+    moved=await followed(async()=>{
+      const now=dragBox(await measure(p,one,true)),px=await request();
+      if(px!==initial&&px>before.height+1)now.height=px;
+      return now;
+    },before.height+1);
   }finally{await p.mouse.up()}
   await quiet(p);
   if(moved.height<=before.height+1)throw Error("drag unchanged "+N({before,moved}));

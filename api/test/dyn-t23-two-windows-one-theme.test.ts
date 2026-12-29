@@ -177,7 +177,7 @@ async function press(w: Win, how: () => Promise<unknown> = () => save(w).click({
   await how();
   const from = Date.now(), end = from + 20_000;
   let now = await words(w);
-  for (let was = "", since = from; Date.now() < end && (Date.now() - from < 1500 || Date.now() - since < 1000 || w.open > 0);) {
+  for (let was = "", since = from; Date.now() < end && (Date.now() - from < 1500 * (process.env.GITHUB_ACTIONS === "true" ? 3 : 1) || Date.now() - since < 1000 * (process.env.GITHUB_ACTIONS === "true" ? 3 : 1) || w.open > 0);) {
     await w.page.waitForTimeout(100);
     now = await words(w);
     const key = `${w.open}|${w.sent.length}|${now.join("|")}`;

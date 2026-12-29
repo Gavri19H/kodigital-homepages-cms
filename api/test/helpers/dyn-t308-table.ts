@@ -4,7 +4,7 @@ import { THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT } from "../../src/public/leadge
 import { noteBreak } from "./cms-design";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { canvas, choose, openEditor, picsDir, readRow, reload, style, visit, world, N, PARTS,
-  beside, custom, drag, dragBox, quiet, frames, measure, panel, phone, type Axis, type Box, type Ed, type One, type Tab, type World } from "./dyn-t308-page";
+  beside, custom, drag, dragBox, quiet, frames, measure, panel, phone, type Axis, type Box, type Ed, type One, type Tab, type World, followed, stillBox} from "./dyn-t308-page";
 import { saveSection } from "./dyn-look-section-save";
 import { API } from "./t39-stage";
 import { answers, dot, line, pressAndHear } from "./dyn-t308-pieces";
@@ -199,7 +199,7 @@ async function dragSticky(p:Ed,one:One){
   await quiet(p);
   const edge=p.frameLocator(phone).locator("[data-m04-height-handle]").filter({visible:true}).first();
   await edge.scrollIntoViewIfNeeded();
-  const box=await edge.boundingBox();
+  const box=await stillBox(edge);
   if(!box)throw Error("no top edge");
   const x=box.x+box.width/2,y=box.y+box.height/2;
   await p.mouse.move(x,y);
@@ -208,7 +208,7 @@ async function dragSticky(p:Ed,one:One){
   try{
     await p.mouse.move(x,y-55,{steps:6});
     await frames(p);
-    moved=await measure(p,one,true);
+    moved=await followed(()=>measure(p,one,true),before.height+1);
   }finally{await p.mouse.up()}
   await quiet(p);
   if(moved.height<=before.height+1)throw Error("drag unchanged "+N({before,moved}));

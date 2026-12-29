@@ -2134,7 +2134,7 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",r
       })
       still=now===rest ? still+1 : 0; rest=now
       return still
-    },{message:"the page stands still after typing",interval:100,timeout:15_000}).toBeGreaterThanOrEqual(5)
+    },{message:"the page stands still after typing",interval:100,timeout:process.env.GITHUB_ACTIONS==="true"?45_000:15_000}).toBeGreaterThanOrEqual(process.env.GITHUB_ACTIONS==="true"?15:5)
     const measure=await snapshot()
     await measure()
     release()
