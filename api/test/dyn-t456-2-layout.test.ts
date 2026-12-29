@@ -3,7 +3,7 @@ import { next } from "./helpers/t39-stage";
 import { check, dot, settle } from "./helpers/dyn-t308-pieces";
 import { see, until } from "./helpers/dyn-t233-page";
 import { create, inspectors, list, name, sections, settings, stage, survey, cards, titleBar, siteTabs,
-  siteSaves, standalone, longName, siteName, cardFaults, editorFaults, editorPlaces, lateSave } from "./helpers/dyn-t456-b";
+  siteSaves, siteRetry, standalone, connections, longName, siteName, cardFaults, editorFaults, editorPlaces, lateSave } from "./helpers/dyn-t456-b";
 
 function cases(width: number, long: boolean) {
   const row = (n: number, what: string) => `T456.2-${n}${long ? "-longest" : ""} ${what} ${width}px`;
@@ -72,5 +72,14 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   it(`T456.2-9 Save and reload, second press while saving ${width}px`, async () => {
     const s = await stage();
     try { await lateSave(await settings(s, width)); } finally { await s.close(); }
+  }, 90000);
+  for (const mode of ["lost", "offline", "correct"] as const) {
+    it(`T456.2-9 Read before retry after an unconfirmed Save (${mode}) ${width}px`, async () => {
+      const s = await stage();
+      try { await siteRetry(await settings(s, width), mode); } finally { await s.close(); }
+    }, 90000);
+  }
+  it(`T456.2-10 Connections selected tab by mouse, Tab, arrows and reload ${width}px`, async () => {
+    await connections(width);
   }, 90000);
 });
