@@ -191,6 +191,8 @@ export interface RenderQuoteFrameInput {
   progressCounter?: ProgressSettings["counter"];
   headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean; barHiddenOn?: string[] };
   root: FrameRootIdentity;
+  // The page the engine runs on, opening on the first screen. The previews without a script leave it out and keep Back.
+  visitorPage?: boolean;
   // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
   // An admin preview can supply the site's settings URL alongside the chip.
@@ -829,11 +831,11 @@ const BACK_ROUND_CHEVRON_SVG =
   'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // 11 §11.2 back — one affordance per frame_config.back; the BackButton preset
-// emits the engine's [data-lg-back] hook. Initial visibility is engine-owned
-// (setBackVisible hides it while back_stack is empty ⇒ hidden on the first
-// Section — unchanged engine behavior, proven in the integration slice).
+// emits the engine's [data-lg-back] hook. The visitor's page opens in the state
+// setBackVisible gives an empty back_stack (hidden on the first Section), so
+// nothing moves when the engine starts; with history_fallback the engine decides.
 // history_fallback rides as a data attribute for the engine's additive tweak.
-function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens): string {
+function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens, visitorPage = false): string {
   const { back, background, footer, progress } = frame;
   if (back.style === "hidden") return "";
   const { design } = tokens;
@@ -859,6 +861,7 @@ function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens):
   const round = back.style === "round_icon" && !back.label.trim() && registeredFrameProgressStyle(progress.style);
   let btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface, round ? "round" : arrowOnly);
   if (back.style === "round_icon") btn = btn.replace(/<\/button>$/, `${BACK_ROUND_CHEVRON_SVG}</button>`);
+  if (visitorPage && !back.history_fallback) btn = btn.replace(" data-lg-back", " data-lg-back hidden");
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }
@@ -1791,7 +1794,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   const backFrame: EffectiveFrameConfig = input.headerScreen?.staticPreview &&
     input.headerScreen.back_button === "arrow_only" && frame.back.style !== "hidden"
     ? { ...frame, back: { ...frame.back, style: "arrow_only" } } : frame;
-  const backHtml = renderBackRegion(backFrame, effectiveTokens);
+  const backHtml = renderBackRegion(backFrame, effectiveTokens, input.visitorPage);
   // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
   // start of the progress row. With no progress bar shown there is no row, so
   // the button keeps the nearest standalone place: under the header.
