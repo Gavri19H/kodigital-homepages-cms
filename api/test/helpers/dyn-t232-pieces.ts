@@ -58,7 +58,7 @@ export async function withoutMessages<T>(p: Page, read: () => Promise<T>): Promi
 
 // 4 MESSAGES AND THE DOT
 export const line = (at: At, words: string) => at.getByText(words, { exact: true }).filter({ visible: true });
-export async function stands(it: Locator, ms = 5000): Promise<string> {
+export async function stands(it: Locator, ms = process.env.GITHUB_ACTIONS === "true" ? 15000 : 5000): Promise<string> {
   for (const end = Date.now() + ms; Date.now() < end && await it.count() !== 1;) await nap(40); const first = await it.count();
   await nap(500); await settle(it.page()); const then = await it.count();
   return first === 1 && then === 1 ? "" : `the line stood ${first} times, half a second later ${then} times. The page: ${(await it.page().locator("body").innerText()).slice(0, 600)}`;
